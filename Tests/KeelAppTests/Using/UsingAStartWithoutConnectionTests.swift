@@ -98,6 +98,25 @@ struct UsingAStartWithoutConnectionTests {
         }
     }
 
+    @Test("IBKR's servers away: the line says it, with nothing to press but Settings, and a narrow window has the whole sentence as a tooltip (A99)")
+    func serversAway() async throws {
+        try await AppUser.opensKeel(gateway: .refuses(KeelStore.serversAway)) { user in
+            #expect(await user.nowSees("Not connected."))
+            let banner = try #require(user.sight.views(of: KeelBannerView.self).first as? KeelBannerView)
+            guard case .lost(_, _, _, let body, let more, let button, _) = banner.state else {
+                Issue.record("another line")
+                return
+            }
+            #expect(!body.isEmpty && more == "It comes back by itself." && button.isEmpty)
+            #expect(user.sight.views(of: KeelButton.self, in: banner).compactMap { ($0 as? KeelButton)?.title } == ["Connection Settings\u{2026}"])
+            user.window.setContentSize(NSSize(width: 960, height: 640))
+            await user.settle()
+            #expect(banner.toolTip == "Not connected. \(body) It comes back by itself.")
+            try await user.click(user.button("Connection Settings\u{2026}"))
+            #expect(await user.opensWindow("settings") != nil)
+        }
+    }
+
     @Test("While IB Gateway is silent the window is there, and Settings can be used")
     func silent() async throws {
         try await AppUser.opensKeel(gateway: .silent) { user in

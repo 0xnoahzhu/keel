@@ -261,6 +261,7 @@ public final class KeelBannerView: NSView, KeelThemeable {
                reconnect == oldReconnect, settings == oldSettings {
                 // The attempts are counted while somebody presses Reconnect Now.
                 setAccessibilityLabel("\(title) \(body)")
+                needsLayout = true
                 needsDisplay = true
             } else {
                 rebuildButtons()
@@ -405,6 +406,22 @@ public final class KeelBannerView: NSView, KeelThemeable {
             cursorX -= s.width
             primaryButton.frame = CGRect(x: cursorX, y: cy - s.height * 0.5, width: s.width, height: s.height)
         }
+        // In a narrow window the end of the sentence is cut: the tooltip has all of it (`A99`).
+        let texts = shownTexts
+        let whole = 38 + texts.enumerated().reduce(0) { sum, text in
+            sum + 4 + KeelTypography.measureSingleLine(text.element, font: KeelTypography.font(.body, emphasized: text.offset == 0)).width
+        }
+        let words = whole - 4 > (primaryButton?.frame.minX ?? (bounds.width - 2)) - 8 ? texts.joined(separator: " ") : nil
+        if toolTip != words { toolTip = words }
+    }
+
+    private var shownTexts: [String] {
+        let texts: [String] = switch state {
+        case .lost(_, _, let title, let body, let rest, _, _): [title, body, rest]
+        case .restored(_, _, let title, let body, _), .accountChanged(let title, let body, _), .anotherMac(let title, let body, _, _, _),
+             .viewOnly(let title, let body, _): [title, body]
+        }
+        return texts.filter { !$0.isEmpty }
     }
 
     override public func draw(_ dirtyRect: NSRect) {

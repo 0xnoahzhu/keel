@@ -4903,7 +4903,7 @@
 "sent.quit.stay" = "不退出";
 "sent.quit.quit" = "仍然退出";
 "sent.preview.askAgain" = "重新查询";
-"sent.preview.nothingSent" = "没有发送任何订单。";
+"sent.preview.nothingSent" = "此处的订单尚未发送。";
 "sent.review.withoutWord" = "IBKR 尚未确认这笔订单：%@。此处的订单将是第二笔。";
 /* A93 */
 "options.help.thirtyDays" = "按正股的 30 天隐含波动率计算：IB 还没有给出此到期日期权自身的数字。";
@@ -5016,3 +5016,9 @@
 "alerts.status.keelWaits" = "尚未检查错过的提醒：Keel 约在 {t} 再向 IBKR 查询 K 线";
 "history.keelWaits" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限，这些约在 %@ 到。";
 "history.keelWaitsUntil" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限。K 线到%@为止，其余约在 %@ 到。";
+"sent.review.arrived" = "这笔订单已送达 IBKR：%@。此处的订单将是第二笔。";
+"outage.step.lost" = "与 IB Gateway 的连接断开";
+"outage.step.back" = "已重新连接 IB Gateway，Keel 重新请求了数据";
+"history.keelWaitsSeconds" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限，这些约 %@ 秒后到。";
+"history.keelWaitsUntilSeconds" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限。K 线到%@为止，其余约 %@ 秒后到。";
+"settings.budget.history.small" = "最近 10 分钟内 30 秒及以下 K 线的请求：{n} / {max}";

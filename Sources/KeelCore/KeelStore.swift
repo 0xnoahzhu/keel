@@ -1214,12 +1214,10 @@ public final class KeelStore {
 
     /// The orders of today that have ended at the moment on show; none on an earlier day.
     public var effectiveCompletedOrders: [CompletedOrder] {
-        if replayEngine.isReplaying {
-            guard isPortfolioKnown else { return [] }
-            return liveCompletedOrders.filter { isKnownYet($0.completedAt ?? .distantPast) }
-        }
-        let now = clock.now
-        return liveCompletedOrders.filter { $0.isOfRunningDay(at: now) }
+        // Those of the calendar day, as Filled has them (`A103`).
+        let day = newYorkDay, ended = liveCompletedOrders.filter { $0.hasEnded(onOrAfter: day) }
+        guard replayEngine.isReplaying else { return ended }
+        return isPortfolioKnown ? ended.filter { isKnownYet($0.completedAt ?? .distantPast) } : []
     }
 
     /// Look up a quote strictly by `Contract.id` (`ANSWERS.md` & `T21`), marking it `.frozen` during an outage or returning the replayed historical quote while replaying.
@@ -3261,9 +3259,7 @@ public final class KeelStore {
         guard account == shownAccount else { return logLateAnswer("readTodaysLists", account: account) }
         let known = Set(executions.map(\.fillId))
         liveExecutions = (liveExecutions.filter { !known.contains($0.fillId) } + executions).sorted { $0.timestamp > $1.timestamp }
-        // One of the evening before belongs to the trade date that runs, as a fill does.
-        let ended = Set(completed.map(\.order.id))
-        liveCompletedOrders = completed + liveCompletedOrders.filter { !ended.contains($0.order.id) && $0.isOfRunningDay(at: now) }
+        liveCompletedOrders = completed
         settlePreviewSelection()
         bumpVersion()
     }

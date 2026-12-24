@@ -328,6 +328,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         let before = disconnections
         try await passGateway()
         guard before == disconnections else { throw BrokerError.notConnected }
+        // The lists of a new connection do not have what never arrived.
+        silentOrder = nil
         if gatewayMishap == .withoutServers { return }
         hasEverConnected = true
         if !isConnectionUp && outageLostTick != nil && !isExplicitlyDisconnected {

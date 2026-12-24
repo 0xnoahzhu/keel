@@ -52,6 +52,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var exercisesSentToday = 0
     /// The orders of this contract that IBKR has not confirmed, or whose answer was lost, by their names (A95).
     var ordersWithoutWord: [String] = []
+    /// Those of them that turned out to have arrived while the review was open.
+    var ordersArrivedBeside: [String] = []
     /// Whether all of that was today: it can also have been yesterday evening.
     var areExercisesOfToday = true
     /// When the price in `quote` came. Only a review asks for it (A87).

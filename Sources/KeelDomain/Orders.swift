@@ -1602,12 +1602,9 @@ public struct OrderWhatIfPreview: Sendable, Hashable, Codable {
 }
 
 extension CompletedOrder {
-    /// The same day as that of the fills (`A103`). An end without a time was told today.
-    public func isOfRunningDay(at now: Date) -> Bool {
-        guard let completedAt else { return true }
-        let schedule = SessionSchedule.usEquities
-        return TradeDate(easternCalendarDateOf: completedAt) == TradeDate(easternCalendarDateOf: now)
-            || schedule.tradeDate(at: completedAt) == schedule.tradeDate(at: now)
+    /// Whether the order ended on this calendar day in New York or later (`A103`). An end without a time was told today.
+    public func hasEnded(onOrAfter day: TradeDate) -> Bool {
+        completedAt.map { TradeDate(easternCalendarDateOf: $0) >= day } ?? true
     }
 }
 

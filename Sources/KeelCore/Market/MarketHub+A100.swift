@@ -255,6 +255,25 @@ extension MarketHub {
 
     // MARK: - When Keel Itself Waits
 
+    /// A wait that is over in so many seconds is told in seconds.
+    nonisolated static let countedSeconds = 120.0
+
+    /// The question for a series waits for Keel's own ceiling, or does not any more: whoever shows the series says so, and the seconds
+    /// go on while nothing else changes on the screen.
+    func waitChanged() {
+        notifyChanged()
+        guard waitTask == nil, barAttention.values.contains(where: { $0.waitsUntil != nil }) else { return }
+        waitTask = Task { @MainActor [weak self, clock] in
+            while (try? await clock.sleep(seconds: 5)) != nil, let self, self.isStarted {
+                let left = self.barAttention.values.compactMap { $0.rank == .outOfSight ? nil : $0.waitsUntil?.timeIntervalSince(clock.now) }
+                    .filter { $0 > -5 }
+                guard !left.isEmpty else { break }
+                if left.contains(where: { $0 <= Self.countedSeconds + 5 }) { self.notifyChanged() }
+            }
+            self?.waitTask = nil
+        }
+    }
+
     /// About when the question for `key` leaves, when Keel holds it back because it has asked for as many candles as it may in ten
     /// minutes; `nil` when it does not wait for that.
     func barsWaitUntil(_ key: MarketBarSeriesKey) -> Date? {
@@ -267,8 +286,21 @@ extension KeelStore {
     /// Why candles are missing when Keel holds its question back, and until about when; `nil` when it does not.
     func keelWaitsNote(_ key: MarketBarSeriesKey, lastBar: Bar? = nil) -> String? {
         guard let until = market.barsWaitUntil(key) else { return nil }
-        let time = EasternWallTime(date: until).timeLabel
-        guard let lastBar else { return localizer.format("history.keelWaits", time) }
-        return localizer.format("history.keelWaitsUntil", chartDayLabel(BarStatistics.barTradeDate(of: lastBar, schedule: .usEquities)), time)
+        return localizer.keelWaits(
+            until: until, now: clock.now,
+            lastDay: lastBar.map { chartDayLabel(BarStatistics.barTradeDate(of: $0, schedule: .usEquities)) }
+        )
+    }
+}
+
+extension Localizer {
+    /// That Keel waits, for which limit and how long: the seconds of the last two minutes, the time of day of a longer wait.
+    func keelWaits(until: Date, now: Date, lastDay: String? = nil) -> String {
+        let left = until.timeIntervalSince(now)
+        let isSoon = left <= MarketHub.countedSeconds
+        let when = isSoon ? "\(max(5, Int((left / 5).rounded(.up)) * 5))" : EasternWallTime(date: until).timeLabel
+        let key = isSoon ? "Seconds" : ""
+        guard let lastDay else { return format("history.keelWaits\(key)", when) }
+        return format("history.keelWaitsUntil\(key)", lastDay, when)
     }
 }

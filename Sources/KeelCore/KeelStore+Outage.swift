@@ -18,6 +18,8 @@ struct OutageDesk {
         var endedAt: Date?
         /// Whether only IBKR's servers were away, every time.
         var wasOnlyServers: Bool
+        /// The same of the last time alone.
+        var isOnlyServersNow: Bool
     }
 
     /// An interruption that begins sooner than this after the last one belongs to it.
@@ -30,6 +32,7 @@ struct OutageDesk {
     var series: Series?
     /// The outage that is over last. The line about it leaves, its entry at the bell goes on telling what was found.
     var last: BrokerOutageRecoverySummary?
+    var lastWasOnlyServers: Bool { series?.isOnlyServersNow == true }
     var sound: Task<Void, Never>?
     var leaving: Task<Void, Never>?
 
@@ -82,10 +85,11 @@ extension KeelStore {
             series = before
             series.count += 1
             series.endedAt = nil
-            series.wasOnlyServers = series.wasOnlyServers && areServersAway
+            (series.wasOnlyServers, series.isOnlyServersNow) = (series.wasOnlyServers && areServersAway, areServersAway)
         } else {
             series = OutageDesk.Series(
-                notificationId: nextGeneratedNotificationId(prefix: "conn"), firstLostAt: lostAt, wasOnlyServers: areServersAway
+                notificationId: nextGeneratedNotificationId(prefix: "conn"), firstLostAt: lostAt, wasOnlyServers: areServersAway,
+                isOnlyServersNow: areServersAway
             )
         }
         outageDesk.series = series
@@ -109,7 +113,9 @@ extension KeelStore {
 
     /// Another word of an outage that is not over: it can have grown from IBKR's servers to IB Gateway itself.
     func outageGoesOn() {
-        if outageDesk.series?.endedAt == nil, !areServersAway { outageDesk.series?.wasOnlyServers = false }
+        guard var series = outageDesk.series, series.endedAt == nil, !areServersAway else { return }
+        (series.wasOnlyServers, series.isOnlyServersNow) = (false, false)
+        outageDesk.series = series
     }
 
     /// The connection is back: the entry says how long it was, or how often, and the line above the pages leaves after a while.

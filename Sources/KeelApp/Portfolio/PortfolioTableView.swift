@@ -800,7 +800,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             addSimpleTrack(to: &oTracks, x: &ox, id: "px", title: localizer.string("portfolio.col.price"), width: orders.price, numeric: true, decimals: Self.priceDecimals(orderPrices))
         }
         if orders.showsDistance {
-            addSimpleTrack(to: &oTracks, x: &ox, id: "dist", title: localizer.string("portfolio.col.distance"), width: KeelTypography.columnWidth(100))
+            addSimpleTrack(to: &oTracks, x: &ox, id: "dist", title: localizer.string("portfolio.col.distance"), width: orders.distance)
         }
         if orders.showsTimes {
             addSimpleTrack(to: &oTracks, x: &ox, id: "tif", title: localizer.string("portfolio.col.tif"), width: KeelTypography.columnWidth(tifW))
@@ -879,6 +879,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var quantity: CGFloat
         var price: CGFloat = 0
         var showsDistance = false
+        var distance: CGFloat = 0
         var showsTimes = false
         /// State or reason: it takes what is left.
         var last: CGFloat = 0
@@ -906,9 +907,13 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             prices.append(price)
         }
         var state: CGFloat = 0
+        // An option can stand far from its last price: "43.7% below last" is read whole, too (`A93`).
+        var distance = KeelTypography.columnWidth(100)
+        let callout = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         for entry in ordersFlatEntries {
             switch entry {
             case .working(let row):
+                distance = max(distance, room(row.distanceText, callout))
                 state = max(state, Self.widthInTwoLines(row.pendingModification?.summaryChipText ?? row.statusDetailText, font: bold.withSize(10.5)))
                 // Beside the docked panel the mark stands where the words leave room for it: the preview says it too.
                 take(row.titleText, row.isPlacedInAnotherApp && !isDockedCompact ? tag : 0, row.instrumentDisplayLabel, row.quantityText, row.priceCellText)
@@ -924,7 +929,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             : OrderColumns(order: 124, symbol: 52, quantity: 76, price: 62)
         let behind = isDockedCompact ? 0 : KeelTypography.columnWidth(128)
         let buttons = KeelTypography.columnWidth(isDockedCompact ? 148 : 146)
-        let distance = KeelTypography.columnWidth(100), times = tifWidth + KeelTypography.columnWidth(50)
+        let times = tifWidth + KeelTypography.columnWidth(50)
         // The buttons of the row stand in the empty column of the time; the state is read whole beside them.
         let leastLast = max(isDockedCompact ? 110 : 130, state + 12 + buttons - behind)
         func columns(_ needed: OrderColumns, _ usual: OrderColumns) -> OrderColumns {
@@ -1003,6 +1008,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             columns.order = max(KeelTypography.columnWidth(usual.order), columns.order - (leastLast - left()))
         }
         columns.showsDistance = options.count == 2 && shown.count == 2
+        columns.distance = options.first ?? 0
         columns.showsTimes = options.count == 2 && !shown.isEmpty
         columns.last = max(leastLast, left() - buttons)
         return columns

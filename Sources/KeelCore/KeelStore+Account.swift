@@ -284,7 +284,7 @@ extension KeelStore {
 
     /// Nobody waits any more for the answer about an order of an account that Keel has left: its notices say where to look.
     func tellOfLostAnswer(
-        _ order: OrderDraft?, in account: AccountNumber, detail key: String = "review.fact.accountChanged", quantity: Decimal? = nil,
+        _ order: OrderDraft?, in account: AccountNumber, id: String? = nil, detail key: String = "review.fact.accountChanged", quantity: Decimal? = nil,
         cancelled: [Order]
     ) async {
         let english = TradingPhrases(localizer: .english, now: clock.now)
@@ -297,7 +297,7 @@ extension KeelStore {
             soundCue: .order,
             owner: .account(account),
             item: NotificationItem(
-                id: nextGeneratedNotificationId(prefix: "ord"),
+                id: id ?? nextGeneratedNotificationId(prefix: "ord"),
                 timestamp: clock.now,
                 kind: .order,
                 symbol: order?.contract.symbol,
@@ -361,6 +361,7 @@ extension TradingWorkspace {
         unanswered = [:]
         withoutWord = [:]
         writtenDownNow = []
+        arrivedBesideReview = []
         found = []
         answers.forget()
         replacedOrders = [:]

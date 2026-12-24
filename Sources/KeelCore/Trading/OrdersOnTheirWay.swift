@@ -116,6 +116,7 @@ extension KeelStore {
                 offerAgain(sent.question.draft)
             } else {
                 await noteSentTime(of: order, at: sent.question.sentAt)
+                if ended?.outcome != .rejected { noteArrivalBesideReview(sent.question.told) }
                 // A refusal has a notice of its own.
                 if ended?.outcome != .rejected { await notify(.placed, order, id: noticeId(ofSent: id)) }
             }
@@ -133,7 +134,10 @@ extension KeelStore {
     // MARK: - What Is Said
 
     /// One notice for each order: `placed` or `did not reach IBKR` takes the place of `not confirmed yet`.
-    private func noticeId(ofSent id: String) -> String { "sent-\(id)-\(currentTradeDate.yyyymmdd)" }
+    func noticeId(ofSent id: String, at moment: Date? = nil) -> String {
+        let day = moment.map { SessionSchedule.usEquities.tradeDate(at: $0) } ?? currentTradeDate
+        return "sent-\(id)-\(day.yyyymmdd)"
+    }
 
     /// `Buy limit 184.00 × 100 NVDA placed`, or that IBKR has not confirmed it yet.
     func tellSent(_ order: Order) async {
@@ -152,12 +156,13 @@ extension KeelStore {
         )
     }
 
-    private func tellOfSentOrder(
-        _ news: OrderNotice.News, _ order: OrderDraft?, id: String, detail key: String, in account: AccountNumber, needsAction: Bool
+    func tellOfSentOrder(
+        _ news: OrderNotice.News, _ order: OrderDraft?, id: String, detail key: String, cancelled: [Order] = [], in account: AccountNumber,
+        needsAction: Bool
     ) async {
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         let detail = Localizer.english.string(key)
-        let notice = order.map { OrderNotice(news, $0, detail: detail) }
+        let notice = order.map { OrderNotice(news, $0, detail: detail, cancelledBefore: cancelled.map(OrderTicketViewModel.draft(for:))) }
         await deliverCategoryNotification(
             preferenceKind: .order,
             soundCue: .order,
@@ -181,7 +186,15 @@ extension KeelStore {
     /// Orders of this contract that are written down and have no answer: a second one like them could buy twice.
     func ordersWithoutWord(for contract: Contract) -> [String] {
         let open = trading.withoutWord.values.map(\.question.told) + trading.unanswered.values.map(\.order)
-        return open.compactMap { $0 }.filter { $0.contract.id == contract.id }.map { tradingPhrases.titleWithSize(of: $0, quantity: Decimal($0.quantity)) }.sorted()
+        return open.compactMap { $0 }.filter { $0.contract.id == contract.id }.map(name(of:)).sorted()
+    }
+
+    private func name(of order: OrderDraft) -> String { tradingPhrases.titleWithSize(of: order, quantity: Decimal(order.quantity)) }
+
+    /// A review of the same contract was opened while IBKR said nothing about this one. It is there after all: the review says so.
+    func noteArrivalBesideReview(_ order: OrderDraft?) {
+        guard let order, trading.review?.review.environment.contract.id == order.contract.id else { return }
+        trading.arrivedBesideReview.append(name(of: order))
     }
 
     /// Behind the label of an order on the chart, as long as IBKR has not shown it.
@@ -207,10 +220,9 @@ extension KeelStore {
     }
 
     private func text(of found: FoundOrder) -> String {
-        let phrases = tradingPhrases
-        let sentence = found.order.map { phrases.sentence(for: $0, quantity: Decimal($0.quantity), schedule: $0.contract.sessionSchedule(), now: clock.now, wording: .short) }
-            ?? localizer.string("sent.found.anOrder")
-        return localizer.format("sent.found.\(found.isChange ? "change." : "")\(found.fate.rawValue)", sentence)
+        // The words of its line at the bell.
+        let order = found.order.map(name(of:)) ?? localizer.string("sent.found.anOrder")
+        return localizer.format("sent.found.\(found.isChange ? "change." : "")\(found.fate.rawValue)", order)
     }
 }
 

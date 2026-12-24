@@ -85,7 +85,9 @@ struct UsingWordsOfAlertsTests {
             user.clock.advance(by: .seconds(midnight.timeIntervalSince(user.clock.now)))
             let friday = language == .english ? "Realized Dec 4" : "12\u{6708}4\u{65E5}" // Dec 4
             #expect(await user.waits { says(friday) })
-            #expect(user.store.effectiveCompletedOrders.isEmpty)
+            // Neither Filled nor Cancelled has anything of the day before, of the evening neither.
+            let ends = user.store.effectiveCompletedOrders.compactMap(\.completedAt) + user.store.shownFills.map(\.timestamp)
+            #expect(ends.allSatisfy { $0 >= midnight.addingTimeInterval(-300) }, "\(ends)")
         }
     }
 }

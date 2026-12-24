@@ -161,6 +161,8 @@ public final class MarketHub {
     var heldBars: [MarketBarSeriesKey: HeldBars] = [:]
     var calmAt: Date?
     var calmTask: Task<Void, Never>?
+    /// Tells every five seconds how long Keel still waits, while it does (`A100`).
+    var waitTask: Task<Void, Never>?
     var replayOfToday: Date?
     /// Series whose older candles are on their way because a surface wants more of them (`A100`).
     var growingBars: Set<MarketBarSeriesKey> = []
@@ -2052,7 +2054,7 @@ public final class MarketHub {
         line.pause = pause
         if key.isLive { liveBarLines[key] = line }
         // Whoever shows the series says how long Keel waits.
-        let attention = BrokerAttention(rankOfBars(key)) { [weak self] in Task { @MainActor in self?.notifyChanged() } }
+        let attention = BrokerAttention(rankOfBars(key)) { [weak self] in Task { @MainActor in self?.waitChanged() } }
         barAttention[key] = attention
         let before = abandonedBars[key]
         launchGenerationGuardedOperation(key: genKey, attention: attention) { [weak self] isCurrent in
@@ -2981,6 +2983,7 @@ public final class MarketHub {
         tradesWaits.removeAll()
         for lease in barLeasesByKey.values { lease.graceTask?.cancel() }
         calmTask?.cancel()
+        waitTask?.cancel()
         for lease in volumeByPriceLeases.values { lease.graceTask?.cancel() }
         for lease in pastSessionsLeases.values { lease.graceTask?.cancel() }
         for lease in volatilityLeases.values { lease.graceTask?.cancel() }

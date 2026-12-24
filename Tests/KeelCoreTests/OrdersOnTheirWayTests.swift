@@ -75,12 +75,19 @@ struct OrdersOnTheirWayTests {
             try await review(store, days.clock)
             let warning = store.openedReview()?.review.warnings.first { $0.id == "withoutWord" }
             #expect(warning?.mustTick == true && warning?.text.contains("NVDA") == true)
-            store.cancelReview()
+            // It stays open while the word comes.
+            store.openedReview()?.toggleWarning("withoutWord")
 
             try await days.broker.endSilence(arrives: arrives)
             try await comes("it is struck out") { try await days.kept().isEmpty }
             await store.flushBrokerEvents()
             #expect(store.trading.withoutWord.isEmpty)
+            try await comes("the review knows it") { store.openedReview()?.review.warnings.contains { $0.id == "withoutWord" } == false }
+            let line = store.openedReview()?.review.warnings.first { $0.id == "arrivedBeside" }
+            #expect((line != nil) == arrives)
+            #expect(line?.isTicked != true && line?.text.contains("NVDA") != false)
+            store.cancelReview()
+            #expect(store.trading.arrivedBesideReview.isEmpty)
             #expect(!titles(store).contains { $0.hasSuffix("not confirmed by IBKR yet") }, "The later notice takes its place.")
             #expect(titles(store).filter { $0.hasSuffix("NVDA placed") }.count == (arrives ? 1 : 0))
             #expect(titles(store).filter { $0.hasSuffix("did not reach IBKR") }.count == (arrives ? 0 : 1))
@@ -112,12 +119,35 @@ struct OrdersOnTheirWayTests {
             guard case .anotherMac(let title, _, let isProblem, _, _)? = banner else { Issue.record("\(String(describing: banner))"); return }
             #expect(title.hasPrefix("Did not reach IBKR:") && title.contains("NVDA") && isProblem, "\(title)")
             #expect(titles(next).filter { $0.hasSuffix("did not reach IBKR") }.count == 1)
+            // The line at the bell says the same, and leads to the chart where the order can be written again.
+            let line = try #require(next.notificationEntries.first { $0.item.title.hasSuffix("did not reach IBKR") }?.item)
+            #expect(title.hasSuffix(line.title.replacingOccurrences(of: " did not reach IBKR", with: "")) && line.destination == "chart", "\(title)")
             next.dismissConnectionBanner()
             #expect(next.trading.found.isEmpty)
             await next.shutdown()
             await days.broker.setConnectionUp(false)
             await sending.value
             await first.shutdown()
+        }
+    }
+
+    @Test("Not confirmed when Keel was quit: after the next start the bell has one line about the order, not the old one beside it", arguments: [true, false])
+    func oneLine(_ arrives: Bool) async throws {
+        try await days { days in
+            let first = try await days.start()
+            try await review(first, days.clock)
+            await days.broker.meetNextOrder(with: .noWord)
+            await first.confirmReview()
+            #expect(titles(first).filter { $0.contains("NVDA") && $0.hasSuffix("not confirmed by IBKR yet") }.count == 1)
+            let question = try #require(try await days.kept().first)
+            await first.shutdown()
+            if arrives { try await days.broker.endSilence(arrives: true) }
+            let next = try await days.start()
+            try await comes("the lists have told") { try await days.kept().isEmpty }
+            let ofOrder = titles(next).filter { $0.contains("NVDA") && $0.contains("170") }
+            #expect(ofOrder.count == 1 && ofOrder.first?.hasSuffix(arrives ? "placed" : "did not reach IBKR") == true, "\(ofOrder)")
+            #expect(next.notificationEntries.contains { $0.id == next.noticeId(ofSent: question.id, at: question.sentAt) })
+            await next.shutdown()
         }
     }
 

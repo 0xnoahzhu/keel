@@ -637,10 +637,12 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         if !interaction.isDraggingLine {
             interaction.syncWithModel(newModel, from: oldModel)
             if let range = interaction.goOnWithSwipe(from: oldModel, to: newModel) {
-                // Not from here: whoever hears it hands over a new model.
+                // Not from here: whoever hears it hands over a new model, and may do so once more with the place of before.
+                let start = newModel.bars[range.lowerBound].timestamp
                 Task { @MainActor [weak self] in
-                    guard let self, self.interaction.liveVisibleRange == range, self.model.bars.first == newModel.bars.first else { return }
-                    self.onViewportChange?(ChartViewportEvent(visibleRange: range))
+                    guard let self, let from = self.model.bars.firstIndex(where: { $0.timestamp == start }),
+                          self.model.bars.indices.contains(from + range.count - 1) else { return }
+                    self.onViewportChange?(ChartViewportEvent(visibleRange: from...(from + range.count - 1)))
                 }
             }
         }

@@ -4903,7 +4903,7 @@
 "sent.quit.stay" = "Keep Keel Open";
 "sent.quit.quit" = "Quit Anyway";
 "sent.preview.askAgain" = "Ask Again";
-"sent.preview.nothingSent" = "Nothing was sent.";
+"sent.preview.nothingSent" = "This order was not sent.";
 "sent.review.withoutWord" = "IBKR has not confirmed this order yet: %@. The one in this review would be a second order.";
 /* A93 */
 "options.help.thirtyDays" = "From the 30-day implied volatility of the stock: IB has given no figure of this expiry's own options yet.";
@@ -5016,3 +5016,9 @@
 "alerts.status.keelWaits" = "Missed alerts not checked yet: Keel asks IBKR for the candles again at about {t}";
 "history.keelWaits" = "Keel has asked IBKR for as many candles as it may in ten minutes. These come at about %@.";
 "history.keelWaitsUntil" = "Keel has asked IBKR for as many candles as it may in ten minutes. Candles until %@, the rest at about %@.";
+"sent.review.arrived" = "This order has reached IBKR meanwhile: %@. The one in this review would be a second order.";
+"outage.step.lost" = "The connection to IB Gateway ended";
+"outage.step.back" = "Connected to IB Gateway again; Keel asked for its data again";
+"history.keelWaitsSeconds" = "Keel has asked IBKR for as many candles as it may in ten minutes. These come in about %@ seconds.";
+"history.keelWaitsUntilSeconds" = "Keel has asked IBKR for as many candles as it may in ten minutes. Candles until %@, the rest in about %@ seconds.";
+"settings.budget.history.small" = "Requests for candles of 30 seconds or less in the last 10 minutes: {n} of {max}";

@@ -480,8 +480,24 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         arming.tradingBlockedReason = environment.gate.isAllowed ? nil : environment.gate.reason
         arming.problems = [staleReason(held: newEnvironment.heldQuantity, workingOrders: workingOrders), contractsProblem].compactMap(\.self)
         if let workingOrders { compare(with: workingOrders) }
+        followTheWord(in: newEnvironment)
         followTheMarket(in: newEnvironment)
     }
+
+    /// IBKR's word about an order of this contract came while the review stands there: its line says so, and has to be ticked anew.
+    private mutating func followTheWord(in newEnvironment: OrderTicketEnvironment) {
+        guard !arming.isSending, !isAnswerUnknown, newEnvironment.ordersWithoutWord != environment.ordersWithoutWord
+            || newEnvironment.ordersArrivedBeside != environment.ordersArrivedBeside else { return }
+        environment.ordersWithoutWord = newEnvironment.ordersWithoutWord
+        environment.ordersArrivedBeside = newEnvironment.ordersArrivedBeside
+        let lines = withoutWordWarning, before = arming.warnings
+        let changed = Set([Self.withoutWordId, Self.arrivedBesideId]).filter { id in lines.first { $0.id == id } != before.first { $0.id == id } }
+        arming.tickedWarningIds.subtract(changed)
+        arming.warnings = lines + before.filter { $0.id != Self.withoutWordId && $0.id != Self.arrivedBesideId }
+    }
+
+    private static let withoutWordId = "withoutWord"
+    private static let arrivedBesideId = "arrivedBeside"
 
     /// The limit that Keel proposed for a closing order goes along with the market. A price the user set stays, and so does one whose
     /// quote stands still; the lines above the preview say what is to be said about it.
@@ -843,9 +859,11 @@ extension OrderReviewViewModel {
 
     /// An order of this contract is out and nobody knows yet whether it arrived: this one could be the second of the same.
     private var withoutWordWarning: [ReviewWarning] {
-        let names = environment.ordersWithoutWord
-        guard !names.isEmpty, kind == .place || kind == .close || kind == .combo else { return [] }
-        return [ReviewWarning(id: "withoutWord", text: t("sent.review.withoutWord", names.joined(separator: "; ")), mustTick: true)]
+        guard kind == .place || kind == .close || kind == .combo else { return [] }
+        return [
+            (Self.withoutWordId, "sent.review.withoutWord", environment.ordersWithoutWord),
+            (Self.arrivedBesideId, "sent.review.arrived", environment.ordersArrivedBeside)
+        ].filter { !$0.2.isEmpty }.map { id, key, names in ReviewWarning(id: id, text: t(key, names.joined(separator: "; ")), mustTick: true) }
     }
 
     private func warningsOfKind() -> [ReviewWarning] {

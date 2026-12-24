@@ -732,10 +732,15 @@ public final class NotificationsViewModel {
         return NotificationTimelineStep(timeText: "", text: parts.joined(separator: " \u{00B7} "))
     }
 
+    /// IBKR's servers were away behind IB Gateway (1100), or the connection to IB Gateway itself ended.
+    private func lostStep(_ time: String, isOnlyServers: Bool) -> NotificationTimelineStep {
+        isOnlyServers ? step(time, "linkLost") : NotificationTimelineStep(timeText: time, text: localizer.string("outage.step.lost"))
+    }
+
     private func connectionTimeline(of item: NotificationItem, time: String) -> [NotificationTimelineStep] {
         // The outage that is still going on.
         if item.id == store.activeOutageNotificationId, !store.connectionState.isConnected {
-            var steps = [step(time, "linkLost")]
+            var steps = [lostStep(time, isOnlyServers: store.areServersAway)]
             if case .reconnecting(_, let attempt) = store.connectionState, attempt > 0, !store.areServersAway {
                 steps.append(triedStep(attempt))
             }
@@ -754,16 +759,19 @@ public final class NotificationsViewModel {
             }
             if found.alerts != .lookedUp { say(found.alerts == .beingLookedUp ? "outage.lookingUp" : "outage.notLookedUp") }
             let series = store.outageDesk.series
-            var steps = [step(EasternWallTime(date: recovery.lostAt).timeLabel, "linkLost")]
+            let isOnlyServers = store.outageDesk.lastWasOnlyServers
+            var steps = [lostStep(EasternWallTime(date: recovery.lostAt).timeLabel, isOnlyServers: isOnlyServers)]
             if let series, series.count > 1 {
                 let values = ["n": KeelFormat.integer(series.count), "from": PhraseBook.easternClockLabel(for: series.firstLostAt)]
                 steps.insert(NotificationTimelineStep(timeText: "", text: localizer.slotted("outage.step.times", values)), at: 0)
             }
             // Nobody tries anything while only IBKR's servers are away.
-            if series?.wasOnlyServers != true { steps.append(triedStep(recovery.retryAttempts)) }
-            return steps + [
-                step(time, recovery.subscriptionsPreservedByGateway ? "restoredKept" : "restoredAsked")
-            ] + caughtUp
+            if !isOnlyServers { steps.append(triedStep(recovery.retryAttempts)) }
+            steps.append(
+                isOnlyServers ? step(time, recovery.subscriptionsPreservedByGateway ? "restoredKept" : "restoredAsked")
+                    : NotificationTimelineStep(timeText: time, text: localizer.string("outage.step.back"))
+            )
+            return steps + caughtUp
         }
         let facts = Dictionary(item.facts.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
         func firstPart(_ label: String) -> String? {
@@ -792,12 +800,12 @@ public final class NotificationsViewModel {
             if parts.count == 2 {
                 let lostAt = item.timestamp.addingTimeInterval(-Double(parts[0] * 60 + parts[1]))
                 return [
-                    step(EasternWallTime(date: lostAt).timeLabel, "linkLost"),
+                    lostStep(EasternWallTime(date: lostAt).timeLabel, isOnlyServers: slot("span", ["serversLostFor"]) != nil),
                     step(time, "restored")
                 ]
             }
         }
-        return [step(time, "linkLost")]
+        return [lostStep(time, isOnlyServers: item.title.hasPrefix("IBKR "))]
     }
 
     private func systemTimeline(of item: NotificationItem, time: String, title: String) -> [NotificationTimelineStep] {

@@ -63,6 +63,8 @@ public struct TradingWorkspace: Sendable {
     var withoutWord: [String: OrderWithoutWord] = [:]
     /// What this run has written down and not struck out yet: no question of an earlier run, although it stands on the same disk.
     var writtenDownNow: Set<String> = []
+    /// The orders of the contract under review whose word came while the review was open: IBKR has them.
+    var arrivedBesideReview: [String] = []
     /// What the first lists said about the orders without an answer of the run before.
     var found: [FoundOrder] = []
     /// When Keel sent its orders, those of every account.
@@ -153,6 +155,7 @@ extension KeelStore {
         let held = environment.position?.quantity ?? 0
         let sent = openExercises(of: shownAccount) { $0.id == contract.id ? held : nil }.filter { $0.request.contract.id == contract.id }
         environment.ordersWithoutWord = ordersWithoutWord(for: contract)
+        environment.ordersArrivedBeside = trading.arrivedBesideReview
         environment.exercisesSentToday = sent.reduce(0) { $0 + $1.request.quantity }
         environment.areExercisesOfToday = sent.allSatisfy { EasternWallTime(date: $0.sentAt).calendarDate == EasternWallTime(date: clock.now).calendarDate }
         return environment
@@ -752,6 +755,7 @@ extension KeelStore {
         trading.review = nil
         trading.reviewSheet = nil
         trading.failedClose = nil
+        trading.arrivedBesideReview = []
         if let session { orderThreads.reviewClosed(why: session.outcome == nil ? "left" : "sent") }
         session?.cancel()
     }
@@ -880,10 +884,11 @@ extension KeelStore {
             if let draft = lost.draft, activeOrderDraft?.contract.id != draft.contract.id, parkedOrderDraftsByKey[draft.contract.id] == nil {
                 parkOrderDraft(draft, key: draft.contract.id)
             }
-            await notifyLost(lost, order: order, isChange: isChange)
+            await notifyLost(lost, id: id, order: order, isChange: isChange)
             return
         }
         guard let order else { return }
+        if session == nil { noteArrivalBesideReview(lost.order) }
         if isChange { dropPendingOrderModification(orderId: id) }
         if let session {
             session.resolve(hasArrived: true)
@@ -898,19 +903,23 @@ extension KeelStore {
         if !isChange { await noteSentTime(of: order, at: lost.sentAt) }
         // One of an earlier run can have ended while Keel was closed: the bell says how, as the banner does. An end in this run is told by
         // a message of its own.
+        let noticeId = isChange ? nil : noticeId(ofSent: id, at: lost.sentAt)
         switch order.status {
         case _ where !lost.isOfEarlierRun: await notify(isChange ? .changed : .placed, order, isUnread: true)
         case .inactive:
-            await notify(.rejected, order, tellsOrder: false, detail: order.rejectReason.map { "IBKR: \($0)." } ?? "", isUnread: true)
-        case .cancelled, .apiCancelled: await notify(.cancelled, order, isUnread: true)
-        default: await notify(isChange ? .changed : .placed, order, isUnread: true)
+            await notify(.rejected, order, id: noticeId, tellsOrder: false, detail: order.rejectReason.map { "IBKR: \($0)." } ?? "", isUnread: true)
+        case .cancelled, .apiCancelled: await notify(.cancelled, order, id: noticeId, isUnread: true)
+        default: await notify(isChange ? .changed : .placed, order, id: noticeId, isUnread: true)
         }
     }
 
     /// The lists of IBKR cannot tell any more what became of it: a notice says where to look, and nothing is offered again.
     func leaveOrderUnknown(id: String) async {
         guard let lost = trading.unanswered.removeValue(forKey: id), let account = shownAccount else { return }
-        await tellOfLostAnswer(lost.order, in: account, detail: "start.question.unknown", cancelled: lost.cancelled)
+        await tellOfLostAnswer(
+            lost.order, in: account, id: lost.isOfEarlierRun ? noticeId(ofSent: id, at: lost.sentAt) : nil, detail: "start.question.unknown",
+            cancelled: lost.cancelled
+        )
         await forgetQuestion(id, of: account)
     }
 
@@ -987,15 +996,15 @@ extension KeelStore {
     }
 
     /// An order or a change that never reached IBKR, told when its review is closed.
-    private func notifyLost(_ lost: UnansweredOrder?, order: Order?, isChange: Bool) async {
+    private func notifyLost(_ lost: UnansweredOrder, id: String, order: Order?, isChange: Bool) async {
         let english = Localizer.english
         if isChange, let order {
             await notify(.changeRefused, order, tellsOrder: false, detail: english.string("review.fact.changeNotArrived"), isUnread: true)
-        } else if let order = lost?.order, let account = shownAccount {
-            await notify(OrderNotice(
-                .notArrived, order, detail: english.string("review.fact.orderNotArrived"),
-                cancelledBefore: (lost?.cancelled ?? []).map(OrderTicketViewModel.draft(for:))
-            ), isUnread: true, in: account)
+        } else if let order = lost.order, let account = shownAccount {
+            await tellOfSentOrder(
+                .notArrived, order, id: noticeId(ofSent: id, at: lost.sentAt), detail: "review.fact.orderNotArrived", cancelled: lost.cancelled,
+                in: account, needsAction: false
+            )
         }
     }
 

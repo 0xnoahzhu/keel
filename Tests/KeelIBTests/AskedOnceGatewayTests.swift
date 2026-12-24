@@ -189,13 +189,16 @@ struct AskedOnceGatewayTests {
         await rig.end()
     }
 
-    @Test("REH-T16: running through a list asks for the first symbol and for the one where it stops, not for those between")
+    @Test("REH-T16: running through a list asks for the symbol where it stops, not for those between; what Keel holds is there meanwhile")
     func throughAList() async throws {
         let rig = try await Rig()
         let symbols = ["AAPL", "MSFT", "NVDA", "AMD", "META", "TSLA", "SPY", "QQQ"]
         func key(_ symbol: String) throws -> MarketBarSeriesKey {
             MarketBarSeriesKey(contract: try Contract.stock(symbol), interval: .minute5, extendedHours: false, isLive: true)
         }
+        // The first one is looked at for a while.
+        rig.hub.setNeeds([.bars(try key("AAPL"), count: 78)], for: .tradeChart)
+        try await rig.ready(try key("AAPL"))
         var changes: [Date] = []
         for symbol in symbols {
             changes.append(rig.broker.clock.now)
@@ -206,10 +209,9 @@ struct AskedOnceGatewayTests {
         try await rig.pass(2)
         let asked = await rig.broker.gateway.requests(named: "HistoricalDataRequest").filter { $0.text("whatToShow") == "TRADES" }
             .compactMap { $0.group("contract")?.text("symbol") }
-        // On a busy machine the clock of the rig jumps: a symbol that stood there longer may have been asked for, and the one after it
-        // is a first one again, which asks at once.
+        // On a busy machine the clock of the rig jumps: a symbol that stood there longer may have been asked for.
         let stood = changes.indices.dropLast().filter { changes[$0 + 1].timeIntervalSince(changes[$0]) > 0.3 }
-        let mayAsk = Set(stood.flatMap { [symbols[$0], symbols[$0 + 1]] } + ["AAPL", "QQQ"])
+        let mayAsk = Set(stood.map { symbols[$0] } + ["AAPL", "QQQ"])
         #expect(asked.first == "AAPL" && asked.last == "QQQ" && mayAsk.isSuperset(of: asked), "\(asked), may ask: \(mayAsk)")
         #expect(stood.count < 4, "most of them passed by quickly")
         await rig.end()
@@ -248,6 +250,49 @@ struct AskedOnceGatewayTests {
         #expect(rig.broker.clock.now.timeIntervalSince(start) < 1)
         #expect(await rig.asked.count == before)
         #expect(rig.hub.bars(window).value?.count == held)
+        await rig.end()
+    }
+
+    @Test("REH-R8: a window that wants more than the chart behind it holds asks for the older candles only, and never waits behind its twin")
+    func moreThanTheChart() async throws {
+        let rig = try await Rig()
+        let chart = Self.key(), window = Self.key(isLive: false)
+        rig.hub.setNeeds([.bars(chart, count: 200)], for: .tradeChart)
+        try await rig.ready(chart)
+        let held = try #require(rig.hub.bars(chart).value), before = await rig.asked.count
+        let start = rig.broker.clock.now
+        rig.hub.setNeeds([.bars(window, count: 2_880)], for: .alertWindow)
+        var said: [Int] = []
+        rig.hub.onChange = {
+            if rig.hub.bars(window).isReady, !rig.hub.isFetchingBars(window) { said.append(rig.hub.bars(window).value?.count ?? 0) }
+        }
+        try await rig.ready(window)
+        #expect(rig.broker.clock.now.timeIntervalSince(start) < 15, "not behind the same question")
+        // The older ones, and the Early hours of their days.
+        let asked = await Array(rig.asked.dropFirst(before))
+        #expect(asked.map(\.venue).sorted() == ["EARLY", "SMART"] && asked.allSatisfy { !$0.runs }, "\(asked)")
+        let bars = try #require(rig.hub.bars(window).value)
+        #expect(bars.count >= 2_880 && bars.count > held.count && bars.last == rig.hub.bars(chart).value?.last)
+        #expect(zip(bars, bars.dropFirst()).allSatisfy { $0.timestamp < $1.timestamp })
+        #expect(said.allSatisfy { $0 >= 2_880 }, "whoever counts is not told that all have come before they have: \(said)")
+        #expect(await rig.ended == 0)
+        await rig.end()
+    }
+
+    @Test("REH-R9: a question that has left when its page is left goes on, and whoever comes back finds the answer")
+    func leftOnTheWay() async throws {
+        let rig = try await Rig()
+        let key = Self.key(.minute1)
+        rig.hub.setNeeds([.bars(key, count: 1_560)], for: .replayBar)
+        try await rig.broker.until("asked") { await rig.asked.count == 1 }
+        rig.hub.release(.replayBar)
+        try await rig.pass(30)
+        let before = await rig.asked.count
+        rig.hub.setNeeds([.bars(key, count: 1_560)], for: .replayBar)
+        #expect(rig.hub.bars(key).isReady)
+        try await rig.pass(5)
+        #expect(await rig.asked.count == before)
+        #expect(await rig.ended == 0)
         await rig.end()
     }
 

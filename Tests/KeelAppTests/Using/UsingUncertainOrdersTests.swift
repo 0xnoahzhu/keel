@@ -88,6 +88,33 @@ struct UsingUncertainOrdersTests {
         }
     }
 
+    @Test("A95: the word comes while a second order of the same contract is under review: its line changes and has to be ticked anew")
+    func wordBesideAReview() async throws {
+        try await AppUser.opensKeel { user in
+            @MainActor func reviews() async throws {
+                await user.press("b")
+                try await user.click(user.button("Review…"))
+                #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            }
+            @MainActor func line() -> OrderReviewWarningRow? { user.store.openedReview()?.review.warnings.first { $0.text.contains("second order") } }
+            try await user.click(.row("QQQ", in: PortfolioTableView.self))
+            try await reviews()
+            await user.broker.meetNextOrder(with: .noWord)
+            try await user.confirms()
+            #expect(await user.waits { user.store.liveOpenOrders.contains(where: \.isUnconfirmed) })
+            try await reviews()
+            let before = try #require(line())
+            #expect(before.text.hasPrefix("IBKR has not confirmed this order yet:"))
+            try await user.click(.named(before.text, in: OrderReviewView.self))
+            #expect(await user.waits { line()?.isTicked == true })
+            try await user.broker.endSilence(arrives: true)
+            #expect(await user.waits { line()?.text.hasPrefix("This order has reached IBKR meanwhile:") == true })
+            let after = try #require(line())
+            #expect(!after.isTicked && user.store.openedReview()?.review.footer.isConfirmEnabled == false)
+            #expect(await user.nowSees(.named(after.text, in: OrderReviewView.self)))
+        }
+    }
+
     @Test("A95: Keel was ended before the answer: the banner names the order, and one click takes it away")
     func banner() async throws {
         let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a95-window")
@@ -104,6 +131,13 @@ struct UsingUncertainOrdersTests {
             #expect(await user.waits { !user.store.trading.found.isEmpty })
             guard case .anotherMac(let title, _, _, _, _)? = user.store.connectionBanner else { Issue.record("no banner"); return }
             #expect(title.hasPrefix("Did not reach IBKR:") && title.contains("QQQ"), "\(title)")
+            // The line at the bell says the same, and a click on it shows the chart where the order can be written again.
+            let row = "Buy limit 400.00 \u{00D7} 7 QQQ did not reach IBKR"
+            let bell = user.controller.toolbarController.bellButtonAnchor(in: user.controller.workspaceRootView)
+            try await user.click(.at(bell.midX, bell.midY))
+            #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
+            try await user.click(.named(row, in: BellPopoverBodyView.self))
+            #expect(await user.waits { user.store.navigation.page == .trade && user.store.navigation.activeSymbol == "QQQ" })
             #expect(await user.nowSees("Dismiss"))
             try await user.click("Dismiss")
             #expect(await user.waits { user.store.connectionBanner == nil })

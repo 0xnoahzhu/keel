@@ -92,6 +92,29 @@ struct KeepingTheLimitsTests {
         try await tenth.value
     }
 
+    @Test("REH-T16: volume by price does not count with the candles, and leaves when their ten minutes are used up")
+    func volumeByPriceApart() async throws {
+        let pacing = PacingScheduler(configuration: IBPacingConfiguration(initialMaxMessagesPerSecond: 1_000), clock: TestClock())
+        func ask(_ request: IBRequest, _ number: Int32) async throws {
+            try await BrokerAsker.$attention.withValue(BrokerAttention(.inFront)) { try await pacing.acquire(for: request) }
+            await pacing.historyEnded(number, isAnswered: true)
+        }
+        func volume(_ number: Int32) -> IBRequest {
+            .reqHistogramData(IBHistogramDataRequest(
+                reqId: number, contract: IBWireContract(conId: 10_000 + number, symbol: "S", secType: "STK", exchange: "SMART", currency: "USD"),
+                useRTH: true, timePeriod: "5 days"
+            ))
+        }
+        for number in Int32(1)...30 { try await ask(volume(number), number) }
+        // The clock stands still: these return at once, or never.
+        for number in Int32(101)...340 { try await ask(Self.bars(number), number) }
+        let candles = Task { try await ask(Self.bars(341), 341) }
+        await Self.waits { await pacing.queuedHistoricalRequestCount == 1 }
+        for number in Int32(401)...410 { try await ask(volume(number), number) }
+        #expect(await pacing.queuedHistoricalRequestCount == 1)
+        candles.cancel()
+    }
+
     @Test("What is out of sight takes three of the eight places, and a chart that comes then leaves at once")
     func placesForSight() async throws {
         let clock = TestClock()

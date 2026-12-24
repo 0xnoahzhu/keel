@@ -38,14 +38,16 @@ extension KeelStore {
 }
 
 extension KeelStore {
-    /// The day of IBKR's `Realized today` when it is not the running one: between midnight and the regular open, and on a day
-    /// without trading, IBKR still reports the profit of the day before, and no fill of the running day has realized anything. `nil` when it is of today, zero or not known.
+    /// The day of IBKR's `Realized today` when it is not the one of `Filled` and `Cancelled`: between midnight and the regular open, and on
+    /// a day without trading, IBKR still reports what was realized before. It is the day of the last fill that realized something, and the
+    /// trading day before when Keel knows none. `nil` when a fill of today has realized something, and for zero.
     func dayOfRealizedProfit(_ amount: Double) -> TradeDate? {
         let now = clock.now, wall = EasternWallTime(date: now), today = wall.calendarDate
         guard !replayEngine.isReplaying, abs(amount) >= 0.005,
               wall.minuteOfDay < 9 * 60 + 30 || !SessionSchedule.usEquities.isTradingDay(today),
-              !liveExecutions.contains(where: { $0.isOfRunningDay(at: now) && $0.realizedPnL != nil }) else { return nil }
-        return SessionSchedule.usEquities.previousTradingDay(before: today)
+              !todaysFills.contains(where: { $0.realizedPnL != nil }) else { return nil }
+        let last = liveExecutions.filter { $0.realizedPnL != nil }.map(\.timestamp).max()
+        return last.map { EasternWallTime(date: $0).calendarDate } ?? SessionSchedule.usEquities.previousTradingDay(before: today)
     }
 }
 

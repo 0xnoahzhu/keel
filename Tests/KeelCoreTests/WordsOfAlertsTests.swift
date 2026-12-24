@@ -184,6 +184,38 @@ struct WordsOfAlertsTests {
         }
     }
 
+    @Test("R14: a sale and a cancellation of late evening are both of the day before after midnight, and the profit names that day")
+    func lateEvening() async throws {
+        let evening = TradeDate(year: 2026, month: 12, day: 22), clock = TestClock(now: evening.easternDate(hour: 23, minute: 50))
+        let broker = OtherMarketBroker(clock: clock, mode: .silent), contract = OtherMarketBroker.contract(for: "ZZTA")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("keel-a103-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try KeelStore(broker: broker, clock: clock, diskStore: DiskStore(rootDirectory: root), effects: .silent())
+        try await store.start()
+        await store.flushBrokerEvents()
+        let account = OtherMarketBroker.accountId
+        let order = try Order(
+            id: "late", orderId: 91, accountId: account, contract: contract, side: .buy, orderType: "LMT", totalQuantity: 1, limitPrice: 1,
+            tif: .day, status: .cancelled
+        )
+        let ended = CompletedOrder(order: order, completedAt: evening.easternDate(hour: 22, minute: 55))
+        await broker.emit(.executionRecorded(try OrderExecution(
+            execId: "late.01", orderId: 92, accountId: account, contract: contract, side: .sell, quantity: 5, price: 180, venue: "OVERNIGHT",
+            timestamp: evening.easternDate(hour: 23, minute: 48), commission: 1, realizedPnL: 343.1
+        )))
+        await broker.emit(.ordersSnapshot(accountId: account, open: [], completed: [ended]))
+        await store.flushBrokerEvents()
+        #expect(store.effectiveCompletedOrders.map(\.order.id) == ["late"] && store.shownFills.contains { $0.execId == "late.01" })
+        #expect(store.dayOfRealizedProfit(343.1) == nil)
+
+        // Before Keel has asked the broker again, which is a moment after midnight.
+        clock.advance(by: .seconds(15 * 60))
+        #expect(!store.liveCompletedOrders.isEmpty && store.effectiveCompletedOrders.isEmpty)
+        #expect(!store.shownFills.contains { $0.execId == "late.01" })
+        #expect(store.dayOfRealizedProfit(343.1) == evening)
+        await store.shutdown()
+    }
+
     @Test("R12: the running day is not called missing")
     func runningDay() {
         let words = HistoryWords(localizer: .english), day = { TradeDate(year: 2026, month: 12, day: $0) }

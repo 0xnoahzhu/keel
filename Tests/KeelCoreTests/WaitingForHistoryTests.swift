@@ -59,8 +59,56 @@ struct WaitingForHistoryTests {
             chart = await store.tradeChartViewModel(box: Market.box)
             #expect(chart.historyNote
                 == "Keel has asked IBKR for as many candles as it may in ten minutes. Candles until Mon, May 17, the rest at about \(time).")
+            // The last two minutes are counted, and the seconds go on although nothing else changes.
+            store.market.barAttention[key]?.waits(until: store.clock.now.addingTimeInterval(93))
+            for _ in 0..<20 { await Task.yield() }
+            #expect(await store.tradeChartViewModel(box: Market.box).historyNote
+                == "Keel has asked IBKR for as many candles as it may in ten minutes. Candles until Mon, May 17, the rest in about 95 seconds.")
+            var isTold = false
+            let observer = store.addObserver { isTold = true }
+            for _ in 0..<12 {
+                market.clock.advance(by: .seconds(5))
+                for _ in 0..<20 { await Task.yield() }
+            }
+            #expect(isTold)
+            store.removeObserver(observer)
+            #expect(await store.tradeChartViewModel(box: Market.box).historyNote?.hasSuffix("the rest in about 35 seconds.") == true)
             store.market.barAttention[key]?.waits(until: nil)
             #expect(await store.tradeChartViewModel(box: Market.box).historyNote == "Waiting for IB history\u{2026} Candles until Mon, May 17.")
+        }
+    }
+
+    @Test("A100: the sentence that Keel waits is there in both languages, in seconds at the end", arguments: [SupportedLanguage.english, .simplifiedChinese])
+    func bothLanguages(language: SupportedLanguage) {
+        let localizer = Localizer(language: language), now = Date(timeIntervalSince1970: 1_800_000_000)
+        for (seconds, day) in [(420.0, nil), (420, "Mon"), (31, nil), (31, "Mon"), (-3, nil)] as [(Double, String?)] {
+            let until = now.addingTimeInterval(seconds)
+            let text = localizer.keelWaits(until: until, now: now, lastDay: day)
+            #expect(text.contains("IBKR") && !text.contains("history.") && !text.contains("%"))
+            #expect(text.contains(seconds > 120 ? EasternWallTime(date: until).timeLabel : seconds > 0 ? "35" : "5"), "\(text)")
+            #expect(day == nil || text.contains("Mon"))
+        }
+    }
+
+    @Test("A100: a stock that was quiet while the panel was closed has its running candles when it opens again")
+    func quietStockInPeek() async throws {
+        try await Market.withStore { market in
+            let store = market.store
+            store.setSelection(.symbol("ZZTA"))
+            store.openPeek()
+            _ = await store.settledPeekPanel()
+            let running = try #require(store.market.barLeasesByKey.keys.first { $0.contract.id == Self.contract.id && $0.isLive })
+            store.closePeek()
+            store.updatePeekMarketNeeds()
+            market.clock.advance(by: .seconds(60))
+            for _ in 0..<40 { await Task.yield() }
+            store.openPeek()
+            store.updatePeekMarketNeeds()
+            #expect(store.market.barLeasesByKey[running]?.isLiveSubscribed == true)
+            let data = PeekMarketData(
+                needs: [.bars(running, count: 100)], hub: store.market, replayDate: nil, staleAsOf: store.stalePeekReadings()
+            )
+            #expect(!data.isIncomplete, "\(store.stalePeekReadings())")
         }
     }
 

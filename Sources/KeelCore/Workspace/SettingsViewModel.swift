@@ -1285,10 +1285,10 @@ public final class SettingsViewModel {
 
     private var budgetSections: [SettingsSection] {
         let budget = store.dataBudget
-        func meter(_ id: String, used: Int, limit: Int) -> SettingsRow {
+        func meter(_ id: String, words: String? = nil, used: Int, limit: Int) -> SettingsRow {
             SettingsRow(
                 id: "budget.\(id)",
-                label: text("budget.\(id)", ["n": KeelFormat.integer(used), "max": KeelFormat.integer(limit)]),
+                label: text("budget.\(words ?? id)", ["n": KeelFormat.integer(used), "max": KeelFormat.integer(limit)]),
                 help: text("budget.\(id).help"),
                 control: .meter(SettingsMeter(
                     fraction: limit > 0 ? min(1, Double(used) / Double(limit)) : 0,
@@ -1303,7 +1303,8 @@ public final class SettingsViewModel {
                 meter("depth", used: budget.depthLinesUsed, limit: budget.depthLinesLimit),
                 meter("ticks", used: budget.tickByTickStreamsUsed, limit: budget.tickByTickStreamsLimit),
                 meter("scanners", used: budget.scannersUsed, limit: budget.scannersLimit),
-                meter("history", used: budget.historyRequestsLast10Min, limit: budget.historyRequestsPer10MinLimit)
+                // IBKR counts the small candles only; the simulated market counts all of them.
+                meter("history", words: store.isDemo ? nil : "history.small", used: budget.historyRequestsLast10Min, limit: budget.historyRequestsPer10MinLimit)
             ]),
             section("subscriptions", [
                 row("budget.books", .info(held.isEmpty ? text("budget.books.none") : localizer.list(held))),

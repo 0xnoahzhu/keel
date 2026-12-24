@@ -127,6 +127,8 @@ internal struct PeekMarketData: Sendable {
     private var volatilityBySymbol: [String: (implied: Double?, realized: Double?)] = [:]
     private var barsByKey: [MarketBarSeriesKey: MarketReading<[Bar]>] = [:]
     private var keptBarsByKey: [MarketBarSeriesKey: [Bar]] = [:]
+    /// Until when Keel itself holds a question for candles back (`A100`).
+    private var waitsUntilByKey: [MarketBarSeriesKey: Date] = [:]
     private var booksBySymbol: [String: MarketReading<OrderBookSnapshot>] = [:]
     private var tradesBySymbol: [String: MarketReading<[TradePrint]>] = [:]
     private var symbolsWaitingForTrades: Set<String> = []
@@ -173,9 +175,14 @@ internal struct PeekMarketData: Sendable {
                 contracts[contract.symbol] = contracts[contract.symbol] ?? contract
                 note(reading)
             case .bars(let key, _):
-                let reading = current(hub.bars(key), of: need)
+                // A series that went on running while the panel was away has not stopped, also when the stock was quiet (`A100`).
+                let runsOn = key.isLive && hub.barLeasesByKey[key]?.isLiveSubscribed == true && !hub.isFetchingBars(key)
+                let reading = runsOn ? hub.bars(key) : current(hub.bars(key), of: need)
                 barsByKey[key] = reading
-                if case .waiting = reading { keptBarsByKey[key] = hub.keptBars(key) }
+                if case .waiting = reading {
+                    keptBarsByKey[key] = hub.keptBars(key)
+                    waitsUntilByKey[key] = hub.barsWaitUntil(key)
+                }
                 if key.contract.kind != .option {
                     contracts[key.contract.symbol] = contracts[key.contract.symbol] ?? key.contract
                 }
@@ -258,6 +265,10 @@ internal struct PeekMarketData: Sendable {
             return .waiting
         }
         return barsByKey[series.request(for: contract, replayDate: replayDate).key] ?? .waiting
+    }
+
+    func waitsUntil(_ series: PeekBarSeries, _ symbol: String) -> Date? {
+        contracts[symbol].flatMap { waitsUntilByKey[series.request(for: $0, replayDate: replayDate).key] }
     }
 
     /// The bars, or the finished ones that Keel has while the answer is on its way: for a line over many days, not for numbers.
@@ -472,7 +483,8 @@ extension PeekBuildContext {
     /// Why a chart has no line: its bars are on their way, IB refused them, or IB has none.
     func chartStatus(_ series: PeekBarSeries, _ symbol: String) -> String {
         switch market.bars(series, symbol) {
-        case .waiting: return phraseBook.waitingHistory
+        case .waiting:
+            return market.waitsUntil(series, symbol).map { localizer.keelWaits(until: $0, now: present.now) } ?? phraseBook.waitingHistory
         case .refused(let error): return localizer.refusalSentence(error, now: present.now)
         case .ready: return localizer.string("peek.chart.noBars")
         }

@@ -102,18 +102,23 @@ struct A19VisibleNeedsTests {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: atTop ? document.frame.height - scroll.contentView.bounds.height : 0))
             scroll.reflectScrolledClipView(scroll.contentView)
             let after = Set(page.chainTableView.visibleStrikes)
+            // The header speaks of the options at the money, wherever the chain was scrolled to (`A93`).
+            let head = Set(store.market.needs(for: .optionChainHead).compactMap {
+                if case .quote(let contract) = $0 { contract.option?.strike } else { nil }
+            })
+            #expect(head.count == 1)
             #expect(after != shown)
             #expect(optionQuotes(store) == shown, "While the chain moves nothing is asked.")
             let clock = try #require(store.clock as? TestClock)
-            for _ in 0..<200 where optionQuotes(store) != after {
+            for _ in 0..<200 where optionQuotes(store) != after.union(head) {
                 clock.advance(by: .milliseconds(50))
                 try await Task.sleep(for: .milliseconds(1))
             }
-            #expect(optionQuotes(store) == after, "It rests: the rows in view, and no others.")
+            #expect(optionQuotes(store) == after.union(head), "It rests: the rows in view and what the header needs, and no others.")
 
             _ = await store.dispatchCommand(.charts)
             await settle()
-            #expect(store.market.needs(for: .optionChain).isEmpty)
+            #expect(store.market.needs(for: .optionChain).isEmpty && store.market.needs(for: .optionChainHead).isEmpty)
         }
     }
 

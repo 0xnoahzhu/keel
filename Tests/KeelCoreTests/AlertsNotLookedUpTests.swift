@@ -153,6 +153,35 @@ struct AlertsNotLookedUpTests {
         await f.close()
     }
 
+    @Test("REH-X7: when the history or the connection is back, what was not looked up is looked up at once, not after the pause", arguments: [true, false])
+    func atOnce(isFarm: Bool) async throws {
+        let closed = Self.start.addingTimeInterval(-3_600)
+        let f = try await Fixture([try make(.risesAbove, [.value: .number(190)])], at: Self.start, watchedUntil: closed)
+        await f.broker.setBars(bars([186, 188, 191, 189, 187], from: closed.addingTimeInterval(600)), for: "ZZTA", interval: .minute1)
+        await f.broker.failBars(for: "ZZTA", interval: .minute1, with: Self.silence)
+        try await f.start()
+        // Five questions without an answer: the next one would come after five minutes.
+        await f.wait(600)
+        #expect(try #require(f.store.alertWatch.nextLook).timeIntervalSince(f.clock.now) > 60)
+        #expect(try await f.missed().isEmpty)
+        await f.broker.failBars(for: "ZZTA", interval: .minute1, with: nil)
+        if isFarm {
+            func farm(_ state: BrokerFarmConnectivity) -> BrokerDataFarmStatus {
+                BrokerDataFarmStatus(name: "ushmds", connectivity: state, statusCode: state == .broken ? 2_105 : 2_106, detail: "")
+            }
+            f.store.market.historyFarmChanged([farm(.broken)])
+            #expect(try await f.missed().isEmpty)
+            f.store.market.historyFarmChanged([farm(.connected)])
+        } else {
+            f.store.alertWatch.gap = AlertWatching.Gap(start: f.clock.now, isOutage: true)
+            f.store.searchForMissedAlerts()
+        }
+        await f.settle()
+        #expect(try await f.missed().count == 1)
+        #expect(f.store.alertWatch.nextLook == nil && f.store.alertWatch.notLookedUp.isEmpty)
+        await f.close()
+    }
+
     @Test("An alert that was changed or turned off while the history was away is not told for what its former level missed")
     func changedMeanwhile() async throws {
         let closed = Self.start.addingTimeInterval(-3_600)

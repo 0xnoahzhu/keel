@@ -122,7 +122,8 @@ struct WhatAnOutageSaysTests {
         f.clock.advance(seconds: 19)
         await f.comeBack(lostAt: lostAt)
         await f.price(187)
-        for _ in 0..<12 {
+        // The line leaves after a minute.
+        for _ in 0..<11 where !f.body.contains("came true") {
             f.clock.advance(seconds: 5)
             await f.settle()
         }
@@ -173,6 +174,7 @@ struct WhatAnOutageSaysTests {
         await f.pass(10)
         #expect(f.store.connectionBanner == nil)
         let model = NotificationsViewModel(store: f.store)
+        model.chooseCategory(.all)
         await model.select(try #require(try await f.entries().first).id)
         #expect(model.reader(width: 1_000)?.timeline.last?.text == "Nothing was missed")
 
@@ -202,8 +204,11 @@ struct WhatAnOutageSaysTests {
         #expect(!chinese.title(of: entry).contains("lost") && chinese.title(of: entry).contains("3"))
         #expect(!chinese.body(of: entry).contains("time") && chinese.body(of: entry).contains(first))
         let model = NotificationsViewModel(store: f.store)
+        model.chooseCategory(.all)
         await model.select(entry.id)
         #expect(model.reader(width: 1_000)?.timeline.first?.text == "3 interruptions since \(first). The last one:")
+        let steps = model.reader(width: 1_000)?.timeline.map(\.text) ?? []
+        #expect(steps.contains("The connection to IB Gateway ended") && !steps.contains { $0.contains("1100") || $0.contains("1101") }, "\(steps)")
 
         // One that lasts is heard, once.
         await f.interrupt(for: 20)

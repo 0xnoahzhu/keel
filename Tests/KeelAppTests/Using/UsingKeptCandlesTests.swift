@@ -52,6 +52,30 @@ struct UsingKeptCandlesTests {
         }
     }
 
+    @Test("REH-T19: one swipe past the oldest candle moves the chart as soon as older ones have come, and the store knows where it is")
+    func firstSwipeMoves() async throws {
+        try await AppUser.opensKeel { user in
+            user.marketMoves = false
+            try await user.chooses("View", "Trade")
+            try await user.click("5 minutes")
+            await user.store.market.settled()
+            await user.waits(.seconds(1))
+            let chart = user.controller.tradePageViewController.chartCanvasView
+            #expect(chart.currentLayout.frame.fromIndex == 0)
+            let first = try #require(chart.model.bars.first?.timestamp), shown = chart.currentLayout.frame.visibleCount
+            let step = chart.currentLayout.frame.step
+            chart.simulateScroll(deltaX: step * 20, deltaY: 0, at: CGPoint(x: 300, y: 100))
+            await user.store.market.settled()
+            #expect(await user.waits { chart.model.bars[chart.currentLayout.frame.fromIndex].timestamp < first })
+            await user.waits(.seconds(1))
+            let place = try #require(chart.model.bars.firstIndex { $0.timestamp == first })
+            let from = chart.currentLayout.frame.fromIndex
+            #expect(from < place && from >= place - 21, "\(from), \(place)")
+            #expect(chart.currentLayout.frame.visibleCount == shown)
+            #expect(user.store.tradeChartState.instance().viewedPart?.firstBar == chart.model.bars[from].timestamp)
+        }
+    }
+
     @Test("A chart that shows all it has gets older candles when the wheel goes on, sideways or by zooming out", arguments: [true, false])
     func olderCandlesFromTheLeftEnd(isSideways: Bool) async throws {
         try await AppUser.opensKeel { user in

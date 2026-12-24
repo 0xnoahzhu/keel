@@ -160,15 +160,15 @@ struct AlertSentenceTests {
         #expect(mark.calendarDate == friday && mark.shortMomentLabel == "Dec 18 10:00 PM")
     }
 
-    @Test("R14: an order that was cancelled the day before is of today only while its trade date runs")
+    @Test("R14: an order that was cancelled the day before is not of today after midnight, whatever its trade date")
     func cancelledOfToday() throws {
         let order = try Order(
             id: "o1", orderId: 1, accountId: "DU0000000", contract: Contract.stock("NVDA"), side: .buy, orderType: "LMT", totalQuantity: 1,
             limitPrice: 1, tif: .day, status: .cancelled
         )
         let ended = CompletedOrder(order: order, completedAt: at(14, 0)), evening = CompletedOrder(order: order, completedAt: at(22, 55))
-        let afterMidnight = at(0, 5, on: Self.tue.addingCalendarDays(1))
-        #expect(ended.isOfRunningDay(at: at(23, 0)) && !ended.isOfRunningDay(at: afterMidnight))
-        #expect(evening.isOfRunningDay(at: afterMidnight) && CompletedOrder(order: order).isOfRunningDay(at: afterMidnight))
+        let next = Self.tue.addingCalendarDays(1)
+        #expect(ended.hasEnded(onOrAfter: Self.tue) && evening.hasEnded(onOrAfter: Self.tue))
+        #expect(!ended.hasEnded(onOrAfter: next) && !evening.hasEnded(onOrAfter: next) && CompletedOrder(order: order).hasEnded(onOrAfter: next))
     }
 }

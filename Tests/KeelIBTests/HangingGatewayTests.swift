@@ -185,7 +185,7 @@ struct HangingGatewayTests {
         try await Self.openLine(rig)
         await rig.gateway.hang()
         let before = await rig.log.count
-        _ = await rig.gateway.jump("NVDA", to: 170)
+        await rig.gateway.trade("NVDA", price: 170)
         try? await Task.sleep(for: .milliseconds(30))
         #expect(await rig.log.count == before)
         let heard = try await rig.heard { await rig.gateway.resume() }
