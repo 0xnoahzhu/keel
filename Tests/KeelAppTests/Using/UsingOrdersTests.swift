@@ -796,6 +796,8 @@ struct UsingOrdersTests {
             #expect(await user.waits { user.workingOrder("NVDA", .gtd) != nil })
             #expect(user.workingOrder("NVDA", .gtd)?.goodTillDate == "20261211")
 
+            // A Return within a second of the one that confirmed is taken for its repetition (A87), and this hand can be that quick.
+            try await Task.sleep(for: .seconds(1.1))
             try await user.changes("Buy limit 180.00", to: "181")
             #expect(await user.waits { user.workingOrder("NVDA", .gtd)?.limitPrice == 181 })
             #expect(user.workingOrder("NVDA", .gtd)?.goodTillDate == "20261211")

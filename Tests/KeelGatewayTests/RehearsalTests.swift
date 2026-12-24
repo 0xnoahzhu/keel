@@ -81,9 +81,9 @@ struct RehearsalGuardTests {
         }
     }
 
-    private static func connects(_ rehearsal: Rehearsal, host: String = Rehearsal.host, port: Int) async -> (error: BrokerError?, broker: any KeelBroker & BrokerGatewayControl) {
+    static func connects(_ rehearsal: Rehearsal?, host: String = Rehearsal.host, port: Int) async -> (error: BrokerError?, broker: any KeelBroker & BrokerGatewayControl) {
         let broker = GatewayMarket.broker(
-            place: GatewayPlace(host: host, port: port, clientId: 41), isReadOnly: false, isForced: !rehearsal.maySend, autoReconnect: false,
+            place: GatewayPlace(host: host, port: port, clientId: 41), isReadOnly: false, isForced: rehearsal?.maySend != true, autoReconnect: false,
             clock: SystemClock(), log: .silent, rehearsal: rehearsal
         )
         do { try await broker.connect() } catch { return (error as? BrokerError, broker) }
@@ -114,6 +114,37 @@ struct RehearsalGuardTests {
         await broker.disconnect()
         await listener.end()
         await gateway.shutDown()
+    }
+}
+
+@Suite("A118: the invented accounts count only in a rehearsal with orders")
+struct InventedAccountsTests {
+    @Test("The usual rule lets both of them in as paper accounts, so the exception opens nothing that is shut otherwise")
+    func narrower() throws {
+        for name in Rehearsal.accounts { #expect(try AccountNumber(name).mode == .paper) }
+    }
+
+    /// `nil` is every run that a person opens; without the hand the same words mean nothing.
+    @Test("Without the hidden hand, and in a copy that only reads, the usual rule holds: any paper login, and never one with a live account", arguments: [
+        ("DU0000001", true), ("DU0000000,DU0000002", true), ("DU0000000,U0000000", false), ("U0000001", false)
+    ])
+    func usualRule(_ accounts: String, _ isPaper: Bool) async throws {
+        for (word, hand) in [("orders", nil), ("", "/hand"), ("orders", "/hand")] as [(String, String?)] {
+            let gateway = MockGateway(WireScenarioBuilder.paperDay(), clock: SystemClock(), limits: .none)
+            await gateway.setAccountsList(accounts)
+            let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
+            let words = environment("\(listener.port) \(word)".trimmingCharacters(in: .whitespaces), hand: hand)
+            let run = Rehearsal(environment: words)
+            #expect((run != nil) == (hand != nil) && run?.maySend ?? false == (hand != nil && word == "orders"))
+            let (error, broker) = await RehearsalGuardTests.connects(run, port: listener.port)
+            // None of these logins is the one of a rehearsal.
+            let isLetIn = isPaper && run?.maySend != true
+            #expect(error == (isLetIn ? nil : .gatewayProblem(.notPaper)), "\(accounts), \(words)")
+            #expect(await broker.connectionState().isConnected == isLetIn, "\(accounts), \(words)")
+            await broker.disconnect()
+            await listener.end()
+            await gateway.shutDown()
+        }
     }
 }
 

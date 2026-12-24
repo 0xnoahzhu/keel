@@ -96,7 +96,7 @@ struct A19BrokerDataTests {
         try await Fixture.run { f in
             await f.store.selectSymbol("ZZTA", page: .trade, tradeSubView: .chart)
             #expect(f.details.book.unavailableMessage == Localizer.english.string("detail.book.loading"))
-            #expect(f.details.tape.unavailableMessage == "\u{2014}")
+            #expect(f.details.tape.unavailableMessage == Localizer.english.string("detail.tape.loading"))
             #expect(f.details.tape.rows.isEmpty)
 
             await f.openDetails("ZZTA", .book)
