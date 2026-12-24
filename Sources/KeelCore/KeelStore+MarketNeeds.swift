@@ -211,8 +211,10 @@ extension KeelStore {
         if list.isScanner || overlays.popover?.id == WatchlistPickerPopoverViewModel.popoverId {
             plan.add(.scannerDescriptors, to: .watchlist)
         }
+        // A scan names the contracts of its rows, and a row shows nothing else of them. Their details are asked for when a row is opened: fifty
+        // questions at once took IBKR 83 seconds on the paper Gateway, and whatever else wanted a contract waited behind them.
         for symbol in list.symbols {
-            plan.add(symbol: symbol, to: .watchlist)
+            plan.add(symbol: symbol, to: .watchlist, withFacts: !list.isScanner)
         }
     }
 
@@ -371,10 +373,12 @@ struct MarketNeedPlan {
     }
 
     /// The facts and the quote of a symbol; only the facts while nobody knows whether it is a stock, an ETF or an index.
-    mutating func add(symbol: String, to surface: MarketSurface, isAlert: Bool = false) {
+    /// - Parameter withFacts: `false` leaves the facts of a known contract to whoever shows them.
+    mutating func add(symbol: String, to surface: MarketSurface, isAlert: Bool = false, withFacts: Bool = true) {
         guard !symbol.isEmpty else { return }
-        add(.facts(symbol), to: surface)
-        guard let contract = store.market.knownContract(symbol) else {
+        let known = store.market.knownContract(symbol)
+        if withFacts || known == nil { add(.facts(symbol), to: surface) }
+        guard let contract = known else {
             unresolved.insert(SymbolDirectory.normalizeSymbol(symbol))
             return
         }

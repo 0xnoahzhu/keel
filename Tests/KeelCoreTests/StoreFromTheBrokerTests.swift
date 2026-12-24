@@ -203,6 +203,23 @@ struct StoreFromTheBrokerTests {
         await f.close()
     }
 
+    @Test("the rows of a scan ask for prices only, and the one that is opened for its contract")
+    func scannerRowsAskForNoDetails() async throws {
+        let f = try await makeFixture()
+        func withDetails() -> [String] { ["ZZTA", "QRNX", "VLTX", "KLYR", "BRMX", "ZNTH", "MVRK"].filter { f.store.market.facts($0).value != nil } }
+        let before = withDetails()
+        #expect(!before.contains("BRMX"))
+        _ = try #require(await f.store.createWatchlistScanner(preset: .topPercentGainers))
+        await f.store.market.settled()
+        let rows = await f.store.watchlistViewModel().rows
+        #expect(rows.first { $0.symbol == "BRMX" }?.cells.first?.text != KeelFormat.emDash)
+        #expect(withDetails() == before, "fifty at once took the paper Gateway 83 seconds")
+        await f.store.selectSymbol("BRMX", page: .trade, tradeSubView: .chart)
+        await f.store.market.settled()
+        #expect(withDetails().contains("BRMX"))
+        await f.close()
+    }
+
     // MARK: - Search
 
     @Test("a search shows the symbols of the lists at once and what IB finds after them")
