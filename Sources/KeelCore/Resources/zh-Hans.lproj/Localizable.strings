@@ -902,7 +902,7 @@
 "settings.group.bracket" = "止损与止盈";
 "settings.group.notify" = "通知我";
 "settings.group.alerts" = "提醒";
-"settings.group.macOS" = "macOS";
+"settings.group.macOS" = "系统通知";
 "settings.group.unlock" = "解锁";
 "settings.group.lockStocks" = "锁屏股票";
 "settings.group.aboutLock" = "关于锁定";
@@ -914,13 +914,13 @@
 "settings.theme.auto" = "自动";
 "settings.theme.light" = "浅色";
 "settings.theme.dark" = "深色";
-"settings.theme.auto.help" = "自动模式跟随 macOS。";
-"settings.theme.light.help" = "无论 macOS 如何，Keel 都保持浅色。";
-"settings.theme.dark.help" = "无论 macOS 如何，Keel 都保持深色。";
+"settings.theme.auto.help" = "自动模式跟随系统。";
+"settings.theme.light.help" = "无论系统如何，Keel 都保持浅色。";
+"settings.theme.dark.help" = "无论系统如何，Keel 都保持深色。";
 "settings.launch" = "启动时打开";
 "settings.launch.last" = "上次的页面";
 "settings.language" = "语言";
-"settings.language.system" = "跟随 macOS";
+"settings.language.system" = "跟随系统";
 "settings.candles" = "K 线";
 "settings.candles.hollow" = "阳线空心";
 "settings.candles.filled" = "全部实心";
@@ -982,16 +982,16 @@
 "settings.notify.sys" = "Keel 与 IB Gateway 消息";
 "settings.notify.margin" = "IB 保证金警告（按 IB 原文显示）";
 "settings.notify.column.inKeel" = "Keel 内";
-"settings.notify.column.macOS" = "macOS";
+"settings.notify.column.macOS" = "系统";
 "settings.notify.column.sound" = "声音";
 "settings.notify.label.inKeel" = "{kind}：Keel 内";
-"settings.notify.label.macOS" = "{kind}：macOS 通知";
+"settings.notify.label.macOS" = "{kind}：系统通知";
 "settings.notify.label.sound" = "{kind}：声音";
 "settings.notify.note.inKeel" = "{kind}（Keel 内）";
-"settings.notify.note.macOS" = "{kind}（macOS 通知）";
+"settings.notify.note.macOS" = "{kind}（系统通知）";
 "settings.notify.note.sound" = "{kind}（声音）";
 "settings.notify.connection.fixed" = "连接中断总会在 Keel 中显示。";
-"settings.notify.macOS.off" = "请先在下方开启 macOS 通知。";
+"settings.notify.macOS.off" = "请先在下方开启系统通知。";
 "settings.alerts.repeat" = "新提醒的响铃方式";
 "settings.alerts.hours" = "新提醒的监控时段";
 "settings.alerts.quiet" = "响后静默时间";
@@ -1003,7 +1003,7 @@
 "settings.alerts.focus" = "专注模式下仍允许提醒";
 "settings.alerts.focus.help" = "以即时通知发送，允许此类通知的专注模式会让它们响。";
 "settings.alerts.missed" = "告诉我 Keel 关闭期间错过的提醒";
-"settings.macOS.send" = "Keel 在后台时发送 macOS 通知";
+"settings.macOS.send" = "Keel 在后台时发送系统通知";
 "settings.macOS.kept" = "在这台 Mac 上保留";
 "settings.macOS.kept.one" = "{n} 天";
 "settings.macOS.kept.many" = "{n} 天";
@@ -2216,7 +2216,7 @@
 "peek.several.colNetLiq" = "净值占比";
 
 /* A16 */
-"settings.macOS.denied.help" = "已在 macOS“系统设置 › 通知”中为 Keel 关闭。";
+"settings.macOS.denied.help" = "已在“系统设置 › 通知”中为 Keel 关闭。";
 /* A14 */
 "palette.fact.value.day" = "当日有效";
 /* A10 */
@@ -3730,7 +3730,7 @@
 "review.fact.lessThanOneShare" = "你持有 %@ 股 %@。不足一股的部分，IBKR 只在自己的 App 里卖出。";
 "review.bracket.stopLimit" = "止损 %@，随后限价 %@";
 /* A47 */
-"settings.macOS.hideBalances" = "macOS 通知中不显示余额和持仓";
+"settings.macOS.hideBalances" = "系统通知中不显示余额和持仓";
 "settings.macOS.hideBalances.help" = "在锁定或共享的屏幕上，别人可能会看到。";
 "settings.bracket.stop.help" = "可以填价格的百分比，如 2%，或每股美元金额，如 $3。";
 "settings.bracket.target.help" = "可以填价格的百分比，如 4%；止损距离的倍数，如 2R；或每股美元金额，如 $6。";
@@ -3965,7 +3965,7 @@
 "start.triesAgain" = "Keel 会继续尝试。";
 "start.alertsWait" = "未连接：连上 IB Gateway 后更新距离。";
 "start.folder.title" = "Keel 无法使用它的文件夹";
-"start.folder.text" = "Keel 把设置、列表和提醒存放在 %@，但 macOS 不允许访问：%@";
+"start.folder.text" = "Keel 把设置、列表和提醒存放在 %@，但系统不允许访问：%@";
 "start.folder.quit" = "退出";
 "start.question.unknown" = "IBKR 答复之前连接中断了，而 IBKR 的列表从美东时间午夜开始，无法说明这笔订单的结果。重新发送之前，请先查看活动报表。";
 "start.question.notKept" = "IBKR 答复之前连接中断了，Keel 也没能把这件事记下来。重新发送之前，请先在“挂单”和“已成交”中查找这笔订单。";
@@ -4021,7 +4021,7 @@
 "gateway.fact.refused" = "IB Gateway 拒绝了连接。";
 "gateway.fact.noAnswer" = "IB Gateway 没有及时响应。";
 "gateway.fact.unknownName" = "找不到这个名称的电脑。";
-"gateway.fact.localNetwork" = "无法连接到 IB Gateway，或 macOS 不允许 Keel 使用本地网络。";
+"gateway.fact.localNetwork" = "无法连接到 IB Gateway，或系统不允许 Keel 使用本地网络。";
 "gateway.fact.endedAtOnce" = "IB Gateway 立即断开了连接。";
 "gateway.fact.namedNoAccount" = "IB Gateway 没有给出账户。";
 "gateway.fact.clientNumberInUse" = "另一个程序正以相同的客户端 ID 连接 IB Gateway。";
@@ -4054,7 +4054,7 @@
 "shortcuts.pointer.drag" = "移动列或订单线";
 "shortcuts.pointer.space" = "播放或暂停回放";
 "shortcuts.pointer.reorder" = "移动所选代码或列表";
-"settings.alerts.focus.unsigned" = "macOS 只让签名时获得相应权限的 App 在专注模式下提醒，这份 Keel 没有该权限。";
+"settings.alerts.focus.unsigned" = "系统只让签名时获得相应权限的 App 在专注模式下提醒，这份 Keel 没有该权限。";
 
 /* A61: result cards */
 "cards.format.day" = "yyyy/MM/dd";

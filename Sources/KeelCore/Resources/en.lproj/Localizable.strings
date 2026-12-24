@@ -902,7 +902,7 @@
 "settings.group.bracket" = "Stop and Target";
 "settings.group.notify" = "Notify Me About";
 "settings.group.alerts" = "Alerts";
-"settings.group.macOS" = "macOS";
+"settings.group.macOS" = "System Notifications";
 "settings.group.unlock" = "Unlock";
 "settings.group.lockStocks" = "Lock Screen Stocks";
 "settings.group.aboutLock" = "About the Lock";
@@ -914,13 +914,13 @@
 "settings.theme.auto" = "Auto";
 "settings.theme.light" = "Light";
 "settings.theme.dark" = "Dark";
-"settings.theme.auto.help" = "Auto follows macOS.";
-"settings.theme.light.help" = "Keel stays light whatever macOS does.";
-"settings.theme.dark.help" = "Keel stays dark whatever macOS does.";
+"settings.theme.auto.help" = "Auto follows the system.";
+"settings.theme.light.help" = "Keel stays light whatever the system does.";
+"settings.theme.dark.help" = "Keel stays dark whatever the system does.";
 "settings.launch" = "Open at launch";
 "settings.launch.last" = "The last page";
 "settings.language" = "Language";
-"settings.language.system" = "Follow macOS";
+"settings.language.system" = "Follow System";
 "settings.candles" = "Candles";
 "settings.candles.hollow" = "Hollow rising";
 "settings.candles.filled" = "All filled";
@@ -982,16 +982,16 @@
 "settings.notify.sys" = "Keel and IB Gateway notices";
 "settings.notify.margin" = "IB margin warnings (IB’s text shown as received)";
 "settings.notify.column.inKeel" = "In Keel";
-"settings.notify.column.macOS" = "macOS";
+"settings.notify.column.macOS" = "System";
 "settings.notify.column.sound" = "Sound";
 "settings.notify.label.inKeel" = "{kind} in Keel";
-"settings.notify.label.macOS" = "{kind} as macOS notifications";
+"settings.notify.label.macOS" = "{kind} as system notifications";
 "settings.notify.label.sound" = "{kind} sound";
 "settings.notify.note.inKeel" = "{kind} in Keel";
-"settings.notify.note.macOS" = "{kind} as macOS notifications";
+"settings.notify.note.macOS" = "{kind} as system notifications";
 "settings.notify.note.sound" = "{kind} sound";
 "settings.notify.connection.fixed" = "A lost connection is always shown in Keel.";
-"settings.notify.macOS.off" = "Turn on macOS notifications below first.";
+"settings.notify.macOS.off" = "Turn on system notifications below first.";
 "settings.alerts.repeat" = "New alerts sound";
 "settings.alerts.hours" = "New alerts are watched";
 "settings.alerts.quiet" = "Quiet time after a sound";
@@ -1003,7 +1003,7 @@
 "settings.alerts.focus" = "Let alerts through Focus";
 "settings.alerts.focus.help" = "Sends alerts as Time Sensitive, so a Focus that allows it lets them sound.";
 "settings.alerts.missed" = "Tell me what alerts missed while Keel was closed";
-"settings.macOS.send" = "Send macOS notifications while Keel is in the background";
+"settings.macOS.send" = "Send system notifications while Keel is in the background";
 "settings.macOS.kept" = "Kept on this Mac";
 "settings.macOS.kept.one" = "{n} day";
 "settings.macOS.kept.many" = "{n} days";
@@ -2216,7 +2216,7 @@
 "peek.several.colNetLiq" = "Net liq.";
 
 /* A16 */
-"settings.macOS.denied.help" = "Turned off for Keel in macOS System Settings › Notifications.";
+"settings.macOS.denied.help" = "Turned off for Keel in System Settings › Notifications.";
 /* A14 */
 "palette.fact.value.day" = "Day";
 /* A10 */
@@ -3730,7 +3730,7 @@
 "review.fact.lessThanOneShare" = "You hold %@ %@. IBKR sells less than one share only in its own apps.";
 "review.bracket.stopLimit" = "stop %@, then limit %@";
 /* A47 */
-"settings.macOS.hideBalances" = "Leave balances and positions out of macOS notifications";
+"settings.macOS.hideBalances" = "Leave balances and positions out of system notifications";
 "settings.macOS.hideBalances.help" = "Others can read them on a locked or shared screen.";
 "settings.bracket.stop.help" = "A percentage of the price, such as 2%, or dollars a share, such as $3.";
 "settings.bracket.target.help" = "A percentage of the price, such as 4%, a multiple of the stop distance, such as 2R, or dollars a share, such as $6.";
@@ -3965,7 +3965,7 @@
 "start.triesAgain" = "Keel keeps trying.";
 "start.alertsWait" = "Not connected: distances wait for IB Gateway.";
 "start.folder.title" = "Keel cannot use its folder";
-"start.folder.text" = "Keel keeps its settings, lists and alerts in %@, but macOS does not allow it: %@";
+"start.folder.text" = "Keel keeps its settings, lists and alerts in %@, but the system does not allow it: %@";
 "start.folder.quit" = "Quit";
 "start.question.unknown" = "The connection broke before IBKR answered, and the lists of IBKR, which begin at midnight in New York, do not tell what became of the order. Look in your activity statement before you send it again.";
 "start.question.notKept" = "The connection broke before IBKR answered, and Keel could not write that down. Look for the order in Orders and in Filled before you send it again.";
@@ -4021,7 +4021,7 @@
 "gateway.fact.refused" = "IB Gateway refused the connection.";
 "gateway.fact.noAnswer" = "IB Gateway did not answer in time.";
 "gateway.fact.unknownName" = "No computer of this name was found.";
-"gateway.fact.localNetwork" = "IB Gateway cannot be reached, or macOS does not let Keel use the local network.";
+"gateway.fact.localNetwork" = "IB Gateway cannot be reached, or the system does not let Keel use the local network.";
 "gateway.fact.endedAtOnce" = "IB Gateway ended the connection at once.";
 "gateway.fact.namedNoAccount" = "IB Gateway named no account.";
 "gateway.fact.clientNumberInUse" = "Another program is connected to IB Gateway under the same client number.";
@@ -4054,7 +4054,7 @@
 "shortcuts.pointer.drag" = "Move a column or an order line";
 "shortcuts.pointer.space" = "Play or pause the replay";
 "shortcuts.pointer.reorder" = "Move the selected symbol or list";
-"settings.alerts.focus.unsigned" = "macOS lets only apps through Focus that are signed with its permission for it. This copy of Keel is not.";
+"settings.alerts.focus.unsigned" = "The system lets only apps through Focus that are signed with its permission for it. This copy of Keel is not.";
 
 /* A61: result cards */
 "cards.format.day" = "MMM d, yyyy";

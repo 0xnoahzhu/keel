@@ -23,7 +23,7 @@ public enum SupportedLanguage: String, Sendable, Hashable, Codable, CaseIterable
         }
     }
 
-    /// Resolves `AppLanguageChoice` (including `.system` `"Follow macOS"`) against `preferredSystemLanguages`, falling back to `.english`.
+    /// Resolves `AppLanguageChoice` (including `.system` `"Follow System"`) against `preferredSystemLanguages`, falling back to `.english`.
     public init(
         resolving choice: AppLanguageChoice,
         preferredSystemLanguages: [String] = Locale.preferredLanguages

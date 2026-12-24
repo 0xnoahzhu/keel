@@ -13,7 +13,7 @@ struct StringCoverageAuditTests {
 
     /// Words that are the same in Chinese: names, order codes, units and keys.
     private static let sameInChinese: Set<String> = [
-        "Keel", "macOS", "Mac", "IB", "IBKR", "TWS", "Gateway", "Mobile", "Interactive", "Brokers", "Touch", "ID", "Esc", "Tab",
+        "Keel", "Mac", "IB", "IBKR", "TWS", "Gateway", "Mobile", "Interactive", "Brokers", "Touch", "ID", "Esc", "Tab",
         "Space", "Delete", "Return", "Command", "Option", "Shift", "Delta", "Gamma", "Theta", "Vega", "Rho", "Beta", "Flex",
         "Query", "Look", "Ahead", "Post", "Expiration", "Lock", "Exit", "Google", "Yahoo", "Finance", "Dow", "Jones", "Briefing",
         "com", "Adaptive", "SMART", "Read", "Only", "API", "Socket", "Port", "Client", "Portal", "Trusted", "IPs", "Settings", "Configure",
@@ -58,6 +58,14 @@ struct StringCoverageAuditTests {
             #expect(Self.gaps(in: english) == Self.gaps(in: chinese), "\(key): \(english) / \(chinese)")
             #expect(!Self.hasChinese(english), "\(key) is not English: \(english)")
         }
+    }
+
+    @Test("The system is called the system, in both languages (the owner, 2026-12-24)")
+    func systemHasNoName() {
+        let named = Localizer.allKeys(for: .english).filter {
+            Localizer.english.string($0).contains("macOS") || Self.chinese.string($0).contains("macOS")
+        }
+        #expect(named.isEmpty, "\(named.sorted())")
     }
 
     @Test("No Chinese text is a copy of the English one or keeps English words in it")

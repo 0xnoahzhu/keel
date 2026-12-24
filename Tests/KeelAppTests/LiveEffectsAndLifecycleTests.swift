@@ -192,7 +192,7 @@ struct LiveEffectsAndLifecycleTests {
         #expect(store.notificationPermissionState == .denied)
 
         let deniedSendRow = try #require(findSettingsRow(id: "macOS.send", in: settingsVM))
-        #expect(deniedSendRow.help == "Turned off for Keel in macOS System Settings \u{203A} Notifications.")
+        #expect(deniedSendRow.help == "Turned off for Keel in System Settings \u{203A} Notifications.")
 
         await store.shutdown()
 

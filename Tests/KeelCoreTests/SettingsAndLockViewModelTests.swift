@@ -208,7 +208,7 @@ struct SettingsAndLockViewModelTests {
     /// Numbers, addresses, names, and the names of the languages in themselves.
     private static func isTheSameEverywhere(_ text: String) -> Bool {
         text.replacing(/AM|PM|ET/, with: "").filter(\.isLetter).isEmpty
-            || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IB Gateway 10.53", "IB Gateway", "macOS", "F, PFE", "PIN", "0.6 s"].contains(text)
+            || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IB Gateway 10.53", "IB Gateway", "F, PFE", "PIN", "0.6 s"].contains(text)
             || AppLanguageChoice.allCases.contains { $0 != .system && $0.nativeDisplayName == text }
     }
 

@@ -140,7 +140,7 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             case .refused: return "IB Gateway refused the connection."
             case .noAnswer: return "IB Gateway did not answer in time."
             case .unknownName: return "No computer of this name was found."
-            case .localNetwork: return "IB Gateway cannot be reached, or macOS does not let Keel use the local network."
+            case .localNetwork: return "IB Gateway cannot be reached, or the system does not let Keel use the local network."
             case .endedAtOnce: return "IB Gateway ended the connection at once."
             case .namedNoAccount: return "IB Gateway named no account."
             case .serversAway: return "IB Gateway has no connection to IBKR’s servers."

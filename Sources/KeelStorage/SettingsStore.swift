@@ -74,7 +74,7 @@ public enum WorkspacePageId: String, Sendable, Hashable, Codable, CaseIterable {
     case notifications
 }
 
-/// UI language choice: Follow macOS, English, or Simplified Chinese (`RULES.md` Rule 16).
+/// UI language choice: Follow System, English, or Simplified Chinese (`RULES.md` Rule 16).
 public enum AppLanguageChoice: String, Sendable, Hashable, Codable, CaseIterable {
     case system = "system"
     case english = "en"
@@ -101,7 +101,7 @@ public enum AppLanguageChoice: String, Sendable, Hashable, Codable, CaseIterable
 
     public var nativeDisplayName: String {
         switch self {
-        case .system: return "Follow macOS"
+        case .system: return "Follow System"
         case .english: return "English"
         case .simplifiedChinese: return "\u{7B80}\u{4F53}\u{4E2D}\u{6587}"
         }
@@ -978,7 +978,7 @@ public actor SettingsStore {
         try await mutateField(
             keyPath: \.enableMacOSNotifications,
             newValue: enabled,
-            noteText: "Send macOS notifications while Keel is in the background: \(enabled ? "on" : "off")."
+            noteText: "Send system notifications while Keel is in the background: \(enabled ? "on" : "off")."
         )
     }
 
@@ -1001,7 +1001,7 @@ public actor SettingsStore {
         if resolved.inKeel != previous.inKeel {
             noteLabel = "\(kind.label) in Keel: \(resolved.inKeel ? "on" : "off")."
         } else if resolved.macOS != previous.macOS {
-            noteLabel = "\(kind.label) as macOS notifications: \(resolved.macOS ? "on" : "off")."
+            noteLabel = "\(kind.label) as system notifications: \(resolved.macOS ? "on" : "off")."
         } else {
             noteLabel = "\(kind.label) sound: \(resolved.sound ? "on" : "off")."
         }
@@ -1073,7 +1073,7 @@ public actor SettingsStore {
         try await mutateField(
             keyPath: \.hideBalancesInNotifications,
             newValue: hide,
-            noteText: "Leave balances and positions out of macOS notifications: \(hide ? "on" : "off")."
+            noteText: "Leave balances and positions out of system notifications: \(hide ? "on" : "off")."
         )
     }
 
