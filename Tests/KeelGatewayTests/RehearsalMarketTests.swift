@@ -181,6 +181,8 @@ struct RehearsalMarketTests {
         try await client.connect()
         try await client.send(.reqCurrentTime)
         let bytes = try #require(transport.sentChunks().last)
+        // Everything the client said by itself has to be there first: it bears the time of now, which would be out of turn below.
+        await gateway.waitForRequest("CurrentTimeRequest")
         let now = clock.now
         // Two hundred in five seconds, all of them answered at one moment.
         for number in 0..<200 { await gateway.received(bytes, from: 1, at: now.addingTimeInterval(Double(number) / 40 + 2)) }
