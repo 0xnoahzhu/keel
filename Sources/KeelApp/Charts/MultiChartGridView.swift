@@ -877,23 +877,27 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         let plot = plotRect
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: tileRect, xRadius: 8, yRadius: 8).addClip()
-        MiniLineDrawing(
-            frame: tile.frame,
-            isRising: tile.tone != .negative,
-            lineWidth: 1.4,
-            showsArea: true,
-            baseDash: [3, 3],
-            baseColor: theme.muted.withAlphaComponent(0.6),
-            crosshairBar: linkedBar,
-            alpha: tile.isFrozen ? 0.55 : 1
-        ).draw(in: plot, theme: theme)
-        if tile.bars.isEmpty, let message = tile.messageText {
+        // Without candles the line of the close before would only run through the words.
+        if !tile.bars.isEmpty || tile.messageText == nil {
+            MiniLineDrawing(
+                frame: tile.frame,
+                isRising: tile.tone != .negative,
+                lineWidth: 1.4,
+                showsArea: true,
+                baseDash: [3, 3],
+                baseColor: theme.muted.withAlphaComponent(0.6),
+                crosshairBar: linkedBar,
+                alpha: tile.isFrozen ? 0.55 : 1
+            ).draw(in: plot, theme: theme)
+        }
+        if let message = tile.messageText {
+            // Candles that end in the past keep their note at the foot, as in the larger charts.
             KeelTypography.drawSingleLine(
                 message,
-                in: CGRect(x: plot.minX + 9, y: plot.midY - 8, width: max(0, plot.width - 18), height: 16),
+                in: CGRect(x: plot.minX + 9, y: tile.bars.isEmpty ? plot.midY - 8 : plot.maxY - 20, width: max(0, plot.width - 18), height: 16),
                 font: Self.noteFont,
-                color: theme.muted,
-                alignment: .center
+                color: tile.bars.isEmpty ? theme.muted : theme.text,
+                alignment: tile.bars.isEmpty ? .center : .left
             )
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -969,7 +973,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
                 row.leading(piece.0, font: font, color: piece.1, gap: index == part.count - 1 ? 7 : 3)
             }
         }
-        if hoveredBar == nil {
+        // While the newest candles are missing, the last one there is not the latest (`A82`).
+        if hoveredBar == nil, pinnedBar != nil || tile.messageText == nil {
             let tag = pinnedBar == nil
                 ? KeelTagModel(text: localizer.string("trade.latest"), tone: .neutral)
                 : KeelTagModel(text: localizer.string("trade.pinned"), tone: .info)

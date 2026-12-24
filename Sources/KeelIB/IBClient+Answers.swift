@@ -33,6 +33,8 @@ struct IBAnswerWaiter {
     var question: IBQuestion.ID?
     var events: [IBEvent] = []
     let continuation: CheckedContinuation<[IBEvent], any Error>
+    /// Waits for the turn of the request. Whoever leaves takes it back.
+    var sending: Task<Void, Never>?
     var timeout: Task<Void, Never>?
 }
 
@@ -56,7 +58,7 @@ extension IBClient {
                 )
                 let question = self.ask(request, by: place)
                 answerWaiters[id]?.question = question
-                Task {
+                answerWaiters[id]?.sending = Task {
                     do {
                         try await self.send(request, question: question)
                         self.startAnswerTimeout(id, seconds: timeoutSeconds)
@@ -82,6 +84,7 @@ extension IBClient {
     func failAnswer(_ id: UUID, with error: any Error) {
         guard let waiter = answerWaiters.removeValue(forKey: id) else { return }
         waiter.timeout?.cancel()
+        waiter.sending?.cancel()
         let isLate: Bool = if case IBClientError.answerTimedOut = error { true } else { false }
         logbook.giveUp(
             waiter.question, why: isLate ? "no answer in time" : error is CancellationError ? "nobody waits for it any more" : String(describing: error),

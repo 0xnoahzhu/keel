@@ -91,6 +91,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
                 ?? LockChart(bars: [], lastPrice: nil, now: clock.now, width: w, height: h)
         }
         chartView.currentDateProvider = { clock.now }
+        chartView.noteProvider = { [weak vm] in vm?.chartNote }
 
         pickerButton.onPress = { [weak self] in
             guard let self else { return }

@@ -259,8 +259,9 @@ extension IBBroker {
         let listing = try await resolved(listing: underlying)
         guard listing.kind != .index else { return [] }
         let classes = try await optionClasses(of: listing)
-        let market = await marketLevel(of: listing)
         let schedule = await self.schedule(for: listing)
+        // The expirations are there at once: what is not known yet of price and volatility the app fills in when it has come (`A82`).
+        let market = knownLevel(of: listing)
         let now = clock.now
         let today = schedule.tradeDate(at: now)
         var byDay: [TradeDate: OptionExpirationSpec] = [:]
@@ -288,17 +289,20 @@ extension IBBroker {
         )
     }
 
-    /// The price of a listing and the implied volatility of its options, from its open line or asked for once. 0 where IB gives none.
-    private func marketLevel(of listing: Contract) async -> (spot: Double, volatility: Double) {
+    /// The price of a listing and the implied volatility of its options, from its open line. 0 for what it does not say.
+    private func knownLevel(of listing: Contract) -> (spot: Double, volatility: Double) {
         let line = quoteLines.values.first { $0.target?.contractId == listing.id }
-        var spot = line?.snapshot.last ?? line?.snapshot.markPrice
-        if spot == nil {
+        return (line?.snapshot.last ?? line?.snapshot.markPrice ?? 0, line?.impliedVolatility ?? 0)
+    }
+
+    /// The same with the price asked for once where no line has it: without it nobody knows which strikes are near.
+    private func marketLevel(of listing: Contract) async -> (spot: Double, volatility: Double) {
+        var level = knownLevel(of: listing)
+        if level.spot == 0 {
             let quote = await snapshot(of: listing)
-            spot = quote.last ?? quote.midpoint ?? quote.close
+            level.spot = quote.last ?? quote.midpoint ?? quote.close ?? 0
         }
-        var volatility = line?.impliedVolatility
-        if volatility == nil { volatility = try? await dailyValues(listing, show: "OPTION_IMPLIED_VOLATILITY", days: 1).last?.value }
-        return (spot ?? 0, volatility ?? 0)
+        return level
     }
 
     private func dailyValues(_ contract: Contract, show: String, days: Int) async throws -> [VolatilityPoint] {
@@ -363,12 +367,12 @@ extension IBBroker {
         }
         // Far from the price an expiration has wider steps: those around it are the ones people speak of.
         let step = zip(near.dropFirst(), near).map { $0 - $1 }.min() ?? 1
-        let past = (try? await volatilityHistory(for: listing, kind: .implied, lastDays: 252)) ?? []
         return OptionChainSnapshot(
             chain: OptionChain(
                 symbol: listing.symbol, expiryId: day.yyyymmdd, expiryDate: day, expiryLabel: summary.label, dte: summary.dte,
                 spot: market.spot, impliedVolatility: volatility,
-                ivRank: BarStatistics.ivRank(values: past.map(\.value), current: market.volatility > 0 ? market.volatility : nil) ?? 0,
+                // The rank needs 252 days of history. The page asks for them itself and shows the rank when they have come (`A82`).
+                ivRank: 0,
                 expectedMove: summary.expectedMove, strikeStep: step, rows: rows
             ),
             historicalVolatility: quoteLines.values.first { $0.target?.contractId == listing.id }?.historicalVolatility,

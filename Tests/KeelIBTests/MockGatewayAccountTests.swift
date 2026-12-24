@@ -201,6 +201,8 @@ struct MockGatewayAccountTests {
         let rig = try await connected()
         await rig.gateway.setReadOnly(true)
         let heard = try await rig.heard {
+            // After the first refusal the client keeps back what changes: here all of it has left before the first answer.
+            await rig.gateway.hang()
             try await rig.client.send(MockGatewayOrderTests.place(
                 5_000, MockGatewayOrderTests.apple, IBWireOrder(action: "BUY", totalQuantity: 1, orderType: "MKT")
             ))
@@ -208,6 +210,8 @@ struct MockGatewayAccountTests {
             try await rig.client.send(.reqGlobalCancel(IBGlobalCancelRequest()))
             try await rig.client.send(.reqCompletedOrders(IBCompletedOrdersRequest()))
             try await rig.client.send(.reqPositions)
+            await rig.gateway.waitForRequest("PositionsRequest")
+            await rig.gateway.resume()
         }
         #expect(heard.errors.map { [$0.id, $0.errorCode] } == [[5_000, 321], [4_102, 321], [-1, 321], [-1, 321]])
         #expect(heard.positions.count == 8)

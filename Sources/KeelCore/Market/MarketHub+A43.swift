@@ -38,6 +38,9 @@ extension MarketHub {
     func askForBars(
         _ key: MarketBarSeriesKey, count: Int, isTrial: Bool, line: LiveBarLine, isCurrent: @MainActor () -> Bool
     ) async throws -> AnsweredBars? {
+        // Somebody may have asked for more in the same moment.
+        let count = max(count, barLeasesByKey[key]?.requestedCount ?? 0)
+        line.count = count
         if let shared = await barsOfRunningSeries(key, count: count) { return shared }
         guard isCurrent() else { return nil }
         guard let candles, KeptCandles.keeps(key.interval) else {
@@ -80,12 +83,13 @@ extension MarketHub {
             if isLongEnough, isIntraday ? reach < days : reach < wanted {
                 let answer = try await ask(key, on: line, isIntraday ? BarQuery(durationTradingDays: reach) : .latest(count: reach))
                 isRunning = true
-                guard isCurrent() else { return nil }
+                // Whoever is gone keeps the answer all the same: it has cost a question.
                 let now = clock.now
                 switch KeptCandles.compare(kept, with: answer.bars) {
                 case .fits(let corrected):
                     await replace(corrected, of: series, with: answer, answeredAt: now, kept: kept, schedule: schedule)
-                    return AnsweredBars(bars: Array(KeptCandles.joined(keptBars, answer.bars).suffix(wanted)), answeredAt: now)
+                    guard isCurrent() else { return nil }
+                    return AnsweredBars(bars: Array(KeptCandles.joined(keptBars, answer.bars).suffix(wantedNow(wanted, key))), answeredAt: now)
                 case .split:
                     await forgetEverything(of: key)
                 case .doesNotFit:
@@ -100,7 +104,6 @@ extension MarketHub {
         let answer = try await ask(
             key, on: line, key.interval.isIntraday ? BarQuery(durationTradingDays: days) : .latest(count: wanted), keepsUpToDate: !isRunning
         )
-        guard isCurrent() else { return nil }
         let now = clock.now
         if !kept.isEmpty, !isRunning {
             switch KeptCandles.compare(kept, with: answer.bars) {
@@ -112,7 +115,8 @@ extension MarketHub {
             }
         }
         keep(answer, answeredAt: now, startsWhole: false, of: series, schedule: schedule)
-        return AnsweredBars(bars: Array(answer.bars.suffix(wanted)), answeredAt: now)
+        guard isCurrent() else { return nil }
+        return AnsweredBars(bars: Array(answer.bars.suffix(wantedNow(wanted, key))), answeredAt: now)
     }
 
     /// The same bars for a surface that does not need them live: a running series has them, or gets them in a moment.
@@ -265,7 +269,7 @@ extension MarketHub {
     static let silence = BrokerError.gatewayError(code: 2_105, message: "The history of IBKR does not answer at the moment.")
 
     /// Whether the error says that nobody answers, and not that there is nothing to answer.
-    private static func isSilence(_ error: BrokerError) -> Bool {
+    static func isSilence(_ error: BrokerError) -> Bool {
         guard case .gatewayError(let code, let message) = error else { return false }
         switch code {
         case 0: return message.contains("did not answer in time")

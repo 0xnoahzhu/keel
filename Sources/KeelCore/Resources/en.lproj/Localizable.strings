@@ -4617,3 +4617,7 @@
 "portfolio.fact.lookAheadHelpNoTime" = "What the margin will be after the next margin change (IB: Look Ahead values).";
 "portfolio.sum.oneMissing" = "One position has no figure yet and is not in this sum.";
 "portfolio.sum.missing" = "%@ positions have no figure yet and are not in this sum.";
+
+/* A82 */
+"chart.note.historyWaiting" = "Waiting for IB history… Candles until %@.";
+"market.historySilent" = "IBKR’s history is not answering. Keel asks again.";

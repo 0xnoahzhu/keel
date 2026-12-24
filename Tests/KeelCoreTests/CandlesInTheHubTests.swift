@@ -34,6 +34,8 @@ struct CandlesInTheHubTests {
         }
 
         func startAgain() async throws {
+            // Whoever asks for days itself has its answer before the candles are on the disk.
+            await hub.settled()
             await hub.stop()
             await candles.close()
             await broker.disconnect()
@@ -405,6 +407,27 @@ struct CandlesInTheHubTests {
             await rig.hub.settled()
             #expect(!rig.hub.isHistorySilent)
             #expect(isSame(rig.hub.bars(key).value ?? [], Array(traded(rig).suffix(600))))
+        }
+    }
+
+    @Test("A82: a history that falls silent takes no candle of today away, however often it is tried again")
+    func silenceKeepsToday() async throws {
+        try await withRig { rig in
+            await rig.broker.setHistory(traded(rig), for: "ZZTA", interval: .minute5)
+            let shown = await open(rig)
+            let newest = try #require(shown.last?.timestamp)
+            await rig.broker.setRefusal(.gatewayError(code: 0, message: "IB Gateway did not answer in time."), for: .bars)
+            #expect(await open(rig, count: 2_000).isEmpty)
+            let key = MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: true, isLive: true)
+            #expect(rig.hub.keptBars(key).last?.timestamp == newest)
+            for _ in 0..<6 {
+                rig.clock.advance(by: .seconds(10))
+                await rig.hub.settled()
+                for _ in 0..<20 { await Task.yield() }
+                await rig.hub.settled()
+            }
+            #expect(rig.hub.keptBars(key).last?.timestamp == newest, "the trial has read the disk, which ends with yesterday")
+            #expect(rig.hub.keptBars(key).count >= shown.count)
         }
     }
 

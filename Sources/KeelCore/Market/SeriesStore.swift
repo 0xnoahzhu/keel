@@ -68,8 +68,12 @@ public final class SeriesStore {
 
     /// Shows `bars` until the answer comes. `false` when there is one already.
     func storeKept(_ bars: [Bar], for key: MarketBarSeriesKey) -> Bool {
-        guard var record = seriesByKey[key], !record.reading.isReady, record.kept != bars else { return false }
-        record.kept = bars
+        guard var record = seriesByKey[key], !record.reading.isReady else { return false }
+        // The disk has finished trade dates only. What was on show before a silence reaches farther: today's candles stay (`A82`).
+        var kept = bars
+        if let end = record.kept.last?.timestamp, end > (bars.last?.timestamp ?? .distantPast) { kept = KeptCandles.joined(bars, record.kept) }
+        guard record.kept != kept else { return false }
+        record.kept = kept
         seriesByKey[key] = record
         return true
     }

@@ -1,0 +1,82 @@
+import Foundation
+import KeelDomain
+import KeelSimulate
+import KeelStorage
+import KeelTestSupport
+import Testing
+@testable import KeelApp
+@testable import KeelCore
+
+/// What the window says while a question for history waits for its turn (`PLAN.md` `A82`).
+@Suite("A82: the window says that it waits for history", .serialized)
+@MainActor
+struct WaitingOnTheScreenTests {
+    private static let note = "Waiting for IB history\u{2026} Candles until Mon, May 17."
+
+    /// The page asked, the disk had the days before, and the answer is on its way.
+    private func keepYesterday(in store: KeelStore) -> Int {
+        let end = OtherMarketBroker.referenceNow.addingTimeInterval(-86_400)
+        let keys = store.market.barLeasesByKey.keys
+        for key in keys {
+            let length = Double(key.interval.durationSeconds ?? 300)
+            let bars = (0..<300).map { n in
+                Bar(
+                    timestamp: end.addingTimeInterval(Double(n - 300) * length), open: 7, high: 7.5, low: 6.5, close: 7, volume: 10,
+                    interval: key.interval, session: SessionKind.regular.rawValue
+                )
+            }
+            #expect(store.market.seriesStore.storeKept(bars, for: key))
+        }
+        // As the hub does it when it has read the disk.
+        store.market.notifyChanged()
+        return keys.count
+    }
+
+    @Test("Charts: a small line tile says that it waits, and once it has the days before, that today is missing")
+    func lineTiles() async throws {
+        let workspace = try await WholeWorkspace(mode: .silent)
+        await workspace.reset(to: .charts)
+        let grid = workspace.window.chartsPageViewController.gridView
+        let empty = try workspace.texts(in: grid)
+        #expect(empty.contains(workspace.store.phraseBook.waitingHistory) && !empty.contains(Self.note))
+        #expect(keepYesterday(in: workspace.store) >= 6, "more than four charts: lines instead of candles")
+        await workspace.settle()
+        #expect(try workspace.texts(in: grid).contains(Self.note))
+        await workspace.close()
+    }
+
+    @Test("A history that is away is told in the language of the app, in one sentence for all its codes", arguments: [
+        (AppLanguageChoice.english, "IBKR\u{2019}s history is not answering. Keel asks again."),
+        // The same, in Chinese.
+        (.simplifiedChinese, "IBKR \u{7684}\u{5386}\u{53F2}\u{6570}\u{636E}\u{6682}\u{65E0}\u{5E94}\u{7B54}\u{FF0C}Keel \u{4F1A}\u{518D}\u{6B21}\u{8BE2}\u{95EE}\u{3002}")
+    ])
+    func silenceInBothLanguages(language: AppLanguageChoice, sentence: String) async throws {
+        let workspace = try await WholeWorkspace(mode: .silent)
+        let store = workspace.store
+        try await store.setLanguage(language)
+        await workspace.reset(to: .charts)
+        let away = "Historical Market Data Service error message:HMDS server disconnect occurred. Attempting reconnection..."
+        for key in store.market.barLeasesByKey.keys { store.market.barsDidNotCome(.gatewayError(code: 162, message: away), key: key, count: 100) }
+        store.market.notifyChanged()
+        await workspace.settle()
+        #expect(try workspace.texts(in: workspace.window.chartsPageViewController.gridView).contains(sentence))
+        #expect(store.refusalText(for: MarketHub.silence) == sentence)
+        // Other words of IBKR stay as they came.
+        #expect(store.refusalText(for: BrokerError.gatewayError(code: 162, message: "HMDS query returned no data")).contains("HMDS query returned no data"))
+        await workspace.close()
+    }
+
+    @Test("Lock screen: the chart says that it waits, and once it has the days before, that today is missing")
+    func lockScreen() async throws {
+        let workspace = try await WholeWorkspace(mode: .silent)
+        let stop = try #require(WholeWorkspace.stops.first { $0.name == "locked" })
+        await workspace.reset(to: stop.page)
+        await stop.open(workspace)
+        await workspace.settle()
+        #expect(try workspace.texts().contains(workspace.store.phraseBook.waitingHistory))
+        #expect(keepYesterday(in: workspace.store) > 0)
+        await workspace.settle()
+        #expect(try workspace.texts().contains(Self.note))
+        await workspace.close()
+    }
+}

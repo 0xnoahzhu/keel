@@ -25,6 +25,14 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
+    /// Why there are no candles, or why the newest ones are missing.
+    var noteProvider: (() -> String?)? {
+        didSet { needsDisplay = true }
+    }
+
+    /// The note that was drawn last, for tests.
+    private(set) var shownNote: String?
+
     public var hollowCandles: Bool = true {
         didSet { needsDisplay = true }
     }
@@ -214,6 +222,15 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
                 height: 14
             )
             KeelTypography.drawSingleLine(mark.text, in: labelRect, font: axisFont, color: theme.muted, alignment: .center)
+        }
+
+        // Where the charts of the pages have theirs.
+        shownNote = noteProvider?()
+        if let shownNote {
+            let rect = CGRect(x: 12, y: plot.maxY - 24, width: max(0, plot.width - 24), height: 14)
+            KeelTypography.drawSingleLine(
+                shownNote, in: rect, font: KeelTypography.systemFont(ofSize: 12, weight: .semibold), color: theme.text, alignment: .left
+            )
         }
 
         drawNowClockPill(atX: CGFloat(chart.now.position), topY: plot.maxY + 3, date: nowDate, plotMaxX: plot.maxX)

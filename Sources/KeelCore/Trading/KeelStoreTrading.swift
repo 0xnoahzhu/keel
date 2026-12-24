@@ -977,8 +977,10 @@ extension KeelStore {
         let live = liveQuote(for: contract)
         let spot = live?.last
         let listed = market.expirations(contract.symbol)
+        // The broker does not wait for the history of the volatility: the figures that need it follow here (`A82`).
+        let volatility = newestVolatility(of: contract, kind: .implied)
         let expirations = (listed.value?.sorted { $0.tradeDate < $1.tradeDate } ?? trading.expirations[contract.symbol] ?? [])
-            .map { $0.counted(at: now, spot: spot) }
+            .map { $0.counted(at: now, spot: spot, volatility: volatility) }
         let sample = expirations.first.flatMap { expiry in
             try? Contract.option(
                 underlying: contract.symbol, expiry: expiry.id, strike: expiry.strikes.first ?? 100, right: .call,
@@ -997,7 +999,8 @@ extension KeelStore {
             snapshot.atThisMoment(
                 spot: spot,
                 now: now,
-                rank: BarStatistics.ivRank(values: history)
+                rank: BarStatistics.ivRank(values: history),
+                volatility: volatility
             )
         }
         var environment = OptionChainEnvironment(

@@ -361,7 +361,9 @@ extension IBBroker {
 
     /// After a disconnection the client has forgotten its lines.
     func openBarsAgain() async {
-        for (key, line) in barLines where line.isComplete { _ = try? await client.subscribeLiveBars(streamKey: key) }
+        let client = self.client
+        // The turn of a question for history can be minutes away: nobody waits for it here, and none holds up the next.
+        for (key, line) in barLines where line.isComplete { Task { _ = try? await client.subscribeLiveBars(streamKey: key) } }
     }
 
     func history(
@@ -517,8 +519,10 @@ extension IBBroker {
         let listing = known.kind == .option ? try await resolved(listing: known.symbol) : known
         let wire = IBContractMapper.wire(listing)
         let duration = "\(lastDays) D"
-        async let whole = pastDays(wire, duration: duration, useRTH: false)
-        async let regular = pastDays(wire, duration: duration, useRTH: true)
+        // Another listing with the same hours may have been asked for them already (`sharedSchedule`).
+        let details = book.details(of: listing)
+        async let whole = pastDays(wire, duration: duration, useRTH: false, details: details)
+        async let regular = pastDays(wire, duration: duration, useRTH: true, details: details)
         let (all, liquid) = try await (whole, regular)
         if known.kind == .option {
             let own = await schedule(for: known)
@@ -536,9 +540,13 @@ extension IBBroker {
         }.suffix(lastDays))
     }
 
-    private func pastDays(_ wire: IBWireContract, duration: String, useRTH: Bool) async throws -> [HistoricalDaySchedule] {
+    private func pastDays(
+        _ wire: IBWireContract, duration: String, useRTH: Bool, details: IBWireContractDetails?
+    ) async throws -> [HistoricalDaySchedule] {
         do {
-            let event = try await client.fetchHistoricalSchedule(contract: wire, duration: duration, useRTH: useRTH)
+            let event = try await client.sharedSchedule(
+                of: wire, duration: duration, useRTH: useRTH, hours: details.map { [$0.tradingHours, $0.liquidHours, $0.timeZoneId] }
+            )
             return IBHistoricalScheduleConverter.parse(event).days
         } catch {
             throw Self.brokerError(error)

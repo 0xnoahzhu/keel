@@ -2042,7 +2042,8 @@ extension KeelStore {
         } else {
             readoutIndex = max(0, computed.bars.count - 1)
             readoutSource = .latest
-            readoutTag = localizer.string("trade.latest")
+            // While the newest candles are missing, the last one there is not the latest (`A82`).
+            readoutTag = computed.series.lacksEnd ? nil : localizer.string("trade.latest")
         }
 
         let readoutVM = chartReadout(

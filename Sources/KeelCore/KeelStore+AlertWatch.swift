@@ -483,9 +483,12 @@ extension KeelStore {
                     }
                     group.addTask {
                         do {
-                            return (symbol, try await broker.bars(
-                                contract: contract, interval: interval, query: query, extendedHours: interval != .day1, keepUpToDate: false
-                            ))
+                            // A chart that somebody looks at goes before them (`A82`).
+                            return (symbol, try await BrokerAsker.$attention.withValue(BrokerAttention(.outOfSight)) {
+                                try await broker.bars(
+                                    contract: contract, interval: interval, query: query, extendedHours: interval != .day1, keepUpToDate: false
+                                )
+                            })
                         } catch {
                             log.failed("bars for an alert", error)
                             return (symbol, nil)

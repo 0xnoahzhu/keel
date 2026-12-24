@@ -42,6 +42,8 @@ struct MockGatewayRig {
                 symbolSearchSpacingSeconds: 0
             )
         )
+        configuration.pacing.maxLargerHistoryPer10Min = 100_000
+        configuration.pacing.maxLargerHistoryAtOnce = 100_000
         // The lock has tests of its own.
         configuration.isReadOnly = false
         configuration.requestAnswerSeconds = .infinity

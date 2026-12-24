@@ -252,6 +252,8 @@ struct MarketLineTests {
                 role: number < 2 ? .foreground : .alert
             )
         }
+        // The refusal is meant for the fifth one.
+        await rig.gateway.waitForRequest("MarketDataRequest", count: 4)
         await rig.gateway.refuseNext("MarketDataRequest", code: 101, text: "Max number of tickers has been reached")
         let reqId = await rig.client.allocateRequestId()
         await #expect(throws: IBClientError.self) {

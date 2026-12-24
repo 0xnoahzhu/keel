@@ -775,6 +775,8 @@ public actor IBClient {
     /// Lines ended while IB's servers were away. The Gateway can have let that go unheard, and after 1102 they would run on.
     private var endedInOutage: [IBRequest] = []
     private var waitingLineRequests: [Int32: Task<Void, any Error>] = [:]
+    /// What left in the last two seconds without an answer, and the questions for history that are open (`IBClient+Limits.swift`).
+    var limits = IBLimitsBook()
     /// The books that had a row since they were asked for.
     private var startedDepthLines: Set<Int32> = []
 
@@ -1043,7 +1045,7 @@ public actor IBClient {
         logbook.connecting(attempt: max(1, outageRetryAttempts), clientId: clientId, versions: versions)
 
         await pacing.resetMessageRate()
-        await pacing.resetSessionDuplicateCooldowns()
+        await pacing.forgetOpenHistory()
         awaitingHeartbeatReply = false
         missedHeartbeatCount = 0
         heartbeatsSentCount = 0
@@ -1359,7 +1361,7 @@ public actor IBClient {
             return false
         }
 
-        logbook.writeTrafficNowAndThen(await frameConnection?.traffic, now: clock.now)
+        logbook.writeTrafficNowAndThen(await frameConnection?.traffic, history: await historyFigures(), now: clock.now)
         guard generation == connectionGeneration, state.isConnectedToGateway else { return false }
         if awaitingHeartbeatReply {
             missedHeartbeatCount += 1
@@ -1420,13 +1422,13 @@ public actor IBClient {
     }
 
     /// Waits for the turn of a request, and says which limit it waits for.
-    private func acquireTurn(for request: IBRequest, question: IBQuestion.ID?) async throws {
-        guard let question else { return try await pacing.acquire(for: request) }
+    private func turn(for request: IBRequest, question: IBQuestion.ID?) async throws -> IBPacingTurn {
+        guard let question else { return try await pacing.turn(for: request) }
         let log = self.log
-        try await PacingScheduler.$whenItWaits.withValue({ limit, ahead in
+        return try await PacingScheduler.$whenItWaits.withValue({ limit, ahead in
             log.write(.question, "waiting", ["question": question, "limit": limit, "ahead": ahead])
         }) {
-            do { try await pacing.acquire(for: request) } catch {
+            do { return try await pacing.turn(for: request) } catch {
                 logbook.drop(question, why: error is CancellationError ? "nobody waits for it any more" : String(describing: error), now: clock.now)
                 throw error
             }
@@ -1443,8 +1445,34 @@ public actor IBClient {
         }
         // Nobody waits for the turn of a message that may not leave.
         try requireLeave(for: request, over: connection, question: question)
+        guard isWorthSending(request) else {
+            logbook.drop(question, why: "the question has ended already", now: clock.now)
+            return
+        }
         let generation = connectionGeneration
-        try await acquireTurn(for: request, question: question)
+        let candles = Self.asksForCandles(request) ? BrokerAsker.attention : nil
+        candles?.waits()
+        let turn: IBPacingTurn
+        do { turn = try await self.turn(for: request, question: question) } catch {
+            candles?.endsWait(hasLeft: false)
+            throw error
+        }
+        do {
+            let hasLeft = try await sendInTurn(request, asLine: lineNumber, question: question, generation: generation, serverVersion: serverVersion)
+            candles?.endsWait(hasLeft: hasLeft)
+            // Nobody waits for this: until it is told, the message holds its place.
+            Task { if hasLeft { await pacing.left(turn) } else { await pacing.didNotLeave(turn) } }
+        } catch {
+            candles?.endsWait(hasLeft: false)
+            await pacing.didNotLeave(turn)
+            throw error
+        }
+    }
+
+    /// Returns whether the message was handed to the socket.
+    private func sendInTurn(
+        _ request: IBRequest, asLine lineNumber: Int32?, question: IBQuestion.ID?, generation: UInt64, serverVersion: IBServerVersion
+    ) async throws -> Bool {
         guard generation == connectionGeneration,
               let liveConnection = frameConnection
         else {
@@ -1456,17 +1484,23 @@ public actor IBClient {
         if let lineNumber {
             guard isStillWanted(request) else {
                 logbook.drop(question, why: "nobody wants the line any more", now: clock.now)
-                return
+                return false
             }
             writtenLines.insert(lineNumber)
+        } else if Task.isCancelled, request.effect == .reads {
+            logbook.drop(question, why: "nobody waits for it any more", now: clock.now)
+            throw CancellationError()
         }
         logbook.leaves(request, question: question, now: clock.now)
+        limits.leaves(request, attention: BrokerAsker.attention, isRepeat: IBLimitsBook.asksAgain, isHeard: state.isUpstreamHealthy, now: clock.now)
         do {
             try await liveConnection.sendRequest(request, serverVersion: serverVersion)
         } catch {
             logbook.didNotLeave(request, question: question, error, now: clock.now)
             throw mapToClientError(error)
         }
+        if case .cancelHistoricalData(let cancel) = request { Task { await pacing.historyEnded(cancel.reqId, isAnswered: false) } }
+        return true
     }
 
     /// The lock of the connection is asked again directly before the bytes leave; here the log hears of it, and no line says that the
@@ -1575,11 +1609,13 @@ public actor IBClient {
         serverVersion: IBServerVersion
     ) async throws {
         let question = ask(request, by: "connecting")
-        try await acquireTurn(for: request, question: question)
+        let turn = try await turn(for: request, question: question)
         logbook.leaves(request, question: question, now: clock.now)
         do {
             try await connection.sendRequest(request, serverVersion: serverVersion)
+            await pacing.left(turn)
         } catch {
+            await pacing.didNotLeave(turn)
             logbook.didNotLeave(request, question: question, error, now: clock.now)
             throw mapToClientError(error)
         }
@@ -1976,7 +2012,8 @@ public actor IBClient {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 contractDetailsWaiters[reqId] = ContractDetailsWaiter(continuation: continuation)
-                Task {
+                limits.sending[reqId] = Task {
+                    defer { self.limits.sending[reqId] = nil }
                     do {
                         try await self.send(.reqContractData(IBContractDataRequest(reqId: reqId, contract: contract)))
                         self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
@@ -2016,7 +2053,8 @@ public actor IBClient {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 historicalScheduleWaiters[reqId] = continuation
-                Task {
+                limits.sending[reqId] = Task {
+                    defer { self.limits.sending[reqId] = nil }
                     do {
                         try await self.send(.reqHistoricalData(request))
                         self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
@@ -2099,10 +2137,9 @@ public actor IBClient {
         }
 
         do {
-            let scheduleEvent = try await fetchHistoricalSchedule(
-                contract: queryContract,
-                duration: historicalDuration,
-                useRTH: true
+            let scheduleEvent = try await sharedSchedule(
+                of: queryContract, duration: historicalDuration,
+                hours: domainContract.kind == .option ? nil : [details.tradingHours, details.liquidHours, details.timeZoneId]
             )
             let converted = IBHistoricalScheduleConverter.parse(scheduleEvent)
             let scheduleByDate = Dictionary(uniqueKeysWithValues: converted.days.map { ($0.tradeDate, $0) })
@@ -2353,7 +2390,8 @@ public actor IBClient {
     private func handleInboundWireEvent(_ event: IBEvent, generation: UInt64) async {
         if case .pnl(let pnl) = event, givenUpPnLLines.contains(pnl.reqId) { return }
         emit(.wireEvent(event))
-        if let owner = lineOwner(of: event) { emit(.lineEvent(owner, event)) }
+        await noteForLimits(event)
+        if let owner = lineOwner(of: event), !asksAgain(after: event) { emit(.lineEvent(owner, event)) }
         feedAnswers(event)
 
         switch event {
@@ -2719,16 +2757,13 @@ public actor IBClient {
         ] as LogFields).with(logbook.questions.subject(of: event.id)), atMostPerMinute: 60, per: "\(classified.code)")
         logbook.refused(classified, now: clock.now)
         emit(.classifiedError(classified))
+        if classified.category == .maxMessageRateExceeded { return await tooManyMessages(classified) }
+        if limits.forgives(event) { return }
         await noteEndedLine(event.id, classified)
 
         switch classified.category {
         case .maxMessageRateExceeded:
-            // Error `100`: halve outbound general message rate (`45 -> 22 -> 11 ...`).
-            failPendingRequestWaiters(forReqId: event.id, classified: classified)
-            let rate = await pacing.currentMaxMessagesPerSecond
-            let newRate = await pacing.noteMaxRateExceeded()
-            log.write(.question, "slower", ["before": rate, "after": newRate, "limit": "messages a second"])
-            if newRate < rate { emit(.messageRateHalved(newMaxPerSecond: newRate)) }
+            break
 
         case .maxMarketDataLinesReached:
             // Error `101`: shed oldest `.alert`-only stream first and retry if foreground. A one-time question is refused, and that is all.
@@ -2751,7 +2786,7 @@ public actor IBClient {
             tryForMoreLines()
 
         case .historicalPacingViolation:
-            await pacing.noteHistoricalPacingViolation()
+            await historyWasTooMuch(event.id)
             failPendingRequestWaiters(forReqId: event.id, classified: classified)
 
         case .readOnlyAPI:
@@ -2855,7 +2890,7 @@ public actor IBClient {
         await emitBudgetSnapshot()
     }
 
-    private func failPendingRequestWaiters(forReqId reqId: Int32, classified: IBClassifiedError) {
+    func failPendingRequestWaiters(forReqId reqId: Int32, classified: IBClassifiedError) {
         guard reqId != IBWireSentinels.noValidId else { return }
 
         // Check active what-if preview waiters first:
@@ -2983,7 +3018,7 @@ public actor IBClient {
 
     private func replayAfterDataLoss(_ summary: BrokerOutageRecoverySummary, generation: UInt64) async {
         guard !Task.isCancelled, generation == connectionGeneration else { return }
-        await pacing.resetSessionDuplicateCooldowns()
+        await pacing.forgetOpenHistory()
         guard !Task.isCancelled, generation == connectionGeneration else { return }
         let replayedRequests = (try? await replayAllActiveSubscriptions(onSameConnection: true)) ?? []
         guard !Task.isCancelled, generation == connectionGeneration else { return }
@@ -3002,6 +3037,14 @@ public actor IBClient {
         case .reqPnLSingle(let line): standingPnLSingleSubscriptions.values.contains { $0.reqId == line.reqId }
         default: true
         }
+    }
+
+    /// Whether somebody waits for the answer to a question with a number, or follows what it brings.
+    func isStillAwaited(_ number: Int32) -> Bool {
+        answerWaiters.values.contains { $0.reqId == number } || configWaiters[number] != nil || contractDetailsWaiters[number] != nil
+            || historicalScheduleWaiters[number] != nil || symbolSearchWaiters[number] != nil || scannerSnapshotWaiters[number] != nil
+            || standingAccountSummaries.values.contains { $0.reqId == number } || standingPnLSubscriptions.values.contains { $0.reqId == number }
+            || standingPnLSingleSubscriptions.values.contains { $0.reqId == number }
     }
 
     /// Re-sends all active market-data, depth, tick-by-tick, live-bar, scanner, and standing account subscriptions (`1101` & socket reconnect).
@@ -3081,7 +3124,13 @@ public actor IBClient {
         }
 
         lastReplayRequestCount = requests.count
-        for request in requests where isStillWanted(request) { try await sendLine(request) }
+        // Whoever is connected again waits for nothing of the history: its turn can be minutes away.
+        func isHistory(_ request: IBRequest) -> Bool { if case .reqHistoricalData = request { true } else { false } }
+        for request in requests where !isHistory(request) && isStillWanted(request) { try await sendLine(request) }
+        for request in requests where isHistory(request) {
+            // One after the other would let the first one hold up the rest. A number of a session before is not wanted any more.
+            Task { await log.attempt("ask for running candles again") { if isStillWanted(request) { try await sendLine(request) } } }
+        }
         return requests
     }
 
@@ -3237,6 +3286,7 @@ public actor IBClient {
             logbook.disconnected(reason, traffic: traffic, now: clock.now)
         }
         frameConnection = nil
+        limits.end()
         writtenLines.removeAll()
         endedInOutage = []
 
@@ -3353,6 +3403,7 @@ public actor IBClient {
 
     private func cancelContractDetailsWaiter(reqId: Int32) async {
         guard let waiter = contractDetailsWaiters.removeValue(forKey: reqId) else { return }
+        limits.sending[reqId]?.cancel()
         waiter.continuation.resume(throwing: CancellationError())
         if let sv = activeServerVersion(), sv.supportsCancelContractData {
             try? await send(.cancelContractData(IBCancelContractDataRequest(reqId: reqId)))
@@ -3367,6 +3418,7 @@ public actor IBClient {
 
     private func cancelHistoricalScheduleWaiter(reqId: Int32) async {
         guard let waiter = historicalScheduleWaiters.removeValue(forKey: reqId) else { return }
+        limits.sending[reqId]?.cancel()
         waiter.resume(throwing: CancellationError())
         if state.isConnectedToGateway {
             try? await send(.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: reqId)))

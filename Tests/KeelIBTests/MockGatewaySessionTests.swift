@@ -291,27 +291,49 @@ struct MockGatewaySessionTests {
         await rig.end()
     }
 
-    @Test("Asking for the lines again after 1101 can be held up by the pacing: the client goes on reading meanwhile")
+    @Test("Asking for running candles again after 1101 can be held up by the pacing: the client is back all the same and goes on reading")
     func replayBesideReading() async throws {
         var configuration = MockGatewayRig.wideOpen()
         // One history request in ten minutes: the chart uses it up, and its line has to wait after the outage.
-        configuration.pacing.maxHistoryWeightPer10Min = 1
+        configuration.pacing.maxLargerHistoryPer10Min = 1
         let rig = await MockGatewayRig(configuration: configuration)
         try await rig.client.connect()
         let key = IBLiveBarStreamKey(target: Self.target, barSizeSetting: "5 mins", duration: "1 D", useRTH: true, whatToShow: "TRADES")
         _ = try await rig.heard { _ = try await rig.client.subscribeLiveBars(streamKey: key) }
         await rig.gateway.loseServer()
-        await rig.gateway.restoreServer(keepingData: false)
-        try await rig.sleepers(2)
         let start = await rig.log.count
+        await rig.gateway.restoreServer(keepingData: false)
+        _ = try await rig.log.first(from: start) { if case .connectivityRestored = $0 { true } else { false } }
+        try await rig.sleepers(2)
         await rig.gateway.notify(2_104, "Market data farm connection is OK:usfarm")
         _ = try await rig.log.first(from: start) { if case .farmStatusUpdated = $0 { true } else { false } }
         #expect(await rig.gateway.requests(named: "HistoricalDataRequest").count == 1)
-        #expect(await !rig.log.all.contains { if case .connectivityRestored = $0 { true } else { false } })
 
         rig.clock.advance(seconds: 601)
-        _ = try await rig.log.first(from: start) { if case .connectivityRestored = $0 { true } else { false } }
-        #expect(await rig.gateway.requests(named: "HistoricalDataRequest").count == 2)
+        await rig.gateway.waitForRequest("HistoricalDataRequest", count: 2)
+        await rig.end()
+    }
+
+    @Test("A lost connection comes back while the ten minutes of the history are used up")
+    func reconnectsWithoutHistory() async throws {
+        var configuration = MockGatewayRig.wideOpen()
+        configuration.pacing.maxLargerHistoryPer10Min = 1
+        let rig = await MockGatewayRig(configuration: configuration)
+        try await rig.client.connect()
+        let key = IBLiveBarStreamKey(target: Self.target, barSizeSetting: "5 mins", duration: "1 D", useRTH: true, whatToShow: "TRADES")
+        _ = try await rig.heard {
+            _ = try await rig.client.subscribeLiveBars(streamKey: key)
+            _ = try await rig.client.subscribeMarketData(target: Self.target)
+        }
+        await rig.gateway.dropConnections()
+        _ = try await rig.log.first { if case .sessionStateChanged(.disconnected) = $0 { true } else { false } }
+        // The clock stands still: this returns, or the test runs out of time.
+        _ = try await rig.client.reconnect()
+        await rig.gateway.waitForRequest("MarketDataRequest", count: 2)
+        #expect(await rig.gateway.requests(named: "HistoricalDataRequest").count == 1)
+        try await rig.sleepers(2)
+        rig.clock.advance(seconds: 601)
+        await rig.gateway.waitForRequest("HistoricalDataRequest", count: 2)
         await rig.end()
     }
 
@@ -458,7 +480,7 @@ struct MockGatewaySessionTests {
         for already in [44, 89] {
             await rig.gateway.waitForRequest("IdsRequest", count: already)
             try await rig.sleepers(2)
-            rig.clock.advance(seconds: 1)
+            rig.clock.advance(seconds: 1.5)
         }
         try await sending.value
         await rig.gateway.waitForRequest("IdsRequest", count: 130)
@@ -475,7 +497,9 @@ struct MockGatewaySessionTests {
                 reqId: reqId, contract: Self.apple, barSizeSetting: "1 day", duration: duration, whatToShow: show
             ))
         }
-        let rig = await MockGatewayRig(limits: MockGateway.Limits())
+        var limits = MockGateway.Limits()
+        limits.countsEveryHistory = true
+        let rig = await MockGatewayRig(limits: limits)
         try await rig.client.connect()
         // The same twice.
         var heard = try await rig.heard {
@@ -496,6 +520,27 @@ struct MockGatewaySessionTests {
             refused += heard.errors.filter { $0.errorCode == 162 }.map(\.id)
         }
         #expect(refused == [127, 128, 129, 130])
+        await rig.end()
+    }
+
+    @Test("As IB's documentation has it, only bars of 30 seconds or less count toward the 60 in ten minutes")
+    func historyPacingBySize() async throws {
+        let rig = await MockGatewayRig(limits: MockGateway.Limits())
+        try await rig.client.connect()
+        var refused: [String: Int] = [:]
+        for (place, size) in ["1 min", "30 secs"].enumerated() {
+            for index in 1...62 {
+                rig.clock.advance(seconds: 1)
+                let ask = IBHistoricalDataRequest(
+                    reqId: Int32(place * 100 + index), contract: Self.apple,
+                    endDateTime: String(format: "20261221 15:%02d:%02d US/Eastern", index / 60, index % 60), barSizeSetting: size,
+                    duration: "60 S", whatToShow: "TRADES"
+                )
+                let heard = try await rig.heard { try await rig.client.send(.reqHistoricalData(ask)) }
+                refused[size, default: 0] += heard.errors.count { $0.errorCode == 162 && $0.errorMsg.contains("pacing") }
+            }
+        }
+        #expect(refused == ["1 min": 0, "30 secs": 2])
         await rig.end()
     }
 

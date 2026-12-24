@@ -338,7 +338,7 @@ public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable
     public let countdownOrStatusText: String?
     public let horizontalLevels: [ChartsTileHorizontalLevelViewModel]
     public let syncedCrosshair: ChartsTileSyncedCrosshairViewModel?
-    /// Why the tile has no candles: they are on their way, or IB refused them.
+    /// Why the tile has no candles, or why the newest ones are missing: they are on their way, or IB refused them.
     public let messageText: String?
     /// The close of the bar before the first one of `bars`, when it is known.
     public let closeBefore: Double?

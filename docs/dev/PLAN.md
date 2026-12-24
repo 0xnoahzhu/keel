@@ -1704,6 +1704,14 @@ From `REHEARSAL-1.md`; look at each in the code first.
 - **Tests:** over the mock gateway behind a socket, with the program ended hard between Confirm and the answer; the real window for the banner and the question at quitting.
 
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
+- **Added while the step was being built** (from the walk of the second session of `A77` through the opened app; its report has the places in the code). Whoever builds or checks this step does these too, the first one before all others:
+  - **Connected again means connected.** After a lost connection, while the questions for history are used up, Keel stays on "Not connected, prices are frozen" with Buy and Sell disabled although the session stands again: `replayAllActiveSubscriptions` in `IBClient.swift` waits for the turn of a history question, so `reconnect()` does not return, by the code for up to ten minutes. The return of the connection waits for nothing of the market: account, positions, orders and quotes go first, everything for history follows in the background. A test with the ten minutes used up, and by hand with `gateway.sh NAME drop` and `restart`.
+  - **What nobody waits for any more leaves the queue.** 28 of 28 questions sent after minute ten had been given up minutes before (`IBClient+Answers.swift`, `send(_:asLine:)`): a question taken back or run out of time is never sent.
+  - **The clock of a question runs from its sending**, not from the asking: "IB Gateway did not answer in time." and "IBKR's history is not answering." stood there though nothing had been sent (`finishBarHistory` in `IBBroker+History.swift`). While a question waits for its turn the page says that it waits.
+  - **A question taken back is not an error to show**: "The operation couldn't be completed. (Swift.CancellationError error 1.)" stood where the chart of AAPL should be (`MarketHub.asBrokerError`).
+  - **Yesterday is not now.** Some minutes after the start the chart of NVDA on Trade ended on the day before with "Latest" and "Live", the candles of today were gone, and the tile in Charts did the same without a word. Find out what takes them away; as long as candles of today are missing the chart says so and does not call the last one the latest.
+  - **The option chain does not wait for history.** Expirations, strikes and quotes show as soon as they are there; the level of the volatility and the IV rank follow (`IBBroker+Reference.swift`: `marketLevel` and the 252 days).
+  - The chart of the lock screen says that it waits, instead of standing empty without a word.
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
 | Spec Section | Feature / Requirement | Milestones |

@@ -151,6 +151,8 @@ public actor IBBroker: KeelBroker {
     var delayedSymbols: Set<String> = []
     var outage: Outage?
     var isLoaded = false
+    /// What was loaded has been told. Until then no single figure of the account goes out ahead of the news that it is shown.
+    private var isAnnounced = false
     var skippedMessages = 0
     /// What the client last said of itself.
     private var clientState: IBClientSessionState = .disconnected(reason: .clientRequested)
@@ -351,6 +353,7 @@ public actor IBBroker: KeelBroker {
         poller = nil
         outage = nil
         isLoaded = false
+        isAnnounced = false
         connection = .disconnected
         for flush in flushes.values { flush.cancel() }
         flushes = [:]
@@ -386,6 +389,7 @@ public actor IBBroker: KeelBroker {
             if let former, isAnother, isLoaded {
                 // What is asked for the account before ends first: its answers have nowhere to go any more.
                 isLoaded = false
+                isAnnounced = false
                 for flush in flushes.values { flush.cancel() }
                 flushes = [:]
                 poller?.cancel()
@@ -493,6 +497,7 @@ public actor IBBroker: KeelBroker {
     }
 
     private func publishEverything() {
+        isAnnounced = true
         lastPositions = currentPositions()
         var events: [BrokerEvent] = [.connectionChanged(connection), .gatewayInfoUpdated(makeGatewayInfo())]
         if let figures = makeFigures() {
@@ -786,7 +791,7 @@ public actor IBBroker: KeelBroker {
             account?.endList()
             arrive(.account)
         case .pnl(let pnl):
-            guard let live = account?.apply(pnl), isLoaded, let number = account?.accountId else { return }
+            guard let live = account?.apply(pnl), isAnnounced, let number = account?.accountId else { return }
             hub.publish(.accountPnLUpdated(accountId: number, pnl: live))
         case .position(let position):
             let size = position.contract.conId.flatMap { positionBook.rows[Int($0)]?.size } ?? 0
@@ -802,7 +807,7 @@ public actor IBBroker: KeelBroker {
             let isFirst = !reached.contains(.positions)
             arrive(.positions)
             // They came later than the first load waited for them: now the list is one, an empty one too.
-            if isFirst, isLoaded, lastPositions.isEmpty, let account {
+            if isFirst, isAnnounced, lastPositions.isEmpty, let account {
                 lastPositions = currentPositions()
                 hub.publish(.positionsUpdated(accountId: account.accountId, positions: lastPositions))
             }
@@ -980,7 +985,7 @@ public actor IBBroker: KeelBroker {
         let conId = Int(conId)
         guard let row = positionBook.rows[conId], let contract = try? book.resolve(row.contract) else { return }
         positionBook.apply(event, conId: conId, multiplier: contract.multiplier)
-        guard isLoaded, let accountId = account?.accountId, let updated = positionBook.rows[conId], updated.size != 0 else { return }
+        guard isAnnounced, let accountId = account?.accountId, let updated = positionBook.rows[conId], updated.size != 0 else { return }
         hub.publish(.positionPnLUpdated(
             accountId: accountId, positionId: contract.id, marketPrice: updated.marketPrice, dayPnL: updated.dayPnL, unrealizedPnL: updated.unrealizedPnL,
             realizedPnL: realizedToday(contract)

@@ -405,6 +405,14 @@ public final class LockScreenViewModel {
         )
     }
 
+    /// Why the chart is empty or ends in the past (`A82`). `nil` when the candles are there.
+    public var chartNote: String? {
+        guard let key = series?.key, fetchedBars == nil else { return nil }
+        guard store.connectionState.isConnected else { return bars.isEmpty ? store.localizer.string("start.notConnected") : nil }
+        if let last = bars.last { return store.silentHistoryNote(lastBar: last) }
+        return store.market.bars(key).error.map { store.refusalText(for: $0) } ?? store.phraseBook.waitingHistory
+    }
+
     /// The candles of the hub, which follow the market; those of the disk until they are there.
     private var bars: [Bar] {
         guard let series else { return [] }

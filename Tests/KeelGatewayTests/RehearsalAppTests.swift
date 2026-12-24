@@ -95,6 +95,25 @@ struct RehearsalAppTests {
         }
     }
 
+    @Test("A82: the whole paper day with a chart under IB's limits: nothing is refused, and no more than 45 messages in a second")
+    func paperDayUnderTheLimits() async throws {
+        try await opens(orders: false) { _, store, gateway in
+            await comes("connected") { store.connectionState.isConnected }
+            await comes("positions") { store.effectivePositions.count == 12 }
+            await store.selectSymbol("NVDA", page: .trade)
+            let controller = MainWindowController(store: store, createLiveWindow: true)
+            let content = try #require(controller.window?.contentView)
+            await comes("a chart") {
+                controller.tradePageViewController.view.needsLayout = true
+                content.layoutSubtreeIfNeeded()
+                return (controller.tradePageViewController.currentChartViewModel?.bars.count ?? 0) > 20
+            }
+            controller.window?.close()
+            #expect(await gateway.brokenRules == [])
+            #expect(await gateway.mostMessagesInASecond <= 45)
+        }
+    }
+
     @Test("With orders Keel may send, and the order arrives")
     func sends() async throws {
         try await opens(orders: true) { _, store, gateway in

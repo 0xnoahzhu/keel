@@ -334,8 +334,11 @@ extension MockGateway {
 
     // MARK: - History
 
-    /// Counts a request for history and says whether it is allowed.
-    func isHistoryAllowed(key: String, target: String, weight: Int) -> Bool {
+    /// Counts a request for history and says whether it is allowed. In IB's documentation the 60 in ten minutes stand under "Pacing
+    /// Violations for Small Bars (30 secs or less)": only such bars, ticks of the past and questions for the earliest date count, unless
+    /// `limits.countsEveryHistory`. The other two rules this Gateway applies to every size: Keel keeps them for all.
+    func isHistoryAllowed(key: String, target: String, weight: Int, isSmall: Bool = true) -> Bool {
+        let weight = isSmall || limits.countsEveryHistory ? weight : 0
         let now = heardAt
         historyTimes.removeAll { now.timeIntervalSince($0.at) >= 600 }
         let isRepeated = historyTimes.contains { $0.key == key && now.timeIntervalSince($0.at) < limits.sameHistorySeconds }
@@ -343,7 +346,7 @@ extension MockGateway {
         let used = historyTimes.reduce(0) { $0 + $1.weight }
         // A refused request counts as well: asking on and on keeps the door closed.
         historyTimes.append((now, key, target, weight))
-        return !isRepeated && burst + 1 < limits.sameContractHistory && used + weight <= limits.historyPerTenMinutes
+        return !isRepeated && burst + 1 < limits.sameContractHistory && (weight == 0 || used + weight <= limits.historyPerTenMinutes)
     }
 
     private func history(_ request: WireMessage, _ reqId: Int, on id: Int) {
@@ -352,10 +355,12 @@ extension MockGateway {
         let show = request.text("whatToShow")
         let venue = contract.text("exchange")
         let target = "\(instrument.id) \(venue) \(show)"
+        let size = request.text("barSizeSetting").split(separator: " ")
+        let isSmall = show != "SCHEDULE" && size.last?.hasPrefix("sec") == true && (size.first.flatMap { Int($0) } ?? 0) <= 30
         // A flag has no text: the regular hours and all hours are two questions.
         let key = target + " " + (["endDateTime", "barSizeSetting", "duration", "formatDate"].map(request.text)
             + ["useRTH", "keepUpToDate"].map { String(request.flag($0)) }).joined(separator: "|")
-        guard isHistoryAllowed(key: key, target: target, weight: show == "BID_ASK" ? 2 : 1) else {
+        guard isHistoryAllowed(key: key, target: target, weight: show == "BID_ASK" ? 2 : 1, isSmall: isSmall) else {
             refuse(id, reqId, 162, "Historical Market Data Service error message:Historical data request pacing violation")
             return
         }

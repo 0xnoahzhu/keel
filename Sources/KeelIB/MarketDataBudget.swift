@@ -872,6 +872,13 @@ public struct MarketDataBudget: Sendable {
         activeLiveBarLines.first(where: { $0.reqId == reqId })
     }
 
+    /// Gives a running tape a new number and returns the request for it.
+    mutating func renewTickByTick(target: IBSubscriptionTarget, allocateReqId: () -> Int32) -> IBRequest? {
+        guard let place = activeTickByTickLines.firstIndex(where: { $0.target.key == target.key }) else { return nil }
+        activeTickByTickLines[place].reqId = allocateReqId()
+        return Self.makeTickByTickRequest(for: activeTickByTickLines[place])
+    }
+
     // MARK: - Market Scanners (`<= 10` Active Scanners, `<= 50` Rows)
 
     public mutating func acquireScanner(

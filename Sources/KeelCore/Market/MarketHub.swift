@@ -106,7 +106,7 @@ public final class MarketHub {
 
     // MARK: - Declarative Surface State
 
-    private var needsBySurface: [MarketSurface: Set<MarketNeed>] = [:]
+    private(set) var needsBySurface: [MarketSurface: Set<MarketNeed>] = [:]
     private var requestOrderCounter: UInt64 = 0
     private var bookOrderBySurfaceAndContract: [MarketSurface: [String: UInt64]] = [:]
     private var tradesOrderBySurfaceAndContract: [MarketSurface: [String: UInt64]] = [:]
@@ -131,8 +131,16 @@ public final class MarketHub {
     private var tradesWaits: [String: Task<Void, Never>] = [:]
     var barLeasesByKey: [MarketBarSeriesKey: BarLease] = [:]
     /// Whether the last question for a running series has reached the broker.
-    final class LiveBarLine { var isAsked = false }
+    final class LiveBarLine {
+        var isAsked = false
+        /// The candles its question asks for.
+        var count = 0
+    }
     private var liveBarLines: [MarketBarSeriesKey: LiveBarLine] = [:]
+    /// How near the last question for a series is to the person (`MarketHub+A82.swift`).
+    var barAttention: [MarketBarSeriesKey: BrokerAttention] = [:]
+    /// Questions that everybody has left, and whose answer is on its way all the same.
+    var abandonedBars: [MarketBarSeriesKey: Task<Void, Never>] = [:]
 
     /// What the broker has no line for at the moment. It opens each of them again by itself as soon as one is free.
     public private(set) var contractIdsWithoutLine: [MarketLineKind: Set<String>] = [:]
@@ -1537,6 +1545,11 @@ public final class MarketHub {
                     slot.hasReceivedFirstRows = false
                     slot.pendingUnsubscribeOnFirstRows = false
                     bookSlotsByContractId[cid] = slot
+                    // Nothing kept the rows of the visit before up to date: they are not the book of now (`A82`).
+                    if case .ready = booksByContractId[cid] {
+                        booksByContractId[cid] = .waiting
+                        didMutateReadings = true
+                    }
 
                     let targetContract = slot.contract
                     let targetRows = slot.requestedRows
@@ -1801,17 +1814,21 @@ public final class MarketHub {
         }
 
         seriesStore.setNeededKeys(Set(desiredByKey.keys))
+        rankBarQuestions()
 
         // Those that run first: another surface that wants the same bars takes them from there (`barsOfRunningSeries`).
-        for (key, desired) in desiredByKey.sorted(by: { $0.key.isLive && !$1.key.isLive }) {
+        // Among them what is in front.
+        let ranks = Dictionary(uniqueKeysWithValues: desiredByKey.keys.map { ($0, rankOfBars($0)) })
+        func place(_ key: MarketBarSeriesKey) -> (Int, Int) { (key.isLive ? 0 : 1, ranks[key]?.rawValue ?? 0) }
+        for (key, desired) in desiredByKey.sorted(by: { place($0.key) < place($1.key) }) {
             let genKey = Self.barsGenKey(for: key)
             if var existingLease = barLeasesByKey[key] {
                 existingLease.key = desired.key
                 existingLease.graceTask?.cancel()
                 existingLease.graceTask = nil
 
-                // More than the question that is on its way asked for: the larger one takes its place.
-                let needsMoreBars = desired.count > existingLease.requestedCount
+                // While a question is on its way, this one joins it: `askForMoreBars` looks whether the answer is enough.
+                let needsMoreBars = activeTaskByGenerationKey[genKey] == nil && desired.count > existingLease.requestedCount
                     && seriesStore.cachedBarCount(for: key) < desired.count
                     && !seriesStore.hasReachedEarliestHistory(for: key)
 
@@ -1853,7 +1870,8 @@ public final class MarketHub {
 
         for existingKey in Array(barLeasesByKey.keys) where desiredByKey[existingKey] == nil {
             guard var lease = barLeasesByKey[existingKey], lease.graceTask == nil else { continue }
-            let grace = configuration.releaseGraceSeconds
+            // What only waits for its turn has cost nothing yet: it is taken back at once.
+            let grace = barAttention[existingKey]?.onlyWaits == true ? 0 : configuration.releaseGraceSeconds
             let clock = self.clock
             let deadline = clock.now.addingTimeInterval(grace)
             lease.graceTask = Task { @MainActor [weak self] in
@@ -1872,7 +1890,7 @@ public final class MarketHub {
                 if expiring.isLiveSubscribed {
                     self.stopLiveBars(expiring.key)
                 }
-                self.cancelGenerationTask(for: Self.barsGenKey(for: existingKey))
+                self.leaveBarQuestion(existingKey)
             }
             barLeasesByKey[existingKey] = lease
         }
@@ -1901,15 +1919,27 @@ public final class MarketHub {
         let room = key.isLive ? linesOnTheirWayBack : []
         let line = LiveBarLine()
         if key.isLive { liveBarLines[key] = line }
-        launchGenerationGuardedOperation(key: genKey) { [weak self] isCurrent in
+        let attention = BrokerAttention(rankOfBars(key))
+        barAttention[key] = attention
+        let before = abandonedBars[key]
+        launchGenerationGuardedOperation(key: genKey, attention: attention) { [weak self] isCurrent in
             for line in room { await line.value }
+            // The same question is on its way for somebody who has left: its answer is kept, and only the rest is asked for.
+            await before?.value
             do {
-                guard let answer = try await self?.askForBars(key, count: count, isTrial: isTrial, line: line, isCurrent: isCurrent),
-                      let self, isCurrent() else { return }
+                let answer: AnsweredBars?
+                do {
+                    answer = try await self?.askForBars(key, count: count, isTrial: isTrial, line: line, isCurrent: isCurrent)
+                } catch is CancellationError where isCurrent() && !Task.isCancelled {
+                    // Somebody else took the question back. Here it is still wanted.
+                    answer = try await self?.askForBars(key, count: count, isTrial: isTrial, line: line, isCurrent: isCurrent)
+                }
+                guard let answer, let self, isCurrent() else { return }
                 self.seriesStore.storeInitialBars(answer.bars, for: key, asOf: self.clock.now, answeredAt: answer.answeredAt)
                 // Whoever is told now finds that nothing more is on its way.
                 self.activeTaskByGenerationKey.removeValue(forKey: genKey)
                 self.notifyChanged()
+                self.askForMoreBars(key, than: max(count, line.count))
             } catch {
                 guard let self, isCurrent() else { return }
                 self.didNotCome(error)
@@ -2628,22 +2658,34 @@ public final class MarketHub {
         return gen
     }
 
-    private func cancelGenerationTask(for key: String) {
+    func cancelGenerationTask(for key: String) {
         _ = bumpGeneration(for: key)
+    }
+
+    /// Nobody waits for an operation any more, but it goes on: its answer is worth keeping.
+    func abandonGenerationTask(for key: String) -> Task<Void, Never>? {
+        guard let old = activeTaskByGenerationKey.removeValue(forKey: key) else { return nil }
+        _ = bumpGeneration(for: key)
+        endInFlightOperation(token: old.token)
+        return old.task
     }
 
     func launchGenerationGuardedOperation(
         key: String,
+        attention: BrokerAttention? = nil,
         operation: @escaping @MainActor (_ isCurrent: @MainActor () -> Bool) async -> Void
     ) {
         let generation = bumpGeneration(for: key)
         let token = beginInFlightOperation()
         let asker = askingSurface
+        let attention = attention ?? asker.map { BrokerAttention(MarketSurface($0).rank) }
         let task = Task { @MainActor [weak self] in
             await BrokerAsker.$name.withValue(asker) {
-                await operation { [weak self] in
-                    guard let self, self.isStarted else { return false }
-                    return self.currentGenerationByKey[key] == generation
+                await BrokerAsker.$attention.withValue(attention) {
+                    await operation { [weak self] in
+                        guard let self, self.isStarted else { return false }
+                        return self.currentGenerationByKey[key] == generation
+                    }
                 }
             }
             guard let self else { return }
@@ -2682,7 +2724,9 @@ public final class MarketHub {
         let asker = askingSurface
         let task = Task { @MainActor [weak self] in
             await earlier?.value
-            await BrokerAsker.$name.withValue(asker) { await operation() }
+            await BrokerAsker.$name.withValue(asker) {
+                await BrokerAsker.$attention.withValue(asker.map { BrokerAttention(MarketSurface($0).rank) }) { await operation() }
+            }
             guard let self else { return }
             if self.lineOperations[key]?.token == token { self.lineOperations[key] = nil }
             self.endInFlightOperation(token: token)
@@ -2719,6 +2763,8 @@ public final class MarketHub {
     }
 
     private func cancelAllInFlightTasks() {
+        for task in abandonedBars.values { task.cancel() }
+        abandonedBars = [:]
         generationCounter &+= 1
         currentGenerationByKey.removeAll()
         let tasks = activeTaskByGenerationKey.values
@@ -3101,6 +3147,8 @@ public final class MarketHub {
         if let brokerErr = error as? BrokerError {
             return brokerErr
         }
+        // A question taken back is nothing to show in words of Swift.
+        if error is CancellationError { return .gatewayError(code: 0, message: "IB Gateway did not answer in time.") }
         return .gatewayError(code: -1, message: error.localizedDescription)
     }
 }

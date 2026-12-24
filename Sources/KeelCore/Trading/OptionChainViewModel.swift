@@ -443,12 +443,13 @@ extension OptionChainViewModel {
         let range = visibleRange(width: width)
         let phrases = phrases
         let chips = environment.expirations[range].map { spec in
-            let move = KeelFormat.decimal(spec.expectedMove)
+            let isKnown = spec.expectedMove > 0
+            let move = isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash
             return OptionExpiryChip(
                 id: spec.id,
                 title: phrases.expiryDay(spec.tradeDate, daysLeft: spec.dte),
                 daysText: spec.dte == 0 ? t("options.expiry.today") : t("options.expiry.days", String(spec.dte)),
-                moveText: "\u{00B1}\(move)",
+                moveText: move,
                 kindText: t("options.expiry.\(spec.kind.rawValue)"),
                 hasEarnings: spec.spansEarnings,
                 isSelected: spec.id == expiryId,
@@ -456,8 +457,8 @@ extension OptionChainViewModel {
                     "options.expiry.help",
                     phrases.longDay(spec.tradeDate),
                     phrases.daysLeft(spec.dte),
-                    "\u{00B1}$\(move)",
-                    "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%",
+                    isKnown ? "\u{00B1}$\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash,
+                    isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%" : KeelFormat.emDash,
                     KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
                 ),
                 earningsHelp: spec.spansEarnings ? t("options.expiry.earnings") : nil
@@ -559,9 +560,11 @@ extension OptionChainViewModel {
         if environment.isReplaying { notices.append(TicketNotice(t("options.replay"), isRefusal: false)) }
         let isTradable = underlying.isTradable
         let ranked = environment.isVolatilityRanked ? chain : nil
-        let implied = chain.map { "\(KeelFormat.decimal($0.impliedVolatility * 100, decimals: 1))%" }
+        // No figure yet is no figure of zero (`A82`).
+        let implied = chain.flatMap { $0.impliedVolatility > 0 ? "\(KeelFormat.decimal($0.impliedVolatility * 100, decimals: 1))%" : nil }
         let historical = snapshot?.historicalVolatility.map { "\(KeelFormat.decimal($0 * 100, decimals: 1))%" }
-        let move = expiry.map { "\u{00B1}$\(KeelFormat.decimal($0.expectedMove))" }
+        let moving = expiry.flatMap { $0.expectedMove > 0 ? $0 : nil }
+        let move = moving.map { "\u{00B1}$\(KeelFormat.decimal($0.expectedMove))" }
         return OptionChainHeader(
             symbol: underlying.symbol,
             name: underlying.name ?? underlying.symbol,
@@ -572,7 +575,7 @@ extension OptionChainViewModel {
             historicalVolatilityText: historical.map { t("options.hv", $0) },
             impliedVolatilityRank: ranked?.ivRank,
             rankText: ranked.map { t("options.rank.\($0.ivRankBand.rawValue)", String($0.ivRank)) },
-            expectedMoveText: expiry.map { t("options.expectedMove", move ?? "", phrases.expiryDay($0.tradeDate, daysLeft: $0.dte)) },
+            expectedMoveText: moving.map { t("options.expectedMove", move ?? "", phrases.expiryDay($0.tradeDate, daysLeft: $0.dte)) },
             volumeText: volumeText,
             greeksText: t("options.greeks"),
             notices: notices,

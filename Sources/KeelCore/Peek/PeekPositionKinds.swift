@@ -588,7 +588,7 @@ public enum PeekPositionKinds: Sendable {
         let optAsk = chainQuote?.ask ?? .nan
         let optLast = chainQuote?.last ?? .nan
         let optIV = chainQuote?.impliedVolatility ?? position.greeks?.impliedVolatility
-        let undIV = chain?.impliedVolatility ?? q.optionImpliedVolatility ?? inst?.impliedVolatility
+        let undIV = chain.map(\.impliedVolatility).flatMap { $0 > 0 ? $0 : nil } ?? q.optionImpliedVolatility ?? inst?.impliedVolatility
         let optVol = chainQuote?.volume
         let optOI = chainQuote?.openInterest
 

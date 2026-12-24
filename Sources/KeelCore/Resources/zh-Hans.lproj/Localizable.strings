@@ -4617,3 +4617,7 @@
 "portfolio.fact.lookAheadHelpNoTime" = "下一次保证金变化之后的保证金（IB：Look Ahead 数值）。";
 "portfolio.sum.oneMissing" = "有 1 个持仓暂无数据，未计入合计。";
 "portfolio.sum.missing" = "有 %@ 个持仓暂无数据，未计入合计。";
+
+/* A82 */
+"chart.note.historyWaiting" = "正在等待 IB 历史数据，K 线到%@为止。";
+"market.historySilent" = "IBKR 的历史数据暂无应答，Keel 会再次询问。";

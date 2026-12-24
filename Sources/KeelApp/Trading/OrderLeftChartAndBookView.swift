@@ -52,6 +52,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
 
     private var currentBars: [Bar] = []
     private var closeBeforeFirstBar: Double?
+    /// The newest candles are on their way.
+    private var lacksEnd = false
     private var currentDecimals: Int = 2
     private var currentInterval: BarInterval = .minute5
     private var hoveredBarIndex: Int?
@@ -204,12 +206,14 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         var bars = series.value ?? []
         let seriesNote: String?
         switch series {
-        case .ready: seriesNote = nil
+        case .ready: seriesNote = store.orderChartEndNote(of: stockContract)
         case .waiting: seriesNote = localizer.string("phrase.waitingHistory")
         case .refused(let error): seriesNote = store.refusalText(for: error)
         }
 
-        if !isReplaying, let liveLast = stockQuote?.last, liveLast.isFinite, !bars.isEmpty {
+        // The price of now does not belong to a candle of the day before.
+        lacksEnd = series.isReady && seriesNote != nil
+        if !isReplaying, !lacksEnd, let liveLast = stockQuote?.last, liveLast.isFinite, !bars.isEmpty {
             let tailIdx = bars.count - 1
             let tail = bars[tailIdx]
             if abs(tail.close - liveLast) > 1e-9 {
@@ -560,7 +564,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             badge = localizer.string("trade.pinned")
         } else {
             idx = currentBars.count - 1
-            badge = localizer.string("trade.latest")
+            badge = lacksEnd ? nil : localizer.string("trade.latest")
         }
 
         let bar = currentBars[idx]

@@ -1,0 +1,103 @@
+import Foundation
+import KeelDomain
+import KeelStorage
+import KeelTestSupport
+import Testing
+@testable import KeelCore
+
+/// What the pages say while a question for history waits for its turn (`PLAN.md` `A82`).
+@Suite("A82: yesterday is not now")
+@MainActor
+struct WaitingForHistoryTests {
+    private typealias Market = OtherMarketChartsAndReplayTests
+    private static let contract = OtherMarketBroker.contract(for: "ZZTA")
+
+    /// The page asked, the disk had the days before, and the answer is on its way.
+    private func keepYesterday(in store: KeelStore) {
+        let end = OtherMarketBroker.referenceNow.addingTimeInterval(-86_400)
+        for key in store.market.barLeasesByKey.keys where key.contract.id == Self.contract.id {
+            let length = Double(key.interval.durationSeconds ?? 300)
+            let bars = (0..<300).map { n in
+                Bar(
+                    timestamp: end.addingTimeInterval(Double(n - 300) * length), open: 7, high: 7.5, low: 6.5, close: 7, volume: 10,
+                    interval: key.interval, session: SessionKind.regular.rawValue
+                )
+            }
+            #expect(store.market.seriesStore.storeKept(bars, for: key))
+        }
+    }
+
+    @Test("Trade: while the candles of today are missing the chart says so, and calls no candle the latest")
+    func tradeChart() async throws {
+        try await Market.withStore(mode: .silent) { market in
+            let store = market.store
+            store.setTradeChartVisible(Market.box)
+            for _ in 0..<20 { await Task.yield() }
+            keepYesterday(in: store)
+            let chart = await store.tradeChartViewModel(box: Market.box)
+            #expect(!chart.bars.isEmpty)
+            #expect(chart.historyNote == "Waiting for IB history\u{2026} Candles until Mon, May 17.")
+            #expect(chart.readout.tagText == nil)
+            #expect(chart.bars.last?.close == 7, "the price of now is not that of a candle of the day before")
+        }
+    }
+
+    @Test("Trade: with the candles of today there is no note, and the last one is the latest")
+    func tradeChartAnswered() async throws {
+        try await Market.withStore { market in
+            let store = market.store
+            store.setTradeChartVisible(Market.box)
+            await store.market.settled()
+            let chart = await store.tradeChartViewModel(box: Market.box)
+            #expect(chart.historyNote == nil && chart.readout.tagText == "Latest")
+        }
+    }
+
+    @Test("A book that nobody kept up to date is not shown when the page is opened again")
+    func bookOfTheVisitBefore() async throws {
+        try await Market.withStore { market in
+            let hub = market.store.market
+            let need = MarketNeed.book(Self.contract)
+            hub.setNeeds([need], for: .peek)
+            await hub.settled()
+            #expect(hub.book(Self.contract).isReady)
+            hub.release(.peek)
+            await hub.settled()
+            market.clock.advance(by: .seconds(120))
+            for _ in 0..<50 { await Task.yield() }
+            await hub.settled()
+            #expect(await !market.broker.activeDepthContractIds().contains(Self.contract.id), "the line has ended")
+
+            hub.setNeeds([need], for: .peek)
+            #expect(hub.book(Self.contract).isWaiting)
+            await hub.settled()
+            #expect(hub.book(Self.contract).isReady)
+        }
+    }
+
+    @Test("The figures of a chain that need the volatility follow when it has come")
+    func chainFigures() throws {
+        let today = TradeDate(year: 2026, month: 12, day: 4)
+        let now = today.easternDate(minuteOfDay: 630)
+        let bare = OptionExpirationSpec(
+            summary: .make(tradeDate: TradeDate(year: 2026, month: 12, day: 11), now: now, spot: 0, impliedVolatility: 0),
+            strikes: [180, 185], multiplier: 100, tradingClass: "NVDA"
+        )
+        #expect(bare.expectedMove == 0)
+        #expect(bare.counted(at: now, spot: 184) == bare)
+        let moved = bare.counted(at: now, spot: 184, volatility: 0.48)
+        #expect(moved.expectedMove > 5 && moved.expectedMove < 20 && moved.strikes == [180, 185] && moved.id == bare.id)
+        let own = OptionExpirationSpec(
+            tradeDate: bare.tradeDate, dte: bare.dte, kind: bare.kind, expectedMove: 0, expectedMovePercent: 0, strikes: bare.strikes,
+            tradingClass: "NVDA", volatility: 0.48
+        )
+        #expect(own.counted(at: now, spot: 184, volatility: 0.9).expectedMove == moved.expectedMove, "a volatility of the broker comes first")
+
+        let chain = OptionChainSnapshot(chain: OptionChain(
+            symbol: "NVDA", expiryId: bare.id, expiryDate: bare.tradeDate, expiryLabel: "Dec 11", dte: 7, spot: 184, impliedVolatility: 0, ivRank: 0, expectedMove: 0,
+            strikeStep: 5, rows: []
+        ))
+        let filled = chain.atThisMoment(spot: 184, now: now, rank: nil, volatility: 0.48).chain
+        #expect(filled.impliedVolatility == 0.48 && filled.expectedMove == moved.expectedMove)
+    }
+}

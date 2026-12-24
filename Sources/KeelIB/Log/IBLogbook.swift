@@ -86,19 +86,19 @@ final class IBLogbook {
     }
 
     /// The same while the connection stands, every ten minutes: the heartbeat comes 2,880 times a day.
-    func writeTrafficNowAndThen(_ traffic: IBFrameTraffic?, now: Date) {
+    func writeTrafficNowAndThen(_ traffic: IBFrameTraffic?, history: LogFields = [:], now: Date) {
         if let trafficAt, trafficAt.connection == connection, now.timeIntervalSince(trafficAt.time) < 600 { return }
         trafficAt = (connection, now)
-        writeTraffic(traffic)
+        writeTraffic(traffic, history: history)
     }
 
     /// The frames of the connection beside the messages that were written or counted: when the numbers agree, none is missing in the log.
-    func writeTraffic(_ traffic: IBFrameTraffic?) {
+    func writeTraffic(_ traffic: IBFrameTraffic?, history: LogFields = [:]) {
         guard !isSilent, let traffic else { return }
-        log.write(.gateway, "traffic", [
+        log.write(.gateway, "traffic", ([
             "connection": connection, "framesIn": traffic.framesIn, "bytesIn": traffic.bytesIn, "framesOut": traffic.framesOut,
             "bytesOut": traffic.bytesOut, "messagesIn": messagesIn, "messagesOut": messagesOut, "skipped": skipped
-        ])
+        ] as LogFields).with(history))
     }
 
     // MARK: - Messages from the Gateway

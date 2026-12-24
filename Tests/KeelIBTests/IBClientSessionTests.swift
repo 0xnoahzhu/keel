@@ -400,7 +400,7 @@ struct IBClientSessionTests {
         }
         defer { readerLoop.cancel() }
 
-        // Fire 61 distinct historical bar requests at t = 0.
+        // Fire 61 distinct requests for small bars at t = 0.
         var sendTasks: [Task<Void, any Error>] = []
         for idx in 1...61 {
             let reqId = await client.allocateRequestId()
@@ -408,7 +408,7 @@ struct IBClientSessionTests {
             let hist = IBHistoricalDataRequest(
                 reqId: reqId,
                 contract: contract,
-                barSizeSetting: "5 mins",
+                barSizeSetting: "30 secs",
                 duration: "1 D",
                 useRTH: true,
                 whatToShow: "TRADES"
@@ -433,8 +433,8 @@ struct IBClientSessionTests {
         }.count
         #expect(histCountAt599 == 60)
 
-        // Advance final 1.0 s (total 600.0 s = 10 min): 61st historical request releases cleanly!
-        clock.advance(seconds: 1.0)
+        // Advance the rest and what is forgiven on the way (total 600.25 s): 61st historical request releases cleanly!
+        clock.advance(seconds: 1.5)
         for task in sendTasks {
             try await task.value
         }
@@ -476,16 +476,16 @@ struct IBClientSessionTests {
         let task31 = Task { try await scheduler.acquireHistoricalSlot(req31Desc) }
         await subClock.waitForSleepers(atLeast: 1)
         #expect(await scheduler.queuedHistoricalRequestCount == 1)
-        subClock.advance(seconds: 600.0)
+        subClock.advance(seconds: 600.5)
         try await task31.value
         #expect(await scheduler.queuedHistoricalRequestCount == 0)
 
         // (b) 15 s identical request rule: repeating the exact same descriptor blocks for 15 s.
         let dupTask = Task { try await scheduler.acquireHistoricalSlot(req31Desc) }
         await subClock.waitForSleepers(atLeast: 1)
-        subClock.advance(seconds: 14.0)
+        subClock.advance(seconds: 15.0)
         #expect(await scheduler.queuedHistoricalRequestCount == 1)
-        subClock.advance(seconds: 1.0)
+        subClock.advance(seconds: 0.5)
         try await dupTask.value
         #expect(await scheduler.queuedHistoricalRequestCount == 0)
 
@@ -510,7 +510,7 @@ struct IBClientSessionTests {
         }
         await subClock.waitForSleepers(atLeast: 1)
         #expect(await scheduler.queuedHistoricalRequestCount == 1)
-        subClock.advance(seconds: 2.0)
+        subClock.advance(seconds: 2.5)
         try await burst6Task.value
         #expect(await scheduler.queuedHistoricalRequestCount == 0)
 
@@ -519,7 +519,7 @@ struct IBClientSessionTests {
         let secondSearchTask = Task { try await scheduler.acquireSymbolSearchSlot() }
         await subClock.waitForSleepers(atLeast: 1)
         #expect(await scheduler.queuedSymbolSearchCount == 1)
-        subClock.advance(seconds: 1.0)
+        subClock.advance(seconds: 1.5)
         try await secondSearchTask.value
         #expect(await scheduler.queuedSymbolSearchCount == 0)
     }
@@ -537,9 +537,9 @@ struct IBClientSessionTests {
         let (peer, _) = try await connectStandardSession(pair: pair, client: client)
         #expect(await client.pacing.currentMaxMessagesPerSecond == 45)
 
-        // Advance 1.0 s so the initial `StartApi` frame ages out of the 1-second general window.
+        // Advance 1.0 s so the initial `StartApi` frame ages out of the general window.
         await clock.waitForSleepers(atLeast: 1)
-        clock.advance(seconds: 1.0)
+        clock.advance(seconds: 1.5)
 
         // Inject IB error `100` from Gateway -> rate must halve `45 -> 22`.
         try await peer.send(
@@ -581,8 +581,8 @@ struct IBClientSessionTests {
         #expect(await sink.count() == 22)
         #expect(await client.pacing.queuedGeneralMessageCount == 3)
 
-        // Advance 1.0 s -> remaining 3 messages flush immediately.
-        clock.advance(seconds: 1.0)
+        // A second and what is forgiven on the way: the remaining 3 messages leave.
+        clock.advance(seconds: 1.5)
         for task in burstTasks {
             try await task.value
         }
@@ -947,8 +947,20 @@ struct IBClientSessionTests {
 
         let reconnectedSnap = try await client.reconnect(using: pair2.client)
         #expect(reconnectedSnap.nextValidOrderId == 88)
+        // All but the candles at once. Those were asked for in this very moment over the connection before, and the Gateway behind the
+        // new socket refuses the same question within 15 seconds: they follow then, and nobody waits for them.
+        func hasCandles() async -> Bool {
+            await sink2.nonHeartbeatRequests().contains { if case .reqHistoricalData = $0 { true } else { false } }
+        }
+        await sink2.waitForNonHeartbeatCount(9)
+        #expect((await sink2.nonHeartbeatRequests()).count == 9)
+        #expect(await hasCandles() == false)
+        while await client.pacing.queuedHistoricalRequestCount < 1 { await Task.yield() }
+        await clock.waitForSleepers(atLeast: 2)
+        clock.advance(seconds: 15.5)
         await sink2.waitForNonHeartbeatCount(10)
         #expect((await sink2.nonHeartbeatRequests()).count == 10)
+        #expect(await hasCandles())
 
         await client.disconnect()
     }
@@ -1391,7 +1403,7 @@ struct IBClientSessionTests {
         // Second search is parked behind the 1.0 s symbol-search spacing window (+ 1 heartbeat sleeper = 2 sleepers).
         await clock.waitForSleepers(atLeast: 2)
         #expect(await client.pacing.queuedSymbolSearchCount == 1)
-        clock.advance(seconds: 1.0)
+        clock.advance(seconds: 1.5)
         guard let s2Wire = try await peer.nextRequest(),
               case .reqMatchingSymbols(let s2Req) = s2Wire
         else {

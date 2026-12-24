@@ -60,6 +60,8 @@ extension KeelStore {
             return localizer.string("tradeDetail.refused.fiveTradeStreams")
         case .gatewayError(-1, _):
             return localizer.string("market.askedAgain")
+        case .gatewayError(let code, _) where code != 0 && MarketHub.isSilence(refusal):
+            return localizer.string("market.historySilent")
         case .notConnected:
             return localizer.string("tradeDetail.refused.offline")
         case .articleIsPDF:
@@ -251,12 +253,12 @@ extension KeelStore {
 // MARK: - A19: Figures That Move While a Chain Is on Screen
 
 extension OptionExpirationSpec {
-    /// The same expiry with its days and its expected move at `now` and at the price of now. Without a volatility the move stays as
-    /// it came.
-    func counted(at now: Date, spot: Double?) -> OptionExpirationSpec {
+    /// The same expiry with its days and its expected move at `now` and at the price of now. `standIn` is the volatility of the
+    /// underlying, for an expiry that came before the broker knew one (`A82`). Without any the move stays as it came.
+    func counted(at now: Date, spot: Double?, volatility standIn: Double? = nil) -> OptionExpirationSpec {
         let days = OptionExpiryTime.daysLeft(until: tradeDate, at: now)
         var move = (dollars: expectedMove, percent: expectedMovePercent)
-        if let volatility, let spot, spot > 0 {
+        if let volatility = volatility ?? standIn, let spot, spot > 0 {
             move = OptionExpiryTime.expectedMove(
                 spot: spot, volatility: volatility, years: OptionExpiryTime.yearsLeft(until: tradeDate, at: now)
             )
@@ -281,20 +283,23 @@ extension OptionExpirationSpec {
 }
 
 extension OptionChainSnapshot {
-    /// The chain at the price of now, with the days left and the expected move at `now` and the rank from IB's history of the volatility.
-    func atThisMoment(spot: Double?, now: Date, rank: Int?) -> OptionChainSnapshot {
+    /// The chain at the price of now, with the days left and the expected move at `now` and the rank from IB's history of the
+    /// volatility. `volatility` stands in where the options themselves gave none (`A82`).
+    func atThisMoment(spot: Double?, now: Date, rank: Int?, volatility: Double? = nil) -> OptionChainSnapshot {
         let old = chain
         let price = spot.flatMap { $0 > 0 ? $0 : nil } ?? old.spot
         let days = old.expiryDate.map { OptionExpiryTime.daysLeft(until: $0, at: now) } ?? old.dte
         let ranked = rank ?? old.ivRank
+        let implied = old.impliedVolatility > 0 ? old.impliedVolatility : volatility ?? 0
         var move = old.expectedMove
-        if let expiry = old.expiryDate, old.impliedVolatility > 0, price > 0 {
+        if let expiry = old.expiryDate, implied > 0, price > 0 {
             move = OptionExpiryTime.expectedMove(
-                spot: price, volatility: old.impliedVolatility, years: OptionExpiryTime.yearsLeft(until: expiry, at: now)
+                spot: price, volatility: implied, years: OptionExpiryTime.yearsLeft(until: expiry, at: now)
             ).dollars
         }
-        guard price != old.spot || days != old.dte || ranked != old.ivRank || move != old.expectedMove else { return self }
-        let rows = price == old.spot && move == old.expectedMove ? old.rows : old.rows.map { row in
+        let isMoved = move != old.expectedMove
+        guard price != old.spot || days != old.dte || ranked != old.ivRank || implied != old.impliedVolatility || isMoved else { return self }
+        let rows = price == old.spot && !isMoved ? old.rows : old.rows.map { row in
             OptionChainRow(
                 strike: row.strike,
                 call: row.call,
@@ -312,7 +317,7 @@ extension OptionChainSnapshot {
                 expiryLabel: old.expiryLabel,
                 dte: days,
                 spot: price,
-                impliedVolatility: old.impliedVolatility,
+                impliedVolatility: implied,
                 ivRank: ranked,
                 expectedMove: move,
                 strikeStep: old.strikeStep,
@@ -426,6 +431,13 @@ extension KeelStore {
     public func orderChartBarCount(plotWidth: Double) -> Int {
         let interval = ChartIntervalCatalog.spec(for: trading.orderChartIntervalId).barInterval
         return Self.fittingBarCount(plotWidth: max(0, plotWidth), interval: interval, zoomLevel: 0)
+    }
+
+    /// Why the small chart ends in the past: the newest candles are on their way (`A82`). `nil` when it has them.
+    public func orderChartEndNote(of underlying: Contract) -> String? {
+        let key = orderChartSeries(of: underlying).key
+        guard market.bars(key).isWaiting, !replayEngine.isReplaying else { return nil }
+        return silentHistoryNote(lastBar: market.keptBars(key).last)
     }
 
     /// The bars that are known for the small chart, up to the moment that is replayed. It shows the last of them.

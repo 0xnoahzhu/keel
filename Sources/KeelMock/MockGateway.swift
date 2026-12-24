@@ -63,6 +63,8 @@ public actor MockGateway {
         public var messagesPerSecond = 50
         /// Requests for history in ten minutes; a `BID_ASK` request counts twice.
         public var historyPerTenMinutes = 60
+        /// Whether larger bars count toward the 60 as well. IB's documentation names the number for bars of 30 seconds or less.
+        public var countsEveryHistory = false
         /// The same request again within this many seconds is refused.
         public var sameHistorySeconds = 15.0
         /// So many requests for one contract, exchange and kind of data within two seconds are too many.

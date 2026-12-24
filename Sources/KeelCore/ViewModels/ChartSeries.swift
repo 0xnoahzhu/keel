@@ -266,10 +266,11 @@ extension KeelStore {
         }
     }
 
-    /// Why the candles end in the past, once the history of IBKR has not answered.
+    /// Why the candles end in the past: the rest is on its way, or the history of IBKR has not answered.
     func silentHistoryNote(lastBar: Bar?) -> String? {
-        guard market.isHistorySilent, let lastBar else { return nil }
-        return localizer.format("chart.note.historySilent", chartDayLabel(BarStatistics.barTradeDate(of: lastBar, schedule: .usEquities)))
+        guard let lastBar else { return nil }
+        // Without a silence the question waits for its turn or for its answer (`A82`).
+        return localizer.format(market.isHistorySilent ? "chart.note.historySilent" : "chart.note.historyWaiting", chartDayLabel(BarStatistics.barTradeDate(of: lastBar, schedule: .usEquities)))
     }
 
     /// `Fri, Dec 4` in the words of the language.

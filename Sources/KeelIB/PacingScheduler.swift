@@ -29,7 +29,24 @@ public struct IBPacingConfiguration: Sendable, Equatable {
     /// After so much time without an error `100` a halved rate doubles again, up to the initial one.
     public var rateRecoverySeconds: TimeInterval = 10
 
-    /// Maximum weighted historical requests permitted in any 10-minute rolling window (`60`; `BID_ASK` counts `2×`).
+    /// What every length of IB gets on top: two questions move together on their way to the Gateway, which counts by its own clock (`A82`).
+    /// In walks through the app a mock that was busy with an option chain heard a group 0.3 seconds late: with a quarter of a second it
+    /// counted 51 to 56 messages in one second of its own, and the same history twice within 15.
+    public var forgivenessSeconds: TimeInterval = 0.5
+
+    /// Bars of a minute and more, daily bars, trading days, news and volume by price: IB names no number for them. Keel's own ceiling (`A82`).
+    public var maxLargerHistoryPer10Min = 240
+    /// So many of those may wait for their answer at the same time. Keel's own ceiling too.
+    public var maxLargerHistoryAtOnce = 8
+    /// As many of them stay free for what somebody looks at: what is out of sight does without.
+    public var placesKeptForSight = 5
+    /// Of the questions in ten minutes what is out of sight leaves this part: one third.
+    public var partKeptForSight = 3
+    /// After so long a question no longer counts as open, whatever became of its answer.
+    public var openHistorySeconds: TimeInterval = 60
+
+    /// Maximum weighted historical requests permitted in any 10-minute rolling window (`60`; `BID_ASK` counts `2×`): bars of 30 seconds or
+    /// less, ticks of the past and questions for the earliest date.
     public var maxHistoryWeightPer10Min: Int
     /// Rolling historical pacing window (`600.0 s` = 10 minutes).
     public var historyWindowSeconds: TimeInterval
@@ -78,12 +95,16 @@ public struct IBHistoricalPacingDescriptor: Sendable, Equatable, Hashable {
     public let sameTargetKey: String
     /// Full parameter key subject to the 15-second identical-request rule.
     public let identicalKey: String
+    /// Whether it counts toward the 60 in ten minutes: bars of 30 seconds or less, ticks of the past, questions for the earliest date.
+    public let isSmall: Bool
 
     public init(
         weight: Int = 1,
         sameTargetKey: String,
-        identicalKey: String
+        identicalKey: String,
+        isSmall: Bool = true
     ) {
+        self.isSmall = isSmall
         self.weight = max(1, weight)
         self.sameTargetKey = sameTargetKey
         self.identicalKey = identicalKey
@@ -100,7 +121,8 @@ public struct IBHistoricalPacingDescriptor: Sendable, Equatable, Hashable {
             self.init(
                 weight: weight,
                 sameTargetKey: "\(contractKey)|\(exch)|\(show)",
-                identicalKey: "BARS|\(contractKey)|\(exch)|\(req.endDateTime)|\(req.duration)|\(req.barSizeSetting)|\(show)|\(req.useRTH)|\(req.keepUpToDate)"
+                identicalKey: "BARS|\(contractKey)|\(exch)|\(req.endDateTime)|\(req.duration)|\(req.barSizeSetting)|\(show)|\(req.useRTH)|\(req.keepUpToDate)",
+                isSmall: show != "SCHEDULE" && Self.isSmallBar(req.barSizeSetting)
             )
 
         case .reqHistoricalTicks(let req):
@@ -131,7 +153,8 @@ public struct IBHistoricalPacingDescriptor: Sendable, Equatable, Hashable {
             self.init(
                 weight: 1,
                 sameTargetKey: "\(contractKey)|\(exch)|HISTOGRAM",
-                identicalKey: "HISTOGRAM|\(contractKey)|\(exch)|\(req.timePeriod)|\(req.useRTH)"
+                identicalKey: "HISTOGRAM|\(contractKey)|\(exch)|\(req.timePeriod)|\(req.useRTH)",
+                isSmall: false
             )
 
         case .reqHistoricalNews(let req):
@@ -139,12 +162,20 @@ public struct IBHistoricalPacingDescriptor: Sendable, Equatable, Hashable {
             self.init(
                 weight: 1,
                 sameTargetKey: "conId:\(req.conId)|NEWS|\(providers)",
-                identicalKey: "NEWS|\(req.conId)|\(providers)|\(req.startDateTime)|\(req.endDateTime)|\(req.totalResults)"
+                identicalKey: "NEWS|\(req.conId)|\(providers)|\(req.startDateTime)|\(req.endDateTime)|\(req.totalResults)",
+                isSmall: false
             )
 
         default:
             return nil
         }
+    }
+
+    /// "Small Bars (30 secs or less)" in IB's words.
+    static func isSmallBar(_ size: String) -> Bool {
+        let parts = size.lowercased().split(separator: " ")
+        guard let number = parts.first.flatMap({ Int($0) }), let unit = parts.last else { return false }
+        return unit.hasPrefix("sec") && number <= 30
     }
 
     private static func normalizedUpper(_ value: String, fallback: String) -> String {
@@ -176,6 +207,10 @@ public struct IBPacingMetrics: Sendable, Equatable {
     public let queuedGeneralCount: Int
     public let queuedHistoricalCount: Int
     public let queuedSymbolSearchCount: Int
+    /// Questions for larger bars in the last ten minutes, and how many of them wait for their answer.
+    public var largerHistoryLast10Min = 0
+    public var largerHistoryAnsweredLast10Min = 0
+    public var openLargerHistory = 0
 
     public init(
         currentMaxMessagesPerSecond: Int,
@@ -198,13 +233,21 @@ public struct IBPacingMetrics: Sendable, Equatable {
     }
 }
 
-/// Deterministic `KeelClock`-driven outbound message, historical data, and symbol-search pacing actor (`PLAN.md` `T11`).
+/// The turn of one message. Whoever got it says `left` once the message was handed to the socket, or `didNotLeave`.
+public struct IBPacingTurn: Sendable, Equatable {
+    let id: UInt64
+    var isHistory = false
+    var isSearch = false
+}
+
+/// Deterministic `KeelClock`-driven outbound message, historical data, and symbol-search pacing actor (`PLAN.md` `T11`, `A82`).
 ///
-/// Enforces:
-/// 1. `45 msg/s` general sliding-window ceiling, automatically halving on IB error `100`.
-/// 2. `60` weighted historical requests per `10 min` (`600 s`) rolling window (`BID_ASK` weighted `2×`),
-///    `15 s` identical-request cooldown, and `2 s` same-`(Contract, Exchange, whatToShow)` burst cap.
-/// 3. `1 s` minimum spacing between `reqMatchingSymbols` symbol searches (`GATEWAY-FACTS.md` §Search).
+/// 1. `45` messages a second. A message counts from the moment it was handed to the socket; while it is on its way there it holds its
+///    place. After an error `100` the rate is halved, and after the second one of a session it does not come back for good.
+/// 2. The history: `HistoryPacing`.
+/// 3. `1 s` between two `reqMatchingSymbols` (`GATEWAY-FACTS.md` §Search).
+///
+/// Orders, cancellations and the heartbeat go first; then what is nearest to the person (`BrokerAttention`), and among those who came first.
 public actor PacingScheduler {
     /// Told when a request has to wait, and for which limit (`A53`). The one who asks sets it around `acquire`.
     @TaskLocal static var whenItWaits: (@Sendable (_ limit: String, _ ahead: Int) -> Void)?
@@ -212,25 +255,34 @@ public actor PacingScheduler {
     /// Tolerance (`10 µs`) absorbing IEEE-754 `Date` epoch ULP rounding (`~0.12 µs` in 2026) so exact `TestClock.advance` steps never under-shoot by 1 ULP.
     private static let timeComparisonEpsilon: TimeInterval = 1e-5
 
+    private struct GeneralPlace {
+        let turn: UInt64
+        /// `nil` while the message is on its way to the socket.
+        var leftAt: Date?
+    }
+
     private struct GeneralWaiter {
+        /// The turn it waits for.
         let id: UInt64
+        let leavesAtOnce: Bool
+        let attention: BrokerAttention?
         let priority: IBPacingPriority
         let continuation: CheckedContinuation<Void, any Error>
     }
 
-    private struct HistoricalStamp {
-        let timestamp: Date
-        let weight: Int
-    }
-
     private struct HistoricalWaiter {
+        /// The turn it waits for.
         let id: UInt64
+        let leavesAtOnce: Bool
+        let request: Int32?
+        let attention: BrokerAttention?
         let descriptor: IBHistoricalPacingDescriptor
         let continuation: CheckedContinuation<Void, any Error>
     }
 
     private struct SymbolSearchWaiter {
         let id: UInt64
+        let leavesAtOnce: Bool
         let continuation: CheckedContinuation<Void, any Error>
     }
 
@@ -246,7 +298,10 @@ public actor PacingScheduler {
     /// When the rate was halved or doubled last. `nil` while it is the initial one.
     private var rateChangedAt: Date?
     private var rateHalvedAt: Date?
-    private var sentGeneralTimestamps: [Date] = []
+    /// Bursts of errors `100` in this session.
+    public private(set) var refusalsInSession = 0
+    /// Every message of the last second, and those on their way to the socket.
+    private var generalPlaces: [GeneralPlace] = []
     private var criticalGeneralWaiters: [GeneralWaiter] = []
     private var standardGeneralWaiters: [GeneralWaiter] = []
     private var generalWakeTask: Task<Void, Never>?
@@ -254,10 +309,7 @@ public actor PacingScheduler {
     private var generalWakeGeneration: UInt64 = 0
 
     // Historical limiter state
-    private var historyStamps: [HistoricalStamp] = []
-    private var lastIdenticalHistoryAt: [String: Date] = [:]
-    private var sameTargetHistoryTimestamps: [String: [Date]] = [:]
-    private var historicalBackoffUntil: Date?
+    private var history: HistoryPacing
     private var historicalWaiters: [HistoricalWaiter] = []
     private var historicalWakeTask: Task<Void, Never>?
     private var historicalWakeDeadline: Date?
@@ -265,6 +317,8 @@ public actor PacingScheduler {
 
     // Symbol search limiter state
     private var lastSymbolSearchAt: Date?
+    /// A search has its turn and has not left yet.
+    private var searchOnItsWay: UInt64?
     private var symbolSearchWaiters: [SymbolSearchWaiter] = []
     private var symbolSearchWakeTask: Task<Void, Never>?
     private var symbolSearchWakeDeadline: Date?
@@ -276,32 +330,87 @@ public actor PacingScheduler {
     ) {
         self.configuration = configuration
         self.clock = clock
+        self.history = HistoryPacing(configuration: configuration)
         self.currentMaxMessagesPerSecond = configuration.initialMaxMessagesPerSecond
     }
 
-    // MARK: - Unified Request Pacing Entry Point
+    // MARK: - The turn of a request
 
-    /// Acquires all applicable category and general wire-rate permits for `request`.
-    public func acquire(for request: IBRequest) async throws {
+    /// Waits for the turn of `request` in every queue it belongs to. It holds its places until `left` or `didNotLeave` is called.
+    public func turn(for request: IBRequest) async throws -> IBPacingTurn {
         try Task.checkCancellation()
-        if let historical = IBHistoricalPacingDescriptor(request: request) {
-            try await acquireHistoricalSlot(historical)
-            try await acquireGeneralSlot(priority: .standard)
+        var turn = IBPacingTurn(id: allocateTurn())
+        if let descriptor = IBHistoricalPacingDescriptor(request: request) {
+            turn.isHistory = true
+            try await takeHistoricalPlace(turn.id, descriptor, request: Self.number(ofHistory: request), leavesAtOnce: false)
         } else if case .reqMatchingSymbols = request {
-            try await acquireSymbolSearchSlot()
-            try await acquireGeneralSlot(priority: .standard)
-        } else {
-            try await acquireGeneralSlot(priority: IBPacingPriority(of: request))
+            turn.isSearch = true
+            try await takeSearchPlace(turn.id, leavesAtOnce: false)
+        }
+        do {
+            try await takeGeneralPlace(turn.id, priority: IBPacingPriority(of: request), leavesAtOnce: false)
+        } catch {
+            didNotLeave(turn)
+            throw error
+        }
+        return turn
+    }
+
+    /// The message was handed to the socket: from now on its places count down.
+    public func left(_ turn: IBPacingTurn) {
+        let now = clock.now
+        if let place = generalPlaces.lastIndex(where: { $0.turn == turn.id }) { generalPlaces[place].leftAt = now }
+        drainGeneralAndScheduleWake(timerFired: false)
+        if turn.isHistory {
+            history.left(turn.id, at: now)
+            drainHistoricalAndScheduleWake(timerFired: false)
+        }
+        if turn.isSearch, searchOnItsWay == turn.id {
+            searchOnItsWay = nil
+            lastSymbolSearchAt = now
+            drainSymbolSearchAndScheduleWake(timerFired: true)
         }
     }
 
-    // MARK: - General Outbound Rate Limiter (`45 msg/s` + Error `100` Halving)
+    /// The message will not be sent after all: its places are free again.
+    public func didNotLeave(_ turn: IBPacingTurn) {
+        generalPlaces.removeAll { $0.turn == turn.id }
+        drainGeneralAndScheduleWake(timerFired: false)
+        if turn.isHistory {
+            history.didNotLeave(turn.id)
+            drainHistoricalAndScheduleWake(timerFired: false)
+        }
+        if turn.isSearch, searchOnItsWay == turn.id {
+            searchOnItsWay = nil
+            drainSymbolSearchAndScheduleWake(timerFired: true)
+        }
+    }
 
-    /// Acquires one general outbound wire message permit within the rolling 1-second window.
+    /// Waits for the turn of `request`, which leaves in the same moment.
+    public func acquire(for request: IBRequest) async throws { left(try await turn(for: request)) }
+
+    private static func number(ofHistory request: IBRequest) -> Int32? {
+        switch request {
+        case .reqHistoricalData(let ask): ask.reqId
+        case .reqHistoricalTicks(let ask): ask.reqId
+        case .reqHeadTimestamp(let ask): ask.reqId
+        case .reqHistogramData(let ask): ask.reqId
+        case .reqHistoricalNews(let ask): ask.reqId
+        default: nil
+        }
+    }
+
+    // MARK: - Messages a second
+
+    /// Acquires one message of the running second, which leaves in the same moment.
     public func acquireGeneralSlot(priority: IBPacingPriority = .standard) async throws {
+        try await takeGeneralPlace(allocateTurn(), priority: priority, leavesAtOnce: true)
+    }
+
+    private func takeGeneralPlace(_ turn: UInt64, priority: IBPacingPriority, leavesAtOnce: Bool) async throws {
         try Task.checkCancellation()
         let now = clock.now
-        pruneGeneralTimestamps(asOf: now)
+        pruneGeneralPlaces(asOf: now)
 
         let hasWaitersAhead: Bool = switch priority {
         case .critical:
@@ -310,20 +419,21 @@ public actor PacingScheduler {
             !criticalGeneralWaiters.isEmpty || !standardGeneralWaiters.isEmpty
         }
 
-        if !hasWaitersAhead && sentGeneralTimestamps.count < currentMaxMessagesPerSecond {
-            sentGeneralTimestamps.append(now)
+        if !hasWaitersAhead && generalPlaces.count < currentMaxMessagesPerSecond {
+            generalPlaces.append(GeneralPlace(turn: turn, leftAt: leavesAtOnce ? now : nil))
             return
         }
 
-        let waiterId = allocateWaiterId()
         Self.whenItWaits?("messages a second", criticalGeneralWaiters.count + standardGeneralWaiters.count)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                if cancelledBeforePark.remove(waiterId) != nil || Task.isCancelled {
+                if cancelledBeforePark.remove(turn) != nil || Task.isCancelled {
                     continuation.resume(throwing: CancellationError())
                     return
                 }
-                let waiter = GeneralWaiter(id: waiterId, priority: priority, continuation: continuation)
+                let waiter = GeneralWaiter(
+                    id: turn, leavesAtOnce: leavesAtOnce, attention: BrokerAsker.attention, priority: priority, continuation: continuation
+                )
                 switch priority {
                 case .critical:
                     criticalGeneralWaiters.append(waiter)
@@ -333,12 +443,13 @@ public actor PacingScheduler {
                 drainGeneralAndScheduleWake(timerFired: false)
             }
         } onCancel: {
-            Task { await self.cancelGeneralWaiter(id: waiterId) }
+            Task { await self.cancelGeneralWaiter(id: turn) }
         }
     }
 
     /// Halves `currentMaxMessagesPerSecond` upon receiving IB error `100` (`Max rate of messages per second has been exceeded`). The
-    /// errors of one burst come together and are about the same second: they halve it once.
+    /// errors of one burst come together and are about the same second: they halve it once. At the third time IB ends the session: after
+    /// the second one the rate comes back only to half of what it was, until the session ends.
     @discardableResult
     public func noteMaxRateExceeded() -> Int {
         let now = clock.now
@@ -349,6 +460,7 @@ public actor PacingScheduler {
         }
         rateHalvedAt = now
         rateChangedAt = now
+        refusalsInSession += 1
         let halved = max(configuration.minimumMessagesPerSecond, currentMaxMessagesPerSecond / 2)
         currentMaxMessagesPerSecond = halved
         rateHalvingCount += 1
@@ -356,88 +468,102 @@ public actor PacingScheduler {
         return currentMaxMessagesPerSecond
     }
 
-    /// Restores `currentMaxMessagesPerSecond` to `configuration.initialMaxMessagesPerSecond`.
+    /// The rate that comes back after a quiet time.
+    private var fullRate: Int {
+        let halvings = min(16, max(0, refusalsInSession - 1))
+        return max(configuration.minimumMessagesPerSecond, configuration.initialMaxMessagesPerSecond >> halvings)
+    }
+
+    /// A new session begins: at the full rate, and with IB's rules for the history as they are written.
     public func resetMessageRate() {
+        refusalsInSession = 0
+        history.beginSession()
         rateChangedAt = nil
         rateHalvedAt = nil
         currentMaxMessagesPerSecond = configuration.initialMaxMessagesPerSecond
         drainGeneralAndScheduleWake(timerFired: true)
     }
 
-    /// Clears per-session identical/same-target historical duplicate cooldowns after a socket reset or `1101` data-lost outage
-    /// while preserving the account-wide 60-per-10-minute rolling HMDS window.
-    public func resetSessionDuplicateCooldowns() {
-        lastIdenticalHistoryAt.removeAll()
-        sameTargetHistoryTimestamps.removeAll()
+    /// After a lost connection or a `1101`: nothing that was asked before is still open. IB's rules go on counting it.
+    public func forgetOpenHistory() {
+        history.forgetSession()
         drainHistoricalAndScheduleWake(timerFired: true)
     }
 
-    // MARK: - Historical Data Limiter (`60 / 10 min`, `BID_ASK` 2×, `15 s` Identical, `2 s` Same-Target)
+    // MARK: - History (`HistoryPacing`)
 
-    /// Acquires a historical query permit respecting the 10-minute weighted budget, 15 s identical cooldown, and 2 s same-target rule.
+    /// Acquires a place for a question of the history, which leaves in the same moment.
     public func acquireHistoricalSlot(_ descriptor: IBHistoricalPacingDescriptor) async throws {
+        try await takeHistoricalPlace(allocateTurn(), descriptor, request: nil, leavesAtOnce: true)
+    }
+
+    private func takeHistoricalPlace(
+        _ turn: UInt64, _ descriptor: IBHistoricalPacingDescriptor, request: Int32?, leavesAtOnce: Bool
+    ) async throws {
         try Task.checkCancellation()
-        let clampedWeight = min(descriptor.weight, configuration.maxHistoryWeightPer10Min)
         let normalized = IBHistoricalPacingDescriptor(
-            weight: clampedWeight,
-            sameTargetKey: descriptor.sameTargetKey,
-            identicalKey: descriptor.identicalKey
+            weight: min(descriptor.weight, configuration.maxHistoryWeightPer10Min),
+            sameTargetKey: descriptor.sameTargetKey, identicalKey: descriptor.identicalKey, isSmall: descriptor.isSmall
         )
 
         let now = clock.now
-        pruneHistoricalState(asOf: now)
-
-        if historicalWaiters.isEmpty && isHistoricalReadyNow(normalized, at: now) {
-            recordHistoricalDispatch(normalized, at: now)
+        history.prune(asOf: now)
+        let ready = history.ready(normalized, isOutOfSight: Self.rank(BrokerAsker.attention) == .outOfSight, at: now)
+        if historicalWaiters.isEmpty, ready.limit == nil {
+            history.take(normalized, turn: turn, request: request)
+            if leavesAtOnce { history.left(turn, at: now) }
             return
         }
 
-        let waiterId = allocateWaiterId()
-        Self.whenItWaits?(historicalLimit(for: normalized, at: now), historicalWaiters.count)
+        Self.whenItWaits?(ready.limit?.rawValue ?? "others are waiting", historicalWaiters.count)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                if cancelledBeforePark.remove(waiterId) != nil || Task.isCancelled {
+                if cancelledBeforePark.remove(turn) != nil || Task.isCancelled {
                     continuation.resume(throwing: CancellationError())
                     return
                 }
-                historicalWaiters.append(
-                    HistoricalWaiter(
-                        id: waiterId,
-                        descriptor: normalized,
-                        continuation: continuation
-                    )
-                )
+                historicalWaiters.append(HistoricalWaiter(
+                    id: turn, leavesAtOnce: leavesAtOnce, request: request, attention: BrokerAsker.attention, descriptor: normalized,
+                    continuation: continuation
+                ))
                 drainHistoricalAndScheduleWake(timerFired: false)
             }
         } onCancel: {
-            Task { await self.cancelHistoricalWaiter(id: waiterId) }
+            Task { await self.cancelHistoricalWaiter(id: turn) }
         }
     }
 
-    /// Applies a temporary historical cooldown if IB Gateway sends error `162` `"Historical data request pacing violation"`.
-    public func noteHistoricalPacingViolation() {
-        guard configuration.historicalViolationBackoffSeconds > 0 else { return }
-        let candidate = clock.now.addingTimeInterval(configuration.historicalViolationBackoffSeconds)
-        if let existing = historicalBackoffUntil, existing > candidate {
-            return
-        }
-        historicalBackoffUntil = candidate
-        drainHistoricalAndScheduleWake(timerFired: true)
+    /// The history answers no more to `request`: whole, with an error, or because nobody waits for it.
+    public func historyEnded(_ request: Int32, isAnswered: Bool) {
+        if history.ended(request, isAnswered: isAnswered) { drainHistoricalAndScheduleWake(timerFired: false) }
     }
+
+    /// Applies a pause after error `162` "Historical data request pacing violation" about `request`. Returns whether it shows a Gateway
+    /// that counts larger bars like small ones: from then on every question counts toward the 60, for the rest of the session.
+    @discardableResult
+    public func noteHistoricalPacingViolation(request: Int32) -> Bool {
+        let isNew = history.refused(request, at: clock.now)
+        drainHistoricalAndScheduleWake(timerFired: true)
+        return isNew
+    }
+
+    /// Whether every question for history counts toward the 60 of ten minutes.
+    public var countsEveryHistory: Bool { history.countsEverything }
 
     // MARK: - Symbol Search Limiter (`1 s` Spacing)
 
-    /// Acquires a `reqMatchingSymbols` permit enforcing `1.0 s` minimum spacing between consecutive searches.
-    public func acquireSymbolSearchSlot() async throws {
+    /// Acquires the place of a search, which leaves in the same moment.
+    public func acquireSymbolSearchSlot() async throws { try await takeSearchPlace(allocateTurn(), leavesAtOnce: true) }
+
+    private func takeSearchPlace(_ waiterId: UInt64, leavesAtOnce: Bool) async throws {
         try Task.checkCancellation()
         let now = clock.now
 
         if symbolSearchWaiters.isEmpty && isSymbolSearchReady(at: now) {
-            lastSymbolSearchAt = now
+            if leavesAtOnce { lastSymbolSearchAt = now } else { searchOnItsWay = waiterId }
             return
         }
 
-        let waiterId = allocateWaiterId()
         Self.whenItWaits?("one search a second", symbolSearchWaiters.count)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
@@ -445,7 +571,7 @@ public actor PacingScheduler {
                     continuation.resume(throwing: CancellationError())
                     return
                 }
-                symbolSearchWaiters.append(SymbolSearchWaiter(id: waiterId, continuation: continuation))
+                symbolSearchWaiters.append(SymbolSearchWaiter(id: waiterId, leavesAtOnce: leavesAtOnce, continuation: continuation))
                 drainSymbolSearchAndScheduleWake(timerFired: false)
             }
         } onCancel: {
@@ -455,17 +581,8 @@ public actor PacingScheduler {
 
     // MARK: - Inspection & Shutdown
 
-    /// Current weighted historical request count inside the rolling 10-minute window.
-    public func historyWeightUsedInWindow() -> Int {
-        let now = clock.now
-        return historyStamps.reduce(0) { sum, stamp in
-            let elapsed = now.timeIntervalSince(stamp.timestamp)
-            guard elapsed + Self.timeComparisonEpsilon < configuration.historyWindowSeconds else {
-                return sum
-            }
-            return sum + stamp.weight
-        }
-    }
+    /// Questions that count toward the 60 of the last ten minutes, by their weight.
+    public func historyWeightUsedInWindow() -> Int { history.weight(at: clock.now) }
 
     public var queuedGeneralMessageCount: Int {
         criticalGeneralWaiters.count + standardGeneralWaiters.count
@@ -482,11 +599,11 @@ public actor PacingScheduler {
     public func metrics() -> IBPacingMetrics {
         let now = clock.now
         recoverMessageRate(asOf: now)
-        let recentGeneral = sentGeneralTimestamps.filter {
-            now.timeIntervalSince($0) + Self.timeComparisonEpsilon < configuration.generalWindowSeconds
-        }.count
+        let recentGeneral = generalPlaces.count {
+            $0.leftAt.map { now.timeIntervalSince($0) + Self.timeComparisonEpsilon < configuration.generalWindowSeconds } ?? true
+        }
         let recentHistoryWeight = historyWeightUsedInWindow()
-        return IBPacingMetrics(
+        var metrics = IBPacingMetrics(
             currentMaxMessagesPerSecond: currentMaxMessagesPerSecond,
             rateHalvingCount: rateHalvingCount,
             sentMessagesInLastSecond: recentGeneral,
@@ -496,6 +613,9 @@ public actor PacingScheduler {
             queuedHistoricalCount: historicalWaiters.count,
             queuedSymbolSearchCount: symbolSearchWaiters.count
         )
+        (metrics.largerHistoryLast10Min, metrics.largerHistoryAnsweredLast10Min) = history.largerCount(at: now)
+        metrics.openLargerHistory = history.openCount
+        return metrics
     }
 
     /// Cancels all queued waiters across general, historical, and symbol-search queues and stops any pending sleep timers.
@@ -535,7 +655,7 @@ public actor PacingScheduler {
 
     // MARK: - Internal General Queue Mechanics
 
-    private func allocateWaiterId() -> UInt64 {
+    private func allocateTurn() -> UInt64 {
         let id = nextWaiterId
         nextWaiterId += 1
         return id
@@ -543,56 +663,56 @@ public actor PacingScheduler {
 
     private func recoverMessageRate(asOf now: Date) {
         while let since = rateChangedAt, now.timeIntervalSince(since) >= configuration.rateRecoverySeconds {
-            currentMaxMessagesPerSecond = min(configuration.initialMaxMessagesPerSecond, currentMaxMessagesPerSecond * 2)
-            let isFull = currentMaxMessagesPerSecond == configuration.initialMaxMessagesPerSecond
+            currentMaxMessagesPerSecond = max(currentMaxMessagesPerSecond, min(fullRate, currentMaxMessagesPerSecond * 2))
+            let isFull = currentMaxMessagesPerSecond >= fullRate
             rateChangedAt = isFull ? nil : since.addingTimeInterval(max(1, configuration.rateRecoverySeconds))
         }
     }
 
-    private func pruneGeneralTimestamps(asOf now: Date) {
+    /// How long a message counts after it left.
+    private var countedSeconds: TimeInterval { configuration.generalWindowSeconds + configuration.forgivenessSeconds }
+
+    private func pruneGeneralPlaces(asOf now: Date) {
         recoverMessageRate(asOf: now)
-        let window = configuration.generalWindowSeconds
-        sentGeneralTimestamps.removeAll { stamp in
-            now.timeIntervalSince(stamp) + Self.timeComparisonEpsilon >= window
+        generalPlaces.removeAll { place in
+            place.leftAt.map { now.timeIntervalSince($0) + Self.timeComparisonEpsilon >= countedSeconds } ?? false
         }
     }
 
+    /// Orders first, then what is nearest to the person, and among those who came first.
+    private func nextGeneralWaiter() -> GeneralWaiter? {
+        if !criticalGeneralWaiters.isEmpty { return criticalGeneralWaiters.removeFirst() }
+        let ranks = standardGeneralWaiters.map { Self.rank($0.attention) }
+        guard let nearest = ranks.min(), let place = ranks.firstIndex(of: nearest) else { return nil }
+        return standardGeneralWaiters.remove(at: place)
+    }
+
+    private static func rank(_ attention: BrokerAttention?) -> BrokerAttention.Rank { attention?.rank ?? .inSight }
+
     private func drainGeneralAndScheduleWake(timerFired: Bool) {
         let now = clock.now
-        pruneGeneralTimestamps(asOf: now)
+        pruneGeneralPlaces(asOf: now)
 
         var readyContinuations: [CheckedContinuation<Void, any Error>] = []
-        while sentGeneralTimestamps.count < currentMaxMessagesPerSecond {
-            if !criticalGeneralWaiters.isEmpty {
-                let next = criticalGeneralWaiters.removeFirst()
-                sentGeneralTimestamps.append(now)
-                readyContinuations.append(next.continuation)
-            } else if !standardGeneralWaiters.isEmpty {
-                let next = standardGeneralWaiters.removeFirst()
-                sentGeneralTimestamps.append(now)
-                readyContinuations.append(next.continuation)
-            } else {
-                break
-            }
+        while generalPlaces.count < currentMaxMessagesPerSecond, let next = nextGeneralWaiter() {
+            generalPlaces.append(GeneralPlace(turn: next.id, leftAt: next.leavesAtOnce ? now : nil))
+            readyContinuations.append(next.continuation)
         }
 
         for continuation in readyContinuations {
             continuation.resume()
         }
 
-        guard !criticalGeneralWaiters.isEmpty || !standardGeneralWaiters.isEmpty else {
+        // Of those on their way to the socket nobody knows the end yet: `left` asks again.
+        let ends = generalPlaces.compactMap(\.leftAt).sorted()
+        let place = max(0, generalPlaces.count - currentMaxMessagesPerSecond)
+        guard queuedGeneralMessageCount > 0, ends.indices.contains(place) else {
             generalWakeTask?.cancel()
             generalWakeTask = nil
             generalWakeDeadline = nil
             return
         }
-
-        let releaseIndex = max(0, sentGeneralTimestamps.count - currentMaxMessagesPerSecond)
-        let anchorStamp = sentGeneralTimestamps.indices.contains(releaseIndex)
-            ? sentGeneralTimestamps[releaseIndex]
-            : now
-        let nextDeadline = anchorStamp.addingTimeInterval(configuration.generalWindowSeconds)
-        scheduleGeneralTimer(deadline: nextDeadline, now: now, forceReplace: timerFired)
+        scheduleGeneralTimer(deadline: ends[place].addingTimeInterval(countedSeconds), now: now, forceReplace: timerFired)
     }
 
     private func scheduleGeneralTimer(deadline: Date, now: Date, forceReplace: Bool) {
@@ -644,153 +764,45 @@ public actor PacingScheduler {
 
     // MARK: - Internal Historical Queue Mechanics
 
-    private func pruneHistoricalState(asOf now: Date) {
-        let histWindow = configuration.historyWindowSeconds
-        historyStamps.removeAll { stamp in
-            now.timeIntervalSince(stamp.timestamp) + Self.timeComparisonEpsilon >= histWindow
-        }
-
-        let identCooldown = configuration.identicalHistoryCooldownSeconds
-        if identCooldown > 0 {
-            lastIdenticalHistoryAt = lastIdenticalHistoryAt.filter { _, ts in
-                now.timeIntervalSince(ts) + Self.timeComparisonEpsilon < identCooldown
-            }
-        } else {
-            lastIdenticalHistoryAt.removeAll()
-        }
-
-        let targetWindow = configuration.sameTargetHistoryWindowSeconds
-        if targetWindow > 0 {
-            var updatedTargets: [String: [Date]] = [:]
-            for (key, stamps) in sameTargetHistoryTimestamps {
-                let kept = stamps.filter { ts in
-                    now.timeIntervalSince(ts) + Self.timeComparisonEpsilon < targetWindow
-                }
-                if !kept.isEmpty {
-                    updatedTargets[key] = kept
-                }
-            }
-            sameTargetHistoryTimestamps = updatedTargets
-        } else {
-            sameTargetHistoryTimestamps.removeAll()
-        }
-
-        if let backoff = historicalBackoffUntil,
-           now.timeIntervalSince(backoff) + Self.timeComparisonEpsilon >= 0
-        {
-            historicalBackoffUntil = nil
-        }
-    }
-
-    private func historicalReadyDate(for descriptor: IBHistoricalPacingDescriptor, at now: Date) -> Date {
-        var readyAt = now
-
-        if let backoff = historicalBackoffUntil, backoff > readyAt {
-            readyAt = backoff
-        }
-
-        if configuration.identicalHistoryCooldownSeconds > 0,
-           let lastIdentical = lastIdenticalHistoryAt[descriptor.identicalKey]
-        {
-            let identReady = lastIdentical.addingTimeInterval(configuration.identicalHistoryCooldownSeconds)
-            if identReady > readyAt {
-                readyAt = identReady
-            }
-        }
-
-        if configuration.sameTargetHistoryWindowSeconds > 0,
-           let targetStamps = sameTargetHistoryTimestamps[descriptor.sameTargetKey],
-           targetStamps.count >= configuration.maxSameTargetHistoryRequestsPerWindow
-        {
-            let idx = targetStamps.count - configuration.maxSameTargetHistoryRequestsPerWindow
-            let burstReady = targetStamps[idx].addingTimeInterval(configuration.sameTargetHistoryWindowSeconds)
-            if burstReady > readyAt {
-                readyAt = burstReady
-            }
-        }
-
-        let currentWeight = historyStamps.reduce(0) { $0 + $1.weight }
-        if currentWeight + descriptor.weight > configuration.maxHistoryWeightPer10Min {
-            var projectedWeight = currentWeight
-            for stamp in historyStamps {
-                projectedWeight -= stamp.weight
-                if projectedWeight + descriptor.weight <= configuration.maxHistoryWeightPer10Min {
-                    let windowReady = stamp.timestamp.addingTimeInterval(configuration.historyWindowSeconds)
-                    if windowReady > readyAt {
-                        readyAt = windowReady
-                    }
-                    break
-                }
-            }
-        }
-
-        return readyAt
-    }
-
-    /// Which of the limits holds a request up, for the log.
-    private func historicalLimit(for descriptor: IBHistoricalPacingDescriptor, at now: Date) -> String {
-        if let historicalBackoffUntil, historicalBackoffUntil > now { return "a pause after IBKR refused history" }
-        if let last = lastIdenticalHistoryAt[descriptor.identicalKey],
-           now.timeIntervalSince(last) < configuration.identicalHistoryCooldownSeconds { return "the same history again" }
-        if historyStamps.reduce(0, { $0 + $1.weight }) + descriptor.weight > configuration.maxHistoryWeightPer10Min {
-            return "history in ten minutes"
-        }
-        if sameTargetHistoryTimestamps[descriptor.sameTargetKey]?.isEmpty == false { return "history of one contract" }
-        return "others are waiting"
-    }
-
-    private func isHistoricalReadyNow(_ descriptor: IBHistoricalPacingDescriptor, at now: Date) -> Bool {
-        let readyAt = historicalReadyDate(for: descriptor, at: now)
-        return now.timeIntervalSince(readyAt) + Self.timeComparisonEpsilon >= 0
-    }
-
-    private func recordHistoricalDispatch(_ descriptor: IBHistoricalPacingDescriptor, at now: Date) {
-        historyStamps.append(HistoricalStamp(timestamp: now, weight: descriptor.weight))
-        if configuration.identicalHistoryCooldownSeconds > 0 {
-            lastIdenticalHistoryAt[descriptor.identicalKey] = now
-        }
-        if configuration.sameTargetHistoryWindowSeconds > 0 {
-            sameTargetHistoryTimestamps[descriptor.sameTargetKey, default: []].append(now)
-        }
-    }
-
     private func drainHistoricalAndScheduleWake(timerFired: Bool) {
         let now = clock.now
-        pruneHistoricalState(asOf: now)
+        history.prune(asOf: now)
 
-        var readyContinuations: [CheckedContinuation<Void, any Error>] = []
-        var idx = 0
-        while idx < historicalWaiters.count {
-            let candidate = historicalWaiters[idx]
-            if isHistoricalReadyNow(candidate.descriptor, at: now) {
-                historicalWaiters.remove(at: idx)
-                recordHistoricalDispatch(candidate.descriptor, at: now)
-                readyContinuations.append(candidate.continuation)
-            } else {
-                idx += 1
+        // Who waits for a place in one of the shared ceilings keeps those behind from taking it.
+        var held: Set<HistoryPacing.Limit> = []
+        var kept: [HistoricalWaiter] = []
+        var ready: [HistoricalWaiter] = []
+        var earliest = Date.distantFuture
+        let ranked = historicalWaiters.map { (waiter: $0, rank: Self.rank($0.attention)) }
+        for rank in BrokerAttention.Rank.allCases {
+            for (waiter, its) in ranked where its == rank {
+                let answer = history.ready(waiter.descriptor, isOutOfSight: rank == .outOfSight, at: now)
+                let isSmall = waiter.descriptor.isSmall || history.countsEverything
+                let isOvertaking = isSmall ? held.contains(.smallBars) : held.contains(.largerBars) || held.contains(.openAtOnce)
+                if answer.limit == nil, !isOvertaking {
+                    history.take(waiter.descriptor, turn: waiter.id, request: waiter.request)
+                    if waiter.leavesAtOnce { history.left(waiter.id, at: now) }
+                    ready.append(waiter)
+                } else {
+                    if let limit = answer.limit {
+                        if limit.isShared { held.insert(limit) }
+                        earliest = min(earliest, answer.at)
+                    }
+                    kept.append(waiter)
+                }
             }
         }
+        historicalWaiters = kept.sorted { $0.id < $1.id }
+        for waiter in ready { waiter.continuation.resume() }
 
-        for continuation in readyContinuations {
-            continuation.resume()
-        }
-
-        guard !historicalWaiters.isEmpty else {
+        // `distantFuture`: the next one leaves when another has left or ended.
+        guard !historicalWaiters.isEmpty, earliest < .distantFuture else {
             historicalWakeTask?.cancel()
             historicalWakeTask = nil
             historicalWakeDeadline = nil
             return
         }
-
-        var earliestDeadline = Date.distantFuture
-        for waiter in historicalWaiters {
-            let candidateDate = historicalReadyDate(for: waiter.descriptor, at: now)
-            if candidateDate < earliestDeadline {
-                earliestDeadline = candidateDate
-            }
-        }
-
-        scheduleHistoricalTimer(deadline: earliestDeadline, now: now, forceReplace: timerFired)
+        scheduleHistoricalTimer(deadline: earliest, now: now, forceReplace: timerFired)
     }
 
     private func scheduleHistoricalTimer(deadline: Date, now: Date, forceReplace: Bool) {
@@ -837,23 +849,21 @@ public actor PacingScheduler {
     // MARK: - Internal Symbol Search Queue Mechanics
 
     private func isSymbolSearchReady(at now: Date) -> Bool {
-        guard configuration.symbolSearchSpacingSeconds > 0,
-              let last = lastSymbolSearchAt
-        else {
-            return true
-        }
-        return now.timeIntervalSince(last) + Self.timeComparisonEpsilon >= configuration.symbolSearchSpacingSeconds
+        guard configuration.symbolSearchSpacingSeconds > 0 else { return true }
+        guard searchOnItsWay == nil else { return false }
+        guard let last = lastSymbolSearchAt else { return true }
+        return now.timeIntervalSince(last) + Self.timeComparisonEpsilon >= configuration.symbolSearchSpacingSeconds + configuration.forgivenessSeconds
     }
 
     private func drainSymbolSearchAndScheduleWake(timerFired: Bool) {
         let now = clock.now
         if !symbolSearchWaiters.isEmpty && isSymbolSearchReady(at: now) {
             let next = symbolSearchWaiters.removeFirst()
-            lastSymbolSearchAt = now
+            if next.leavesAtOnce { lastSymbolSearchAt = now } else { searchOnItsWay = next.id }
             next.continuation.resume()
         }
 
-        guard !symbolSearchWaiters.isEmpty else {
+        guard !symbolSearchWaiters.isEmpty, searchOnItsWay == nil else {
             symbolSearchWakeTask?.cancel()
             symbolSearchWakeTask = nil
             symbolSearchWakeDeadline = nil
@@ -861,7 +871,7 @@ public actor PacingScheduler {
         }
 
         let base = lastSymbolSearchAt ?? now
-        let nextDeadline = base.addingTimeInterval(configuration.symbolSearchSpacingSeconds)
+        let nextDeadline = base.addingTimeInterval(configuration.symbolSearchSpacingSeconds + configuration.forgivenessSeconds)
         scheduleSymbolSearchTimer(deadline: nextDeadline, now: now, forceReplace: timerFired)
     }
 

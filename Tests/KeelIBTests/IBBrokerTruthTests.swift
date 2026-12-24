@@ -437,13 +437,13 @@ struct PacingOfOrdersTests {
             order.continuation.yield("cancel")
         }
         while await pacing.queuedGeneralMessageCount < 101 { await Task.yield() }
-        clock.advance(seconds: 1.01)
+        clock.advance(seconds: 1.51)
         try await cancel.value
         #expect(await pacing.queuedGeneralMessageCount >= 91, "Nine places at most were left for the others.")
         for task in bulk { task.cancel() }
     }
 
-    @Test("Three errors 100 within a second halve the rate once; after a quiet time it is back")
+    @Test("Three errors 100 within a second halve the rate once; after a quiet time it is back, but after a second burst only to a half")
     func oneBurst() async throws {
         let clock = TestClock()
         let pacing = PacingScheduler(clock: clock)
@@ -453,6 +453,12 @@ struct PacingOfOrdersTests {
         await pacing.noteMaxRateExceeded()
         #expect(await pacing.metrics().currentMaxMessagesPerSecond == 11)
         clock.advance(seconds: 60)
-        #expect(await pacing.metrics().currentMaxMessagesPerSecond == 45)
+        #expect(await pacing.metrics().currentMaxMessagesPerSecond == 22, "IB ends the session at the third time.")
+        await pacing.resetMessageRate()
+        #expect(await pacing.metrics().currentMaxMessagesPerSecond == 45, "A new session begins anew.")
+
+        await pacing.noteMaxRateExceeded()
+        clock.advance(seconds: 60)
+        #expect(await pacing.metrics().currentMaxMessagesPerSecond == 45, "Once is forgiven.")
     }
 }
