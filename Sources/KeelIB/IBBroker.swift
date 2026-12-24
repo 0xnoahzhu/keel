@@ -148,6 +148,9 @@ public actor IBBroker: KeelBroker {
     var connection: BrokerConnectionState = .disconnected
     var session: IBSessionSnapshot?
     var farms: [BrokerDataFarmStatus] = []
+    /// The history has answered since its farm was said to be broken (`A110`).
+    var hasHistoryAnswered = false
+    var historyAwaySince: Date?
     /// The Gateway's own switch, as far as it has told. Keel's own stands in the client, where every message passes it.
     var isGatewayReadOnly = false
     /// Why there is no connection.
@@ -445,6 +448,8 @@ public actor IBBroker: KeelBroker {
         unknownConIds = []
         session = snapshot
         farms = snapshot.farms
+        // What a history answered over the connection before says nothing of this one.
+        if farms.historyFarm?.connectivity == .broken { (hasHistoryAnswered, historyAwaySince) = (false, clock.now) }
         isGatewayReadOnly = snapshot.isReadOnlyAPI
         isPausedByCompetingSession = snapshot.isPausedByCompetingSession
         canReadOrders = true
@@ -837,9 +842,10 @@ public actor IBBroker: KeelBroker {
             await upstreamRestored(summary)
         case .farmStatusUpdated(let status):
             let before = farms.first { $0.name == status.name }?.connectivity
+            let historyBefore = farms.historyFarm?.connectivity
             if let place = farms.firstIndex(where: { $0.name == status.name }) { farms[place] = status } else { farms.append(status) }
             farmChanged(status, from: before)
-            if status.connectivity == .connected, before != .connected, status.name.lowercased().hasSuffix("hmds") { askForEndedBars() }
+            historyFarmChanged(from: historyBefore)
             publishConnectionDetails()
         case .readOnlyDetected:
             guard !isGatewayReadOnly else { return }

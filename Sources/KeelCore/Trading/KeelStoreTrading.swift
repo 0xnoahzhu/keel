@@ -1235,7 +1235,8 @@ extension KeelStore {
         }
         var environment = OptionChainEnvironment(
             underlying: contract,
-            quote: quote(for: contract),
+            // The chain is one of now, also in a replay: its share price is too (`A110`).
+            quote: replayEngine.isReplaying ? live : quote(for: contract),
             expirations: expirations,
             chains: chains,
             positions: effectivePositions,

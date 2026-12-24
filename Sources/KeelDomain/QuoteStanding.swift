@@ -55,3 +55,14 @@ extension BrokerDataFarmStatus {
         sendsPrices && name.lowercased().contains("opt") == (kind == .option)
     }
 }
+
+extension [BrokerDataFarmStatus] {
+    /// The farm that American candles come from. Of several the American one counts, and when one of those is broken, its candles are
+    /// missing.
+    public var historyFarm: BrokerDataFarmStatus? {
+        let all = filter { $0.name.lowercased().hasSuffix("hmds") }
+        let american = all.filter { $0.name.lowercased().hasPrefix("us") }
+        let ours = american.isEmpty ? all : american
+        return ours.first { $0.connectivity == .broken } ?? ours.first
+    }
+}

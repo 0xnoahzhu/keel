@@ -8,6 +8,7 @@ package enum RehearsalCommands {
         quiet | lively                      no prices any more, prices again
         drop                                the socket ends; a new one is taken
         server off | on | on lost           1100; 1102; 1101
+        server on nohistory                 1102 that names ushmds as missing: no question for history is answered until `history on`
         data off | on                       2103; 2104
         history off | on                    2105 and every question fails; 2106
         profit off | on                     the profit of the account does not come; it comes
@@ -59,7 +60,12 @@ package enum RehearsalCommands {
             await gateway.dropConnections()
         case "server":
             let isOn = try isOn(rest)
-            if isOn { await gateway.restoreServer(keepingData: rest.dropFirst().first != "lost") } else { await gateway.loseServer() }
+            let how = rest.dropFirst().first
+            guard isOn else {
+                await gateway.loseServer()
+                break
+            }
+            await gateway.restoreServer(keepingData: how != "lost", withoutHistory: how == "nohistory")
         case "data": await gateway.setPriceFarm(isConnected: try isOn(rest))
         case "history": await gateway.setHistoryFarm(isConnected: try isOn(rest))
         case "profit": await gateway.holdBackProfit(try !isOn(rest))

@@ -755,6 +755,7 @@ public actor IBClient {
     private var heartbeatTask: Task<Void, Never>?
     /// Raises the ceiling an error 101 has set, step by step.
     private var ceilingTask: Task<Void, Never>?
+    private var tapeRetryTask: Task<Void, Never>?
     var liveness = IBLiveness()
     public private(set) var missedHeartbeatCount: Int = 0
     public private(set) var heartbeatsSentCount: Int = 0
@@ -919,6 +920,8 @@ public actor IBClient {
         inboundTask?.cancel()
         heartbeatTask?.cancel()
         ceilingTask?.cancel()
+        tapeRetryTask?.cancel()
+        tapeRetryTask = nil
         slowQuestionsTask?.cancel()
         activeHandshake?.fallbackTask?.cancel()
         for (_, preview) in orderPreviewWaiters {
@@ -2926,10 +2929,12 @@ public actor IBClient {
 
         case .connectivityRestoredDataLost:
             // `1101`: upstream IBKR link restored, subscriptions were wiped -> full restore replay!
+            takeFarms(namedIn: classified.message)
             await handleUpstreamRestored(subscriptionsPreservedByGateway: false)
 
         case .connectivityRestoredDataMaintained:
             // `1102`: upstream IBKR link restored, subscriptions were kept by IB Gateway -> do NOT re-subscribe lines!
+            takeFarms(namedIn: classified.message)
             await handleUpstreamRestored(subscriptionsPreservedByGateway: true)
 
         case .clientIdInUse, .socketPortReset, .transportDisconnected:
@@ -2963,9 +2968,29 @@ public actor IBClient {
             writtenLines.remove(reqId)
             if error.code != 10_190 { emit(.lineRefused(.tape(line.target), error)) }
             carryOutBeside(marketDataBudget.refuseTickByTick(reqId: reqId, waits: error.code == 10_190, allocateReqId: allocate))
+            if error.code == 10_190 { askLaterForTapes() }
         } else {
             return
         }
+        await emitBudgetSnapshot()
+    }
+
+    /// `10190` counts the streams of a program that has just ended too: half a minute later there may be a place, else every minute, as
+    /// long as somebody wants the trades (`A110`).
+    private func askLaterForTapes(after seconds: Double = 30) {
+        guard tapeRetryTask == nil else { return }
+        tapeRetryTask = Task { [weak self, clock] in
+            guard (try? await clock.sleep(seconds: seconds)) != nil else { return }
+            await self?.asksForRefusedTapes()
+        }
+    }
+
+    private func asksForRefusedTapes() async {
+        tapeRetryTask = nil
+        guard marketDataBudget.hasRefusedTapes else { return }
+        guard state.isConnectedToGateway else { return askLaterForTapes(after: 60) }
+        carryOutBeside(marketDataBudget.askForRefusedTapes { self.allocateRequestId() })
+        askLaterForTapes(after: 60)
         await emitBudgetSnapshot()
     }
 
@@ -3232,6 +3257,16 @@ public actor IBClient {
     private func outagesEndReplay(_ number: Int) { outages.endReplay(number) }
 
     // MARK: - Session Metadata & Teardown Helpers
+
+    /// The return of IBKR's servers names the farms. Whoever hears of the return knows by then which of them are missing (`A110`).
+    private func takeFarms(namedIn message: String) {
+        for farm in IBErrorClassifier.farmsNamedOnReturn(in: message) {
+            // What is there on demand counts as there.
+            if farm.connectivity == .connected, farmStatusesByName[farm.name]?.connectivity == .connected { continue }
+            recordFarmStatus(farm)
+            emit(.farmStatusUpdated(farm))
+        }
+    }
 
     private func recordFarmStatus(_ status: BrokerDataFarmStatus) {
         log.writeWhenChanged(.gateway, "farm", of: status.name, [

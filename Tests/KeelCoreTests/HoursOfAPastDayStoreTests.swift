@@ -318,7 +318,7 @@ struct HoursOfAPastDayStoreTests {
             @MainActor func note(_ start: Date) -> String? {
                 store.silentHistoryNote(lastBar: Bar(
                     timestamp: start, open: 7, high: 7, low: 7, close: 7, volume: 1, interval: .minute5, session: "regular"
-                ))
+                ), of: nil)
             }
             let wall = EasternWallTime(date: now.addingTimeInterval(-3_600 + 300))
             #expect(note(now.addingTimeInterval(-3_600))?.hasSuffix("Candles until \(wall.timeLabel) ET.") == true, "\(note(now.addingTimeInterval(-3_600)) ?? "")")

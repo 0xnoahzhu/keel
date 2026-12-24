@@ -138,6 +138,8 @@ internal struct PeekMarketData: Sendable {
     private var keptBarsByKey: [MarketBarSeriesKey: [Bar]] = [:]
     /// Until when Keel itself holds a question for candles back (`A100`).
     private var waitsUntilByKey: [MarketBarSeriesKey: Date] = [:]
+    /// Since when the history of IBKR does not answer (`A110`).
+    private(set) var historySilentSince: Date?
     private var booksBySymbol: [String: MarketReading<OrderBookSnapshot>] = [:]
     private var tradesBySymbol: [String: MarketReading<[TradePrint]>] = [:]
     private var symbolsWaitingForTrades: Set<String> = []
@@ -158,6 +160,7 @@ internal struct PeekMarketData: Sendable {
     init(needs: Set<MarketNeed>, hub: MarketHub, replayDate: TradeDate?, staleAsOf: [String: Date]) {
         self.replayDate = replayDate
         today = SessionSchedule.usEquities.tradeDate(at: hub.clock.now)
+        historySilentSince = hub.historySilentSince
         /// A value that stopped moving when it was given back is waited for again.
         func current<Value: Sendable>(_ reading: MarketReading<Value>, of need: MarketNeed) -> MarketReading<Value> {
             guard let asOf = reading.asOf, let key = Self.movingKey(of: need), staleAsOf[key] == asOf else { return reading }
@@ -500,10 +503,19 @@ extension PeekBuildContext {
     func chartStatus(_ series: PeekBarSeries, _ symbol: String) -> String {
         switch market.bars(series, symbol) {
         case .waiting:
-            return market.waitsUntil(series, symbol).map { localizer.keelWaits(until: $0, now: present.now) } ?? phraseBook.waitingHistory
-        case .refused(let error): return localizer.refusalSentence(error, now: present.now)
+            return market.waitsUntil(series, symbol).map { localizer.keelWaits(until: $0, now: present.now) } ?? waitingForCandlesText
+        case .refused(let error): return refusalOfCandles(error)
         case .ready: return localizer.string("peek.chart.noBars")
         }
+    }
+
+    var waitingForCandlesText: String {
+        market.historySilentSince.map { localizer.historyAway(since: $0, now: present.now) } ?? phraseBook.waitingHistory
+    }
+
+    /// Why there are no candles: that IBKR's history does not answer is no refusal.
+    func refusalOfCandles(_ error: BrokerError) -> String {
+        MarketHub.isSilence(error) ? waitingForCandlesText : localizer.refusalSentence(error, now: present.now, areServersAway: areServersAway)
     }
 
     static func normalized(_ symbol: String) -> String {

@@ -1221,7 +1221,7 @@ public final class AlertWindowViewModel {
             placeholder = localizer.string("alertwin.preview.account")
         } else if data == nil {
             placeholder = isLoadingHistory
-                ? historyKeys?.all.compactMap { self.store.keelWaitsNote($0) }.first ?? localizer.string("phrase.waitingHistory")
+                ? historyKeys?.all.compactMap { self.store.keelWaitsNote($0) }.first ?? store.waitingForCandlesText
                 : historyRefusal.map { store.refusalText(for: $0) } ?? localizer.string("alertwin.nocount.noBars")
         } else {
             placeholder = nil

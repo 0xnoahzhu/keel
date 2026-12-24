@@ -80,7 +80,7 @@ struct ChartSeriesRequest: Sendable, Hashable {
     var wantedCount: Int {
         let shown = max(fixedCount ?? 0, fixedCount == nil || isZoomedOut ? visibleCount : 0)
         let base = interval.isIntraday || isZoomedOut ? shown + warmUpCount : shown
-        return needsWholeDay && interval.isIntraday ? max(base, barsPerTradeDate) : base
+        return needsWholeDay && interval.isIntraday ? max(base, barsPerTradeDate + warmUpCount) : base
     }
 
     /// The part of `bars`, oldest first, that belongs on the chart. `tradeDate` names the day of a bar.
@@ -131,6 +131,8 @@ struct ChartSeries: Sendable, Hashable {
     var endsNow = true
     /// Keel itself waits, and says until when (`A100`).
     var keelWaits: String?
+    /// The candles these are, or are built from: it knows when the last one came (`A110`).
+    var key: MarketBarSeriesKey?
 
     static let waiting = ChartSeries(bars: [], status: .waiting)
 }
@@ -237,7 +239,11 @@ extension KeelStore {
         let before = shown.first.flatMap { first in usable.last { $0.timestamp < first.timestamp } }
         let note = lacksEnd ? keelWaitsNote(chartSeriesKey(request), lastBar: shown.last) : nil
         var series = ChartSeries(bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd, endsNow: endsNow, keelWaits: note)
-        if !shown.isEmpty { series.barsBefore = Array(usable.dropLast(shown.count).suffix(ChartIntervalCatalog.availableMovingAverages.max() ?? 0)) }
+        series.key = chartSeriesKey(request)
+        // Whatever lies before the first one shown: a price of now can have added a candle at the other end (`A110`).
+        if let first = shown.first {
+            series.barsBefore = Array(usable.prefix { $0.timestamp < first.timestamp }.suffix(ChartIntervalCatalog.availableMovingAverages.max() ?? 0))
+        }
         return series
     }
 
@@ -274,8 +280,8 @@ extension KeelStore {
     /// The sentence of a chart without candles because they are on their way or IB refused them; `nil` when they came.
     func chartSeriesMessage(_ series: ChartSeries) -> String? {
         switch series.status {
-        case .ready: return series.lacksEnd ? series.keelWaits ?? silentHistoryNote(lastBar: series.bars.last) : nil
-        case .waiting: return series.keelWaits ?? phraseBook.waitingHistory
+        case .ready: return series.lacksEnd ? series.keelWaits ?? silentHistoryNote(lastBar: series.bars.last, of: series.key) : nil
+        case .waiting: return series.keelWaits ?? waitingForCandlesText
         case .refused(let error): return refusalText(for: error)
         case .unavailable(let reason): return reason
         }
@@ -289,24 +295,19 @@ extension KeelStore {
             : MarketBarSeriesKey(contract: contract, interval: .minute5, extendedHours: extendedHours)
         switch market.bars(key) {
         case .ready: return nil
-        case .waiting: return phraseBook.waitingHistory
+        case .waiting: return waitingForCandlesText
         case .refused(let error): return refusalText(for: error)
         }
     }
 
-    /// Why the candles end in the past: the rest is on its way, or the history of IBKR has not answered.
-    func silentHistoryNote(lastBar: Bar?) -> String? {
-        guard let lastBar else { return nil }
-        // Without a silence the question waits for its turn or for its answer (`A82`).
-        return localizer.format(market.isHistorySilent ? "chart.note.historySilent" : "chart.note.historyWaiting", endOfCandles(lastBar))
-    }
-
     /// Until when there are candles: the day, and the time on it when it is the running trade date.
-    private func endOfCandles(_ last: Bar) -> String {
+    /// Its time is that of the last candle that came: one that has stopped does not go on with the clock (`A110`).
+    func endOfCandles(_ last: Bar, of key: MarketBarSeriesKey?) -> String {
         let schedule = SessionSchedule.usEquities
         let day = BarStatistics.barTradeDate(of: last, schedule: schedule)
         guard last.interval.isIntraday, day == schedule.tradeDate(at: clock.now) else { return chartDayLabel(day) }
-        let end = EasternWallTime(date: min(clock.now, last.timestamp.addingTimeInterval(TimeInterval(last.interval.durationSeconds ?? 0))))
+        let came = max(last.timestamp, key.flatMap(market.candlesCameAt) ?? clock.now)
+        let end = EasternWallTime(date: min(came, last.timestamp.addingTimeInterval(TimeInterval(last.interval.durationSeconds ?? 0))))
         let time = localizer.format("ticket.when.time", end.timeLabel)
         // A trade date begins on the evening before, that of a Monday on Friday.
         return end.calendarDate == TradeDate(easternCalendarDateOf: clock.now) ? time : "\(chartDayLabel(end.calendarDate)), \(time)"

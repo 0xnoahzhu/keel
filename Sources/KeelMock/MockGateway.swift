@@ -89,8 +89,8 @@ public actor MockGateway {
         public var sameContractHistory = 6
         public var quoteLines = 100
         public var depthLines = 3
-        /// Five at 100 lines (`IB-INTERFACES.md`, "Time and sales").
-        public var tickByTickLines = 5
+        /// Three, as the paper Gateway gave on 2026-12-24.
+        public var tickByTickLines = 3
         public var scanners = 10
         /// A search within this many seconds after another one is never answered.
         public var secondsBetweenSearches = 1.0
@@ -192,8 +192,8 @@ public actor MockGateway {
         }
     }
 
-    struct TapeLine { let conId: Int; let kind: String; let ignoresSize: Bool }
-    struct BarLine { let conId: Int; let size: WireHistory.Size; let formatDate: Int; let show: String; var running: WireBar? }
+    struct TapeLine { let conId: Int; let kind: String; let ignoresSize: Bool; var isMute = false }
+    struct BarLine { let conId: Int; let size: WireHistory.Size; let formatDate: Int; let show: String; var running: WireBar?; var isRegularOnly = false }
     struct FiveSecondLine { let conId: Int; let show: String }
     struct ScanLine { let subscription: WireMessage }
 
@@ -237,6 +237,8 @@ public actor MockGateway {
     var lostCandles: DateInterval?
     /// Whether every question for history fails, as after 2105.
     var isHistoryLost = false
+    /// Whether no question for history gets any answer, as after a 1102 that names the farm as missing (`A110`).
+    var isHistoryMute = false
     /// A market that goes on by itself (`MockGateway+Living.swift`); `nil` in every test that says itself what is traded.
     var living: LivingMarket?
     /// When the message came in that is being answered, where it had to wait for others (`readerWithTimes`).
@@ -646,11 +648,16 @@ public actor MockGateway {
     }
 
     /// The servers are back: 1102 when the market data lines went through it, 1101 when they are gone and must be asked for again.
-    public func restoreServer(keepingData: Bool) {
+    ///
+    /// `withoutHistory`: the text names the farm of the history as missing, as the real Gateway did on 2026-12-24. Until `setHistoryFarm`
+    /// brings it back no question for history is answered, and nothing comes over a running series.
+    public func restoreServer(keepingData: Bool, withoutHistory: Bool = false) {
         isServerLost = false
+        if withoutHistory { losesHistory() }
+        let farms = Self.namesOfFarms(withoutHistory: withoutHistory)
         for id in sessions.keys.sorted() {
             if keepingData {
-                refuse(id, -1, 1102, "Connectivity between IBKR and Trader Workstation has been restored - data maintained.")
+                refuse(id, -1, 1102, "Connectivity between IBKR and Trader Workstation has been restored - data maintained.\(farms)")
             } else {
                 sessions[id]?.quotes = [:]
                 sessions[id]?.depths = [:]
@@ -659,7 +666,7 @@ public actor MockGateway {
                 sessions[id]?.bars = [:]
                 sessions[id]?.fiveSeconds = [:]
                 sessions[id]?.scans = [:]
-                refuse(id, -1, 1101, "Connectivity between IBKR and Trader Workstation has been restored - data lost.")
+                refuse(id, -1, 1101, "Connectivity between IBKR and Trader Workstation has been restored - data lost.\(farms)")
             }
             for message in market.farmMessages where message.code == 2104 { refuse(id, -1, message.code, message.text) }
         }

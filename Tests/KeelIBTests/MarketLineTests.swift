@@ -189,12 +189,12 @@ struct MarketLineTests {
         await rig.end()
     }
 
-    @Test("client-10: five tapes run at a time, and the one that has to go is told")
+    @Test("client-10: three tapes run at a time, and the one that has to go is told")
     func evictedTape() async throws {
         var limits = MockGateway.Limits.none
         limits.tickByTickLines = MockGateway.Limits().tickByTickLines
         let rig = try await BrokerRig.connected(limits: limits)
-        let contracts = try ["AAPL", "NVDA", "TSLA", "MSFT", "AMZN"].map { try Contract.stock($0) }
+        let contracts = try ["AAPL", "NVDA", "TSLA"].map { try Contract.stock($0) }
         for contract in contracts { await rig.broker.subscribeTimeAndSales(contract) }
         let print: TradePrint = try await rig.after { await rig.gateway.trade("AAPL", price: 221.50, size: 700) } until: {
             if case .tradePrint(Self.apple.id, let print) = $0, print.price == 221.50 { print } else { nil }
@@ -206,7 +206,7 @@ struct MarketLineTests {
         #expect(message.contains("AAPL"))
         let back: TradePrint = try await rig.after {
             await rig.broker.unsubscribeTimeAndSales(Self.nvidia)
-            try await rig.until("it is asked for again") { await rig.gateway.requests(named: "TickByTickRequest").count == 7 }
+            try await rig.until("it is asked for again") { await rig.gateway.requests(named: "TickByTickRequest").count == 5 }
             await rig.gateway.trade("AAPL", price: 221.60, size: 900)
         } until: { if case .tradePrint(Self.apple.id, let print) = $0, print.price == 221.60 { print } else { nil } }
         #expect(back.size == 900)

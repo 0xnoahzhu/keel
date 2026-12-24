@@ -6,6 +6,8 @@ import KeelStorage
 
 /// The history of IBKR is silent: which series wait, and when one of them tries again.
 struct HistorySilence {
+    /// Since when nothing answers (`A110`).
+    var since: Date
     var trials = 0
     /// Newest last.
     var waiting: [(key: MarketBarSeriesKey, count: Int)] = []
@@ -29,7 +31,7 @@ extension MarketHub {
     }
 
     /// Whether the history of IBKR does not answer at the moment.
-    public var isHistorySilent: Bool { historySilence?.waiting.isEmpty == false }
+    public var isHistorySilent: Bool { historySilence?.waiting.isEmpty == false || isHistoryFarmAway }
 
     /// Its question is repeated by itself.
     func waitsForHistory(_ key: MarketBarSeriesKey) -> Bool { historySilence?.waiting.contains { $0.key == key } == true }
@@ -318,10 +320,10 @@ extension MarketHub {
 
     // MARK: - When the history does not answer
 
-    static let silence = BrokerError.gatewayError(code: 2_105, message: "The history of IBKR does not answer at the moment.")
+    nonisolated static let silence = BrokerError.gatewayError(code: 2_105, message: "The history of IBKR does not answer at the moment.")
 
     /// Whether the error says that nobody answers, and not that there is nothing to answer.
-    static func isSilence(_ error: BrokerError) -> Bool {
+    nonisolated static func isSilence(_ error: BrokerError) -> Bool {
         guard case .gatewayError(let code, let message) = error else { return false }
         switch code {
         case 0: return message.contains("did not answer in time")
@@ -335,9 +337,13 @@ extension MarketHub {
     /// The bars of `key` did not come.
     func barsDidNotCome(_ error: BrokerError, key: MarketBarSeriesKey, count: Int) {
         guard connectionState.isConnected, Self.isSilence(error) else {
-            if !connectionState.isConnected, !seriesStore.reading(for: key).isReady {
+            let isLost = Self.saysNoConnection(error)
+            if isLost || (!connectionState.isConnected && !seriesStore.reading(for: key).isReady) {
                 // Also before the first connection (`G04`): the finished candles that are kept stand there, and their end comes with it.
-                seriesStore.storeSilence(error, for: key)
+                if !seriesStore.reading(for: key).isReady { seriesStore.storeSilence(isLost ? .notConnected : error, for: key) }
+                // The broker has lost it again, and nobody has said so here yet (`A110`).
+                if connectionState.isConnected { asksAgainLater(key, count: count) }
+                return
             } else {
                 seriesStore.storeFailure(error, for: key, preserveExistingReadyOnDisconnect: !connectionState.isConnected)
             }
@@ -346,24 +352,24 @@ extension MarketHub {
                 historySilence?.waiting.removeAll { $0.key == key }
                 historyCameBack(asked: key)
             }
+            if connectionState.isConnected, Self.isRefusedForNow(error) { asksAgainLater(key, count: count) }
             return
         }
-        seriesStore.storeSilence(error, for: key)
+        seriesStore.storeSilence(Self.silence, for: key)
         log.write(.data, "history-silent", LogFields(contract: key.contract).with([
             "interval": key.interval, "tradeDate": key.tradeDate, "trials": historySilence?.trials ?? 0, "error": LogFields(error: error)
         ]))
-        var silence = historySilence ?? HistorySilence()
+        var silence = historySilence ?? HistorySilence(since: clock.now)
         silence.waiting.removeAll { $0.key == key }
         silence.waiting.append((key, count))
-        let isNew = silence.timer == nil
         historySilence = silence
-        if isNew { startTrials() }
+        if silence.timer == nil { startTrials() }
     }
 
     /// Whether a question is on its way.
     func isAsking(_ genKey: String) -> Bool { activeTaskByGenerationKey[genKey] != nil }
 
-    private func startTrials() {
+    func startTrials() {
         historySilence?.timer = Task { @MainActor [weak self, clock] in
             while !Task.isCancelled, let trials = self?.historySilence?.trials {
                 guard (try? await clock.sleep(seconds: HistorySilence.pause(afterTrials: trials))) != nil else { return }
@@ -377,6 +383,12 @@ extension MarketHub {
     private func tryHistoryAgain() -> Task<Void, Never>? {
         guard isStarted, connectionState.isConnected, var silence = historySilence else { return nil }
         silence.waiting.removeAll { !isBarSeriesNeededNow($0.key) }
+        // The farm is away and nobody has asked for anything: the first who does finds short pauses.
+        if silence.waiting.isEmpty, historyFarm == .broken {
+            silence.trials = 0
+            historySilence = silence
+            return Task {}
+        }
         silence.trials += 1
         historySilence = silence
         log.write(.data, "history-trial", [
@@ -391,7 +403,7 @@ extension MarketHub {
         return activeTaskByGenerationKey[Self.barsGenKey(for: next.key)]?.task
     }
 
-    private func fetchAgain(_ key: MarketBarSeriesKey, count: Int, isTrial: Bool = false) {
+    func fetchAgain(_ key: MarketBarSeriesKey, count: Int, isTrial: Bool = false) {
         guard let lease = barLeasesByKey[key] else { return }
         // Where no answer came, the broker has no reader of it.
         if lease.isLiveSubscribed, liveBarLines[key]?.isAsked == true { stopLiveBars(key) }
@@ -402,6 +414,12 @@ extension MarketHub {
         log.write(.data, "history-answers-again", ["trials": historySilence?.trials ?? 0])
         let waiting = historySilence?.waiting ?? []
         endHistorySilence()
+        // An answer weighs more than what was said of the farm.
+        let wasAway = historyFarm == .broken
+        if wasAway {
+            historyFarm = .connected
+            askScansAgain()
+        }
         for one in waiting where one.key != asked && isBarSeriesNeededNow(one.key) { fetchAgain(one.key, count: one.count) }
         askHistoryQuestionsAgain()
         onHistoryBack?()
@@ -414,24 +432,27 @@ extension MarketHub {
 
     /// The Gateway says when it has lost the history farm and when it has it again.
     func historyFarmChanged(_ farms: [BrokerDataFarmStatus]) {
-        // Of several farms with candles the American one counts, and if one of those is broken, its candles are missing.
-        let all = farms.filter { $0.name.lowercased().hasSuffix("hmds") }
-        let american = all.filter { $0.name.lowercased().hasPrefix("us") }
-        let ours = american.isEmpty ? all : american
-        guard connectionState.isConnected, let farm = ours.first(where: { $0.connectivity == .broken }) ?? ours.first else { return }
+        // While there is no connection it is only remembered: its return tells (`takesHistoryFarmOfNow`).
+        guard connectionState.isConnected, let farm = farms.historyFarm else { return }
         let before = historyFarm
         historyFarm = farm.connectivity
+        if farm.connectivity != .broken { reportedHistoryFarm = nil }
         defer { if before == .broken, farm.connectivity != .broken { onHistoryBack?() } }
         if farm.connectivity == .broken {
-            guard historySilence == nil else { return }
-            historySilence = HistorySilence()
-            log.write(.data, "history-silent", ["farm": farm.name, "why": "the farm is broken"])
-            startTrials()
+            // An answer has come since this was said for the first time: only a new report counts.
+            guard before != .connected || farm != reportedHistoryFarm else {
+                historyFarm = before
+                return
+            }
+            reportedHistoryFarm = farm
+            beginSilenceOfFarm(farm.name)
         } else if let before, before != farm.connectivity, let silence = historySilence {
             // Every other change of the connection says again that the farm is there; the silence of a question weighs more than that.
             endHistorySilence()
-            for one in silence.waiting where isBarSeriesNeededNow(one.key) { fetchAgain(one.key, count: one.count) }
-            if !silence.waiting.isEmpty { notifyChanged() }
+            asksWhatTheFarmOwes(silence.waiting)
+            askScansAgain()
+            askHistoryQuestionsAgain()
+            notifyChanged()
         }
     }
 }

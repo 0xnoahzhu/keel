@@ -177,7 +177,6 @@ struct LinesAndFiguresTests {
         let rig = try await BrokerRig.connected()
         _ = try await rig.broker.bars(contract: Self.apple, interval: .minute1, query: .latest(), extendedHours: false, keepUpToDate: true)
         func asked() async -> [WireMessage] { await rig.gateway.requests(named: "HistoricalDataRequest").filter { $0.flag("keepUpToDate") } }
-        await rig.gateway.notify(2105, "HMDS data farm connection is broken:ushmds")
         for _ in 0..<3 { await rig.gateway.refuseNext("HistoricalDataRequest", code: 162, text: "Historical Market Data Service error message:HMDS server disconnect occurred") }
         let began = rig.clock.now
         await rig.gateway.endLiveBars(code: 162, text: "Historical Market Data Service error message:HMDS server disconnect occurred")
@@ -185,6 +184,10 @@ struct LinesAndFiguresTests {
         #expect(rig.clock.now.timeIntervalSince(began) >= 5 + 15 + 60)
         try await rig.until("the fourth pause has begun") { await rig.broker.barLines.values.first?.endings == 4 }
         let broken = rig.clock.now
+        // While the farm is away nothing is asked for (`A110`): its return asks.
+        await rig.gateway.notify(2105, "HMDS data farm connection is broken:ushmds")
+        try await rig.until("the broker knows it") { await rig.broker.isHistoryAway }
+        #expect(await asked().count == 4)
         await rig.gateway.notify(2106, "HMDS data farm connection is OK:ushmds")
         try await rig.until("it is asked for at once") { await asked().count == 5 }
         #expect(rig.clock.now.timeIntervalSince(broken) < 200, "It does not wait for the five minutes.")

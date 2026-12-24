@@ -2150,7 +2150,7 @@
 "tradeDetail.atBid" = "买价成交";
 "tradeDetail.between" = "两者之间";
 "tradeDetail.queued" = "%@ 笔新成交";
-"tradeDetail.tapeStreams" = "逐笔成交 · 最多 5 路（与 TWS 共用）";
+"tradeDetail.tapeStreams" = "逐笔成交 · 最多 3 路（与 TWS 共用）";
 "tradeDetail.allProviders" = "所有来源";
 "tradeDetail.providerTip" = "选择显示哪家的新闻";
 "tradeDetail.back" = "返回";
@@ -2367,7 +2367,7 @@
 "tradeDetail.smartBookFrom" = "SMART 综合盘口：%@";
 "tradeDetail.topOfBookOnly" = "仅显示最优一档。";
 "tradeDetail.depthLinesShared" = "深度订阅 %d / %d（与 TWS 共用）";
-"tradeDetail.fiveStreamsShared" = "最多 5 路（与 TWS 共用）";
+"tradeDetail.fiveStreamsShared" = "最多 3 路（与 TWS 共用）";
 "tradeDetail.atAskCap" = "卖价成交";
 "tradeDetail.atBidCap" = "买价成交";
 "tradeDetail.betweenBidAsk" = "买卖价之间";
@@ -3415,7 +3415,7 @@
 "portfolio.fact.postExpirationHelpNoDate" = "若最近到期的期权按现状到期，届时的保证金与剩余流动性（IB：Post-Expiration 数值）。";
 /* A19 */
 "tradeDetail.refused.threeBooks" = "IB 同时只提供三个盘口。";
-"tradeDetail.refused.fiveTradeStreams" = "IB 同时只提供五路逐笔成交。";
+"tradeDetail.refused.fiveTradeStreams" = "IB 同时只提供三路逐笔成交。";
 /* A17 */
 "charts.optionNoDailyBars" = "IB 不提供期权的日线、周线和月线。";
 "charts.searching" = "正在搜索…";
@@ -5191,3 +5191,17 @@
 "ticket.change.wholeShares" = "数量只能是整股。价格有自己的输入框。";
 "peek.notice.short.leftWithoutStop" = "已没有止损";
 "peek.notice.mark.leftWithoutStop" = "%@ 起没有止损";
+
+/* A110 */
+"chart.note.historySilentSince" = "IBKR 的历史数据自%@起没有响应，K 线到%@为止。";
+"market.historySilentSince" = "IBKR 的历史数据自%@起没有响应，Keel 会再次询问。";
+"chart.note.endsWithoutConnection" = "%@K 线到%@为止。";
+"chart.tile.until" = "K 线到%@为止。";
+"chart.tile.historyAway" = "%@起没有 IBKR 历史数据。";
+"portfolio.replay.ordersOfNow" = "这些是现在的挂单。IBKR 不提供这一时刻还有哪些挂单。";
+"charts.emptyAlertSet" = "“%@”当前没有代码。设有提醒的代码会显示在这里。";
+"watchlist.scansAway" = "IBKR 的扫描自%@起没有响应，Keel 会再次询问。";
+"tradeDetail.fact.historyAway" = "IBKR 历史数据";
+"tradeDetail.fact.noAnswerSince" = "%@起没有响应";
+"tradeDetail.tip.historyAway" = "隐含波动率、历史波动率和借券费率都来自这里，Keel 会自动再次询问。";
+"detail.tapeHistoryAway" = "IBKR 的历史数据自%@起没有响应。逐笔成交也来自那里，Keel 会再次询问。";

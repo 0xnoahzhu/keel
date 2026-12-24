@@ -93,19 +93,41 @@ extension IBBroker {
     /// last minutes only.
     func followBarVenues() async {
         guard connection.isConnected else { return }
+        // One that waits to be asked for again, or whose answer is on its way, moves as well: nobody would come back to it (`A110`).
+        for (key, line) in barLines where line.isComplete && isOnFormerVenue(key, line) {
+            // One without a market data line moves when it has one.
+            guard line.stoodStillAt == nil || line.isReplaying || line.waitsToAsk else { continue }
+            await moveBars(key, line, since: line.stoodStillAt ?? clock.now.addingTimeInterval(-60))
+        }
+    }
+
+    func isOnFormerVenue(_ key: IBLiveBarStreamKey, _ line: BarLine) -> Bool { barVenue(for: line) != Self.venue(of: key) }
+
+    /// Ends a running series on the exchange where it ran, and asks for it on the one that trades now, from `moment` on.
+    func moveBars(_ old: IBLiveBarStreamKey, _ line: BarLine, since moment: Date) async {
+        guard !isHistoryAway else {
+            // Its return asks, and moves it then.
+            barLines[old]?.stoodStillAt = moment
+            barLines[old]?.isReplaying = false
+            barLines[old]?.waitsToAsk = true
+            return
+        }
         let client = self.client
-        for (old, line) in barLines where line.isComplete && !line.isReplaying && line.stoodStillAt == nil {
-            let venue = barVenue(for: line)
-            guard venue != Self.venue(of: old) else { continue }
-            let key = gapKey(of: old, line, since: clock.now.addingTimeInterval(-60))
-            guard key != old, barLines[key] == nil else { continue }
-            log.write(.line, "candles-move", LogFields(contract: line.contract).with(["interval": line.interval, "to": venue ?? "SMART"]))
-            barLines[old] = nil
-            barLines[key] = line
-            barLines[key]?.stoodStillAt = clock.now.addingTimeInterval(-60)
-            barLines[key]?.isReplaying = true
-            await log.attempt("end candles on the exchange before") { try await client.unsubscribeLiveBars(streamKey: old) }
-            Task { _ = try? await client.subscribeLiveBars(streamKey: key) }
+        let key = gapKey(of: old, line, since: moment)
+        guard key != old, barLines[old]?.id == line.id, barLines[key] == nil else { return }
+        log.write(.line, "candles-move", LogFields(contract: line.contract).with([
+            "interval": line.interval, "to": barVenue(for: line) ?? "SMART"
+        ]))
+        var moved = line
+        moved.stoodStillAt = moment
+        moved.isReplaying = true
+        moved.waitsToAsk = false
+        barLines[old] = nil
+        barLines[key] = moved
+        await log.attempt("end candles on the exchange before") { try await client.unsubscribeLiveBars(streamKey: old) }
+        Task {
+            _ = try? await client.subscribeLiveBars(streamKey: key)
+            self.limitReplay(key, line: line.id)
         }
     }
 

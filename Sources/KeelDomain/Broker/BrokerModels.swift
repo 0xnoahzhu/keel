@@ -297,7 +297,7 @@ public struct BrokerDataBudget: Sendable, Hashable, Codable {
     public static let defaultMarketDataLinesLimit = 100
     public static let defaultSoftMarketDataLinesCeiling = 95
     public static let defaultDepthLinesLimit = 3
-    public static let defaultTickByTickStreamsLimit = 5
+    public static let defaultTickByTickStreamsLimit = 3
     public static let defaultScannersLimit = 10
     public static let defaultScannerRowsLimit = 50
     public static let defaultHistoryPer10MinLimit = 60

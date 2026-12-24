@@ -20,6 +20,8 @@ public final class SeriesStore {
         var kept: [Bar] = []
         /// When the broker answered with the end of `reading`; what came later was built from single updates.
         var answeredAt: Date?
+        /// When the last candle came, or moved (`A110`).
+        var cameAt: Date?
     }
 
     private struct TradeTapeRecord {
@@ -102,6 +104,16 @@ public final class SeriesStore {
         record.reading = record.kept.isEmpty ? .refused(error) : .waiting
         seriesByKey[key] = record
     }
+
+    /// There is a connection again: whoever was told that there is none waits for candles from here on (`A110`).
+    func forgetMissingConnection() {
+        for (key, record) in seriesByKey {
+            if case .refused(.notConnected) = record.reading { seriesByKey[key]?.reading = .waiting }
+        }
+    }
+
+    /// When the last candle of a series came, or moved.
+    func cameAt(for key: MarketBarSeriesKey) -> Date? { seriesByKey[key]?.cameAt }
 
     func answeredAt(for key: MarketBarSeriesKey) -> Date? { seriesByKey[key]?.answeredAt }
 
@@ -188,7 +200,8 @@ public final class SeriesStore {
             isNeeded: wasNeeded,
             hasReachedEarliestHistory: incoming.isEmpty,
             lastTouchedSequence: touchCounter,
-            answeredAt: answeredAt
+            answeredAt: answeredAt,
+            cameAt: answeredAt ?? asOf
         )
         evictOverflowUnneededSeries()
     }
@@ -289,7 +302,8 @@ public final class SeriesStore {
                 continue
             }
 
-            if let lastIdx = bars.indices.last, bars[lastIdx].timestamp == bar.timestamp {
+            if let lastIdx = bars.indices.last,
+               bars[lastIdx].timestamp == bar.timestamp || Self.isOfSamePeriod(bar, as: bars[lastIdx], interval: interval) {
                 if bars[lastIdx] != bar {
                     bars[lastIdx] = bar
                 }
@@ -306,6 +320,7 @@ public final class SeriesStore {
             }
 
             record.reading = .ready(bars, asOf: asOf)
+            record.cameAt = asOf
             seriesByKey[key] = record
             didChange = true
         }
@@ -360,6 +375,7 @@ public final class SeriesStore {
                     )
                 )
                 record.reading = .ready(bars, asOf: asOf)
+                record.cameAt = asOf
                 seriesByKey[key] = record
                 didChange = true
                 continue
@@ -381,6 +397,7 @@ public final class SeriesStore {
                 bars[lastIdx] = updated
             }
             record.reading = .ready(bars, asOf: asOf)
+            record.cameAt = asOf
             seriesByKey[key] = record
             didChange = true
         }
@@ -415,6 +432,13 @@ public final class SeriesStore {
         let session = schedule.segments(for: schedule.tradeDate(at: trade)).last { $0.start.toDate() <= trade }
         let begins = max(start, session?.start.toDate() ?? start)
         return begins > last.timestamp ? .next(begins) : .last
+    }
+
+    /// A candle of a week or a month bears the date of its first or of its last day, as IBKR likes: it is the same one (`A110`).
+    private nonisolated static func isOfSamePeriod(_ bar: Bar, as last: Bar, interval: BarInterval) -> Bool {
+        guard !interval.isIntraday, interval != .day1 else { return false }
+        let days = [bar, last].map { TradeDate(easternCalendarDateOf: $0.timestamp) }
+        return periodNumber(of: days[0], interval: interval) == periodNumber(of: days[1], interval: interval)
     }
 
     /// Counts the days, weeks, months, quarters or years.

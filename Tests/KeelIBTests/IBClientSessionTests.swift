@@ -763,9 +763,9 @@ struct IBClientSessionTests {
             )
             _ = try await client.subscribeTickByTick(target: tapeTarget)
         }
-        // Six streams and the end of the oldest: IB keeps five (5 % of the lines).
-        await sink.waitForCount(7)
-        #expect((await client.currentDataBudget()).tickByTickStreamsUsed == 5)
+        // Six streams and the end of the three oldest: IB gave this login three (2026-12-24).
+        await sink.waitForCount(9)
+        #expect((await client.currentDataBudget()).tickByTickStreamsUsed == 3)
 
         await sink.clear()
         for idx in 1...11 {

@@ -417,6 +417,11 @@ extension MockGateway {
         }
         let line = TapeLine(conId: instrument.id, kind: request.text("tickType"), ignoresSize: request.flag("ignoreSize"))
         sessions[id]?.tapes[reqId] = line
+        // The trades of the tape come from the servers of the history: asked for while those are away, not one comes, and no error either.
+        guard !isHistoryMute else {
+            sessions[id]?.tapes[reqId]?.isMute = true
+            return
+        }
         if let count = request.integer("numberOfTicks"), count > 0 {
             // The ticks before now come first, as history.
             let show = line.kind == "BidAsk" ? "BID_ASK" : (line.kind == "MidPoint" ? "MIDPOINT" : "TRADES")
@@ -430,6 +435,7 @@ extension MockGateway {
     }
 
     func sendTape(_ reqId: Int, _ line: TapeLine, to id: Int, _ instrument: WireInstrument, trade: WirePrint?) {
+        guard !line.isMute else { return }
         let time = Int((trade?.at ?? clock.now).timeIntervalSince1970)
         var message = WireMessage("TickByTickData", ["reqId": reqId])
         switch (line.kind, trade) {
@@ -506,7 +512,18 @@ extension MockGateway {
 
     /// Adds a trade to the running bar of a chart that is kept up to date, and sends that bar whole.
     func extend(_ reqId: Int, _ line: BarLine, with trade: WirePrint, on id: Int) {
-        let start = WireHistory.start(of: line.size, at: trade.at, in: market.calendar)
+        // A series of regular hours has no trades of other hours.
+        if line.isRegularOnly, let hours = market.instrument(line.conId)?.hours {
+            guard market.calendar.isOpen(hours, at: trade.at, regularOnly: true) else { return }
+        }
+        var start = WireHistory.start(of: line.size, at: trade.at, in: market.calendar)
+        // A candle of a week or a month goes on over its days.
+        if let known = line.running, line.size == .week || line.size == .month, known.start < start {
+            let days = [known.start, start].map { TradeDate(easternCalendarDateOf: $0) }
+            let isSame = line.size == .month ? (days[0].year, days[0].month) == (days[1].year, days[1].month)
+                : days[1].calendarDays(from: days[0]) < 7 && days[1].weekday.rawValue > days[0].weekday.rawValue
+            if isSame { start = known.start }
+        }
         let piece = WireBar(start: start, price: trade.price, volume: NSDecimalNumber(decimal: trade.size).doubleValue, trades: 1)
         var running = line.running
         if let known = running, known.start >= start { running?.add(piece) } else { running = piece }

@@ -441,6 +441,8 @@ public struct CommandMenuState: Sendable, Hashable, Codable {
     public var isConnected: Bool
     /// Why there is nothing to connect to: nobody has typed an address (`A112`).
     public var whyNoReconnect: String?
+    /// The Gateway answers and IBKR does not: there is nothing to connect to again.
+    public var areServersAway = false
     public var isReadOnlyAPI: Bool
     public var holdPrices: Bool
     public var isSidebarVisible: Bool
@@ -1144,7 +1146,7 @@ public enum CommandRouter: Sendable {
                 .item(MenuCommandItem(
                     id: .reconnect,
                     title: L.string("menu.item.reconnect"),
-                    isEnabled: !state.isConnected && state.whyNoReconnect == nil,
+                    isEnabled: !state.isConnected && !state.areServersAway && state.whyNoReconnect == nil,
                     disabledReason: state.whyNoReconnect
                 ))
             ])

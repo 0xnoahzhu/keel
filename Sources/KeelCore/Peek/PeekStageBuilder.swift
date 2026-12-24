@@ -1264,7 +1264,9 @@ public enum PeekStageBuilder: Sendable {
         let sourceList = ownList.isEmpty ? (general.value ?? []) : ownList
         if sourceList.isEmpty {
             let answer: String
-            if let error = own.error ?? general.error {
+            if let since = context.market.historySilentSince {
+                answer = context.localizer.historyAway(since: since, now: context.present.now)
+            } else if let error = own.error ?? general.error {
                 answer = context.localizer.refusalSentence(error, now: context.present.now, areServersAway: context.areServersAway)
             } else if own.isWaiting || general.isWaiting {
                 answer = context.localizer.string("peek.news.waiting")

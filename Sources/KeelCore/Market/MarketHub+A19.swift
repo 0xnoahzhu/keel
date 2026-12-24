@@ -62,7 +62,7 @@ extension KeelStore {
         case .gatewayError(-1, _):
             return localizer.string("market.askedAgain")
         case .gatewayError(let code, _) where code != 0 && MarketHub.isSilence(refusal):
-            return localizer.string("market.historySilent")
+            return historyAwayNote ?? localizer.string("market.historySilent")
         case .notConnected:
             return localizer.string(isOnlyIBKRAway ? "tradeDetail.refused.serversAway" : "tradeDetail.refused.offline")
         case .articleIsPDF:
@@ -442,7 +442,7 @@ extension KeelStore {
         market.setNeeds([.quote(contract), .quote(underlying)] + needs, for: .orderWindow)
     }
 
-    private func orderChartSeries(of underlying: Contract) -> (key: MarketBarSeriesKey, count: Int) {
+    func orderChartSeries(of underlying: Contract) -> (key: MarketBarSeriesKey, count: Int) {
         let spec = ChartIntervalCatalog.spec(for: trading.orderChartIntervalId)
         let isIntraday = spec.barInterval.isIntraday
         let moment = replayEngine.moment
@@ -477,7 +477,7 @@ extension KeelStore {
     public func orderChartEndNote(of underlying: Contract) -> String? {
         let key = orderChartSeries(of: underlying).key
         guard market.bars(key).isWaiting, !replayEngine.isReplaying else { return nil }
-        return keelWaitsNote(key, lastBar: market.keptBars(key).last) ?? silentHistoryNote(lastBar: market.keptBars(key).last)
+        return keelWaitsNote(key, lastBar: market.keptBars(key).last) ?? silentHistoryNote(lastBar: market.keptBars(key).last, of: key)
     }
 
     /// The bars that are known for the small chart, up to the moment that is replayed. It shows the last of them.

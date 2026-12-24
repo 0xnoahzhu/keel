@@ -122,6 +122,9 @@ public struct PastAccount: Sendable {
     public let schedule: SessionSchedule
     /// Whether commissions are part of the average cost and of the cash (`true` for IB; the invented history of the sample leaves them out).
     public let countsCommissions: Bool
+    /// What the account holds beside its positions, as it was worked out once; `nil` works it out from the figures of now. Those are up to
+    /// three minutes old and the prices are not, so a moment that stands would move with every price (`A110`).
+    public var balance: Double?
 
     public init(
         accountNow: AccountFigures,
@@ -228,6 +231,23 @@ public struct PastAccount: Sendable {
         return evaluate(at: moment, priceAt: priceAt, greeksAt: greeksAt, holdings: &holdings, needsHoldings: false)
     }
 
+    /// What the account holds beside its positions, from the net liquidation and the prices of now; `nil` while a price is missing.
+    /// IBKR's own value of the positions belongs to the same moment as its net liquidation: it goes first where it has one.
+    public func balanceNow(priceAt: (Contract, Date) -> Double?) -> Double? {
+        var value = 0.0
+        for position in positionsNow {
+            guard let price = position.marketPrice ?? priceAt(position.contract, now), price.isFinite else { return nil }
+            value += Double(position.quantity) * Double(position.multiplier) * price
+        }
+        let named = accountNow.stockMarketValue + accountNow.optionMarketValue
+        // After a trade the positions are ahead of the account, whose figures come up to three minutes later.
+        let isBeforeATrade = accountNow.asOfTimestamp.map { sent in
+            executions.contains { $0.accountId == accountNow.accountId && $0.timestamp > sent }
+        } ?? false
+        let isOfThese = named != 0 && !isBeforeATrade && abs(named - value) <= 0.05 * max(abs(named), abs(value))
+        return accountNow.netLiquidation - (isOfThese ? named : value)
+    }
+
     /// The holdings at `moment` also when a price is missing; `nil` only while the fills of its trade date are not known.
     public func holdings(
         at moment: Date,
@@ -276,10 +296,10 @@ public struct PastAccount: Sendable {
             }
             positionValueNow += Double(pos.quantity) * Double(pos.multiplier) * pxNow
         }
-        if !missingAtNow.isEmpty, !needsHoldings {
+        if !missingAtNow.isEmpty, !needsHoldings, balance == nil {
             return .missingPrices(deduplicateContracts(missingAtNow))
         }
-        let nonPositionBalanceNow = accountNow.netLiquidation - positionValueNow
+        let nonPositionBalanceNow = balance ?? (accountNow.netLiquidation - positionValueNow)
 
         // 2. Filter relevant fills (`<= now` for `accountNow.accountId`) and sort newest-first for deterministic backward unwinding.
         let accountExecutions = executions

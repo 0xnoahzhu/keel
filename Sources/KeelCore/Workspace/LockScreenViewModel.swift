@@ -418,10 +418,10 @@ public final class LockScreenViewModel {
     /// Why the chart is empty or ends in the past (`A82`). `nil` when the candles are there.
     public var chartNote: String? {
         guard let key = series?.key else { return nil }
-        guard fetchedBars == nil else { return lastCandle?.isBehind == true ? store.silentHistoryNote(lastBar: bars.last) : nil }
+        guard fetchedBars == nil else { return lastCandle?.isBehind == true ? store.silentHistoryNote(lastBar: bars.last, of: key) : nil }
         guard store.connectionState.isConnected else { return bars.isEmpty ? store.localizer.string("start.notConnected") : nil }
-        if let last = bars.last { return store.keelWaitsNote(key, lastBar: last) ?? store.silentHistoryNote(lastBar: last) }
-        return store.market.bars(key).error.map { store.refusalText(for: $0) } ?? store.keelWaitsNote(key) ?? store.phraseBook.waitingHistory
+        if let last = bars.last { return store.keelWaitsNote(key, lastBar: last) ?? store.silentHistoryNote(lastBar: last, of: key) }
+        return store.market.bars(key).error.map { store.refusalText(for: $0) } ?? store.keelWaitsNote(key) ?? store.waitingForCandlesText
     }
 
     /// How the last candle stands to the price; `nil` without a price.

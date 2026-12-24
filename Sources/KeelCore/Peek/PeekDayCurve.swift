@@ -76,10 +76,10 @@ extension PeekBuildContext {
             let day = market.bars(date == clock.tradeDate ? .today : .day(date), of: contract)
             let closes = market.closes(of: contract)
             if let error = day.error ?? closes.error {
-                return curve(status: localizer.refusalSentence(error, now: present.now))
+                return curve(status: refusalOfCandles(error))
             }
             guard let dayBars = day.value, let closeBars = closes.value else {
-                return curve(status: phraseBook.waitingHistory)
+                return curve(status: waitingForCandlesText)
             }
             prices[contract.id] = PeekContractPrices(
                 date: date,

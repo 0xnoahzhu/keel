@@ -489,7 +489,7 @@ public struct MarketHubConfiguration: Sendable, Equatable {
     public var tradesSpacingSeconds: Double
     /// Maximum concurrent order books at IB (`3`).
     public var maxActiveBooks: Int
-    /// Maximum concurrent tick-by-tick trade streams at IB (`5`).
+    /// Maximum concurrent tick-by-tick trade streams at IB (`3`).
     public var maxActiveTradeStreams: Int
     /// Maximum unneeded bar series retained in memory (`60`).
     public var maxUnneededSeries: Int

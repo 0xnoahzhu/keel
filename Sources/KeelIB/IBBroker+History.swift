@@ -28,6 +28,10 @@ extension IBBroker {
         let openedAt: Date
         /// The Gateway has answered: before that an outage of IB's servers takes the question with it.
         var isHeard = false
+        /// The history of IBKR has gone away under the running series (`165`), and nothing has come over it since then (`A110`).
+        var cutOffAt: Date?
+        /// Then its last question found no trade at all: the next one asks again (`A110`).
+        var foundNothingAt: Date?
     }
 
     /// Running bars of one second. IB keeps none up to date under five seconds, so they are built from the trades of the tape.
@@ -289,6 +293,9 @@ extension IBBroker {
             if line.isComplete { barsCameAgain(bars, key: key) } else { barLines[key]?.history += bars }
         case .historicalDataEnd:
             barLines[key]?.isHeard = true
+            barLines[key]?.cutOffAt = nil
+            barLines[key]?.foundNothingAt = nil
+            historyAnswered()
             if !line.isComplete { finishBarHistory(key) }
         case .historicalDataUpdate(let update):
             barLines[key]?.isHeard = true
@@ -297,17 +304,28 @@ extension IBBroker {
                 return
             }
             barLines[key]?.endings = 0
+            barLines[key]?.cutOffAt = nil
+            barLines[key]?.foundNothingAt = nil
             hub.publish(.liveBarUpdated(contract: line.contract, interval: line.interval, extendedHours: line.extendedHours, bar: bar))
         case .errorMessage(let message):
             let error = IBErrorClassifier.classify(message)
-            guard !error.isNonFailingNotice else { return }
+            guard !error.isNonFailingNotice else {
+                if Self.saysHistoryIsCutOff(error), line.cutOffAt == nil { barsCutOff(key, line: line.id, at: now) }
+                return
+            }
             barLines[key]?.isHeard = true
+            // No trade yet, right after a session has begun: there is nothing to show, but the question has ended with it (`A110`).
+            let isEmpty = error.category == .historicalNoData
+            barLines[key]?.foundNothingAt = isEmpty ? now : nil
+            if isEmpty { historyAnswered() }
             if !line.isComplete {
-                // A new line without a single trade is a line all the same.
-                finishBarHistory(key, error: error.category == .historicalNoData ? nil : IBClientError.classifiedGatewayError(error))
+                finishBarHistory(key, error: isEmpty ? nil : IBClientError.classifiedGatewayError(error))
+                guard isEmpty else { return }
+                barLines[key]?.stoodStillAt = line.openedAt.addingTimeInterval(-60)
+                barsEnded(key)
             } else {
-                if line.isReplaying, error.category == .historicalNoData { barsCameAgain([], key: key) } else { barsEnded(key) }
-                hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: now))
+                barsEnded(key)
+                if !isEmpty { hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: now)) }
             }
         default: break
         }
@@ -342,18 +360,24 @@ extension IBBroker {
     /// `1102`: IBKR kept the lines that ran, and only those. In every other case the client opens all of them again.
     func askForBarsThatWereNotKept(preserved: Bool) {
         guard preserved else {
-            for key in barLines.keys { barLines[key]?.waitsToAsk = false }
+            // The client has opened the tapes again too.
+            historyAwaySince = nil
+            for (key, line) in barLines {
+                barLines[key]?.waitsToAsk = false
+                limitReplay(key, line: line.id)
+            }
             return
         }
         for (key, line) in barLines where line.stoodStillAt == nil { barLines[key]?.isReplaying = false }
         askForEndedBars()
+        askForSilentTapes()
     }
 
     /// The pauses before a series that an error has ended is asked for again.
     static let barPauses: [TimeInterval] = [5, 15, 60, 300]
 
     /// IB has ended a running series. It is asked for again under a new number, and the candles since then come with it.
-    private func barsEnded(_ key: IBLiveBarStreamKey) {
+    func barsEnded(_ key: IBLiveBarStreamKey) {
         guard let line = barLines[key] else { return }
         barLines[key]?.isReplaying = false
         if line.stoodStillAt == nil { barLines[key]?.stoodStillAt = clock.now }
@@ -375,22 +399,31 @@ extension IBBroker {
         for key in barLines.keys where barLines[key]?.waitsToAsk == true { Task { await self.askForEndedBars(key) } }
     }
 
-    private func askForEndedBars(_ key: IBLiveBarStreamKey) async {
+    func askForEndedBars(_ key: IBLiveBarStreamKey) async {
         // In an outage it goes on waiting: its end asks (`askForBarsThatWereNotKept`), or the new line that the client opens for it.
-        guard connection.isConnected, barLines[key]?.waitsToAsk == true else { return }
+        // The same while the farm of the history is away: its return asks (`A110`).
+        guard connection.isConnected, !isHistoryAway, let line = barLines[key], line.waitsToAsk else { return }
         barLines[key]?.waitsToAsk = false
-        guard barLines[key]?.isReplaying == false, barLines[key]?.stoodStillAt != nil else { return }
+        guard !line.isReplaying, let since = line.stoodStillAt else { return }
+        // The exchange can have changed while it waited: at 8:00 and at 9:00 PM.
+        guard !isOnFormerVenue(key, line) else { return await moveBars(key, line, since: since) }
         barLines[key]?.isReplaying = true
         let isAsked = await log.attempt("ask for ended candles again") { try await client.renewLiveBars(streamKey: key) }
         // Without a line there is nothing to ask for: the series goes on when it gets one.
-        if isAsked != true { barLines[key]?.isReplaying = false }
+        guard isAsked == true else {
+            barLines[key]?.isReplaying = false
+            return
+        }
+        limitReplay(key, line: line.id)
     }
 
     /// The history of a line that was asked for again after an outage: the bars since then fill the gap.
     private func barsCameAgain(_ bars: [Bar], key: IBLiveBarStreamKey) {
         guard let line = barLines[key], line.isReplaying else { return }
+        line.limit?.cancel()
         barLines[key]?.isReplaying = false
         barLines[key]?.stoodStillAt = nil
+        barLines[key]?.limit = nil
         if let lostAt = line.stoodStillAt ?? outage?.lostAt {
             let length = TimeInterval(line.interval.durationSeconds ?? 86_400)
             let missed = bars.filter { $0.timestamp.addingTimeInterval(length) > lostAt }
@@ -408,7 +441,10 @@ extension IBBroker {
         if hasLine { barLines[key]?.waitsToAsk = false }
         guard let line = barLines[key], line.isComplete else { return }
         if hasLine {
-            if line.stoodStillAt != nil { barLines[key]?.isReplaying = true }
+            guard line.stoodStillAt != nil else { return }
+            barLines[key]?.isReplaying = true
+            limitReplay(key, line: line.id)
+            if isOnFormerVenue(key, line) { Task { await self.followBarVenues() } }
         } else {
             if line.stoodStillAt == nil { barLines[key]?.stoodStillAt = clock.now }
             // Nobody waits for its history as long as it has no line.
@@ -443,7 +479,11 @@ extension IBBroker {
                 barLines[old] = nil
                 barLines[key] = line
             }
-            Task { _ = try? await client.subscribeLiveBars(streamKey: barLines[key] == nil ? old : key) }
+            let now = barLines[key] == nil ? old : key
+            Task {
+                _ = try? await client.subscribeLiveBars(streamKey: now)
+                self.limitReplay(now, line: line.id)
+            }
         }
     }
 
@@ -479,10 +519,12 @@ extension IBBroker {
                 }
             }
         } catch IBClientError.classifiedGatewayError(let error) where error.category == .historicalNoData {
+            historyAnswered()
             return []
         } catch {
             throw Self.brokerError(error)
         }
+        historyAnswered()
         return answer.flatMap { event -> [IBHistoricalDataBar] in if case .historicalData(let data) = event { data.bars } else { [] } }
     }
 

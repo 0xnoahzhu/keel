@@ -1216,8 +1216,12 @@ public final class KeelStore {
 
     /// The working orders of today; none on an earlier day.
     public var effectiveOpenOrders: [Order] {
-        isPortfolioKnown ? liveOpenOrders : []
+        guard isPortfolioKnown else { return [] }
+        return replayEngine.isReplaying ? liveOpenOrders.filter(hadBeenPlaced) : liveOpenOrders
     }
+
+    /// When an order came that was not there before: IBKR names no such time (`KeelStore+PastMoment.swift`).
+    var ordersCameAt: [String: Date] = [:]
 
     /// The orders of today that have ended at the moment on show; none on an earlier day.
     public var effectiveCompletedOrders: [CompletedOrder] {
@@ -1375,7 +1379,7 @@ public final class KeelStore {
         let hasWorking = !ordersOfCancelAll.isEmpty
         let modalBusy = (overlays.sheet != nil) || (overlays.confirmationAlert != nil) || isOrderReviewOpen
 
-        return CommandMenuState(
+        var state = CommandMenuState(
             page: navigation.page,
             tradeSymbol: sym,
             tradeOptionName: optionForTradeMenu.map { TradingPhrases(localizer: localizer, now: clock.now).contractName($0) },
@@ -1423,6 +1427,8 @@ public final class KeelStore {
             canCopySelection: !modalBusy && copyableSelectionText() != nil,
             hasSimulation: simulationControl != nil
         )
+        state.areServersAway = areServersAway
+        return state
     }
 
     /// Current localized 8-section menu bar model (`Keel`, `File`, `Edit`, `View`, `Trade`, `Window`, `Help`, `Simulate`).
@@ -4083,6 +4089,7 @@ public final class KeelStore {
             }
         } else if !order.status.isTerminal {
             liveOpenOrders.append(order)
+            if areOrdersKnown { ordersCameAt[order.id] = clock.now }
         }
     }
 

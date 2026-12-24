@@ -2199,7 +2199,7 @@ extension KeelStore {
             gallery: gallery,
             columnChooser: columnChooser,
             modifyPopover: modifyPopover,
-            ordersInlineNote: shownNote(for: .orders),
+            ordersInlineNote: shownNote(for: .orders) ?? ordersOfNowNote,
             columnsInlineNote: shownNote(for: .columns)
         )
     }
@@ -3437,8 +3437,10 @@ extension KeelStore {
         }
         var doneItems: [SortableDoneItem] = []
 
-        if let todayGroup = todayFillGroups.first(where: { $0.tradeDate == currentTradeDate }) {
-            for fillRow in todayGroup.rows {
+        // The calendar day, as the tab Filled and the ended orders have it: at 8:00 PM a new trade date begins, and no new day (`A110`).
+        let doneDay = TradeDate(easternCalendarDateOf: nowRef)
+        for group in todayFillGroups {
+            for fillRow in group.rows where TradeDate(easternCalendarDateOf: fillRow.execution.timestamp) == doneDay {
                 let ex = fillRow.execution
                 guard filterSym == nil || ex.contract.symbol == filterSym else { continue }
                 let wall = EasternWallTime(date: ex.timestamp)

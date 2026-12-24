@@ -109,7 +109,7 @@ extension MockGateway {
             answerHistory(WireHistory(market: market, now: clock.now).ticks(for: request, of: instrument), reqId, on: id)
 
         case "ScannerParametersRequest": send(WireMessage("ScannerParameters", ["xml": scannerParameters]), to: id)
-        case "ScannerSubscriptionRequest": openScan(request, reqId, on: id)
+        case "ScannerSubscriptionRequest": if !isHistoryMute { openScan(request, reqId, on: id) }
         case "CancelScannerSubscription":
             sessions[id]?.scans[reqId] = nil
             refuse(id, reqId, 162, "Historical Market Data Service error message:API scanner subscription cancelled: \(reqId)")
@@ -118,7 +118,7 @@ extension MockGateway {
             send(WireMessage("NewsProviders", ["newsProviders": market.newsProviders.map {
                 WireMessage("NewsProvider", ["providerCode": $0.code, "providerName": $0.name])
             }]), to: id)
-        case "HistoricalNewsRequest": headlines(request, reqId, on: id)
+        case "HistoricalNewsRequest": if !isHistoryMute { headlines(request, reqId, on: id) }
         case "NewsArticleRequest": article(request, reqId, on: id)
         case "NewsBulletinsRequest":
             sessions[id]?.followsBulletins = true
@@ -423,6 +423,7 @@ extension MockGateway {
             refuse(id, reqId, 162, "Historical Market Data Service error message:Historical data request pacing violation")
             return
         }
+        if isHistoryMute { return }
         if isHistoryLost || venue == "EARLY" && !answersEarlyHistory {
             refuse(id, reqId, 162, "Historical Market Data Service error message:HMDS server disconnect occurred. Attempting reconnection...")
             return
@@ -462,7 +463,9 @@ extension MockGateway {
                 "endDateStr": WireTime.stamp(past.end(of: request) ?? clock.now, zone: zone)
             ]), to: id)
             if request.flag("keepUpToDate") {
-                sessions[id]?.bars[reqId] = BarLine(conId: instrument.id, size: size, formatDate: formatDate, show: show, running: bars.last)
+                sessions[id]?.bars[reqId] = BarLine(
+                    conId: instrument.id, size: size, formatDate: formatDate, show: show, running: bars.last, isRegularOnly: request.flag("useRTH")
+                )
             }
         }
     }

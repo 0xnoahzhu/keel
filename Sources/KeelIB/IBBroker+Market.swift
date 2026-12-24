@@ -88,6 +88,8 @@ extension IBBroker {
         var hasLine = true
         /// The time of the newest print: a tape that opens again begins with prints of before.
         var newest: Int64 = 0
+        /// When the last print came (`A110`).
+        var cameAt: Date?
     }
 
     /// A line whose contract could not be looked up is asked for again after a pause that grows, as long as somebody reads it.
@@ -378,6 +380,7 @@ extension IBBroker {
         guard quote != line.published else { return }
         quoteLines[id]?.published = quote
         hub.publish(.quoteUpdated(contractId: id, quote: quote))
+        tradeCame(contractId: id, at: quote.lastTradeTimestamp)
     }
 
     /// The price stands: nothing keeps it up to date until the next one comes.
@@ -816,6 +819,7 @@ extension IBBroker {
 
     private func publishPrint(_ tick: IBHistoricalTickLast, id: String, contract: Contract, side: PrintSide) {
         if let newest = tapeLines[id]?.newest { tapeLines[id]?.newest = max(newest, Int64(tick.time)) }
+        tapeLines[id]?.cameAt = clock.now
         // The app counts whole shares; a print of less than one is left out.
         guard let size = IBOrderMapper.whole(tick.size), size > 0 else { return }
         let moment = Date(timeIntervalSince1970: TimeInterval(tick.time))

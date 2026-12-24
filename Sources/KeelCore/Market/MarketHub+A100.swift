@@ -181,7 +181,7 @@ extension MarketHub {
     func pauseBeforeAsking(for contractId: String, at now: Date) -> TimeInterval {
         let wantsIt = [MarketSurface.tradeChart, .peek].contains { surface in
             needs(for: surface).contains { if case .bars(let wanted, _) = $0 { wanted.contract.id == contractId } else { false } }
-        }
+        } || isInDetails(contractId)
         guard wantsIt else { return 0 }
         let before = lastSymbolInFront
         if before?.contractId != contractId { lastSymbolInFront = (contractId, now, before != nil) }

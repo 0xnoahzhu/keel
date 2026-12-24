@@ -877,6 +877,11 @@ public struct MarketDataBudget: Sendable {
         return []
     }
 
+    /// Tapes that wait while there is a place for them: IBKR refused them because of streams that Keel does not have (`A110`).
+    public var hasRefusedTapes: Bool { !waitingTickByTickLines.isEmpty && activeTickByTickLines.count < configuration.tickByTickStreamsLimit }
+
+    public mutating func askForRefusedTapes(allocateReqId: () -> Int32) -> [IBRequest] { serveWaitingTapes(allocateReqId: allocateReqId) }
+
     private mutating func serveWaitingTapes(allocateReqId: () -> Int32) -> [IBRequest] {
         var requests: [IBRequest] = []
         while activeTickByTickLines.count < configuration.tickByTickStreamsLimit, !waitingTickByTickLines.isEmpty {

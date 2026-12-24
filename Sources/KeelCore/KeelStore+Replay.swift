@@ -22,6 +22,8 @@ public final class ReplayHistorySource: ReplayDataSource {
     private var curve = ReplayCurveMemory()
     /// The same minute by minute, for the words at the pointer.
     private var minuteCurve = ReplayCurveMemory()
+    /// The balance of the account beside its positions, and what it was worked out from: a trade, or another cash figure (`A110`).
+    private var balance: (stamp: Int, value: Double)?
     private var evaluated: (stamp: Int, evaluation: PastAccountEvaluation, holdings: PastHoldings?)?
     private var quotes: (stamp: Int, values: [String: Quote]) = (0, [:])
     private var schedules: (stamp: Int, schedule: SessionSchedule)?
@@ -230,6 +232,22 @@ public final class ReplayHistorySource: ReplayDataSource {
 
     private func snapshot(at moment: ReplayMoment) -> PastAccountSnapshot? { evaluation(at: moment)?.evaluation.snapshot }
 
+    /// It stands as long as nothing is traded and no cash comes or goes.
+    private func balance(of past: PastAccount, _ prices: (Contract, Date) -> Double?) -> Double? {
+        var hasher = Hasher()
+        hasher.combine(past.accountNow.accountId)
+        hasher.combine(past.accountNow.cash)
+        hasher.combine(past.executions.count)
+        let named = past.accountNow.stockMarketValue + past.accountNow.optionMarketValue
+        // IBKR's own values come with its net liquidation: after a trade they are right with the next account update at the latest.
+        hasher.combine(named == 0 ? 0 : ((past.accountNow.netLiquidation - named) * 100).rounded())
+        for position in past.positionsNow { hasher.combine([position.contract.id, "\(position.quantity)"]) }
+        let stamp = hasher.finalize()
+        if let balance, balance.stamp == stamp { return balance.value }
+        balance = past.balanceNow(priceAt: prices).map { (stamp, $0) }
+        return balance?.value
+    }
+
     /// The account at the moment and, where a price is missing for it, what the fills alone say (`A108`).
     private func evaluation(at moment: ReplayMoment) -> (evaluation: PastAccountEvaluation, holdings: PastHoldings?)? {
         // Before midnight IB's fills are missing.
@@ -240,8 +258,9 @@ public final class ReplayHistorySource: ReplayDataSource {
         hasher.combine(store.liveAccount?.netLiquidation)
         let stamp = hasher.finalize()
         if let evaluated, evaluated.stamp == stamp { return (evaluated.evaluation, evaluated.holdings) }
-        guard let past else { return nil }
+        guard var past else { return nil }
         let prices = priceLookup(on: moment.tradeDate, moment: moment.timestamp)
+        past.balance = balance(of: past, prices)
         let evaluation = past.evaluate(at: moment.timestamp, priceAt: prices)
         let holdings = evaluation.snapshot == nil ? past.holdings(at: moment.timestamp, priceAt: prices) : nil
         evaluated = (stamp, evaluation, holdings)

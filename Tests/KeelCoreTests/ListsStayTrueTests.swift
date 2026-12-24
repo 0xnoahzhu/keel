@@ -190,16 +190,16 @@ struct ListsStayTrueTests {
         }
     }
 
-    @Test("with five streams the place goes at once, and the same stock is asked for again only 15 seconds after the last time")
-    func tapeWithFiveStreams() async throws {
+    @Test("with three streams the place goes at once, and the same stock is asked for again only 15 seconds after the last time")
+    func tapeWithThreeStreams() async throws {
         try await withHub { clock, broker, hub in
             let stocks = OtherMarketBroker.seeds.map(\.contract).filter { $0.kind != .index }.prefix(6)
             try #require(stocks.count == 6)
-            for (index, stock) in stocks.prefix(4).enumerated() { hub.setNeeds([.trades(stock)], for: MarketSurface("t\(index)")) }
+            for (index, stock) in stocks.prefix(2).enumerated() { hub.setNeeds([.trades(stock)], for: MarketSurface("t\(index)")) }
             let (left, other) = (stocks[4], stocks[5])
             hub.setNeeds([.trades(left)], for: .tradeBook)
             await hub.settled()
-            #expect(await broker.activeTimeAndSalesContractIds().count == 5)
+            #expect(await broker.activeTimeAndSalesContractIds().count == 3)
 
             hub.setNeeds([.trades(other)], for: .tradeBook)
             await hub.settled()
@@ -215,7 +215,7 @@ struct ListsStayTrueTests {
             await pass(1.5, clock, hub)
             #expect(!hub.isWaitingToAskForTrades(left))
             #expect(await broker.activeTimeAndSalesContractIds().contains(left.id))
-            #expect(await broker.activeTimeAndSalesContractIds().count == 5)
+            #expect(await broker.activeTimeAndSalesContractIds().count == 3)
 
             // After 20 seconds there is nothing to wait for.
             hub.setNeeds([.trades(other)], for: .tradeBook)

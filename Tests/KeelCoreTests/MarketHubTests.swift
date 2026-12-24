@@ -337,24 +337,24 @@ struct MarketHubTests {
         clock.advance(seconds: 3.0)
         await hub.settled()
 
-        // Open 5 streams of trades, then a 6th: the 6th wins and the oldest (`c1`) loses its slot with explicit reason.
-        let tradeContracts = [c1, c2, c3, c4, c5]
+        // Open 3 streams of trades, then a 4th: the 4th wins and the oldest (`c1`) loses its slot with explicit reason.
+        let tradeContracts = [c1, c2, c3]
         for (idx, contract) in tradeContracts.enumerated() {
             hub.setNeeds([.trades(contract)], for: MarketSurface("trades-\(idx + 1)"))
         }
         await hub.settled()
-        #expect((await broker.activeTimeAndSalesContractIds()).count == 5)
+        #expect((await broker.activeTimeAndSalesContractIds()).count == 3)
         #expect(hub.trades(c1).isReady)
 
         hub.setNeeds([.trades(c6)], for: MarketSurface("trades-6"))
         await hub.settled()
-        #expect((await broker.activeTimeAndSalesContractIds()).count == 5)
+        #expect((await broker.activeTimeAndSalesContractIds()).count == 3)
         #expect(hub.trades(c6).isReady)
         if case .refused(let err) = hub.trades(c1) {
             #expect(err == .gatewayError(code: MarketHub.tradesLimitErrorCode, message: MarketHub.tradesLimitRefusalMessage))
-            #expect(err.description.contains("five streams of trades"))
+            #expect(err.description.contains("three streams of trades"))
         } else {
-            Issue.record("Expected oldest trade stream c1 to report the 5-stream limit refusal")
+            Issue.record("Expected oldest trade stream c1 to report the 3-stream limit refusal")
         }
 
         await hub.stop()
@@ -376,7 +376,7 @@ struct MarketHubTests {
         await hub.settled()
         #expect(hub.contractIdsWithoutLine[.quote] == [zzta.id])
         #expect(hub.book(zzta).error == .gatewayError(code: 309, message: "IB gives three order books at a time."))
-        #expect(hub.trades(zzta).error == .gatewayError(code: 10_190, message: "IB gives five streams of trades at a time."))
+        #expect(hub.trades(zzta).error == .gatewayError(code: 10_190, message: "IB gives three streams of trades at a time."))
         // Another need of the same surface changes nothing about it.
         hub.setNeeds([.quote(zzta), .book(zzta), .trades(zzta), .headlines("ZZTA")], for: .tradeChart)
         await hub.settled()

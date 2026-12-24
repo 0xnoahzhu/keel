@@ -222,7 +222,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         var seriesNote: String?
         switch series {
         case .ready: seriesNote = store.orderChartEndNote(of: stockContract)
-        case .waiting: seriesNote = store.orderChartEndNote(of: stockContract) ?? localizer.string("phrase.waitingHistory")
+        case .waiting: seriesNote = store.orderChartEndNote(of: stockContract) ?? store.waitingForCandlesText
         case .refused(let error): seriesNote = store.refusalText(for: error)
         }
 
@@ -234,7 +234,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                 bars, quote: stockQuote, interval: spec.barInterval, extendedHours: spec.barInterval.isIntraday, of: stockContract
             )
             (bars, lacksEnd, endsNow) = moved
-            if lacksEnd { seriesNote = store.historyEndNote(lastBar: bars.last) }
+            if lacksEnd { seriesNote = store.historyEndNote(lastBar: bars.last, of: stockContract) }
         }
         // The last candles, as many as fit at the width that Trade gives them; the ones before them only feed the averages.
         shownBarCount = store.orderChartBarCount(plotWidth: chartPlotWidth)

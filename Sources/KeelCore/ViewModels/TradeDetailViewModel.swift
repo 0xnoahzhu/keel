@@ -1006,7 +1006,7 @@ extension KeelStore {
                 isDelayed: isDelayed,
                 isUnavailable: true,
                 unavailableMessage: (reading.error ?? facts.error).map { refusalText(for: $0) }
-                    ?? (isWaitingToAsk ? localizer.string("detail.tapeWaits") : whyNoRows(of: contract)),
+                    ?? tapeAwayNote ?? (isWaitingToAsk ? localizer.string("detail.tapeWaits") : whyNoRows(of: contract)),
                 bannerNotes: notesWithoutRows(isWaitingToAsk ? Array(bannerNotes.dropLast()) : bannerNotes),
                 rows: []
             )
@@ -1205,13 +1205,15 @@ extension KeelStore {
         } else {
             switch market.headlines(baseSymbol) {
             case .ready: emptyMsg = localizer.format("tradeDetail.newsEmpty", baseSymbol)
-            case .waiting: emptyMsg = KeelFormat.emDash
+            case .waiting: emptyMsg = historyAwayNote ?? KeelFormat.emDash
             case .refused(let error): emptyMsg = refusalText(for: error)
             }
         }
 
         return TradeNewsViewModel(
-            caption: localizer.string("tradeDetail.newsCaption"),
+            // Below stand the general headlines while those of the symbol cannot come (`A110`).
+            caption: (isIndex || headlineRows.isEmpty || market.headlines(baseSymbol).isReady ? nil : historyAwayNote)
+                ?? localizer.string("tradeDetail.newsCaption"),
             providerFilters: filters,
             selectedProviderCode: selectedProvider,
             headlines: headlineRows,
@@ -1382,7 +1384,7 @@ extension KeelStore {
                 let vol = quote?.volume
                 let avgVol = quote?.averageVolume ?? meta?.averageVolume
                 let pctClause: String
-                if let vol, let avgVol, avgVol > 0 {
+                if let vol, let avgVol, avgVol > 0, !replayEngine.isReplaying {
                     let pct = Int(((Double(vol) / Double(avgVol)) * 100.0).rounded())
                     pctClause = localizer.format("tradeDetail.fact.pctOfUsual", pct)
                 } else {
@@ -1402,7 +1404,7 @@ extension KeelStore {
                             makeRow(
                                 id: "vol:avg",
                                 label: localizer.string("tradeDetail.fact.avgVol90d"),
-                                value: avgVol.map { KeelFormat.volume($0) } ?? KeelFormat.emDash,
+                                value: replayEngine.isReplaying ? KeelFormat.emDash : avgVol.map { KeelFormat.volume($0) } ?? KeelFormat.emDash,
                                 tooltip: localizer.string("tradeDetail.tip.fromIBKR")
                             )
                         ]
@@ -1411,8 +1413,10 @@ extension KeelStore {
             }
 
             do {
-                let implied = underlying.flatMap { newestVolatility(of: $0, kind: .implied) }
-                let realized = underlying.flatMap { newestVolatility(of: $0, kind: .realized) }
+                // Those of now say nothing of a past moment; the preview leaves them out too (`A110`).
+                let ofNow = replayEngine.isReplaying ? nil : underlying
+                let implied = ofNow.flatMap { newestVolatility(of: $0, kind: .implied) }
+                let realized = ofNow.flatMap { newestVolatility(of: $0, kind: .realized) }
                 let percentText = { (value: Double?) in
                     value.map { "\(KeelFormat.decimal($0 * 100.0, decimals: 1))%" } ?? KeelFormat.emDash
                 }
@@ -1453,6 +1457,17 @@ extension KeelStore {
                             label: localizer.string("tradeDetail.fact.ivAgainstHV"),
                             value: spreadText,
                             tooltip: spreadTip
+                        )
+                    )
+                }
+                // One line for all that comes from there: IV, HV and what it costs to borrow the shares.
+                if let since = market.historySilentSince, !replayEngine.isReplaying {
+                    volRows.append(
+                        makeRow(
+                            id: "vlt:away",
+                            label: localizer.string("tradeDetail.fact.historyAway"),
+                            value: localizer.format("tradeDetail.fact.noAnswerSince", localizer.moment(since, now: clock.now)),
+                            tooltip: localizer.string("tradeDetail.tip.historyAway")
                         )
                     )
                 }
@@ -1891,7 +1906,7 @@ extension KeelStore {
         let isTradable = (contract?.kind != .index) && (contract?.isTradable ?? true)
         let gate = currentTradeGate(forSymbol: baseSymbol)
         let emptyMsg: String? = groups.isEmpty
-            ? localizer.format("tradeDetail.activity.empty", "\(baseSymbol)")
+            ? noActivityOfPastDay ?? localizer.format("tradeDetail.activity.empty", "\(baseSymbol)")
             : nil
         let emptyActionTitle: String?
         let emptyActionSym: String?

@@ -27,7 +27,7 @@ struct QuestionsAgain {
     /// So old may volume by price be while somebody looks at it. IB's answer ends in the moment of the question.
     static let volumeByPriceSeconds: TimeInterval = 900
 
-    static func isHistory(_ genKey: String) -> Bool { ["vap|", "vol|", "sched|"].contains { genKey.hasPrefix($0) } }
+    static func isHistory(_ genKey: String) -> Bool { ["vap|", "vol|", "sched|", "news|"].contains { genKey.hasPrefix($0) } }
 }
 
 extension MarketHub {

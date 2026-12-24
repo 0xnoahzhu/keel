@@ -173,6 +173,14 @@ extension IBClient {
         try await sendRenewed([.cancelMktDepth(IBCancelMarketDepthRequest(reqId: old.reqId, isSmartDepth: old.isSmartDepth)), request])
     }
 
+    /// Ends the tape of a contract and asks for it anew (`A110`).
+    func renewTickByTick(target: IBSubscriptionTarget) async throws {
+        guard state.isConnectedToGateway else { throw IBClientError.notConnected }
+        guard let old = marketDataBudget.activeTickByTickLines.first(where: { $0.target.key == target.key }),
+              let request = marketDataBudget.renewTickByTick(target: target, allocateReqId: { self.allocateRequestId() }) else { return }
+        try await sendRenewed([.cancelTickByTickData(IBCancelTickByTickRequest(reqId: old.reqId)), request])
+    }
+
     /// Asks for a running candle series again under a new number, after an error has ended it. `false` when it has no line of its own.
     /// Of a question that was never answered the Gateway may still know: its end leaves first, and only as long as it is open.
     func renewLiveBars(streamKey: IBLiveBarStreamKey) async throws -> Bool {

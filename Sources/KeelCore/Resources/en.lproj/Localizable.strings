@@ -2150,7 +2150,7 @@
 "tradeDetail.atBid" = "at bid";
 "tradeDetail.between" = "between";
 "tradeDetail.queued" = "%@ new";
-"tradeDetail.tapeStreams" = "Time & sales · 5 streams max (shared with TWS)";
+"tradeDetail.tapeStreams" = "Time & sales · 3 streams max (shared with TWS)";
 "tradeDetail.allProviders" = "All Providers";
 "tradeDetail.providerTip" = "Choose whose headlines to show";
 "tradeDetail.back" = "Back";
@@ -2367,7 +2367,7 @@
 "tradeDetail.smartBookFrom" = "SMART book from %@";
 "tradeDetail.topOfBookOnly" = "Top of book only.";
 "tradeDetail.depthLinesShared" = "Depth lines %d of %d (shared with TWS)";
-"tradeDetail.fiveStreamsShared" = "5 streams max (shared with TWS)";
+"tradeDetail.fiveStreamsShared" = "3 streams max (shared with TWS)";
 "tradeDetail.atAskCap" = "At ask";
 "tradeDetail.atBidCap" = "At bid";
 "tradeDetail.betweenBidAsk" = "Between bid and ask";
@@ -3415,7 +3415,7 @@
 "portfolio.fact.postExpirationHelpNoDate" = "What the margin and the excess would be if the next options expire as they stand (IB: Post-Expiration values).";
 /* A19 */
 "tradeDetail.refused.threeBooks" = "IB gives three order books at a time.";
-"tradeDetail.refused.fiveTradeStreams" = "IB gives five streams of trades at a time.";
+"tradeDetail.refused.fiveTradeStreams" = "IB gives three streams of trades at a time.";
 /* A17 */
 "charts.optionNoDailyBars" = "IB has no daily, weekly or monthly bars for options.";
 "charts.searching" = "Searching…";
@@ -5191,3 +5191,17 @@
 "ticket.change.wholeShares" = "A quantity is a whole number of shares. The price has its own field.";
 "peek.notice.short.leftWithoutStop" = "No stop";
 "peek.notice.mark.leftWithoutStop" = "No stop since %@";
+
+/* A110 */
+"chart.note.historySilentSince" = "IBKR’s history has not answered since %@. Candles until %@.";
+"market.historySilentSince" = "IBKR’s history has not answered since %@. Keel asks again.";
+"chart.note.endsWithoutConnection" = "%@ Candles until %@.";
+"chart.tile.until" = "Candles until %@.";
+"chart.tile.historyAway" = "No IBKR history since %@.";
+"portfolio.replay.ordersOfNow" = "These orders work now. IBKR does not say which others worked at this moment.";
+"charts.emptyAlertSet" = "%@ has no symbols right now. Symbols with an alert show here.";
+"watchlist.scansAway" = "IBKR’s scans have not answered since %@. Keel asks again.";
+"tradeDetail.fact.historyAway" = "IBKR’s history";
+"tradeDetail.fact.noAnswerSince" = "No answer since %@";
+"tradeDetail.tip.historyAway" = "Implied and historical volatility and the borrow fee come from there. Keel asks again by itself.";
+"detail.tapeHistoryAway" = "IBKR’s history has not answered since %@. The single trades come from there too; Keel asks again.";

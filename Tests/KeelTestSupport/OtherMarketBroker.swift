@@ -1630,7 +1630,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
             depthLinesUsed: subscribedDepthById.count,
             depthLinesLimit: 3,
             tickByTickStreamsUsed: subscribedTradesById.count,
-            tickByTickStreamsLimit: 5,
+            tickByTickStreamsLimit: 3,
             scannersUsed: 0,
             scannersLimit: 10,
             historyRequestsLast10Min: min(60, questionCounts.bars),

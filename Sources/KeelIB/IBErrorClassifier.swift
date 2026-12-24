@@ -494,6 +494,21 @@ public enum IBErrorClassifier: Sendable {
         return defaultName
     }
 
+    /// The farms that `1102` and `1101` name, as reports of each of them: the text says which are connected and which are not
+    /// (`GATEWAY-FACTS.md`, the outage of 2026-12-24).
+    public static func farmsNamedOnReturn(in message: String) -> [BrokerDataFarmStatus] {
+        func names(after words: String) -> [String] {
+            guard let start = message.range(of: words, options: .caseInsensitive) else { return [] }
+            // Names have dots of their own (`usfarm.nj`): the list ends with a dot that a space or the end follows.
+            let rest = message[start.upperBound...]
+            let list = rest.range(of: #"\.(\s|$)"#, options: .regularExpression).map { rest[..<$0.lowerBound] } ?? rest
+            return list.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || "._-".contains($0) } }
+        }
+        return names(after: "farms are connected:").map { BrokerDataFarmStatus(name: $0, connectivity: .connected) }
+            + names(after: "farms are not connected:").map { BrokerDataFarmStatus(name: $0, connectivity: .broken) }
+    }
+
     /// Extracts exchange tokens from `2152` depth notices (e.g. `"Exchanges - Depth: NYSE; ARCA; ISLAND Additional market data subscriptions are required"`).
     public static func parseDepthExchanges(from message: String) -> [String] {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)

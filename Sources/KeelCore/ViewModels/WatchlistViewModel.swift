@@ -1532,8 +1532,8 @@ extension KeelStore {
             return localizer.string(list.canEditSymbols ? "watchlist.emptyUser" : "watchlist.emptyAuto")
         }
         switch market.scan(code) {
-        case .waiting: return localizer.string("watchlist.scanWaiting")
-        case .refused(let error): return refusalSentence(error)
+        case .waiting: return scansAwayNote ?? localizer.string("watchlist.scanWaiting")
+        case .refused(let error): return MarketHub.isSilence(error) ? scansAwayNote ?? localizer.string("watchlist.scanWaiting") : refusalSentence(error)
         case .ready: return localizer.string("watchlist.scanEmpty")
         }
     }

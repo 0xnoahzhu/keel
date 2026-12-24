@@ -644,6 +644,8 @@ extension KeelStore {
         var waiting = symbols.subtracting(known).sorted().map { ($0, equityOrIndexContract(forSymbol: $0) ?? ofAlerts[$0]) }[...]
         var found = Dictionary(uniqueKeysWithValues: symbols.intersection(known).map { ($0, [Bar]()) })
         var without: Set<String> = [], partly: Set<String> = []
+        // While the farm is away no question is answered: they are missing, and looked up when it is back (`A110`).
+        guard !market.isHistoryFarmAway else { return (found, partly) }
         // First of all (`A100`): what was missed cannot wait until the charts have their candles. Two questions a stock.
         let attention = BrokerAttention(.inFront) { [weak self] in Task { @MainActor in self?.tradingDidChange() } }
         alertWatch.attention = attention

@@ -21,7 +21,7 @@ public final class MarketHub {
     static let quoteLimitErrorCode = 101
     public static let bookLimitRefusalMessage = "IB gives three order books at a time."
     public static let tradesLimitErrorCode = 10_190
-    public static let tradesLimitRefusalMessage = "IB gives five streams of trades at a time."
+    public static let tradesLimitRefusalMessage = "IB gives three streams of trades at a time."
 
     // MARK: - Internal Key & Slot Types
 
@@ -138,6 +138,12 @@ public final class MarketHub {
     /// The history of IBKR does not answer at the moment, and what waits for it.
     var historySilence: HistorySilence?
     var historyFarm: BrokerFarmConnectivity?
+    /// The last report of a broken farm that was taken for true, and how often a series was refused for the moment (`MarketHub+A110.swift`).
+    var reportedHistoryFarm: BrokerDataFarmStatus?
+    var refusedBars: [MarketBarSeriesKey: Int] = [:]
+    /// How much was asked for of what is there (`A110`).
+    private var headlinesAsked: [String?: Int] = [:]
+    private var volatilityAsked: [VolatilityKey: Int] = [:]
     /// Lines that were given back to make room; whoever needs one of them waits until the broker has them.
     private var linesOnTheirWayBack: [Task<Void, Never>] = []
     private var bookSlotsByContractId: [String: BookSlot] = [:]
@@ -1244,6 +1250,9 @@ public final class MarketHub {
 
     private func handleConnectionRestored() {
         endHistorySilence()
+        refusedBars = [:]
+        _ = takesHistoryFarmOfNow()
+        forgetSeriesThatDoNotRun()
         forgetBooksOfBefore()
         renewReasonsInChains()
         waitForCalm()
@@ -2114,6 +2123,7 @@ public final class MarketHub {
                 self.seriesStore.storeInitialBars(answer.bars, for: key, asOf: self.clock.now, answeredAt: answer.answeredAt)
                 let answered = answer.lacksOlder ? answer.bars.count : max(count, line.count)
                 self.holdBars(key, answeredAt: answer.answeredAt, count: answered)
+                self.refusedBars[key] = nil
                 // Whoever is told now finds whether more is on its way.
                 self.activeTaskByGenerationKey.removeValue(forKey: genKey)
                 self.askForMoreBars(key, than: answered)
@@ -2195,6 +2205,7 @@ public final class MarketHub {
                         self.volumeByPriceLeases.removeValue(forKey: key)?.graceTask?.cancel()
                         return
                     }
+                    try self?.historyMustBeThere()
                     let buckets = try await broker.volumeProfile(
                         contract: contract,
                         regularHoursOnly: key.regularHoursOnly
@@ -2208,7 +2219,7 @@ public final class MarketHub {
                     self.questionFailed(genKey, error)
                     // An answer that could not be renewed for the moment stays.
                     if self.volumeByPriceReadings[key]?.isReady == true, Self.isForNow(Self.asBrokerError(error)) { return self.didNotCome(error) }
-                    self.storeQueryFailure(error, into: \.volumeByPriceReadings, key: key)
+                    self.storeQueryFailure(Self.ofHistory(error), into: \.volumeByPriceReadings, key: key)
                 }
             }
         }
@@ -2262,6 +2273,7 @@ public final class MarketHub {
                         self.pastSessionsLeases.removeValue(forKey: cid)?.graceTask?.cancel()
                         return
                     }
+                    try self?.historyMustBeThere()
                     let schedules: [HistoricalDaySchedule]
                     if let ext = broker as? any MarketExtendedBroker {
                         schedules = try await ext.tradingSchedule(for: targetContract, lastDays: targetDays)
@@ -2284,7 +2296,7 @@ public final class MarketHub {
                 } catch {
                     guard let self, isCurrent() else { return }
                     self.questionFailed(genKey, error)
-                    self.storeQueryFailure(error, into: \.pastSessionsReadings, key: cid)
+                    self.storeQueryFailure(Self.ofHistory(error), into: \.pastSessionsReadings, key: cid)
                 }
             }
         }
@@ -2324,6 +2336,10 @@ public final class MarketHub {
                 if !forceAfterReconnect && !needsWiderRange && !isAskedAgain(genKey) { continue }
             } else {
                 volatilityLeases[key] = QueryLease(key: key, parameter: item.days, graceTask: nil)
+                // It changes once a trade date: whoever comes back finds what is there (`A110`).
+                if !forceAfterReconnect, case .ready(_, let asOf)? = volatilityReadings[key], volatilityRefusals[genKey] == nil,
+                   (volatilityAsked[key] ?? 0) >= item.days,
+                   SessionSchedule.usEquities.tradeDate(at: asOf) == SessionSchedule.usEquities.tradeDate(at: clock.now) { continue }
                 if let existing = volatilityReadings[key], case .refused = existing {
                     volatilityReadings[key] = .waiting
                 }
@@ -2331,8 +2347,15 @@ public final class MarketHub {
 
             let targetContract = item.contract
             let targetDays = volatilityLeases[key]?.parameter ?? item.days
+            let pause = pauseBeforeAsking(for: key.contractId, at: clock.now)
             launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
                 do {
+                    try await self?.waits(pause, nil)
+                    if pause > 0, let self, !self.needsVolatility(key) {
+                        self.volatilityLeases.removeValue(forKey: key)?.graceTask?.cancel()
+                        return
+                    }
+                    try self?.historyMustBeThere()
                     var samples: [MarketVolatilitySample] = []
                     var missing: BrokerError?
                     if let ext = broker as? any MarketExtendedBroker {
@@ -2356,12 +2379,13 @@ public final class MarketHub {
                         self.questionCame(genKey)
                     }
                     self.volatilityReadings[key] = .ready(samples, asOf: self.clock.now)
+                    self.volatilityAsked[key] = targetDays
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
                     self.volatilityRefusals[genKey] = Self.asBrokerError(error)
                     self.questionFailed(genKey, error)
-                    self.storeQueryFailure(error, into: \.volatilityReadings, key: key)
+                    self.storeQueryFailure(Self.ofHistory(error), into: \.volatilityReadings, key: key)
                 }
             }
         }
@@ -2530,23 +2554,35 @@ public final class MarketHub {
                 if !forceAfterReconnect && !needsMore && !isAskedAgain(genKey) { continue }
             } else {
                 headlinesLeases[key] = QueryLease(key: key, parameter: limit, graceTask: nil)
+                // Whoever comes back within minutes finds what is there; new ones come by themselves (`A110`).
+                if !forceAfterReconnect, case .ready(let items, let asOf)? = headlinesReadings[key], items.count >= limit || (headlinesAsked[key] ?? 0) >= limit,
+                   clock.now.timeIntervalSince(asOf) < 300 { continue }
                 if let existing = headlinesReadings[key], case .refused = existing {
                     headlinesReadings[key] = .waiting
                 }
             }
 
             let targetLimit = headlinesLeases[key]?.parameter ?? limit
+            let pause = key.flatMap { symbolDirectory.knownContract(forSymbol: $0) }.map { pauseBeforeAsking(for: $0.id, at: clock.now) } ?? 0
             launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
                 do {
+                    try await self?.waits(pause, nil)
+                    if pause > 0, let self, !self.needsHeadlines(key) {
+                        self.headlinesLeases.removeValue(forKey: key)?.graceTask?.cancel()
+                        return
+                    }
+                    // The headlines of the past hang as well while the farm is away (seen on 2026-12-24).
+                    try self?.historyMustBeThere()
                     let items = try await broker.headlines(symbol: key, limit: targetLimit)
                     guard let self, isCurrent() else { return }
                     self.questionCame(genKey)
                     self.headlinesReadings[key] = .ready(items, asOf: self.clock.now)
+                    self.headlinesAsked[key] = targetLimit
                     self.notifyChanged()
                 } catch {
                     guard let self, isCurrent() else { return }
                     self.questionFailed(genKey, error)
-                    self.storeQueryFailure(error, into: \.headlinesReadings, key: key)
+                    self.storeQueryFailure(Self.ofHistory(error), into: \.headlinesReadings, key: key)
                 }
             }
         }
@@ -2604,16 +2640,28 @@ public final class MarketHub {
         let genKey = "scan|\(code)"
         launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
             do {
+                // The scans come from the same servers as the history (`A110`).
+                try self?.historyMustBeThere()
                 let rows = try await broker.runScanner(code: code, limit: limit)
                 guard let self, isCurrent() else { return }
                 self.takeScan(rows, for: code)
             } catch {
                 guard let self, isCurrent() else { return }
                 guard self.scanReadings[code]?.value?.isEmpty != false else { return self.didNotCome(error) }
-                self.storeQueryFailure(error, into: \.scanReadings, key: code)
+                self.storeQueryFailure(Self.ofHistory(error), into: \.scanReadings, key: code)
             }
         }
         return activeTaskByGenerationKey[genKey]?.task
+    }
+
+    /// The scans that somebody looks at and that have no rows, once the servers of IBKR's history are back.
+    func askScansAgain() {
+        for need in Set(needsBySurface.values.joined()) {
+            guard case .scan(let rawCode, _) = need else { continue }
+            let code = MarketNeed.cleanCode(rawCode)
+            guard let lease = scanLeases[code], scanReadings[code]?.value?.isEmpty != false else { continue }
+            askScan(code, limit: lease.parameter)
+        }
     }
 
     func takeScan(_ rows: [ScannerRow], for code: String) {
@@ -2767,6 +2815,18 @@ public final class MarketHub {
         }
     }
 
+    private func needsVolatility(_ key: VolatilityKey) -> Bool {
+        needsBySurface.values.contains { needs in
+            needs.contains { if case .volatility(let c, let kind, _) = $0 { c.id == key.contractId && kind == key.kind } else { false } }
+        }
+    }
+
+    private func needsHeadlines(_ symbol: String?) -> Bool {
+        needsBySurface.values.contains { needs in
+            needs.contains { if case .headlines(let wanted, _) = $0 { wanted.map(SymbolDirectory.normalizeSymbol) == symbol } else { false } }
+        }
+    }
+
     private func needsPastSessions(ofContract id: String) -> Bool {
         needsBySurface.values.contains { needs in needs.contains { if case .pastSessions(let c, _) = $0 { c.id == id } else { false } } }
     }
@@ -2885,6 +2945,8 @@ public final class MarketHub {
         if case .notConnected = brokerErr, self[keyPath: table][key]?.isReady == true {
             return
         }
+        // A history that is away takes nothing back of what it said before (`A110`).
+        if Self.isSilence(brokerErr), self[keyPath: table][key]?.isReady == true { return }
         self[keyPath: table][key] = .refused(brokerErr)
         notifyChanged()
     }

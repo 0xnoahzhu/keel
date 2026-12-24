@@ -257,15 +257,14 @@ struct PagesAskAgainTests {
         let rig = try await rig()
         await rig.broker.gateway.notify(2_105, "HMDS data farm connection is broken:ushmds")
         try await rig.broker.until("the farm is away") { rig.hub.questions.farms["ushmds"] == .broken }
-        // Three failures: the next trial is five minutes away.
-        for _ in 0..<3 { await rig.broker.gateway.refuseNext("HistogramDataRequest", code: 162, text: Self.silent) }
+        // Three trials that ask for nothing while the farm is away (`A110`): the next one is five minutes away.
         rig.hub.setNeeds([.volumeByPrice(Self.apple, regularHoursOnly: true)], for: .tradeChart)
         try await rig.broker.until("it failed three times") { rig.hub.questions.waiting.values.first?.trials == 3 }
         let failedAt = rig.broker.clock.now
         await rig.broker.gateway.notify(2_106, "HMDS data farm connection is OK:ushmds")
         try await rig.broker.until("it is there") { rig.hub.volumeByPrice(Self.apple, regularHoursOnly: true).isReady }
         #expect(rig.broker.clock.now.timeIntervalSince(failedAt) < 300)
-        #expect(await rig.asked("HistogramDataRequest") == 4)
+        #expect(await rig.asked("HistogramDataRequest") == 1)
         await rig.end()
     }
 

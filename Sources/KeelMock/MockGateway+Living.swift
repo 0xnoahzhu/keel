@@ -299,9 +299,32 @@ extension MockGateway {
     /// The farm for history is gone (2105) or back (2106). While it is gone every question for history fails.
     public func setHistoryFarm(isConnected: Bool) {
         isHistoryLost = !isConnected
+        isHistoryMute = false
         let message = isConnected ? (2_106, "HMDS data farm connection is OK:ushmds") : (2_105, "HMDS data farm connection is broken:ushmds")
         for place in market.farmMessages.indices where [2_105, 2_106].contains(market.farmMessages[place].code) { market.farmMessages[place] = message }
         notify(message.0, message.1)
+    }
+
+    /// What 1102 and 1101 say of the farms; nothing where all are there, as an older Gateway.
+    static func namesOfFarms(withoutHistory: Bool) -> String {
+        guard withoutHistory else { return "" }
+        return " The following farms are connected: usfarm.nj; hfarm; usopt; usfarm; apachmds; secdefhk. The following farms are not connected: ushmds."
+    }
+
+    /// Questions are answered again, and nobody is told.
+    func answersHistoryAgain() { isHistoryMute = false }
+
+    /// The farm of the history is away: each running series hears it (165) and stands still, and a client that connects is told 2105.
+    func losesHistory() {
+        isHistoryMute = true
+        let broken = (2_105, "HMDS data farm connection is broken:ushmds")
+        for place in market.farmMessages.indices where [2_105, 2_106].contains(market.farmMessages[place].code) { market.farmMessages[place] = broken }
+        for id in sessions.keys.sorted() {
+            for reqId in (sessions[id]?.bars ?? [:]).keys.sorted() {
+                refuse(id, reqId, 165, "Historical Market Data Service query message:HMDS server disconnect occurred.  Attempting reconnection...")
+            }
+            sessions[id]?.bars = [:]
+        }
     }
 
     /// The working order of this symbol that has the smallest number, an order of another program included.

@@ -1339,7 +1339,7 @@ extension KeelStore {
             if let activeSet {
                 let activeName = activeSet.localizedDisplayName(using: localizer)
                 if !activeSet.canEditSymbols {
-                    emptyMsg = localizer.format("charts.emptyAutoSet", activeName)
+                    emptyMsg = emptySetText(activeSet, named: activeName)
                 } else {
                     emptyMsg = localizer.format("charts.emptyUserSet", activeName)
                 }
@@ -1699,7 +1699,7 @@ extension KeelStore {
             horizontalLevels: tileLevels,
             syncedCrosshair: syncedCrosshair,
             // Short: a tile can be narrow, and its text has one line there.
-            messageText: series.status == .refused(.notConnected) ? noConnectionText : chartSeriesMessage(series),
+            messageText: series.status == .refused(.notConnected) ? noConnectionText : shortHistoryNote(series) ?? chartSeriesMessage(series),
             endsNow: series.endsNow,
             closeBefore: series.closeBefore,
             barsBefore: series.barsBefore,
