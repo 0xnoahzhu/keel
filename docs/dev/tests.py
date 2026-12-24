@@ -31,6 +31,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = os.path.realpath(os.environ.get('KEEL_CHECK_FOLDER') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 BIN = os.path.realpath(os.path.join(ROOT, '.build', 'debug'))
+SHORT = 200       # seconds of processor time: a list of single tests that takes no longer has places of its own
 GOAL = 25        # seconds of processor time that a part should take at most, as far as single tests allow it
 LIMIT = 900      # seconds after which a part counts as hanging
 PICTURE_PARTS = 4
@@ -346,12 +347,14 @@ def everything(folder, packaging, workers):
     return 0 if good else 1
 
 
-def a_place():
-    """Copies that stand beside each other share one computer: two of them run a longer list of single tests at the same time, up to four while its processors are not busy; the others wait in the order they came."""
+def a_place(cost):
+    """Copies that stand beside each other share one computer: two of them run a longer list of single tests at the same time, up to four while its processors are not busy; the others wait in the order they came.
+    A list of a few minutes does not wait behind the long ones: two places are kept for such lists."""
     beside = os.path.dirname(ROOT)
     if not os.path.exists(os.path.join(beside, 'build.sh')):
         return None
-    queue = os.path.join(beside, 'tests.queue')
+    short = cost <= SHORT
+    queue = os.path.join(beside, 'tests-short.queue' if short else 'tests.queue')
     os.makedirs(queue, exist_ok=True)
     ticket = '%d-%d' % (time.time(), os.getpid())
     with open(os.path.join(queue, ticket), 'w') as f:
@@ -365,9 +368,9 @@ def a_place():
                     break
                 except ProcessLookupError:
                     os.remove(os.path.join(queue, first))
-            copies = 4 if os.getloadavg()[0] < 1.5 * os.cpu_count() else 2
+            copies = 2 if short or os.getloadavg()[0] >= 1.5 * os.cpu_count() else 4
             for n in range(copies) if first == ticket else ():
-                lock = open(os.path.join(beside, 'tests-%d.lock' % (n + 1)), 'a')
+                lock = open(os.path.join(beside, 'tests-%s%d.lock' % ('short-' if short else '', n + 1)), 'a')
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     return lock
@@ -394,7 +397,7 @@ def some(pattern, workers):
     folder = f'{ROOT}/.build/tests-{os.getpid()}'
     os.makedirs(folder, exist_ok=True)
     parts = parts_of(suites, Costs(), 12)
-    place = a_place() if len(parts) > 3 else None  # held until this process ends
+    place = a_place(sum(p.cost for p in parts)) if len(parts) > 3 else None  # held until this process ends
     run(parts, folder, workers)
     bad = [p for p in parts if p.code != 0 or p.failed or p.crashed]
     for part in bad:
