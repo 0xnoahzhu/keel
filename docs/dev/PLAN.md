@@ -1802,6 +1802,54 @@ From `REHEARSAL-1.md`, second half.
 - **Not yours:** the questions for history (`A100`), the marks on prices (`A98`).
 - **Tests:** over the mock gateway on a day that is over, after 8 PM, on Saturday, on December 24 after 1 PM; a kept file of the older version is read right.
 
+### A102 Trade, the Gallery and the Day Strip After the Rehearsal (`ui`, after `A91`, `A98`)
+From `REHEARSAL-1.md`, second half; look at each in the code first.
+
+1. Whoever pages back sees the year on the daily chart and the day on a chart of minutes, on the axis and in the line of the pointer (`REH-T2`).
+2. Moving averages are reckoned over all loaded candles and then cut to the shown ones (`REH-T3`).
+3. The tags of cost and orders never lie over the last candles of the daily chart (`REH-T4`).
+4. The countdown is right for every length of candle: from the start of the last candle and its length, cut at the end of the session; none above one day (`REH-T5`).
+5. Symbols added one after the other: a Return that comes before the answer of IBKR waits as an entry of its own, the field is free at once (`REH-T7`).
+6. The head of Trade keeps bid and ask in every session and at 960 points; the row does not change with the ticks (`REH-T8`, `REH-R18`). The buttons of a chosen position do not cover its numbers beside the docked preview.
+7. **A halted stock is marked wherever its price stands large** (`REH-T12`, `REH-X25`): the head of Trade, the order window; the countdown of the candle stops, and the review says that trading is halted and that the order waits.
+8. The gallery takes the list of the side bar with its order, options included (`REH-T13`); a line without a quote is coloured from its candles (`REH-T14`); Return works at once (`REH-T9`); a tile draws only candles of the day it shows (`REH-T10`).
+9. The knob of the day strip can be pulled away from an event that lies under it (`REH-C20`). Marks are pushed apart to the left of Now and joined when they do not fit (`REH-R16`); the overnight session is not the brightest piece in light (`REH-R17`).
+10. The total of a column is never cut (`REH-X13`, `REH-V22`).
+11. The first visit of Charts opens a set that has something in it (`REH-C24`). VoiceOver hears what an empty chart says (`REH-C23`).
+12. Words on the chart do not stand on each other: volume by price, names of the hours, days, extremes, tags, at 1024 points too (`REH-T17`). The date of a dividend is written in the language of the app (`REH-T18`). A replay of today says the right sentence about the book and shows no empty bid and ask in the head (`REH-T20`).
+13. The mock refuses the order book when it refuses quotes (`REH-T15`), and its first candle has the volume of its share (`REH-T21`).
+
+- **Tests:** one for each point; the real window for 5, 6, 8 and 9.
+
+### A103 The Words of Alerts and Other Small Things (`ui`, after `A81`, `A90`, `A99`)
+From `REHEARSAL-1.md`, second half; look at each in the code first.
+
+1. The notice of macOS says what the alert is about; the neutral sentence is only for amounts of money (`REH-C3`).
+2. A range that the price jumped across is told as that (`REH-C4`); headlines and halts have sentences of their own (`REH-C5`); a reminder names its stock (`REH-C14`); an alert that sounded on another day names the day (`REH-C16`); sign and amount stay on one line (`REH-R19`).
+3. `New Alert` says before `Add Alert` that the condition is true already (`REH-C13`), and that nothing is watched before the chosen hours begin (`REH-R15`). For an option it shows the quote of the contract, and no number of a tick stands in a text (`REH-C22`). The preview names the day of the candle, not its trade date (`REH-C19`).
+4. The filter of the page holds for the rows of positions too (`REH-C8`).
+5. A bulletin of IBKR stands under the name of IBKR and says its sentence once; macOS tells it when Keel is behind other windows (`REH-C12`, `REH-X28`).
+6. Alerts that are off are neither judged nor written to the log; `data/alerts.json` is written when something changed that has to last, and the last value seen at the end and every few minutes (`REH-C21`, `REH-R10`). The errors of market data have words of their own in the log. A day of running stays under the limit that the log sets itself.
+7. History does not call the running day missing (`REH-R12`). Zero has the neutral colour everywhere (`REH-R13`). `Filled`, `Cancelled` and the realized profit of today speak of the same day, and name it when it is not today (`REH-R14`).
+8. What `A81` left: the parts of a VoiceOver label are joined with the list separator of the language; a refused order says `Cost at the refusal`, not `Cost at the cancel`; `docs/dev/cards/build.py` no longer writes old words back into the two language files.
+
+- **Tests:** one for each point; the real window for 3, 4 and 7, and in Chinese.
+
+### A104 Options and Strategies, the Details (`ui`, after `A83`, `A84`, `A93`, `A97`, `A98`)
+From `REHEARSAL-1.md`, second half; look at each in the code first.
+
+1. **`What If` starts from the price of the market**: the volatility is solved from it, and the price after the change comes from the same model; an option of weeks is never worth 0.00 at five percent (`REH-R5`).
+2. **Exercise names a sell order that still works on the same contracts, and what the option would bring if it were sold** (`REH-V14`); the row says that the exercise has been sent.
+3. The preview of a working strategy order says its name and its legs, and compares its price with the price of the combination (`REH-V11`).
+4. After sending, the builder is empty, with Undo (`REH-V21`); the note about cleared legs goes when a leg is added (`REH-V16`).
+5. The order part of the builder stands at the foot and does not move with the legs (`REH-V28`).
+6. Prices of legs in the step of the contract, option prices with two decimals (`REH-V17`, `REH-V26`).
+7. The deepest point of the payoff and `Largest loss` are the same number (`REH-V18`).
+8. The refusal of a sent order does not stand under `IB preview` (`REH-V27`). Columns that do not fit are named in the chooser (`REH-V20`). The words for an index offer no chain (`REH-V23`).
+9. The mock: margins of spreads by their largest loss, options on a half day and at the weekend by their own hours (`REH-V29`, `REH-V31`).
+
+- **Tests:** one for each point; the real window for 2, 4 and 5.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 - **Added while the step was being built** (from the walk of the second session of `A77` through the opened app; its report has the places in the code). Whoever builds or checks this step does these too, the first one before all others:
   - **Connected again means connected.** After a lost connection, while the questions for history are used up, Keel stays on "Not connected, prices are frozen" with Buy and Sell disabled although the session stands again: `replayAllActiveSubscriptions` in `IBClient.swift` waits for the turn of a history question, so `reconnect()` does not return, by the code for up to ten minutes. The return of the connection waits for nothing of the market: account, positions, orders and quotes go first, everything for history follows in the background. A test with the ten minutes used up, and by hand with `gateway.sh NAME drop` and `restart`.
