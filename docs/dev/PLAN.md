@@ -1552,6 +1552,128 @@ Found by the final audit: the owner asked for the icon in a light and a dark ver
 - The keys of iOS leave the `Info.plist`; `scripts/build-icons.py` writes only what is used.
 - **Tests:** a change of the theme, and with Auto a change of macOS, gives the other picture exactly once; the badge survives it; the packaged app holds a compiled icon with two appearances (`assetutil --info`), and the pictures in it have the margins of a macOS icon.
 
+### A87 Closing, Changing and Telling (`ui`, after `A72`, `A74`, `A75`)
+The most serious faults that the final audit (`docs/dev/reviews/AUDIT-1.md`) and the rehearsal (`docs/dev/reviews/REHEARSAL-1.md`) found around orders. Each has its own entry there, with steps, files and what is needed; here stands what was decided and the order of the work. Look at each in the code first; one that no longer holds is named so in the report.
+
+1. **A row acts on its own contract** (`PORTFOLIO-1`). `Close…` on an option opens the review of that option, never that of the shares or of another option of the same underlying. Go through every caller that hands on only a symbol where a contract is known (table, gallery, menus, notices, alerts, the search) and hand on the contract; the function that closes by symbol stays only where there is nothing but a symbol, and then the shares alone count.
+2. **One letter, one side** (`REH-P17`): B buys and S sells, in every place. For a short position `Add…` therefore carries S and `Reduce…` B, on the buttons, in the menus, in the help tags and in Keyboard Shortcuts.
+3. **A closing order follows the market until Confirm** (`REH-O1`). While its review is open the limit is the bid of this moment (the ask when buying back); what is sent is the number that stands there when Confirm is pressed. Where the price is old, delayed or missing, the limit stands still and the review says of when it is. When the limit is no longer within the market at Confirm, the review says so before anything is cancelled. The note after the sending names the protective order that was cancelled for it and says that the position has no stop until this one fills; if it has not filled after ten seconds, the note says so with the price of now and offers `Change Price…`.
+4. **The stop from the menu** (`DECISIONS-2`, `ORDERS-X1`): `Trade › Add Stop…`, or `Modify Stop…` when a stop is working, which opens the change of that order. The same function finds the stop and proposes the price as in the preview (2 % from the bid, or from the ask for a short position). No menu text promises a target.
+5. **One question before a cancel** (`PORTFOLIO-6`), with "Do not ask again today", from the row, the menus, Trade and the preview.
+6. **Which order is meant** (`REH-P1`): orders and fills are joined by `permId` where both have one, else by number and client together, with a number that is not 0. Look at every place that compares order numbers.
+7. **Orders of other programs** (`REH-P2`): the preview promises to cancel only what Keel can cancel; for the others it says what the review says. A strategy order is no order on the shares, in the preview, the small charts and the search for a stop (`PORTFOLIO-X3`), and its amount counts the multiplier of its legs (`PORTFOLIO-X2`).
+8. **What was done is said as it was** (`REH-O2`, `REH-O8`, `REH-O9`): a change is told as a change, with the old and the new value; an order that was sent and refused is told so, not as a refused preview; IBKR's last words about an order are the reason that review, banner and row give when its state ends in `Inactive`.
+9. **Stop and target of another size than the entry** (`REH-O3`): the notice is Keel's own and says so in its title; it stands under Needs Action with a banner until the sizes agree, and is looked at once more when the entry fills.
+10. **"Closest"** (`REH-O4`, `REH-P12`): above or below by its sign, and only prices since the order was placed and within its hours; else no line.
+11. `Cancel All…` is lit as long as an order works that Keel can cancel, whatever the filter shows (`REH-P9`), and its question comes from the one place that knows which these are (`PORTFOLIO-X1`).
+12. **Not to exercise** (`ORDERS-X2`): the review for it is there and nothing leads to it. `Do Not Exercise…` stands beside `Exercise…` in the menu of a long option position, and only there.
+
+- **Not yours:** the wording of both languages as a whole (`A81`), orders after Confirm and unknown answers (`A83`), the order window itself (`A88`), the tables and History (`A89`).
+- **Tests:** one for each point, with the real window for 1, 2, 3, 5 and 11, and an account that holds shares and two options of one stock, a short position and an order of another program.
+
+### A88 The Order Window and What Orders Are Called (`ui`, after `A72`, `A74`)
+From `AUDIT-1.md` and `REHEARSAL-1.md`; look at each in the code first.
+
+1. A condition may be on any stock IBKR knows (`ORDERS-1`): an unknown symbol is looked up, "Unknown symbol." is said only after IBKR found none, and an answer for an earlier text is ignored.
+2. Conditions of other programs are told by their kind (`ORDERS-2`): time, percent, volume, margin; never with an empty name or 0.00.
+3. An emptied offset is a mistake in the field, not 0 (`ORDERS-3`).
+4. An order for the opening or closing auction waits for the auction and says when (`REH-O5`); "Good till date" says the date everywhere (`REH-O7`).
+5. The note of IBKR that such an order does not execute at once is shown without a tick (`REH-O18`). Every text IBKR sends that Keel does not know keeps its tick.
+6. The draft has the colour of its side, on every chart (`REH-O13`); in the small chart of the order window the tags of the draft and of the two nearest orders carry text, the others only their price (`REH-O11`).
+7. In the review nothing stands still that says "now" (`REH-O14`).
+8. `Risk $` without a stop says it once (`REH-O15`); a line that IBKR gives no value for is left out (`REH-O16`).
+9. The menu `Order type` gives VoiceOver its entries (`REH-O12`); so do the other menus that are drawn the same way.
+10. A share of a net liquidation that is zero or less is a dash (`REH-P24`).
+11. In the table of orders `TIF` and `Hours` stay; a long name of an order type is shortened, with a help tag (`REH-O6`).
+
+- **Not yours:** `A87` changes the review of a closing order, the notes after sending and the preview of orders; `A89` the tables of positions and History.
+- **Tests:** one for each point; the real window for 1, 6, 7 and 9.
+
+### A89 Positions, Previews and History (`ui`, after `A74`, `A75`, `A78`)
+From `AUDIT-1.md` and `REHEARSAL-1.md`; look at each in the code first.
+
+1. The card of a stock that is still held shows its diluted cost (`PORTFOLIO-2`), and follows it.
+2. The explanations of the account figures in both languages, also at the two rows of the margin outlook (`PORTFOLIO-3`, `PORTFOLIO-5`).
+3. The preview of a cancelled or refused order for an option speaks of the option: contract, multiplier, no level on the chart of the stock (`PORTFOLIO-4`).
+4. "Since 8:00 PM" says nothing until the candles since then are there (`REH-P3`).
+5. Beside the docked preview the price of an order and its two buttons can be read at 1440 points (`REH-P6`); the buttons of a selected row do not lie over its texts (`REH-O17`). `A84` moves the buttons for large text: keep to one way.
+6. A new subject starts `Details` at the top; a click on a figure in the head scrolls to its section (`REH-P7`). Values are shown whole, in two lines if need be (`REH-P8`).
+7. History: a fraction is shown whole (`REH-P13`); when the list of stocks is hidden, the stock whose figures are shown stands in the field Symbol with its x (`REH-P21`). A replay does not change History: it always shows all fills, today's too (`REH-P22`).
+8. `Show on Chart` in History is dimmed only for its own reason (`PORTFOLIO-X4`).
+
+- **Tests:** one for each point; the real window for 5, 6 and 7, in both appearances and in Chinese.
+
+### A90 Menus, Lists and Alerts (`ui`, after `A69`, `A71`, `A79`)
+From `AUDIT-1.md`; look at each in the code first.
+
+1. The Option Chain and Depth and Time & Sales open the symbol that Buy, Sell and Add Alert act on (`FRAME-1`).
+2. The figures of the strip can be read and pressed with VoiceOver (`FRAME-2`).
+3. On History Command-F goes to the field of the page; Command-K stays with the search of the toolbar (`FRAME-3`).
+4. `Show Inspector` goes, with its key and its row in Keyboard Shortcuts (`FRAME-4`). The rows for the keys of a list are added there (`FRAME-X3`).
+5. The command for the timeline is dimmed where there is none (`FRAME-5`).
+6. The demo market says DEMO, without a number, in notices too (`FRAME-6`).
+7. Whole sentences in both languages (`FRAME-7`, `TRADE-5`).
+8. Alerts on volume and turnover propose figures of the stock's own size, and what is shown is what is watched (`ALERTS-1`); alerts that could not be watched say so after a gap (`ALERTS-2`); the three channels of a bulletin are independent (`ALERTS-3`); an alert on headlines without a provider of news, and one on a stop that is gone, say what is the matter (`ALERTS-X1`, `ALERTS-X2`).
+9. A list scrolls while something is dragged to its end, in all three places (`TRADE-2`).
+10. Prices in a list have the decimals of `KeelFormat` (`TRADE-3`).
+
+- **Tests:** one for each point; the real window for 2, 3 and 9.
+
+### A91 Charts After the Audit (`ui`, after `A76`, `A82`)
+From `AUDIT-1.md` and `REHEARSAL-1.md`; look at each in the code first.
+
+1. A set of charts in a window of its own shows candles like the page: up to four symbols and enough room for a cell, lines otherwise; with the read-out, the lines of orders and alerts, zoom, menu, older bars and the linked crosshair (`DECISIONS-X1`).
+2. The marks of the highest and the lowest price stay when a tag stands in their place (`DECISIONS-X2`).
+3. The day timeline says at the pointer the time and the Day P&L of that moment, in the same text the highest and the lowest of the day; the figure at its end has its name where there is room (`DECISIONS-3`). None of its marks lies in the future, and marks of the same minutes are joined (`REH-O10`).
+4. The chart writes its prices with the decimals of the symbol (`TRADE-4`).
+5. A price is drawn only into the candle whose time holds it. A candle of yesterday is never "Latest"; while today's candles are missing, the chart says that it waits (`REH-P18`, `REH-P19`, `REH-F8`).
+6. Tiles and previews of one symbol share their candles; a tile without history says that it waits (`REH-P14`).
+7. The replay of a past day does not write "As of" over the book of today (`REH-P23`).
+8. The lock screen asks again for candles that were taken back while the account was read (`REH-F7`).
+9. The time in the head of a small tile is whole or absent (`TRADE-X1`). `Extended Hours` shows whether it is on (`TRADE-X2`), like the chosen interval, but quieter.
+
+- **Tests:** one for each point; the real window for 1, 3 and 5.
+
+### A92 What IBKR Sends and Keel Does Not Take (`ui`, after `A82`)
+From `AUDIT-1.md`, "What IB gives". The simulated market sends all of this, so nobody saw that the real connection gives nothing. Look at each in the code first.
+
+1. The figure of a scanner list comes from the quote of the row (`IB-1`).
+2. The next dividend is passed on when it comes, kept over the trade date, and "None expected" is said only when IBKR said so (`IB-2`).
+3. The date of the next earnings (`IB-5`) is **built**: an estimate out of the scan `SCAN_nextEarningsDateTime_ASC` with both bounds (`IB-INTERFACES.md`, "Scanner and news"), a day found by halving the time ahead, up to 120 days, within a band around the price so that the stock is not cut off by the limit of 50 rows. The day is enough. It is asked for the stock whose facts, preview or option chain is open, once a trade date, kept on the disk with the shared data, never more than three scans open at a time, always behind quotes, orders and what else is looked at. It is marked as an estimate everywhere; what the scan does not find is a dash, not "None given".
+4. Venues at the bid, at the ask and of the last trade come from IBKR's own ticks and their letters (`IB-6`); without them there is no line.
+5. Indicative value of an ETF and the figures of an auction (`IB-3`, `IB-4`): asked for while the facts of that stock are open, and shown only once a figure has come; no promise before. `HOOKUP.md` gets a point for each: look whether this account receives them.
+6. The cap IBKR puts on the price of an order (`IB-8`).
+7. The sentence under the book names the exchanges whose depth is missing, for every stock the same way (`IB-X5`).
+8. The mock and the rehearsal: the second account of a login has figures of its own (`REH-F14`), previews start from the margin of now (`REH-P16`, `REH-O20`), the trigger of a trailing buy lies above the market only where it belongs (`REH-O19`), History counts by the clock of the copy (`REH-P25`).
+
+- **Tests:** every point over `IBBroker` and the mock gateway, never over the simulated broker alone.
+
+### A93 Options on a Real Connection (`ui`, after `A82`)
+From `AUDIT-1.md` and `REHEARSAL-1.md`; look at each in the code first.
+
+1. One volatility for an expiry (`IB-X1`): with its chain open, header, chip, band and payoff use its volatility at the money; an expiry not opened yet uses the 30-day figure and says so. It moves when IBKR sends a new one (`IB-X2`), and is a dash while it is unknown (`IB-10`).
+2. Historical volatility comes from the same source as in the facts, also at night (`IB-X3`).
+3. An adjusted option that is held or ordered has its row with `Adj`; quotes find their row by contract (`IB-9`).
+4. Option rows of Portfolio show bid, ask, range, volume and the realized result of their own quote (`REH-P4`), and the distance of an option order (`REH-P10`).
+5. The preview of an option takes bid, ask, last and volume from the option's own line at once, and the chain only for what that lacks; the chain does not wait for the history of the volatility (`REH-P20`). It names the working order of the contract, as the preview of a stock does (`REH-P11`).
+6. The estimate of the margin of a covered short option is not that of a naked one (`REH-P5`): net long against short and held shares of the same underlying, else a dash. The strategy panel estimates the buying power of its shares as the order window does (`REH-F13`).
+
+- **Tests:** over `IBBroker` and the mock gateway, with tick 24 at 45 % and the money at 90 %, without tick 58, with an adjusted contract; the real window for 4 and 5.
+
+### A94 The Connection, Said Right (`ui`, after `A73`, `A79`, `A82`)
+From `REHEARSAL-1.md` and `AUDIT-1.md`; this is the first thing the owner does with a real Gateway. Look at each in the code first.
+
+1. After a corrected address, port or client number Keel connects with the new ones at once, and an old refusal is never said of the new ones (`REH-F2`). A wrong entry stays in the field with the reason beside it (`REH-F10`). The small texts of `REH-F12` are put right.
+2. Settings stays in front when the connection stands (`REH-F6`). After a refused login the title names no account of the last time (`REH-F9`).
+3. What the login may see comes from what was answered: streaming, delayed, not subscribed, unknown until the first answer, stocks and options apart (`FRAME-X1`, `IB-7`, `REH-F3`). Where prices are missing or stand still, the place itself says why in a few words: not subscribed, another session has taken the data, not live (`REH-F5`, `REH-F4`, `IB-X4`): the head of Trade, the strip, the book, the facts, and the head of the preview, where the reason must not lie over the position (`REH-P26`).
+4. `Reconnect automatically` is a setting of Keel and works: a switch beside address and port, on by default (`FRAME-X2`).
+5. With the toolbar hidden the window still says PAPER or LIVE and the account, the way macOS shows a title then (`FRAME-X4`).
+6. When several banners apply, the one about orders and money comes first; `View only` is not hidden behind the news about the alerts of the demo market (`REH-F11`).
+7. One question for finished orders after a cancel, not two (`REH-P15`).
+8. A question for history that nobody waits for any more leaves the queue and is never sent (`REH-F1`). `A82` works on this: look first whether the task that waits for its turn is really ended with the waiter, and write the test that fills the allowance, takes a waiting question back and moves the clock by ten minutes.
+
+- **Tests:** over the mock gateway behind a socket; the real window for 1, 2, 3 and 5, and in Chinese.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
