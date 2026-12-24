@@ -72,7 +72,7 @@ public enum AccountFigureId: String, Sendable, Hashable, Codable, CaseIterable, 
 
     /// Verbatim hover explanation from `KD.ACCOUNT_HELP` (`keel-data.js` lines 125–142).
     public func helpText(
-        lookAheadAtLabel: String = "4:00 PM",
+        lookAheadAtLabel: String? = nil,
         postExpirationLabel: String? = nil
     ) -> String {
         switch self {
@@ -109,7 +109,8 @@ public enum AccountFigureId: String, Sendable, Hashable, Codable, CaseIterable, 
         case .dayTradesLeft:
             return "Day trades you can still make in five days before the pattern day trader rule applies (IB: Day Trades Remaining)."
         case .lookAhead:
-            return "What the margin will be after the next margin change, at \(lookAheadAtLabel) today (IB: Look Ahead values)."
+            return lookAheadAtLabel.map { "What the margin will be after the next margin change, at \($0) today (IB: Look Ahead values)." }
+                ?? "What the margin will be after the next margin change (IB: Look Ahead values)."
         case .postExpiration:
             guard let postExpirationLabel else {
                 return "What the margin and the excess would be if the next options expire as they stand (IB: Post-Expiration values)."
@@ -540,10 +541,11 @@ public enum AccountProjection: Sendable {
         let laExcess = doubleValue("LookAheadExcessLiquidity", "LookAheadExcessLiquidity-S")
         let laAvail = doubleValue("LookAheadAvailableFunds", "LookAheadAvailableFunds-S")
         if laInit != nil || laMaint != nil || laExcess != nil || laAvail != nil {
-            let rawNext = stringValue("LookAheadNextChange")
+            // Without a time, or with a bare 0, IBKR has not said when: no time is made up (`A75`).
+            let rawNext = stringValue("LookAheadNextChange").flatMap { Double($0) == 0 ? nil : $0 }
             let parsedNext = rawNext.flatMap(KeelLabelRawParser.parseTimeToken)
-            let formattedAt = parsedNext?.formattedLabel ?? rawNext.flatMap(formatIBTimeToken) ?? "4:00 PM"
-            let laMinute = parsedNext?.minuteET ?? KeelLabelRawParser.parseMinuteET(in: formattedAt)
+            let formattedAt = parsedNext?.formattedLabel ?? rawNext.flatMap(formatIBTimeToken)
+            let laMinute = parsedNext?.minuteET ?? formattedAt.flatMap(KeelLabelRawParser.parseMinuteET)
             lookAhead = MarginLookAhead(
                 atLabel: formattedAt,
                 atMinute: laMinute,
@@ -640,8 +642,7 @@ public enum AccountProjection: Sendable {
             resolvedRealized = sanitizeIBPnL(livePnL?.realizedPnL)
                 .map { PortfolioCalculator.cleanDecimal($0, decimals: 2) }
                 ?? snapshot.realizedPnL
-        } else if let positionRows {
-            let totals = PortfolioCalculator.totals(for: positionRows)
+        } else if let positionRows, case let totals = PortfolioCalculator.totals(for: positionRows), totals.missing[.dayPnL] == nil {
             let delta = PortfolioCalculator.subtractMoney(totals.dayPnL, snapshot.dayPnL)
             resolvedDay = totals.dayPnL
             resolvedUnrealized = PortfolioCalculator.addMoney(snapshot.unrealizedPnL, delta)
@@ -762,7 +763,7 @@ public enum AccountProjection: Sendable {
             stamp = "as of \(asOf) \u{00B7} IB updates these about every 3 minutes"
         }
 
-        let laAt = active.lookAhead?.atLabel ?? "4:00 PM"
+        let laAt = active.lookAhead?.atLabel
         let peLabel: String? = active.postExpiration?.expiryLabel
         let postExpirationTitle = peLabel.map { "After the options expiring \($0)" } ?? "After expiration"
 
@@ -949,7 +950,7 @@ public enum AccountProjection: Sendable {
             caption: "Next margin change (IB look-ahead)",
             formattedValue: effectiveLookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,
             rawValue: effectiveLookAhead?.excessLiquidity,
-            subtitle: effectiveLookAhead.map { "at \($0.atLabel) ET" },
+            subtitle: effectiveLookAhead?.atLabel.map { "at \($0) ET" },
             helpText: AccountFigureId.lookAhead.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -986,7 +987,7 @@ public enum AccountProjection: Sendable {
 
         let outlook = MarginOutlookView(
             lookAheadTitle: "Next margin change (IB look-ahead)",
-            lookAheadWhenLabel: effectiveLookAhead.map { "at \($0.atLabel) ET" } ?? "",
+            lookAheadWhenLabel: effectiveLookAhead?.atLabel.map { "at \($0) ET" } ?? "",
             lookAheadInitialMarginText: effectiveLookAhead.map { KeelFormat.decimal($0.initialMargin, decimals: 2) } ?? KeelFormat.emDash,
             lookAheadMaintenanceMarginText: effectiveLookAhead.map { KeelFormat.decimal($0.maintenanceMargin, decimals: 2) } ?? KeelFormat.emDash,
             lookAheadExcessLiquidityText: effectiveLookAhead.map { KeelFormat.decimal($0.excessLiquidity, decimals: 2) } ?? KeelFormat.emDash,

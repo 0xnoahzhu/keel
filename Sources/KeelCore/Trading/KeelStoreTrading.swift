@@ -973,10 +973,12 @@ extension KeelStore {
 
     /// The same before the account is known: the chain waits, and nothing is made up for it.
     public func chainEnvironment(for contract: Contract) -> OptionChainEnvironment {
-        let today = currentTradeDate
+        let now = clock.now
+        let live = liveQuote(for: contract)
+        let spot = live?.last
         let listed = market.expirations(contract.symbol)
         let expirations = (listed.value?.sorted { $0.tradeDate < $1.tradeDate } ?? trading.expirations[contract.symbol] ?? [])
-            .map { $0.counted(from: today) }
+            .map { $0.counted(at: now, spot: spot) }
         let sample = expirations.first.flatMap { expiry in
             try? Contract.option(
                 underlying: contract.symbol, expiry: expiry.id, strike: expiry.strikes.first ?? 100, right: .call,
@@ -990,13 +992,11 @@ extension KeelStore {
             if let snapshot = reading.value { chains[expiry.id] = snapshot }
             if let error = reading.error, chains[expiry.id] == nil { refusals[expiry.id] = refusalText(for: error) }
         }
-        let live = liveQuote(for: contract)
-        let spot = live?.last
         let history = market.volatility(contract, kind: .implied).value?.map(\.value) ?? []
         chains = chains.mapValues { snapshot in
             snapshot.atThisMoment(
                 spot: spot,
-                today: today,
+                now: now,
                 rank: BarStatistics.ivRank(values: history)
             )
         }

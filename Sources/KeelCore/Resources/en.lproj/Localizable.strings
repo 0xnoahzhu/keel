@@ -2828,7 +2828,7 @@
 "peek.fact.w.volume" = "Volume";
 "peek.fact.w.volN" = "vol %@";
 "peek.fact.w.state" = "State";
-"peek.fact.w.commissionEst" = "Commission, IB est.";
+"peek.fact.w.commissionEst" = "Commission, Keel est.";
 "peek.fact.w.commissions" = "Commissions";
 "peek.fact.w.commissionN" = "commission %@";
 "peek.fact.w.realizedN" = "Realized %@";
@@ -3125,7 +3125,6 @@
 "peek.fact.o.otherApp" = "Placed in another app. Keel can only cancel it with Cancel all.";
 "peek.fact.o.cost" = "Cost";
 "peek.fact.o.proceeds" = "Proceeds";
-"peek.fact.o.estimate" = "IB’s estimate from the order preview (what-if)";
 "peek.fact.o.ifFills" = "If it fills";
 "peek.fact.o.gtc" = "Good till cancelled";
 "peek.fact.o.day" = "Day";
@@ -4612,3 +4611,9 @@
 "history.otherAccount.notConnected" = "Trades of %@. IB Gateway is not connected.";
 "history.tile.held.otherAccount" = "Not known: IB Gateway is not signed in to this account";
 "review.preview.demo.warning" = "Preview: %@";
+
+/* A75 */
+"ticket.fact.dayEndsBefore" = "A Day order ends before %@ ET: choose GTC to let it wait that long.";
+"portfolio.fact.lookAheadHelpNoTime" = "What the margin will be after the next margin change (IB: Look Ahead values).";
+"portfolio.sum.oneMissing" = "One position has no figure yet and is not in this sum.";
+"portfolio.sum.missing" = "%@ positions have no figure yet and are not in this sum.";

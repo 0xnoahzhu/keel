@@ -125,7 +125,7 @@ public enum BarStatistics: Sendable {
         previousClose: Double? = nil,
         schedule: SessionSchedule = .usEquities,
         regularHoursOnly: Bool = true,
-        decimals: Int = 2
+        decimals: Int = 4
     ) -> DayStatistics? {
         let ordered = chronologicalFiniteBars(bars)
 
@@ -282,7 +282,7 @@ public enum BarStatistics: Sendable {
         in bars: [Bar],
         quote: Quote? = nil,
         schedule: SessionSchedule = .usEquities,
-        decimals: Int = 2
+        decimals: Int = 4
     ) -> Double? {
         let ordered = chronologicalFiniteBars(bars)
         var price: Double?
@@ -372,7 +372,7 @@ public enum BarStatistics: Sendable {
         quote: Quote? = nil,
         schedule: SessionSchedule = .usEquities,
         regularHoursOnly: Bool = true,
-        decimals: Int = 2
+        decimals: Int = 4
     ) -> [Double] {
         guard count > 0 else { return [] }
         let selected = selectDayBars(

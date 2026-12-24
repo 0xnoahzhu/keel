@@ -418,7 +418,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let expiryCode = optSpec?.expiry ?? ""
         let currentTD = context.clock.tradeDate
         let expiryTD = TradeDate(yyyymmdd: expiryCode) ?? currentTD
-        let dte = max(0, expiryTD.calendarDays(from: currentTD))
+        let dte = OptionExpiryTime.daysLeft(until: expiryTD, at: context.clock.timestamp)
         let expShort = expiryTD.shortLabel
         let expLabel = expiryTD.label
 

@@ -702,11 +702,12 @@ struct ChartGeometryTests {
         #expect(ChartGeometry.indexAtTime(bars: [halfDayAfterBar], at: blackFriday.easternDate(minuteOfDay: 1_030)) == nil)
 
         // Countdowns (including half-day 1:00 PM close)
-        #expect(ChartGeometry.countdown(interval: .minute5, minuteOfDay: 832.767) == "2:14")
-        #expect(ChartGeometry.countdown(interval: .hour1, minuteOfDay: 832) == "38:00")
-        #expect(ChartGeometry.countdown(interval: .hour4, minuteOfDay: 832) == "2:08:00")
-        #expect(ChartGeometry.countdown(interval: .day1, minuteOfDay: 832) == "2h 08m")
-        #expect(ChartGeometry.countdown(interval: .day1, minuteOfDay: 720, tradeDate: blackFriday) == "1h 00m")
+        let friday = TradeDate.canonicalMockToday
+        #expect(ChartGeometry.countdown(interval: .minute5, at: friday.easternDate(minuteOfDay: 832, second: 46)) == "2:14")
+        #expect(ChartGeometry.countdown(interval: .hour1, at: friday.easternDate(minuteOfDay: 832)) == "38:00")
+        #expect(ChartGeometry.countdown(interval: .hour4, at: friday.easternDate(minuteOfDay: 832)) == "2:08:00")
+        #expect(ChartGeometry.countdown(interval: .day1, at: friday.easternDate(minuteOfDay: 832)) == "2h 08m")
+        #expect(ChartGeometry.countdown(interval: .day1, at: blackFriday.easternDate(minuteOfDay: 720)) == "1h 00m")
 
         // Volume profile, readout (`U+2212`), depth (one-sided `nil` spread), sparkline, mini, and 24h dayAxis
         let f = ChartGeometry.frame(bars: bars5m, box: ChartBox(x: 0, y: 0, width: 900, height: 420))
@@ -968,31 +969,23 @@ struct ChartGeometryTests {
         let sun905PM = TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_265)
         #expect(ChartGeometry.indexAtTime(bars: [sunEarly4h], at: sun815PM, schedule: schedule) == 0)
         #expect(ChartGeometry.indexAtTime(bars: [sunEarly4h], at: sun905PM, schedule: schedule) == nil)
+        // Sunday 6:30 PM before there were weekends: the Early session began at 6 PM and ends at 9 PM.
         #expect(
             ChartGeometry.countdown(
-                interval: .hour4,
-                minuteOfDay: 1_110,
-                tradeDate: TradeDate(year: 2026, month: 12, day: 6),
-                schedule: schedule
+                interval: .hour4, at: TradeDate(year: 2026, month: 12, day: 6).easternDate(minuteOfDay: 1_110), schedule: schedule
             ) == "2:30:00"
         )
 
-        // 6. Closed holiday/weekend daily countdowns return "" instead of assuming a 4:00 PM close, and dayAxis skips 0-length segments
+        // 6. On a holiday and at a weekend the daily candle counts down to the next close, and dayAxis skips 0-length segments
         #expect(
             ChartGeometry.countdown(
-                interval: .day1,
-                minuteOfDay: 720,
-                tradeDate: TradeDate(year: 2026, month: 11, day: 26),
-                schedule: schedule
-            ).isEmpty
+                interval: .day1, at: TradeDate(year: 2026, month: 11, day: 26).easternDate(minuteOfDay: 720), schedule: schedule
+            ) == "25h 00m"
         )
         #expect(
             ChartGeometry.countdown(
-                interval: .day1,
-                minuteOfDay: 720,
-                tradeDate: TradeDate(year: 2026, month: 12, day: 5),
-                schedule: schedule
-            ).isEmpty
+                interval: .day1, at: TradeDate(year: 2026, month: 12, day: 5).easternDate(minuteOfDay: 720), schedule: schedule
+            ) == "52h 00m"
         )
 
         let rthAxis = ChartGeometry.dayAxis(

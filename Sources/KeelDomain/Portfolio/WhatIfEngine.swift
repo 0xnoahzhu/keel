@@ -93,8 +93,8 @@ public struct StressScenario: Sendable, Hashable, Codable {
     public let unrealizedPnLAfter: Double
     /// Keel-estimated excess liquidity after `movePercent` (`excessLiquidity + totalPnL - 0.20 * stockShockPnL`).
     public let excessLiquidityAfter: Double
-    /// Keel-estimated buying power after `movePercent` (`buyingPower + 4 * (totalPnL - 0.25 * stockShockPnL)`).
-    public let buyingPowerAfter: Double
+    /// Keel's estimate of the buying power after `movePercent`, as `OrderEstimates` reckons it; `nil` when nothing is available.
+    public let buyingPowerAfter: Double?
     /// Margin cushion band (`comfortable` / `watch` / `low`) after the simulated move.
     public let cushionBandAfter: MarginCushionBand
     /// Sampled P&L curve across `−20%..+20%` (whole account, or focused underlying's combined shares + options when `focusUnderlyingSymbol != nil`).
@@ -115,7 +115,7 @@ public struct StressScenario: Sendable, Hashable, Codable {
         dayPnLAfter: Double,
         unrealizedPnLAfter: Double,
         excessLiquidityAfter: Double,
-        buyingPowerAfter: Double,
+        buyingPowerAfter: Double?,
         cushionBandAfter: MarginCushionBand,
         curve: [StressCurvePoint]
     ) {
@@ -141,7 +141,7 @@ public struct StressScenario: Sendable, Hashable, Codable {
 
 // MARK: - WhatIfEngine
 
-/// Portfolio What-If stress-test engine evaluating beta-weighted stock/ETF moves, delta-gamma-vega-theta option shocks (clamped at the quadratic turning point and zero option price floor), `−20%..+20%` curves, and post-shock account margins (`PLAN.md` T05, `FEATURE-SPEC.md` §2).
+/// Portfolio What-If stress-test engine evaluating beta-weighted stock/ETF moves, options priced anew at the moved price, `−20%..+20%` curves, and post-shock account margins (`PLAN.md` T05, `FEATURE-SPEC.md` §2).
 public enum WhatIfEngine: Sendable {
     public static let minMovePercent: Double = -20.0
     public static let maxMovePercent: Double = 20.0
@@ -213,68 +213,92 @@ public enum WhatIfEngine: Sendable {
         return "0.0%"
     }
 
-    /// Computes unrounded position P&L delta under `movePercent` (`keel-data.js` line 1140 `stress.one`):
-    /// - Stocks/ETFs move by `underlyingLast * beta * (movePercent / 100)` (floored so underlying price stays `>= 0`).
-    /// - Options move via `delta * dU + 0.5 * gamma * dU^2 + vega * ivShiftPoints + theta * daysElapsed`, clamping `dU` at the parabola's vertex `-delta / gamma` whenever `dU / vertex > 1` so quadratic gamma never bends past its turning point, and flooring per-share option value at `0`.
+    /// The unrounded profit or loss of a position when the market moves by `movePercent`.
+    /// - Shares move by the market times their beta; no price falls below zero.
+    /// - Options are priced anew by Black-Scholes at the moved price, at the volatility of the contract and with the time to the close
+    ///   of its expiry (`A75`). So none loses more than its price or gains more than it can.
     public static func rawPositionShockPnL(
         for row: PositionRow,
         movePercent: Double,
         ivShiftPoints: Double = 0.0,
         daysElapsed: Double = 0.0,
-        currentMinuteET: Int
+        now: Date
     ) -> Double {
-        guard movePercent.isFinite,
-              let underlyingLast = row.underlyingLastPrice,
-              underlyingLast.isFinite,
-              underlyingLast > 0 else {
-            return 0.0
-        }
+        ShockedPosition(row, now: now).profit(movePercent: movePercent, ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed)
+    }
 
-        let beta = (row.beta?.isFinite == true) ? (row.beta ?? 1.0) : 1.0
-        let actualDU = max(-underlyingLast, underlyingLast * beta * (movePercent / 100.0))
-        var dU = actualDU
+    /// One position with what its price is reckoned from, worked out once for all moves of a curve.
+    private struct ShockedPosition {
+        let row: PositionRow
+        /// The years to the expiry and the volatility: that of the contract, else the one its price speaks of.
+        let years: Double
+        let volatility: Double?
 
-        if !row.isOption {
-            return Double(row.quantity) * Double(row.multiplier) * dU
-        }
-
-        let lastOptionPrice = max(0.0, row.lastPrice ?? row.averagePrice)
-        let resolvedGreeks = resolveOptionGreeks(for: row, underlyingSpot: underlyingLast, currentMinuteET: currentMinuteET)
-        let delta = resolvedGreeks.delta
-        let gamma = resolvedGreeks.gamma
-        let theta = resolvedGreeks.theta
-        let vega = resolvedGreeks.vega
-
-        if gamma > 1e-12, abs(delta) > 1e-12 {
-            let vertex = -delta / gamma
-            if (dU / vertex) > 1.0 {
-                dU = vertex
+        init(_ row: PositionRow, now: Date) {
+            self.row = row
+            guard let option = row.contract.option, let expiry = TradeDate(yyyymmdd: option.expiry) else {
+                years = 0
+                volatility = nil
+                return
+            }
+            let left = OptionExpiryTime.yearsLeft(until: expiry, at: now)
+            years = left
+            let own = row.greeks?.impliedVolatility ?? row.impliedVolatility
+            volatility = own.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? row.lastPrice.flatMap { price in
+                BlackScholes.impliedVolatility(
+                    targetPrice: price, spot: row.underlyingLastPrice ?? 0, strike: option.strike, timeToExpiryYears: left, right: option.right
+                )
             }
         }
 
-        let cleanIVShift = ivShiftPoints.isFinite ? ivShiftPoints : 0.0
-        let cleanDays = daysElapsed.isFinite ? daysElapsed : 0.0
-        let rawOptionDelta = delta * dU
-            + 0.5 * gamma * dU * dU
-            + vega * cleanIVShift
-            + theta * cleanDays
+        func profit(movePercent: Double, ivShiftPoints: Double, daysElapsed: Double) -> Double {
+            guard movePercent.isFinite, let spot = row.underlyingLastPrice, spot.isFinite, spot > 0 else { return 0.0 }
+            let beta = (row.beta?.isFinite == true) ? (row.beta ?? 1.0) : 1.0
+            let move = max(-spot, spot * beta * (movePercent / 100.0))
+            let units = Double(row.quantity) * Double(row.multiplier)
+            guard row.isOption else { return units * move }
 
-        // Enforce no-arbitrage option price bounds (`0 <= Put <= strike`, `0 <= Call <= shockedUnderlyingSpot`).
-        let maxPerShareDelta: Double
-        if let opt = row.contract.option {
-            switch opt.right {
-            case .put:
-                maxPerShareDelta = max(0.0, opt.strike - lastOptionPrice)
-            case .call:
-                let shockedSpot = max(0.0, underlyingLast + actualDU)
-                maxPerShareDelta = max(0.0, shockedSpot - lastOptionPrice)
+            let price = max(0.0, row.lastPrice ?? row.averagePrice)
+            let shift = ivShiftPoints.isFinite ? ivShiftPoints : 0.0
+            let days = daysElapsed.isFinite ? daysElapsed : 0.0
+            guard let option = row.contract.option else { return 0.0 }
+            let change: Double
+            if let volatility {
+                func value(_ spot: Double, _ years: Double, _ volatility: Double) -> Double {
+                    BlackScholes.evaluate(
+                        spot: spot, strike: option.strike, timeToExpiryYears: years, volatility: volatility, right: option.right
+                    ).price
+                }
+                change = value(spot + move, max(0, years - days / 365), max(0.001, volatility + shift / 100)) - value(spot, years, volatility)
+            } else {
+                change = changeByGreeks(option: option, spot: spot, move: move, shift: shift, days: days)
             }
-        } else {
-            maxPerShareDelta = .greatestFiniteMagnitude
+            // An option is worth nothing at least; a put at most its strike, a call at most its stock.
+            let most = option.right == .put ? max(0.0, option.strike - price) : max(0.0, spot + move - price)
+            return units * min(most, max(-price, change))
         }
 
-        let boundedPerShareDelta = min(maxPerShareDelta, max(-lastOptionPrice, rawOptionDelta))
-        return Double(row.quantity) * Double(row.multiplier) * boundedPerShareDelta
+        /// Without any volatility: delta and gamma of now, stopped where the curve would turn back, and never more than the stock moves.
+        private func changeByGreeks(option: OptionSpec, spot: Double, move: Double, shift: Double, days: Double) -> Double {
+            let greeks = greeksOfNow(option: option, spot: spot)
+            var bounded = move
+            if greeks.gamma > 1e-12, abs(greeks.delta) > 1e-12 {
+                let vertex = -greeks.delta / greeks.gamma
+                if bounded / vertex > 1.0 { bounded = vertex }
+            }
+            let byPrice = greeks.delta * bounded + 0.5 * greeks.gamma * bounded * bounded
+            return min(abs(move), max(-abs(move), byPrice)) + greeks.vega * shift + greeks.theta * days
+        }
+
+        private func greeksOfNow(option: OptionSpec, spot: Double) -> (delta: Double, gamma: Double, theta: Double, vega: Double) {
+            if let known = row.greeks, let delta = known.delta {
+                return (delta, known.gamma ?? 0.0, known.theta ?? 0.0, known.vega ?? 0.0)
+            }
+            let model = BlackScholes.evaluate(
+                spot: spot, strike: option.strike, timeToExpiryYears: years, volatility: 0.35, right: option.right
+            )
+            return (model.delta, model.gamma, model.theta, model.vega)
+        }
     }
 
     /// Evaluates a full `StressScenario` including per-position prices/shares, after-shock account margin projections, top 4 contributors, and the `−20%..+20%` P&L curve (`PLAN.md` T05, `FEATURE-SPEC.md` §2, `account.js`, `keel-data.js`).
@@ -285,7 +309,7 @@ public enum WhatIfEngine: Sendable {
         focusUnderlyingSymbol: String? = nil,
         ivShiftPoints: Double = 0.0,
         daysElapsed: Double = 0.0,
-        currentMinuteET: Int,
+        now: Date,
         curveMinPercent: Double = minMovePercent,
         curveMaxPercent: Double = maxMovePercent,
         curveStepPercent: Double = 1.0
@@ -306,14 +330,9 @@ public enum WhatIfEngine: Sendable {
         var rawPerRow: [Double] = []
         rawPerRow.reserveCapacity(rows.count)
 
-        for row in rows {
-            let shock = rawPositionShockPnL(
-                for: row,
-                movePercent: clampedMove,
-                ivShiftPoints: ivShiftPoints,
-                daysElapsed: daysElapsed,
-                currentMinuteET: currentMinuteET
-            )
+        let shocked = rows.map { ShockedPosition($0, now: now) }
+        for (row, position) in zip(rows, shocked) {
+            let shock = position.profit(movePercent: clampedMove, ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed)
             rawPerRow.append(shock)
             unroundedTotal += shock
             if !row.isOption {
@@ -391,10 +410,8 @@ public enum WhatIfEngine: Sendable {
             account.excessLiquidity + totalPnL - 0.20 * unroundedAbsStockMVChange,
             decimals: 2
         )
-        let bpAfter = PortfolioCalculator.cleanDecimal(
-            account.buyingPower + 4.0 * (totalPnL - 0.25 * unroundedAbsStockMVChange),
-            decimals: 2
-        )
+        let marginRate = OrderEstimates.paysInFull(account) ? 1.0 : 0.25
+        let bpAfter = OrderEstimates.buyingPower(of: account, taking: marginRate * unroundedAbsStockMVChange - totalPnL)
         let cushionBandAfter = MarginCushionBand.classify(
             excessLiquidity: excessAfter,
             netLiquidation: netLiqAfter
@@ -413,28 +430,16 @@ public enum WhatIfEngine: Sendable {
                 if sampleMove > hi + 1e-9 { break }
                 let curvePnL: Double
                 if let normalizedFocus {
-                    let sumFocused = rows
-                        .filter { $0.underlyingSymbol == normalizedFocus }
-                        .reduce(0.0) { acc, row in
-                            let one = rawPositionShockPnL(
-                                for: row,
-                                movePercent: sampleMove,
-                                ivShiftPoints: ivShiftPoints,
-                                daysElapsed: daysElapsed,
-                                currentMinuteET: currentMinuteET
-                            )
+                    let sumFocused = shocked
+                        .filter { $0.row.underlyingSymbol == normalizedFocus }
+                        .reduce(0.0) { acc, position in
+                            let one = position.profit(movePercent: sampleMove, ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed)
                             return acc + PortfolioCalculator.cleanDecimal(one, decimals: 2)
                         }
                     curvePnL = PortfolioCalculator.cleanDecimal(sumFocused, decimals: 2)
                 } else {
-                    let sumAll = rows.reduce(0.0) { acc, row in
-                        acc + rawPositionShockPnL(
-                            for: row,
-                            movePercent: sampleMove,
-                            ivShiftPoints: ivShiftPoints,
-                            daysElapsed: daysElapsed,
-                            currentMinuteET: currentMinuteET
-                        )
+                    let sumAll = shocked.reduce(0.0) { acc, position in
+                        acc + position.profit(movePercent: sampleMove, ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed)
                     }
                     curvePnL = PortfolioCalculator.cleanDecimal(sumAll, decimals: 2)
                 }
@@ -467,42 +472,6 @@ public enum WhatIfEngine: Sendable {
             buyingPowerAfter: bpAfter,
             cushionBandAfter: cushionBandAfter,
             curve: curve
-        )
-    }
-
-    // MARK: - Internal Fallback Option Greeks
-
-    private static func resolveOptionGreeks(
-        for row: PositionRow,
-        underlyingSpot: Double,
-        currentMinuteET: Int
-    ) -> (delta: Double, gamma: Double, theta: Double, vega: Double) {
-        if let g = row.greeks, let delta = g.delta {
-            return (
-                delta: delta,
-                gamma: g.gamma ?? 0.0,
-                theta: g.theta ?? 0.0,
-                vega: g.vega ?? 0.0
-            )
-        }
-        guard let opt = row.contract.option else {
-            return (0.0, 0.0, 0.0, 0.0)
-        }
-        let dte = max(0, row.daysToExpiry ?? 0)
-        let T = BlackScholes.timeToExpiryYears(dte: dte, currentMinuteET: currentMinuteET)
-        let iv = row.impliedVolatility ?? 0.35
-        let bs = BlackScholes.evaluate(
-            spot: underlyingSpot,
-            strike: opt.strike,
-            timeToExpiryYears: T,
-            volatility: iv,
-            right: opt.right
-        )
-        return (
-            delta: bs.delta,
-            gamma: bs.gamma,
-            theta: bs.theta,
-            vega: bs.vega
         )
     }
 }

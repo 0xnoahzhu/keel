@@ -77,9 +77,11 @@ struct OrderQuestionTests {
         let question = Self.question("order-1", .order(Self.request), rig)
         await #expect(throws: BrokerError.notConnected) { _ = try await rig.broker.findOrders([question], in: Self.paper) }
         #expect(await !rig.broker.gatewayInfo().showsOrders)
-        let asked = await rig.gateway.requests.count
+        // The broker still asks for the profit of each position in the background, which has nothing to do with the question.
+        func questions() async -> Int { await rig.gateway.requests.count { $0.message.name != "PnLSingleRequest" } }
+        let asked = await questions()
         await #expect(throws: BrokerError.notConnected) { _ = try await rig.broker.findOrders([question], in: Self.paper) }
-        #expect(await rig.gateway.requests.count == asked)
+        #expect(await questions() == asked)
         await rig.end()
     }
 

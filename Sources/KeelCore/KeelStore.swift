@@ -4432,7 +4432,8 @@ public final class KeelStore {
             quotesBySymbol: stocks,
             optionQuotesByContractId: options,
             account: liveAccount,
-            referenceTradeDate: SessionSchedule.usEquities.tradeDate(at: clock.now)
+            referenceTradeDate: SessionSchedule.usEquities.tradeDate(at: clock.now),
+            now: clock.now
         )
     }
 

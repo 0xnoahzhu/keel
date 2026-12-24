@@ -1665,7 +1665,10 @@ final class PortfolioStickyFooterView: KeelFlippedView {
             case .neutral: fg = theme.text
             }
             let alpha: CGFloat = cell.isFrozen ? 0.50 : 1.0
-            KeelTypography.drawSingleLine(cell.text, in: rect, font: boldFont, color: fg.withAlphaComponent(alpha), alignment: .right)
+            // The mark of a sum that lacks a part takes room: a little smaller rather than cut (A75).
+            let font = cell.tooltip == nil
+                ? boldFont : PeekFittingText.font(for: cell.text, size: 13, smallest: 9, weight: .semibold, width: rect.width)
+            KeelTypography.drawSingleLine(cell.text, in: rect, font: font, color: fg.withAlphaComponent(alpha), alignment: .right)
         }
 
         if let symTrack = owner.positionsTracks.first {
@@ -1681,6 +1684,48 @@ final class PortfolioStickyFooterView: KeelFlippedView {
                 alignment: .left
             )
         }
+    }
+
+    // MARK: What a sum lacks (A75)
+
+    private var trackingAreaRef: NSTrackingArea?
+
+    /// The columns with a sum and where they stand in this view.
+    private var sums: [(track: PortfolioTableView.ResolvedTrack, cell: PortfolioPositionCellViewModel)] {
+        guard let owner else { return [] }
+        let cells = owner.portfolioViewModel.positionsTab.totalFooterRow.cells
+        return zip(owner.positionsFittedColumnIndices, owner.positionsTracks).compactMap { index, track in
+            guard index > 0, cells.indices.contains(index - 1), !cells[index - 1].text.isEmpty else { return nil }
+            return (track, cells[index - 1])
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard let owner else { return }
+        let scrolled = owner.positionsTableView.enclosingScrollView?.contentView.bounds.origin.x ?? 0
+        let x = convert(event.locationInWindow, from: nil).x + scrolled
+        let help = sums.first { x >= $0.track.x && x < $0.track.x + $0.track.width }?.cell.tooltip
+        if toolTip != help { toolTip = help }
+    }
+
+    override func isAccessibilityElement() -> Bool { !sums.isEmpty }
+    override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+    override func accessibilityValue() -> Any? { accessibilityLabel() }
+
+    override func accessibilityLabel() -> String? {
+        guard let owner else { return nil }
+        let parts = sums.map { sum in "\(sum.track.title) \(sum.cell.text)" + (sum.cell.tooltip.map { ", \($0)" } ?? "") }
+        return ([owner.portfolioViewModel.positionsTab.totalFooterRow.symbolTitle] + parts).joined(separator: ", ")
     }
 }
 
@@ -1875,7 +1920,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             guard r.cells.indices.contains(cellIdx) else { return "" }
             let cell = r.cells[cellIdx]
             // A dash is read with its reason.
-            if cell.columnKey == PortfolioColumnId.dilutedCost.rawValue, let reason = cell.tooltip { return "\(cell.text), \(reason)" }
+            if cell.columnKey == PortfolioColumnId.dilutedCost.rawValue || r.kind == .groupSubtotal, let reason = cell.tooltip {
+                return "\(cell.text), \(reason)"
+            }
             return cell.text
 
         case .orders:
@@ -2582,13 +2629,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
             let alpha: CGFloat = (cell.isFrozen ? 0.50 : 1.0) * (tr.isDragSource ? 0.35 : 1.0)
             let isUnrealized = cell.columnKey == PortfolioColumnId.unrealized.rawValue
-            let cellText = isUnrealized && owner.positionsDropPercent
+            // A sum has no percentage, but may have a mark before it.
+            let cellText = isUnrealized && owner.positionsDropPercent && r.kind != .groupSubtotal
                 ? cell.text.components(separatedBy: " ")[0]
                 : cell.text
             let display = cell.text == KeelFormat.emDash ? "\u{2013}" : cell.extraLegCountBadge.map { "\(cellText) \($0)" } ?? cellText
             var figureRect = cellRect.insetBy(dx: 4, dy: 0)
             // Amount and percent of a large gain are a little smaller rather than cut.
-            let resolvedCellFont = isUnrealized
+            let resolvedCellFont = isUnrealized || (r.kind == .groupSubtotal && cell.tooltip != nil)
                 ? PeekFittingText.font(for: display, size: r.kind == .groupSubtotal ? 12 : 13, smallest: 10, weight: .regular, width: figureRect.width)
                 : cellFont
             figureRect.size.width -= PortfolioTableView.pointInset(cellText, in: tr, font: resolvedCellFont)

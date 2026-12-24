@@ -2828,7 +2828,7 @@
 "peek.fact.w.volume" = "成交量";
 "peek.fact.w.volN" = "成交量 %@";
 "peek.fact.w.state" = "状态";
-"peek.fact.w.commissionEst" = "佣金（IB 预估）";
+"peek.fact.w.commissionEst" = "佣金（Keel 预估）";
 "peek.fact.w.commissions" = "佣金";
 "peek.fact.w.commissionN" = "佣金 %@";
 "peek.fact.w.realizedN" = "已实现 %@";
@@ -3125,7 +3125,6 @@
 "peek.fact.o.otherApp" = "由其他应用提交。Keel 只能通过“全部撤单”撤销。";
 "peek.fact.o.cost" = "成本";
 "peek.fact.o.proceeds" = "所得";
-"peek.fact.o.estimate" = "IB 订单预览的预估";
 "peek.fact.o.ifFills" = "若成交";
 "peek.fact.o.gtc" = "撤销前有效";
 "peek.fact.o.day" = "当日有效";
@@ -4612,3 +4611,9 @@
 "history.otherAccount.notConnected" = "这里是 %@ 的交易。IB Gateway 未连接。";
 "history.tile.held.otherAccount" = "无法得知：IB Gateway 没有登录这个账户";
 "review.preview.demo.warning" = "预览：%@";
+
+/* A75 */
+"ticket.fact.dayEndsBefore" = "当日有效的订单在美东 %@ 之前就结束：要等到那时，请选 GTC。";
+"portfolio.fact.lookAheadHelpNoTime" = "下一次保证金变化之后的保证金（IB：Look Ahead 数值）。";
+"portfolio.sum.oneMissing" = "有 1 个持仓暂无数据，未计入合计。";
+"portfolio.sum.missing" = "有 %@ 个持仓暂无数据，未计入合计。";

@@ -616,7 +616,7 @@ struct CanonicalMarketTests {
         #expect(acct.postExpiration?.excessLiquidity == 131_660.30)
         #expect(CanonicalMarket.accountHelpSentences.count == 18)
         for figureId in AccountFigureId.allCases {
-            #expect(CanonicalMarket.accountHelpSentences[figureId] == figureId.helpText(postExpirationLabel: "Dec 18"))
+            #expect(CanonicalMarket.accountHelpSentences[figureId] == figureId.helpText(lookAheadAtLabel: "4:00 PM", postExpirationLabel: "Dec 18"))
         }
 
         // Exact KD-FIX §3 day P&Ls and unrealized P&Ls across all 8 positions.

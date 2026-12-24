@@ -200,8 +200,8 @@ struct T26CalculationsTests {
         #expect(statsAt940.low == 82.80)
         #expect(statsAt940.close == 85.00)
         #expect(statsAt940.volume == 30_000)
-        // VWAP = (10,000 * 83.50 + 20,000 * 84.50) / 30,000 = 2,525,000 / 30,000 = 84.17
-        #expect(statsAt940.vwap == 84.17)
+        // VWAP = (10,000 * 83.50 + 20,000 * 84.50) / 30,000 = 2,525,000 / 30,000, with the four places of a price under a dollar (A75).
+        #expect(statsAt940.vwap == 84.1667)
         #expect(statsAt940.change == 3.00)
         #expect(statsAt940.changePercent == 3.66)
 

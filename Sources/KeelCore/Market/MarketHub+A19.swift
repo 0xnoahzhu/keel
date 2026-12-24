@@ -251,42 +251,56 @@ extension KeelStore {
 // MARK: - A19: Figures That Move While a Chain Is on Screen
 
 extension OptionExpirationSpec {
-    /// The same expiry with its days counted from `today`.
-    func counted(from today: TradeDate) -> OptionExpirationSpec {
-        let days = max(0, tradeDate.calendarDays(from: today))
-        guard days != dte else { return self }
+    /// The same expiry with its days and its expected move at `now` and at the price of now. Without a volatility the move stays as
+    /// it came.
+    func counted(at now: Date, spot: Double?) -> OptionExpirationSpec {
+        let days = OptionExpiryTime.daysLeft(until: tradeDate, at: now)
+        var move = (dollars: expectedMove, percent: expectedMovePercent)
+        if let volatility, let spot, spot > 0 {
+            move = OptionExpiryTime.expectedMove(
+                spot: spot, volatility: volatility, years: OptionExpiryTime.yearsLeft(until: tradeDate, at: now)
+            )
+        }
+        guard days != dte || move != (expectedMove, expectedMovePercent) else { return self }
         return OptionExpirationSpec(
             id: id,
             tradeDate: tradeDate,
             dte: days,
             kind: kind,
-            expectedMove: expectedMove,
-            expectedMovePercent: expectedMovePercent,
+            expectedMove: move.dollars,
+            expectedMovePercent: move.percent,
             spansEarnings: spansEarnings,
             strikes: strikes,
             multiplier: multiplier,
             tradingClass: tradingClass,
             lastTradeMinuteET: lastTradeMinuteET,
-            lastTradeTimeLabel: lastTradeTimeLabel
+            lastTradeTimeLabel: lastTradeTimeLabel,
+            volatility: volatility
         )
     }
 }
 
 extension OptionChainSnapshot {
-    /// The chain at the price of now, with the days left from `today` and the rank from IB's history of the volatility.
-    func atThisMoment(spot: Double?, today: TradeDate, rank: Int?) -> OptionChainSnapshot {
+    /// The chain at the price of now, with the days left and the expected move at `now` and the rank from IB's history of the volatility.
+    func atThisMoment(spot: Double?, now: Date, rank: Int?) -> OptionChainSnapshot {
         let old = chain
         let price = spot.flatMap { $0 > 0 ? $0 : nil } ?? old.spot
-        let days = old.expiryDate.map { max(0, $0.calendarDays(from: today)) } ?? old.dte
+        let days = old.expiryDate.map { OptionExpiryTime.daysLeft(until: $0, at: now) } ?? old.dte
         let ranked = rank ?? old.ivRank
-        guard price != old.spot || days != old.dte || ranked != old.ivRank else { return self }
-        let rows = price == old.spot ? old.rows : old.rows.map { row in
+        var move = old.expectedMove
+        if let expiry = old.expiryDate, old.impliedVolatility > 0, price > 0 {
+            move = OptionExpiryTime.expectedMove(
+                spot: price, volatility: old.impliedVolatility, years: OptionExpiryTime.yearsLeft(until: expiry, at: now)
+            ).dollars
+        }
+        guard price != old.spot || days != old.dte || ranked != old.ivRank || move != old.expectedMove else { return self }
+        let rows = price == old.spot && move == old.expectedMove ? old.rows : old.rows.map { row in
             OptionChainRow(
                 strike: row.strike,
                 call: row.call,
                 put: row.put,
                 spot: price,
-                expectedMove: old.expectedMove,
+                expectedMove: move,
                 isAdjustedNonStandard: row.isAdjustedNonStandard
             )
         }
@@ -300,7 +314,7 @@ extension OptionChainSnapshot {
                 spot: price,
                 impliedVolatility: old.impliedVolatility,
                 ivRank: ranked,
-                expectedMove: old.expectedMove,
+                expectedMove: move,
                 strikeStep: old.strikeStep,
                 rows: rows,
                 atmIndex: price == old.spot ? old.atmIndex : nil

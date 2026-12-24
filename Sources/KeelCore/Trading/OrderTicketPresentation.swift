@@ -79,7 +79,7 @@ extension OrderTicketViewModel {
             parts.append("Delta \(KeelFormat.decimal(delta))")
         }
         if let expiry = TradeDate(yyyymmdd: option.expiry) {
-            parts.append(phrases.daysLeft(expiry.calendarDays(from: EasternWallTime(date: environment.now).calendarDate)))
+            parts.append(phrases.daysLeft(OptionExpiryTime.daysLeft(until: expiry, at: environment.now)))
         }
         return parts.joined(separator: " \u{00B7} ")
     }
@@ -679,19 +679,8 @@ extension OrderTicketViewModel {
         return blockingProblems.first
     }
 
-    /// The range that the preview of the review shows as well.
-    private var commissionText: String {
-        let estimate = TicketCalculator.estimateWhatIf(
-            draft,
-            quote: environment.quote,
-            account: environment.account,
-            rule: environment.priceIncrementRule,
-            position: environment.position,
-            now: environment.now
-        )
-        let low = KeelFormat.usd(estimate.commissionMin), high = KeelFormat.usd(estimate.commissionMax)
-        return low == high ? t("review.preview.about", low) : t("review.preview.range", low, high)
-    }
+    /// Keel's range, until IBKR's figure takes its place in the review.
+    private var commissionText: String { phrases.commission(metrics.commission.low, metrics.commission.high) }
 
     private var impactCells: [TicketImpactCell] {
         let isUnknown = hasPriceProblem || metrics.shares == 0
@@ -709,9 +698,6 @@ extension OrderTicketViewModel {
         let afterText = isOption
             ? "\(KeelFormat.quantity(after.quantity)) \(t(abs(after.quantity) == 1 ? "ticket.word.contract" : "ticket.word.contracts"))"
             : "\(KeelFormat.quantity(after.quantity)) \(draft.contract.symbol)"
-        // IBKR has not said what the account can buy for: then nobody can say what is left of it.
-        let buyingPowerAfterText = environment.account.missing.contains(.buyingPower)
-            ? KeelFormat.emDash : KeelFormat.decimal(metrics.buyingPowerAfter)
         var cells = [
             cell("amount", KeelFormat.usd(metrics.notional), isOption
                 ? "\(phrases.price(metrics.price)) \u{00D7} \(draft.contract.multiplier) \u{00D7} \(KeelFormat.integer(metrics.shares))"
@@ -719,11 +705,12 @@ extension OrderTicketViewModel {
             cell("position", after.quantity == 0 ? t("ticket.impact.flat") : afterText,
                  after.quantity == 0 ? "" : t("ticket.impact.average", KeelFormat.averagePrice(after.averagePrice, isOption: isOption)))
         ]
+        let estimate = metrics.buyingPowerAfter == nil ? "" : t("phrase.estimate")
         if isOption {
             if !isBuying, after.quantity < 0 {
                 cells.append(cell("margin", t("ticket.impact.inReview"), environment.previewName))
             } else {
-                cells.append(cell("buyingPower", buyingPowerAfterText, t("phrase.estimate")))
+                cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter), estimate))
             }
             let rate = TicketCalculator.optionCommissionPerContract
             cells.append(cell(
@@ -731,7 +718,7 @@ extension OrderTicketViewModel {
             ))
             return cells
         }
-        cells.append(cell("buyingPower", buyingPowerAfterText))
+        cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter), estimate))
         if let risk = metrics.riskDollars {
             cells.append(cell(
                 "loss",
@@ -749,13 +736,10 @@ extension OrderTicketViewModel {
                 tone: .up
             ))
         }
-        cells.append(cell("commission", commissionText))
-        let margin = TicketCalculator.stockInitialMarginChange(
-            contract: draft.contract,
-            side: draft.side,
-            heldQuantity: environment.heldQuantity,
-            orderQuantity: metrics.shares,
-            price: metrics.price
+        cells.append(cell("commission", commissionText, t("phrase.estimate")))
+        let margin = OrderEstimates.stockMarginChange(
+            contract: draft.contract, side: draft.side, held: environment.heldQuantity, quantity: metrics.shares, price: metrics.price,
+            account: environment.account
         )
         cells.append(cell("margin", KeelFormat.signed(margin), t("phrase.estimate")))
         if draft.tradingHours != .regular {

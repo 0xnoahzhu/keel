@@ -1099,14 +1099,7 @@ extension OrderReviewViewModel {
         var outside: String?
         var refusal: OrderPreviewRefusal?
         func commission(_ low: Double?, _ high: Double?) -> OrderReviewRow {
-            let figures = [low, high].compactMap(\.self).map { KeelFormat.usd($0) }
-            let value: String
-            switch (figures.first, figures.last) {
-            case (let low?, let high?) where low != high: value = t("review.preview.range", low, high)
-            case (let only?, _): value = t("review.preview.about", only)
-            default: value = KeelFormat.emDash
-            }
-            return OrderReviewRow(id: "commission", label: t("ticket.impact.commission"), value: value)
+            OrderReviewRow(id: "commission", label: t("ticket.impact.commission"), value: phrases.commission(low, high))
         }
         switch answer {
         case .asking:
@@ -1179,7 +1172,7 @@ extension OrderReviewViewModel {
                 tone: cell.tone
             )
         }
-        let change = preview.flatMap { $0.initMarginChange ?? zipDifference($0.initMarginBefore, $0.initMarginAfter) }
+        let change = preview.flatMap { OrderEstimates.change($0.initMarginChange, $0.initMarginBefore, $0.initMarginAfter) }
         return cells.map { cell in
             switch cell.id {
             case "margin":
@@ -1188,10 +1181,13 @@ extension OrderReviewViewModel {
             case "outsideMargin":
                 return filled(cell, preview?.initMarginAfterOutsideRth.map { KeelFormat.usd($0) })
             case "buyingPower":
-                // The margin that buying back a short option sets free: only IBKR knows how much was held for it.
-                guard let change, change < 0, let draft = reviewedDraft, draft.isOption, draft.side == .buy, heldAtReview < 0 else { return cell }
-                guard !environment.account.missing.contains(.buyingPower) else { return filled(cell, KeelFormat.emDash) }
-                return filled(cell, KeelFormat.usd(environment.account.buyingPower - 4 * change))
+                // Without an answer Keel's own estimate stays. With one it goes, also when IBKR left out what it could be reckoned from.
+                guard let preview else { return cell }
+                return filled(cell, OrderEstimates.buyingPower(of: environment.account, after: preview).map { KeelFormat.decimal($0) })
+            case "commission":
+                let low = preview?.commissionMin ?? preview?.commission, high = preview?.commissionMax ?? preview?.commission
+                guard low != nil || high != nil else { return cell }
+                return filled(cell, phrases.commission(low, high))
             default:
                 return cell
             }
@@ -1200,7 +1196,7 @@ extension OrderReviewViewModel {
 
     private func marginRows(_ preview: OrderWhatIfPreview) -> [OrderReviewMarginRow] {
         func row(_ id: String, _ before: Double?, _ change: Double?, _ after: Double?) -> OrderReviewMarginRow? {
-            guard let change = change ?? zipDifference(before, after) else { return nil }
+            guard let change = OrderEstimates.change(change, before, after) else { return nil }
             return OrderReviewMarginRow(
                 id: id,
                 label: t("review.preview.\(id)"),
@@ -1214,11 +1210,6 @@ extension OrderReviewViewModel {
             row("maintenance", preview.maintMarginBefore, preview.maintMarginChange, preview.maintMarginAfter),
             row("equity", preview.equityWithLoanBefore, preview.equityWithLoanChange, preview.equityWithLoanAfter)
         ].compactMap(\.self)
-    }
-
-    private func zipDifference(_ before: Double?, _ after: Double?) -> Double? {
-        guard let before, let after else { return nil }
-        return after - before
     }
 
     public var footer: OrderReviewFooterSection {

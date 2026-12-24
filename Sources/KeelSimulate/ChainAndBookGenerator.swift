@@ -159,7 +159,8 @@ public enum ChainAndBookGenerator: Sendable {
                 strikes: strikes,
                 multiplier: 100,
                 tradingClass: normalized,
-                lastTradeMinuteET: closeMinute
+                lastTradeMinuteET: closeMinute,
+                volatility: iv
             )
         }
     }

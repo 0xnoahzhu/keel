@@ -58,7 +58,7 @@ public enum BlackScholes: Sendable {
         currentMinuteET: Int,
         regularCloseMinuteET: Int = 960
     ) -> Double {
-        let intradayFraction = Double(max(0, regularCloseMinuteET - currentMinuteET)) / 1_440.0
+        let intradayFraction = Double(regularCloseMinuteET - currentMinuteET) / 1_440.0
         return max(0.0, (Double(max(0, dte)) + intradayFraction) / 365.0)
     }
 
@@ -324,23 +324,17 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
     /// Computes an `OptionExpirySummary` from underlying `spot`, `impliedVolatility`, and optional stock `earnings` (`DATA-KIT.md`).
     public static func make(
         tradeDate: TradeDate,
-        referenceDate: TradeDate,
+        now: Date,
         spot: Double,
         impliedVolatility: Double,
-        currentMinuteET: Int,
         earnings: EarningsEstimate? = nil,
         schedule: SessionSchedule = .usEquities
     ) -> OptionExpirySummary {
-        let dte = max(0, tradeDate.calendarDays(from: referenceDate))
-        let refCloseMinute = schedule.regularCloseMinute(on: referenceDate) ?? schedule.defaultRegularCloseMinute
-        let T = BlackScholes.timeToExpiryYears(
-            dte: dte,
-            currentMinuteET: currentMinuteET,
-            regularCloseMinuteET: refCloseMinute
+        let dte = OptionExpiryTime.daysLeft(until: tradeDate, at: now)
+        let move = OptionExpiryTime.expectedMove(
+            spot: spot, volatility: impliedVolatility,
+            years: OptionExpiryTime.yearsLeft(until: tradeDate, at: now, schedule: schedule)
         )
-        let rawEM = max(0.0, spot * max(0.0, impliedVolatility) * T.squareRoot())
-        let em = (rawEM * 100.0).rounded() / 100.0
-        let emPct = spot > 0 ? (((rawEM / spot) * 100.0) * 100.0).rounded() / 100.0 : 0.0
         let spansEarn: Bool
         if let earnings {
             spansEarn = dte > earnings.daysToEarnings
@@ -354,8 +348,8 @@ public struct OptionExpirySummary: Sendable, Hashable, Codable, Identifiable {
             tradeDate: tradeDate,
             dte: dte,
             kind: OptionExpiryKind.classify(tradeDate, schedule: schedule),
-            expectedMove: em,
-            expectedMovePercent: emPct,
+            expectedMove: move.dollars,
+            expectedMovePercent: move.percent,
             spansEarnings: spansEarn,
             lastTradeMinuteET: expiryCloseMinute,
             lastTradeTimeLabel: lastTradeLabel

@@ -154,24 +154,12 @@ public enum PeekOrderAndFillKinds: Sendable {
 
         // Position after fill
         let fillRefPx = rawPrimaryPx ?? lastPx
-        let sharesAfterFill: Decimal = {
-            guard !isOptionOrCombo else { return 0 }
-            let delta = isBuy ? remainingQty : -remainingQty
-            return (stockPosition?.quantity ?? 0) + delta
-        }()
-        let avgAfterFill: Double = {
-            guard !isOptionOrCombo else { return fillRefPx }
-            guard let pos = stockPosition else { return fillRefPx }
-            if isBuy && pos.quantity > 0 && (pos.quantity + remainingQty) > 0 {
-                return (pos.averagePrice * Double(pos.quantity) + fillRefPx * Double(remainingQty))
-                    / Double(pos.quantity + remainingQty)
-            }
-            if !isBuy && pos.quantity < 0 && (abs(pos.quantity) + remainingQty) > 0 {
-                return (pos.averagePrice * Double(abs(pos.quantity)) + fillRefPx * Double(remainingQty))
-                    / Double(abs(pos.quantity) + remainingQty)
-            }
-            return pos.averagePrice
-        }()
+        let afterFill = OrderEstimates.position(
+            held: stockPosition?.quantity ?? 0, averagePrice: stockPosition?.averagePrice ?? 0, side: order.side,
+            quantity: remainingQty, price: fillRefPx
+        )
+        let sharesAfterFill: Decimal = isOptionOrCombo ? 0 : afterFill.quantity
+        let avgAfterFill: Double = isOptionOrCombo ? fillRefPx : sharesAfterFill == 0 ? .nan : afterFill.averagePrice
 
         // Stage levels & markers
         var levels: [PeekStageLevelSpec] = [
@@ -461,14 +449,15 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         )
         if !isOptionOrCombo {
-            let estCommMin = max(1.00, Double(remainingQty) * 0.0035)
-            let estCommMax = notionalCost.isFinite ? max(1.00, min(Double(remainingQty) * 0.0085, notionalCost * 0.01)) : .nan
+            // The same estimate as in the order window, for what is still to fill.
+            let commission = OrderEstimates.stockCommission(shares: remainingQty.wholeShares, price: fillRefPx, side: order.side)
             ifFillsRows.append(
                 PeekStageBuilder.textFact(
                     id: "dif-comm",
-                    label: "Commission, IB est.",
-                    value: "\(KeelFormat.decimal(estCommMin, decimals: 2)) \u{2013} \(KeelFormat.decimal(estCommMax.isFinite ? max(estCommMin, estCommMax) : .nan, decimals: 2))",
-                    tooltip: "IB\u{2019}s estimate from the order preview (what-if)"
+                    label: "Commission, Keel est.",
+                    value: commission == .none
+                        ? KeelFormat.emDash
+                        : "\(KeelFormat.decimal(commission.low, decimals: 2)) \u{2013} \(KeelFormat.decimal(commission.high, decimals: 2))"
                 )
             )
         }

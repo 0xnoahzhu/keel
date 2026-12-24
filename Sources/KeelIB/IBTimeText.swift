@@ -32,26 +32,13 @@ public enum IBTimeText {
             + "\(twoDigits(wall.second)) US/Eastern"
     }
 
-    /// The moment a person means with a time of day (`"9:35 AM"`, `"14:30"`) on the trade date that runs at `now`: from 8:00 PM on
-    /// that is the evening before. A text with a date is that date.
+    /// The moment a person means with a time of day (`"9:35 AM"`, `"14:30"`), as `TypedTime` reads it for the order window too. A text
+    /// with a date is that date.
     public static func moment(typed raw: String, now: Date) -> Date? {
-        if let full = moment(raw) { return full }
-        guard let minute = minuteOfDay(typed: raw) else { return nil }
-        let tradeDate = SessionSchedule.usEquities.tradeDate(at: now)
-        let evening = SessionSchedule.usEquities.tradeDate(at: tradeDate.easternDate(minuteOfDay: 1_200)) > tradeDate ? 1_200 : 1_440
-        return (minute >= evening ? tradeDate.addingCalendarDays(-1) : tradeDate).easternDate(minuteOfDay: minute)
+        moment(raw) ?? TypedTime.moment(of: raw, now: now)
     }
 
-    public static func minuteOfDay(typed raw: String) -> Int? {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().replacingOccurrences(of: "\u{202F}", with: " ")
-        let isAfternoon = text.hasSuffix("PM")
-        let isMorning = text.hasSuffix("AM")
-        let clock = (isAfternoon || isMorning ? String(text.dropLast(2)) : text).trimmingCharacters(in: .whitespaces)
-        guard let (minute, _) = clockParts(clock[...]) else { return nil }
-        guard isAfternoon || isMorning else { return minute }
-        guard (60..<780).contains(minute) else { return nil }
-        return minute % 720 + (isAfternoon ? 720 : 0)
-    }
+    public static func minuteOfDay(typed raw: String) -> Int? { TypedTime.minuteOfDay(raw) }
 
     /// The day in `"20261211"`, `"20261211 16:00:00 US/Eastern"`, `"2026-12-11"`, `"Dec 11"`, `"Fri, Dec 11"` or `"Dec 11 2027"`. A day without a
     /// year is the next one of that name.

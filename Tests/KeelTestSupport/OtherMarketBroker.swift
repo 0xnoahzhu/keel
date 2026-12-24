@@ -846,12 +846,11 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         return dates.map { td in
             let summary = OptionExpirySummary.make(
                 tradeDate: td,
-                referenceDate: Self.referenceTradeDate,
+                now: Self.referenceTradeDate.easternDate(minuteOfDay: 640),
                 spot: spot,
-                impliedVolatility: seed.impliedVol,
-                currentMinuteET: 640
+                impliedVolatility: seed.impliedVol
             )
-            return OptionExpirationSpec(summary: summary, strikes: strikes)
+            return OptionExpirationSpec(summary: summary, strikes: strikes, volatility: seed.impliedVol)
         }
     }
 

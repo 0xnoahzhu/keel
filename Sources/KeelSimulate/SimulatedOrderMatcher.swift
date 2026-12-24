@@ -1428,7 +1428,7 @@ public enum SimulatedOrderMatcher: Sendable {
     }
 
     /// Parses either a full IB Eastern date-time (`"20261207 10:00:00 US/Eastern"`, `"20261207-10:00:00"`, `"2026-12-07 10:00"`)
-    /// or an Eastern time-of-day (`"9:35 AM"`, `"14:30"`) anchored to `anchorDate`'s active `HOURS-SPEC` trade date (`8:00 PM` ET roll).
+    /// or an Eastern time-of-day (`"9:35 AM"`, `"14:30"`) typed at `anchorDate`, read as the real broker does it (`TypedTime`).
     internal static func resolveEasternTimeSpecification(
         _ raw: String,
         anchorDate: Date
@@ -1437,12 +1437,8 @@ public enum SimulatedOrderMatcher: Sendable {
         if let explicitDate = parsed.calendarDate {
             return explicitDate.easternDate(minuteOfDay: parsed.minuteET, second: parsed.second)
         }
-        let tradeDate = SessionSchedule.usEquities.tradeDate(at: anchorDate)
-        let isPriorEveningSession = parsed.minuteET >= 1_200
-        let targetCalendarDate = isPriorEveningSession
-            ? tradeDate.addingCalendarDays(-1)
-            : tradeDate
-        return targetCalendarDate.easternDate(minuteOfDay: parsed.minuteET, second: parsed.second)
+        return TypedTime.moment(of: KeelFormat.timeOfDay(minute: parsed.minuteET), now: anchorDate)?
+            .addingTimeInterval(TimeInterval(parsed.second))
     }
 
     internal static func parseEasternDateAndClock(

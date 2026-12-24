@@ -38,7 +38,44 @@ struct IBMapperTests {
         #expect(IBBroker.newsMoment("2026-12-22 08:20:41.0") == IBTimeText.moment("20261222-08:20:41"))
     }
 
+    @Test("A75: an evening time typed by day goes out as tonight, as the order window says it")
+    func typedEvening() throws {
+        let wednesday = TradeDate(year: 2026, month: 12, day: 9)
+        let now = wednesday.easternDate(minuteOfDay: 840)
+        for (typed, minute) in [("9:30 PM", 1_290), ("8:30 PM", 1_230), ("3:00 PM", 900)] {
+            let request = BrokerOrderRequest(
+                contract: Self.apple, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 200, tif: .gtc, goodAfterTime: typed
+            )
+            let order = try IBOrderMapper.wireOrder(for: request, account: "DU0000000", now: now)
+            #expect(order.goodAfterTime == IBTimeText.eastern(wednesday.easternDate(minuteOfDay: minute)))
+            #expect(IBTimeText.moment(typed: typed, now: now) == TypedTime.moment(of: typed, now: now))
+        }
+        #expect(IBTimeText.moment(typed: "20261222 12:00:00 US/Eastern", now: now) == IBTimeText.moment("20261222 12:00:00 US/Eastern"))
+    }
+
     // MARK: - Hours
+
+    @Test("A75: an index with hours in Central time is open from 9:30 to 16:00 in New York")
+    func hoursOfAnotherZone() throws {
+        var wire = IBWireContract()
+        wire.conId = 416_904
+        wire.symbol = "SPX"
+        wire.secType = "IND"
+        wire.exchange = "CBOE"
+        wire.currency = "USD"
+        var details = IBWireContractDetails()
+        details.timeZoneId = "US/Central"
+        details.tradingHours = "20261222:0830-20261222:1500"
+        details.liquidHours = "20261222:0830-20261222:1500"
+        let index = try IBContractMapper.contract(from: wire, details: details)
+        #expect(index.liquidHours == "20261222:0930-20261222:1600")
+        let day = TradeDate(year: 2026, month: 12, day: 22)
+        let hours = index.sessionSchedule()
+        #expect(hours.session(at: day.easternDate(minuteOfDay: 569)) == .closed)
+        #expect(hours.session(at: day.easternDate(minuteOfDay: 570)) == .regular)
+        #expect(hours.session(at: day.easternDate(minuteOfDay: 959)) == .regular)
+        #expect(hours.session(at: day.easternDate(minuteOfDay: 961)) == .closed)
+    }
 
     @Test("Hours: a flag for the hours before and after the day, one for 24/7, and the exchange EARLY for the hours another program chose")
     func hours() throws {

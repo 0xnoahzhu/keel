@@ -2326,6 +2326,11 @@ internal enum ChartOverlays {
         for price in [highest, model.lastPrice ?? model.bars.last?.close].compactMap(\.self) where price.isFinite {
             needed = max(needed, width(price, lead: 12))
         }
+        // `78h 00m` on a weekend is wider than the price above it (A75). Every digit counts as wide as a 0, so the axis stands still.
+        if style == .full || style == .tile, let countdown = model.countdownText, !countdown.isEmpty {
+            let widest = String(countdown.map { $0.isNumber ? "0" : $0 })
+            needed = max(needed, KeelTypography.measureSingleLine(widest, font: font).width + 12)
+        }
         for line in model.lines where line.price.isFinite {
             guard line.tagPlacement == .priceAxis || (line.tagPlacement == .automatic && style == .alert && line.tone == .alert) else {
                 continue

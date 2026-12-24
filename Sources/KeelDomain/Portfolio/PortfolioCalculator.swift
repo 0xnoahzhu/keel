@@ -523,7 +523,14 @@ public struct PositionRow: Sendable, Hashable, Codable, Identifiable {
 
 /// Aggregated subtotal or portfolio-wide total across a slice of `PositionRow`s (`DATA-KIT.md` `KD.totals`).
 public struct PortfolioTotals: Sendable, Hashable, Codable {
+    /// The sums of which a part can be unknown.
+    public enum Sum: String, Sendable, Hashable, Codable, CaseIterable {
+        case marketValue, dayPnL, unrealizedPnL, percentOfNetLiquidation, betaWeightedDelta
+    }
+
     public let count: Int
+    /// How many positions have no figure for a sum: they are not in it (`A75`).
+    public let missing: [Sum: Int]
     public let marketValue: Double
     public let stockValue: Double
     public let optionValue: Double
@@ -544,8 +551,10 @@ public struct PortfolioTotals: Sendable, Hashable, Codable {
         unrealizedPnL: Double,
         percentOfNetLiquidation: Double,
         betaWeightedDelta: Double,
-        estimatedMaintenanceMargin: Double
+        estimatedMaintenanceMargin: Double,
+        missing: [Sum: Int] = [:]
     ) {
+        self.missing = missing
         self.count = count
         self.marketValue = marketValue
         self.stockValue = stockValue
@@ -557,6 +566,9 @@ public struct PortfolioTotals: Sendable, Hashable, Codable {
         self.betaWeightedDelta = betaWeightedDelta
         self.estimatedMaintenanceMargin = estimatedMaintenanceMargin
     }
+
+    /// Whether any position has a figure for `sum`. Without one there is no sum, and not one of zero.
+    public func isKnown(_ sum: Sum) -> Bool { count == 0 || (missing[sum] ?? 0) < count }
 }
 
 /// Positions grouped under a single underlying symbol (`NVDA` = shares + options on `NVDA`, `FEATURE-SPEC.md` §2).
@@ -848,6 +860,7 @@ public enum PortfolioCalculator: Sendable {
         betasBySymbol: [String: Double] = [:],
         dailyBarsBySymbol: [String: [Bar]] = [:],
         referenceTradeDate: TradeDate,
+        now: Date? = nil,
         usesStoredValuation: Bool = false
     ) -> [PositionRow] {
         var resolvedBetas: [String: Double] = [:]
@@ -1076,7 +1089,8 @@ public enum PortfolioCalculator: Sendable {
 
             let dte: Int?
             if let optSpec = contract.option, let expDate = TradeDate(yyyymmdd: optSpec.expiry) {
-                dte = expDate.calendarDays(from: referenceTradeDate)
+                // The fills count by the trade date, the days to an expiry by the calendar.
+                dte = now.map { OptionExpiryTime.days(until: expDate, at: $0) } ?? expDate.calendarDays(from: referenceTradeDate)
             } else {
                 dte = nil
             }
@@ -1255,8 +1269,14 @@ public enum PortfolioCalculator: Sendable {
         var pct = Decimal.zero
         var bwd = Decimal.zero
         var mm = Decimal.zero
+        var missing: [PortfolioTotals.Sum: Int] = [:]
 
         for row in rows {
+            let figures: [(PortfolioTotals.Sum, Double?)] = [
+                (.marketValue, row.marketValue), (.dayPnL, row.dayPnL), (.unrealizedPnL, row.unrealizedPnL),
+                (.percentOfNetLiquidation, row.percentOfNetLiquidation), (.betaWeightedDelta, row.betaWeightedDelta)
+            ]
+            for (sum, figure) in figures where figure == nil { missing[sum, default: 0] += 1 }
             let rowMV = exactDecimal(row.marketValue ?? 0.0)
             mv += rowMV
             if row.isOption {
@@ -1282,7 +1302,8 @@ public enum PortfolioCalculator: Sendable {
             unrealizedPnL: roundDecimalToDouble(unr, decimals: 2),
             percentOfNetLiquidation: roundDecimalToDouble(pct, decimals: 2),
             betaWeightedDelta: roundDecimalToDouble(bwd, decimals: 1),
-            estimatedMaintenanceMargin: roundDecimalToDouble(mm, decimals: 2)
+            estimatedMaintenanceMargin: roundDecimalToDouble(mm, decimals: 2),
+            missing: missing
         )
     }
 

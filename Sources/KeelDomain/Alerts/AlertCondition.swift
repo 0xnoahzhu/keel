@@ -545,7 +545,7 @@ public struct AlertSubjectContext: Sendable, Hashable {
         return (raw * 100.0).rounded() / 100.0
     }
 
-    /// Computed days to expiration from `optionDaysToExpiry` or calendar difference between `option.expiry` and `currentTradeDate`.
+    /// The days to the expiry as `OptionExpiryTime` counts them at the moment of the caller; without them, from `currentTradeDate`.
     public var resolvedDaysToExpiry: Int {
         if let optionDaysToExpiry {
             return max(0, optionDaysToExpiry)

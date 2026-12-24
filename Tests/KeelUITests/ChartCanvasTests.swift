@@ -99,7 +99,7 @@ struct ChartCanvasTests {
     ) -> (model: ChartCanvasModel, size: CGSize) {
         let lastPx = data.quote.last ?? data.bars5m.last?.close ?? 184.35
         let prevClose = data.quote.previousClose ?? 178.39
-        let countdown = ChartGeometry.countdown(interval: .minute5, minuteOfDay: 832.0)
+        let countdown = ChartGeometry.countdown(interval: .minute5, at: TestClock.canonicalNow)
 
         let canonicalLines: [ChartTaggedLine] = [
             ChartTaggedLine(
@@ -1155,5 +1155,22 @@ struct ChartCanvasTests {
         canvas.needsDisplay = false
         canvas.model = model
         #expect(!canvas.needsDisplay)
+    }
+
+    @Test("A75: the time to the close stands whole under the price, `78h 00m` on a weekend too", arguments: [ChartStyle.full, .tile])
+    func longCountdownIsWhole(style: ChartStyle) async throws {
+        let view = ChartCanvasView(
+            frame: CGRect(x: 0, y: 0, width: 480, height: 300),
+            model: ChartCanvasModel(
+                bars: try await loadCanonicalNVDA().bars5m, interval: .day1, seriesMode: .candles, sessionLabels: englishSessionLabels,
+                previousClose: 178.39, lastPrice: 184.39, countdownText: "78h 00m"
+            ),
+            style: style
+        )
+        let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        DrawnTextRecorder.start()
+        view.cacheDisplay(in: view.bounds, to: picture)
+        let text = try #require(DrawnTextRecorder.stop().first { $0.text == "78h 00m" })
+        #expect(text.neededSize.width <= text.availableSize.width + 0.5)
     }
 }

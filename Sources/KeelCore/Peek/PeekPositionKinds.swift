@@ -564,7 +564,7 @@ public enum PeekPositionKinds: Sendable {
         let expiryCode = optSpec?.expiry ?? ""
         let currentTD = context.clock.tradeDate
         let expiryTD = TradeDate(yyyymmdd: expiryCode) ?? currentTD
-        let dte = max(0, expiryTD.calendarDays(from: currentTD))
+        let dte = OptionExpiryTime.daysLeft(until: expiryTD, at: context.clock.timestamp)
         let expShort = expiryTD.shortLabel
         let expLabel = expiryTD.label
 
@@ -686,10 +686,12 @@ public enum PeekPositionKinds: Sendable {
         // Time-left calendar-day strip (`optionpos-time.html`)
         var dayCells: [PeekOptionDayCellViewModel] = []
         var tradingDaysCount = 0
-        for step in 0...max(0, expiryTD.calendarDays(from: currentTD)) {
-            let date = currentTD.addingCalendarDays(step)
+        let today = context.clock.calendarDate
+        for step in 0...dte {
+            let date = today.addingCalendarDays(step)
             let isTrading = context.clock.schedule.isTradingDay(date)
-            if isTrading {
+            // From 8 PM on, today is a trading day that is over.
+            if isTrading, date >= currentTD {
                 tradingDaysCount += 1
             }
             dayCells.append(
@@ -697,11 +699,11 @@ public enum PeekPositionKinds: Sendable {
                     date: date,
                     isTradingDay: isTrading,
                     isToday: step == 0,
-                    isExpiryDay: date == max(expiryTD, currentTD)
+                    isExpiryDay: date == max(expiryTD, today)
                 )
             )
         }
-        let expCloseMinute = context.clock.closeMinuteET(on: max(expiryTD, currentTD))
+        let expCloseMinute = context.clock.closeMinuteET(on: max(expiryTD, today))
         let expCloseTimeText = KeelFormat.timeOfDay(minute: expCloseMinute)
         let timeStrip = PeekOptionTimeLeftStripViewModel(
             label: "Time left",
@@ -765,7 +767,8 @@ public enum PeekPositionKinds: Sendable {
             positions: [position],
             quotesBySymbol: [und: q],
             account: context.account,
-            referenceTradeDate: currentTD
+            referenceTradeDate: currentTD,
+            now: context.clock.timestamp
         )
         let pinRisk = riskAlerts.first(where: { $0.kind == .pinRisk })
 

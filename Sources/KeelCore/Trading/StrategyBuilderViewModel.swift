@@ -272,15 +272,8 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
         )
     }
 
-    /// The store's clock in minutes of the day the chain counts its days from: on the evening before, the trade date of
-    /// tomorrow has begun and the minute is below zero.
-    private var minuteNow: Int {
-        let wall = EasternWallTime(date: environment.now)
-        guard let chain = leadingChain, let expiry = TradeDate(yyyymmdd: String(chain.expiryId.prefix(8))) else {
-            return wall.minuteOfDay
-        }
-        return wall.minuteOfDay + 1_440 * wall.calendarDate.calendarDays(from: expiry.addingCalendarDays(-chain.dte))
-    }
+    /// The minute of the day in New York, whose date the days of the chain are counted from.
+    private var minuteNow: Int { EasternWallTime(date: environment.now).minuteOfDay }
 
     /// The volatility of the legs, by their size. Nil when IBKR gives none.
     private var averageVolatility: Double? {

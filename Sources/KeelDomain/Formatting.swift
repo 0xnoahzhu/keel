@@ -107,15 +107,16 @@ public enum KeelFormat: Sendable {
     public static func volume(_ value: Double?) -> String {
         guard let value, value.isFinite else { return emDash }
         let magnitude = abs(value)
-        if magnitude >= 1e9 {
+        // The limits are where the smaller unit would be written as 1000.
+        if magnitude >= 999_995_000 {
             let sign = value < 0 ? minusSign : ""
             return sign + roundMagnitudeDigits(magnitude / 1e9, decimals: 2).formatted + "B"
         }
-        if magnitude >= 1e6 {
+        if magnitude >= 999_950 {
             let sign = value < 0 ? minusSign : ""
             return sign + roundMagnitudeDigits(magnitude / 1e6, decimals: 2).formatted + "M"
         }
-        if magnitude >= 1e3 {
+        if magnitude >= 999.5 {
             let sign = value < 0 ? minusSign : ""
             return sign + roundMagnitudeDigits(magnitude / 1e3, decimals: 1).formatted + "K"
         }

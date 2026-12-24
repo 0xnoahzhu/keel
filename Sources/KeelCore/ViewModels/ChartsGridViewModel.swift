@@ -1537,13 +1537,7 @@ extension KeelStore {
             } else if tileFrozen {
                 countdownText = localizer.string("common.frozen")
             } else {
-                let wallNow = EasternWallTime(date: clock.now)
-                let cd = ChartGeometry.countdown(
-                    interval: effectiveIv.barInterval,
-                    minuteOfDay: Double(wallNow.minuteOfDay) + Double(wallNow.second) / 60.0,
-                    tradeDate: schedule.tradeDate(wallTime: wallNow),
-                    schedule: schedule
-                )
+                let cd = ChartGeometry.countdown(interval: effectiveIv.barInterval, at: clock.now, schedule: schedule)
                 countdownText = cd.isEmpty ? nil : cd
             }
 

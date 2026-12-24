@@ -416,7 +416,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
                 focusUnderlyingSymbol: focusSymbol,
                 ivShiftPoints: accountState.whatIfIVShiftPoints,
                 daysElapsed: accountState.whatIfDaysElapsed,
-                currentMinuteET: EasternWallTime(date: now).minuteOfDay
+                now: now
             )
         } else {
             scenario = nil
@@ -597,7 +597,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         let marginOutlookVM = MarginOutlookPopoverViewModel(
             isOpen: isMarginPopoverOpen,
             lookAheadTitle: localizer.string("account.marginLookAheadTitle"),
-            lookAheadWhenText: projected.figures.lookAhead.map { localizer.format("account.marginLookAheadWhen", $0.atLabel) } ?? "",
+            lookAheadWhenText: projected.figures.lookAhead?.atLabel.map { localizer.format("account.marginLookAheadWhen", $0) } ?? "",
             lookAheadExcessLiquidityText: shown(rawOutlook.lookAheadExcessLiquidityText),
             lookAheadInitialMarginText: shown(rawOutlook.lookAheadInitialMarginText),
             lookAheadMaintenanceMarginText: shown(rawOutlook.lookAheadMaintenanceMarginText),

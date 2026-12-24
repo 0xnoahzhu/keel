@@ -149,8 +149,8 @@ public struct TicketMetrics: Sendable, Hashable, Codable {
     public let percentOfNetLiquidation: Double
     /// Resulting position quantity and average per-share cost after a full fill.
     public let positionAfter: ProjectedPosition
-    /// Estimated buying power remaining after the order.
-    public let buyingPowerAfter: Double
+    /// Keel's estimate of the buying power after the order; `nil` when nothing is known that it could be reckoned from.
+    public let buyingPowerAfter: Double?
     /// Protective stop price (attached bracket or risk-sizing stop; `nil` when none).
     public let protectiveStopPrice: Double?
     /// Dollar loss if price hits `protectiveStopPrice`.
@@ -161,8 +161,8 @@ public struct TicketMetrics: Sendable, Hashable, Codable {
     public let rMultiple: Double?
     /// Signed percentage distance from `price` to `protectiveStopPrice`.
     public let distanceToStopPercent: Double?
-    /// Estimated commission in USD.
-    public let estimatedCommission: Double
+    /// Keel's estimate of the commission in USD.
+    public let commission: CommissionRange
     /// True when `problems` is empty.
     public let isValid: Bool
     /// Blocking problems preventing `Review…`.
@@ -188,13 +188,13 @@ public struct TicketMetrics: Sendable, Hashable, Codable {
         notional: Double,
         percentOfNetLiquidation: Double,
         positionAfter: ProjectedPosition,
-        buyingPowerAfter: Double,
+        buyingPowerAfter: Double?,
         protectiveStopPrice: Double?,
         riskDollars: Double?,
         rewardDollars: Double?,
         rMultiple: Double?,
         distanceToStopPercent: Double?,
-        estimatedCommission: Double,
+        commission: CommissionRange,
         isValid: Bool,
         problems: [String],
         fieldProblems: [OrderFieldProblem],
@@ -216,7 +216,7 @@ public struct TicketMetrics: Sendable, Hashable, Codable {
         self.rewardDollars = rewardDollars
         self.rMultiple = rMultiple
         self.distanceToStopPercent = distanceToStopPercent
-        self.estimatedCommission = estimatedCommission
+        self.commission = commission
         self.isValid = isValid
         self.problems = problems
         self.fieldProblems = fieldProblems
@@ -402,66 +402,25 @@ public enum TicketCalculator: Sendable {
 
         // Position after fill.
         let held = (position?.contract.id == draft.contract.id) ? (position?.quantity ?? 0) : 0
-        let afterQty = held + Decimal(buy ? rest : -rest)
-        let afterAvg: Double
-        if afterQty == 0 {
-            afterAvg = 0.0
-        } else if let position, held != 0, (afterQty > 0) == (held > 0) {
-            let absAfter = abs(Double(afterQty))
-            let absHeld = abs(Double(held))
-            if absAfter > absHeld {
-                let weighted = (position.averagePrice * absHeld + refPrice * Double(rest)) / absAfter
-                afterAvg = round4(weighted)
-            } else {
-                afterAvg = round4(position.averagePrice)
-            }
-        } else {
-            afterAvg = round4(refPrice)
-        }
+        let positionAfter = OrderEstimates.position(
+            held: held, averagePrice: position?.averagePrice ?? 0, side: draft.side, quantity: Decimal(rest), price: refPrice
+        )
 
-        // Buying power & estimated commission.
-        let buyingPowerAfter: Double
-        let estCommission: Double
+        // Buying power and commission, as Keel estimates them.
+        let commission = OrderEstimates.commission(for: draft, units: units, price: refPrice, stockPrice: quote?.last)
+        let fundsTaken: Double
         if isIndex {
-            buyingPowerAfter = account.buyingPower
-            estCommission = 0.0
+            fundsTaken = 0
         } else if isOption || isCombo {
             // Buying back what is short takes no buying power: its margin comes free, how much of it IBKR says in its preview.
             let bought = buy && isOption ? max(0, rest - max(0, -held).wholeShares) : (buy ? rest : 0)
-            buyingPowerAfter = round2(account.buyingPower - Double(bought) * Double(multiplier) * abs(refPrice))
-            let optionContracts: Double
-            let stockShares: Int
-            if isCombo {
-                optionContracts = max(
-                    1.0,
-                    draft.comboLegs.reduce(0.0) { acc, leg in
-                        acc + (leg.contract?.kind == .stock ? 0.0 : Double(leg.ratio) * Double(units))
-                    }
-                )
-                stockShares = draft.comboLegs.reduce(0) { acc, leg in
-                    guard leg.contract?.kind == .stock else { return acc }
-                    return Int(clamping: Int64(acc) + Int64(leg.ratio) * Int64(units))
-                }
-            } else {
-                optionContracts = Double(units)
-                stockShares = 0
-            }
-            let optComm = optionCommission(contracts: Int(optionContracts)).low
-            let stkComm = (stockShares > 0 && (quote?.last ?? 0) > 0)
-                ? stockTieredCommission(shares: stockShares, price: quote?.last ?? 0)
-                : 0.0
-            estCommission = units > 0 ? round2(optComm + stkComm) : 0.0
+            fundsTaken = Double(bought) * Double(multiplier) * abs(refPrice)
         } else {
-            let mgnDelta = stockInitialMarginChange(
-                contract: draft.contract,
-                side: draft.side,
-                heldQuantity: held,
-                orderQuantity: rest,
-                price: refPrice
+            fundsTaken = OrderEstimates.stockMarginChange(
+                contract: draft.contract, side: draft.side, held: held, quantity: rest, price: refPrice, account: account
             )
-            buyingPowerAfter = round2(account.buyingPower - 4.0 * mgnDelta)
-            estCommission = (units > 0 && refPrice > 0) ? stockTieredCommission(shares: units, price: refPrice) : 0.0
         }
+        let buyingPowerAfter = OrderEstimates.buyingPower(of: account, taking: fundsTaken)
 
         if let problem = closingProblem(of: draft, units: rest, held: held) {
             if Decimal(rest) > abs(held) { fieldProblems.append(OrderFieldProblem(field: "qty", text: problem)) }
@@ -490,7 +449,7 @@ public enum TicketCalculator: Sendable {
            let problem = adjustmentProblem(adjustment, side: draft.side, last: quote?.last) {
             appendProblem(problem.text, in: problem.field)
         }
-        if !isIndex && buyingPowerAfter < 0, !account.missing.contains(.buyingPower) {
+        if !isIndex, !account.missing.contains(.buyingPower), buyingPowerAfter.map({ $0 < 0 }) ?? (fundsTaken > 0 && account.buyingPower <= 0) {
             appendProblem(insufficientBuyingPowerMessage)
         }
 
@@ -553,7 +512,8 @@ public enum TicketCalculator: Sendable {
                 position: position,
                 context: ReviewWarningContext(priceIncrementRule: rule, now: context.isWorkingOrder ? nil : now)
             )
-            for rw in reviewTypeWarnings where !rw.mustTick && rw.id.hasPrefix("W") && rw.id != "W10" {
+            // What is wrong with the time has to be ticked in the review, and is said here already.
+            for rw in reviewTypeWarnings where (!rw.mustTick || rw.id == "W11") && rw.id.hasPrefix("W") && rw.id != "W10" {
                 if !diagnostics.contains(where: { $0.text == rw.text }) {
                     diagnostics.append(TicketDiagnostic(level: .warning, text: rw.text))
                 }
@@ -585,14 +545,14 @@ public enum TicketCalculator: Sendable {
             price: refPrice,
             notional: notional,
             percentOfNetLiquidation: pctNetLiq,
-            positionAfter: ProjectedPosition(quantity: afterQty, averagePrice: afterAvg),
+            positionAfter: positionAfter,
             buyingPowerAfter: buyingPowerAfter,
             protectiveStopPrice: protectiveStop,
             riskDollars: riskUsd,
             rewardDollars: rewardUsd,
             rMultiple: rMultiple,
             distanceToStopPercent: distanceToStopPct,
-            estimatedCommission: estCommission,
+            commission: commission,
             isValid: problems.isEmpty,
             problems: problems,
             fieldProblems: fieldProblems,
@@ -935,54 +895,22 @@ public enum TicketCalculator: Sendable {
 
         let initDelta: Double
         let maintDelta: Double
-        let commMin: Double
-        let commMax: Double
 
         if draft.isOption || draft.isCombo {
             initDelta = (draft.side == .buy) ? metrics.notional : round2(metrics.notional * 0.25)
             maintDelta = round2(initDelta * 0.8)
-            let optionContracts: Double
-            let stockShares: Int
-            if draft.isCombo {
-                optionContracts = max(
-                    1.0,
-                    draft.comboLegs.reduce(0.0) { acc, leg in
-                        acc + (leg.contract?.kind == .stock ? 0.0 : Double(leg.ratio) * Double(qty))
-                    }
-                )
-                stockShares = draft.comboLegs.reduce(0) { acc, leg in
-                    guard leg.contract?.kind == .stock else { return acc }
-                    return Int(clamping: Int64(acc) + Int64(leg.ratio) * Int64(qty))
-                }
-            } else {
-                optionContracts = Double(qty)
-                stockShares = 0
-            }
-            let stkCommMin = (stockShares > 0 && (quote?.last ?? 0) > 0)
-                ? stockTieredCommission(shares: stockShares, price: quote?.last ?? 0)
-                : 0.0
-            let stkCommMax = stockShares > 0 ? stkCommMin + Double(stockShares) * 0.003 : 0.0
-            let optComm = optionCommission(contracts: qty > 0 ? Int(optionContracts) : 0)
-            commMin = qty > 0 ? round2(optComm.low + stkCommMin) : 0.0
-            commMax = qty > 0 ? round2(optComm.high + stkCommMax) : 0.0
         } else {
             initDelta = round2(
-                stockInitialMarginChange(
-                    contract: draft.contract,
-                    side: draft.side,
-                    heldQuantity: held,
-                    orderQuantity: qty,
-                    price: px
+                OrderEstimates.stockMarginChange(
+                    contract: draft.contract, side: draft.side, held: held, quantity: qty, price: px, account: account
                 )
             )
             maintDelta = round2(initDelta * 0.8)
-            commMin = (qty > 0 && px > 0) ? stockTieredCommission(shares: qty, price: px) : 0.0
-            commMax = qty > 0 ? round2(commMin + Double(qty) * 0.003) : 0.0
         }
 
         let initAfter = round2(account.initialMargin + initDelta)
         let maintAfter = round2(account.maintenanceMargin + maintDelta)
-        let ewlAfter = round2(account.equityWithLoan - commMax)
+        let ewlAfter = round2(account.equityWithLoan - metrics.commission.high)
 
         let warningText: String
         if initAfter > account.equityWithLoan {
@@ -1000,8 +928,8 @@ public enum TicketCalculator: Sendable {
             maintMarginAfter: maintAfter,
             equityWithLoanBefore: account.equityWithLoan,
             equityWithLoanAfter: ewlAfter,
-            commissionMin: commMin,
-            commissionMax: commMax,
+            commissionMin: metrics.commission.low,
+            commissionMax: metrics.commission.high,
             warningText: warningText,
             refusal: nil,
             isKeelEstimate: true
@@ -1080,6 +1008,8 @@ public enum TicketCalculator: Sendable {
         return (max(1.0, round2(rate.low * Double(contracts))), round2(rate.high * Double(contracts)))
     }
 
+    /// What IBKR's tiered plan takes for shares, without the fees of exchange and SEC. An order asks `OrderEstimates`, which covers
+    /// both plans; the simulated market charges this.
     public static func stockTieredCommission(shares: Int, price: Double) -> Double {
         guard shares > 0, price > 0 else { return 0.0 }
         let perShare = max(Double(shares) * 0.0035, 0.35)
@@ -1087,6 +1017,8 @@ public enum TicketCalculator: Sendable {
         return round2(min(perShare, capOnePct))
     }
 
+    /// The change of the initial margin at Keel's own rates in a margin account. An order asks `OrderEstimates.stockMarginChange`,
+    /// which knows a cash account too.
     public static func stockInitialMarginChange(
         contract: Contract,
         side: OrderSide,

@@ -1300,7 +1300,7 @@ extension KeelStore {
         if isOption, let contract, let opt = contract.option {
             let optQuote = self.quote(for: contract)
             let expiryTD = TradeDate(yyyymmdd: opt.expiry) ?? currentReferenceTradeDate()
-            let dte = max(0, expiryTD.calendarDays(from: currentReferenceTradeDate()))
+            let dte = OptionExpiryTime.daysLeft(until: expiryTD, at: momentOnScreen)
             let markVal = optQuote?.markPrice ?? optQuote?.midpoint
             let delta = optQuote?.greeks?.delta
             let theta = optQuote?.greeks?.theta

@@ -289,6 +289,21 @@ public enum HoursParser: Sendable {
         try parseScheduleList(raw, sourceTimeZone: resolveTimeZone(timeZoneId)).intervals
     }
 
+    /// The same hours string written in New York time. A contract keeps its hours so: whoever reads them later needs no time zone
+    /// (`A75`). A string in New York time, or one that cannot be read, stays as it is; of an unknown zone no hours are known.
+    public static func inNewYorkTime(_ raw: String?, timeZoneId: String?) -> String? {
+        guard let zone = try? resolveTimeZone(timeZoneId) else { return nil }
+        guard let raw, zone.identifier != TradeDate.easternTimeZone.identifier,
+              let hours = try? parseScheduleList(raw, sourceTimeZone: zone) else { return raw }
+        func text(_ time: EasternWallTime) -> String {
+            let clock = time.hour * 100 + time.minute
+            return time.calendarDate.yyyymmdd + ":" + String(repeating: "0", count: 4 - String(clock).count) + String(clock)
+        }
+        let open = hours.intervals.map { ($0.start.calendarDate, "\(text($0.start))-\(text($0.end))") }
+        let closed = hours.closedDates.map { ($0, "\($0.yyyymmdd):CLOSED") }
+        return (open + closed).sorted { $0.0 < $1.0 }.map(\.1).joined(separator: ";")
+    }
+
     /// Parses IB `tradingHours` and optional `liquidHours` strings, normalizing all times into `America/New_York`.
     public static func parse(
         tradingHours: String?,

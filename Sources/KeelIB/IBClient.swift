@@ -2057,9 +2057,8 @@ public actor IBClient {
         }
 
         let parsed = try? HoursParser.parse(
-            tradingHours: details.tradingHours ?? domainContract.tradingHours,
-            liquidHours: details.liquidHours ?? domainContract.liquidHours,
-            timeZoneId: details.timeZoneId
+            tradingHours: HoursParser.inNewYorkTime(details.tradingHours, timeZoneId: details.timeZoneId) ?? domainContract.tradingHours,
+            liquidHours: HoursParser.inNewYorkTime(details.liquidHours, timeZoneId: details.timeZoneId) ?? domainContract.liquidHours
         )
 
         var workingSchedule: SessionSchedule

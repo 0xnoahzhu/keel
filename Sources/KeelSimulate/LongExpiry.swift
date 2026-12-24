@@ -52,7 +52,7 @@ public struct LongExpiry: Sendable, Hashable {
                 id: spec.id, tradeDate: spec.tradeDate, dte: spec.dte, kind: spec.kind, expectedMove: spec.expectedMove,
                 expectedMovePercent: spec.expectedMovePercent, spansEarnings: spec.spansEarnings, strikes: strikes.map(Double.init),
                 multiplier: spec.multiplier, tradingClass: spec.tradingClass, lastTradeMinuteET: spec.lastTradeMinuteET,
-                lastTradeTimeLabel: spec.lastTradeTimeLabel
+                lastTradeTimeLabel: spec.lastTradeTimeLabel, volatility: spec.volatility
             )
         }
     }

@@ -406,14 +406,15 @@ struct WholeWorkspaceTests {
         // The stress of the positions and of the account that the broker sent, five percent down.
         ("what if", ["176,494.36", "182,832.95", "2,890.38", "6.97", "699,638.85", "8.8", "91.2", "1,097.05", "867.05", "1,521.25",
                      "1,668.05", "146.80", "5.0"]),
-        // The order that the broker sent: its value, its commission, and the scale around its price.
-        ("peek order overview", ["1,570.00", "1.70"]), ("change order", ["7.825", "7.850", "7.875", "1,570.00", "0.01"]),
+        // The order that the broker sent: its value, what IBKR may take for it, and the scale around its price.
+        ("peek order overview", ["1,570.00", "0.70", "1.34"]), ("change order", ["7.825", "7.850", "7.875", "1,570.00", "0.01"]),
         // The fill that the broker sent: 100 at 7.20, and with its commission.
         ("peek fill overview", ["720.00", "721.00"]),
         // The position that the broker sent: 400 at 6.90. The account that it sent: its cushion.
         ("peek stock details", ["2,760.00"]), ("account.margin", ["96.4"]),
         // Keel's estimate of the order that closes it, until IBKR answers: from the position and the account that it sent.
-        ("closing review", ["184,500.00", "26,000.00", "26,587.20", "31,000.00", "31,734.00", "587.20", "734.00", "1.25"]),
+        // What is left to buy with is worked out from the margin of the preview.
+        ("closing review", ["184,500.00", "26,000.00", "26,587.20", "31,000.00", "31,734.00", "587.20", "734.00", "1.25", "701,707.00"]),
         // The least step of a US stock, not said to be IBKR's; what the first move of an alert is, its least number, and the strike,
         // which the order window writes in full.
         ("buy", ["0.01"]), ("sell", ["0.01"]), ("option order", ["0.01", "7.5", "7.50"]), ("review", ["0.01"]),

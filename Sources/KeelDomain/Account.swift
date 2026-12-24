@@ -2,7 +2,8 @@ import Foundation
 
 /// IB Look-Ahead margin figures at the next margin transition (e.g. 4:00 PM ET regular close).
 public struct MarginLookAhead: Sendable, Hashable, Codable {
-    public let atLabel: String
+    /// `"4:00 PM"`; `nil` when IBKR has not said when.
+    public let atLabel: String?
     public let atMinute: Int?
     public let atTimestamp: Date?
     public let initialMargin: Double
@@ -11,7 +12,7 @@ public struct MarginLookAhead: Sendable, Hashable, Codable {
     public let availableFunds: Double
 
     public init(
-        atLabel: String,
+        atLabel: String?,
         atMinute: Int? = nil,
         atTimestamp: Date? = nil,
         initialMargin: Double,
@@ -26,7 +27,7 @@ public struct MarginLookAhead: Sendable, Hashable, Codable {
         } else if let atTimestamp {
             self.atMinute = EasternWallTime(date: atTimestamp).minuteOfDay
         } else {
-            self.atMinute = KeelLabelRawParser.parseMinuteET(in: atLabel)
+            self.atMinute = atLabel.flatMap(KeelLabelRawParser.parseMinuteET)
         }
         self.initialMargin = initialMargin
         self.maintenanceMargin = maintenanceMargin
@@ -37,7 +38,7 @@ public struct MarginLookAhead: Sendable, Hashable, Codable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
-            atLabel: try container.decode(String.self, forKey: .atLabel),
+            atLabel: try container.decodeIfPresent(String.self, forKey: .atLabel),
             atMinute: try container.decodeIfPresent(Int.self, forKey: .atMinute),
             atTimestamp: try container.decodeIfPresent(Date.self, forKey: .atTimestamp),
             initialMargin: try container.decode(Double.self, forKey: .initialMargin),

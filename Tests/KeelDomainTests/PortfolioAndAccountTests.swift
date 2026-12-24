@@ -717,17 +717,18 @@ struct PortfolioAndAccountTests {
         // 600 * 184.35 * 1.72 * (-0.05) = -9,512.46
         #expect(nvdaShock.scenarioPnL == -9_512.46)
         let tslaShock = try #require(minusFive.rows.first(where: { $0.id == "TSLA-P340" }))
-        #expect(tslaShock.scenarioPnL == -4_217.38)
+        // 2 × 100 × (Black-Scholes at 311.23 less that at 346.77, 14.09 days, 46 %, 4 %), reckoned apart from Keel.
+        #expect(abs(tslaShock.scenarioPnL - -4_364.13) < 0.05)
         #expect(minusFive.topContributors.count == 4)
         #expect(minusFive.netLiquidationAfter == PortfolioCalculator.cleanDecimal(fixture.account.netLiquidation + minusFive.totalPnL, decimals: 2))
 
-        // On +15% and +20% rallies, TSLA dU exceeds vertex (-delta / gamma = +31.67) and stays clamped at +1,203.33 rather than bending back into a loss!
+        // On +15% and +20% rallies, the put is worth nothing any more: its two contracts at 8.95 are the most that can be gained.
         let rally15 = WhatIfEngine.evaluate(movePercent: 15.0, rows: rows, account: fixture.account)
         let rally20 = WhatIfEngine.evaluate(movePercent: 20.0, rows: rows, account: fixture.account)
         let tslaAt15 = try #require(rally15.rows.first(where: { $0.id == "TSLA-P340" }))
         let tslaAt20 = try #require(rally20.rows.first(where: { $0.id == "TSLA-P340" }))
-        #expect(tslaAt15.scenarioPnL == 1_203.33)
-        #expect(tslaAt20.scenarioPnL == 1_203.33)
+        #expect(tslaAt15.scenarioPnL == 1_790.00)
+        #expect(tslaAt20.scenarioPnL == 1_790.00)
 
         // Underlying focus combines shares + options on that symbol into one curve.
         let nvdaCall = try Contract.option(underlying: "NVDA", expiry: "20261218", strike: 185, right: .call)
@@ -751,7 +752,7 @@ struct PortfolioAndAccountTests {
             rows: rowsWithNvdaCall,
             account: fixture.account,
             focusUnderlyingSymbol: "nvda",
-            currentMinuteET: SampleDay.minuteET,
+            now: SampleDay.now,
             curveStepPercent: 0.5
         )
         #expect(focused.focusUnderlyingSymbol == "NVDA")

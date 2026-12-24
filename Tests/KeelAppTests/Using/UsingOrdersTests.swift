@@ -552,7 +552,8 @@ struct UsingOrdersTests {
             try await user.click(user.button("Review…"))
             #expect(await user.waits { user.store.openedReview()?.review.preview.lines.isEmpty == false })
             let review = user.store.openedReview()?.review.preview.lines.first { $0.id == "commission" }?.value
-            #expect(footer == "Est. $1.00 \u{2013} $1.10" && review == footer, "\(footer) \(review ?? "none")")
+            // Two cents of the range are the fee of a sale (A75).
+            #expect(footer == "Est. $1.02 \u{2013} $1.12" && review == footer, "\(footer) \(review ?? "none")")
         }
     }
 

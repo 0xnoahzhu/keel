@@ -591,7 +591,7 @@ struct OrderValidationTests {
         #expect(plainLimit.positionAfter.quantity == 700)
         #expect(abs(plainLimit.positionAfter.averagePrice - 177.3143) < 1e-4)
         #expect(plainLimit.buyingPowerAfter == account.buyingPower - 18_400.00)
-        #expect(plainLimit.estimatedCommission == 0.35)
+        #expect(plainLimit.commission == CommissionRange(low: 0.35, high: 1.00))
 
         let dollarSized = TicketCalculator.evaluate(
             OrderDraft(contract: nvda, side: .buy, orderType: "LMT", sizeMode: .dollars, dollarAmount: 5_000.0, limitPrice: 184.00),
@@ -654,7 +654,7 @@ struct OrderValidationTests {
         let spxTicket = TicketCalculator.evaluate(OrderDraft(contract: spx, limitPrice: 6_150.0), quote: nil, account: account)
         #expect(!spxTicket.isValid)
         #expect(spxTicket.buyingPowerAfter == account.buyingPower)
-        #expect(spxTicket.estimatedCommission == 0.0)
+        #expect(spxTicket.commission == .none)
         #expect(spxTicket.problems.first == "An index cannot be traded. Trade its ETF or its options.")
 
         let alwaysWhatIf = TicketCalculator.estimateWhatIf(

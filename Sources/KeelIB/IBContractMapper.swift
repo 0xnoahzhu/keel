@@ -36,8 +36,9 @@ public enum IBContractMapper {
             option: option,
             minTick: details?.minTickDouble ?? 0.01,
             marketRuleIds: details.map { marketRuleIds(in: $0, exchange: exchange ?? "SMART") } ?? [],
-            tradingHours: text(details?.tradingHours),
-            liquidHours: text(details?.liquidHours),
+            // IBKR gives the hours of an index in the time of its exchange.
+            tradingHours: HoursParser.inNewYorkTime(text(details?.tradingHours), timeZoneId: details?.timeZoneId),
+            liquidHours: HoursParser.inNewYorkTime(text(details?.liquidHours), timeZoneId: details?.timeZoneId),
             supportedOrderTypes: details?.parsedOrderTypes ?? [],
             industry: text(details?.industry),
             category: text(details?.category),

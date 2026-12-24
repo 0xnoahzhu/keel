@@ -619,6 +619,9 @@ public final class AlertWindowViewModel {
             dailyBars: history.daily,
             fiveMinuteBars: history.fiveMinute,
             oneMinuteBars: history.oneMinute,
+            optionDaysToExpiry: subject.contract?.option.flatMap { TradeDate(yyyymmdd: $0.expiry) }.map {
+                OptionExpiryTime.daysLeft(until: $0, at: store.clock.now)
+            },
             newsProviders: newsProviderNames,
             currentTradeDate: SessionSchedule.usEquities.tradeDate(at: store.clock.now)
         )

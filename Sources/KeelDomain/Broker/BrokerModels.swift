@@ -736,6 +736,8 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
     public let kind: OptionExpiryKind
     public let expectedMove: Double
     public let expectedMovePercent: Double
+    /// The volatility the expected move was made with: with it the move is reckoned anew while the page stays open (`A75`).
+    public let volatility: Double?
     public let spansEarnings: Bool
     public let strikes: [Double]
     public let multiplier: Int
@@ -755,8 +757,10 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
         multiplier: Int = 100,
         tradingClass: String? = nil,
         lastTradeMinuteET: Int? = nil,
-        lastTradeTimeLabel: String? = nil
+        lastTradeTimeLabel: String? = nil,
+        volatility: Double? = nil
     ) {
+        self.volatility = volatility.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.id = id ?? tradeDate.yyyymmdd
         self.tradeDate = tradeDate
         self.label = tradeDate.shortLabel
@@ -782,7 +786,9 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
         }
     }
 
-    public init(summary: OptionExpirySummary, strikes: [Double] = [], multiplier: Int = 100, tradingClass: String? = nil) {
+    public init(
+        summary: OptionExpirySummary, strikes: [Double] = [], multiplier: Int = 100, tradingClass: String? = nil, volatility: Double? = nil
+    ) {
         self.init(
             id: summary.id,
             tradeDate: summary.tradeDate,
@@ -795,7 +801,8 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
             multiplier: multiplier,
             tradingClass: tradingClass,
             lastTradeMinuteET: summary.lastTradeMinuteET,
-            lastTradeTimeLabel: summary.lastTradeTimeLabel
+            lastTradeTimeLabel: summary.lastTradeTimeLabel,
+            volatility: volatility
         )
     }
 
@@ -813,7 +820,8 @@ public struct OptionExpirationSpec: Sendable, Hashable, Codable, Identifiable {
             multiplier: try container.decodeIfPresent(Int.self, forKey: .multiplier) ?? 100,
             tradingClass: try container.decodeIfPresent(String.self, forKey: .tradingClass),
             lastTradeMinuteET: try container.decodeIfPresent(Int.self, forKey: .lastTradeMinuteET),
-            lastTradeTimeLabel: try container.decodeIfPresent(String.self, forKey: .lastTradeTimeLabel)
+            lastTradeTimeLabel: try container.decodeIfPresent(String.self, forKey: .lastTradeTimeLabel),
+            volatility: try container.decodeIfPresent(Double.self, forKey: .volatility)
         )
     }
 

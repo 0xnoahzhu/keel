@@ -96,7 +96,7 @@ struct WordingAndSumsTests {
             let note = "10:00 AM ET is over today: IBKR works this order at once."
             #expect(ticket.footer.notices.contains { $0.text == note })
             let review = OrderReviewViewModel.order(in: ticket)
-            #expect(review.sentence.hasPrefix(start) && review.arming.warnings.contains { $0.text == note && !$0.mustTick })
+            #expect(review.sentence.hasPrefix(start) && review.arming.warnings.contains { $0.text == note && $0.mustTick })
 
             environment.localizer = Localizer(language: .simplifiedChinese)
             let chinese = OrderReviewViewModel.order(in: OrderTicketViewModel(draft: draft, environment: environment))

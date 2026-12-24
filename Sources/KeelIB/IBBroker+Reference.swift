@@ -177,7 +177,8 @@ extension IBBroker {
         let line = quoteLines[contract.id] ?? quoteLines[known.id]
         return ContractMetadata(
             contract: known,
-            timeZoneId: IBContractMapper.text(details?.timeZoneId) ?? "America/New_York",
+            // The mapper has turned the hours of `known` into New York time.
+            timeZoneId: "America/New_York",
             schedule: schedule,
             priceIncrementRule: rule,
             validExchanges: IBContractMapper.list(details?.validExchanges),
@@ -266,8 +267,9 @@ extension IBBroker {
         for part in classes.sorted(by: { Self.isStandard($0, of: listing) && !Self.isStandard($1, of: listing) }) {
             for day in part.expirations.compactMap(TradeDate.init(yyyymmdd:)) where day >= today && byDay[day] == nil {
                 byDay[day] = OptionExpirationSpec(
-                    summary: summary(of: day, today: today, now: now, market: market, schedule: schedule),
-                    strikes: part.strikes.sorted(), multiplier: Int(part.multiplier) ?? 100, tradingClass: part.tradingClass
+                    summary: summary(of: day, now: now, market: market, schedule: schedule),
+                    strikes: part.strikes.sorted(), multiplier: Int(part.multiplier) ?? 100, tradingClass: part.tradingClass,
+                    volatility: market.volatility
                 )
             }
         }
@@ -279,12 +281,10 @@ extension IBBroker {
     }
 
     private func summary(
-        of day: TradeDate, today: TradeDate, now: Date, market: (spot: Double, volatility: Double), schedule: SessionSchedule
+        of day: TradeDate, now: Date, market: (spot: Double, volatility: Double), schedule: SessionSchedule
     ) -> OptionExpirySummary {
-        let wall = EasternWallTime(date: now)
-        return OptionExpirySummary.make(
-            tradeDate: day, referenceDate: today, spot: market.spot, impliedVolatility: market.volatility,
-            currentMinuteET: wall.calendarDate == today ? wall.minuteOfDay : 0, schedule: schedule
+        OptionExpirySummary.make(
+            tradeDate: day, now: now, spot: market.spot, impliedVolatility: market.volatility, schedule: schedule
         )
     }
 
@@ -340,7 +340,7 @@ extension IBBroker {
         let atmQuote = pairs[strikes[center]]?.call.flatMap { quotes[$0.id] }
         let volatility = atmQuote?.greeks?.impliedVolatility ?? market.volatility
         let summary = summary(
-            of: day, today: schedule.tradeDate(at: now), now: now, market: (market.spot, volatility), schedule: schedule
+            of: day, now: now, market: (market.spot, volatility), schedule: schedule
         )
         let positions = currentPositions()
         let working = Set(registry.open.map(\.contract.id))

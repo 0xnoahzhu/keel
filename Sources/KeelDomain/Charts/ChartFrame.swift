@@ -1477,65 +1477,27 @@ public enum ChartGeometry: Sendable {
         }
     }
 
-    /// Formats the countdown remaining in the active bar (e.g. `"2:14"`, `"38:00"`, `"2:08:00"`) or time until regular close for daily+ charts (`"2h 08m"`, respecting half-day `1:00 PM` closes when `tradeDate` is given) (`KC.countdown`).
-    public static func countdown(
-        interval: BarInterval,
-        minuteOfDay: Double,
-        tradeDate: TradeDate? = nil,
-        schedule: SessionSchedule = .usEquities
-    ) -> String {
-        let cleanMinute = minuteOfDay.isFinite ? minuteOfDay : 0.0
-        if !interval.isIntraday {
-            let closeMin: Double
-            if let tradeDate {
-                guard let regClose = schedule.regularCloseMinute(on: tradeDate) else {
-                    return ""
-                }
-                closeMin = Double(regClose)
-            } else {
-                closeMin = Double(schedule.defaultRegularCloseMinute)
-            }
-            let remaining = Int(ceil(closeMin - cleanMinute - 1e-9))
-            guard remaining > 0 else { return "" }
-            if remaining < 60 {
-                return "\(remaining)m"
-            }
-            let hrs = remaining / 60
-            let mins = remaining % 60
-            let paddedMins = mins < 10 ? "0\(mins)" : "\(mins)"
-            return "\(hrs)h \(paddedMins)m"
+    /// The time left in the candle that runs at `now` (`"2:14"`, `"38:00"`, `"2:08:00"`), and for daily and longer candles the time to
+    /// the regular close of the trade date that runs (`"2h 08m"`, `"78h 00m"` on Christmas Day). Empty when that close is over, and for
+    /// a candle of minutes while nothing trades (`KC.countdown`, `A75`).
+    public static func countdown(interval: BarInterval, at now: Date, schedule: SessionSchedule = .usEquities) -> String {
+        func two(_ number: Int) -> String { number < 10 ? "0\(number)" : "\(number)" }
+        let wall = EasternWallTime(date: now)
+        let tradeDate = schedule.tradeDate(wallTime: wall)
+        guard interval.isIntraday else {
+            guard let close = schedule.regularCloseMinute(on: tradeDate) else { return "" }
+            let minutes = Int(ceil(tradeDate.easternDate(minuteOfDay: close).timeIntervalSince(now) / 60 - 1e-9))
+            guard minutes > 0 else { return "" }
+            return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(two(minutes % 60))m"
         }
-
-        let barSec = Double(interval.durationSeconds ?? 60)
-        let wrappedMin = ((cleanMinute.truncatingRemainder(dividingBy: 1_440.0)) + 1_440.0)
-            .truncatingRemainder(dividingBy: 1_440.0)
-        let cuts = sessionCutMinutes(on: tradeDate, schedule: schedule)
-
-        var sessionOpenMin = 0.0
-        var nextCutMin = 1_440.0
-        for cut in cuts {
-            if Double(cut) <= wrappedMin + 1e-9 {
-                sessionOpenMin = Double(cut)
-            } else if Double(cut) > wrappedMin + 1e-9 {
-                nextCutMin = Double(cut)
-                break
-            }
-        }
-
-        let elapsedSec = (wrappedMin - sessionOpenMin) * 60.0
-        let leftInBarSec = barSec - elapsedSec.truncatingRemainder(dividingBy: barSec)
-        let leftToCutSec = (nextCutMin - wrappedMin) * 60.0
-        let totalSec = max(0, Int(min(leftInBarSec, leftToCutSec).rounded()))
-
-        let hours = totalSec / 3_600
-        let mins = (totalSec % 3_600) / 60
-        let secs = totalSec % 60
-        let secStr = secs < 10 ? "0\(secs)" : "\(secs)"
-        if hours > 0 {
-            let minStr = mins < 10 ? "0\(mins)" : "\(mins)"
-            return "\(hours):\(minStr):\(secStr)"
-        }
-        return "\(mins):\(secStr)"
+        // The candles of a session stand from its start on, so the weekend's are not cut by the hours of the Monday after it.
+        guard schedule.session(wallTime: wall).isOpen,
+              let session = schedule.segments(for: tradeDate).first(where: { $0.start <= wall && wall < $0.end }) else { return "" }
+        let length = max(1, Int(interval.durationSeconds ?? 60))
+        let inCandle = length - (wall.linearSecond - session.start.linearSecond) % length
+        let left = min(inCandle, session.end.linearSecond - wall.linearSecond)
+        let minutes = left % 3_600 / 60
+        return left >= 3_600 ? "\(left / 3_600):\(two(minutes)):\(two(left % 60))" : "\(minutes):\(two(left % 60))"
     }
 
     // MARK: - Numeric Scale & Tick Utilities (`nice`, `snap`, `range`)

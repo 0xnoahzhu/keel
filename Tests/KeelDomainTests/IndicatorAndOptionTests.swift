@@ -392,10 +392,9 @@ struct IndicatorAndOptionTests {
         let christmasEve = TradeDate(year: 2026, month: 12, day: 24)
         let halfDayExp = OptionExpirySummary.make(
             tradeDate: christmasEve,
-            referenceDate: christmasEve,
+            now: christmasEve.easternDate(minuteOfDay: 720), // 12:00 PM ET (1 hour before 1:00 PM half-day close)
             spot: 184.35,
-            impliedVolatility: 0.48,
-            currentMinuteET: 720 // 12:00 PM ET (1 hour before 1:00 PM half-day close)
+            impliedVolatility: 0.48
         )
         #expect(halfDayExp.lastTradeTimeLabel == "Last trade 1:00 PM ET")
         #expect(halfDayExp.expectedMove > 0.0)

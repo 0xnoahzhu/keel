@@ -352,6 +352,7 @@ public enum OptionRiskEvaluator: Sendable {
         optionQuotesByContractId: [String: Quote] = [:],
         account: AccountFigures? = nil,
         referenceTradeDate: TradeDate,
+        now: Date? = nil,
         thresholds: RiskEvaluationThresholds = .standard
     ) -> [RiskAlert] {
         let rows = PortfolioCalculator.positionRows(
@@ -359,7 +360,8 @@ public enum OptionRiskEvaluator: Sendable {
             quotesBySymbol: quotesBySymbol,
             optionQuotesByContractId: optionQuotesByContractId,
             account: account,
-            referenceTradeDate: referenceTradeDate
+            referenceTradeDate: referenceTradeDate,
+            now: now
         )
         return evaluate(rows: rows, account: account, thresholds: thresholds)
     }

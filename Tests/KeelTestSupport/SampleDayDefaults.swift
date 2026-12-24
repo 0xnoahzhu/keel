@@ -52,7 +52,7 @@ extension WhatIfEngine {
     ) -> StressScenario {
         evaluate(
             movePercent: movePercent, rows: rows, account: account, focusUnderlyingSymbol: focusUnderlyingSymbol,
-            ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed, currentMinuteET: SampleDay.minuteET
+            ivShiftPoints: ivShiftPoints, daysElapsed: daysElapsed, now: SampleDay.now
         )
     }
 }
@@ -165,8 +165,7 @@ extension OptionExpirySummary {
         tradeDate: TradeDate, spot: Double, impliedVolatility: Double, earnings: EarningsEstimate? = nil
     ) -> OptionExpirySummary {
         make(
-            tradeDate: tradeDate, referenceDate: SampleDay.tradeDate, spot: spot, impliedVolatility: impliedVolatility,
-            currentMinuteET: SampleDay.minuteET, earnings: earnings
+            tradeDate: tradeDate, now: SampleDay.now, spot: spot, impliedVolatility: impliedVolatility, earnings: earnings
         )
     }
 }

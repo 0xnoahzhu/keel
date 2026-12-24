@@ -755,7 +755,7 @@ public enum AlertEvaluator: Sendable {
                 conditionKind: rule.condition.kind,
                 schedule: ruleSchedule
             )
-            // The count of days changes at 8:00 PM, when options do not trade: it is told in the alert's own hours.
+            // The count of days changes at midnight, when options do not trade: it is told in the alert's own hours.
             if rule.condition.kind == .daysBeforeExpiry, !inSession {
                 measurements.append(measurement(of: rule, why: .outsideItsHours))
                 nextState.rules[idx] = rule
@@ -2424,7 +2424,7 @@ public enum AlertEvaluator: Sendable {
             guard let expiryStr = rule.subject.contract?.option?.expiry,
                   let expiryDate = TradeDate(yyyymmdd: expiryStr),
                   let targetDays = v.int(for: .value) else { return notReady }
-            let dte = expiryDate.calendarDays(from: currentTD)
+            let dte = OptionExpiryTime.days(until: expiryDate, at: snapshot.timestamp)
             let cur = Double(dte)
             return ConditionProbe(
                 isEvaluatable: true,

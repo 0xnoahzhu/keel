@@ -1828,6 +1828,7 @@ extension KeelStore {
             todaysFills: replayEngine.isReplaying ? nil : liveExecutions,
             betasBySymbol: betas,
             referenceTradeDate: refTD,
+            now: momentOnScreen,
             usesStoredValuation: true
         )
         for place in rows.indices {
@@ -3034,7 +3035,7 @@ extension KeelStore {
         }
     }
 
-    private func buildTotalsRow(
+    func buildTotalsRow(
         id: String,
         kind: PortfolioPositionsTableRowViewModel.Kind,
         underlyingSymbol: String,
@@ -3044,10 +3045,24 @@ extension KeelStore {
         headers: [PortfolioPositionsHeaderCellViewModel],
         isFrozen: Bool
     ) -> PortfolioPositionsTableRowViewModel {
+        let words = localizer
         let cells: [PortfolioPositionCellViewModel] = headers.enumerated().map { idx, header in
             var text = ""
             var tone: SemanticValueTone = .neutral
             var freezeCell = false
+            var tooltip: String?
+            /// Every figure unknown: a dash. Some unknown: the sum of the others, with a mark and the words how many are not in it.
+            func complete(_ sum: PortfolioTotals.Sum) {
+                guard totals.isKnown(sum) else {
+                    (text, tone) = (KeelFormat.emDash, .neutral)
+                    return
+                }
+                guard let missing = totals.missing[sum] else { return }
+                text = "* " + text
+                tooltip = missing == 1
+                    ? words.string("portfolio.sum.oneMissing")
+                    : words.format("portfolio.sum.missing", String(missing))
+            }
             if header.id == "pf-th-spnl", let scenarioPnL {
                 text = KeelFormat.signed(scenarioPnL, decimals: 2)
                 tone = .forSignedNumber(scenarioPnL)
@@ -3056,19 +3071,24 @@ extension KeelStore {
                 case .dayPnL:
                     text = KeelFormat.signed(totals.dayPnL, decimals: 2)
                     tone = .forSignedNumber(totals.dayPnL)
+                    complete(.dayPnL)
                     freezeCell = isFrozen
                 case .unrealized:
                     text = KeelFormat.signed(totals.unrealizedPnL, decimals: 2)
                     tone = .forSignedNumber(totals.unrealizedPnL)
+                    complete(.unrealizedPnL)
                     freezeCell = isFrozen
                 case .marketValue:
                     text = KeelFormat.decimal(totals.marketValue, decimals: 2)
+                    complete(.marketValue)
                     freezeCell = isFrozen
                 case .percentOfNetLiq:
                     text = "\(KeelFormat.decimal(totals.percentOfNetLiquidation, decimals: 1))%"
+                    complete(.percentOfNetLiquidation)
                     freezeCell = isFrozen
                 case .betaWeightedDelta:
                     text = "\(KeelFormat.decimal(totals.betaWeightedDelta, decimals: 0)) SPY"
+                    complete(.betaWeightedDelta)
                     freezeCell = isFrozen
                 default:
                     break
@@ -3090,7 +3110,7 @@ extension KeelStore {
                 pendingFromText: nil,
                 pendingToText: nil,
                 extraLegCountBadge: nil,
-                tooltip: nil
+                tooltip: tooltip
             )
         }
         return PortfolioPositionsTableRowViewModel(

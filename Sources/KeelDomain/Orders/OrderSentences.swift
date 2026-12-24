@@ -1292,8 +1292,12 @@ public enum OrderDescriber: Sendable {
         }
 
         // `Good after` with a time that is over holds nothing back.
-        if input.comboLegs.isEmpty, let now = context.now, let time = input.goodAfterTime, isOver(goodAfterTime: time, at: now) {
-            out.append(ReviewWarning(id: "W11", text: "\(time) ET is over today: IBKR works this order at once.", mustTick: false))
+        if input.comboLegs.isEmpty, let now = context.now, let time = input.goodAfterTime {
+            if isOver(goodAfterTime: time, at: now) {
+                out.append(ReviewWarning(id: "W11", text: "\(time) ET is over today: IBKR works this order at once.", mustTick: true))
+            } else if input.tif == .day, endsBefore(goodAfterTime: time, hours: input.tradingHours, of: input.contract, at: now) {
+                out.append(ReviewWarning(id: "W11", text: dayEndsText(time), mustTick: true))
+            }
         }
 
         if input.comboLegs.isEmpty, input.menuEntryId == .limit, let limit = input.limitPrice,
@@ -1468,25 +1472,35 @@ public enum OrderDescriber: Sendable {
 
     /// Whether a time of day (`"3:45 PM"`) lies behind `now` in the trade date that runs.
     static func isOver(goodAfterTime raw: String, at now: Date) -> Bool {
-        start(ofGoodAfterTime: raw, at: now).map { $0 <= now } ?? false
+        TypedTime.moment(of: raw, now: now).map { $0 <= now } ?? false
     }
 
-    /// The moment of a time of day in the trade date that runs. The evening belongs to the day after it.
-    private static func start(ofGoodAfterTime raw: String, at now: Date) -> Date? {
-        guard let match = raw.uppercased().trimmingCharacters(in: .whitespaces).wholeMatch(of: #/(\d{1,2}):(\d{2})\s?(AM|PM)?/#),
-              var hour = Int(match.1), let minute = Int(match.2) else { return nil }
-        if let half = match.3 { hour = hour % 12 + (half == "PM" ? 12 : 0) }
-        let day = SessionSchedule.usEquities.tradeDate(at: now)
-        let clock = hour * 60 + minute
-        let evening = SessionSchedule.usEquities.tradeDate(at: day.easternDate(minuteOfDay: 1_200)) > day ? 1_200 : 1_440
-        return (clock >= evening ? day.addingCalendarDays(-1) : day).easternDate(minuteOfDay: clock)
+    /// Whether a Day order has ended when the time comes that it waits for: at 2 PM, one that is to work after 9:30 PM.
+    static func endsBefore(goodAfterTime raw: String, hours: TradingHoursChoice, of contract: Contract, at now: Date) -> Bool {
+        guard let start = TypedTime.moment(of: raw, now: now), start > now else { return false }
+        let schedule = SessionSchedule.schedule(for: contract)
+        var day = schedule.tradeDate(at: now)
+        var end = day.easternDate(minuteOfDay: hours.closingMinute(on: day, schedule: schedule))
+        // Placed after the last session of its hours, it is an order for the next day.
+        if end <= now {
+            day = schedule.nextTradingDay(after: day)
+            end = day.easternDate(minuteOfDay: hours.closingMinute(on: day, schedule: schedule))
+        }
+        return start >= end
+    }
+
+    private static func dayEndsText(_ time: String) -> String {
+        "A Day order ends before \(time) ET: choose GTC to let it wait that long."
     }
 
     /// When an order works: what the schedule says about its hours, and before that the time it is not to work before.
     public static func timing(of draft: OrderDraft, schedule: SessionSchedule, now: Date) -> (sentence: String, waitsForTime: Bool) {
         func status(at moment: Date) -> String { schedule.statusSentence(choice: draft.tradingHours, tif: draft.tif, now: moment) }
-        guard let time = draft.goodAfterTime, let start = start(ofGoodAfterTime: time, at: now), start > now else {
+        guard let time = draft.goodAfterTime, let start = TypedTime.moment(of: time, now: now), start > now else {
             return (status(at: now), false)
+        }
+        if draft.tif == .day, endsBefore(goodAfterTime: time, hours: draft.tradingHours, of: draft.contract, at: now) {
+            return (dayEndsText(time), true)
         }
         let atStart = status(at: start)
         if let end = atStart.dropping(prefix: "Working now. ") { return ("Waits until \(time) ET. \(end)", true) }

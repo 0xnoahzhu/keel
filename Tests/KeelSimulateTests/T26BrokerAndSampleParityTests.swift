@@ -48,7 +48,8 @@ struct T26BrokerAndSampleParityTests {
                         tradeDate: td,
                         quote: offset == 0 ? liveQuote : nil,
                         schedule: schedule,
-                        regularHoursOnly: true
+                        regularHoursOnly: true,
+                        decimals: 2
                     )
                 )
                 #expect(computedStats.open == expectedStats.open)
@@ -67,7 +68,8 @@ struct T26BrokerAndSampleParityTests {
                     tradeDate: td,
                     quote: offset == 0 ? liveQuote : nil,
                     schedule: schedule,
-                    regularHoursOnly: true
+                    regularHoursOnly: true,
+                    decimals: 2
                 )
                 #expect(computedSpark == expectedSpark)
 

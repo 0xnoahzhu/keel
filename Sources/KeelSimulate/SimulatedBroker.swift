@@ -3482,7 +3482,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 overrides: overridesSnapshot
             ).rounded
         } else if request.contract.kind == .option {
-            (commMin, commMax) = TicketCalculator.optionCommission(contracts: request.quantity)
+            let cost = OrderEstimates.optionCommission(
+                contracts: request.quantity, price: px, multiplier: request.contract.multiplier, side: request.side
+            )
+            (commMin, commMax) = (cost.low, cost.high)
             (di, dm) = optionMarginChange(
                 for: request,
                 referencePrice: px,
@@ -3494,8 +3497,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             (di, dm) = stockMarginChange(
                 request.contract, by: request.side == .buy ? request.quantity : -request.quantity, price: px
             ).rounded
-            commMin = TicketCalculator.stockTieredCommission(shares: request.quantity, price: px)
-            commMax = KDMath.r2(commMin + Double(request.quantity) * 0.003)
+            let cost = OrderEstimates.stockCommission(shares: request.quantity, price: px, side: request.side)
+            (commMin, commMax) = (cost.low, cost.high)
 
             // Large order suggested size (`review.js` lines 112–113: `> 25%` of `netLiq`).
             let notional = Double(request.quantity) * px
