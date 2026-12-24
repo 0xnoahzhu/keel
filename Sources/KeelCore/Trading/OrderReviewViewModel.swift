@@ -1234,7 +1234,10 @@ extension OrderReviewViewModel {
     public var hours: OrderReviewHoursSection? {
         guard let draft = reviewedDraft, kind != .combo else { return nil }
         let schedule = environment.schedule
-        let coverage = schedule.coverage(for: draft.tradingHours, tif: draft.tif, now: environment.now)
+        let coverage = schedule.coverage(
+            for: draft.tradingHours, tif: draft.tif, tradeDate: schedule.workingDay(for: draft.tradingHours, from: environment.now),
+            now: environment.now
+        )
         let isOpen = coverage.nowPosition.map { position in
             coverage.segments.contains { $0.isCovered && $0.from <= position && position < $0.to }
         } ?? false

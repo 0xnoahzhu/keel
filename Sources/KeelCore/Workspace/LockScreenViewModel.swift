@@ -44,8 +44,8 @@ public struct LockChart: Sendable, Hashable {
     /// The line at now and its tag on the time axis: the only clock of the screen.
     public let now: Mark
 
-    /// `lastPrice` closes the last candle, so the chart shows the price that the rest of the app shows; a price of a later time
-    /// has only its line (`A91`).
+    /// `lastPrice` closes the last candle while that candle runs, so the chart shows the price that the rest of the app shows; a price of a
+    /// later time has only its line and its tag (`A91`, `A101`).
     public init(bars: [Bar], lastPrice: Double?, closesLastCandle: Bool = true, now date: Date, width: Double, height: Double) {
         let lastX = max(width - min(Self.futureWidth, width * 0.2), Self.bodyWidth)
         let visible = bars.suffix(Int((lastX - Self.barSpacing / 2) / Self.barSpacing) + 1)
@@ -76,7 +76,7 @@ public struct LockChart: Sendable, Hashable {
 
         candles = visible.enumerated().map { index, bar in
             let isNewest = index == visible.count - 1
-            let close = isNewest && closesLastCandle ? last : bar.close
+            let close = isNewest && closesLastCandle && newest >= current ? last : bar.close
             var bodyTop = y(max(bar.open, close))
             var bodyBottom = y(min(bar.open, close))
             if bodyBottom - bodyTop < 1 {
@@ -447,14 +447,13 @@ public final class LockScreenViewModel {
         return series.keptBars
     }
 
-    /// IB's bars of all exchanges have no Early session and no weekend.
     private var fetchedBars: [Bar]? {
         guard let key = series?.key, let bars = store.market.bars(key).value else { return nil }
         return Self.shown(bars)
     }
 
     private static func shown(_ bars: [Bar]) -> [Bar] {
-        Array(bars.filter { ![.early, .weekend, .closed].contains(SessionSchedule.usEquities.session(at: $0.timestamp)) }.suffix(barCount))
+        Array(bars.filter { SessionSchedule.usEquities.session(at: $0.timestamp) != .closed }.suffix(barCount))
     }
 
     private var hasBarsToKeep: Bool {

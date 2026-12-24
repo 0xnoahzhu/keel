@@ -479,10 +479,10 @@ public final class NotificationsViewModel {
     /// `"Replaying Thu, Dec 3, 2:00 PM ET: notifications up to that moment."`
     public var replayText: String? {
         guard store.replayEngine.isReplaying else { return nil }
-        let moment = EasternWallTime(date: store.replayEngine.moment.timestamp)
+        let moment = store.replayEngine.moment
         return localizer.slotted(
             "notifications.replaying",
-            ["day": dayNames.weekdayAndDate(moment.calendarDate), "t": moment.timeLabel]
+            ["day": dayNames.weekdayAndDate(moment.calendarDate), "t": KeelFormat.timeOfDay(minute: moment.calendarMinuteET)]
         )
     }
 

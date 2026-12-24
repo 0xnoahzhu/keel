@@ -79,7 +79,9 @@ public struct ReplayMoment: Sendable, Hashable, Codable {
         self.tradeDayOffset = tradeDate.calendarDays(from: liveTradeDate)
         self.calendarDayOffset = calendarDate.calendarDays(from: liveTradeDate)
         self.calendarMinuteET = relativeMinuteET - dayDelta * 1_440
-        self.timestamp = calendarDate.easternDate(minuteOfDay: relativeMinuteET - dayDelta * 1_440)
+        let moment = calendarDate.easternDate(minuteOfDay: relativeMinuteET - dayDelta * 1_440)
+        // At 8:00 PM the next trade date begins. The end of a replayed day still belongs to it, with the session and the prices it ended with.
+        self.timestamp = !isLive && relativeMinuteET >= ReplayAxis.defaultEndMinuteET ? moment.addingTimeInterval(-BarStatistics.lastInstant) : moment
         self.isLive = isLive
     }
 

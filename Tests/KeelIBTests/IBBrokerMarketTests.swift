@@ -166,8 +166,9 @@ struct IBBrokerMarketTests {
         let whole = try await answer(900)
         #expect(!whole.misses)
         let early = Dictionary(grouping: whole.bars.filter { $0.session == SessionKind.early.rawValue }) { $0.tradeDayOffset ?? 0 }
-        // The night of the recording was the first long one.
-        #expect(early.mapValues(\.count) == [0: 12] && Set(whole.bars.map(\.tradeDayOffset)).count == 4)
+        // The evenings before the running trade date and before Friday the 18th. Until `A101` the past ones were taken for closed and left out.
+        #expect(early[0]?.count == 12 && early[-4]?.count == 12, "\(early.mapValues(\.count))")
+        #expect(Set(whole.bars.map(\.tradeDayOffset)).count == 4)
         #expect(zip(whole.bars, whole.bars.dropFirst()).allSatisfy { $0.timestamp < $1.timestamp })
 
         await rig.gateway.setEarlyHistory(isAnswering: false)

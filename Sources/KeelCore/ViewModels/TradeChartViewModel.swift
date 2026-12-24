@@ -1966,8 +1966,14 @@ extension KeelStore {
     /// still that of the day before: the last regular close comes from the bars.
     private func chartNeedsRegularClose(_ schedule: SessionSchedule, at moment: Date) -> Bool {
         let session = schedule.session(at: moment)
-        return session == .after
+        return Self.isAfterTheClose(schedule, at: moment)
             || (session != .regular && EasternWallTime(date: moment).calendarDate != schedule.tradeDate(at: moment))
+    }
+
+    /// Whether the regular session of the trade date is over: after hours, and when nothing trades after the evening of a half day.
+    private static func isAfterTheClose(_ schedule: SessionSchedule, at moment: Date) -> Bool {
+        let day = schedule.tradeDate(at: moment)
+        return schedule.regularCloseMinute(on: day).map { day.easternDate(minuteOfDay: $0) <= moment } == true
     }
 
     /// The regular bars of today, the last of which has the day's close.
@@ -2433,8 +2439,9 @@ extension KeelStore {
         if activeSession != .regular && !isIndex, let lastPx = lastVal, lastPx > 0.0 {
             // Before the open it is the close of the trading day before; a half day closes at its own time.
             let shownDay = schedule.tradeDate(at: refTimestamp)
-            let closeDay = activeSession == .after ? shownDay : schedule.previousTradingDay(before: shownDay)
-            let isFromBars = activeSession == .after || (refMoment.isLive && chartNeedsRegularClose(schedule, at: refTimestamp))
+            let isAfterTheClose = Self.isAfterTheClose(schedule, at: refTimestamp)
+            let closeDay = isAfterTheClose ? shownDay : schedule.previousTradingDay(before: shownDay)
+            let isFromBars = isAfterTheClose || (refMoment.isLive && chartNeedsRegularClose(schedule, at: refTimestamp))
             let closePx = isFromBars ? contract.flatMap { regularClose(of: $0, on: closeDay) } : quote?.previousClose
             if let closePx, closePx > 0.0 {
                 let extPct = ((lastPx - closePx) / closePx) * 100.0

@@ -15,7 +15,7 @@ public enum ReplayBars {
         while let last = kept.last, BarStatistics.startTime(of: last, schedule: schedule) >= moment { kept.removeLast() }
         guard let running = kept.last else { return [] }
         let end = endTime(of: running, schedule: schedule)
-        guard end > moment else { return kept }
+        guard !BarStatistics.isOver(end, at: moment) else { return kept }
         kept.removeLast()
 
         var parts: [Bar] = []

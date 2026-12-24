@@ -4972,3 +4972,22 @@
 "notifications.text.serversLostTimes" = "IBKR 连接中断 {n} 次";
 "notifications.text.backAgain" = "首次中断于 {from}。{t} 起已恢复。";
 "outage.step.times" = "自 {from} 起共中断 {n} 次，最近一次：";
+/* A101 */
+"ticket.sentence.spanOn" = "%1$@（%2$@美东 %3$@ 至 %4$@）";
+"ticket.sentence.untilMoment" = "%1$@（至%2$@）";
+"ticket.sentence.tomorrow" = "明天";
+"ticket.fact.clause.regularSpan" = "常规时段（美东 %@ 至 %@）";
+"ticket.fact.clause.extendedSpan" = "延长时段（美东 %@ 至 %@）";
+"ticket.fact.clause.regularTomorrow" = "常规时段（明天美东 %@ 至 %@）";
+"ticket.fact.clause.extendedTomorrow" = "延长时段（明天美东 %@ 至 %@）";
+"ticket.fact.clause.extendedUntilTomorrow" = "延长时段（至明天美东 %@）";
+"ticket.tif.note.DAY.tomorrow" = "当日有效：明天交易时段结束时撤销。";
+"ticket.tif.note.DAY.weekday" = "当日有效：%@交易时段结束时撤销。";
+"options.hours.on" = "常规时段，%1$@美东 %2$@ 至 %3$@";
+"options.net.dayHelp.tomorrow" = "明日收盘前有效";
+"options.net.dayHelp.weekday" = "%@收盘前有效";
+"options.fact.expired" = "已于美东 %@ 到期。";
+"options.expired" = "这些期权已于美东 %@ 到期，请选择更晚的到期日。";
+"options.expiry.expired" = "已到期";
+"peek.fact.x.tifDay.tomorrow" = "明天交易时段结束时撤销。";
+"peek.fact.x.tifDay.weekday" = "%@交易时段结束时撤销。";

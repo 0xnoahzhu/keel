@@ -240,10 +240,11 @@ public struct TradingPhrases: Sendable, Hashable {
         )
     }
 
-    /// The bar of an order: of the trade date that runs, or for an order for an auction the day of the auction, which alone is marked.
+    /// The bar of an order: of the day in which it works (`A101`), or for an order for an auction the day of the auction, which alone is
+    /// marked.
     public func coverageBar(of draft: OrderDraft, hours: TradingHoursChoice, schedule: SessionSchedule, now: Date) -> TicketCoverageBar {
         guard let auction = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now) else {
-            return coverageBar(schedule.coverage(for: hours, tif: draft.tif, now: now))
+            return coverageBar(schedule.coverage(for: hours, tif: draft.tif, tradeDate: schedule.workingDay(for: hours, from: now), now: now))
         }
         let day = schedule.coverage(for: hours, tif: draft.tif, tradeDate: auction.tradeDate, now: now)
         guard let regular = day.segments.first(where: { $0.kind == .regular }) else { return coverageBar(day) }
@@ -396,11 +397,14 @@ public struct TradingPhrases: Sendable, Hashable {
         rule: PriceIncrementRule? = nil,
         schedule: SessionSchedule,
         now: Date,
-        wording: OrderWordingChoice = .long
+        wording: OrderWordingChoice = .long,
+        waitsForItsHours: Bool = true
     ) -> String {
         guard wording == .long else { return shortSentence(for: draft, quantity: quantity) }
         let isBuying = draft.side == .buy
-        let hours = hoursClause(draft.isCombo ? .regular : draft.tradingHours, tif: draft.tif, schedule: schedule, now: now)
+        let hours = hoursClause(
+            draft.isCombo ? .regular : draft.tradingHours, tif: draft.tif, schedule: schedule, now: now, waits: waitsForItsHours
+        )
         guard !draft.isCombo else {
             // Only a day order ends where the hours end; every other time in force is named.
             let lifetime = draft.tif == .day ? [] : [timeInForce(draft)]
@@ -503,7 +507,8 @@ public struct TradingPhrases: Sendable, Hashable {
             quote: quote,
             schedule: schedule,
             now: now,
-            wording: wording
+            wording: wording,
+            waitsForItsHours: OrderDescriber.waitsForItsHours(order.status)
         )
     }
 
@@ -649,20 +654,48 @@ public struct TradingPhrases: Sendable, Hashable {
 
     /// `"regular hours (until 4:00 PM ET)"`, or its hours of every day: `"extended hours (9:00 PM to 8:00 PM ET)"`. The times come from the
     /// domain's rule for the time in force.
-    private func hoursClause(_ choice: TradingHoursChoice, tif: TimeInForce, schedule: SessionSchedule, now: Date) -> String {
-        let clause = HoursSentences.reviewHoursClause(
-            choice: choice,
-            tif: tif,
-            tradeDate: schedule.tradeDate(at: now),
-            schedule: schedule
-        )
+    func hoursClause(
+        _ choice: TradingHoursChoice, tif: TimeInForce, schedule: SessionSchedule, now: Date, waits: Bool = true
+    ) -> String {
+        let clause = waits
+            ? HoursSentences.reviewHoursClause(choice: choice, tif: tif, workingFrom: now, schedule: schedule)
+            : HoursSentences.reviewHoursClause(choice: choice, tif: tif, tradeDate: schedule.tradeDate(at: now), schedule: schedule)
         let words = t("ticket.sentence.hours.\(choice.rawValue)")
+        if let span = clause.firstMatch(of: #/\(([a-zA-Z]+day|tomorrow) (.+) to (.+) ET\)/#) {
+            return t("ticket.sentence.spanOn", words, relativeDay(String(span.1)), String(span.2), String(span.3))
+        }
+        if let until = clause.firstMatch(of: #/\(until (.+ ET tomorrow|[A-Z][a-z]+day .+ ET)\)/#), let moment = clock(String(until.1)) {
+            return t("ticket.sentence.untilMoment", words, moment)
+        }
         if let span = clause.firstMatch(of: #/\((.+) to (.+) ET\)/#) {
             let isEvening = choice.covers(.overnight) && schedule.profile == .usEquities
             return t(isEvening ? "ticket.sentence.spanEvening" : "ticket.sentence.span", words, String(span.1), String(span.2))
         }
         guard let until = clause.firstMatch(of: #/\(until (.+) ET\)/#) else { return words }
         return t("ticket.sentence.until", words, String(until.1))
+    }
+
+    /// `tomorrow` and `Monday` in the words of the language.
+    private func relativeDay(_ english: String) -> String {
+        english == "tomorrow" ? t("ticket.sentence.tomorrow") : weekdayName(english)
+    }
+
+    /// `tomorrow` or `Monday` when `day` is not today.
+    func nameOfOtherDay(_ day: TradeDate, seenFrom now: Date) -> String? {
+        switch RelativeDay(day, seenFrom: now) {
+        case .today: nil
+        case .tomorrow: relativeDay("tomorrow")
+        case .weekday(let name): relativeDay(name)
+        }
+    }
+
+    /// The text of `key`, or its form for a session of tomorrow or of a later day.
+    func onItsDay(_ key: String, _ day: TradeDate, seenFrom now: Date) -> String {
+        switch RelativeDay(day, seenFrom: now) {
+        case .today: t(key)
+        case .tomorrow: t(key + ".tomorrow")
+        case .weekday(let name): t(key + ".weekday", weekdayName(name))
+        }
     }
 
     /// What the order does, without its size and time.

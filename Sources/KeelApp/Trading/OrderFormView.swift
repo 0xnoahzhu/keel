@@ -808,7 +808,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     KeelSegmentItem(
                         id: opt.id,
                         title: opt.title,
-                        toolTip: localizer.string("ticket.tif.note.\(opt.id)"),
+                        toolTip: ticket.timeInForceHelp(opt.id),
                         isEnabled: opt.isEnabled,
                         disabledReason: opt.disabledReason
                     )

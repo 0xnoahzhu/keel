@@ -482,8 +482,10 @@ public enum IBClientEvent: Sendable, Equatable {
 /// Converts IB `HISTORICAL_SCHEDULE` (`IN 106`, `whatToShow == "SCHEDULE"`) sessions into `KeelDomain` schedule types.
 public enum IBHistoricalScheduleConverter: Sendable {
     /// Parses an `IBHistoricalScheduleEvent` into Eastern-time `[HistoricalDaySchedule]` entries and their covered `TradeDate` span.
+    /// `ofRegularHours` says what was asked for; left out, it is read from the length of the sessions. The answer for regular hours says
+    /// nothing about the rest of a day, so its days have no trading hours and the standard ones hold.
     public static func parse(
-        _ event: IBHistoricalScheduleEvent
+        _ event: IBHistoricalScheduleEvent, ofRegularHours: Bool? = nil
     ) -> (days: [HistoricalDaySchedule], coveredRange: ClosedRange<TradeDate>?) {
         let sourceTZ = (try? HoursParser.resolveTimeZone(event.timeZone)) ?? TradeDate.easternTimeZone
 
@@ -506,7 +508,7 @@ public enum IBHistoricalScheduleConverter: Sendable {
             guard let first = sorted.first, let last = sorted.last else { continue }
 
             let totalSpanMinutes = sorted.reduce(0) { $0 + $1.durationMinutes }
-            let isRegularOnlyQuery = totalSpanMinutes <= 450 && first.start.calendarDate == tradeDate
+            let isRegularOnlyQuery = ofRegularHours == true || (totalSpanMinutes <= 450 && first.start.calendarDate == tradeDate)
 
             let regOpen: Int
             let regClose: Int
@@ -534,7 +536,7 @@ public enum IBHistoricalScheduleConverter: Sendable {
             daySchedules.append(
                 HistoricalDaySchedule(
                     tradeDate: tradeDate,
-                    tradingIntervals: sorted,
+                    tradingIntervals: ofRegularHours ?? isRegularOnlyQuery ? [] : sorted,
                     liquidIntervals: isRegularOnlyQuery ? sorted : [],
                     regularOpenMinute: regOpen,
                     regularCloseMinute: regClose,
@@ -2195,7 +2197,7 @@ public actor IBClient {
                 of: queryContract, duration: historicalDuration,
                 hours: domainContract.kind == .option ? nil : [details.tradingHours, details.liquidHours, details.timeZoneId]
             )
-            let converted = IBHistoricalScheduleConverter.parse(scheduleEvent)
+            var converted = IBHistoricalScheduleConverter.parse(scheduleEvent, ofRegularHours: true)
             let scheduleByDate = Dictionary(uniqueKeysWithValues: converted.days.map { ($0.tradeDate, $0) })
 
             // Prefer `SCHEDULE` regular-session edges over `HoursParser`'s full-day `liquidHours` inference (`ANSWERS.md` T02).
@@ -2243,6 +2245,10 @@ public actor IBClient {
                 )
             }
 
+            // The answer is that of the underlying, and options have hours of their own.
+            if domainContract.kind == .option {
+                converted.days = converted.days.map { IBBroker.optionDay($0, schedule: workingSchedule) }
+            }
             if let range = converted.coveredRange {
                 // Only apply historical holiday fill across dates up to the latest date returned by `SCHEDULE`
                 // so future open days from `ContractDetails` are never marked as missing holidays.

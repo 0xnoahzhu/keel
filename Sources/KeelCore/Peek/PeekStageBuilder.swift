@@ -252,7 +252,8 @@ public struct PeekClockSnapshot: Sendable, Hashable {
         self.session = resolvedSession
         self.sessionLabel = Self.displayLabel(for: resolvedSession)
         self.sessionStatusText = PhraseBook().toolbarSessionStatus(schedule: schedule, at: moment)
-        self.formattedTime = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
+        // The end of a replayed day is called 8:00 PM here as on the time line.
+        self.formattedTime = KeelFormat.timeOfDay(minute: replayed?.calendarMinuteET ?? wall.minuteOfDay)
     }
 
     public static func displayLabel(for session: SessionKind) -> String {
@@ -1038,9 +1039,10 @@ public enum PeekStageBuilder: Sendable {
         tif: TimeInForce = .day,
         schedule: SessionSchedule = .usEquities,
         clock: PeekClockSnapshot,
+        tradeDate: TradeDate? = nil,
         widthPoints: Double = PeekPanelMetrics.contentWidth
     ) -> PeekCoverageBarViewModel {
-        let tradeDate = clock.tradeDate
+        let tradeDate = tradeDate ?? clock.tradeDate
         let domainCov = schedule.coverage(for: choice, tif: tif, tradeDate: tradeDate, now: clock.timestamp)
         let W = max(100.0, widthPoints)
 

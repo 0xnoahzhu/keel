@@ -290,7 +290,7 @@ public enum BarStatistics: Sendable {
         for (index, bar) in ordered.enumerated() where startTime(of: bar, schedule: schedule) <= moment {
             let end = endTime(of: bar, next: index + 1 < ordered.count ? ordered[index + 1] : nil, schedule: schedule)
             let start = startTime(of: bar, schedule: schedule)
-            if end <= moment {
+            if isOver(end, at: moment) {
                 price = bar.close
                 knownSince = end
             } else if start < moment || knownSince != start {
@@ -668,11 +668,17 @@ public enum BarStatistics: Sendable {
         }
     }
 
+    /// How long before 8:00 PM a replayed day ends, so that its last moment is not the first one of the next trade date.
+    public static let lastInstant: TimeInterval = 0.001
+
+    /// Whether what ends at `end` is over at `moment`; at the last instant of a replayed day the minute that ends with it is.
+    static func isOver(_ end: Date, at moment: Date) -> Bool { end.timeIntervalSince(moment) < lastInstant * 2 }
+
     /// The bars that were complete at `cutoff`; all of them without one.
     private static func endedBars(_ ordered: [Bar], by cutoff: Date?, schedule: SessionSchedule) -> [Bar] {
         guard let cutoff else { return ordered }
         return ordered.enumerated().filter { index, bar in
-            endTime(of: bar, next: index + 1 < ordered.count ? ordered[index + 1] : nil, schedule: schedule) <= cutoff
+            isOver(endTime(of: bar, next: index + 1 < ordered.count ? ordered[index + 1] : nil, schedule: schedule), at: cutoff)
         }.map(\.element)
     }
 

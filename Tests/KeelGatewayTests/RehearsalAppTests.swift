@@ -40,11 +40,12 @@ struct RehearsalAppTests {
     }
 
     private func opens(
-        orders: Bool, hasPrices: Bool = true, _ work: (AppDelegate, KeelStore, MockGateway) async throws -> Void
+        orders: Bool, hasPrices: Bool = true, at moment: String = "2026-12-22T10:30",
+        _ work: (AppDelegate, KeelStore, MockGateway) async throws -> Void
     ) async throws {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a77-app")
         defer { try? FileManager.default.removeItem(at: root) }
-        let start = try #require(Rehearsal.start(from: "2026-12-22T10:30"))
+        let start = try #require(Rehearsal.start(from: moment))
         // The whole day and IB's limits, as in the program.
         var day = WireScenarioBuilder.rehearsalDay(at: start.shown, clientId: 41)
         if !hasPrices { for id in day.instruments.keys { day.instruments[id]?.access = .none } }
@@ -143,6 +144,29 @@ struct RehearsalAppTests {
             }
             let reasons = Set(page.viewModel.builder.templates.map(\.disabledReason))
             #expect(reasons.count == 1 && reasons.first??.contains("strikes shown") == false, "\(reasons)")
+            controller.window?.close()
+        }
+    }
+
+    @Test("A101: live after the evening of a half day the close of that day stands over the chart, and its hours are named")
+    func afterAHalfDay() async throws {
+        try await opens(orders: false, at: "2026-12-24T17:10") { _, store, _ in
+            await comes("connected") { store.connectionState.isConnected }
+            await comes("positions") { store.effectivePositions.count == 12 }
+            await store.selectSymbol("AAPL", page: .trade)
+            let controller = MainWindowController(store: store, createLiveWindow: true)
+            let content = try #require(controller.window?.contentView)
+            let page = controller.tradePageViewController
+            @MainActor func line() -> String? {
+                page.view.needsLayout = true
+                content.layoutSubtreeIfNeeded()
+                return page.quoteHeaderView.displayModel?.extendedCloseComparisonLine
+            }
+            await comes("the close of 1:00 PM") { line()?.contains("Close 1:00 PM") == true }
+            await comes("a chart") { (page.currentChartViewModel?.bars.count ?? 0) > 20 }
+            let regular = page.currentChartViewModel?.bars.last { $0.session == "regular" }
+            let close = try #require(regular?.close)
+            #expect(line()?.contains(KeelFormat.price(close)) == true, "\(line() ?? "") \(close)")
             controller.window?.close()
         }
     }

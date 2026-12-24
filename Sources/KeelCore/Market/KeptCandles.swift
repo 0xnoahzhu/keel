@@ -67,6 +67,27 @@ enum KeptCandles {
         return days
     }
 
+    /// The kept trade dates that hold candles without a session, with the names that the hours of their day give them (`A101`). An older Keel
+    /// took the regular hours of a past day for all of them, and named its night, morning and evening `closed`.
+    static func namedAgain(_ days: [CandleDay], interval: BarInterval, schedule: SessionSchedule) -> [CandleDay] {
+        guard interval.isIntraday else { return [] }
+        return days.compactMap { day in
+            var isChanged = false
+            let bars = day.bars.map { bar -> Bar in
+                guard bar.session == SessionKind.closed.rawValue else { return bar }
+                let session = schedule.session(at: bar.timestamp)
+                guard session != .closed else { return bar }
+                isChanged = true
+                return Bar(
+                    timestamp: bar.timestamp, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume,
+                    vwap: bar.vwap, tradeCount: bar.tradeCount, interval: bar.interval, session: session.rawValue,
+                    tradeDayOffset: bar.tradeDayOffset
+                )
+            }
+            return isChanged ? CandleDay(tradeDate: day.tradeDate, follows: day.follows, bars: bars) : nil
+        }
+    }
+
     /// Kept candles as an answer of now would bring them: IB's models count the trade dates from today's.
     static func bars(of days: [CandleDay], now: Date, schedule: SessionSchedule) -> [Bar] {
         let today = schedule.tradeDate(at: now)

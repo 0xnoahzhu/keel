@@ -505,6 +505,8 @@ public enum OrderDescriber: Sendable {
         let priceCapSentence: String?
         let rejectReason: String?
         let levels: OrderLevels
+        /// Not sent yet.
+        var isDraft = false
 
         var isOption: Bool { contract.kind == .option }
     }
@@ -549,7 +551,8 @@ public enum OrderDescriber: Sendable {
             whyHeld: nil,
             priceCapSentence: nil,
             rejectReason: nil,
-            levels: levels
+            levels: levels,
+            isDraft: true
         )
     }
 
@@ -662,6 +665,21 @@ public enum OrderDescriber: Sendable {
         )
     }
 
+    /// Whether an order in `status` still has a session before it. One that works is not put off to the next day when its hours are over, and
+    /// one that is finished has none.
+    public static func waitsForItsHours(_ status: IBOrderStatus) -> Bool { !status.isTerminal && status != .submitted }
+
+    private static func hoursClause(
+        of input: DescriptorInput, in hours: TradingHoursChoice, context: OrderDescriptionContext, schedule: SessionSchedule
+    ) -> String {
+        guard input.isDraft || waitsForItsHours(input.status) else {
+            return HoursSentences.reviewHoursClause(
+                choice: hours, tif: input.tif, tradeDate: schedule.tradeDate(at: context.now), schedule: schedule
+            )
+        }
+        return HoursSentences.reviewHoursClause(choice: hours, tif: input.tif, workingFrom: context.now, schedule: schedule)
+    }
+
     /// The side and the type of an order: the same at every moment.
     private static func title(of input: DescriptorInput) -> String {
         let what = input.comboLegs.isEmpty
@@ -690,12 +708,7 @@ public enum OrderDescriber: Sendable {
                 let netWord = buy ? "debit" : "credit"
                 priceWords = "net \(netWord) \(KeelFormat.priceDistance(abs(netVal)))"
             }
-            let hoursClause = HoursSentences.reviewHoursClause(
-                choice: .regular,
-                tif: input.tif,
-                tradeDate: tradeDate,
-                schedule: schedule
-            )
+            let hoursClause = hoursClause(of: input, in: .regular, context: context, schedule: schedule)
             let title = title(of: input)
             let detail = "\(legWords) \u{00B7} \(priceWords)"
             // Only a day order ends where the hours end; every other time in force is named.
@@ -744,12 +757,7 @@ public enum OrderDescriber: Sendable {
             } else {
                 tifWords = Self.tifWords(for: input.tif)
             }
-            let hoursClause = HoursSentences.reviewHoursClause(
-                choice: input.tradingHours,
-                tif: input.tif,
-                tradeDate: tradeDate,
-                schedule: schedule
-            )
+            let hoursClause = hoursClause(of: input, in: input.tradingHours, context: context, schedule: schedule)
             tifAndHoursClause = "\(tifWords), \(hoursClause)"
         }
 

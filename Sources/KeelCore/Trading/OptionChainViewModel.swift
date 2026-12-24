@@ -503,7 +503,7 @@ extension OptionChainViewModel {
                 help: t(
                     "options.expiry.help",
                     phrases.longDay(spec.tradeDate),
-                    phrases.daysLeft(spec.dte),
+                    daysLeft(spec),
                     isKnown ? "\u{00B1}$\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash,
                     isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%" : KeelFormat.emDash,
                     KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
@@ -518,12 +518,17 @@ extension OptionChainViewModel {
         )
     }
 
+    /// Its day is "expires today" only until its options stop.
+    private func daysLeft(_ expiry: OptionExpirationSpec) -> String {
+        OptionExpiryTime.secondsLeft(until: expiry.tradeDate, at: environment.now) > 0 ? phrases.daysLeft(expiry.dte) : t("options.expiry.expired")
+    }
+
     /// `"Fri, Dec 11 · 7 days left · Last trade 4:00 PM ET"`.
     public var expiryLine: String? {
         expiry.map {
             [
                 phrases.longDay($0.tradeDate),
-                $0.dte <= 0 ? phrases.daysLeft(0)
+                $0.dte <= 0 ? daysLeft($0)
                     : $0.dte == 1 ? t("options.expiry.oneDay") : t("options.expiry.dayCount", String($0.dte)),
                 t("options.expiry.lastTrade", KeelFormat.timeOfDay(minute: $0.lastTradeMinuteET))
             ].joined(separator: " \u{00B7} ")

@@ -34,6 +34,18 @@ extension MarketHub {
 
     // MARK: - Asking
 
+    /// The kept trade dates. Those that an older Keel kept without the sessions of their day are named again and written back, once (`A101`).
+    private func keptDays(of series: CandleSeriesID, endingWith day: TradeDate?, count: Int, schedule: SessionSchedule) async -> [CandleDay] {
+        guard let candles else { return [] }
+        let days = (await log.attempt("read kept candles") { try await candles.days(series, endingWith: day, count: count) }) ?? []
+        let named = KeptCandles.namedAgain(days, interval: series.interval, schedule: schedule)
+        guard !named.isEmpty else { return days }
+        log.write(.data, "candles-named-again", ["contract": series.contractId, "interval": series.interval, "days": named.count])
+        await log.attempt("name kept candles again") { try await candles.keep(named, of: series) }
+        let byDay = Dictionary(uniqueKeysWithValues: named.map { ($0.tradeDate, $0) })
+        return days.map { byDay[$0.tradeDate] ?? $0 }
+    }
+
     /// The bars of `key`: those that are kept, joined with the answer for the missing end. `nil` when nobody waits any more.
     func askForBars(
         _ key: MarketBarSeriesKey, count: Int, isTrial: Bool, line: LiveBarLine, isCurrent: @MainActor () -> Bool
@@ -51,9 +63,9 @@ extension MarketHub {
 
         let series = CandleSeriesID(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
         let wanted = max(count, key.tradeDate == nil ? seriesStore.cachedBarCount(for: key) : 0)
-        let kept = (await log.attempt("read kept candles") { try await candles.days(series, endingWith: key.tradeDate, count: wanted) }) ?? []
-        guard isCurrent() else { return nil }
         let schedule = schedule(for: key.contract)
+        let kept = await keptDays(of: series, endingWith: key.tradeDate, count: wanted, schedule: schedule)
+        guard isCurrent() else { return nil }
         let keptBars = KeptCandles.bars(of: kept, now: clock.now, schedule: schedule)
 
         if let day = key.tradeDate {
@@ -245,9 +257,9 @@ extension MarketHub {
         let isKept = candles != nil && KeptCandles.keeps(key.interval)
         var edge = earliest
         var missing = count
-        if isKept, let candles {
+        if isKept {
             let day = BarStatistics.barTradeDate(of: earliest, schedule: schedule)
-            let days = (await log.attempt("read kept candles") { try await candles.days(series, endingWith: day, count: count + candlesPerDay(key)) }) ?? []
+            let days = await keptDays(of: series, endingWith: day, count: count + candlesPerDay(key), schedule: schedule)
             guard isCurrent() else { return }
             let older = KeptCandles.bars(of: days, now: clock.now, schedule: schedule).prefix { $0.timestamp < earliest.timestamp }.suffix(count)
             if let first = older.first {

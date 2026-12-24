@@ -420,13 +420,20 @@ extension OrderTicketViewModel {
 
     // MARK: - Time in Force
 
+    /// What a time in force means. A day order sent after the close ends with the session of another day.
+    public func timeInForceHelp(_ id: String) -> String {
+        guard id == TimeInForce.day.rawValue else { return t("ticket.tif.note.\(id)") }
+        let day = environment.schedule.workingDay(for: draft.isCombo ? .regular : draft.tradingHours, from: environment.now)
+        return phrases.onItsDay("ticket.tif.note.DAY", day, seenFrom: environment.now)
+    }
+
     public var timeInForce: TicketTimeInForceSection {
         var tifs: [TimeInForce] = [.day, .gtc, .ioc, .gtd]
         if isOption { tifs.append(.fok) }
         if !tifs.contains(draft.tif) { tifs.append(draft.tif) }
         let note = draft.tif == .opg
             ? t("ticket.tif.openingLine", draft.menuEntryId.map(phrases.typeLabel) ?? draft.orderType)
-            : t("ticket.tif.note.\(draft.tif.rawValue)")
+            : timeInForceHelp(draft.tif.rawValue)
         return TicketTimeInForceSection(
             options: tifs.map { tif in
                 TicketOption(
@@ -493,7 +500,9 @@ extension OrderTicketViewModel {
         if isModifying {
             notices.append(TicketNotice(phrases.text(HoursSentences.workingOrderKeepsHours)))
         }
-        let day = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now)?.tradeDate ?? schedule.tradeDate(at: now)
+        // The bar is that of the day in which the order works, or of its auction.
+        let day = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now)?.tradeDate
+            ?? schedule.workingDay(for: draft.tradingHours, from: now)
         // A stock that is not traded 24/7 has its reason as the problem; the status does not say it a second time.
         let status = phrases.text(OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence)
         return TicketHoursSection(
@@ -506,9 +515,10 @@ extension OrderTicketViewModel {
         )
     }
 
-    /// `"7:30 AM – 4:15 PM ET"`: the hours of this option contract on this trade date.
+    /// `"7:30 AM – 4:15 PM ET"`: the hours of this option contract on the day in which the order works.
     private func optionHoursText(_ choice: TradingHoursChoice) -> String {
-        let covered = environment.schedule.coverage(for: choice, now: environment.now).segments.filter(\.isCovered)
+        let (schedule, now) = (environment.schedule, environment.now)
+        let covered = schedule.coverage(for: choice, tradeDate: schedule.workingDay(for: choice, from: now), now: now).segments.filter(\.isCovered)
         guard let first = covered.first, let last = covered.last else { return "" }
         return t("ticket.hours.span", first.startLabel, last.endLabel)
     }

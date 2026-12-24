@@ -36,7 +36,7 @@ public struct BarPriceIndex: Sendable, Hashable {
     public func price(at moment: Date, decimals: Int = 4) -> Double? {
         guard let index = lastIndex(startingAtOrBefore: moment) else { return nil }
         let price: Double
-        if ends[index] <= moment {
+        if BarStatistics.isOver(ends[index], at: moment) {
             price = closes[index]
         } else if starts[index] == moment, index > 0, ends[index - 1] == moment {
             price = closes[index - 1]
@@ -49,14 +49,14 @@ public struct BarPriceIndex: Sendable, Hashable {
     /// The close of the last bar that was over at `moment`.
     public func lastClose(endedBy moment: Date, decimals: Int = 4) -> Double? {
         guard var index = lastIndex(startingAtOrBefore: moment) else { return nil }
-        while index >= 0, ends[index] > moment { index -= 1 }
+        while index >= 0, !BarStatistics.isOver(ends[index], at: moment) { index -= 1 }
         return index >= 0 ? BarStatistics.roundHalfUp(closes[index], decimals: decimals) : nil
     }
 
     /// The close of the bar that ends exactly at `moment`: in a series of closes, the close of that day.
     public func close(endingAt moment: Date, decimals: Int = 4) -> Double? {
         guard var index = lastIndex(startingAtOrBefore: moment) else { return nil }
-        while index >= 0, ends[index] > moment { index -= 1 }
+        while index >= 0, !BarStatistics.isOver(ends[index], at: moment) { index -= 1 }
         return index >= 0 && ends[index] == moment ? BarStatistics.roundHalfUp(closes[index], decimals: decimals) : nil
     }
 

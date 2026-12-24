@@ -294,6 +294,10 @@ public enum PeekOrderAndFillKinds: Sendable {
             sixthFact
         ])
 
+        // An order that waits for its hours works on the day of its next ones.
+        let workingDay = OrderDescriber.waitsForItsHours(order.status)
+            ? orderSchedule.workingDay(for: desc.hoursChoice, from: context.clock.timestamp) : orderSchedule.tradeDate(at: context.clock.timestamp)
+
         // Details groups (incl. `QP.coverage` bar for stock/ETF orders and `T23` waiting reason / stop-gap warning)
         let coverageBar: PeekCoverageBarViewModel? = (order.contract.kind == .option)
             ? nil
@@ -301,7 +305,8 @@ public enum PeekOrderAndFillKinds: Sendable {
                 choice: desc.hoursChoice,
                 tif: order.tif,
                 schedule: orderSchedule,
-                clock: context.clock
+                clock: context.clock,
+                tradeDate: workingDay
             )
         let waiting = order.waitingReason(now: context.clock.timestamp, schedule: orderSchedule)
         // An order that waits for its auction, its time or its conditions does not work, though its hours are open (`REH-O22`).
@@ -318,7 +323,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             PeekStageBuilder.sentenceFact(id: "do-sent", text: context.orderSentence(order, quote: q, schedule: orderSchedule)),
             PeekStageBuilder.textFact(id: "do-id", label: "IB order id", value: order.orderId > 0 ? String(order.orderId) : "Not yet"),
             PeekStageBuilder.textFact(id: "do-placed", label: "Placed", value: placedDisplayValue, tone: placedTone),
-            PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: TradingPhrases.timeInForceLabel(of: order, schedule: orderSchedule, now: context.clock.timestamp), tooltip: order.tif.note),
+            PeekStageBuilder.textFact(id: "do-tif", label: "Time in force", value: TradingPhrases.timeInForceLabel(of: order, schedule: orderSchedule, now: context.clock.timestamp), tooltip: order.tif.note(workingOn: workingDay, seenFrom: context.clock.timestamp)),
             PeekStageBuilder.textFact(id: "do-state", label: "State", value: desc.state, tooltip: desc.stateNote)
         ]
         let isForeign = !order.isPlacedByKeel(clientId: context.ownClientId)

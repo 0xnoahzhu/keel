@@ -323,7 +323,23 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     }
 
     /// The minute of the day in New York, whose date the days of the chain are counted from.
-    private var minuteNow: Int { EasternWallTime(date: environment.now).minuteOfDay }
+    private var minuteNow: Int {
+        let minute = EasternWallTime(date: environment.now).minuteOfDay
+        // The days of an expiry that has passed stay at 0, also on the morning after it.
+        return isExpired(leadingChain?.expiryId) ? max(minute, 960) : minute
+    }
+
+    /// Whether the options of an expiry have stopped: on its day at the close, at 1:00 PM on a half day.
+    private func isExpired(_ id: String?) -> Bool {
+        guard let id, let day = TradeDate(yyyymmdd: String(id.prefix(8))) else { return false }
+        return OptionExpiryTime.secondsLeft(until: day, at: environment.now) <= 0
+    }
+
+    /// Why nothing can be begun with an expiry that has passed.
+    private func expiredReason(_ id: String?) -> String? {
+        guard isExpired(id), let day = id.flatMap({ TradeDate(yyyymmdd: String($0.prefix(8))) }) else { return nil }
+        return t("options.expired", KeelFormat.timeOfDay(minute: EasternWallTime(date: OptionExpiryTime.close(of: day)).minuteOfDay))
+    }
 
     /// The volatility of the expiry, else that of the legs. Nil while neither is known: then nothing is said about chances (`A93`).
     private var workingVolatility: Double? {
@@ -442,7 +458,7 @@ extension StrategyBuilderViewModel {
     /// The legs of a template at listed strikes. A template asks for a strike by its distance; the leg takes the nearest
     /// one of the chain. Nil when the chain is too short to hold the legs apart.
     func legs(of template: StrategyTemplateId) -> [StrategyLeg]? {
-        guard let chain, let expiryId else { return nil }
+        guard let chain, let expiryId, !isExpired(expiryId) else { return nil }
         let strikes = chain.rows.filter { !$0.isAdjustedNonStandard }.map(\.strike)
         guard !strikes.isEmpty else { return nil }
         let found = StrategyCalculator.templates(
@@ -818,9 +834,9 @@ extension StrategyBuilderViewModel {
                     usesShares ? "options.template.helpHeld" : "options.template.help",
                     t("options.template.one.\(id.rawValue)")
                 ),
-                disabledReason: chain == nil ? t("options.loading")
-                    : (chain?.spot ?? 0) <= 0 ? environment.priceRefusal ?? t("options.template.noPrice", environment.underlying.symbol)
-                    : legs(of: id) == nil ? t("options.template.tooShort") : nil
+                disabledReason: chain == nil ? t("options.loading") : expiredReason(expiryId)
+                    ?? ((chain?.spot ?? 0) <= 0 ? environment.priceRefusal ?? t("options.template.noPrice", environment.underlying.symbol)
+                        : legs(of: id) == nil ? t("options.template.tooShort") : nil)
             )
         }
     }
@@ -943,7 +959,9 @@ extension StrategyBuilderViewModel {
 
     /// What `DAY` and `GTC` mean, by the raw value of the time in force.
     public func timeInForceHelp(_ id: String) -> String {
-        t(id == TimeInForce.gtc.rawValue ? "options.net.gtcHelp" : "options.net.dayHelp")
+        guard id != TimeInForce.gtc.rawValue else { return t("options.net.gtcHelp") }
+        let day = environment.schedule.workingDay(for: .regular, from: environment.now)
+        return phrases.onItsDay("options.net.dayHelp", day, seenFrom: environment.now)
     }
 
     /// Naked calls, early assignment, the last days before expiry.
@@ -963,9 +981,10 @@ extension StrategyBuilderViewModel {
             return phrases.joined([t("settings.tif.\(draft.tif.rawValue.lowercased())"), t("ticket.sentence.hours.regular")])
         }
         let schedule = environment.schedule
-        var day = schedule.tradeDate(at: environment.now)
-        if !schedule.isTradingDay(day) { day = schedule.nextTradingDay(after: day) }
-        return t("options.hours", KeelFormat.timeOfDay(minute: schedule.regularCloseMinute(on: day) ?? 960))
+        let day = schedule.workingDay(for: .regular, from: environment.now)
+        let close = KeelFormat.timeOfDay(minute: schedule.regularCloseMinute(on: day) ?? 960)
+        guard let name = phrases.nameOfOtherDay(day, seenFrom: environment.now) else { return t("options.hours", close) }
+        return t("options.hours.on", name, KeelFormat.timeOfDay(minute: schedule.regularOpenMinute(on: day) ?? 570), close)
     }
 
     public var hoursHelp: String {
@@ -1037,6 +1056,7 @@ extension StrategyBuilderViewModel {
     public var reviewDisabledReason: String? {
         if tradedLegs.isEmpty { return t("options.review.noLegs") }
         if !environment.gate.isAllowed { return environment.gate.reason }
+        if let reason = tradedLegs.compactMap({ expiredReason($0.expiryId) }).first { return reason }
         guard netPrice != nil else { return noPriceText ?? t("options.review.noPrice") }
         // The middle of an old market is no limit. A price that the user typed is his own.
         return standing != nil && draft.netText.isEmpty ? t("standing.legs") : nil

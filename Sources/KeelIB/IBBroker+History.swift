@@ -595,7 +595,7 @@ extension IBBroker {
         return Array(all.map { day in
             guard let hours = regularByDay[day.tradeDate] else { return day }
             return HistoricalDaySchedule(
-                tradeDate: day.tradeDate, tradingIntervals: day.tradingIntervals, liquidIntervals: hours.tradingIntervals,
+                tradeDate: day.tradeDate, tradingIntervals: day.tradingIntervals, liquidIntervals: hours.liquidIntervals,
                 regularOpenMinute: hours.regularOpenMinute, regularCloseMinute: hours.regularCloseMinute,
                 extendedCloseMinute: day.extendedCloseMinute ?? hours.regularCloseMinute,
                 includesEarlyInTradingHours: day.includesEarlyInTradingHours, hasEarlyPauseGap: day.hasEarlyPauseGap
@@ -610,7 +610,7 @@ extension IBBroker {
             let event = try await client.sharedSchedule(
                 of: wire, duration: duration, useRTH: useRTH, hours: details.map { [$0.tradingHours, $0.liquidHours, $0.timeZoneId] }
             )
-            return IBHistoricalScheduleConverter.parse(event).days
+            return IBHistoricalScheduleConverter.parse(event, ofRegularHours: useRTH).days
         } catch {
             throw Self.brokerError(error)
         }

@@ -441,7 +441,9 @@ public enum StrategyCalculator: Sendable {
         let maxLoss: Double? = unlimitedLoss ? nil : round2(minSampleY)
 
         // Log-normal probability of profit over z in -4.0...+4.0 (201 Gauss-weighted nodes).
-        let evalT0 = resolved.nearestOptionT > 0 ? resolved.nearestOptionT : (1.0 / 365.0)
+        // With no time left the price stands: the chance is 0 or 100 percent. Shares alone are looked at over a day.
+        let evalT0 = optionStrikes.isEmpty ? (1.0 / 365.0) : resolved.nearestOptionT
+        let isExpired = !optionStrikes.isEmpty && resolved.nearestOptionT <= 0
         let sdT = cleanIV * evalT0.squareRoot()
         var winWeight = 0.0
         var totalWeight = 0.0
@@ -476,10 +478,12 @@ public enum StrategyCalculator: Sendable {
                     right: item.right,
                     riskFreeRate: riskFreeRate
                 )
-                let legDelta = item.leg.greeks?.delta ?? bs.delta
-                let legGamma = item.leg.greeks?.gamma ?? bs.gamma
-                let legTheta = item.leg.greeks?.theta ?? bs.theta
-                let legVega = item.leg.greeks?.vega ?? bs.vega
+                // The last figures of IB stay after the expiry, when they mean nothing any more.
+                let known = item.timeYears > 0 ? item.leg.greeks : nil
+                let legDelta = known?.delta ?? bs.delta
+                let legGamma = known?.gamma ?? bs.gamma
+                let legTheta = known?.theta ?? bs.theta
+                let legVega = known?.vega ?? bs.vega
 
                 totalDelta += units * legDelta
                 totalGamma += units * legGamma
@@ -523,7 +527,7 @@ public enum StrategyCalculator: Sendable {
         }
 
         let all = resolved.legs.map(\.leg)
-        for item in resolved.legs where item.leg.kind == .option && item.leg.quantity < 0
+        for item in resolved.legs where item.leg.kind == .option && item.leg.quantity < 0 && item.timeYears > 0
             && all.heldQuantity(covering: item.leg) < -item.leg.quantity {
             let isITM = (item.right == .call) ? (item.strike < cleanSpot) : (item.strike > cleanSpot)
             if isITM {
@@ -538,7 +542,11 @@ public enum StrategyCalculator: Sendable {
             return Int(item.dteDays.rounded(.down))
         }
         if let soonestDTE = optionDTEs.min(), soonestDTE <= 8 {
-            if soonestDTE <= 0 {
+            if isExpired {
+                let first = resolved.legs.filter { $0.leg.kind == .option && $0.timeYears <= 0 }.compactMap(\.leg.expiryId).min()
+                let close = KeelFormat.timeOfDay(minute: closingMinute(ofExpiry: first, schedule: schedule))
+                warnings.append("Expired at \(close) ET.")
+            } else if soonestDTE <= 0 {
                 warnings.append("Expires today: time decay and gamma are steep.")
             } else if soonestDTE == 1 {
                 warnings.append("Expires in 1 day: time decay and gamma are steep.")

@@ -4970,3 +4970,22 @@
 "notifications.text.serversLostTimes" = "IBKR connection lost {n} times";
 "notifications.text.backAgain" = "The first time at {from}. Back since {t}.";
 "outage.step.times" = "{n} interruptions since {from}. The last one:";
+/* A101 */
+"ticket.sentence.spanOn" = "%1$@ (%2$@ %3$@ to %4$@ ET)";
+"ticket.sentence.untilMoment" = "%1$@ (until %2$@)";
+"ticket.sentence.tomorrow" = "tomorrow";
+"ticket.fact.clause.regularSpan" = "regular hours (%@ to %@ ET)";
+"ticket.fact.clause.extendedSpan" = "extended hours (%@ to %@ ET)";
+"ticket.fact.clause.regularTomorrow" = "regular hours (tomorrow %@ to %@ ET)";
+"ticket.fact.clause.extendedTomorrow" = "extended hours (tomorrow %@ to %@ ET)";
+"ticket.fact.clause.extendedUntilTomorrow" = "extended hours (until %@ ET tomorrow)";
+"ticket.tif.note.DAY.tomorrow" = "Day: Cancelled at the end of tomorrow’s session.";
+"ticket.tif.note.DAY.weekday" = "Day: Cancelled at the end of the session on %@.";
+"options.hours.on" = "Regular hours, %1$@ %2$@ to %3$@ ET";
+"options.net.dayHelp.tomorrow" = "Works until tomorrow's close";
+"options.net.dayHelp.weekday" = "Works until the close on %@";
+"options.fact.expired" = "Expired at %@ ET.";
+"options.expired" = "These options expired at %@ ET. Choose a later expiry.";
+"options.expiry.expired" = "expired";
+"peek.fact.x.tifDay.tomorrow" = "Cancelled at the end of tomorrow’s session.";
+"peek.fact.x.tifDay.weekday" = "Cancelled at the end of the session on %@.";

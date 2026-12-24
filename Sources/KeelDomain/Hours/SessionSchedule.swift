@@ -605,6 +605,21 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
                         hasEarlyPauseGap: contractDay?.hasEarlyPauseGap ?? active.hasEarlyPauseGap,
                         liquidHoursIsFullDaySpan: false
                     )
+                } else if let known = contractDay, !known.isClosed, known.tradingIntervals.isEmpty, !active.tradingIntervals.isEmpty {
+                    // Only the regular session of this day was known (the answer of `SCHEDULE` for regular hours).
+                    mergedOverrides[cursor] = ParsedTradeDayHours(
+                        tradeDate: cursor,
+                        isClosed: false,
+                        isHalfDay: known.isHalfDay,
+                        tradingIntervals: active.tradingIntervals,
+                        liquidIntervals: known.liquidIntervals,
+                        regularOpenMinute: known.regularOpenMinute,
+                        regularCloseMinute: known.regularCloseMinute,
+                        extendedCloseMinute: extClose,
+                        includesEarlyInTradingHours: active.includesEarlyInTradingHours,
+                        hasEarlyPauseGap: active.hasEarlyPauseGap,
+                        liquidHoursIsFullDaySpan: false
+                    )
                 }
             } else if mergedOverrides[cursor]?.isClosed != false {
                 if cursor.weekday.isWeekday {
