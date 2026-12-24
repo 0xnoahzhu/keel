@@ -310,6 +310,11 @@ extension Localizer {
             return format("market.unknownSymbol", symbol)
         case .notConnected:
             return string("market.notConnected")
+        case .gatewayError(-1, _):
+            // No refusal of IBKR: the question what the symbol is has had no answer so far.
+            return string("market.askedAgain")
+        case .gatewayError(MarketHub.quoteLimitErrorCode, _):
+            return string("market.noFreeLine")
         case .gatewayError(let code, let message):
             return format("market.refusedWithCode", "\(code)", message)
         default:

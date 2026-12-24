@@ -442,6 +442,8 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             localizedStamp = localizer.format("account.stampReplay", asOf, dayNames.translated(replayDayLabel))
         } else if isFrozen {
             localizedStamp = phraseBook.frozenSince(lostConnectionAtLabel ?? asOf)
+        } else if !projected.isAccountReady {
+            localizedStamp = localizer.format("account.stampResetting", asOf)
         } else {
             localizedStamp = localizer.format("account.stampLive", asOf)
         }
@@ -496,7 +498,8 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             )
         }
 
-        let dayTone = SemanticValueTone.forSignedNumber(projected.figures.dayPnL)
+        let missing = projected.isReplay ? [] : projected.figures.missing
+        let dayTone = missing.contains(.dayPnL) ? .neutral : SemanticValueTone.forSignedNumber(projected.figures.dayPnL)
         let unrTone = SemanticValueTone.forSignedNumber(projected.figures.unrealizedPnL)
         let realTone = SemanticValueTone.forSignedNumber(projected.figures.realizedPnL)
 
@@ -621,6 +624,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             scenario: scenario,
             accountState: accountState,
             isReplay: isReplay,
+            isBuyingPowerMissing: missing.contains(.buyingPower),
             riseAndFall: riseAndFall,
             localizer: localizer,
             engineText: engineText
@@ -644,6 +648,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         scenario: StressScenario?,
         accountState: AccountWorkspaceState,
         isReplay: Bool,
+        isBuyingPowerMissing: Bool,
         riseAndFall: RiseAndFallColorChoice,
         localizer: Localizer,
         engineText: EngineText
@@ -758,7 +763,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
             WhatIfAfterMetricViewModel(
                 id: "bp",
                 caption: localizer.string("account.buyingPower"),
-                formattedValue: KeelFormat.decimal(scenario.buyingPowerAfter, decimals: 2)
+                formattedValue: isBuyingPowerMissing ? KeelFormat.emDash : KeelFormat.decimal(scenario.buyingPowerAfter, decimals: 2)
             )
         ]
 

@@ -4071,7 +4071,7 @@
 "phrase.viewOnlyBody.keel" = "“Keel 仅查看”已开启：无法发送、修改或撤销订单。";
 "phrase.viewOnlyBody.forced" = "这个 Keel 以只读方式打开：无法发送、修改或撤销订单。";
 "gateway.problem.refused" = "IB Gateway 拒绝了连接。请确认它已打开，并检查设置中的端口。";
-"gateway.problem.noAnswer" = "IB Gateway 没有及时应答。";
+"gateway.problem.noAnswer" = "IB Gateway 没有及时回应。如果它自己的窗口在询问是否接受连接，请在那里接受。";
 "gateway.problem.unknownName" = "找不到这个主机名对应的电脑。请检查设置中的主机。";
 "gateway.problem.localNetwork" = "无法到达 IB Gateway。请在“系统设置 › 隐私与安全性 › 本地网络”中允许 Keel，并检查网络。";
 "gateway.problem.endedAtOnce" = "IB Gateway 立即断开了连接。请在它的 API 设置中确认允许这台 Mac 连接。";
@@ -4579,3 +4579,12 @@
 "portfolio.gallery.tipSource" = "来自 IB Gateway，它只返回今天的记录。";
 "portfolio.gallery.tipEnded" = "结束于 %@";
 "portfolio.margin.cushionSource" = "（IB 给出的数值）";
+/* A73 */
+"account.stampResetting" = "截至 %@ · IB 正在重置账户数据";
+"options.cell.standing" = "这是 %@ 的数字，现在没有行情线路更新它。";
+"market.askedAgain" = "IB Gateway 还没有说明这个代码是什么，Keel 会再次询问。";
+"portfolio.positionsAwaited" = "IB Gateway 还没有发来持仓。";
+"market.fact.unknownContract" = "IBKR 不认识 %@。";
+"market.fact.askedAgain" = "IB Gateway 还没有说明 %@ 是什么，Keel 会再次询问。";
+"market.fact.bookLimit" = "IBKR 同时最多提供 %@ 个订单盘口。";
+"market.noFreeLine" = "没有空闲的行情线路。一有空闲，价格就会显示。";

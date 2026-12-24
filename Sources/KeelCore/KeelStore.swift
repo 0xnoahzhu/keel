@@ -3659,7 +3659,7 @@ public final class KeelStore {
             if !hasLine { quoteWasReleased(contractId) }
             checkAlertsWithoutLine()
 
-        case .marketLineChanged:
+        case .marketLineChanged, .marketLineRefused:
             break
 
         case .brokerNotice:
@@ -3704,7 +3704,8 @@ public final class KeelStore {
         }
 
         // Until IB has sent them, the account and its P&L of the day are not known.
-        let accountForAlerts = alertWatch.hasLiveAccount
+        // Nor while IB resets its values: they can be anything then.
+        let accountForAlerts = alertWatch.hasLiveAccount && liveAccount?.isAccountReady != false
             ? liveAccount.map { AccountProjection.mergingLivePnL(snapshot: $0, livePnL: alertWatch.hasLiveDayPnL ? liveAccountPnL : nil) }
             : nil
 

@@ -18,6 +18,11 @@ extension IBBroker {
         var isReplaying = false
         /// When the series lost its line outside an outage.
         var stoodStillAt: Date?
+        /// The limit of the wait for the first history.
+        var limit: Task<Void, Never>?
+        /// An error has ended the series: how often in a row, and whether it waits to be asked for again.
+        var endings = 0
+        var waitsToAsk = false
     }
 
     /// Running bars of one second. IB keeps none up to date under five seconds, so they are built from the trades of the tape.
@@ -126,19 +131,15 @@ extension IBBroker {
         )
         barLines[key] = BarLine(contract: contract, interval: interval, extendedHours: extendedHours, schedule: schedule)
         let client = self.client
-        let timeout = configuration.answerSeconds
-        let clock = self.clock
-        let timer = Task { [weak self] in
-            guard (try? await clock.sleep(seconds: timeout)) != nil else { return }
-            await self?.finishBarHistory(key, error: IBClientError.answerTimedOut)
-        }
-        defer { timer.cancel() }
         do {
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { continuation in
                     barLines[key]?.waiter = continuation
                     Task {
-                        do { _ = try await client.subscribeLiveBars(streamKey: key) } catch { self.finishBarHistory(key, error: error) }
+                        do {
+                            _ = try await client.subscribeLiveBars(streamKey: key)
+                            self.limitBarHistory(key)
+                        } catch { self.finishBarHistory(key, error: error) }
                     }
                 }
             } onCancel: {
@@ -224,8 +225,21 @@ extension IBBroker {
         return bar
     }
 
+    /// The Gateway has the question now. While it waited in Keel's own queue nobody could answer it.
+    private func limitBarHistory(_ key: IBLiveBarStreamKey) {
+        guard barLines[key]?.isComplete == false else { return }
+        let clock = self.clock
+        let timeout = configuration.answerSeconds
+        barLines[key]?.limit = Task { [weak self] in
+            guard (try? await clock.sleep(seconds: timeout)) != nil else { return }
+            await self?.finishBarHistory(key, error: IBClientError.answerTimedOut)
+        }
+    }
+
     private func finishBarHistory(_ key: IBLiveBarStreamKey, error: (any Error)? = nil) {
-        guard var line = barLines[key] else { return }
+        guard var line = barLines[key], !line.isComplete else { return }
+        line.limit?.cancel()
+        line.limit = nil
         let waiter = line.waiter
         line.waiter = nil
         line.isComplete = true
@@ -249,6 +263,7 @@ extension IBBroker {
                 log.missed("a running candle that Keel cannot use", ["symbol": line.contract.symbol, "date": update.bar.date])
                 return
             }
+            barLines[key]?.endings = 0
             hub.publish(.liveBarUpdated(contract: line.contract, interval: line.interval, extendedHours: line.extendedHours, bar: bar))
         case .errorMessage(let message):
             let error = IBErrorClassifier.classify(message)
@@ -257,11 +272,48 @@ extension IBBroker {
                 // A new line without a single trade is a line all the same.
                 finishBarHistory(key, error: error.category == .historicalNoData ? nil : IBClientError.classifiedGatewayError(error))
             } else {
-                barsCameAgain([], key: key)
+                if line.isReplaying, error.category == .historicalNoData { barsCameAgain([], key: key) } else { barsEnded(key) }
                 hub.publish(.brokerNotice(code: error.code, message: error.message, timestamp: now))
             }
         default: break
         }
+    }
+
+    /// The pauses before a series that an error has ended is asked for again.
+    static let barPauses: [TimeInterval] = [5, 15, 60, 300]
+
+    /// IB has ended a running series. It is asked for again under a new number, and the candles since then come with it.
+    private func barsEnded(_ key: IBLiveBarStreamKey) {
+        guard let line = barLines[key] else { return }
+        barLines[key]?.isReplaying = false
+        if line.stoodStillAt == nil { barLines[key]?.stoodStillAt = clock.now }
+        if !barLines.values.contains(where: \.isReplaying) { arrive(.bars) }
+        guard !line.waitsToAsk else { return }
+        barLines[key]?.endings = line.endings + 1
+        barLines[key]?.waitsToAsk = true
+        let pause = Self.barPauses[min(line.endings, Self.barPauses.count - 1)]
+        let clock = self.clock
+        log.write(.line, "candles-ended", LogFields(contract: line.contract).with(["interval": line.interval, "pause": pause]))
+        Task { [weak self] in
+            guard (try? await clock.sleep(seconds: pause)) != nil else { return }
+            await self?.askForEndedBars(key)
+        }
+    }
+
+    /// The history farm is back: nobody has to wait any longer.
+    func askForEndedBars() {
+        for key in barLines.keys where barLines[key]?.waitsToAsk == true { Task { await self.askForEndedBars(key) } }
+    }
+
+    private func askForEndedBars(_ key: IBLiveBarStreamKey) async {
+        guard barLines[key]?.waitsToAsk == true else { return }
+        barLines[key]?.waitsToAsk = false
+        // After an outage every series is asked for again anyway.
+        guard connection.isConnected, barLines[key]?.isReplaying == false, barLines[key]?.stoodStillAt != nil else { return }
+        barLines[key]?.isReplaying = true
+        let isAsked = await log.attempt("ask for ended candles again") { try await client.renewLiveBars(streamKey: key) }
+        // Without a line there is nothing to ask for: the series goes on when it gets one.
+        if isAsked != true { barLines[key]?.isReplaying = false }
     }
 
     /// The history of a line that was asked for again after an outage: the bars since then fill the gap.

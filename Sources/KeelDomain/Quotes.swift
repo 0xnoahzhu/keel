@@ -107,6 +107,8 @@ public struct Quote: Sendable, Hashable, Codable {
     public let tickDirection: Int
     public let feedKind: MarketDataFeedKind
     public let lastTradeTimestamp: Date?
+    /// The line of this quote is open and has said nothing about bid and ask yet, not even that there is none.
+    public private(set) var awaitsPrices = false
 
     public init(
         symbol: String,
@@ -520,6 +522,13 @@ public struct TradePrint: Sendable, Hashable, Codable {
 }
 
 extension Quote {
+    public func awaitingPrices(_ awaitsPrices: Bool) -> Quote {
+        guard self.awaitsPrices != awaitsPrices else { return self }
+        var copy = self
+        copy.awaitsPrices = awaitsPrices
+        return copy
+    }
+
     /// The same prices, marked as standing still: nothing keeps them up to date.
     public var standing: Quote {
         guard !feedKind.isFrozen else { return self }
@@ -531,6 +540,6 @@ extension Quote {
             shortableLevel: shortableLevel, borrowFeeRate: borrowFeeRate, indicativeNAV: indicativeNAV, greeks: greeks, isHalted: isHalted,
             tickDirection: tickDirection, feedKind: feedKind.isDelayed ? .delayedFrozen : .frozen, lastTradeTimestamp: lastTradeTimestamp,
             optionVolumeToday: optionVolumeToday, optionVolumeAverage: optionVolumeAverage
-        )
+        ).awaitingPrices(awaitsPrices)
     }
 }

@@ -371,6 +371,8 @@ public struct MarketDataBudget: Sendable {
 
     /// Dynamic ceiling learned if IB Gateway reports error `101` below `softMarketDataLinesLimit` (because TWS is sharing lines).
     public private(set) var dynamicError101Ceiling: Int?
+    /// The lines that were asked for above the ceiling, to see whether there are more by now.
+    private var tries: Set<Int32> = []
 
     public init(configuration: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration()) {
         self.configuration = configuration
@@ -543,8 +545,10 @@ public struct MarketDataBudget: Sendable {
         }
         let failed = activeQuoteLines.remove(at: place)
         dynamicError101Ceiling = max(1, activeSharedLineCount)
-        guard activeSharedLineCount > 0 else {
-            // Other programs hold every line: the next attempt comes with the next reader, or with a new connection.
+        // A try takes the line of nobody else.
+        let isTry = tries.remove(failedReqId) != nil
+        guard activeSharedLineCount > 0, !isTry else {
+            // Other programs hold every line: the next attempt comes with the next reader, or with the next try.
             var waiting = failed
             waiting.reqId = nil
             waitingQuoteLines.append(waiting)
@@ -555,6 +559,20 @@ public struct MarketDataBudget: Sendable {
             wireRequests: outcome.wireRequests, shedLines: outcome.shedLines,
             retriedEntry: outcome.entry.isActiveOnWire ? outcome.entry : nil
         )
+    }
+
+    /// After an error 101 the ceiling rises by `linesTriedAtOnce` for every minute without another one.
+    static let secondsUntilMoreLines: TimeInterval = 60
+    private static let linesTriedAtOnce = 5
+
+    /// One step up to the usual limit, with the requests of those who wait. The next 101 sets the ceiling again.
+    mutating func raiseCeiling(allocateReqId: () -> Int32) -> [IBRequest] {
+        guard let ceiling = dynamicError101Ceiling else { return [] }
+        let next = ceiling + Self.linesTriedAtOnce
+        dynamicError101Ceiling = next >= configuration.softMarketDataLinesLimit ? nil : next
+        let requests = serveWaitingLines(allocateReqId: allocateReqId)
+        tries = Set(requests.compactMap { if case .reqMktData(let line) = $0 { line.reqId } else { nil } })
+        return requests
     }
 
     /// Gives an open quote line a new number and returns the request for it: the Gateway refused the one before. `nil` when nobody
@@ -841,6 +859,13 @@ public struct MarketDataBudget: Sendable {
         let removed = activeLiveBarLines.remove(at: idx)
         return [.cancelHistoricalData(IBCancelHistoricalDataRequest(reqId: removed.reqId))]
             + serveWaitingLines(allocateReqId: allocateReqId)
+    }
+
+    /// Gives a running candle series a new number and returns the request for it: an error has ended the one before.
+    mutating func renewLiveBars(streamKey: IBLiveBarStreamKey, allocateReqId: () -> Int32) -> IBRequest? {
+        guard let place = activeLiveBarLines.firstIndex(where: { $0.streamKey == streamKey }) else { return nil }
+        activeLiveBarLines[place].reqId = allocateReqId()
+        return Self.makeLiveBarsRequest(for: activeLiveBarLines[place])
     }
 
     public func liveBarEntry(forReqId reqId: Int32) -> IBLiveBarLineEntry? {

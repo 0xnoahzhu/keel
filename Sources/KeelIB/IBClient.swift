@@ -279,10 +279,10 @@ public struct IBLiveQuoteSnapshot: Sendable, Equatable, Hashable {
         }
         switch kind {
         case .bid, .delayedBid:
-            if event.isNoQuote || event.price == nil {
+            if event.hasNoData || event.price == nil {
                 bid = nil
                 bidSize = nil
-                bidIsNoQuote = event.isNoQuote
+                bidIsNoQuote = event.hasNoData
             } else {
                 bid = event.price
                 bidIsNoQuote = false
@@ -291,10 +291,10 @@ public struct IBLiveQuoteSnapshot: Sendable, Equatable, Hashable {
                 }
             }
         case .ask, .delayedAsk:
-            if event.isNoQuote || event.price == nil {
+            if event.hasNoData || event.price == nil {
                 ask = nil
                 askSize = nil
-                askIsNoQuote = event.isNoQuote
+                askIsNoQuote = event.hasNoData
             } else {
                 ask = event.price
                 askIsNoQuote = false
@@ -303,24 +303,24 @@ public struct IBLiveQuoteSnapshot: Sendable, Equatable, Hashable {
                 }
             }
         case .last, .delayedLast:
-            if !event.isNoQuote, let px = event.price {
+            if let px = event.tradedPrice {
                 last = px
                 if let sz = event.size {
                     lastSize = sz
                 }
             }
         case .open, .delayedOpen:
-            if !event.isNoQuote, let px = event.price { open = px }
+            if let px = event.tradedPrice { open = px }
         case .high, .delayedHigh:
-            if !event.isNoQuote, let px = event.price { high = px }
+            if let px = event.tradedPrice { high = px }
         case .low, .delayedLow:
-            if !event.isNoQuote, let px = event.price { low = px }
+            if let px = event.tradedPrice { low = px }
         case .close, .delayedClose:
-            if !event.isNoQuote, let px = event.price { close = px }
+            if let px = event.tradedPrice { close = px }
         case .lastRthTrade:
-            if !event.isNoQuote, let px = event.price { regularSessionClose = px }
+            if let px = event.tradedPrice { regularSessionClose = px }
         case .markPrice:
-            if !event.isNoQuote, let px = event.price { markPrice = px }
+            if let px = event.tradedPrice { markPrice = px }
         default:
             break
         }
@@ -741,6 +741,8 @@ public actor IBClient {
     // Heartbeat state
     private var inboundTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
+    /// Raises the ceiling an error 101 has set, step by step.
+    private var ceilingTask: Task<Void, Never>?
     private var awaitingHeartbeatReply: Bool = false
     public private(set) var missedHeartbeatCount: Int = 0
     public private(set) var heartbeatsSentCount: Int = 0
@@ -768,6 +770,8 @@ public actor IBClient {
     private var announcedLines: [IBLineOwner: Int32?] = [:]
     /// The lines whose request has gone out, and the ones whose request waits for its turn.
     private var writtenLines: Set<Int32> = []
+    /// Lines ended while IB's servers were away. The Gateway can have let that go unheard, and after 1102 they would run on.
+    private var endedInOutage: [IBRequest] = []
     private var waitingLineRequests: [Int32: Task<Void, any Error>] = [:]
     /// The books that had a row since they were asked for.
     private var startedDepthLines: Set<Int32> = []
@@ -898,6 +902,7 @@ public actor IBClient {
     deinit {
         inboundTask?.cancel()
         heartbeatTask?.cancel()
+        ceilingTask?.cancel()
         slowQuestionsTask?.cancel()
         activeHandshake?.fallbackTask?.cancel()
         for (_, preview) in orderPreviewWaiters {
@@ -998,7 +1003,8 @@ public actor IBClient {
     /// Reconnects over `newTransport` (or `transportFactory`) after a transport loss/timeout and replays all active subscriptions.
     @discardableResult
     public func reconnect(using newTransport: (any IBTransport)? = nil) async throws -> IBSessionSnapshot {
-        if state.isConnectedToGateway {
+        // An attempt that is still under way ends too: two of them would hold the client number against each other.
+        if state.isConnectedToGateway || state == .connecting {
             await tearDownSession(reason: .clientRequested, clearSubscriptions: false)
         }
 
@@ -1182,6 +1188,9 @@ public actor IBClient {
                     reason: .transportFailed(String(describing: mapToClientError(error))),
                     clearSubscriptions: false
                 )
+            } else {
+                // Another attempt has taken over. What this one opened is its own to close, or it holds the client number for ever.
+                await transport.close()
             }
             throw mapToClientError(error)
         }
@@ -1485,6 +1494,7 @@ public actor IBClient {
                 waitingLineRequests[ended]?.cancel()
                 return
             }
+            if !state.isUpstreamHealthy { endedInOutage.append(request) }
             try await send(request)
         } else if let number = Self.lineOpened(by: request) {
             guard isStillWanted(request) else { return }
@@ -1548,7 +1558,7 @@ public actor IBClient {
         }
     }
 
-    func sendRenewed(_ request: IBRequest) async throws { try await carryOut([request]) }
+    func sendRenewed(_ requests: [IBRequest]) async throws { try await carryOut(requests) }
 
     /// The same beside the loop that reads: the pacing can hold a request up for seconds, and the answers are read at once.
     private func carryOutBeside(_ requests: [IBRequest]) {
@@ -1898,6 +1908,12 @@ public actor IBClient {
         if state.isConnectedToGateway {
             try await send(.cancelPnLSingle(IBCancelPnLSingleRequest(reqId: reqId)))
         }
+    }
+
+    /// Ends the line of one position, whatever number it runs under by now: every outage gives it another one.
+    public func unsubscribePnLSingle(account: String, modelCode: String = "", conId: Int32) async throws {
+        guard let line = standingPnLSingleSubscriptions["\(account)|\(modelCode)|\(conId)"] else { return }
+        try await unsubscribePnLSingle(reqId: line.reqId)
     }
 
     /// Subscribes exchange news bulletins (`REQ_NEWS_BULLETINS`), replayed on `1101` / reconnect.
@@ -2730,6 +2746,7 @@ public actor IBClient {
             }
             carryOutBeside(resolution.wireRequests)
             await emitBudgetSnapshot()
+            tryForMoreLines()
 
         case .historicalPacingViolation:
             await pacing.noteHistoricalPacingViolation()
@@ -2879,6 +2896,31 @@ public actor IBClient {
         }
     }
 
+    /// Another program may have given its lines back: while the ceiling of a 101 stands, Keel goes a little above it every minute.
+    private func tryForMoreLines() {
+        guard ceilingTask == nil else { return }
+        let clock = self.clock
+        ceilingTask = Task { [weak self] in
+            while (try? await clock.sleep(seconds: MarketDataBudget.secondsUntilMoreLines)) != nil {
+                guard let self, await self.raiseLineCeiling() else { return }
+            }
+        }
+    }
+
+    /// Returns whether there is more to try for.
+    private func raiseLineCeiling() async -> Bool {
+        let requests = marketDataBudget.raiseCeiling(allocateReqId: { self.allocateRequestId() })
+        guard marketDataBudget.dynamicError101Ceiling != nil else {
+            ceilingTask = nil
+            carryOutBeside(requests)
+            await emitBudgetSnapshot()
+            return false
+        }
+        carryOutBeside(requests)
+        await emitBudgetSnapshot()
+        return true
+    }
+
     private func handleUpstreamRestored(subscriptionsPreservedByGateway: Bool) async {
         let restoredAt = clock.now
         let lostAt = outageLostAt ?? restoredAt
@@ -2904,7 +2946,10 @@ public actor IBClient {
             subscriptionsPreservedByGateway: subscriptionsPreservedByGateway
         )
         restoreReplayTask?.cancel()
+        let ended = endedInOutage
+        endedInOutage = []
         guard !subscriptionsPreservedByGateway else {
+            if !ended.isEmpty { Task { [weak self] in for request in ended { try? await self?.send(request) } } }
             // `1102`: Gateway maintained all market-data, depth, tick-by-tick, live-bar, and scanner subscriptions!
             restoreReplayTask = nil
             lastReplayRequestCount = 0
@@ -2924,7 +2969,7 @@ public actor IBClient {
         guard !Task.isCancelled, generation == connectionGeneration else { return }
         await pacing.resetSessionDuplicateCooldowns()
         guard !Task.isCancelled, generation == connectionGeneration else { return }
-        let replayedRequests = (try? await replayAllActiveSubscriptions()) ?? []
+        let replayedRequests = (try? await replayAllActiveSubscriptions(onSameConnection: true)) ?? []
         guard !Task.isCancelled, generation == connectionGeneration else { return }
         emit(.connectivityRestored(summary: summary, replayedRequests: replayedRequests))
         await emitBudgetSnapshot()
@@ -2944,7 +2989,10 @@ public actor IBClient {
     }
 
     /// Re-sends all active market-data, depth, tick-by-tick, live-bar, scanner, and standing account subscriptions (`1101` & socket reconnect).
-    private func replayAllActiveSubscriptions() async throws -> [IBRequest] {
+    ///
+    /// `onSameConnection`: after `1101` the lines of the account may run on, for IB names only the market data as lost. Each of them is
+    /// ended before it is asked for under its new number: IB allows two summaries at a time.
+    private func replayAllActiveSubscriptions(onSameConnection: Bool = false) async throws -> [IBRequest] {
         var requests: [IBRequest] = []
 
         if let mdType = desiredMarketDataType {
@@ -2962,6 +3010,7 @@ public actor IBClient {
         for key in standingAccountSummaries.keys.sorted() {
             if var sub = standingAccountSummaries[key] {
                 let newId = allocateRequestId()
+                if onSameConnection { requests.append(.cancelAccountSummary(IBCancelAccountSummaryRequest(reqId: sub.reqId))) }
                 sub.reqId = newId
                 standingAccountSummaries[key] = sub
                 requests.append(.reqAccountSummary(IBAccountSummaryRequest(reqId: newId, group: sub.group, tags: sub.tags)))
@@ -2971,6 +3020,7 @@ public actor IBClient {
         for key in standingPnLSubscriptions.keys.sorted() {
             if var sub = standingPnLSubscriptions[key] {
                 let newId = allocateRequestId()
+                if onSameConnection { requests.append(.cancelPnL(IBCancelPnLRequest(reqId: sub.reqId))) }
                 sub.reqId = newId
                 standingPnLSubscriptions[key] = sub
                 requests.append(.reqPnL(IBPnLRequest(reqId: newId, account: sub.account, modelCode: sub.modelCode)))
@@ -2980,6 +3030,7 @@ public actor IBClient {
         for key in standingPnLSingleSubscriptions.keys.sorted() {
             if var sub = standingPnLSingleSubscriptions[key] {
                 let newId = allocateRequestId()
+                if onSameConnection { requests.append(.cancelPnLSingle(IBCancelPnLSingleRequest(reqId: sub.reqId))) }
                 sub.reqId = newId
                 standingPnLSingleSubscriptions[key] = sub
                 requests.append(
@@ -3171,6 +3222,7 @@ public actor IBClient {
         }
         frameConnection = nil
         writtenLines.removeAll()
+        endedInOutage = []
 
         let closeErr = IBClientError.sessionClosed(reason)
         failAllOneShotWaiters(with: closeErr)
@@ -3362,5 +3414,16 @@ public actor IBClient {
             return .transportError(transportErr)
         }
         return .sessionClosed(.transportFailed(String(describing: error)))
+    }
+}
+
+extension IBTickPriceEvent {
+    /// "A price of -1 or 0 followed by a size of 0": there is no quote at this moment. A bid of 0 with a size is one, that of an option.
+    var hasNoData: Bool { isNoQuote || (price == 0 && (size ?? 0) == 0) }
+
+    /// A price something traded at, or was valued at. Nothing trades at 0: then IB has no data.
+    var tradedPrice: Double? {
+        guard !isNoQuote, let price, price > 0 else { return nil }
+        return price
     }
 }

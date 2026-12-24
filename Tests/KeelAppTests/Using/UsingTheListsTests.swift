@@ -282,11 +282,12 @@ struct UsingTheListsTests {
             let picture = try #require(figures.bitmapImageRepForCachingDisplay(in: figures.bounds))
             figures.cacheDisplay(in: figures.bounds, to: picture)
             let scale = CGFloat(picture.pixelsHigh) / figures.bounds.height
+            let place = bar.frame
             /// Whether anything is drawn `above` points over the bar, in the width of a number.
             func hasInk(_ above: CGFloat) -> Bool {
-                let row = Int((bar.frame.minY - above) * scale)
-                let shades = (0..<60).compactMap { place in
-                    picture.colorAt(x: Int((bar.frame.minX + CGFloat(place)) * scale), y: row)?.usingColorSpace(.deviceRGB)?.brightnessComponent
+                let row = Int((place.minY - above) * scale)
+                let shades = (0..<60).compactMap { column in
+                    picture.colorAt(x: Int((place.minX + CGFloat(column)) * scale), y: row)?.usingColorSpace(.deviceRGB)?.brightnessComponent
                 }
                 return (shades.max() ?? 0) - (shades.min() ?? 0) > 0.15
             }

@@ -709,6 +709,9 @@ extension OrderTicketViewModel {
         let afterText = isOption
             ? "\(KeelFormat.quantity(after.quantity)) \(t(abs(after.quantity) == 1 ? "ticket.word.contract" : "ticket.word.contracts"))"
             : "\(KeelFormat.quantity(after.quantity)) \(draft.contract.symbol)"
+        // IBKR has not said what the account can buy for: then nobody can say what is left of it.
+        let buyingPowerAfterText = environment.account.missing.contains(.buyingPower)
+            ? KeelFormat.emDash : KeelFormat.decimal(metrics.buyingPowerAfter)
         var cells = [
             cell("amount", KeelFormat.usd(metrics.notional), isOption
                 ? "\(phrases.price(metrics.price)) \u{00D7} \(draft.contract.multiplier) \u{00D7} \(KeelFormat.integer(metrics.shares))"
@@ -720,7 +723,7 @@ extension OrderTicketViewModel {
             if !isBuying, after.quantity < 0 {
                 cells.append(cell("margin", t("ticket.impact.inReview"), t("phrase.ibPreview")))
             } else {
-                cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter), t("phrase.estimate")))
+                cells.append(cell("buyingPower", buyingPowerAfterText, t("phrase.estimate")))
             }
             let rate = TicketCalculator.optionCommissionPerContract
             cells.append(cell(
@@ -728,7 +731,7 @@ extension OrderTicketViewModel {
             ))
             return cells
         }
-        cells.append(cell("buyingPower", KeelFormat.decimal(metrics.buyingPowerAfter)))
+        cells.append(cell("buyingPower", buyingPowerAfterText))
         if let risk = metrics.riskDollars {
             cells.append(cell(
                 "loss",

@@ -18,6 +18,7 @@ public final class MarketHub {
     // MARK: - Limit Refusal Constants
 
     public static let bookLimitErrorCode = 309
+    static let quoteLimitErrorCode = 101
     public static let bookLimitRefusalMessage = "IB gives three order books at a time."
     public static let tradesLimitErrorCode = 10_190
     public static let tradesLimitRefusalMessage = "IB gives five streams of trades at a time."
@@ -62,6 +63,8 @@ public final class MarketHub {
         var isSubscribedOnWire: Bool
         var isInGracePeriod: Bool
         var graceTask: Task<Void, Never>?
+        /// IBKR refuses this stream. It is asked for again when somebody opens the trades anew.
+        var isRefused = false
     }
 
     struct BarLease {
@@ -133,6 +136,8 @@ public final class MarketHub {
 
     /// What the broker has no line for at the moment. It opens each of them again by itself as soon as one is free.
     public private(set) var contractIdsWithoutLine: [MarketLineKind: Set<String>] = [:]
+    /// The instruments IBKR gives no price of, with its reason.
+    private var quoteRefusals: [String: BrokerError] = [:]
     /// The calls for one line go to the broker one after another in the order they were decided: each of them counts a reader there.
     private var lineOperations: [LineOperationKey: (token: UInt64, task: Task<Void, Never>)] = [:]
     private struct LineOperationKey: Hashable {
@@ -402,7 +407,16 @@ public final class MarketHub {
             lineChanged(line, contractId: contractId, hasLine: hasLine)
             notifyChanged()
 
+        case .marketLineRefused(let contractId, let line, let code, let message):
+            lineRefused(line, contractId: contractId, code: code, message: message)
+            notifyChanged()
+
         case .tradePrint(let contractId, let print):
+            if tradesSlotsByContractId[contractId]?.isRefused == true {
+                // After all: the broker asked again, after an outage or a late answer.
+                tradesSlotsByContractId[contractId]?.isRefused = false
+                seriesStore.setTradesRefusal(nil, forContractId: contractId)
+            }
             // Ignore late prints if this stream was evicted for exceeding the 5-stream limit.
             if tradesSlotsByContractId[contractId]?.isSubscribedOnWire != true,
                case .refused = seriesStore.tradesReading(forContractId: contractId) {
@@ -508,6 +522,29 @@ public final class MarketHub {
             )
         }
     }
+
+    /// IBKR gives no price or no trades of an instrument, for a reason in its words: it stands where the numbers would.
+    private func lineRefused(_ line: MarketLineKind, contractId: String, code: Int, message: String?) {
+        // 200: Keel has a sentence of its own for it, in both languages.
+        let contract = line == .trades ? tradesSlotsByContractId[contractId]?.contract : quoteSlotsByContractId[contractId]?.contract
+        let error = message.map { message in
+            contract.flatMap { code == 200 ? BrokerError.unknownSymbol($0.displayLabel) : nil } ?? .gatewayError(code: code, message: message)
+        }
+        switch line {
+        case .quote:
+            quoteRefusals[contractId] = quoteSlotsByContractId[contractId] == nil ? nil : error
+        case .book:
+            break
+        case .trades:
+            guard tradesSlotsByContractId[contractId] != nil else { return }
+            // It is asked for again when somebody opens the trades anew.
+            tradesSlotsByContractId[contractId]?.isRefused = error != nil
+            seriesStore.setTradesRefusal(error, forContractId: contractId)
+        }
+    }
+
+    /// Why IBKR sends no price of this instrument at the moment, in its words.
+    public func quoteRefusal(contractId: String) -> BrokerError? { quoteRefusals[contractId] }
 
     /// Ends a book nobody needs any more, now that the Gateway accepts the end of it.
     private func giveBackPendingBook(_ contract: Contract) {
@@ -618,7 +655,8 @@ public final class MarketHub {
 
     public func quote(contractId: String) -> MarketReading<Quote> {
         guard let reading = quotesByContractId[contractId] else {
-            return .waiting
+            if let refusal = quoteRefusals[contractId] { return .refused(refusal) }
+            return isWithoutLine(.quote, contractId) ? .refused(.gatewayError(code: Self.quoteLimitErrorCode, message: "No market data line is free.")) : .waiting
         }
         if !connectionState.isConnected, case .ready(let q, let asOf) = reading {
             return .ready(q.standing, asOf: asOf)
@@ -1280,6 +1318,8 @@ public final class MarketHub {
     private func giveBackLine(of cid: String) {
         guard let expiring = quoteSlotsByContractId.removeValue(forKey: cid) else { return }
         quoteWasReleased?(cid)
+        quoteRefusals[cid] = nil
+        legStandsStill(contractId: cid)
         guard let role = expiring.subscribedRole else { return }
         contractIdsWithoutLine[.quote]?.remove(cid)
         launchLineOperation(.quote, of: cid) { [broker] in
@@ -1634,7 +1674,7 @@ public final class MarketHub {
                 }
             } else if slot.isSubscribedOnWire && !slot.isInGracePeriod {
                 slot.isInGracePeriod = true
-                let grace = configuration.tradesGraceSeconds
+                let grace = slot.isRefused ? 0 : configuration.tradesGraceSeconds
                 let clock = self.clock
                 let deadline = clock.now.addingTimeInterval(grace)
                 slot.graceTask = Task { @MainActor [weak self] in
@@ -1675,7 +1715,7 @@ public final class MarketHub {
             slot.graceTask = nil
             slot.isInGracePeriod = false
 
-            if case .refused = seriesStore.tradesReading(forContractId: cid), !isWithoutLine(.trades, cid) {
+            if case .refused = seriesStore.tradesReading(forContractId: cid), !isWithoutLine(.trades, cid), !slot.isRefused {
                 seriesStore.setTradesRefusal(nil, forContractId: cid)
                 didMutateReadings = true
             }
@@ -2155,7 +2195,8 @@ public final class MarketHub {
                     guard let self, isCurrent() else { return }
                     let now = self.clock.now
                     self.registerOptionChainContracts(from: snap, asOf: now)
-                    self.chainReadings[key] = .ready(snap, asOf: now)
+                    // The figures of a chain are asked for once. What a line of its own keeps up to date is filled in after it.
+                    self.chainReadings[key] = .ready(snap.standing(since: now), asOf: now)
                     self.fillChainFromOpenLines(key, asOf: now)
                     self.notifyChanged()
                 } catch {
@@ -2855,8 +2896,8 @@ public final class MarketHub {
         let row = snap.rows[place]
         let updated = OptionChainRow(
             strike: row.strike,
-            call: spec.right == .call ? Self.mergingQuote(quote, into: row.call) : row.call,
-            put: spec.right == .put ? Self.mergingQuote(quote, into: row.put) : row.put,
+            call: spec.right == .call ? Self.mergingQuote(quote, into: row.call, asOf: asOf) : row.call,
+            put: spec.right == .put ? Self.mergingQuote(quote, into: row.put, asOf: asOf) : row.put,
             spot: snap.spot,
             expectedMove: snap.expectedMove,
             isAdjustedNonStandard: row.isAdjustedNonStandard
@@ -2932,11 +2973,20 @@ public final class MarketHub {
         )
     }
 
-    private static func mergingQuote(_ quote: Quote, into leg: OptionChainQuote) -> OptionChainQuote {
-        OptionChainQuote(
-            bid: quote.bid ?? leg.bid,
-            ask: quote.ask ?? leg.ask,
-            mid: quote.midpoint ?? leg.mid,
+    /// The line of an option that nobody reads any more is gone: its row stands as it was at the last price.
+    private func legStandsStill(contractId: String) {
+        guard case .ready(let quote, let asOf)? = quotesByContractId[contractId], !quote.feedKind.isFrozen else { return }
+        updateCachedChainWithOptionQuote(contractId: contractId, quote: quote.standing, asOf: asOf)
+    }
+
+    /// `asOf`: when the quote was the price of the moment.
+    private static func mergingQuote(_ quote: Quote, into leg: OptionChainQuote, asOf: Date) -> OptionChainQuote {
+        // Until its line has told bid and ask, the row keeps what it had. From then on a price that is gone is gone.
+        let keeps = quote.awaitsPrices
+        return OptionChainQuote(
+            bid: keeps ? quote.bid ?? leg.bid : quote.bid,
+            ask: keeps ? quote.ask ?? leg.ask : quote.ask,
+            mid: keeps ? quote.midpoint ?? leg.mid : quote.midpoint,
             last: quote.last ?? leg.last,
             mark: quote.markPrice ?? leg.mark,
             impliedVolatility: quote.greeks?.impliedVolatility ?? quote.optionImpliedVolatility ?? leg.impliedVolatility,
@@ -2949,7 +2999,7 @@ public final class MarketHub {
             heldQuantity: leg.heldQuantity,
             hasWorkingOrder: leg.hasWorkingOrder,
             isAdjustedNonStandard: leg.isAdjustedNonStandard
-        )
+        ).standing(since: keeps ? leg.standingSince : quote.feedKind.isFrozen ? leg.standingSince ?? asOf : nil)
     }
 
     private static func mergingGreeks(_ greeks: OptionGreeks, into leg: OptionChainQuote) -> OptionChainQuote {
@@ -2969,7 +3019,7 @@ public final class MarketHub {
             heldQuantity: leg.heldQuantity,
             hasWorkingOrder: leg.hasWorkingOrder,
             isAdjustedNonStandard: leg.isAdjustedNonStandard
-        )
+        ).standing(since: leg.standingSince)
     }
 
     private static func replacingGreeks(on quote: Quote, with greeks: OptionGreeks) -> Quote {

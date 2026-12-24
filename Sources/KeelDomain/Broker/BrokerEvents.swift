@@ -55,6 +55,9 @@ public enum BrokerEvent: Sendable, Hashable, Codable {
     case dataBudgetUpdated(BrokerDataBudget)
     /// An instrument that is read has lost its line, or has got it back. What was read over it before stands still in between.
     case marketLineChanged(contractId: String, line: MarketLineKind, hasLine: Bool)
+    /// IBKR does not give this instrument on a line that is read, for the reason in `message`: no price, book or trade comes. `nil`: it
+    /// gives it again.
+    case marketLineRefused(contractId: String, line: MarketLineKind, code: Int, message: String?)
     case brokerNotice(code: Int, message: String, timestamp: Date)
 
     /// The account a message belongs to; `nil` for those about the market, the connection and Keel.
@@ -70,7 +73,7 @@ public enum BrokerEvent: Sendable, Hashable, Codable {
             number
         case .connectionChanged, .outageRecovered, .nightlyRestart, .gatewayInfoUpdated, .quoteUpdated, .depthUpdated, .tradePrint,
              .liveBarUpdated, .optionGreeksUpdated, .headlineReceived, .bulletinReceived, .dataBudgetUpdated, .marketLineChanged,
-             .brokerNotice:
+             .marketLineRefused, .brokerNotice:
             nil
         }
     }
@@ -81,7 +84,8 @@ public enum BrokerEvent: Sendable, Hashable, Codable {
         case .quoteUpdated(let contractId, _),
              .depthUpdated(let contractId, _),
              .tradePrint(let contractId, _),
-             .marketLineChanged(let contractId, _, _):
+             .marketLineChanged(let contractId, _, _),
+             .marketLineRefused(let contractId, _, _, _):
             return contractId
         case .liveBarUpdated(let contract, _, _, _),
              .optionGreeksUpdated(let contract, _):

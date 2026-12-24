@@ -112,6 +112,11 @@ public struct AccountFigures: Sendable, Hashable, Codable {
     public let asOfTimestamp: Date?
     public let lookAhead: MarginLookAhead?
     public let postExpiration: PostExpirationOutlook?
+    /// The figures IB has not sent. They hold a value here that is safe to reckon with (nothing, or for the buying power the available
+    /// funds, as in a cash account), and are shown as a dash.
+    public private(set) var missing: Set<AccountFigureId> = []
+    /// `false` while IB says that its values can be old or wrong (`AccountReady`): these are the last ones before that.
+    public private(set) var isAccountReady = true
 
     public init(
         accountId: AccountNumber,
@@ -201,6 +206,15 @@ public struct AccountFigures: Sendable, Hashable, Codable {
         var copy = self
         copy.dayPnL = dayPnL
         copy.unrealizedPnL = unrealizedPnL
+        copy.missing.subtract([.dayPnL, .unrealizedPnL])
+        return copy
+    }
+
+    /// The same figures, saying which of them IB has not sent, and whether it stands by them.
+    public func marked(missing: Set<AccountFigureId>, isAccountReady: Bool) -> AccountFigures {
+        var copy = self
+        copy.missing = missing
+        copy.isAccountReady = isAccountReady
         return copy
     }
 
@@ -236,6 +250,8 @@ public struct AccountFigures: Sendable, Hashable, Codable {
             lookAhead: try container.decodeIfPresent(MarginLookAhead.self, forKey: .lookAhead),
             postExpiration: try container.decodeIfPresent(PostExpirationOutlook.self, forKey: .postExpiration)
         )
+        missing = try container.decodeIfPresent(Set<AccountFigureId>.self, forKey: .missing) ?? []
+        isAccountReady = try container.decodeIfPresent(Bool.self, forKey: .isAccountReady) ?? true
     }
 
     /// True when cash is negative, representing an active margin loan.

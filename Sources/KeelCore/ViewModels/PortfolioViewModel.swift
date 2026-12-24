@@ -1875,7 +1875,7 @@ extension KeelStore {
                 lookAhead: nil,
                 postExpiration: nil
             ) }) {
-                return replayed
+                return replayed.marked(missing: base.missing.subtracting([.dayPnL, .unrealizedPnL, .realizedPnL]), isAccountReady: true)
             }
             return base
         }
@@ -2781,7 +2781,7 @@ extension KeelStore {
 
         let emptyText: String
         if allRows.isEmpty {
-            emptyText = localizer.string("portfolio.emptyPositionsNone")
+            emptyText = noPositionsText
         } else if portfolioState.assetFilter == .options {
             emptyText = localizer.string("portfolio.emptyPositionsOptions")
         } else {
@@ -4304,7 +4304,7 @@ extension KeelStore {
         switch tab {
         case .positions:
             if posRows.isEmpty {
-                emptyText = localizer.string("portfolio.emptyPositionsNone")
+                emptyText = noPositionsText
             } else if portfolioState.assetFilter == .options {
                 emptyText = localizer.string("portfolio.emptyPositionsOptions")
             } else {

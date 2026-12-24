@@ -666,7 +666,9 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                         let press = cell.legSide.map { side -> @MainActor () -> Void in
                             { [weak self] in self?.onClickOptionCell?(strike.id, right, side) }
                         }
-                        let label = cell.legSide == nil ? "\(head.title) \(cell.text)" : cell.help ?? cell.text
+                        let figure = "\(head.title) \(cell.text)"
+                        let label = cell.legSide != nil ? cell.help ?? cell.text
+                            : cell.isStanding ? "\(figure), \(cell.help ?? "")" : figure
                         element(label, rect, value: cell.legText, isSelected: cell.isCursor, press: press)
                     }
                 }
@@ -963,7 +965,8 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
             cell.text,
             in: textR,
             font: cellFont,
-            color: theme.text,
+            // Without a connection the whole table is paler, and says so above it.
+            color: cell.isStanding && !isFrozen ? theme.muted : theme.text,
             alignment: .right
         )
     }

@@ -170,6 +170,10 @@ extension KeelLog {
             }
         case .marketLineChanged(let id, let line, let hasLine):
             write(.broker, hasLine ? "line-back" : "line-lost", ["contract": id, "line": String(describing: line)])
+        case .marketLineRefused(let id, let line, let code, let message):
+            write(.broker, message == nil ? "line-given" : "line-refused", [
+                "contract": id, "line": String(describing: line), "code": code, "message": message
+            ])
         case .brokerNotice(let code, let message, let at): write(.broker, "notice", ["code": code, "message": message, "at": at])
         }
     }

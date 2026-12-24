@@ -173,9 +173,9 @@ public struct IBClassifiedError: Error, Sendable, Equatable, Hashable {
         severity == .note || severity == .warning
     }
 
-    /// True when this error triggers delayed market-data fallback for index or equity quotes (`354`, `10168` or `10089`, `ANSWERS.md` & `GATEWAY-FACTS.md`).
+    /// True when this error triggers delayed market-data fallback for index or equity quotes (`354`, `10168`, `10186` or `10089`, `ANSWERS.md` & `GATEWAY-FACTS.md`).
     public var shouldFallbackToDelayedMarketData: Bool {
-        code == 354 || code == 10_168 || code == 10_089
+        code == 354 || code == 10_168 || code == 10_186 || code == 10_089
     }
 
     /// Converts this classified wire error into a domain `BrokerError` where applicable.
@@ -319,7 +319,7 @@ public enum IBErrorClassifier: Sendable {
         case 360:
             return (.comboWhatIfUnsupported, .requestError)
 
-        case 366:
+        case 300, 366:
             return (.subscriptionCancelledNotice, .note)
 
         case 399, 2_189:

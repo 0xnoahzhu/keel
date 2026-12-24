@@ -434,6 +434,8 @@ public struct OptionChainQuote: Sendable, Hashable, Codable {
     public let heldQuantity: Int
     public let hasWorkingOrder: Bool
     public let isAdjustedNonStandard: Bool
+    /// Since when nothing keeps these figures up to date. `nil`: they come over an open line.
+    public private(set) var standingSince: Date?
 
     public init(
         bid: Double?,
@@ -785,5 +787,44 @@ public struct OptionChain: Sendable, Hashable, Codable {
             s.removeLast()
         }
         return s
+    }
+}
+
+extension OptionChainQuote {
+    /// The same figures, saying since when they stand still; `nil` when a line keeps them up to date.
+    public func standing(since moment: Date?) -> OptionChainQuote {
+        var copy = self
+        copy.standingSince = moment
+        return copy
+    }
+}
+
+extension OptionChainRow {
+    func standing(since moment: Date) -> OptionChainRow {
+        OptionChainRow(copying: self, call: call.standing(since: call.standingSince ?? moment), put: put.standing(since: put.standingSince ?? moment))
+    }
+
+    private init(copying row: OptionChainRow, call: OptionChainQuote, put: OptionChainQuote) {
+        strike = row.strike
+        self.call = call
+        self.put = put
+        isCallInTheMoney = row.isCallInTheMoney
+        isPutInTheMoney = row.isPutInTheMoney
+        isInsideExpectedMove = row.isInsideExpectedMove
+        isAdjustedNonStandard = row.isAdjustedNonStandard
+    }
+}
+
+extension OptionChainSnapshot {
+    /// The chain as it was asked for at `moment`: no line keeps any of its figures up to date.
+    public func standing(since moment: Date) -> OptionChainSnapshot {
+        OptionChainSnapshot(
+            chain: OptionChain(
+                symbol: chain.symbol, expiryId: chain.expiryId, expiryDate: chain.expiryDate, expiryLabel: chain.expiryLabel, dte: chain.dte,
+                spot: chain.spot, impliedVolatility: chain.impliedVolatility, ivRank: chain.ivRank, expectedMove: chain.expectedMove,
+                strikeStep: chain.strikeStep, rows: chain.rows.map { $0.standing(since: moment) }, atmIndex: chain.atmIndex
+            ),
+            historicalVolatility: historicalVolatility, feedKind: feedKind, asOfTimestamp: asOfTimestamp
+        )
     }
 }

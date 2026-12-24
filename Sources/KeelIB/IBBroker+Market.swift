@@ -38,6 +38,10 @@ extension IBBroker {
         var hasAskedForDelayed = false
         /// A price has come since the line was refused last.
         var hasPriceSinceRefusal = false
+        /// A bid or an ask has come over the line that is open now, or the word that there is none.
+        var hasBidOrAsk = false
+        /// IBKR's reason why nothing comes, as it was told.
+        var refusal: String?
         var published: Quote?
 
         var isWanted: Bool { readers.values.contains { $0 > 0 } }
@@ -72,6 +76,9 @@ extension IBBroker {
         var newest: Int64 = 0
     }
 
+    /// A line whose contract could not be looked up is asked for again after a pause that grows, as long as somebody reads it.
+    static let lookupPauses: [TimeInterval] = [5, 15, 60, 300]
+
     /// What the readers here want, and what the client has, are brought in step one line at a time.
     enum LineKey: Hashable {
         case quote(String), book(String), tape(String)
@@ -80,8 +87,9 @@ extension IBBroker {
     /// Option volume by side (100) and on an average day (105), average volume and 52 weeks (165), mark price (221), volume and VWAP (233), shortable shares (236), last regular price (318),
     /// real-time historical volatility (411), dividends (456), implied volatility (106), news (292).
     private static let stockTicks = "100,105,106,165,221,233,236,292,318,411,456"
-    /// Option volume (100), open interest (101), implied volatility (106), mark price (221).
-    private static let optionTicks = "100,101,106,221"
+    /// Option volume (100), open interest (101), mark price (221). Not 106: that is the volatility of the underlying. The option's own
+    /// comes with its model.
+    private static let optionTicks = "100,101,221"
 
     // MARK: - Quotes
 
@@ -140,6 +148,54 @@ extension IBBroker {
         settlers[key] = nil
     }
 
+    /// Whether the contract is known now. When the question for it was not answered, it is put again later: nobody else would.
+    private func known(_ contract: Contract, for key: LineKey) async -> Contract? {
+        do {
+            let known = try await resolved(contract)
+            lookupFailures[key] = nil
+            return known
+        } catch {
+            guard connection.isConnected else { return nil }
+            if case BrokerError.unknownSymbol = error {
+                refuse(key, code: 200, message: "IBKR does not know \(contract.displayLabel).")
+                return nil
+            }
+            let failures = lookupFailures[key, default: 0]
+            lookupFailures[key] = failures + 1
+            if failures > 0 { refuse(key, code: -1, message: "IB Gateway has not said what \(contract.displayLabel) is. Keel asks again.") }
+            let pause = Self.lookupPauses[min(failures, Self.lookupPauses.count - 1)]
+            let clock = self.clock
+            log.write(.line, "asks-again-later", LogFields(contract: contract).with(["why": String(describing: error), "pause": pause]))
+            Task { [weak self] in
+                guard (try? await clock.sleep(seconds: pause)) != nil else { return }
+                await self?.settle([key])
+            }
+            return nil
+        }
+    }
+
+    /// Says beside the instrument why nothing comes.
+    private func refuse(_ key: LineKey, code: Int, message: String?) {
+        switch key {
+        case .quote(let id):
+            guard quoteLines[id] != nil, quoteLines[id]?.refusal != message else { return }
+            quoteLines[id]?.refusal = message
+            hub.publish(.marketLineRefused(contractId: id, line: .quote, code: code, message: message))
+        case .book(let id):
+            guard depthLines[id] != nil else { return }
+            depthLines[id]?.note = message
+            publishBook(id)
+        case .tape(let id):
+            guard tapeLines[id] != nil else { return }
+            hub.publish(.marketLineRefused(contractId: id, line: .trades, code: code, message: message))
+        }
+    }
+
+    private func refuseQuotes(_ target: IBSubscriptionTarget, _ error: IBClassifiedError) {
+        guard !error.isNonFailingNotice else { return }
+        for id in quoteIds(of: target) { refuse(.quote(id), code: error.code, message: error.message) }
+    }
+
     private func stepQuote(_ id: String) async {
         if connection.isConnected { await leaveOldVenue(id) }
         guard let line = quoteLines[id] else { return }
@@ -168,23 +224,14 @@ extension IBBroker {
         quoteLines[id]?.held = []
         quoteLines[id]?.hasLine = true
         quoteLines[id]?.hasAskedForDelayed = false
+        quoteLines[id]?.hasBidOrAsk = false
         for role in line.held { try? await client.unsubscribeMarketData(target: target, role: role) }
     }
 
     private func openQuote(_ id: String) async {
         guard let line = quoteLines[id] else { return }
         if line.target == nil {
-            let known: Contract
-            do {
-                known = try await resolved(line.contract)
-            } catch {
-                if case BrokerError.unknownSymbol = error {
-                    hub.publish(.brokerNotice(
-                        code: 200, message: "IBKR does not know \(line.contract.displayLabel).", timestamp: clock.now
-                    ))
-                }
-                return
-            }
+            guard let known = await known(line.contract, for: .quote(id)) else { return }
             guard quoteLines[id]?.isWanted == true else { return }
             let wire = IBContractMapper.wire(known, exchange: quoteVenue(for: known))
             let target = IBSubscriptionTarget(wireContract: wire, contractId: known.id)
@@ -194,6 +241,7 @@ extension IBBroker {
                 quoteLines[id]?.isCurrent = twin.isCurrent
                 quoteLines[id]?.before = twin.before
                 quoteLines[id]?.greeks = twin.greeks
+                quoteLines[id]?.hasBidOrAsk = twin.hasBidOrAsk
                 quoteLines[id]?.callOptionVolume = twin.callOptionVolume
                 quoteLines[id]?.putOptionVolume = twin.putOptionVolume
                 quoteLines[id]?.averageOptionVolume = twin.averageOptionVolume
@@ -277,6 +325,7 @@ extension IBBroker {
                 if hasLine {
                     quoteLines[id]?.snapshot = IBLiveQuoteSnapshot()
                     quoteLines[id]?.greeks = nil
+                    quoteLines[id]?.hasBidOrAsk = false
                 }
                 if had != hasLine { hub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: hasLine)) }
             }
@@ -321,6 +370,7 @@ extension IBBroker {
             guard let id = tapeLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
             tapeLines[id]?.isHeld = false
             tapeLines[id]?.target = nil
+            refuse(.tape(id), code: error.code, message: error.message)
         case .quote, .bars, .position: break
         }
     }
@@ -338,7 +388,7 @@ extension IBBroker {
             feedKind: MarketDataFeedKind(ibMarketDataType: Int(now.marketDataType.rawValue)) ?? .live,
             lastTradeTimestamp: now.lastTradeTimestamp.map { Date(timeIntervalSince1970: TimeInterval($0)) },
             optionVolumeToday: line.optionVolumeToday, optionVolumeAverage: line.averageOptionVolume
-        )
+        ).awaitingPrices(!line.hasBidOrAsk)
     }
 
     // MARK: - Events of a line
@@ -363,12 +413,20 @@ extension IBBroker {
                 tellWhenNoneCome(target, error)
             } else {
                 if !error.isNonFailingNotice { for id in quoteIds(of: target) { standStill(id) } }
+                // 101: the line waits for a free one, and says that itself.
+                if error.category != .maxMarketDataLinesReached { refuseQuotes(target, error) }
                 tellLineError(error)
             }
             return
         }
         if case .tickPrice(let tick) = event, tick.rawPrice ?? 0 > 0 {
-            for id in quoteIds(of: target) { quoteLines[id]?.hasPriceSinceRefusal = true }
+            for id in quoteIds(of: target) {
+                quoteLines[id]?.hasPriceSinceRefusal = true
+                refuse(.quote(id), code: 0, message: nil)
+            }
+        }
+        if case .tickPrice(let tick) = event, tick.tickKind?.isBidOrAsk == true {
+            for id in quoteIds(of: target) { quoteLines[id]?.hasBidOrAsk = true }
         }
         if case .tickPrice(let tick) = event, tick.tickKind?.isTradable == true {
             for id in quoteIds(of: target) { quoteLines[id]?.isCurrent = true }
@@ -412,7 +470,7 @@ extension IBBroker {
         case .tickGeneric(let tick):
             switch tick.tickKind {
             case .shortable: line.shortableLevel = tick.value
-            case .optionImpliedVol: line.impliedVolatility = tick.value
+            case .optionImpliedVol where line.contract.kind != .option: line.impliedVolatility = tick.value
             case .optionHistoricalVol, .rtHistoricalVol: line.historicalVolatility = tick.value
             default: return false
             }
@@ -485,6 +543,7 @@ extension IBBroker {
     private func tellWhenStillWithoutPrices(_ target: IBSubscriptionTarget, _ error: IBClassifiedError) {
         awaitedDelayed.remove(target)
         guard connection.isConnected, quoteIds(of: target).contains(where: { quoteLines[$0]?.hasPriceSinceRefusal == false }) else { return }
+        refuseQuotes(target, error)
         tellLineError(error)
     }
 
@@ -524,7 +583,7 @@ extension IBBroker {
             if line.isHeld, let target = line.target { try? await client.unsubscribeMarketDepth(target: target) }
             return
         }
-        guard !line.isHeld, connection.isConnected, line.contract.kind != .index, let known = try? await resolved(line.contract),
+        guard !line.isHeld, connection.isConnected, line.contract.kind != .index, let known = await known(line.contract, for: .book(id)),
               (depthLines[id]?.readers ?? 0) > 0 else { return }
         let target = IBSubscriptionTarget(wireContract: IBContractMapper.wire(known), contractId: known.id)
         depthLines[id]?.target = target
@@ -563,7 +622,9 @@ extension IBBroker {
         switch operation {
         case .insert, .update:
             let level = DepthLevel(price: row.price, size: IBOrderMapper.whole(row.size) ?? 0, marketMaker: row.marketMaker ?? "")
-            if operation == .update, levels.indices.contains(place) {
+            if operation == .update {
+                // A row that is not there cannot change: the book it belongs to has been put away.
+                guard levels.indices.contains(place) else { return }
                 levels[place] = level
             } else if place <= levels.count {
                 levels.insert(level, at: max(0, place))
@@ -627,7 +688,7 @@ extension IBBroker {
             if line.isHeld, let target = line.target { try? await client.unsubscribeTickByTick(target: target) }
             return
         }
-        guard !line.isHeld, connection.isConnected, let known = try? await resolved(line.contract), (tapeLines[id]?.readers ?? 0) > 0
+        guard !line.isHeld, connection.isConnected, let known = await known(line.contract, for: .tape(id)), (tapeLines[id]?.readers ?? 0) > 0
         else { return }
         let target = IBSubscriptionTarget(wireContract: IBContractMapper.wire(known), contractId: known.id)
         tapeLines[id]?.target = target
@@ -678,6 +739,7 @@ extension IBBroker {
                 quoteLines[id]?.target = nil
                 quoteLines[id]?.held = []
                 quoteLines[id]?.hasLine = true
+                quoteLines[id]?.hasBidOrAsk = false
                 standStill(id)
             }
             for id in depthLines.keys {
@@ -701,8 +763,26 @@ extension IBBroker {
     /// A quote asked for in the moment IB's servers went away was never answered, and `1102` keeps only what was running.
     func renewSilentQuotes() async {
         for line in quoteLines.values where line.published == nil {
-            if let target = line.target { try? await client.renewMarketData(target: target) }
+            if let target = line.target { try? await client.renewMarketData(target: target, endingOld: true) }
         }
+    }
+
+    /// `1102` keeps the lines of the books and sends their next changes only: a book that was put away meanwhile comes whole when it is
+    /// asked for anew.
+    func renewBooks() async {
+        for (id, line) in depthLines where line.isHeld && line.hasLine {
+            guard let target = line.target else { continue }
+            depthLines[id]?.bids = []
+            depthLines[id]?.asks = []
+            try? await client.renewMarketDepth(target: target)
+        }
+    }
+
+    /// IB has lost a farm that sends prices (`2103`): the lines stay, and each price is live again with the next one that comes over it.
+    /// Which farm carries which line is not known, so all of them stand still.
+    func farmChanged(_ status: BrokerDataFarmStatus, from before: BrokerFarmConnectivity?) {
+        guard status.connectivity == .broken, before != .broken, status.sendsPrices else { return }
+        quotesPaused()
     }
 
     /// A lost line leaves an order book that nothing keeps up to date.
@@ -722,6 +802,21 @@ private extension IBTickType {
         default: false
         }
     }
+
+    var isBidOrAsk: Bool {
+        switch self {
+        case .bid, .ask, .delayedBid, .delayedAsk: true
+        default: false
+        }
+    }
+}
+
+extension BrokerDataFarmStatus {
+    /// A farm of live prices, and none of candles (`ushmds`) or of the descriptions of contracts (`secdefil`).
+    var sendsPrices: Bool {
+        let name = name.lowercased()
+        return !name.contains("hmds") && !name.contains("secdef")
+    }
 }
 
 private extension Quote {
@@ -739,6 +834,6 @@ private extension Quote {
             tickDirection: tickDirection, feedKind: feedKind, lastTradeTimestamp: lastTradeTimestamp,
             optionVolumeToday: optionVolumeToday ?? before.optionVolumeToday,
             optionVolumeAverage: optionVolumeAverage ?? before.optionVolumeAverage
-        )
+        ).awaitingPrices(awaitsPrices)
     }
 }

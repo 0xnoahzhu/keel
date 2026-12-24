@@ -151,11 +151,29 @@ extension IBClient {
         }
     }
 
-    /// Asks for a quote line again under a new number, after the Gateway refused it. Its readers stay.
-    public func renewMarketData(target: IBSubscriptionTarget) async throws {
+    /// Asks for a quote line again under a new number, after the Gateway refused it. Its readers stay. `endingOld`: the Gateway may
+    /// never have heard of the old number, or may be about to answer it; then it is ended first.
+    public func renewMarketData(target: IBSubscriptionTarget, endingOld: Bool = false) async throws {
         guard state.isConnectedToGateway else { throw IBClientError.notConnected }
+        let old = endingOld ? marketDataBudget.quoteEntry(for: target)?.reqId : nil
         guard let request = marketDataBudget.renewQuote(target: target, allocateReqId: { self.allocateRequestId() }) else { return }
-        try await sendRenewed(request)
+        try await sendRenewed((old.map { [.cancelMktData(IBCancelMarketDataRequest(reqId: $0))] } ?? []) + [request])
+    }
+
+    /// Ends an open book and asks for it anew: its rows come from the first one on.
+    public func renewMarketDepth(target: IBSubscriptionTarget) async throws {
+        guard state.isConnectedToGateway else { throw IBClientError.notConnected }
+        guard let old = marketDataBudget.activeDepthLines.first(where: { $0.target.key == target.key }),
+              let request = marketDataBudget.renewDepth(target: target, allocateReqId: { self.allocateRequestId() }) else { return }
+        try await sendRenewed([.cancelMktDepth(IBCancelMarketDepthRequest(reqId: old.reqId, isSmartDepth: old.isSmartDepth)), request])
+    }
+
+    /// Asks for a running candle series again under a new number, after an error has ended it. `false` when it has no line of its own.
+    func renewLiveBars(streamKey: IBLiveBarStreamKey) async throws -> Bool {
+        guard state.isConnectedToGateway else { throw IBClientError.notConnected }
+        guard let request = marketDataBudget.renewLiveBars(streamKey: streamKey, allocateReqId: { self.allocateRequestId() }) else { return false }
+        try await sendRenewed([request])
+        return true
     }
 
     /// Emits `.mark(id)`: whoever reads the events has then seen everything up to now.

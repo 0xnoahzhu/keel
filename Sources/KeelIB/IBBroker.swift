@@ -178,6 +178,12 @@ public actor IBBroker: KeelBroker {
     var barLines: [IBLiveBarStreamKey: BarLine] = [:]
     var secondLines: [SecondKey: SecondLine] = [:]
     var isAskingForDelayed = false
+    /// The one-time quotes that wait for their answer, and those the Gateway may still hold a line for.
+    var snapshotsRunning = 0
+    var snapshotsHeld: Set<Int32> = []
+    var snapshotWaiters: [CheckedContinuation<Void, Never>] = []
+    /// How often in a row the contract of a line could not be looked up.
+    var lookupFailures: [LineKey: Int] = [:]
     /// Lines that were refused a moment ago: when no delayed price comes, the person is told.
     var awaitedDelayed: Set<IBSubscriptionTarget> = []
 
@@ -343,6 +349,8 @@ public actor IBBroker: KeelBroker {
         // What was sent when the connection broke may never have arrived: the lists of orders decide.
         registry.doubtUnanswered()
         cancelsAsked = []
+        // A new connection can know a contract that the one before did not.
+        unknownConIds = []
         session = snapshot
         farms = snapshot.farms
         isGatewayReadOnly = snapshot.isReadOnlyAPI
@@ -429,7 +437,9 @@ public actor IBBroker: KeelBroker {
     private func leave(_ former: AccountNumber) async {
         forget(.positions)
         forget(.account)
-        for line in positionLines.values { try? await client.unsubscribePnLSingle(reqId: line) }
+        for number in positionLines.keys.compactMap({ Int32(exactly: $0) }) {
+            try? await client.unsubscribePnLSingle(account: former.text, conId: number)
+        }
         try? await client.unsubscribePnL(account: former.text)
         try? await client.unsubscribeAccountUpdates(account: former.text)
         try? await client.unsubscribePositions()
@@ -462,7 +472,10 @@ public actor IBBroker: KeelBroker {
             lastFigures = figures
             events.append(.accountUpdated(figures))
         }
-        if let account { events.append(.positionsUpdated(accountId: account.accountId, positions: lastPositions)) }
+        // Until IBKR has named them all, no list is a list without positions.
+        if let account, reached.contains(.positions) || !lastPositions.isEmpty {
+            events.append(.positionsUpdated(accountId: account.accountId, positions: lastPositions))
+        }
         events += orderLists
         for finished in registry.finished { registry.markEndPublished(finished.id) }
         hub.publish(events)
@@ -524,7 +537,10 @@ public actor IBBroker: KeelBroker {
         expectBarHistories()
         connection = .reconnecting(lostAt: outage?.lostAt ?? lostAt, attempt: max(1, outage?.attempts ?? 1))
         hub.publish([.connectionChanged(connection), .gatewayInfoUpdated(makeGatewayInfo())])
-        if isTransport { startReconnecting() }
+        if isTransport {
+            giveBackAllSnapshots()
+            startReconnecting()
+        }
     }
 
     private func startReconnecting() {
@@ -608,7 +624,10 @@ public actor IBBroker: KeelBroker {
         startPolling()
         await resolveLostAnswers()
         await openLinesAgain(all: false)
-        if preserved { await renewSilentQuotes() }
+        if preserved {
+            await renewSilentQuotes()
+            await renewBooks()
+        }
         await finishOutage(preserved: preserved)
     }
 
@@ -661,7 +680,10 @@ public actor IBBroker: KeelBroker {
             }
             await upstreamRestored(summary)
         case .farmStatusUpdated(let status):
+            let before = farms.first { $0.name == status.name }?.connectivity
             if let place = farms.firstIndex(where: { $0.name == status.name }) { farms[place] = status } else { farms.append(status) }
+            farmChanged(status, from: before)
+            if status.connectivity == .connected, before != .connected, status.name.lowercased().hasSuffix("hmds") { askForEndedBars() }
             publishConnectionDetails()
         case .readOnlyDetected:
             guard !isGatewayReadOnly else { return }
@@ -750,7 +772,13 @@ public actor IBBroker: KeelBroker {
                 later(.positions)
                 later(.executions)
             }
+            let isFirst = !reached.contains(.positions)
             arrive(.positions)
+            // They came later than the first load waited for them: now the list is one, an empty one too.
+            if isFirst, isLoaded, lastPositions.isEmpty, let account {
+                lastPositions = currentPositions()
+                hub.publish(.positionsUpdated(accountId: account.accountId, positions: lastPositions))
+            }
         case .portfolioValue(let value): positionBook.apply(value)
         case .openOrder(let event):
             guard let clientId = session?.clientId else { return }
@@ -764,6 +792,7 @@ public actor IBBroker: KeelBroker {
         case .executionDetails(let event): fillCame(event)
         case .commissionAndFeesReport(let event): commissionCame(event.report)
         case .newsBulletin(let event): bulletinCame(event)
+        case .tickSnapshotEnd(let end): giveBackSnapshot(end.reqId)
         default: break
         }
     }
@@ -882,7 +911,8 @@ public actor IBBroker: KeelBroker {
 
     func publishPositions() {
         let positions = currentPositions()
-        guard positions != lastPositions else { return }
+        // A list that is still coming in for the first time says nothing about the positions it has not named yet.
+        guard positions != lastPositions, reached.contains(.positions) || !lastPositions.isEmpty else { return }
         lastPositions = positions
         if let account { hub.publish(.positionsUpdated(accountId: account.accountId, positions: positions)) }
         later(.account)
@@ -892,9 +922,11 @@ public actor IBBroker: KeelBroker {
     private func followPositions() async {
         guard let accountId = account?.accountId else { return }
         let open = Set(positionBook.openConIds)
-        for (conId, reqId) in positionLines where !open.contains(conId) {
+        for conId in positionLines.keys where !open.contains(conId) {
             positionLines[conId] = nil
-            try? await client.unsubscribePnLSingle(reqId: reqId)
+            // By its name: after an outage it runs under another number.
+            guard let number = Int32(exactly: conId) else { continue }
+            try? await client.unsubscribePnLSingle(account: accountId.text, conId: number)
         }
         for conId in open where positionLines[conId] == nil {
             positionLines[conId] = 0

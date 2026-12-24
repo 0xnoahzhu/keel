@@ -58,6 +58,8 @@ extension KeelStore {
             return localizer.string("tradeDetail.refused.threeBooks")
         case .gatewayError(let code, _) where code == MarketHub.tradesLimitErrorCode:
             return localizer.string("tradeDetail.refused.fiveTradeStreams")
+        case .gatewayError(-1, _):
+            return localizer.string("market.askedAgain")
         case .notConnected:
             return localizer.string("tradeDetail.refused.offline")
         case .articleIsPDF:

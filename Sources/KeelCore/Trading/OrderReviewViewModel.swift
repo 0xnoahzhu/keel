@@ -1125,6 +1125,7 @@ extension OrderReviewViewModel {
             case "buyingPower":
                 // The margin that buying back a short option sets free: only IBKR knows how much was held for it.
                 guard let change, change < 0, let draft = reviewedDraft, draft.isOption, draft.side == .buy, heldAtReview < 0 else { return cell }
+                guard !environment.account.missing.contains(.buyingPower) else { return filled(cell, KeelFormat.emDash) }
                 return filled(cell, KeelFormat.usd(environment.account.buyingPower - 4 * change))
             default:
                 return cell

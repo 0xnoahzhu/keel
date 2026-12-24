@@ -1085,7 +1085,6 @@ public enum PortfolioCalculator: Sendable {
             if isOpt {
                 rowIV = activeGreeks?.impliedVolatility
                     ?? optionQuote?.optionImpliedVolatility
-                    ?? underlyingQuote?.optionImpliedVolatility
             } else {
                 rowIV = nil
             }

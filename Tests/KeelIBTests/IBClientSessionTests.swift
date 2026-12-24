@@ -898,14 +898,16 @@ struct IBClientSessionTests {
         if case .connectivityRestored(let summary, let replayed) = restored1101 {
             #expect(summary.downDurationSeconds == 18)
             #expect(summary.subscriptionsPreservedByGateway == false)
-            // 8 standing/market-data subscriptions + `reqAllOpenOrders` + `reqExecutions` = 10 replayed requests.
-            #expect(replayed.count == 10)
+            // The profit line of before ends first: 1101 loses market data only. Then 8 standing/market-data subscriptions +
+            // `reqAllOpenOrders` + `reqExecutions` = 10 replayed requests.
+            #expect(replayed.count == 11)
+            #expect(replayed.contains { if case .cancelPnL = $0 { true } else { false } })
         }
         // Note: `12.0 s + 18.0 s == 30.0 s`, which also fires the 30 s `reqCurrentTime` heartbeat probe when the
-        // initial heartbeat sleeper parked at `t = 0`; wait for all 10 non-heartbeat replayed subscription requests.
-        await sink.waitForNonHeartbeatCount(10)
+        // initial heartbeat sleeper parked at `t = 0`; wait for all 11 non-heartbeat requests.
+        await sink.waitForNonHeartbeatCount(11)
         let replayedWire = await sink.nonHeartbeatRequests()
-        #expect(replayedWire.count == 10)
+        #expect(replayedWire.count == 11)
         #expect(replayedWire.contains { if case .reqMarketDataType(let r) = $0 { return r.marketDataType == 4 }; return false })
         #expect(replayedWire.contains(.reqPositions))
         #expect(replayedWire.contains { if case .reqPnL = $0 { return true }; return false })

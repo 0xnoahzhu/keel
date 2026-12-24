@@ -487,7 +487,7 @@ public enum TicketCalculator: Sendable {
            let problem = adjustmentProblem(adjustment, side: draft.side, last: quote?.last) {
             appendProblem(problem.text, in: problem.field)
         }
-        if !isIndex && buyingPowerAfter < 0 {
+        if !isIndex && buyingPowerAfter < 0, !account.missing.contains(.buyingPower) {
             appendProblem(insufficientBuyingPowerMessage)
         }
 

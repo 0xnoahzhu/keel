@@ -106,6 +106,12 @@ extension KeelStore {
         gatewayInfo?.showsOrders == false ? localizer.string("portfolio.ordersHidden") : nil
     }
 
+    /// The page without a position: there is none, or IB Gateway has not named them yet.
+    var noPositionsText: String {
+        let isAwaited = connectionState.isConnected && !alertWatch.hasLivePositions && !replayEngine.isReplaying
+        return localizer.string(isAwaited ? "portfolio.positionsAwaited" : "portfolio.emptyPositionsNone")
+    }
+
     // MARK: - Changing It
 
     /// Writes one change, and lets it count: the switch at once, an address at the next attempt while there is no connection, everything else

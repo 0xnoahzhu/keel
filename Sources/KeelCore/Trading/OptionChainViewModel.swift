@@ -187,6 +187,8 @@ public struct OptionCell: Sendable, Hashable, Identifiable {
     public let help: String?
     /// A click on Ask buys one contract into the strategy, a click on Bid sells one.
     public let legSide: OrderSide?
+    /// Nothing keeps the figure up to date: it is drawn paler, and `help` says from when it is.
+    public var isStanding = false
 }
 
 public struct OptionStrikeTag: Sendable, Hashable, Identifiable {
@@ -756,6 +758,11 @@ extension OptionChainViewModel {
         if [.iv, .delta, .gamma, .theta, .vega].contains(column), text == KeelFormat.emDash {
             help = quote.missingGreeksReason.map(phrases.text) ?? t("options.fact.notComputed")
         }
+        let standing = text == KeelFormat.emDash ? nil : quote.standingSince
+        if let standing {
+            let since = t("options.cell.standing", KeelFormat.timeOfDay(minute: EasternWallTime(date: standing).minuteOfDay))
+            help = help.map { "\($0)\n\(since)" } ?? since
+        }
         let isLeg = side.map { ($0 == .buy) == (legQuantity > 0) && legQuantity != 0 } ?? false
         let legCount = KeelFormat.integer(abs(legQuantity))
         return OptionCell(
@@ -766,7 +773,8 @@ extension OptionChainViewModel {
             isInTheMoney: isInTheMoney,
             isCursor: isCursor,
             help: help,
-            legSide: side
+            legSide: side,
+            isStanding: standing != nil
         )
     }
 

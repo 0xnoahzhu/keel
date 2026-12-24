@@ -499,7 +499,8 @@ public enum AccountProjection: Sendable {
         let excessLiq = doubleValue("ExcessLiquidity", "ExcessLiquidity-S") ?? (netLiq - maintMargin)
         let availFunds = doubleValue("AvailableFunds", "AvailableFunds-S") ?? (netLiq - initMargin)
         let equityLoan = doubleValue("EquityWithLoanValue", "EquityWithLoanValue-S") ?? netLiq
-        let buyingPower = doubleValue("BuyingPower") ?? max(0.0, availFunds * 4.0)
+        // IB says what an account can buy for. Without its word a cash account has what is available, and nothing is invented beyond that.
+        let buyingPower = doubleValue("BuyingPower") ?? max(0.0, availFunds)
         let sma = doubleValue("SMA", "SMA-S") ?? 0.0
         let accruedDiv = doubleValue("AccruedDividend", "AccruedDividend-S") ?? 0.0
         let accruedInt = doubleValue("AccruedCash", "AccruedCash-S") ?? 0.0
@@ -600,7 +601,19 @@ public enum AccountProjection: Sendable {
             lookAhead: lookAhead,
             postExpiration: postExpiration
         )
-        return (figures: figures, isAccountReady: isAccountReady)
+        var missing: Set<AccountFigureId> = []
+        if doubleValue("BuyingPower") == nil { missing.insert(.buyingPower) }
+        if doubleValue("SMA", "SMA-S") == nil { missing.insert(.sma) }
+        if doubleValue("StockMarketValue") == nil { missing.insert(.stockValue) }
+        if doubleValue("OptionMarketValue") == nil { missing.insert(.optionValue) }
+        if doubleValue("AccruedDividend", "AccruedDividend-S") == nil { missing.insert(.accruedDividends) }
+        if doubleValue("TotalCashValue", "TotalCashValue-S", "TotalCashBalance", "CashBalance") == nil { missing.insert(.cash) }
+        if doubleValue("InitMarginReq", "InitMarginReq-S") == nil { missing.insert(.initialMargin) }
+        if doubleValue("MaintMarginReq", "MaintMarginReq-S") == nil { missing.insert(.maintenanceMargin) }
+        if sanitizeIBPnL(livePnL?.dayPnL) == nil { missing.insert(.dayPnL) }
+        if sanitizeIBPnL(livePnL?.unrealizedPnL) == nil, doubleValue("UnrealizedPnL") == nil { missing.insert(.unrealizedPnL) }
+        if sanitizeIBPnL(livePnL?.realizedPnL) == nil, doubleValue("RealizedPnL") == nil { missing.insert(.realizedPnL) }
+        return (figures: figures.marked(missing: missing, isAccountReady: isAccountReady), isAccountReady: isAccountReady)
     }
 
     // MARK: - Live P&L Merge onto 3-Minute `asOf` Snapshot
@@ -645,7 +658,13 @@ public enum AccountProjection: Sendable {
                 ?? snapshot.realizedPnL
         }
 
+        var missing = snapshot.missing
+        if sanitizeIBPnL(livePnL?.dayPnL) != nil || !(positionRows ?? []).isEmpty { missing.remove(.dayPnL) }
+        if sanitizeIBPnL(livePnL?.unrealizedPnL) != nil { missing.remove(.unrealizedPnL) }
+        if sanitizeIBPnL(livePnL?.realizedPnL) != nil { missing.remove(.realizedPnL) }
+
         if resolvedDay == snapshot.dayPnL
+            && missing == snapshot.missing
             && resolvedUnrealized == snapshot.unrealizedPnL
             && resolvedRealized == snapshot.realizedPnL {
             return snapshot
@@ -680,7 +699,7 @@ public enum AccountProjection: Sendable {
             asOfTimestamp: snapshot.asOfTimestamp,
             lookAhead: snapshot.lookAhead,
             postExpiration: snapshot.postExpiration
-        )) ?? snapshot
+        ).marked(missing: missing, isAccountReady: snapshot.isAccountReady)) ?? snapshot
     }
 
     // MARK: - Full 18-Figure `AccountView` Projection
@@ -702,12 +721,14 @@ public enum AccountProjection: Sendable {
             positionRows: positionRows
         )
         let isReplay = (replayDayLabel != nil)
+        let isAccountReady = isAccountReady && snapshot.isAccountReady
+        func lacks(_ id: AccountFigureId) -> Bool { !isReplay && active.missing.contains(id) }
         let isFrozen = !isConnected && !isReplay
         let effectiveScenario = isReplay ? nil : stressScenario
 
         let nl = active.netLiquidation
         let priorCloseNL = PortfolioCalculator.subtractMoney(nl, active.dayPnL)
-        let dayPct: Double? = (nl.isFinite && nl > 0 && abs(priorCloseNL) > 1e-9)
+        let dayPct: Double? = (!lacks(.dayPnL) && nl.isFinite && nl > 0 && abs(priorCloseNL) > 1e-9)
             ? PortfolioCalculator.cleanDecimal((active.dayPnL / priorCloseNL) * 100.0, decimals: 2)
             : nil
 
@@ -763,10 +784,10 @@ public enum AccountProjection: Sendable {
         let heroDay = AccountFigureEntry(
             id: .dayPnL,
             caption: "Day P&L",
-            formattedValue: KeelFormat.signed(active.dayPnL, decimals: 2),
-            rawValue: active.dayPnL,
+            formattedValue: lacks(.dayPnL) ? KeelFormat.emDash : KeelFormat.signed(active.dayPnL, decimals: 2),
+            rawValue: lacks(.dayPnL) ? nil : active.dayPnL,
             subtitle: dayPct.map { KeelFormat.percent($0, decimals: 2) },
-            scenarioProjectionText: scenarioArrow(
+            scenarioProjectionText: lacks(.dayPnL) ? nil : scenarioArrow(
                 effectiveScenario.map { PortfolioCalculator.addMoney(active.dayPnL, $0.totalPnL) },
                 signed: true
             ),
@@ -777,9 +798,9 @@ public enum AccountProjection: Sendable {
         let heroUnr = AccountFigureEntry(
             id: .unrealizedPnL,
             caption: "Unrealized",
-            formattedValue: KeelFormat.signed(active.unrealizedPnL, decimals: 2),
-            rawValue: active.unrealizedPnL,
-            scenarioProjectionText: scenarioArrow(
+            formattedValue: lacks(.unrealizedPnL) ? KeelFormat.emDash : KeelFormat.signed(active.unrealizedPnL, decimals: 2),
+            rawValue: lacks(.unrealizedPnL) ? nil : active.unrealizedPnL,
+            scenarioProjectionText: lacks(.unrealizedPnL) ? nil : scenarioArrow(
                 effectiveScenario.map { PortfolioCalculator.addMoney(active.unrealizedPnL, $0.totalPnL) },
                 signed: true
             ),
@@ -790,8 +811,8 @@ public enum AccountProjection: Sendable {
         let heroReal = AccountFigureEntry(
             id: .realizedPnL,
             caption: "Realized today",
-            formattedValue: KeelFormat.signed(active.realizedPnL, decimals: 2),
-            rawValue: active.realizedPnL,
+            formattedValue: lacks(.realizedPnL) ? KeelFormat.emDash : KeelFormat.signed(active.realizedPnL, decimals: 2),
+            rawValue: lacks(.realizedPnL) ? nil : active.realizedPnL,
             helpText: AccountFigureId.realizedPnL.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: true
         )
@@ -808,9 +829,9 @@ public enum AccountProjection: Sendable {
         let heroBP = AccountFigureEntry(
             id: .buyingPower,
             caption: "Buying power",
-            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.buyingPower, decimals: 2),
-            rawValue: isReplay ? nil : active.buyingPower,
-            scenarioProjectionText: scenarioArrow(effectiveScenario?.buyingPowerAfter),
+            formattedValue: isReplay || lacks(.buyingPower) ? KeelFormat.emDash : KeelFormat.decimal(active.buyingPower, decimals: 2),
+            rawValue: isReplay || lacks(.buyingPower) ? nil : active.buyingPower,
+            scenarioProjectionText: lacks(.buyingPower) ? nil : scenarioArrow(effectiveScenario?.buyingPowerAfter),
             helpText: AccountFigureId.buyingPower.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel) + " Click for the margin outlook.",
             isLivePnL: false
         )
@@ -820,40 +841,40 @@ public enum AccountProjection: Sendable {
         let detailCash = AccountFigureEntry(
             id: .cash,
             caption: cashCaption,
-            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.cash, decimals: 2),
-            rawValue: isReplay ? nil : active.cash,
+            formattedValue: isReplay || lacks(.cash) ? KeelFormat.emDash : KeelFormat.decimal(active.cash, decimals: 2),
+            rawValue: isReplay || lacks(.cash) ? nil : active.cash,
             helpText: AccountFigureId.cash.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let detailStock = AccountFigureEntry(
             id: .stockValue,
             caption: "Stock value",
-            formattedValue: KeelFormat.decimal(active.stockMarketValue, decimals: 2),
-            rawValue: active.stockMarketValue,
+            formattedValue: lacks(.stockValue) ? KeelFormat.emDash : KeelFormat.decimal(active.stockMarketValue, decimals: 2),
+            rawValue: lacks(.stockValue) ? nil : active.stockMarketValue,
             helpText: AccountFigureId.stockValue.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let detailOption = AccountFigureEntry(
             id: .optionValue,
             caption: "Option value",
-            formattedValue: KeelFormat.decimal(active.optionMarketValue, decimals: 2),
-            rawValue: active.optionMarketValue,
+            formattedValue: lacks(.optionValue) ? KeelFormat.emDash : KeelFormat.decimal(active.optionMarketValue, decimals: 2),
+            rawValue: lacks(.optionValue) ? nil : active.optionMarketValue,
             helpText: AccountFigureId.optionValue.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let detailIM = AccountFigureEntry(
             id: .initialMargin,
             caption: "Initial margin",
-            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.initialMargin, decimals: 2),
-            rawValue: isReplay ? nil : active.initialMargin,
+            formattedValue: isReplay || lacks(.initialMargin) ? KeelFormat.emDash : KeelFormat.decimal(active.initialMargin, decimals: 2),
+            rawValue: isReplay || lacks(.initialMargin) ? nil : active.initialMargin,
             helpText: AccountFigureId.initialMargin.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
         let detailMM = AccountFigureEntry(
             id: .maintenanceMargin,
             caption: "Maintenance margin",
-            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.maintenanceMargin, decimals: 2),
-            rawValue: isReplay ? nil : active.maintenanceMargin,
+            formattedValue: isReplay || lacks(.maintenanceMargin) ? KeelFormat.emDash : KeelFormat.decimal(active.maintenanceMargin, decimals: 2),
+            rawValue: isReplay || lacks(.maintenanceMargin) ? nil : active.maintenanceMargin,
             helpText: AccountFigureId.maintenanceMargin.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -868,8 +889,8 @@ public enum AccountProjection: Sendable {
         let detailDiv = AccountFigureEntry(
             id: .accruedDividends,
             caption: "Accrued dividends",
-            formattedValue: isReplay ? KeelFormat.emDash : KeelFormat.decimal(active.accruedDividends, decimals: 2),
-            rawValue: isReplay ? nil : active.accruedDividends,
+            formattedValue: isReplay || lacks(.accruedDividends) ? KeelFormat.emDash : KeelFormat.decimal(active.accruedDividends, decimals: 2),
+            rawValue: isReplay || lacks(.accruedDividends) ? nil : active.accruedDividends,
             helpText: AccountFigureId.accruedDividends.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )
@@ -880,7 +901,7 @@ public enum AccountProjection: Sendable {
         let cushionPctText = isReplay
             ? KeelFormat.emDash
             : KeelFormat.decimal(normalizedCushion * 100.0, decimals: 1) + "%"
-        let smaText = isReplay
+        let smaText = isReplay || lacks(.sma)
             ? KeelFormat.emDash
             : KeelFormat.decimal(active.sma, decimals: 2)
         let dayTradesText: String? = (!isReplay && active.dayTradesRemaining >= 0)
@@ -902,7 +923,7 @@ public enum AccountProjection: Sendable {
             id: .sma,
             caption: "SMA",
             formattedValue: smaText,
-            rawValue: isReplay ? nil : active.sma,
+            rawValue: isReplay || lacks(.sma) ? nil : active.sma,
             helpText: AccountFigureId.sma.helpText(lookAheadAtLabel: laAt, postExpirationLabel: peLabel),
             isLivePnL: false
         )

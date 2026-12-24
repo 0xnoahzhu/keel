@@ -115,7 +115,9 @@ extension IBBroker {
         let missing = await withTaskGroup(of: Int32?.self) { group in
             for (conId, wire) in wanted {
                 group.addTask {
-                    do { _ = try await self.look(up: wire, asFor: wire, name: "conId-\(conId)", primaryExchange: nil) } catch { return conId }
+                    do { _ = try await self.look(up: wire, asFor: wire, name: "conId-\(conId)", primaryExchange: nil) } catch {
+                        return if case BrokerError.unknownSymbol = error { conId } else { nil }
+                    }
                     return nil
                 }
             }
@@ -125,6 +127,7 @@ extension IBBroker {
                     return nil
                 }
             }
+            // Only what IBKR does not know is not asked for again. An answer that did not come may come the next time.
             var missing: Set<Int32> = []
             for await conId in group { if let conId { missing.insert(conId) } }
             return missing
@@ -461,10 +464,10 @@ extension IBBroker {
             switch event {
             case .tickPrice(let tick):
                 switch tick.tickKind {
-                case .bid, .delayedBid: bid = tick.price
-                case .ask, .delayedAsk: ask = tick.price
-                case .last, .delayedLast: last = tick.price
-                case .close, .delayedClose: close = tick.price
+                case .bid, .delayedBid: bid = tick.hasNoData ? nil : tick.price
+                case .ask, .delayedAsk: ask = tick.hasNoData ? nil : tick.price
+                case .last, .delayedLast: last = tick.tradedPrice ?? last
+                case .close, .delayedClose: close = tick.tradedPrice ?? close
                 default: break
                 }
             case .tickSize(let tick) where tick.tickKind == .volume || tick.tickKind == .delayedVolume:
@@ -485,12 +488,25 @@ extension IBBroker {
     /// an option with bid, ask and model is complete at once.
     func snapshot(of contract: Contract) async -> OptionSnapshot {
         let reqId = await client.allocateRequestId()
+        await takeSnapshotPlace(reqId)
+        defer { snapshotAnswered() }
+        // Nobody waits any more: it is not asked, and holds no line.
+        guard !Task.isCancelled else {
+            giveBackSnapshot(reqId)
+            return OptionSnapshot()
+        }
         let box = SnapshotBox()
         let isOption = contract.kind == .option
         let request = IBMarketDataRequest(
             reqId: reqId, contract: IBContractMapper.wire(contract), genericTickList: "", snapshot: true, regulatorySnapshot: false
         )
-        _ = try? await client.answer(to: .reqMktData(request), reqId: reqId, timeoutSeconds: 12) { event in
+        // Its line is free when the Gateway says so, or eleven seconds after the question, and not when Keel has read enough.
+        let clock = self.clock
+        Task { [weak self] in
+            try? await clock.sleep(seconds: Self.snapshotSeconds)
+            await self?.giveBackSnapshot(reqId)
+        }
+        do { _ = try await client.answer(to: .reqMktData(request), reqId: reqId, timeoutSeconds: 12) { event in
             let id: Int32? = switch event {
             case .tickPrice(let tick): tick.reqId
             case .tickSize(let tick): tick.reqId
@@ -505,8 +521,49 @@ extension IBBroker {
                 quote.apply(event)
                 return isOption && quote.bid != nil && quote.ask != nil && quote.greeks != nil && quote.volume != nil ? .end : .pass
             }
+        } } catch IBClientError.answerTimedOut {} catch is CancellationError {} catch {
+            // Refused, or there is no connection.
+            giveBackSnapshot(reqId)
         }
         return box.quote.withLock { $0 }
+    }
+
+    /// How long the Gateway keeps a one-time quote open at most.
+    private static let snapshotSeconds: TimeInterval = 11
+    /// The lines of a login, those of other programs included.
+    private static let linesOfLogin = 100
+
+    /// One gate for every one-time quote, whoever asks: never more than `quotesAtOnce` wait for their answer, and together with the
+    /// standing lines they never pass the lines of the login, in case the Gateway counts them as lines.
+    private func takeSnapshotPlace(_ reqId: Int32) async {
+        while snapshotsRunning >= max(1, configuration.quotesAtOnce)
+            || (!snapshotsHeld.isEmpty && snapshotsHeld.count >= Self.linesOfLogin - budget.marketDataLinesUsed) {
+            await withCheckedContinuation { snapshotWaiters.append($0) }
+        }
+        snapshotsRunning += 1
+        snapshotsHeld.insert(reqId)
+    }
+
+    private func snapshotAnswered() {
+        snapshotsRunning -= 1
+        serveSnapshotWaiters()
+    }
+
+    func giveBackSnapshot(_ reqId: Int32) {
+        guard snapshotsHeld.remove(reqId) != nil else { return }
+        serveSnapshotWaiters()
+    }
+
+    /// The lines of the one-time quotes have gone with the connection.
+    func giveBackAllSnapshots() {
+        snapshotsHeld = []
+        serveSnapshotWaiters()
+    }
+
+    private func serveSnapshotWaiters() {
+        let waiters = snapshotWaiters
+        snapshotWaiters = []
+        for waiter in waiters { waiter.resume() }
     }
 
     /// IB's own model: the volatility behind a price, or the price behind a volatility.

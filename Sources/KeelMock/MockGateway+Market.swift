@@ -476,6 +476,17 @@ extension MockGateway {
 
     // MARK: - Live bars
 
+    /// The Gateway ends every chart that is kept up to date with this error, as IB does with 162 and 10225: nothing more comes for it.
+    public func endLiveBars(code: Int, text: String) {
+        for id in sessions.keys.sorted() {
+            for reqId in (sessions[id]?.bars ?? [:]).keys.sorted() {
+                sessions[id]?.bars[reqId] = nil
+                refuse(id, reqId, code, text)
+            }
+        }
+        flush()
+    }
+
     /// Adds a trade to the running bar of a chart that is kept up to date, and sends that bar whole.
     private func extend(_ reqId: Int, _ line: BarLine, with trade: WirePrint, on id: Int) {
         let start = WireHistory.start(of: line.size, at: trade.at, in: market.calendar)

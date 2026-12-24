@@ -4071,7 +4071,7 @@
 "phrase.viewOnlyBody.keel" = "View only in Keel is on: orders cannot be sent, changed or cancelled.";
 "phrase.viewOnlyBody.forced" = "This copy of Keel was opened for reading only: orders cannot be sent, changed or cancelled.";
 "gateway.problem.refused" = "IB Gateway refused the connection. Check that it is open, and the port in Settings.";
-"gateway.problem.noAnswer" = "IB Gateway did not answer in time.";
+"gateway.problem.noAnswer" = "IB Gateway did not answer in time. If its own window asks whether to accept the connection, accept it there.";
 "gateway.problem.unknownName" = "No computer with this host name was found. Check the host in Settings.";
 "gateway.problem.localNetwork" = "There is no way to IB Gateway. Allow Keel in System Settings › Privacy & Security › Local Network, and check the network.";
 "gateway.problem.endedAtOnce" = "IB Gateway ended the connection at once. Check that it allows this Mac to connect, in its API settings.";
@@ -4579,3 +4579,12 @@
 "portfolio.gallery.tipSource" = "From IB Gateway, which returns today only.";
 "portfolio.gallery.tipEnded" = "Ended %@";
 "portfolio.margin.cushionSource" = "(IB’s figure)";
+/* A73 */
+"account.stampResetting" = "as of %@ · IB is resetting account values";
+"options.cell.standing" = "From %@: no line keeps it up to date.";
+"market.askedAgain" = "IB Gateway has not said yet what this symbol is. Keel asks again.";
+"portfolio.positionsAwaited" = "IB Gateway has not sent the positions yet.";
+"market.fact.unknownContract" = "IBKR does not know %@.";
+"market.fact.askedAgain" = "IB Gateway has not said what %@ is. Keel asks again.";
+"market.fact.bookLimit" = "IBKR allows %@ order books at a time.";
+"market.noFreeLine" = "No market data line is free. The price comes as soon as one is.";

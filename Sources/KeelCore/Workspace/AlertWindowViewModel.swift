@@ -662,7 +662,7 @@ public final class AlertWindowViewModel {
         guard let account = store.accountOfThisMoment else { return "" }
         return localizer.slotted("alertwin.subject.accountDetail", [
             "v": AlertKindCatalog.formatUSD(account.netLiquidation, signed: false),
-            "p": AlertKindCatalog.formatUSD(account.dayPnL, signed: true)
+            "p": account.missing.contains(.dayPnL) ? KeelFormat.emDash : AlertKindCatalog.formatUSD(account.dayPnL, signed: true)
         ])
     }
 

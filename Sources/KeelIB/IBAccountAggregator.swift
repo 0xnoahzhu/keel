@@ -18,6 +18,11 @@ public struct IBAccountAggregator: Sendable {
     private var order: [Key] = []
     /// What came since the account was asked for again.
     private var listed: Set<Key>?
+    /// `false` while IB says that the values it sends can be old or wrong (`AccountReady`), as in the daily reset.
+    public private(set) var isReady = true
+    /// The figures from before that. They count until IB sends each of them anew after the reset.
+    private var rowsOfBefore: [Key: RawIBAccountTagValue]?
+    private var orderOfBefore: [Key] = []
     /// The currency the account is kept in, when it is not the US dollar.
     public private(set) var foreignCurrency: String?
     public private(set) var livePnL = LiveAccountPnLUpdate()
@@ -62,11 +67,25 @@ public struct IBAccountAggregator: Sendable {
         }
         let tag = raw.replacingOccurrences(of: "$LEDGER-", with: "").trimmingCharacters(in: .whitespaces)
         let key = Key(tag: tag.uppercased(), currency: currency)
+        if key.tag == "ACCOUNTREADY" { noteReady(value.lowercased() == "true") }
         if rows[key] == nil { order.append(key) }
         rows[key] = RawIBAccountTagValue(key: tag, value: value, currency: currency)
         if key.tag == "NETLIQUIDATION", currency == "USD" { foreignCurrency = nil }
         listed?.insert(key)
-        updatedAt = now
+        // What is shown is as old as it was.
+        if rowsOfBefore == nil { updatedAt = now }
+    }
+
+    private mutating func noteReady(_ isReady: Bool) {
+        guard self.isReady != isReady else { return }
+        self.isReady = isReady
+        if !isReady {
+            guard hasFigures else { return }
+            (rowsOfBefore, orderOfBefore) = (rows, order)
+        } else if let rowsOfBefore {
+            (rows, order) = (rowsOfBefore, orderOfBefore)
+            self.rowsOfBefore = nil
+        }
     }
 
     /// A new connection sends the account anew: what it does not name any more at `endList` is gone.
@@ -88,9 +107,9 @@ public struct IBAccountAggregator: Sendable {
     public func figures(postExpirationDate: TradeDate? = nil) throws(DomainScopeError) -> AccountFigures {
         if let foreignCurrency { throw .unsupportedCurrency(foreignCurrency) }
         let wall = updatedAt.map { EasternWallTime(date: $0) }
-        return try AccountProjection.normalizeIBAccountTags(
+        let figures = try AccountProjection.normalizeIBAccountTags(
             accountId: accountId,
-            tags: order.compactMap { rows[$0] },
+            tags: rowsOfBefore.map { before in orderOfBefore.compactMap { before[$0] } } ?? order.compactMap { rows[$0] },
             livePnL: livePnL,
             postExpirationLabel: postExpirationDate?.label ?? "Upcoming expiry",
             postExpirationDate: postExpirationDate,
@@ -98,6 +117,7 @@ public struct IBAccountAggregator: Sendable {
             asOfMinuteET: wall?.minuteOfDay,
             asOfTimestamp: updatedAt
         ).figures
+        return figures.marked(missing: figures.missing, isAccountReady: isReady)
     }
 }
 
@@ -158,8 +178,10 @@ struct IBPositionBook {
         guard var row = rows[conId] else { return }
         if let day = event.dailyPnL { row.dayPnL = day }
         if let open = event.unrealizedPnL { row.unrealizedPnL = open }
-        if let value = event.value, row.size != 0, multiplier > 0 {
-            let price = value / (NSDecimalNumber(decimal: row.size).doubleValue * Double(multiplier))
+        // The value belongs to the size it came with: after a fill it can be here before the position is.
+        let size = event.position.flatMap { $0 == 0 ? nil : $0 } ?? row.size
+        if let value = event.value, size != 0, multiplier > 0 {
+            let price = value / (NSDecimalNumber(decimal: size).doubleValue * Double(multiplier))
             if price.isFinite, price >= 0 { row.marketPrice = price }
         }
         rows[conId] = row

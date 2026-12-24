@@ -348,7 +348,11 @@ extension MarketHub {
 
     /// The Gateway says when it has lost the history farm and when it has it again.
     func historyFarmChanged(_ farms: [BrokerDataFarmStatus]) {
-        guard connectionState.isConnected, let farm = farms.first(where: { $0.name.lowercased().hasSuffix("hmds") }) else { return }
+        // Of several farms with candles the American one counts, and if one of those is broken, its candles are missing.
+        let all = farms.filter { $0.name.lowercased().hasSuffix("hmds") }
+        let american = all.filter { $0.name.lowercased().hasPrefix("us") }
+        let ours = american.isEmpty ? all : american
+        guard connectionState.isConnected, let farm = ours.first(where: { $0.connectivity == .broken }) ?? ours.first else { return }
         let before = historyFarm
         historyFarm = farm.connectivity
         if farm.connectivity == .broken {
