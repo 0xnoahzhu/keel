@@ -2015,6 +2015,33 @@ Seen by the coordinator on the owner's paper Gateway in the morning of 2026-12-2
 
 - **Tests:** one for each point, over the mock where the broker takes part; the real window in Chinese for 2, 4, 5 and 6. The opened app over the mock gateway for 1, 2, 6 and 9.
 
+### A117 What the Steps Left Open: Charts, Cards, the Chain and the Banner (`ui`, after `A110`, `A111`, `A113`)
+Finds of `docs/dev/reviews/PROOF-1.md` that no step has repaired; their steps, places and repairs stand there under the ids named here. Look first whether a later step has taken one along.
+
+1. **The small chart of the order window** (`chinese-24`, `orders-20`): the labels of the highest and lowest price lie on the tag of the order, on a line or on each other. A label goes to the free side of its mark and is left out without room; the note about option prices has a place of its own.
+2. **Cards.** The preview fits above its note at 960 by 600 (`chinese-15`). A card about more than one trade has no first and last day under trades and commission (`chinese-20`; the coordinator changes the design). The card about Today draws the line of the day when Keel knows its points, and otherwise the case without a curve (`loose-13`). The ring of the chosen style is whole in the right column (`loose-17`).
+3. **The option chain.** Closed stands in the head of the order window and of the review of an option too (`chain-3`). A click on an adjusted contract says why it is no leg (`chain-9`). No heading of a review stays English in Chinese (`chain-10`). The buying power of a debit strategy goes with its net price (`chain-11`). The row of expiries does not jump when IV and the marks of the earnings come (`chain-19`).
+4. **The connection, said once and right.** From the outage to "Reconnected" the page does not jump twice (`chain-14`). The text of the banner takes a second line, or leaves the number of the attempt out first (`outage-5`). While only IBKR's servers are away nothing says that IB Gateway is not connected: the book, the review, the command palette, the preview (`chain-16`). The day strip does not say Live beside a stock without a price, says Not connected and not Frozen before the first price, and Latest is not there beside a price that stands still; a list without rows has no line about frozen prices (`chain-15`, `outage-7`). The lock screen says in a word that its price stands still (`chain-17`).
+5. **Words, letters and keys.** One way to write dollars, and no line breaks before AM, PM and ET (`chinese-25`). After an import the keyboard is back on the page (`chinese-27`). With large text at 960 points and the docked preview no figure of Positions is cut, and the selected row is in sight (`loose-1`). The marks of a new day in a chart are in the language of the app and stand on the left side of their line at the right edge (`candles-7`). The names of the chart patterns write prices like everything else (`ChartOverlays.swift`, two places with four decimals).
+
+- **Tests:** one for each point, in the real window where it is about a place or a width. Pictures of the order window, a card, the chain and the lock screen beside the prototype, light and dark, both languages.
+
+### A118 What the Steps Left Open: Orders, Questions and the Mock (`core`, after `A109`, `A110`, `A114`, `A115`)
+From the last parts of the reports `A105.md`, `A106.md`, `A109.md`, `A110.md`, `A113.md`, `A114.md` and `A115.md`.
+
+1. **Sold calls and the long calls beside them.** A new sold call is covered by a held long call of the same stock that expires on the same day or later, up to its number: the review does not call it naked, and names what covers it and the largest loss when the long strike is higher. Exercising a long call, letting it lapse or selling it says which sold calls stand without it afterwards (`A109` does it for a sale).
+2. **An order of several legs** has a line about working orders on its legs, as an order for one contract has. A closing strategy keeps its name after it has filled.
+3. **What a sheet says while time passes.** After a cancel that came too late it does not say "Working now". The note about a closing order that waits names a halt. A notice about an exercise whose answer was lost leads to the page that its button names.
+4. **One key for a position.** `OrdersOnTheirWay.swift`, `ClosingAtTheMarket.tellClosingWaits` and `PartsOfAnotherSize.swift` compare `contract.id`; everything about a holding goes by `Contract.holdingKey`.
+5. **Change an order.** The window asks for the facts of its contract when it opens, so that the step of its price is the real one at the first key. The second wait for the hours (`SCHEDULE`) does not hold the other facts back.
+6. **The first questions go out in their order.** Every line has a task of its own, so a strike can be asked for before the stock of the page (`PlacesInTheHubTests`, "The page, the strip and the legs keep their lines", fails now and then for this reason). One place sends them, the highest place first.
+7. **The lock screen builds the newest candle from the same series as Trade** (`outage-8`).
+8. **The log.** A round of one-time quotes of an idle chain is one line (`chain-18`: 127 KB a minute).
+9. **The mock** (`chinese-28`, `loose-18`, `candles-9`, `candles-12`): the best venues are those of its own book; a spread needs its largest loss as margin; after the close and on a closed day the last price is the last trade of its own history, and no live price comes; `two` together with `orders` lets the two invented accounts in.
+10. **Tests that are missing:** the store's side of `F2` with `F-X1`, `F3`, `F5`, `L2`, `L-X1`, `L6`, `L8`, `S-X1` of `READ-4.md`; the whole way of the question after 1102 with fills that came meanwhile; a second Cancel All on the parts of an entry.
+
+- **Tests:** one for each point, over the mock where the broker takes part. The opened app over the mock gateway for 1, 2, 3 and 5.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
