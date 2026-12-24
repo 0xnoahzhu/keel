@@ -77,6 +77,7 @@ struct RehearsalAppTests {
         try await opens(orders: false) { _, store, gateway in
             await comes("connected") { store.connectionState.isConnected }
             #expect(abs(store.clock.now.timeIntervalSince(gateway.clock.now)) < 1, "Both have the same time.")
+            #expect(store.marketConfiguration.symbolPauseSeconds > 0, "Whoever runs through a list asks for the last symbol only (`A100`).")
             await comes("positions") { store.effectivePositions.count == 12 }
             await comes("orders, the one of another program included") { store.effectiveOpenOrders.count == 6 }
             await store.selectSymbol("NVDA", page: .trade)

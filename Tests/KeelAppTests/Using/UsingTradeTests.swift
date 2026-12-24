@@ -478,9 +478,8 @@ struct UsingTradeTests {
             #expect(builder.legRows.first?.sideTitle == "Sell")
             #expect(!builder.warnings.contains { $0.hasPrefix("Naked short call") })
             #expect(builder.figures.first { $0.id == .largestLoss }?.value.hasPrefix("\u{2212}$") == true)
-            // Keel's own estimate is nothing. The preview of IBKR takes its place as soon as it has answered, and counts the commission.
-            let power = try #require(builder.figures.first { $0.id == .buyingPower }?.value)
-            #expect(power == (builder.preview == nil ? "$0" : "$1"))
+            // Keel's own estimate is nothing, and so is IBKR's preview: what stands here leaves the commission out.
+            #expect(builder.figures.first { $0.id == .buyingPower }?.value == "$0")
         }
     }
 

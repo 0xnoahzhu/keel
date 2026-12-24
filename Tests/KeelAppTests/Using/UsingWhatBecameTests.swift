@@ -87,10 +87,11 @@ struct UsingWhatBecameTests {
             )]
             try await user.broker.cancelOrder(id: closing.id, in: closing.accountId)
             #expect(await user.waits { user.store.notificationEntries.contains { $0.activeNeedsAction && $0.item.order?.stopsGone != nil } })
-            await user.store.navigate(to: .notifications)
-            #expect(await user.waits { shows("the position has no stop.", user) })
-            try await user.click(.named("Show QQQ Chart"))
-            #expect(await user.waits { user.store.navigation.page == .trade && user.store.navigation.activeSymbol == "QQQ" })
+            try await user.chooses("View", "Notifications")
+            #expect(await user.waits { shows("the position has no stop.", user) && user.sees(.named("Show QQQ Chart", in: NotificationReaderView.self)) })
+            try await user.click(.named("Show QQQ Chart", in: NotificationReaderView.self))
+            #expect(await user.waits { user.store.navigation.page == .trade && user.store.navigation.activeSymbol == "QQQ" },
+                    "\(String(describing: user.window.contentView?.hitTest(user.pointer))) \(user.pointer) \(String(describing: user.store.selection))")
         }
     }
 

@@ -107,7 +107,7 @@ struct BoundaryIsShutTests {
         })
     }
 
-    @Test("Close… opens its review after three seconds when the broker says nothing, and a late answer still arrives")
+    @Test("Close… opens its review after a few seconds when the broker says nothing, and a late answer still arrives")
     func closingReviewDoesNotWait() async throws {
         let desk = try await open(mode: .silent)
         let position = try #require(desk.store.livePositions.first)
@@ -115,13 +115,15 @@ struct BoundaryIsShutTests {
         let opening = Task { isOpen = await desk.store.openClosingReview(contractId: position.contract.id) }
         await turns()
         #expect(!isOpen)
-        // Once for the price of the review, once for what arrives while it is open.
-        for _ in 0..<2 {
-            desk.clock.advance(by: KeelStore.longestWaitForFacts)
+        // Three waits, each with its limit: for the facts, for a price to close at, and for what arrives while the review is open.
+        let start = desk.clock.now
+        while !isOpen, desk.clock.now.timeIntervalSince(start) < 30 {
+            desk.clock.advance(by: .milliseconds(100))
             await turns()
         }
+        try #require(isOpen, "The review does not wait for a broker that says nothing.")
         await opening.value
-        #expect(isOpen)
+        #expect(desk.clock.now.timeIntervalSince(start) < 10)
         #expect(desk.store.overlays.sheet?.id == "review")
         #expect(desk.store.trading.facts[position.contract.id] == nil)
 

@@ -41,7 +41,7 @@ struct WhatBecameOverTheWireTests {
             accountId: try #require(store.shownAccount), contract: contract, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 20,
             bracket: BrokerBracketAttachment(stopPrice: 10, stopOrderType: "STP", targetPrice: 9_000)
         ))
-        try await comes("both parts work") { store.parts(of: order).count == 2 }
+        try await comes("both parts work") { store.parts(of: order).count(where: { $0.permId != nil }) == 2 }
         let parts = store.parts(of: order)
         await gateway.fill(permId: Int64(try #require(order.permId)), shares: 4, price: 20)
         try await comes("4 are filled") { store.liveOpenOrders.contains { $0.id == order.id && $0.filledQuantity == 4 } }

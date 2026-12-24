@@ -234,7 +234,11 @@ struct ChoosingTheMarketTests {
                 #expect(after.isEmpty, "Nobody tries again, and nobody says so.")
                 let start = rig.clock.now
                 let asked = await rig.gateway.requests.count
-                await comes("ten minutes later") { rig.clock.now.timeIntervalSince(start) > 600 }
+                // In steps of five seconds: the tenths of the ticker are 6000 turns of the app, too many for a busy Mac.
+                await comes("ten minutes later") {
+                    rig.clock.advance(by: .seconds(5))
+                    return rig.clock.now.timeIntervalSince(start) > 600
+                }
                 #expect(await rig.gateway.requests.count == asked)
                 await rig.gateway.setAccountsList(nil)
                 await store.reconnectNow()

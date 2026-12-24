@@ -712,12 +712,21 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         questionCounts.bars += 1
         barQuestions.append(query)
         guard interval.composition == nil else { throw BrokerError.noBars(of: interval) }
-        if keepUpToDate {
-            let liveKey = Self.liveBarKey(contract: contract, interval: interval, extendedHours: extendedHours)
-            subscribedLiveBarsByKey[liveKey] = (contract, interval, extendedHours)
-            emitCurrentBudget()
+        guard keepUpToDate else { return try await candles(of: contract, interval: interval, query: query) }
+        let liveKey = Self.liveBarKey(contract: contract, interval: interval, extendedHours: extendedHours)
+        let isFirst = subscribedLiveBarsByKey.updateValue((contract, interval, extendedHours), forKey: liveKey) == nil
+        emitCurrentBudget()
+        do { return try await candles(of: contract, interval: interval, query: query) } catch {
+            // As with IBKR: whoever gets no candles has no running series either (`A96`).
+            if isFirst {
+                subscribedLiveBarsByKey[liveKey] = nil
+                emitCurrentBudget()
+            }
+            throw error
         }
+    }
 
+    private func candles(of contract: Contract, interval: BarInterval, query: BarQuery) async throws -> [Bar] {
         if let failure = barFailures["\(contract.symbol) \(interval.rawValue)"] { throw failure }
         if let given = givenBars["\(contract.symbol) \(interval.rawValue)"] {
             return given
