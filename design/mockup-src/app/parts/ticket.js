@@ -239,11 +239,15 @@ return {items, segOn: !opg, opgOn: opg, opgLine: 'At the open (OPG), part of ' +
 openGtd: e => A.do.pop('ticket.gtd', e)};
 };
 
+// Simulate › Day That Closes Early: the bar and the sentences of the next half day (Thu, Dec 24, 12:42 PM); the rest of the window stays on its own day
+const HALF = (() => {for (let i = 0; i < 60; i++) if ((KD.dayInfo(i) || {}).half) return i; return 0;})();
+KA.halfText = (A, s) => (A.st.ticket && A.st.ticket.half ? String(s || '').replace('until 4:00 PM', 'until 1:00 PM').replace('until 8:00 PM', 'until 5:00 PM') : s || '');
+KA.hoursMoment = A => (A.st.ticket && A.st.ticket.half ? {day: HALF, minute: 762} : A.moment);
 V.fhours = (A, c) => {
 const {d, opts} = c, kind = c.opt ? 'OPT' : 'STK';
 const order = {sym: d.sym, kind, type: d.type, tif: c.mod ? c.mtif : d.tif, hours: c.mod ? c.mod.o.hours : d.hours, bracket: !!d.bracket, iceberg: d.iceberg, condition: !!(d.conditions && d.conditions.length) || !!d.cancelIf, goodAfter: d.goodAfter, working: !!c.mod};
 const pop = c.st.ui.pop, menuOpen = !!pop && pop.id === 'ticket.hours';
-return KHR.vals({order, moment: A.moment, set: c.mod ? undefined : k => A.do.draft({hours: k}), menuOpen, openMenu: e => A.do.pop('ticket.hours', e), closeMenu: () => A.do.pop(null)});
+return KHR.vals({order, moment: KA.hoursMoment(A), set: c.mod ? undefined : k => A.do.draft({hours: k}), menuOpen, openMenu: e => A.do.pop('ticket.hours', e), closeMenu: () => A.do.pop(null)});
 };
 
 const ALGO_WHY = 'IB Adaptive works on limit and market orders in regular hours only.';
@@ -338,7 +342,7 @@ if (w) rows.push({label: 'Initial margin', value: bad ? DASH : (w.initMarginChan
 if (d.hours !== 'regular' && !c.opt) rows.push({label: 'Margin outside regular hours (IBKR estimate)', value: 'In the review', sub: 'IBKR sends it with the preview', k: 'tk-ft-ext', cls: 'muted'});
 rows.forEach(r => {r.cls = r.cls || 'num'; r.subOn = !!r.sub;});
 const warns = (t.warnings || []).filter(x => x.text).map(x => ({text: x.text, cls: 'tk-warn ' + (x.level === 'warn' ? 'tk-w' : 'tk-i')}));
-return {rows, sentence: t.sentence || c.tk.sentence || '', sentenceOn: !!(c.tk.sentence), warns, warnsOn: warns.length > 0, title: 'If it fills', titleOn: true, pend: '', pendOn: false};
+return {rows, sentence: KA.halfText(A, t.sentence || c.tk.sentence), sentenceOn: !!(c.tk.sentence), warns, warnsOn: warns.length > 0, title: 'If it fills', titleOn: true, pend: '', pendOn: false};
 };
 
 V.actions = (A, c) => {
@@ -356,7 +360,7 @@ trigger: null, initStop: null, lmtOffset: null, offset: null, offsetMode: 'amt',
 A.do.draft(fresh); A.put('ticket', {tx: {}, said: ''});
 A.do.note({where: 'draft', text: 'Cleared the ' + (c.opt ? c.oq.label : c.d.sym) + ' ticket.', undo: {label: 'Clear Ticket', run: () => A.do.draft(old)}});
 },
-closeLabel: 'Close', clearOn: true, closeTip: 'Close the ticket and keep the draft (Esc)', clearTip: 'Reset every field of this ticket (with Undo)', reviewTip: why || 'Review the order before anything is sent (Return)'};
+closeLabel: '', clearOn: true, closeTip: '', clearTip: 'Reset every field of this ticket', reviewTip: why || 'Review the order before anything is sent (Return)'};
 };
 
 // the context every builder shares
@@ -431,7 +435,6 @@ c.opt ? {label: 'Stop and Target', off: true, why: 'Not in the option ticket yet
 {label: 'More from IB', chk: !!c.ui.more, run: out.fmore.flip},
 {sep: true},
 {label: 'Clear Ticket', run: ac.clear},
-{label: 'Close Ticket', run: ac.close},
 ]);
 out.grab = () => {if (!c.ui.kb || c.ui.kbSel !== st.sel) A.put('ticket', {kb: true, kbSel: st.sel});};
 return out;

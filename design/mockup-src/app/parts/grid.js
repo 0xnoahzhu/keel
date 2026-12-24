@@ -101,7 +101,7 @@ function setMenu(A, l) {
     {label: out ? 'Bring Window to Front' : 'Pop Out', run: () => popOut(A, l.id)}, {sep: true}, {label: 'Delete Set…', danger: true, run: () => askDelete(A, l)}];
 }
 function askDelete(A, l) {
-  A.do.alert({title: 'Delete the set “' + l.name + '”?', text: 'It is also the watchlist list ' + l.name + ', so it goes there too. Edit › Undo brings it back.',
+  A.do.alert({title: 'Delete the set “' + l.name + '”?', text: 'It is also the watchlist list ' + l.name + ', so it goes there too.',
     buttons: [{label: 'Cancel', role: 'cancel'}, {label: 'Delete Set', role: 'danger', run: () => A.do.listDelete(l.id)}]});
 }
 function popOut(A, id) {
@@ -126,7 +126,7 @@ KA.part('grid', {
   vals: (A, opts) => {
     const st = A.st, g = st.grid, o = opts || {}, B = box0(o.box), bar = o.bar !== false, set = curSet(A);
     const syms = set ? arrange(A, set.syms, g.arrange).slice(0, MAX) : [], n = syms.length;
-    const note = KA.note(A, 'lists'), area = {w: B.w - 2 * GAP, h: B.h - (bar ? BAR : GAP) - (note.on ? NOTE : 0) - GAP};
+    const note = {on: false}, area = {w: B.w - 2 * GAP, h: B.h - (bar ? BAR : GAP) - (note.on ? NOTE : 0) - GAP};
     const focus = g.lens && n > 1 ? (g.pin >= 0 && g.pin < n ? g.pin : g.hover < n ? g.hover : -1) : -1;
     const cells = A.memo('grid.cells', [n, area.w, area.h, focus], () => (focus >= 0 ? KC.lens(n, area, GAP, focus, 2.2) : KC.grid(n, area, GAP)));
     const tiles = syms.map((s, i) => tile(A, 'm', s, i, cells[i], n, focus, g));

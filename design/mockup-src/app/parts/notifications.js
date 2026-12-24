@@ -65,7 +65,7 @@ const risks = A => A.memo('nt.risks', [KA.positions(A), KA.account(A), A.st.sel]
       if (otm < 5) out.push({id: 'as-' + p.id, sym: p.sym, pos: p.id, chain: true, urgent: otm < 3, title: p.label + ' may be assigned',
         text: 'Short ' + Math.abs(p.qty) + ' · ' + F.n(Math.abs(otm), 1) + '% ' + (otm < 0 ? 'in' : 'out of') + ' the money · delta ' + F.n(p.delta, 2).replace('-', MIN)});
       if (p.dte != null && p.dte <= 14) out.push({id: 'ex-' + p.id, sym: p.sym, pos: p.id, chain: true, title: p.label + ' expires ' + (p.dte <= 5 ? 'this week' : 'in ' + p.dte + ' days'),
-        text: 'Expiry ' + p.expiry + '. Close, roll or let it expire.'});
+        text: 'Expiry ' + p.expiry + '. Close the position, roll it or let it expire.'});
     }
     if (nl && p.marketValue / nl > 0.25) out.push({id: 'cc-' + p.id, sym: p.sym, pos: p.id, title: p.label + ' is ' + F.n(p.marketValue / nl * 100, 0) + '% of net liquidation',
       text: 'Above a quarter of the account. A 10% move is ' + F.n(p.marketValue / 10, 0) + ' USD.'});

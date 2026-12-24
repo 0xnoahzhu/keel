@@ -139,12 +139,14 @@ const B = (w, p) => {w.book = {...w.book, ...p};}, NF = (w, p) => {w.notifs = {.
 const nextId = (w, p) => {B(w, {seq: w.book.seq + 1}); return p + w.book.seq;};
 const U = (w, p) => {w.ui = {...w.ui, ...p};};
 const shut = (w, more) => U(w, {menu: null, ctx: null, pop: null, tip: null, ...more});
-const setNote = (w, where, n) => {const m = {...w.ui.note}; if (n) m[where] = n; else delete m[where]; U(w, {note: m});};
+// what is told comes out of the bell (part notice, the owner on 2026-12-24); the area keeps its note for Undo, no page draws it any more
+const speak = (w, s) => {if (!s || !w.notice) return; const x = {...s, id: nextId(w, 'n')}, c = w.notice, same = y => !!(x.key && y && y.key === x.key); w.notice = c.on && c.n && c.n.id !== 'tip' && !same(c.n) ? {...c, q: (c.q || []).filter(y => !same(y)).concat(x).slice(-3)} : {on: true, n: x, q: c.on && same(c.n) ? c.q || [] : []};};
+const setNote = (w, where, n) => {const m = {...w.ui.note}; if (n) m[where] = n; else delete m[where]; U(w, {note: m}); if (n) speak(w, KA.told ? KA.told(w, where, n) : null); else if (w.notice && w.notice.on && w.notice.n && w.notice.n.where === where && !(w.notice.q || []).length) w.notice = {...w.notice, on: false};};
 const tell = (w, where, text, kind) => setNote(w, where, {text, kind: kind || null, undo: null}), say = (w, t, k) => tell(w, 'orders', t, k);
 const setO = (w, id, p) => {B(w, {orders: w.book.orders.map(o => (o.id === id ? {...o, ...p} : o))});};
 const ROW = () => ({day: 0, minute: N.minute, source: 'ib', fresh: true});
 const GO = {filled: 'Show in Filled', orders: 'Show in Orders', chart: 'Show Chart'};
-const notify = (w, n) => {const id = nextId(w, 'm'); NF(w, {items: [{id, acct: w.acct, day: 0, minute: N.minute, fresh: true, sym: null, body: '', lead: '', todo: '', go: 'none', goLabel: GO[n.go] || '', facts: [], needsAction: false, unread: true, ...n}].concat(w.notifs.items)}); return id;};
+const notify = (w, n) => {const id = nextId(w, 'm'); NF(w, {items: [{id, acct: w.acct, day: 0, minute: N.minute, fresh: true, sym: null, body: '', lead: '', todo: '', go: 'none', goLabel: GO[n.go] || '', facts: [], needsAction: false, unread: true, ...n}].concat(w.notifs.items)}); if (!['fill', 'reject', 'order', 'conn'].includes(n.kind)) speak(w, {tone: n.needsAction ? 'warn' : 'info', icon: 'k-bell', title: String(n.title || '').replace(/\.$/, ''), text: '', where: 'notifs'}); return id;};
 const ask = (title, text, buttons, suppress) => ({title, text, buttons: buttons.map(b => ({label: b[0], role: b[1] || null, act: b[2] || null, run: b[3] || null})), suppress: suppress || null}); // buttons [label, role, act, run]
 const gate = st => {
 const c = st.conn, rp = st.replay;

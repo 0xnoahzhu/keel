@@ -92,12 +92,13 @@
 .keel .pf-wr .pf-acts{justify-content:flex-start;height:0;overflow:hidden}
 .keel .pf-wr:hover .pf-acts,.keel .pf-wr.on .pf-acts{height:24px}
 .keel .pf-wempty{padding:2px 16px 6px}
-.keel .pf-chooser{display:flex;flex-direction:column;gap:8px;width:520px;box-sizing:border-box;padding:12px 14px}
+.keel .pf-tx{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.keel .pf-chooser{display:flex;flex-direction:column;gap:8px;width:600px;box-sizing:border-box;padding:12px 14px}
 .keel .pf-chs{display:flex;gap:12px;min-height:0}
-.keel .pf-chc{display:flex;flex-direction:column;gap:1px;flex:1 1 0;min-width:0;max-height:300px;overflow-y:auto}
-.keel .pf-chr{padding-left:12px;border-left:.5px solid var(--line)}
+.keel .pf-chc{display:flex;flex-direction:column;gap:1px;flex:1 1 0;min-width:0;height:430px;overflow-y:auto}
+.keel .pf-chr{display:flex;flex-direction:column;gap:4px;flex:1 1 0;min-width:0;padding-left:12px;border-left:.5px solid var(--line)}
 .keel .pf-cgh{margin-top:6px}
-.keel .pf-cc{display:flex;align-items:center;gap:6px;height:26px;padding:0 4px;border-radius:5px;background:var(--panel)}
+.keel .pf-cc{flex:none;display:flex;align-items:center;gap:6px;height:26px;padding:0 4px;border-radius:5px;background:var(--panel)}
 .keel .pf-cc:hover{background:var(--hov)}
 .keel .pf-cc-drag{position:relative;z-index:2;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .keel .pf-cgrip{display:inline-flex;align-items:center;justify-content:center;width:20px;height:22px;cursor:grab;color:var(--muted)}
@@ -127,3 +128,5 @@
 .keel .pf-ierr .ic{flex:none;margin-top:1px}
 .keel .pf-stmp{width:340px;padding:12px}
 .keel .pf-stmp .pf-prow{min-height:40px}
+.keel .pf-chr .pf-chc{flex:none;height:402px}
+.keel .pf-cfind{width:100%;box-sizing:border-box}

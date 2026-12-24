@@ -21,8 +21,9 @@
 .keel .hr-sg:last-of-type::before { right: 0; }
 .keel .hr-sg.on::before { background: var(--accent); box-shadow: none; }
 .keel .hr-sg.shut::before { background: repeating-linear-gradient(135deg, rgba(var(--text-rgb), .20) 0, rgba(var(--text-rgb), .20) 1.5px, transparent 1.5px, transparent 4px); box-shadow: none; }
-/* the weekend is 49 hours drawn as seven: the large bar shows the cut */
-.keel .hr-bar .hr-sg.wk::before { -webkit-mask: linear-gradient(112deg, #000 calc(50% - 3.5px), transparent calc(50% - 3.5px), transparent calc(50% - 1.5px), #000 calc(50% - 1.5px), #000 calc(50% + 1.5px), transparent calc(50% + 1.5px), transparent calc(50% + 3.5px), #000 calc(50% + 3.5px)); mask: linear-gradient(112deg, #000 calc(50% - 3.5px), transparent calc(50% - 3.5px), transparent calc(50% - 1.5px), #000 calc(50% - 1.5px), #000 calc(50% + 1.5px), transparent calc(50% + 1.5px), transparent calc(50% + 3.5px), #000 calc(50% + 3.5px)); }
+/* the weekend is 49 hours drawn as seven: the large bar shows the cut, behind the name */
+.keel .hr-bar .hr-sg.wk::before { -webkit-mask: linear-gradient(112deg, #000 calc(100% - 10px - 3.5px), transparent calc(100% - 10px - 3.5px), transparent calc(100% - 10px - 1.5px), #000 calc(100% - 10px - 1.5px), #000 calc(100% - 10px + 1.5px), transparent calc(100% - 10px + 1.5px), transparent calc(100% - 10px + 3.5px), #000 calc(100% - 10px + 3.5px)); mask: linear-gradient(112deg, #000 calc(100% - 10px - 3.5px), transparent calc(100% - 10px - 3.5px), transparent calc(100% - 10px - 1.5px), #000 calc(100% - 10px - 1.5px), #000 calc(100% - 10px + 1.5px), transparent calc(100% - 10px + 1.5px), transparent calc(100% - 10px + 3.5px), #000 calc(100% - 10px + 3.5px)); }
+.keel .hr-bar .hr-sg.wk .hr-sgname { text-align: left; padding-left: 6px; box-sizing: border-box; }
 .keel .hr-row.off .hr-sg.on::before, .keel .hr-mrow.off .hr-sg.on::before { background: rgba(var(--text-rgb), .34); }
 .keel .hr-row.off .hr-mini, .keel .hr-mrow.off .hr-mini { opacity: .6; }
 .keel .hr-now { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); box-shadow: 0 0 0 1px rgba(var(--bg-rgb), .85); }
@@ -31,14 +32,20 @@
 .keel .hr-nowlab { position: absolute; bottom: 2px; transform: translateX(-50%); font-size: 9.5px; line-height: 11px; font-weight: 600; letter-spacing: .01em; color: var(--text); white-space: nowrap; }
 .keel .hr-nowlab.l { transform: none; }
 .keel .hr-nowlab.r { transform: translateX(-100%); }
-.keel .hr-bar { position: relative; height: 10px; }
+.keel .hr-early { font-size: 10px; line-height: 13px; font-weight: 600; color: var(--warn-ink); white-space: nowrap; }
+.keel .hr-bar { position: relative; height: 16px; }
 .keel .hr-bar .hr-sg::before { border-radius: 3px; }
 .keel .hr-bar .hr-now { top: -3px; bottom: -3px; }
-.keel .hr-sgname { display: none; }
+.keel .hr-sgname { position: absolute; left: 0; right: 1px; top: 0; bottom: 0; text-align: center; font-size: 9.5px; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.keel .hr-sgname.s { text-align: left; padding-left: 4px; }
+.keel .hr-sgname.e { text-align: right; padding-right: 4px; }
+.keel .hr-sg.on .hr-sgname { color: var(--on-accent); }
+.keel .hr-bar .hr-sg.shut::before { background: none; box-shadow: inset 0 0 0 1px rgba(var(--text-rgb), .16); }
 .keel .hr-ticks { position: relative; height: 13px; margin-top: 3px; }
 .keel .hr-tk { position: absolute; top: 0; transform: translateX(-50%); font-size: 9.5px; line-height: 12px; color: var(--faint); white-space: nowrap; }
 .keel .hr-tk.first { transform: none; }
 .keel .hr-tk.last { transform: translateX(-100%); }
+.keel .hr-tk.near { transform: translateX(-74%); }
 .keel .hr-tk.tight { display: none; }
 .keel .hr-status { margin-top: 5px; font-size: 12px; line-height: 15px; color: var(--text); }
 .keel .hr-line { margin-top: 4px; font-size: 11px; line-height: 14px; color: var(--muted); }

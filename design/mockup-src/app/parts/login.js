@@ -21,7 +21,8 @@ const title = A => {
     : 'IB Gateway is signed in to this ' + kind + ' account; for ' + other + ', sign in to IB Gateway with it.';
   const open = e => {const x = KU.box(e.currentTarget, A._r.root, 1440); if (e.preventDefault) e.preventDefault();
     A.do.ctx({x: x.x, y: x.y + x.h + 3}, g.map(id => ({label: KA.accts[id].id, chk: id === st.acct, run: () => A.do.account(id)})), {at: g.indexOf(st.acct)});};
-  return {one: !many, many, num: b.account, hasNum: !!b.account, mode: b.mode, cls: b.cls, tip, manyTip: 'Your ' + g.length + ' ' + kind + ' accounts of this login', say: 'Account: ' + b.mode + (b.account ? ' ' + b.account : ''), open,
+  const vw = !!st.conn.viewOnly || !!st.prefs.viewOnly;
+  return {view: up && vw, viewTip: (st.conn.viewOnly ? 'The Read-Only API is on in IB Gateway' : 'View only in Keel is on') + ': orders cannot be sent, changed or cancelled.', viewOpen: () => A.do.settings('connection'), one: !many, many, num: b.account, hasNum: !!b.account, mode: b.mode, cls: b.cls, tip, manyTip: 'Your ' + g.length + ' ' + kind + ' accounts of this login', say: 'Account: ' + b.mode + (b.account ? ' ' + b.account : ''), open,
     key: e => {if (!A.st.ui.ctx && (e.key === 'ArrowDown' || e.key === ' ' || e.key === 'Enter')) {e.stopPropagation(); open(e);}}, keep: e => {if (e && e.preventDefault) e.preventDefault();}};
 };
 // line(A): what the login is, for Settings \u203A Connection

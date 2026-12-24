@@ -69,7 +69,7 @@ if (!l.syms.length) return A.do.listDelete(l.id);
 const n = l.syms.length, own = new Set(KA.lists(A).filter(x => !x.auto && !x.scanner && x.id !== l.id).flatMap(x => x.syms)), k = l.syms.filter(s => !own.has(s)).length; // k: the symbols that are in no other list of the user
 const its = l.scanner ? 'IB’s scanner fills it, so you can make it again at any time.' : k === 0 ? (n === 1 ? 'Its symbol stays' : 'Its ' + n + ' symbols stay') + ' in your other lists.'
 : (k === n ? (n === 1 ? 'Its symbol is' : 'Its ' + n + ' symbols are') : k + ' of its ' + n + ' symbols ' + (k === 1 ? 'is' : 'are')) + ' in no other list.';
-return A.do.alert({title: 'Delete the list ' + l.name + '?', text: its + ' The Charts set of the same name goes too. Undo brings both back.',
+return A.do.alert({title: 'Delete the list ' + l.name + '?', text: its + ' The Charts set of the same name goes too.',
 buttons: [{label: 'Cancel', role: 'cancel'}, {label: 'Delete List', role: 'danger', run: () => A.do.listDelete(l.id)}]});
 };
 const focusIn = (A, k) => A.after('wl.focus', 30, () => {const el = typeof document !== 'undefined' && document.querySelector('[data-k=' + k + ']'); if (el) {el.focus(); if (el.select) el.select();}});
@@ -166,7 +166,7 @@ plusCls: 'btn plain sm icon' + (fixed ? ' off' : ''), plusTip: fixed ? '' : 'Add
 renaming, renText: S.renText, ...renH(A, l.id, l.name, 'ren', 'renText'), adding, addHint: 'Add to ' + l.name, q: S.q,
 empty: !secs[0].rows.length, emptyText: fixed ? 'Nothing here yet.' : 'This list is empty. Add a symbol with +.',
 frozen: fz, frozenText: fz ? A.T.frozenSince(hm(c.lostAt)) + ' ET' : '', frozenTip: 'Not connected: prices show their last values', replay: rp.on, replayText: rp.on ? 'As of ' + KD.fmt.dayShort(rp.day) + ', ' + F.hm(rp.minute) + ' ET' : '',
-holding: !!live && LIVE.test(live.by) && !!S.hold && !!S.hold[l.id], note: KA.note(A, 'lists'), add: addVals(A), pk: pkVals(A, ls, l), mg: mgVals(A),
+holding: !!live && LIVE.test(live.by) && !!S.hold && !!S.hold[l.id], note: {on: false}, add: addVals(A), pk: pkVals(A, ls, l), mg: mgVals(A),
 onQ: e => {const v = e.target.value, el = e.target.closest ? e.target.closest('label') : null; W(A, {q: v}); const p = st.ui.pop, up = p && p.id === 'watchlist.add'; if (v && !up) A.do.pop('watchlist.add', el || e); if (!v && up) A.do.pop(null);},
 onQBlur: () => closeAdd(A),
 enter: () => {if (live && LIVE.test(live.by)) W(A, {hold: {[l.id]: order[l.id]}});}, leave: () => {if (SW(A).hold) W(A, {hold: null});}};

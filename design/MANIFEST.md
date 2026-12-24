@@ -1,6 +1,6 @@
 # What is in this folder
 
-Written by `tools/repo-sync.py` (design working tree) on 2026-12-24 09:18. One line per file: path, size in bytes, and when the file last changed in the working tree.
+Written by `tools/repo-sync.py` (design working tree) on 2026-12-24 10:42. One line per file: path, size in bytes, and when the file last changed in the working tree.
 
 | file | bytes | last changed |
 |---|---:|---|
@@ -112,7 +112,7 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-24 09:18. One l
 | `r13/ORDER-TYPES.md` | 56001 | 2026-12-21 04:54 |
 | `r13/ORDER-WINDOW-TYPES.md` | 59890 | 2026-12-22 23:56 |
 | `r13/PANEL-v1.md` | 14966 | 2026-12-21 01:48 |
-| `r13/PANEL.md` | 73273 | 2026-12-23 09:03 |
+| `r13/PANEL.md` | 73411 | 2026-12-24 10:42 |
 | `r13/TICKET.md` | 4240 | 2026-12-21 03:18 |
 | `r13/TOOLBAR-FIX.md` | 6944 | 2026-12-21 03:06 |
 | `r13/cards/CASES.md` | 5270 | 2026-12-23 12:38 |

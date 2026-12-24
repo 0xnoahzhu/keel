@@ -77,7 +77,7 @@ const KLL = (() => {
     const n = m.slice(); n.splice(Math.max(0, Math.min(i, n.length)), 0, s);
     A.put('locklist', { mine: n, sel: s }); reveal(A, 'll-row-' + cid(s), true);
   }
-  // add(A, s): from the popover. Then the popover closes and the new row is selected and in view. The note in the Settings window offers Undo (Command-Z).
+  // add(A, s): from the popover. Then the popover closes and the new row is selected and in view. Command-Z takes it back.
   function add(A, s) {
     const m = mineOf(A);
     if (!s || holds(A, s) || isFull(A) || !online(A)) return false;

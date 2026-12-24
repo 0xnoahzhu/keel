@@ -1,6 +1,6 @@
 /* Keel app kit, part "settings": the Settings window (six panes), Keyboard Shortcuts and About Keel, drawn as aux windows
    (ids settings, settings.shortcuts, settings.about). Fragment overlay. Slice st.settings {q, add, drag, cf} (drag: the strip chip being dragged; cf: the strip chip that has the Tab stop). Prefix sg- (st- belongs to the strip).
-   Every control writes one preference through A.do.pref at once and leaves a note with Undo in the area 'settings'. */
+   Every control writes one preference through A.do.pref at once; nothing is told, Command-Z takes it back. */
 (() => {
 const F = KD.fmt, DEF = KG.settingsDefaults(), B = KD.BUDGET;
 const PANES = [['general', 'General'], ['trading', 'Trading'], ['notifications', 'Notifications'], ['privacy', 'Privacy and Security'], ['connection', 'Connection'], ['budget', 'Data Budget']];
@@ -40,7 +40,7 @@ const R = (A, k, label, kind, x) => {
   if (kind === 'meter') {r.pct = Math.min(100, Math.round(v / x.max * 100)); r.barCls = 'lvl' + (r.pct >= 90 ? ' crit' : r.pct >= 70 ? ' warn' : ''); r.bar = 'width: ' + r.pct + '%';}
   return r;
 };
-const G = (title, rows, x) => ({isGroup: true, title, rows: rows.filter(Boolean), k: 'sg-g-' + title.replace(/\W+/g, ''), cls: 'gbox' + (x && x.focus ? ' sg-focus' : '')});
+const G = (title, rows) => ({isGroup: true, title, rows: rows.filter(Boolean), k: 'sg-g-' + title.replace(/\W+/g, ''), cls: 'gbox'});
 // the strip's symbol chips: drag to reorder (one put per drop), the context menu, and the keyboard (Left/Right focus, Command-Left/Right move, Delete removes).
 // Geometry is measured at the press; the order is laid out again as flex-wrap does it (gap 6) and every box gets the offset from where it stands now.
 const GAP = 6, LIFT = 1.06, OUT = 48; // OUT: board px outside the group beyond which a release puts the chip back
@@ -99,7 +99,7 @@ const chipVals = (A, syms, me, put) => {
         rm: () => put(syms.filter(x => x !== s))};
     })};
 };
-const general = (A, focus) => {
+const general = A => {
   const th = val(A, 'theme'), syms = String(val(A, 'stripSyms')).split(/[\s,]+/).filter(Boolean), me = A.st.settings;
   const put = a => set(A, 'stripSyms', a.join(' '), 'Market strip symbols');
   return [{isTheme: true, k: 'sg-theme', title: 'Appearance', opts: [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(p => ({label: p[1], k: 'sg-theme-' + p[0], cls: 'sg-prev sg-p-' + p[0] + (th === p[0] ? ' on' : ''), pick: () => set(A, 'theme', p[0], 'Appearance', p[1])})),
@@ -108,8 +108,8 @@ const general = (A, focus) => {
   G('Language and Display', [R(A, 'language', 'Language', 'popup', {options: [['system', 'Follow System'], ['en', 'English'], ['zh', '\u7b80\u4f53\u4e2d\u6587']], help: 'A new language takes effect after restarting Keel.'}),
     R(A, 'candles', 'Candles', 'popup', {options: [['hollow', 'Hollow rising'], ['filled', 'All filled']]}), R(A, 'upDown', 'Rise and fall', 'seg', {options: [['greenUp', 'Green up'], ['redUp', 'Red up']]}),
     R(A, 'textSize', 'Text size', 'seg', {options: [['small', 'Small'], ['default', 'Default'], ['large', 'Large']]})]),
-  G('Market Strip', [R(A, 'stripShow', 'Show the market strip', 'switch'), R(A, 'stripMini', 'Mini chart', 'switch', {help: 'Each symbol costs one IB history request when Keel starts, from the same budget as the charts.'})], {focus: focus === 'strip'}),
-  {isStrip: true, k: 'sg-strip', cls: 'gbox sg-chipbox' + (focus === 'strip' ? ' sg-focus' : ''), ...chipVals(A, syms, me, put),
+  G('Market Strip', [R(A, 'stripShow', 'Show the market strip', 'switch'), R(A, 'stripMini', 'Mini chart', 'switch', {help: 'Each symbol costs one IB history request when Keel starts, from the same budget as the charts.'})]),
+  {isStrip: true, k: 'sg-strip', cls: 'gbox sg-chipbox', ...chipVals(A, syms, me, put),
     count: syms.length + ' of 8',
     // adding opens a search with suggestions: a bare field left the person to guess (the owner, 2026-12-24)
     add: e => KLL.open(A, e, 'strip'), addKey: e => KLL.eat(e, KLL.press(e, () => KLL.open(A, e, 'strip'))), addDis: String(syms.length >= KLL.STRIP || !A.st.conn.up),
@@ -185,13 +185,11 @@ const budget = A => {
   G('On This Mac', [R(A, null, 'Finished candles', 'btn', {text: A.st.settings.noBars ? 'None' : '96 MB of 200 MB', btn: 'Clear', off: A.st.settings.noBars, why: A.st.settings.noBars ? 'There is nothing to clear.' : 'Keel asks IB for them again when a chart needs them.', run: () => {if (!A.st.settings.noBars) A.put('settings', {noBars: true});}}),
     R(A, null, 'Log', 'btn', {text: '38 MB, last 30 days', btn: 'Show in Finder', help: 'What Keel did, day by day. It stays on this Mac.', run: () => A.do.note({where: 'settings', text: 'Finder shows the folder with one file for each day.'})})])];
 };
-// a focused group (the strip's Edit button) comes first, so it is in view without scrolling
-const order = (bl, f) => (f === 'strip' ? bl.filter(b => /strip|Strip/.test(b.k)).concat(bl.filter(b => !/strip|Strip/.test(b.k))) : bl);
 const BUILD = {general, trading, notifications: notifs, privacy, connection, budget};
 const setVals = A => {
   const x = A.st.ui.aux, arg = x.arg || {}, pane = PANE_OF[arg.pane] || (BUILD[arg.pane] ? arg.pane : 'general');
   // lockset: the memo also follows the lock screen list (st.locklist) and the popover (st.ui.pop); a block is not the list unless it says so (isLockList)
-  return A.memo('sg.win', [A.st.prefs, pane, arg.focus, A.st.settings, A.st.conn, A.st.ui.note, A.st.locklist, A.st.ui.pop, A.st.login, A.st.acct], () => ({on: true, title: PANES.find(p => p[0] === pane)[1], blocks: order(BUILD[pane](A, arg.focus), arg.focus).map(b => ({isGroup: false, isTheme: false, isStrip: false, isMatrix: false, isLockList: false, ...b})),
+  return A.memo('sg.win', [A.st.prefs, pane, A.st.settings, A.st.conn, A.st.ui.note, A.st.locklist, A.st.ui.pop, A.st.login, A.st.acct], () => ({on: true, title: PANES.find(p => p[0] === pane)[1], blocks: BUILD[pane](A).map(b => ({isGroup: false, isTheme: false, isStrip: false, isMatrix: false, isLockList: false, ...b})),
     panes: PANES.map(p => ({k: 'sg-pane-' + p[0], cls: 'side-row' + (p[0] === pane ? ' cur' : ''), pick: () => A.do.settings(p[0])})).reduce((o, p, i) => {o[PANES[i][0]] = p; return o;}, {}),
     close: () => A.do.close('aux'), note: KA.note(A, 'settings')}));
 };

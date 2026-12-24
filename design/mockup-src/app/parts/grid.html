@@ -46,7 +46,7 @@
 <sc-for list="{{grid.outs}}" as="w" hint-placeholder-count="0"><div class="{{w.cls}}" data-k="{{w.k}}" style="{{w.style}}" onMouseDown="{{w.front}}">
   <div class="gr-otitle" onMouseDown="{{w.drag}}"><div class="win-ctl"><i></i><i></i><i></i></div><span class="t-head grow gr-ott">{{w.title}}</span>
     <div class="{{w.topCls}}" data-k="{{w.k}}-top" data-tip="Keep this window above the main window" onClick="{{w.keepTop}}">{{w.topLabel}}</div>
-    <div class="btn sm" data-k="{{w.k}}-back" data-tip="Close this window and show the set on the Charts page" onClick="{{w.back}}">Back to Main Window</div></div>
+    <div class="btn sm" data-k="{{w.k}}-back" data-tip="Show the set on the Charts page again" onClick="{{w.back}}">Back to Main Window</div></div>
   <div class="gr-area gr-oarea" style="{{w.area}}">
     <sc-for list="{{w.tiles}}" as="t" hint-placeholder-count="2"><div class="{{t.cls}}" data-k="o{{t.k}}" style="{{t.style}}" onClick="{{t.pick}}" onDoubleClick="{{t.open}}" onContextMenu="{{t.menu}}">
       <sc-if value="{{t.big}}" hint-placeholder-val="{{ false }}"><!-- @@PART:chart.main as=t.chart --></sc-if>

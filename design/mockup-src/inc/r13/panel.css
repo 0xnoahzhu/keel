@@ -29,10 +29,12 @@
 
 /* 1. title bar: close · kind glyph · title · pager · Open */
 .keel .qp-bar{display:flex;align-items:center;gap:8px;flex:none;height:38px;padding:0 16px;box-shadow:inset 0 -1px 0 var(--sep)}
-.keel .qp-close{display:grid;place-items:center;flex:none;width:14px;height:14px;padding:0;border:0;border-radius:50%;background:var(--wc1);box-shadow:var(--wc-rim);color:var(--qp-close-ink)}
-.keel .qp-close > .ic{width:8px;height:8px;opacity:0}
-.keel .qp-close:hover > .ic{opacity:1}
-.keel .qp-close:active{filter:brightness(.82)}
+/* the close button of a panel inside the window: the round x of the system's Quick Look panel (measured on 2026-12-24: a grey disc, its x cut out), without a word and without a red dot */
+.keel .x-ctl{--x-g:var(--panel);position:relative;flex:none;display:grid;place-items:center;width:15px;height:15px;padding:0;border:0;border-radius:50%;background:none;color:rgba(var(--text-rgb),.6)}
+.keel .x-ctl > .ic{width:15px;height:15px}
+.keel .x-ctl::after{content:"";position:absolute;inset:-7px;border-radius:50%}
+.keel .x-ctl:hover{color:rgba(var(--text-rgb),.86)}
+.keel .x-ctl:active{color:var(--text)}
 .keel .qp-glyph{display:grid;place-items:center;flex:none;width:22px;height:22px;margin-left:4px;border-radius:7px;background:var(--accent-soft);color:var(--accent-ink)}
 .keel .qp-glyph.up{background:var(--up-soft);color:var(--up-ink)}
 .keel .qp-glyph.down{background:var(--down-soft);color:var(--down-ink)}
@@ -283,8 +285,8 @@
 .keel .qp-cmds{position:relative;display:flex;align-items:center;gap:8px;flex:none;height:50px;padding:0 16px;box-shadow:inset 0 1px 0 var(--sep)}
 .keel .qp-cmd{height:30px;padding:0 9px 0 13px;border-radius:15px;font-size:13px;font-weight:500;gap:8px}
 .keel .qp-cmd > .kbd{min-width:17px;height:17px;padding:0 4px;border-radius:5px;color:var(--text)}
-.keel .qp-cmd.qp-mo{margin-left:auto;padding:0 11px 0 13px;gap:5px}
-.keel .qp-cmd.qp-mo > .ic{width:12px;height:12px;color:var(--muted)}
+.keel .qp-cmd.qp-mo{margin-left:auto;width:30px;padding:0;justify-content:center;gap:0}
+.keel .qp-cmd.qp-mo > .ic{width:16px;height:16px;color:var(--text)}
 .keel .qp-menu{position:absolute;right:16px;bottom:46px;z-index:45;min-width:200px;transform-origin:100% 100%}
 /* 7. foot: one sentence about a consequence or a source */
 .keel .qp-foot{display:flex;align-items:center;gap:7px;flex:none;height:28px;padding:0 16px 4px;font-size:12px;line-height:16px;color:var(--muted);white-space:nowrap}

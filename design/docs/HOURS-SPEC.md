@@ -44,6 +44,9 @@ Field label **Trading hours**. Three choices, always in this order. They are IBK
 A thin bar for one trade date, divided into its sessions in proportion to their length (Early 1 h, Overnight 7 h, Pre-market 5.5 h, Regular 6.5 h, After-hours 4 h). The sessions a choice covers are filled; the others are an outline. Tick labels under it: 8 PM, 9 PM, 4 AM, 9:30, 4 PM, 8 PM. A "now" mark sits at the current time. Each choice carries its own small bar, so the choices can be compared at a glance; the selected one is repeated larger with the status sentence. The bar is not interactive. Colour is not the only signal: the session names appear on the large bar or in its tooltip, and the hint line says the same in words.
 - **The weekend** lasts 49 hours and is drawn as wide as seven; the large bar shows the cut with two slanted lines. Monday's bar begins with it (ticks Fri 8 PM, 9 PM, …). Friday's bar goes on with the weekend that follows (last tick Sun 9 PM), and it is filled only when the order reaches it: 24/7 with GTC. "Now" moves through the weekend block evenly.
 
+- **Names in the large bar** (since 2026-12-24: a piece without a name was taken for a fault). The large bar is 16 high and carries the name of each session in its piece where there is room for it: Overnight, Pre-market (or Pre), Regular, After, Weekend, Closed; the first hour of the night has none. The mark of now never runs through a name: the name stands on the wider side of it. The small bars beside the choices stay thin and without names.
+- **A day that closes early** says "Closes early" in the colour of a warning beside its trade date. Its ticks are 8 PM, 4 AM, 9:30, 1 PM, 5 PM, 8 PM; its regular hours end at 1:00 PM, its after-hours at 5:00 PM, and the last piece is called Closed. Every sentence that names the end names the right one: "(until 1:00 PM ET)" in the order's sentence, in the review and in the help of the choices.
+
 ### Status sentence (under the control; computed from the clock, the choice and the time in force)
 For the mock clock (Friday 1:52 PM):
 - Regular hours, DAY: "Working now. Ends at 4:00 PM ET."
@@ -52,6 +55,8 @@ For the mock clock (Friday 1:52 PM):
 - 24/7, DAY: "Working now. Ends at 8:00 PM ET. GTC goes on through the weekend." (the second sentence only when a weekend follows)
 - 24/7, GTC: "Working now, day and night, weekends too, until it fills or you cancel it."
 Other clocks: Tuesday 8:20 PM: 24/7 DAY "Working now. Ends at 8:00 PM ET tomorrow.", Extended "Starts at 9:00 PM ET.", Regular "Starts at 9:30 AM ET tomorrow."; Saturday: 24/7 DAY "Working now, through the weekend. Ends Monday 8:00 PM ET.", Extended "Starts Sunday 9:00 PM ET."
+
+On a day that closes early (Thursday, December 24, 12:42 PM): Regular DAY "Working now. Ends at 1:00 PM ET: the market closes early."; Extended DAY "Working now. Ends at 5:00 PM ET: the market closes early."
 
 Every sentence at seven moments of the mock calendar (Friday is its today, Dec 4 2026), as the prototype says it; the app must say the same:
 

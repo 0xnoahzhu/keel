@@ -120,7 +120,7 @@ Every group is a fragment of its own; fld is internal (one price or quantity fie
 <!-- @@FRAG:actions -->
 <sc-if value="{{ticket.on}}" hint-placeholder-val="{{ true }}"><div class="tk-acts" data-k="tk-acts">
 <sc-if value="{{ticket.actions.whyOn}}" hint-placeholder-val="{{ false }}"><div class="tk-line tk-err tk-why" data-k="tk-why">{{ticket.actions.why}}</div></sc-if>
-<div class="tk-arow"><sc-if value="{{ticket.actions.clearOn}}" hint-placeholder-val="{{ true }}"><div class="btn" data-k="tk-clear" data-tip="{{ticket.actions.clearTip}}" onClick="{{ticket.actions.clear}}">Clear</div></sc-if><div class="btn" data-k="tk-close" data-tip="{{ticket.actions.closeTip}}" onClick="{{ticket.actions.close}}">{{ticket.actions.closeLabel}}</div><div class="grow"></div>
+<div class="tk-arow"><sc-if value="{{ticket.actions.clearOn}}" hint-placeholder-val="{{ true }}"><div class="btn" data-k="tk-clear" data-tip="{{ticket.actions.clearTip}}" onClick="{{ticket.actions.clear}}">Clear</div></sc-if><sc-if value="{{ticket.actions.closeLabel}}" hint-placeholder-val="{{ false }}"><div class="btn" data-k="tk-close" data-tip="{{ticket.actions.closeTip}}" onClick="{{ticket.actions.close}}">{{ticket.actions.closeLabel}}</div></sc-if><div class="grow"></div>
 <span class="cr-why" data-tip="{{ticket.actions.reviewTip}}"><div class="{{ticket.actions.reviewCls}}" data-k="tk-review" onClick="{{ticket.actions.review}}">{{ticket.actions.label}}</div></span></div>
 </div></sc-if>
 <!-- @@/FRAG -->

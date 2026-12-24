@@ -8,7 +8,7 @@
 <!-- @@FRAG:whatif -->
 <sc-if value="{{account.whatif.on}}" hint-placeholder-val="{{ false }}"><div class="ac-wi" data-k="ac-wi">
   <div class="ac-wi-ctl">
-    <div class="ac-wi-h"><span class="t-head grow">What If</span><div class="btn sm" data-k="ac-wi-reset" data-tip="Set the market move back to 0%" onClick="{{account.whatif.reset}}">Reset</div><div class="btn sm" data-k="ac-wi-close" data-tip="Close What If (Esc)" onClick="{{account.whatif.close}}">Close</div></div>
+    <div class="ac-wi-h"><span class="t-head grow">What If</span><div class="btn sm" data-k="ac-wi-reset" data-tip="Set the market move back to 0%" onClick="{{account.whatif.reset}}">Reset</div><div class="btn sm" data-k="ac-wi-close" data-tip="End What If (Esc)" onClick="{{account.whatif.close}}">Done</div></div>
     <div class="ac-wi-row"><span class="grow">Market move</span><label class="field sm num ac-wi-f"><input aria-label="Market move in percent" data-k="ac-wi-move" value="{{account.whatif.moveText}}" onChange="{{account.whatif.type}}" onBlur="{{account.whatif.commit}}" onKeyDown="{{account.whatif.keyDown}}"></label><span class="muted">%</span></div>
     <div class="ac-wi-sl" data-k="ac-wi-slider" data-tip="Drag to set the market move" onPointerDown="{{account.whatif.press}}"><div class="slider"><i class="slider-fill" style="{{account.whatif.fill}}"></i><i class="slider-knob" style="{{account.whatif.knob}}"></i></div></div>
     <div class="ac-wi-ticks t-sub muted"><span>−20%</span><span>0</span><span>+20%</span></div>

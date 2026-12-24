@@ -24,8 +24,6 @@ body { margin: 0; }
 .keel .pk-page{flex:1;min-height:0;display:flex;flex-direction:column}
 .keel .pk-tiles{flex:none;height:76px}
 .keel .pk-detail{flex:none;padding:4px 0 8px}
-.keel .pk-hint{flex:none;margin:0 0 8px}
-.keel .pk-hint .ic{color:var(--muted)}
 .keel .pk-whatif{flex:none;height:250px}
 .keel .pk-fill{flex:1;min-height:0;display:flex;flex-direction:column}
 /* Trade: the list column, then the symbol */
@@ -345,7 +343,6 @@ body { margin: 0; }
 
   <div class="pane" data-k="pane">
     <div class="{{shell.colCls}}" data-k="col" style="{{shell.colStyle}}">
-      <!-- @@PART:chrome.banner -->
       <sc-if value="{{shell.strip}}" hint-placeholder-val="{{ true }}">
       <div class="pk-strip" data-k="strip-row"><div class="pk-strip-l"><!-- @@PART:strip.main --></div></div>
       </sc-if>
@@ -355,7 +352,6 @@ body { margin: 0; }
       <div class="{{shell.topCls}}" data-k="page-portfolio">
         <div class="pk-tiles"><!-- @@PART:account.tiles --></div>
         <div class="pk-detail"><!-- @@PART:account.detail --></div>
-        <sc-if value="{{shell.hint}}" hint-placeholder-val="{{ true }}"><div class="note pk-hint" data-k="hint"><svg class="ic s"><use href="#k-eye"/></svg><span class="grow">{{shell.hintText}}</span><div class="btn plain sm icon" aria-label="Hide this hint" data-k="hint-x" data-tip="Hide this hint" onClick="{{shell.hintOff}}"><svg class="ic s"><use href="#k-xmark"/></svg></div></div></sc-if>
         <sc-if value="{{shell.whatIf}}" hint-placeholder-val="{{ false }}"><div class="pk-whatif hair-t"><!-- @@PART:account.whatif --></div></sc-if>
       </div>
       </sc-if>
@@ -501,7 +497,7 @@ body { margin: 0; }
   <sc-if value="{{peek.on}}" hint-placeholder-val="{{ false }}">
   <div class="pk-panel a-in" data-k="peek" style="{{peek.style}}">
     <div class="pk-p-bar" data-k="peek-bar" data-tip="{{peek.barTip}}" onPointerDown="{{peek.drag}}" onDoubleClick="{{peek.home}}">
-      <div class="pk-p-x" data-k="peek-close" data-nodrag="1" data-tip="Close the preview (Esc)" onClick="{{peek.close}}"><div class="win-ctl"><i></i></div></div>
+      <div class="pk-p-x" data-k="peek-close" data-nodrag="1" onClick="{{peek.close}}"><div class="win-ctl"><i></i></div></div>
       <div class="pk-p-title ell" data-k="peek-title"><b>{{peek.name}}</b> <span class="muted">· {{peek.kind}}</span></div>
       <div class="btn sm" data-k="peek-open" data-nodrag="1" data-tip="{{peek.openTip}}" onClick="{{peek.open}}">Open</div>
     </div>
@@ -517,11 +513,11 @@ body { margin: 0; }
     <div class="tb-lead" style="{{shell.leadStyle}}">
       <div class="tb-group"><button class="tb-btn" aria-label="Show or hide the sidebar" data-k="tb-side" data-tip="{{shell.sideTip}}" onClick="{{shell.toggleSide}}"><svg class="ic"><use href="#k-sidebar"/></svg></button></div>
     </div>
-    <div class="pk-tb-l"><div class="tb-title" data-k="tb-title">{{shell.title}}<div class="tb-sub pk-sub" data-k="status"><sc-if value="{{shell.acct.one}}" hint-placeholder-val="{{ true }}"><span class="lg-acct" role="text" aria-label="{{shell.acct.say}}" data-k="tb-acct" data-tip="{{shell.acct.tip}}"><sc-if value="{{shell.acct.hasNum}}" hint-placeholder-val="{{ true }}"><span>{{shell.acct.num}}</span></sc-if><span class="{{shell.acct.cls}}">{{shell.acct.mode}}</span></span></sc-if><sc-if value="{{shell.acct.many}}" hint-placeholder-val="{{ false }}"><button class="lg-acct lg-many" aria-haspopup="menu" aria-label="{{shell.acct.say}}" data-k="tb-acct" data-tip="{{shell.acct.manyTip}}" onMouseDown="{{shell.acct.keep}}" onClick="{{shell.acct.open}}" onKeyDown="{{shell.acct.key}}"><span>{{shell.acct.num}}</span><span class="{{shell.acct.cls}}">{{shell.acct.mode}}</span><svg class="ic"><use href="#k-chevron-down"/></svg></button></sc-if><span>{{shell.sub}}</span></div></div></div>
+    <div class="pk-tb-l"><div class="tb-title" data-k="tb-title">{{shell.title}}<div class="tb-sub pk-sub" data-k="status"><sc-if value="{{shell.acct.one}}" hint-placeholder-val="{{ true }}"><span class="lg-acct" role="text" aria-label="{{shell.acct.say}}" data-k="tb-acct" data-tip="{{shell.acct.tip}}"><sc-if value="{{shell.acct.hasNum}}" hint-placeholder-val="{{ true }}"><span>{{shell.acct.num}}</span></sc-if><span class="{{shell.acct.cls}}">{{shell.acct.mode}}</span></span></sc-if><sc-if value="{{shell.acct.many}}" hint-placeholder-val="{{ false }}"><button class="lg-acct lg-many" aria-haspopup="menu" aria-label="{{shell.acct.say}}" data-k="tb-acct" data-tip="{{shell.acct.manyTip}}" onMouseDown="{{shell.acct.keep}}" onClick="{{shell.acct.open}}" onKeyDown="{{shell.acct.key}}"><span>{{shell.acct.num}}</span><span class="{{shell.acct.cls}}">{{shell.acct.mode}}</span><svg class="ic"><use href="#k-chevron-down"/></svg></button></sc-if><sc-if value="{{shell.acct.view}}" hint-placeholder-val="{{ false }}"><button class="lg-view" data-k="tb-view" data-tip="{{shell.acct.viewTip}}" onClick="{{shell.acct.viewOpen}}">VIEW ONLY</button></sc-if><span>{{shell.sub}}</span></div></div></div>
     <div class="pk-search pk-mid"><!-- @@PART:palette.field --></div>
     <div class="pk-tb-r">
       <sc-if value="{{shell.replaying}}" hint-placeholder-val="{{ false }}"><div class="tb-group lg-tint"><button class="tb-btn txt pri" data-k="tb-today" data-tip="Return to the live market" onClick="{{shell.today}}">Back to Today</button></div></sc-if>
-      <div class="tb-group" data-k="tb-bell"><!-- @@PART:notifications.bell --></div>
+      <div class="tb-group nc-g" data-k="tb-bell"><!-- @@PART:notice.main --><span class="{{notice.bellCls}}"><!-- @@PART:notifications.bell --></span></div>
       <div class="tb-group" data-k="tb-acts"><button class="tb-btn" aria-label="Lock Keel" data-k="tb-lock" data-tip="Lock Keel (⌘L)" onClick="{{shell.lock}}"><svg class="ic"><use href="#k-lock-open"/></svg></button></div>
     </div>
   </div>
@@ -533,6 +529,7 @@ body { margin: 0; }
 <div class="scrim tw-scrim" data-k="tw-scrim">
 <div class="sheet a-sheet tw" data-k="tw" role="dialog" aria-label="{{tw.title}}">
   <div class="tw-head" data-k="tw-head">
+    <button class="x-ctl" aria-label="Close this panel" data-k="tk-close" onClick="{{tw.close}}"><svg class="ic"><use href="#k-x-close"/></svg></button>
     <span class="{{tw.titleCls}}" data-k="tw-title">{{tw.title}}</span>
     <span class="muted tw-name" data-tip="{{tw.name}}">{{tw.name}}</span>
     <div class="tw-q" data-k="tw-quote"><span class="num tw-last" data-tip="Last price">{{tw.last}}</span><span class="{{tw.chgCls}}">{{tw.chg}}</span><span class="muted">Bid × Ask</span><span class="num" data-tip="Sizes {{tw.sizes}}">{{tw.bidAsk}}</span><sc-if value="{{tw.markOn}}" hint-placeholder-val="{{ false }}"><span class="{{tw.markCls}}" data-tip="{{tw.markTip}}">{{tw.mark}}</span></sc-if></div>
@@ -580,7 +577,7 @@ body { margin: 0; }
     <sc-if value="{{tw.form}}" hint-placeholder-val="{{ true }}">
     <div class="tw-acts" data-k="tk-acts">
       <sc-if value="{{tw.clearOn}}" hint-placeholder-val="{{ true }}"><div class="btn" data-k="tk-clear" data-tip="{{tw.clearTip}}" onClick="{{tw.clear}}">Clear</div></sc-if>
-      <div class="btn" data-k="tk-close" data-tip="{{tw.closeTip}}" onClick="{{tw.close}}">{{tw.closeLabel}}</div>
+      <sc-if value="{{tw.discOn}}" hint-placeholder-val="{{ false }}"><div class="btn" data-k="tk-discard" data-tip="{{tw.closeTip}}" onClick="{{tw.close}}">{{tw.closeLabel}}</div></sc-if>
       <span class="{{tw.sentCls}}" data-k="tk-sentence" data-tip="{{tw.sentTip}}">{{tw.sent}}</span>
       <span class="cr-why" data-tip="{{tw.reviewTip}}"><div class="{{tw.reviewCls}}" data-k="tk-review" onClick="{{tw.review}}">{{tw.reviewLabel}}</div></span>
     </div>
@@ -943,7 +940,7 @@ const PK = {
       { sep: true, id: 'pkSep', after: 'notifications' },
       { id: 'pkList', label: 'as List', key: '⌥⌘1', chk: L.mode === 'list', off, after: 'pkSep' },
       { id: 'pkGallery', label: 'as Gallery', key: '⌥⌘2', chk: L.mode === 'gallery', off, after: 'pkList' },
-      { id: 'pkPeek', label: A.own.peek === true ? 'Close Quick Look' : 'Quick Look', key: '⌘Y', after: 'pkGallery' },
+      { id: 'pkPeek', label: A.own.peek === true ? 'Hide Quick Look' : 'Quick Look', key: '⌘Y', after: 'pkGallery' },
       { id: 'details', label: (A.st.prefs.details === false ? 'Show' : 'Hide') + ' Details', key: '⇧⌘Y', off: !L.tradeList, after: 'hollow' }] }; },
     command: (A, id) => {
       const st = A.st;
@@ -1023,7 +1020,7 @@ const PK = {
       // beside the docked panel the grid's tools row wraps (board CSS): the tiles get the height that is left (fix 1, review P1)
       grid: L.page === 'charts' && { box: { w: L.UW, h: L.H - (L.dock ? (L.tight ? PK.GRID2 : PK.GRID1) : 0) } },
       notifications: L.page === 'notifications' ? { page: { box: { w: L.UW, h: L.H } } } : true,
-      settings: true, move: true, problem: true, cards: true,
+      notice: true, settings: true, move: true, problem: true, cards: true,
       review: true,
       // the New Alert window (part alertwin): a sheet over the page, like the order window
       alertwin: !!st.ui.sheet && st.ui.sheet.id === 'alertwin',
@@ -1178,7 +1175,7 @@ const PK = {
         lg: stk ? { on: true, avg: F.n(p.avg, dp), noStop: !stop } : { on: false }, lines,
         menu: (e) => { pick(); A.do.ctx(e, [look, { sep: true }, openIt, { sep: true },
           gate({ label: 'Add…', run: () => A.do.ticket({ sym: t.sym, side, ...(stk ? null : { opt: { expiryId: p.expiryId, strike: p.strike, right: p.right }, qty: 1 }) }) }), gate({ label: 'Reduce…', run: () => A.do.ticket({ sym: t.sym, side: side === 'BUY' ? 'SELL' : 'BUY', ...(stk ? { qty: Math.max(1, Math.floor(Math.abs(p.qty) / 2)) } : { opt: { expiryId: p.expiryId, strike: p.strike, right: p.right }, qty: 1 }) }) }),
-          can.ok ? { label: 'Close…', run: () => A.do.review({ kind: 'close', positionId: p.id }) } : { label: 'Close…', off: true, why: can.why }, { label: 'Options', run: () => A.do.symbol(t.sym, { page: 'trade', view: 'options' }) },
+          can.ok ? { label: 'Close Position…', run: () => A.do.review({ kind: 'close', positionId: p.id }) } : { label: 'Close Position…', off: true, why: can.why }, { label: 'Options', run: () => A.do.symbol(t.sym, { page: 'trade', view: 'options' }) },
           { sep: true }, { label: 'Add Alert…', run: () => A.cmd('alert', stk ? { sym: t.sym, subj: 'pos' } : { sym: t.sym, subj: 'opt', pos: p.id }) }]); } };
     }
     // ── a symbol of a list (Trade)
@@ -1231,13 +1228,13 @@ const PK = {
   // R1 for Positions: the columns that fit beside the docked panel, in the user's order, chosen by importance: Symbol (with the order chip), Qty, Last, Unrealized, then
   // Day P&L, Avg cost, Market value, % Net liq and the rest as the width allows; the row's buttons keep a column of their own at the right edge of the visible table.
   // Beside the ticket as well the buttons lie over the trailing cells of the row pointed at, and Unrealized drops its percentage when that is the only way to fit.
-  CW0: { qty: 54, last: 54, day: 76, avg: 60, mv: 86, pct: 58, unr: 126, spx: 90, spnl: 96, share: 100 },
+  CW0: { qty: 58, last: 54, day: 76, avg: 60, mv: 86, pct: 74, unr: 126, spx: 90, spnl: 96, share: 100 },
   fitPos: (A, L, pos, wi) => {
     if (!L.dock || !pos || !pos.head || !pos.head.length) return pos;
     return A.memo('pk.fit', [pos, L.TBL, L.tight, wi], () => {
       const T = L.TBL, CI = {}, P = KA.parts.portfolio, ws = A.st.portfolio.widths || {}; (P.COLS || []).forEach((c) => { CI[c.id] = c; });
       const ids = pos.head.map((h) => h.col), has = (id) => ids.includes(id), wOf = (id) => (id === 'sym' ? 150 : PK.CW0[id] || Math.max((CI[id] && CI[id].w) || 80, ws[id] || 0));
-      const core = (wi ? ['sym', 'qty', 'last', 'spnl'] : ['sym', 'qty', 'last', 'unr']).filter(has), more = (wi ? ['spx', 'share'] : ['day', 'avg', 'mv', 'pct', 'tc']).concat(ids);
+      const core = (wi ? ['sym', 'qty', 'last', 'spnl'] : ['sym', 'qty', 'last', 'unr']).filter(has), more = (wi ? ['spx', 'share'] : ['day', 'avg', 'mv', 'pct', 'tc', 'earn']).concat(ids);
       // the buttons' column (198 px): Add…, Reduce…, Close…, Options, named as the panel's commands (review F16), fit it with 4 px padding (board CSS, pk-dock)
       const own = !L.tight && !wi, acts = own ? 198 : 0, keep = new Set(core);
       let used = core.reduce((a, id) => a + wOf(id), 0);
@@ -1389,14 +1386,14 @@ const PK = {
       nav: ['portfolio', 'trade', 'charts', 'history'].map((id) => { const b = id === 'portfolio' ? working : id === 'notifications' ? n.unread : 0;
         return { id, k: 'nav-' + id, title: PK.TITLES[id], icon: PK.ICONS[id], cls: KU.cx('side-row', page === id && 'cur'), pick: () => A.cmd(id), hasBadge: b > 0, badge: String(b),
           badgeTip: id === 'portfolio' ? b + (b === 1 ? ' working order' : ' working orders') : b + (b === 1 ? ' unread notification' : ' unread notifications') }; }),
-      title: PK.TITLES[page] || '', acct: KA.parts.login.title(A), sub: '· ' + (ses.replay ? ses.replay + ' · ' : '') + ses.text,
+      title: PK.TITLES[page] || '', acct: KA.parts.login.title(A), sub: '· ' + (ses.replay ? ses.replay + ' · ' : '') + (st.conn.viewOnly || st.prefs.viewOnly ? ses.text.replace(/^[^,]+, /, '') : ses.text), // the tag VIEW ONLY needs the room
       modesOn: !!L.mode, modes: [['list', 'Show as a list (⌥⌘1)', 'k-list', 'pkList'], ['gallery', 'Show as a gallery of tiles (⌥⌘2)', 'k-grid', 'pkGallery']].map(([id, tip, icon, cmd]) => ({ id, k: 'mode-' + id, tip, icon, cls: KU.cx('seg-i', L.mode === id && 'on'), pick: () => A.cmd(cmd) })),
-      eyeCls: KU.cx('btn sm icon', L.past && 'off'), eyeTip: L.past ? 'Nothing to preview on a past day' : pk.on ? 'Close the preview (Space)' : 'Preview the selected row (Space)', eye: () => A.cmd('pkPeek'), keep: (e) => { if (e && e.preventDefault) e.preventDefault(); },
+      eyeCls: KU.cx('btn sm icon', L.past && 'off'), eyeTip: L.past ? 'Nothing to preview on a past day' : pk.on ? 'Hide the preview (Space)' : 'Preview the selected row (Space)', eye: () => A.cmd('pkPeek'), keep: (e) => { if (e && e.preventDefault) e.preventDefault(); },
       replaying: !live, today: () => A.do.live(), lock: () => A.do.lock(),
       isPortfolio: L.pf && KA.known(A), pfList: L.pf && (L.past || L.mode === 'list'), tradeList: L.tradeList, listCol: L.tradeList && L.listCol, mainCls: 'pk-main' + (L.listCol ? '' : ' gut') + (A.own.detMove ? ' pk-anim' : ''), details: L.details, chain: L.chain, isCharts: page === 'charts', isNotifs: page === 'notifications', isHistory: page === 'history', toolsOn: L.pf && KA.known(A), eyeOn: !pk.on,
       ltOn: page === 'trade' && !L.chain, ltCls: KU.cx('btn plain sm icon', L.gallery && 'on'), ltTip: L.gallery ? 'Back to one symbol' : 'Show this list as tiles', ltPick: () => PK.setMode(A, L.gallery ? 'list' : 'gallery'),
       chartStyle: 'height: ' + L.chartH + 'px', whatIf: L.pf && KA.known(A) && !!(st.whatIf && st.whatIf.on),
-      hint: own.hint !== false, hintText: 'Select a row and press Space to preview it with its chart. The arrow keys move to the next row, Return opens it, Esc closes the preview.', hintOff: () => A.putOwn({ hint: false }),
+      
       inTicket: L.inTicket, inBuilder: L.right && !L.inTicket,
     };
     let peek = { on: false, qp: false }, qpv = PK.QP0;
@@ -1453,13 +1450,13 @@ const PK = {
     out.impOn = L.form || (!!st.review && !!d && st.review.draftId === d.id && rows.length > 0);
     Object.assign(out, { impTitle: mod ? 'Change' : F2.title || 'If it fills', rows, pendOn: !!F2.pendOn, pend: F2.pend || '' });
     if (L.rv) {
-      return { ...out, ...(L.twOpt ? PK.optHead(A, L) : null), title: (R && R.title) || 'Review Order', titleCls: 'tw-title', name: sym + ' · ' + (y.name || ''), rvHint: R && R.isCombo ? 'Built in the strategy builder beside the option chain.' : '' };
+      return { ...out, ...(L.twOpt ? PK.optHead(A, L) : null), title: (R && R.title) || 'Review Order', titleCls: 'tw-title', close: () => { if (R && R.cancel) R.cancel(); if (A.st.draft && T && T.actions && T.actions.close) T.actions.close(); }, name: sym + ' · ' + (y.name || ''), rvHint: R && R.isCombo ? 'Built in the strategy builder beside the option chain.' : '' };
     }
     const why = X.whyOn ? X.why : '', sent = why || F2.sentence || '';
     if (L.twOpt) Object.assign(out, PK.optHead(A, L));
     return { ...out, name: mod ? sym + ' · ' + (y.name || '') : out.name, title: mod ? H.modTitle : (buy ? 'Buy ' : 'Sell ') + (L.twOpt && H && H.optTitle ? H.optTitle : sym), titleCls: KU.cx('tw-title', !mod && (buy ? 'up' : 'down')),
       warns: F2.warns || [], warnsOn: !!F2.warnsOn,
-      clearOn: X.clearOn !== false, clear: X.clear, clearTip: X.clearTip || '', close: X.close, closeTip: X.closeTip || '', closeLabel: X.closeLabel || 'Close',
+      clearOn: X.clearOn !== false, clear: X.clear, clearTip: X.clearTip || '', close: X.close, closeTip: X.closeTip || '', closeLabel: X.closeLabel || '', discOn: !!X.closeLabel,
       sent, sentTip: sent, sentCls: KU.cx('tw-sent', why && 'tk-err'), review: X.review, reviewCls: X.reviewCls || 'btn pri tk-rv off', reviewLabel: X.label || 'Review…', reviewTip: X.reviewTip || '' };
   },
   // the option ticket's head and its quote panel (r13/ORDER-WINDOW-TYPES.md 2.5): the contract's last, bid × ask, IV and delta from the chain row; the underlying's chart has no order lines
@@ -1496,7 +1493,7 @@ const own_on = (A) => A.own.peek === true && !own_past(A);   // lock round 6: th
 class Component extends DCLogic {
   state = KA.init({ nav: { page: 'portfolio' }, sel: { kind: 'position', id: 'NVDA' }, prefs: { inspector: false },
     lists: { items: KD.LISTS.concat(['TOP_PERC_GAIN', 'MOST_ACTIVE'].map((id, i) => ({ id: 'scan' + (i + 1), name: KD.SCANNER_NAMES[id], auto: false, syms: (KD.SCANNERS[id] || []).slice(0, 8).map((r) => r.sym).filter((s) => KD.SY[s]), scanner: id }))), sel: 'mine', hidden: [] },
-    own: { peek: false, at: null, mode: { portfolio: 'list', trade: 'list' }, hint: true } });
+    own: { peek: false, at: null, mode: { portfolio: 'list', trade: 'list' } } });
   componentDidMount() { KA.mount(this, PK.hooks); }
   componentWillUnmount() { KA.unmount(this); }
   renderVals() { const A = KA.app(this), L = PK.lay(A), pk = PK.peekOf(A), ph = PK.place(A, L).h; return PK.vals(A, L, pk, KA.vals(A, PK.parts(A, L, pk, ph), {})); }

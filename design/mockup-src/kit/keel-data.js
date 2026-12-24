@@ -580,11 +580,11 @@ const ph = (d0, d, m, at) => (d === d0 ? `${at}${hm(m)} ET` : d === d0 + 1 && is
 // hoursStatus(hoursKey, tif, day, minute): the status sentence under the Trading hours control
 const hoursStatus = (hoursKey = 'regular', tif = 'DAY', day = 0, minute = NOWM) => {
 const H = HT[hoursKey] || HT.regular, k = H.key, cv = (x, b) => H.covers.includes(sess(x, b)), [d, m] = norm(day, minute), s = sess(d, m), on = H.covers.includes(s), T = tradeDate(d, m);
-const [sd, sm] = seek(d, m, cv), [ed, em] = seek(d, m, (x, b) => !cv(x, b) || tradeDate(x, b) !== T), S = `Starts ${ph(d, sd, sm, 'at ')}`;
+const [sd, sm] = seek(d, m, cv), [ed, em] = seek(d, m, (x, b) => !cv(x, b) || tradeDate(x, b) !== T), S = `Starts ${ph(d, sd, sm, 'at ')}`, E = `${ph(d, ed, em, 'at ')}${ed === T && closeOf(T) < 960 ? ': the market closes early' : ''}`; // a half day says why it ends so soon
 if (k === 'always') {
 if (!/^(DAY|GTC)$/.test(tif)) return HX.day;
 if (tif === 'GTC') return `${on ? 'Working now,' : S + ', then'} day and night, weekends too, until it fills or you cancel it.`;
-return on ? `Working now${s === 'weekend' ? ', through the weekend' : ''}. Ends ${ph(d, ed, em, 'at ')}.${s !== 'weekend' && wknd(T, 1200) ? ' GTC goes on through the weekend.' : ''}` : `${S}.`;
+return on ? `Working now${s === 'weekend' ? ', through the weekend' : ''}. Ends ${E}.${s !== 'weekend' && wknd(T, 1200) ? ' GTC goes on through the weekend.' : ''}` : `${S}.`;
 }
 if (k === 'extended' && RTHX.test(tif)) return HX.rth;
 if (RTH.test(tif)) {
@@ -592,7 +592,7 @@ if (tif === 'OPG') {const [od] = seek(d, m, (x, b) => b === 570 && isTD(x)); ret
 return on ? (tif === 'IOC' ? 'Works now: fills what it can at once and cancels the rest.' : 'Works now: fills in full at once or is cancelled.') : 'Outside its hours now: IB would cancel it at once.';
 }
 const span = `every trading day ${k === 'regular' ? 'from 9:30 AM to 4:00 PM ET' : 'from 9:00 PM the evening before to 8:00 PM ET'}${tif === 'GTD' ? ' until its date' : ''}.`;
-return tif === 'DAY' ? (on ? `Working now. Ends ${ph(d, ed, em, 'at ')}.` : `${S}.`) : on ? `Working now, and ${span}` : `${S}, then ${span}`;
+return tif === 'DAY' ? (on ? `Working now. Ends ${E}.` : `${S}.`) : on ? `Working now, and ${span}` : `${S}, then ${span}`;
 };
 // coverage(hoursKey, day, nowDay, nowMinute): the coverage bar of one trade date, 8:00 PM the evening before (Sunday 6:00 PM) to 8:00 PM:
 // an array of segments [{key, label, from, to (0..1), start, end (minutes), startLabel, endLabel, hoursLong, covered}] with nowAt (0..1 or null), ticks, totalHours, day, hours, label

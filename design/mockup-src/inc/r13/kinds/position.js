@@ -78,7 +78,7 @@ function QK1(id, st, set, ctx) {
     cmds: QP.cmds([   // one letter, one side: B always buys and S always sells, so a short position adds with S and reduces with B
       { label: 'Add…', key: long ? 'B' : 'S', tip: (long ? 'Buy more ' : 'Sell more ') + SYM + ' in the order window', pick: go.add },
       { label: 'Reduce…', key: long ? 'S' : 'B', tip: (long ? 'Sell part of the ' : 'Buy back part of the ') + n + ' shares in the order window', pick: go.reduce },
-      { label: 'Close…', key: 'C', tip: (long ? 'Sell all ' : 'Buy back all ') + n + ' shares: the review opens', pick: go.close },
+      { label: 'Close Position…', key: 'C', tip: (long ? 'Sell all ' : 'Buy back all ') + n + ' shares: the review opens', pick: go.close },
       { label: 'Options', key: 'O', tip: 'Open the ' + SYM + ' option chain', pick: go.options },
     ], st, set, { more: go.stop || go.alert ? [{ label: stopLabel, pick: stopPick }, { label: 'Alert…', pick: go.alert }] : [stopLabel, 'Alert…'] }),
     foot: QP.foot(foot),

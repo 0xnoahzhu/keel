@@ -76,7 +76,7 @@ const build = (A, opts) => {
   if (!rv || !sh || sh.id !== 'review') return {on: false};
   const o = rv.order, b = KA.badge(), mode = /^(LIVE|PAPER)$/.test(opts.mode) ? opts.mode : b.mode, live = mode === 'LIVE', kind = rv.kind;
   const stock = !o.kind && kind !== 'combo' && kind !== 'exercise';
-  const v = {on: true, title: TITLE[kind] || 'Review Order', under: b.under, mode, modeCls: live ? 'tag err' : b.cls, sentence: rv.sentence, k: 'rv-' + kind};
+  const v = {on: true, title: TITLE[kind] || 'Review Order', under: b.under, mode, modeCls: live ? 'tag err' : b.cls, sentence: KA.halfText(A, rv.sentence), k: 'rv-' + kind};
   // what the kind adds
   v.isModify = kind === 'modify';
   v.changes = (rv.changes || []).map(c => ({label: c.label, from: c.from, to: c.to}));
@@ -114,7 +114,7 @@ const build = (A, opts) => {
   // the coverage bar: stock and ETF orders; a single option shows the sentence for the hours of its own contract
   const isOpt = o.kind === 'opt' && !!o.opt && (kind === 'new' || kind === 'modify');
   v.hoursOn = (stock || isOpt) && !!o.sym;
-  v.hours = v.hoursOn ? KHR.vals({order: {sym: o.sym, kind: isOpt ? 'OPT' : 'STK', type: o.type, tif: o.tif, hours: o.hours, bracket: !!o.bracket, working: kind === 'modify'}, moment: A.moment}) : {};
+  v.hours = v.hoursOn ? KHR.vals({order: {sym: o.sym, kind: isOpt ? 'OPT' : 'STK', type: o.type, tif: o.tif, hours: o.hours, bracket: !!o.bracket, working: kind === 'modify'}, moment: KA.hoursMoment(A)}) : {};
   // IB's preview
   v.pv = preview(A, rv, o);
   v.pvAsk = 'Asking IBKR…';

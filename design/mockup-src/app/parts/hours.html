@@ -8,7 +8,7 @@ big (internal: the large bar), two (internal: the two choices of an option that 
 <!-- @@FRAG:big -->
 <sc-if value="{{hours.bigOn}}" hint-placeholder-val="{{ true }}"><div class="hr-big">
   <div class="hr-nowrow"><sc-if value="{{hours.big.nowOn}}" hint-placeholder-val="{{ true }}"><span class="{{hours.big.nowCls}}" style="left: {{hours.big.nowL}}">Now</span></sc-if></div>
-  <div class="hr-bar"><sc-for list="{{hours.big.segs}}" as="g" hint-placeholder-count="5"><i class="{{g.cls}}" style="left: {{g.l}}; width: {{g.w}}" data-tip="{{g.tip}}"><span class="hr-sgname">{{g.name}}</span></i></sc-for><sc-if value="{{hours.big.nowOn}}" hint-placeholder-val="{{ true }}"><b class="hr-now" style="left: {{hours.big.nowL}}"></b></sc-if></div>
+  <div class="hr-bar"><sc-for list="{{hours.big.segs}}" as="g" hint-placeholder-count="5"><i class="{{g.cls}}" style="left: {{g.l}}; width: {{g.w}}" data-tip="{{g.tip}}"><span class="{{g.nm}}">{{g.name}}</span></i></sc-for><sc-if value="{{hours.big.nowOn}}" hint-placeholder-val="{{ true }}"><b class="hr-now" style="left: {{hours.big.nowL}}"></b></sc-if></div>
   <div class="hr-ticks"><sc-for list="{{hours.big.ticks}}" as="t" hint-placeholder-count="6"><span class="{{t.cls}}" style="left: {{t.l}}">{{t.label}}</span></sc-for></div>
 </div></sc-if>
 <div class="{{hours.statusCls}}">{{hours.status}}</div>
@@ -30,7 +30,7 @@ big (internal: the large bar), two (internal: the two choices of an option that 
 
 <!-- @@FRAG:main -->
 <div class="{{hours.cls}}" data-k="hours">
-  <div class="hr-head"><span class="hr-label">Trading hours</span><span class="hr-date">{{hours.dateText}}</span></div>
+  <div class="hr-head"><span class="hr-label">Trading hours</span><span class="grow"></span><sc-if value="{{hours.early}}" hint-placeholder-val="{{ false }}"><span class="hr-early" data-k="hours-early">Closes early</span></sc-if><span class="hr-date">{{hours.dateText}}</span></div>
   <sc-if value="{{hours.isOption}}" hint-placeholder-val="{{ false }}">
     <div class="hr-opt"><span class="hr-name">Regular hours</span></div>
     <div class="hr-status">{{hours.optionText}}</div>
@@ -53,7 +53,7 @@ big (internal: the large bar), two (internal: the two choices of an option that 
 
 <!-- @@FRAG:button -->
 <div class="{{hours.cls}}" data-k="hours">
-  <div class="hr-head"><span class="hr-label">Trading hours</span><span class="hr-date">{{hours.dateText}}</span></div>
+  <div class="hr-head"><span class="hr-label">Trading hours</span><span class="grow"></span><sc-if value="{{hours.early}}" hint-placeholder-val="{{ false }}"><span class="hr-early" data-k="hours-early">Closes early</span></sc-if><span class="hr-date">{{hours.dateText}}</span></div>
   <sc-if value="{{hours.isOption}}" hint-placeholder-val="{{ false }}">
     <div class="hr-opt"><span class="hr-name">Regular hours</span></div>
     <div class="hr-status">{{hours.optionText}}</div>

@@ -4,3 +4,5 @@
 .keel .lg-many:hover{background:var(--hov)}
 .keel .lg-many .ic{width:10px;height:10px;opacity:.85}
 .keel .lg-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-weight:400}
+/* a state that lasts and changes what can be done stands beside PAPER as a tag (since 2026-12-24; before, a bar over the page) */
+.keel .lg-view{height:14px;padding:0 5px;border:0;border-radius:3px;background:var(--accent-soft);color:var(--accent-ink);font-family:inherit;font-size:9.5px;line-height:14px;font-weight:700;letter-spacing:.3px}

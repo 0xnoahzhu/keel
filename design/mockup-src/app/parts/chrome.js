@@ -22,7 +22,7 @@ const build = () => {
 const ts = tradeSym(A), nm = st.nav.sym, lab = i => (ts !== nm && /^(buy|sell)$/.test(i.id) ? {...i, label: i.label.replace(nm, ts)} : i);
 const g = gate(st), u = st.ui, busy = !!(u.sheet || u.alert), h = R.hooks.menus, ex = (h && h(A)) || {}, lk = st.lock.on;
 const dim = i => (!i.id ? i : {...i, off: !!(i.off || (busy && !FREE.test(i.id)) || (!g.ok && GATED.test(i.id))), why: !g.ok && GATED.test(i.id) ? g.why : '', ...(i.sub ? {sub: i.sub.map(dim)} : null)});
-return KG.menus(menuState(A), {...ex, Simulate: [{id: 'viewOnly', label: 'Read-Only API (View Only)', chk: st.conn.viewOnly, after: 'connection'}, {id: 'hold', label: 'Hold Prices', chk: st.prefs.hold, after: 'viewOnly'}, {id: 'tick', label: 'Next Price Tick', after: 'hold'}, {id: 'noHistory', label: 'No Imported Trades', chk: !!PARTS.portfolio && !PARTS.portfolio.allTrades(A), after: 'tick'}, ...(PARTS.login ? [{id: 'login', label: 'IB Gateway Is Signed In To', sub: PARTS.login.menu(A), after: 'connection'}] : []), {id: 'udSwap', label: 'Red Up, Green Down', chk: st.prefs.udSwap, after: 'inactive'}].concat(ex.Simulate || [])})
+return KG.menus(menuState(A), {...ex, Simulate: [{id: 'viewOnly', label: 'Read-Only API (View Only)', chk: st.conn.viewOnly, after: 'connection'}, {id: 'hold', label: 'Hold Prices', chk: st.prefs.hold, after: 'viewOnly'}, {id: 'halfDay', label: 'Day That Closes Early', chk: !!(st.ticket && st.ticket.half), after: 'hold'}, {id: 'tick', label: 'Next Price Tick', after: 'halfDay'}, {id: 'noHistory', label: 'No Imported Trades', chk: !!PARTS.portfolio && !PARTS.portfolio.allTrades(A), after: 'tick'}, ...(PARTS.login ? [{id: 'login', label: 'IB Gateway Is Signed In To', sub: PARTS.login.menu(A), after: 'connection'}] : []), {id: 'udSwap', label: 'Red Up, Green Down', chk: st.prefs.udSwap, after: 'inactive'}].concat(ex.Simulate || [])})
 .map(m => (m.id === 'trade' ? {...m, items: m.items.map(i => (i.id === 'alert' ? {...i, label: 'Add Alert…', key: '⌥⌘A'} : i))} : m)) // the New Alert window (part alertwin) for any kind of alert, not only a price
 .map(m => (m.id === 'file' ? {...m, items: m.items.flatMap(i => (i.id === 'export' ? [{...i, label: 'Export for Another Mac…', off: false}, {id: 'move.import', label: 'Import from Another Mac…'}] : [i]))} : m))
 .map(m => (m.id === 'help' && KA.parts.problem ? {...m, items: m.items.concat([{id: 'noteProblem', label: 'Note a Problem…'}])} : m)) // one sentence into the log, with the last minutes complete
@@ -42,7 +42,7 @@ buy: A => A.do.ticket({side: 'BUY', sym: tradeSym(A)}), sell: A => A.do.ticket({
 stopTarget: A => addStop(A, menuPos(A)), closePos: A => {const p = menuPos(A); return !!p && A.do.review({kind: 'close', positionId: p.id});}, cancelAll: A => A.do.askCancelAll(),
 chain: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'options'}), book: A => A.do.symbol(A.st.nav.sym, {page: 'trade', view: 'chart'}),
 whatIf: A => A.do.whatIf(), prevDay: A => A.do.stepDay(-1), nextDay: A => A.do.stepDay(1), today: A => A.do.live(),
-reconnect: A => A.do.reconnect(), connection: A => (A.st.conn.up ? A.do.lose() : A.do.reconnect()), viewOnly: A => A.do.viewOnly(), reset: A => A.do.reset(), hold: tg('hold'), tick: A => KA.step(A, 1), noHistory: A => A.cmd('portfolio.noHistory'),
+reconnect: A => A.do.reconnect(), connection: A => (A.st.conn.up ? A.do.lose() : A.do.reconnect()), viewOnly: A => A.do.viewOnly(), reset: A => A.do.reset(), hold: tg('hold'), halfDay: A => A.put('ticket', {half: !(A.st.ticket && A.st.ticket.half)}), tick: A => KA.step(A, 1), noHistory: A => A.cmd('portfolio.noHistory'),
 undo: A => A.do.undo(), redo: A => A.do.redo(), lock: A => A.do.lock(), settings: (A, arg) => A.do.settings(arg), mainWin: A => A.do.close('aux'), keelWin: () => true,
 about: ov('aux', 'settings.about'),
 search: ov('pop', 'palette'), find: ov('pop', 'palette', 'find'), addSymbol: ov('pop', 'watchlist.add'), alert: (A, arg) => (KA.parts.alertwin ? KA.parts.alertwin.open(A, arg) : A.do.pop('watchlist.alert', null, arg)), replayDay: ov('pop', 'timeline.calendar'),
@@ -98,8 +98,8 @@ return {...p, style: 'left: ' + p.x + 'px; top: ' + p.y + 'px; width: ' + size.w
 };
 // KA.note(A, where): the inline note of an area, for a part's values
 const note = (A, where) => {
-const m = A.st.ui.note, n = own(m, where) ? m[where] : null;
-return !n ? OFF : memo(A._r, 'note:' + where, [n], () => ({on: true, text: n.text, cls: 'note' + (n.kind ? ' ' + n.kind : ''), err: n.kind === 'err', warn: n.kind === 'warn', canUndo: !!n.undo, undoLabel: n.undo ? 'Undo ' + n.undo.label : '', undo: () => !!n.undo && A.do.undo(n.undo.id), canAct: !!n.act, actLabel: n.act ? n.act.label : '', act: () => {A.do.note({where}); if (n.act) n.act.run();}, dismiss: () => A.do.note({where})}));
+const n = KA.lineOf ? KA.lineOf(A, where) : null; // since 2026-12-24 the capsule beside the bell says it (part notice); only a sheet keeps a quiet line of its own
+return !n ? OFF : memo(A._r, 'note:' + where, [n], () => ({on: true, text: n.text, cls: 'note' + (n.kind ? ' ' + n.kind : ''), err: n.kind === 'err', warn: n.kind === 'warn', canAct: !!n.act, actLabel: n.act ? n.act.label : '', act: () => {A.do.note({where}); if (n.act) n.act.run();}, dismiss: () => A.do.note({where})}));
 };
 // KA.press(A, e, o): press an element of a list and drag it to another place (the owner, 2026-12-22: lists and their symbols are put in order by dragging, not with menu commands).
 // o = {root: selector of the container; its elements carry the class cr-it, from: the place of the pressed one, axis: 'y' or 'x', set(mv): keeps the drag {from, to, d, p} in the part's slice, null at the end, drop(to)}.
@@ -241,6 +241,7 @@ return memo(A._r, 'banner', [c, tries, own], () => (c.refused ? {on: true, state
 : b ? {on: true, state: 'back', back: true, cls: 'banner info', title: 'Reconnected at ' + c.restoredAt + '.', text: 'The connection was down for ' + b.downFor + '. ' + (b.bars || b.fills ? 'Caught up: ' + b.bars + ' one-minute ' + (b.bars === 1 ? 'bar' : 'bars') + (b.fills ? ' and ' + b.fills + (b.fills === 1 ? ' fill.' : ' fills.') : ', no fills while away.') : 'Nothing was missed.'), sub: '', buttons: [{label: 'Dismiss', k: 'bn-dismiss', pick: () => d.close('banner')}]}
 : c.viewOnly || own ? {on: true, state: 'viewOnly', view: true, cls: 'banner info', title: 'View only.', text: (c.viewOnly ? 'The Read-Only API is on in IB Gateway' : 'View only in Keel is on') + ': orders cannot be sent, changed or cancelled.', sub: '', buttons: [set]} : OFF));
 };
+KA.banner = bannerVm; // part notice says it beside the bell
 // help tags: data-tip="…" shows after 600 ms of hovering; a press or a key hides it
 const tipOff = A => {A.after('tip', 0); if (A.st.ui.tip) A.do.tip(null);};
 const over = (A, e) => {

@@ -1,0 +1,38 @@
+/* notice: the capsule grows out of the bell to the left, over the free part of the toolbar, and goes back into it. Flat like the bar's other controls. */
+.keel{--nc-bg:#37373C;--nc-ic:rgba(255,255,255,.12)}
+.keel.light{--nc-bg:#E3E3E8;--nc-ic:rgba(0,0,0,.08)}
+.keel .nc-g{position:relative}
+.keel .nc-g>.nc-bell{position:relative;z-index:1;display:flex}
+.keel .nc-pill{position:absolute;right:0;top:0;height:100%;border-radius:999px;overflow:hidden;background:var(--nc-bg);opacity:0;pointer-events:none;transition:width .34s cubic-bezier(.3,.7,.2,1),opacity .12s linear .26s}
+.keel .nc-pill.on{opacity:1;pointer-events:auto;transition:width .5s cubic-bezier(.2,1.25,.32,1),opacity .06s linear}
+.keel .nc-pill.nc-warn{background:color-mix(in srgb,var(--warn-ink) 22%,var(--bg))}
+.keel .nc-pill.nc-err{background:color-mix(in srgb,var(--c-r-ink) 24%,var(--bg))}
+.keel .nc-in{position:absolute;left:0;top:0;height:100%;display:flex;align-items:center;padding-left:6px;white-space:nowrap}
+.keel .nc-ic{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:12px;margin-right:8px;background:var(--nc-ic);color:var(--text)}
+.keel .nc-ic .ic{width:15px;height:15px}
+.keel .nc-good .nc-ic{background:var(--up-soft);color:var(--up-ink)}
+.keel .nc-warn .nc-ic{background:color-mix(in srgb,var(--warn-ink) 26%,transparent);color:var(--warn-ink)}
+.keel .nc-err .nc-ic{background:color-mix(in srgb,var(--c-r-ink) 26%,transparent);color:var(--c-r-ink)}
+.keel .nc-t{flex:none;display:flex;flex-direction:column;justify-content:center;min-width:0;cursor:default}
+.keel .nc-h,.keel .nc-o{font-size:12px;line-height:15px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis}
+.keel .nc-d{font-size:11px;line-height:13px;color:var(--text);opacity:.72;overflow:hidden;text-overflow:ellipsis}
+.keel .nc-w{white-space:normal;font-weight:500;line-height:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.keel .nc-b{flex:none;height:24px;margin-left:4px;padding:0 9px;border:0;border-radius:12px;background:none;font:500 12px/24px inherit;font-family:inherit;font-size:12px;color:var(--accent-ink)}
+.keel .nc-b:hover{background:var(--g-hov)}
+.keel .nc-warn .nc-b,.keel .nc-err .nc-b{color:var(--text)}
+@keyframes nc-a{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+@keyframes nc-b{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+.keel .nc-f0{animation:nc-a .32s cubic-bezier(.2,.8,.2,1) both}
+.keel .nc-f1{animation:nc-b .32s cubic-bezier(.2,.8,.2,1) both}
+@keyframes nc-ra{0%,100%{transform:none}20%{transform:rotate(13deg)}45%{transform:rotate(-10deg)}70%{transform:rotate(5deg)}}
+@keyframes nc-rb{0%,100%{transform:none}20%{transform:rotate(13deg)}45%{transform:rotate(-10deg)}70%{transform:rotate(5deg)}}
+.keel .nc-r0 .ic{animation:nc-ra .55s ease-out;transform-origin:50% 12%}
+.keel .nc-r1 .ic{animation:nc-rb .55s ease-out;transform-origin:50% 12%}
+@media (prefers-reduced-motion:reduce){.keel .nc-pill,.keel .nc-pill.on{transition:opacity .15s linear}.keel .nc-f0,.keel .nc-f1,.keel .nc-r0 .ic,.keel .nc-r1 .ic{animation:none}}
+/* a sheet's own line: no box, no button to close it */
+.keel .note{background:none;padding:0;min-height:22px;color:var(--muted)}
+.keel .note.warn,.keel .note.err{background:none;color:var(--text)}
+.keel .note.warn .ic{color:var(--warn-ink)}
+.keel .note.err .ic{color:var(--c-r-ink)}
+.keel .note .grow{flex:0 1 auto}
+.keel .note [data-k="note-x"]{display:none}

@@ -118,7 +118,7 @@ function QK8(id, st, set, ctx) {
   // no symbol (a connection, a restart): the eyebrow names who reported it, and that the chart is another symbol's, there only for the time
   const eye = own ? { sym, name: y.name } : { sym: n.kind === 'conn' || n.kind === 'sys' ? 'IB Gateway' : 'Keel', name: 'no symbol · ' + sym + '’s chart shows the time' };
   return Object.assign(frame, {
-    bar: Object.assign(barOf(goLabel ? goLabel.replace('…', '') : 'Close the preview'), short ? {} : { title: ans }),
+    bar: Object.assign(barOf(goLabel ? goLabel.replace('…', '') : 'Hide the preview'), short ? {} : { title: ans }),
     head: QP.head({ tick, sym: eye.sym, name: eye.name, ans, word: !short && lostFor ? 'for ' + lostFor[1] : '', pill, pillTone: act ? 'warn' : 'accent', quote: 'none', say }),
     stage, facts: factRows, details,
     cmds: QP.cmds(cmds, st, set, { more: more(['Replay This Moment'].concat(act ? ['I’ve Handled It'] : []).concat(['Delete Notification'])) }),

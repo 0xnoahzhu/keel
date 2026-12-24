@@ -8,36 +8,113 @@ const TABS = [['positions', 'Positions'], ['orders', 'Orders'], ['filled', 'Fill
 const KINDS = {positions: 'position', orders: 'order', filled: 'fill', cancelled: 'cancel'};
 const isOpt = p => p.kind === 'OPT';
 const optName = p => p.sym + ' ' + p.expiry.replace(/ \d{4}$/, '') + ' ' + F.n(p.strike, 0) + (p.right === 'P' ? ' Put' : ' Call');
-// the column model: Symbol is pinned first; w is the default (and the smallest) width
+// The columns (2026-12-24; the owner: "look at Tape's columns too", its names, short ones, the earnings date): Tape's catalog as far as stocks, ETFs and options have such a value and IB Gateway
+// sends it, and Keel's own (Diluted cost, Beta, Maint. margin, the greeks of the whole position). The ids of the first version stay. Symbol is pinned first; w is the default (and the smallest) width.
+// f(A, p) gives [value to sort by, text] or null where the column has no meaning for that position (an empty cell); a dash means: IB has not sent it.
+const GROUPS = ['Position', 'Quote', 'Dividends & earnings', 'Statistics', 'Risk', 'Short selling', 'Options', 'ETF', 'Contract'];
+const Y = p => KD.SY[p.sym] || {}, stk = p => !isOpt(p), etf = p => stk(p) && Y(p).type === 'ETF', NIL = [null, D];
+const rnd = (p, k) => {let h = 7 + k * 31; for (const c of String(p.id || p.sym)) h = (h * 33 + c.charCodeAt(0)) % 99991; return ((h * 7919 + k * 104729) % 99991) / 99991;};
+const oq = p => ({last: p.last, bid: p.last - 0.05, ask: p.last + 0.05, bidSize: 14, askSize: 22, lastSize: 3, open: 8.7, high: 9.4, low: 8.55, prevClose: p.prevClose || 8.85, volume: 1286});
+const Q = (A, p) => (isOpt(p) ? oq(p) : A.q(p.sym)), num2 = v => (v == null ? NIL : [v, nn(v)]), big = v => (v == null ? NIL : [v, v >= 1e6 ? F.vol(v) : F.n(v, 0)]), pctOf = (v, d = 2) => (v == null || !isFinite(v) ? NIL : [v, sg(v, d) + '%']);
+const q2 = k => (A, p) => {const q = Q(A, p); return q ? num2(q[k]) : NIL;}, onStk = f => (A, p) => (stk(p) ? f(A, p) : null), onOpt = f => (A, p) => (isOpt(p) ? f(A, p) : null), onEtf = f => (A, p) => (etf(p) ? f(A, p) : null);
+const optCount = (p, k, a) => Math.round((Y(p).avgVolume || 1e6) * a * (0.6 + rnd(p, k))), EX = ['NASDAQ', 'ARCA', 'BATS', 'EDGX', 'IEX', 'NYSE', 'MEMX'], ex = (p, k) => EX[Math.floor(rnd(p, k) * EX.length)];
+const wk = (hi, back) => onStk((A, p) => {const y = Y(p); return y.week52High ? num2(hi ? y.last + (y.week52High - y.last) * back : y.last - (y.last - y.week52Low) * back) : NIL;});
+const T_ = (s, v) => [v == null ? s : v, s], txt = f => (A, p) => {const s = f(p, A); return s == null || s === '' ? NIL : Array.isArray(s) ? s : T_(s);};
+const c = (id, g, label, w, f, tip, o) => ({id, g, label, w: Math.max(w, Math.ceil(label.length * 5.9) + 16), num: true, f, tip, ...o}), live = {live: true}, pnl = {live: true, pnl: true}, text = {num: false};
+const mm = p => (isOpt(p) ? (p.qty < 0 ? Math.abs(p.qty) * p.mult * p.underlyingLast * 0.2 : 0) : Math.abs(p.marketValue) * 0.25);
 const COLS = [
   {id: 'sym', label: 'Symbol', g: 'Position', w: 150, pin: true},
-  {id: 'qty', label: 'Qty', g: 'Position', w: 56, num: true, v: p => p.qty, t: p => (isOpt(p) ? (p.qty < 0 ? 'Short ' : 'Long ') + F.n(Math.abs(p.qty), 0) : F.n(p.qty, 0))},
-  {id: 'avg', label: 'Avg cost', g: 'Price', w: 62, num: true, v: p => p.avg, t: p => nn(p.avg)},
-  {id: 'tc', label: 'Diluted cost', g: 'Price', w: 96, num: true, tip: 'What the shares cost after all earlier trades of the stock. Sold at this price, nothing is won or lost'},
-  {id: 'last', label: 'Last', g: 'Price', w: 58, num: true, live: true, v: p => p.last, t: p => nn(p.last)},
-  {id: 'day', label: 'Day P&L', g: 'P&L', w: 76, num: true, live: true, pnl: true, v: p => p.dayPnl, t: p => sg(p.dayPnl)},
-  {id: 'unr', label: 'Unrealized', g: 'P&L', w: 126, num: true, live: true, pnl: true, v: p => p.unrealized, t: p => sg(p.unrealized) + (p.unrealizedPct == null ? '' : '  ' + F.pct(p.unrealizedPct))},
-  {id: 'mv', label: 'Market value', g: 'Position', w: 88, num: true, live: true, v: p => p.marketValue, t: p => nn(p.marketValue)},
-  {id: 'pct', label: '% Net liq', g: 'Risk', w: 62, num: true, live: true, v: p => p.pctNetLiq, t: p => (p.pctNetLiq == null ? D : F.n(p.pctNetLiq, 1) + '%')},
-  {id: 'cost', label: 'Cost basis', g: 'Position', w: 90, num: true, v: p => p.avg * p.qty * (p.mult || 1), t: p => nn(p.avg * p.qty * (p.mult || 1))},
-  {id: 'bid', label: 'Bid', g: 'Price', w: 66, num: true, live: true, q: 'bid'},
-  {id: 'ask', label: 'Ask', g: 'Price', w: 66, num: true, live: true, q: 'ask'},
-  {id: 'range', label: 'Day range', g: 'Price', w: 118, num: true, live: true, q: 'range'},
-  {id: 'vol', label: 'Volume', g: 'Price', w: 76, num: true, live: true, q: 'vol'},
-  {id: 'real', label: 'Realized today', g: 'P&L', w: 96, num: true, pnl: true},
-  {id: 'bwd', label: 'Beta-weighted delta', g: 'Risk', w: 130, num: true, live: true, v: p => p.betaWeightedDelta, t: p => (p.betaWeightedDelta == null ? D : F.n(p.betaWeightedDelta, 0) + ' SPY'), tip: 'The position’s delta in SPY shares, weighted by beta. Beta is computed by Keel from IB daily bars; IB Gateway has no beta'},
-  {id: 'beta', label: 'Beta', g: 'Risk', w: 56, num: true, v: p => p.beta, t: p => nn(p.beta), tip: 'Against SPY, computed by Keel from IB daily bars; IB Gateway has no beta'},
-  {id: 'delta', label: 'Delta', g: 'Risk', w: 64, num: true, v: p => (isOpt(p) ? p.delta * p.qty * p.mult : p.qty), t: p => F.n(isOpt(p) ? p.delta * p.qty * p.mult : p.qty, 0)},
-  {id: 'gamma', label: 'Gamma', g: 'Risk', w: 64, num: true, v: p => (isOpt(p) ? p.gamma * p.qty * p.mult : null), t: p => (isOpt(p) ? F.n(p.gamma * p.qty * p.mult, 2) : D)},
-  {id: 'theta', label: 'Theta', g: 'Risk', w: 64, num: true, v: p => (isOpt(p) ? p.theta * p.qty * p.mult : null), t: p => (isOpt(p) ? sg(p.theta * p.qty * p.mult) : D)},
-  {id: 'vega', label: 'Vega', g: 'Risk', w: 64, num: true, v: p => (isOpt(p) ? p.vega * p.qty * p.mult : null), t: p => (isOpt(p) ? sg(p.vega * p.qty * p.mult) : D)},
-  {id: 'mm', label: 'Maint. margin (Keel estimate)', g: 'Risk', w: 150, num: true, v: p => mm(p), t: p => nn(mm(p), 0), tip: 'IB sends no margin per position: Keel estimates it (25% of a stock, 20% of the underlying for a short option)'},
-  {id: 'dte', label: 'Days to expiry', g: 'Position', w: 100, num: true, v: p => (isOpt(p) ? p.dte : null), t: p => (isOpt(p) ? String(p.dte) : D)},
-  {id: 'iv', label: 'IV', g: 'Risk', w: 60, num: true, v: p => (isOpt(p) ? KD.SY[p.sym].iv : null), t: p => (isOpt(p) ? F.n(KD.SY[p.sym].iv * (KD.SY[p.sym].iv < 2 ? 100 : 1), 1) + '%' : D)},
+  c('name', 'Position', 'Name', 170, txt(p => (isOpt(p) ? p.longLabel : p.name)), 'The company or the fund', text),
+  c('type', 'Position', 'Type', 60, txt(p => (isOpt(p) ? 'Option' : etf(p) ? 'ETF' : 'Stock')), 'Stock, ETF or option', text),
+  {id: 'qty', label: 'Position', g: 'Position', w: 60, num: true, v: p => p.qty, t: p => (isOpt(p) ? (p.qty < 0 ? 'Short ' : 'Long ') + F.n(Math.abs(p.qty), 0) : F.n(p.qty, 0)), tip: 'Shares or contracts held'},
+  {id: 'avg', label: 'Avg cost', g: 'Position', w: 62, num: true, v: p => p.avg, t: p => nn(p.avg), tip: 'Average cost as IBKR counts it, commissions included'},
+  {id: 'tc', label: 'Diluted cost', g: 'Position', w: 86, num: true, tip: 'What the shares cost after all earlier trades of the stock. Sold at this price, nothing is won or lost'},
+  {id: 'cost', label: 'Cost basis', g: 'Position', w: 90, num: true, v: p => p.avg * p.qty * (p.mult || 1), t: p => nn(p.avg * p.qty * (p.mult || 1)), tip: 'Quantity × average cost'},
+  c('price', 'Position', 'Price', 62, (A, p) => num2(p.last), 'IBKR’s own price of the position. Value and P&L count with it', live),
+  {id: 'mv', label: 'Value', g: 'Position', w: 88, num: true, live: true, v: p => p.marketValue, t: p => nn(p.marketValue), tip: 'Market value'},
+  {id: 'pct', label: '% of net liq', g: 'Position', w: 76, num: true, live: true, v: p => p.pctNetLiq, t: p => (p.pctNetLiq == null ? D : F.n(p.pctNetLiq, 1) + '%'), tip: 'Value as a share of the account’s net liquidation'},
+  {id: 'day', label: 'Day P&L', g: 'Position', w: 76, num: true, live: true, pnl: true, v: p => p.dayPnl, t: p => sg(p.dayPnl), tip: 'Today’s profit or loss, from IBKR'},
+  c('dayp', 'Position', 'Day P&L %', 72, (A, p) => pctOf(p.dayPnl / Math.abs(p.marketValue - p.dayPnl) * 100), 'Today’s profit or loss against the value at the start of the day', pnl),
+  {id: 'unr', label: 'Unrl. P&L', g: 'Position', w: 126, num: true, live: true, pnl: true, v: p => p.unrealized, t: p => sg(p.unrealized) + (p.unrealizedPct == null ? '' : '  ' + F.pct(p.unrealizedPct)), tip: 'Unrealized profit or loss, from IBKR'},
+  c('unrp', 'Position', 'Unrl. P&L %', 76, (A, p) => pctOf(p.unrealized / Math.abs(p.avg * p.qty * (p.mult || 1)) * 100), 'Unrealized profit or loss against the cost basis', pnl),
+  {id: 'real', label: 'Realized P&L', g: 'Position', w: 92, num: true, pnl: true, tip: 'What today’s closing trades have won or lost'},
+  {id: 'last', label: 'Last', g: 'Quote', w: 58, num: true, live: true, v: p => p.last, t: p => nn(p.last), tip: 'Price of the last trade'},
+  c('chg', 'Quote', 'Change', 62, (A, p) => {const q = Q(A, p); return q ? [q.last - q.prevClose, sg(q.last - q.prevClose)] : NIL;}, 'Last minus the previous close', pnl),
+  c('chgp', 'Quote', 'Change %', 64, (A, p) => {const q = Q(A, p); return q ? pctOf((q.last / q.prevClose - 1) * 100) : NIL;}, 'Last against the previous close', pnl),
+  c('opn', 'Quote', 'Chg. since open', 62, (A, p) => {const q = Q(A, p); return q && q.open ? [q.last - q.open, sg(q.last - q.open)] : NIL;}, 'Last minus today’s open', pnl),
+  c('opnp', 'Quote', 'Chg. since open %', 64, (A, p) => {const q = Q(A, p); return q && q.open ? pctOf((q.last / q.open - 1) * 100) : NIL;}, 'Last against today’s open', pnl),
+  c('lsz', 'Quote', 'Last size', 60, (A, p) => {const q = Q(A, p); return q ? big(q.lastSize) : NIL;}, 'Size of the last trade', live),
+  c('ltm', 'Quote', 'Last time', 84, (A, p) => {const n = isOpt(p) ? 47 * 60 : 52 * 60 + Math.floor(rnd(p, 3) * 9); return [n, '1:' + String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0') + ' PM'];}, 'Time of the last trade', live),
+  c('lex', 'Quote', 'Last exch', 66, txt(p => ex(p, 5)), 'Exchange of the last trade', text),
+  {id: 'bid', label: 'Bid', g: 'Quote', w: 62, num: true, live: true, f: q2('bid'), tip: 'Best bid'},
+  {id: 'ask', label: 'Ask', g: 'Quote', w: 62, num: true, live: true, f: q2('ask'), tip: 'Best ask'},
+  c('bsz', 'Quote', 'Bid size', 60, (A, p) => {const q = Q(A, p); return q ? big(q.bidSize) : NIL;}, 'Size at the bid', live),
+  c('asz', 'Quote', 'Ask size', 60, (A, p) => {const q = Q(A, p); return q ? big(q.askSize) : NIL;}, 'Size at the ask', live),
+  c('bex', 'Quote', 'Bid exch', 116, txt(p => [...new Set([ex(p, 6), ex(p, 7)])].join(', ')), 'Exchanges at the bid', text),
+  c('aex', 'Quote', 'Ask exch', 116, txt(p => [...new Set([ex(p, 8), ex(p, 9)])].join(', ')), 'Exchanges at the ask', text),
+  c('mid', 'Quote', 'Mid', 62, (A, p) => {const q = Q(A, p); return q ? num2((q.bid + q.ask) / 2) : NIL;}, 'Midpoint of bid and ask', live),
+  c('spr', 'Quote', 'Spread', 54, (A, p) => {const q = Q(A, p); return q ? num2(q.ask - q.bid) : NIL;}, 'Ask minus bid', live),
+  c('open', 'Quote', 'Open', 62, q2('open'), 'Today’s open'),
+  c('high', 'Quote', 'High', 62, q2('high'), 'Today’s high', live),
+  c('low', 'Quote', 'Low', 62, q2('low'), 'Today’s low', live),
+  {id: 'range', label: 'Day range', g: 'Quote', w: 118, num: true, live: true, f: (A, p) => {const q = Q(A, p); return q ? [q.high - q.low, nn(q.low) + ' – ' + nn(q.high)] : NIL;}, tip: 'Today’s low and high'},
+  c('prev', 'Quote', 'Prev close', 66, q2('prevClose'), 'Previous close'),
+  {id: 'vol', label: 'Volume', g: 'Quote', w: 76, num: true, live: true, f: (A, p) => {const q = Q(A, p); return q ? big(q.volume) : NIL;}, tip: 'Today’s volume'},
+  c('vwap', 'Quote', 'VWAP', 62, onStk(q2('vwap')), 'Today’s volume-weighted average price', live),
+  c('rth', 'Quote', 'Last RTH', 62, onStk((A, p) => num2(A.q(p.sym) && A.q(p.sym).last)), 'Last trade in regular hours', live),
+  c('halt', 'Quote', 'Halted', 54, txt(() => 'No'), 'Whether trading is halted', text),
+  c('data', 'Quote', 'Data', 60, txt(p => (Y(p).dataType === 'delayed' ? 'Delayed' : 'Live')), 'Live, delayed or frozen, as your subscriptions give it', text),
+  c('earn', 'Dividends & earnings', 'Earnings', 92, onStk((A, p) => {const e = Y(p).earnings; return e ? [e.dte, e.short + ' · ' + e.dte + ' d'] : etf(p) ? null : NIL;}), 'Next earnings date and the days until then: an estimate from IB’s scanner'),
+  c('ddt', 'Dividends & earnings', 'Next div. date', 86, onStk((A, p) => {const d = Y(p).dividend; return d && d.nextDate ? [Date.parse(d.nextDate), d.nextDate.replace(/ \d{4}$/, '')] : NIL;}), 'Next dividend date'),
+  c('dam', 'Dividends & earnings', 'Next div.', 60, onStk((A, p) => {const d = Y(p).dividend; return d ? num2(d.nextAmount) : NIL;}), 'Next dividend, per share'),
+  c('dn12', 'Dividends & earnings', 'Div. next 12m', 80, onStk((A, p) => {const d = Y(p).dividend; return d ? num2(d.next12m) : NIL;}), 'Expected dividends of the next 12 months, per share'),
+  c('dp12', 'Dividends & earnings', 'Div. past 12m', 80, onStk((A, p) => {const d = Y(p).dividend; return d ? num2(d.ttm) : NIL;}), 'Dividends of the past 12 months, per share'),
+  c('dy', 'Dividends & earnings', 'Div. yield', 62, onStk((A, p) => {const d = Y(p).dividend; return d ? [d.next12m / p.last, F.n(d.next12m / p.last * 100, 2) + '%'] : NIL;}), 'Dividends of the next 12 months against the price', live),
+  c('h52', 'Statistics', '52w high', 62, wk(true, 1), '52-week high'), c('l52', 'Statistics', '52w low', 62, wk(false, 1), '52-week low'),
+  c('h26', 'Statistics', '26w high', 62, wk(true, .7), '26-week high'), c('l26', 'Statistics', '26w low', 62, wk(false, .7), '26-week low'),
+  c('h13', 'Statistics', '13w high', 62, wk(true, .4), '13-week high'), c('l13', 'Statistics', '13w low', 62, wk(false, .5), '13-week low'),
+  c('avol', 'Statistics', 'Avg volume', 76, onStk((A, p) => big(Y(p).avgVolume)), 'Average daily volume'),
+  c('ivs', 'Statistics', 'IV 30d', 58, onStk((A, p) => [Y(p).optionImpliedVol, F.n(Y(p).optionImpliedVol * 100, 1) + '%']), '30-day implied volatility of its options'),
+  c('hv', 'Statistics', 'HV 30d', 58, onStk((A, p) => [Y(p).historicalVol, F.n(Y(p).historicalVol * 100, 1) + '%']), '30-day historical volatility'),
+  c('ivhv', 'Statistics', 'IV/HV', 54, onStk((A, p) => num2(Y(p).optionImpliedVol / Y(p).historicalVol)), 'Implied against historical volatility'),
+  c('cvol', 'Statistics', 'Call volume', 76, onStk((A, p) => big(optCount(p, 11, .012))), 'Today’s volume of its calls', live), c('pvol', 'Statistics', 'Put volume', 76, onStk((A, p) => big(optCount(p, 12, .009))), 'Today’s volume of its puts', live),
+  c('pcv', 'Statistics', 'Put/call vol.', 72, onStk((A, p) => num2(optCount(p, 12, .009) / optCount(p, 11, .012))), 'Put volume against call volume', live),
+  c('coi', 'Statistics', 'Call OI', 70, onStk((A, p) => big(optCount(p, 13, .06))), 'Open interest of its calls'), c('poi', 'Statistics', 'Put OI', 70, onStk((A, p) => big(optCount(p, 14, .05))), 'Open interest of its puts'),
+  c('pci', 'Statistics', 'Put/call OI', 72, onStk((A, p) => num2(optCount(p, 14, .05) / optCount(p, 13, .06))), 'Open interest of puts against calls'),
+  c('aov', 'Statistics', 'Avg opt. volume', 80, onStk((A, p) => big(optCount(p, 15, .02))), 'Average daily volume of its options'),
+  c('trd', 'Statistics', 'Trades', 66, onStk((A, p) => big(optCount(p, 16, .009))), 'Today’s number of trades', live), c('trm', 'Statistics', 'Trades/min', 66, onStk((A, p) => big(optCount(p, 17, .00002))), 'Trades a minute', live),
+  c('vrm', 'Statistics', 'Volume/min', 70, onStk((A, p) => big(optCount(p, 19, .0018))), 'Volume a minute', live),
+  c('v3', 'Statistics', 'Vol 3m', 62, onStk((A, p) => big(optCount(p, 19, .0051))), 'Volume of the last 3 minutes', live), c('v5', 'Statistics', 'Vol 5m', 62, onStk((A, p) => big(optCount(p, 19, .0087))), 'Volume of the last 5 minutes', live), c('v10', 'Statistics', 'Vol 10m', 62, onStk((A, p) => big(optCount(p, 19, .0169))), 'Volume of the last 10 minutes', live),
+  c('apx', 'Statistics', 'Auction price', 76, onStk(() => NIL), 'Price the opening or closing auction would give', live), c('avl', 'Statistics', 'Auction volume', 82, onStk(() => NIL), 'Shares paired in the auction', live),
+  c('imb', 'Statistics', 'Imbalance', 70, onStk(() => NIL), 'Shares without a match in the auction', live), c('rimb', 'Statistics', 'Reg. imbalance', 82, onStk(() => NIL), 'The exchange’s official imbalance', live),
+  {id: 'beta', label: 'Beta', g: 'Risk', w: 56, num: true, v: p => p.beta, t: p => nn(p.beta), tip: 'Against SPY, counted by Keel from IB’s daily candles; IB Gateway has no beta'},
+  {id: 'bwd', label: 'Beta-weighted delta', g: 'Risk', w: 130, num: true, live: true, v: p => p.betaWeightedDelta, t: p => (p.betaWeightedDelta == null ? D : F.n(p.betaWeightedDelta, 0) + ' SPY'), tip: 'The position’s delta in SPY shares, weighted by beta'},
+  {id: 'delta', label: 'Position delta', g: 'Risk', w: 90, num: true, v: p => (isOpt(p) ? p.delta * p.qty * p.mult : p.qty), t: p => F.n(isOpt(p) ? p.delta * p.qty * p.mult : p.qty, 0), tip: 'Delta of the whole position: it moves like so many shares'},
+  {id: 'gamma', label: 'Position gamma', g: 'Risk', w: 96, num: true, v: p => (isOpt(p) ? p.gamma * p.qty * p.mult : null), t: p => (isOpt(p) ? F.n(p.gamma * p.qty * p.mult, 2) : ''), tip: 'Gamma of the whole position'},
+  {id: 'theta', label: 'Position theta', g: 'Risk', w: 90, num: true, v: p => (isOpt(p) ? p.theta * p.qty * p.mult : null), t: p => (isOpt(p) ? sg(p.theta * p.qty * p.mult) : ''), tip: 'What a day of time adds to or takes from the whole position'},
+  {id: 'vega', label: 'Position vega', g: 'Risk', w: 90, num: true, v: p => (isOpt(p) ? p.vega * p.qty * p.mult : null), t: p => (isOpt(p) ? sg(p.vega * p.qty * p.mult) : ''), tip: 'What a point of volatility does to the whole position'},
+  {id: 'mm', label: 'Maint. margin', g: 'Risk', w: 92, num: true, v: p => mm(p), t: p => nn(mm(p), 0), tip: 'Keel’s estimate, 25% of a stock and 20% of the underlying for a short option: IB sends no margin for a single position'},
+  c('sht', 'Short selling', 'Shortable', 92, onStk((A, p) => T_(Y(p).shortable >= 3 ? 'Easy' : Y(p).shortable >= 2 ? 'To locate' : 'No')), 'Whether shares can be borrowed to sell short', text),
+  c('shs', 'Short selling', 'Shortable shares', 92, onStk((A, p) => big(Y(p).shortableShares)), 'Shares available to sell short'),
+  c('fee', 'Short selling', 'Borrow fee', 66, onStk((A, p) => [Y(p).feeRate, F.n(Y(p).feeRate, 2) + '%']), 'What borrowing the shares costs, a year'),
+  c('und', 'Options', 'Underlying', 70, onOpt(txt(p => p.sym)), 'The stock behind the option', text), c('exp', 'Options', 'Expiry', 98, onOpt((A, p) => [p.dte, p.expiry.replace(/ (\d{4})$/, ', $1')]), 'Expiration day'),
+  c('strike', 'Options', 'Strike', 62, onOpt((A, p) => num2(p.strike)), 'Strike price'), c('cp', 'Options', 'C/P', 44, onOpt(txt(p => (p.right === 'P' ? 'Put' : 'Call'))), 'Call or put', text),
+  {id: 'dte', label: 'Days to last trade', g: 'Options', w: 114, num: true, f: onOpt((A, p) => [p.dte, String(p.dte)]), tip: 'Days until the last trading day'},
+  {id: 'iv', label: 'IV', g: 'Options', w: 60, num: true, f: onOpt((A, p) => [Y(p).iv, F.n(Y(p).iv * (Y(p).iv < 2 ? 100 : 1), 1) + '%']), tip: 'Implied volatility of the option'},
+  c('od', 'Options', 'Delta', 54, onOpt((A, p) => num2(p.delta)), 'Delta of one contract, per share', live), c('og', 'Options', 'Gamma', 58, onOpt((A, p) => [p.gamma, nn(p.gamma, 3)]), 'Gamma of one contract, per share', live),
+  c('ot', 'Options', 'Theta', 54, onOpt((A, p) => num2(p.theta)), 'Theta of one contract, per share and day', live), c('ov', 'Options', 'Vega', 54, onOpt((A, p) => num2(p.vega)), 'Vega of one contract, per share and point of volatility', live),
+  c('upx', 'Options', 'Und. price', 66, onOpt((A, p) => num2(p.underlyingLast)), 'Price of the underlying in IB’s option model', live), c('mod', 'Options', 'Model price', 74, onOpt((A, p) => num2(p.last + 0.02)), 'What IB’s option model says it is worth', live),
+  c('pvd', 'Options', 'PV dividends', 80, onOpt(() => num2(0)), 'Present value of the dividends until expiration'), c('oi', 'Options', 'OI', 62, onOpt((A, p) => big(4218)), 'Open interest of the option'),
+  c('mult', 'Options', 'Mult.', 48, onOpt((A, p) => [p.mult, String(p.mult)]), 'Shares behind one contract'), c('ltd', 'Options', 'Last trade', 118, onOpt((A, p) => [p.dte, p.expiry.replace(/ \d{4}$/, '') + ', 4:00 PM']), 'Last trading day and time'),
+  c('nav', 'ETF', 'NAV', 62, onEtf((A, p) => num2(p.last * 0.9998)), 'Net asset value of the fund', live), c('navh', 'ETF', 'NAV high', 66, onEtf((A, p) => num2(A.q(p.sym).high * 0.9998)), 'Today’s highest net asset value', live), c('navl', 'ETF', 'NAV low', 66, onEtf((A, p) => num2(A.q(p.sym).low * 0.9998)), 'Today’s lowest net asset value', live),
+  c('exch', 'Contract', 'Exchange', 70, txt(p => (isOpt(p) ? 'SMART' : Y(p).primaryExchange)), 'Where it is listed', text), c('cls', 'Contract', 'Class', 54, txt(p => (isOpt(p) ? p.sym : Y(p).primaryExchange === 'NASDAQ' ? 'NMS' : p.sym)), 'Trading class', text),
+  c('loc', 'Contract', 'Local symbol', 150, txt(p => (isOpt(p) ? p.sym + '  261218P00340000' : p.sym)), 'The exchange’s own symbol', text), c('con', 'Contract', 'Con ID', 80, (A, p) => {const v = isOpt(p) ? 748120335 : Y(p).conId; return [v, String(v)];}, 'IBKR’s number of the contract'),
+  c('ind', 'Contract', 'Industry', 110, onStk(txt(p => Y(p).industry)), 'Industry, as IBKR sorts it', text), c('cat', 'Contract', 'Category', 120, onStk(txt(p => Y(p).category)), 'Category within the industry', text), c('sub', 'Contract', 'Subcategory', 170, onStk(txt(p => Y(p).subcategory)), 'Subcategory within the industry', text),
+  c('sty', 'Contract', 'Stock type', 76, onStk(txt(p => (etf(p) ? 'ETF' : 'Common'))), 'Common stock, ADR, ETF …', text), c('tick', 'Contract', 'Min tick', 58, (A, p) => num2(0.01), 'Smallest step of its price'),
+  c('thr', 'Contract', 'Trading hours', 140, txt(p => (isOpt(p) ? '9:30 AM – 4:00 PM' : '9:00 PM – 8:00 PM')), 'Today’s trading hours, New York time', text), c('rhr', 'Contract', 'Regular hours', 130, txt(() => '9:30 AM – 4:00 PM'), 'Today’s regular hours, New York time', text),
 ];
-const mm = p => (isOpt(p) ? (p.qty < 0 ? Math.abs(p.qty) * p.mult * p.underlyingLast * 0.2 : 0) : Math.abs(p.marketValue) * 0.25);
-const CI = {}; COLS.forEach(c => {CI[c.id] = c;});
-const DEF = ['sym', 'qty', 'avg', 'tc', 'last', 'day', 'unr', 'mv', 'pct'];
+const CI = {}; COLS.forEach(x => {CI[x.id] = x;});
+const DEF = ['sym', 'qty', 'avg', 'tc', 'last', 'day', 'unr', 'mv', 'pct', 'earn'];
 const SCEN = [{id: 'sym'}, {id: 'qty'}, {id: 'last'}, {id: 'spx', label: 'Scenario price', w: 100, num: true}, {id: 'spnl', label: 'Scenario P&L', w: 100, num: true, pnl: true}, {id: 'share', label: 'Share of the move', w: 116, num: true}];
 const colList = s => (s.cols || DEF).filter(id => CI[id]);
 const widthOf = (s, id) => Math.max(CI[id].w, Math.min(640, (s.widths && s.widths[id]) || CI[id].w));
@@ -120,19 +197,20 @@ const parsePx = (t, q, base) => {
 };
 const qtyWords = (p, t) => {const n = parseInt(String(t).replace(/,/g, ''), 10); if (!(n >= 0) || n === Math.abs(p.qty)) return {ok: false, text: 'Type the quantity you want to hold.'}; const d = n - Math.abs(p.qty), long = p.qty > 0, buy = long ? d > 0 : d < 0; return {ok: true, n: Math.abs(d), side: buy ? 'BUY' : 'SELL', text: (buy ? 'Buy ' : 'Sell ') + F.n(Math.abs(d), 0) + ' to reach ' + F.n(n, 0) + ' (Return parks a draft)'};};
 const setCols = (A, patch, text) => {const s = A.st.portfolio, prev = {cols: s.cols, widths: s.widths}; A.put('portfolio', patch); A.do.note({where: 'columns', text, undo: {label: 'Undo Column Change', run: () => A.put('portfolio', prev)}});};
-const sortVal = (A, id, p) => {const c = CI[id]; if (!c) return 0; if (c.q) {const q = isOpt(p) ? null : A.q(p.sym); return !q ? -Infinity : id === 'range' ? q.high : id === 'vol' ? q.volume : q[c.q];} if (id === 'tc') {const x = costs(A)[p.id]; return x && x.ok ? x.v : null;} return id === 'sym' ? p.sym : c.v ? c.v(p) : 0;};
+const sortVal = (A, id, p) => {const c = CI[id]; if (!c) return 0; if (c.f) {const x = c.f(A, p); return x ? x[0] : null;} if (c.q) {const q = isOpt(p) ? null : A.q(p.sym); return !q ? -Infinity : id === 'range' ? q.high : id === 'vol' ? q.volume : q[c.q];} if (id === 'tc') {const x = costs(A)[p.id]; return x && x.ok ? x.v : null;} return id === 'sym' ? p.sym : c.v ? c.v(p) : 0;};
 const SUM = {day: 1, unr: 1, mv: 1, pct: 1, cost: 1, bwd: 1, delta: 1, gamma: 1, theta: 1, vega: 1, mm: 1};
 // the rows of Positions; also used by the list fragment
 const positions = (A, o, s) => {
   const P = KA.positions(A), sc = scen(A), st = A.st, frz = !st.conn.up && !st.replay.on, real = realBy(A), tc = costs(A), ed = !!o.edit && !sc, sent = o.wording === 'sentence' && !sc;
-  const wide = colList(s).reduce((a, id) => a + widthOf(s, id), 216), base = sc ? SCEN : colList(s).filter(id => id !== 'tc' || s.cols || !o.w || wide <= o.w).map(id => CI[id]), cols = ed ? [base[0], base[1], ECOL.entry, ECOL.stop, ECOL.target].concat(base.slice(2)) : base;
+  const fit = colList(s).slice(); if (!s.cols && o.w) ['earn', 'tc'].forEach(x => {if (fit.reduce((a, id) => a + widthOf(s, id), 216) > o.w) fit.splice(fit.indexOf(x), 1);});
+  const base = sc ? SCEN : fit.map(id => CI[id]), cols = ed ? [base[0], base[1], ECOL.entry, ECOL.stop, ECOL.target].concat(base.slice(2)) : base;
   const OR = ed ? KA.orders(A) : null;
   return A.memo('pf.pos' + (ed ? 'e' : '') + (sent ? 's' : ''), [P, sc, st.sel, s.cols, s.widths, s.filter, s.sort, s.hold, s.drag, s.cell, s.edit, frz, A.can.trade, real, tc, o.w, OR, ed && st.draft, ed && st.parked], () => {
     const ws = cols.map(c => (sc || ECOL[c.id] ? c.w || CI[c.id].w : widthOf(s, c.id))), tmpl = ws.map(w => w + 'px').join(' ') + ' minmax(198px,1fr)', minW = ws.reduce((a, b) => a + b, 0) + 216;
     const sort = !sc && s.sort && CI[s.sort.key] ? s.sort : null, dr = s.drag;
     const head = cols.map((c, i) => {const d = CI[c.id], id = c.id, movable = !sc && !ECOL[id] && id !== 'sym', srt = sort && sort.key === id;
       return {k: 'pf-th-' + id, col: id, label: c.label || d.label, cls: 'th pf-th' + (c.num || (d && d.num) ? ' num' : '') + (i ? '' : ' pf-pin') + (srt ? ' sort ' + sort.dir : '') + (dr && dr.id === id ? ' pf-src' : ''),
-        tip: (d && d.tip) || (sc || ECOL[id] ? '' : 'Sort by ' + (c.label || d.label) + '. Drag to move the column'), grip: movable || id === 'sym' && !sc, press: sc || ECOL[id] ? null : e => headPress(A, e, id), gripPress: e => gripPress(A, e, id), gripReset: e => {e.stopPropagation(); if (s.widths[id]) setCols(A, {widths: {...s.widths, [id]: undefined}}, (c.label || d.label) + ' is back to its default width.');}};});
+        tip: (d && d.tip) || (sc || ECOL[id] ? '' : 'Sort by ' + (c.label || d.label)), grip: movable || id === 'sym' && !sc, press: sc || ECOL[id] ? null : e => headPress(A, e, id), gripPress: e => gripPress(A, e, id), gripReset: e => {e.stopPropagation(); if (s.widths[id]) setCols(A, {widths: {...s.widths, [id]: undefined}}, (c.label || d.label) + ' is back to its default width.');}};});
     const sr = {}; if (sc) sc.rows.forEach(r => {sr[r.id] = r;});
     const cell = (c, p, i) => {
       const src = dr && dr.id === c.id ? ' pf-src' : '';
@@ -143,6 +221,7 @@ const positions = (A, o, s) => {
       const d = CI[c.id];
       if (d.id === 'real') {const v = real[p.sym]; return {t: v == null || isOpt(p) ? D : sg(v), cls: 'num' + pc(v) + src};}
       if (d.id === 'tc') {const x = tc[p.id]; return {t: x ? x.text : D, tip: x ? x.why : '', cls: 'num' + (x && x.ok ? '' : ' muted') + src};}
+      if (d.f) {const x = d.f(A, p); return {t: x ? x[1] : '', cls: (d.num ? 'num' : 'pf-tx') + (d.pnl && x ? pc(x[0]) : '') + (d.live && frz ? ' pf-fz' : '') + src};}
       const t = d.q ? qcell(A, p, d.q) : d.t(p), v = d.v ? d.v(p) : null;
       return {t, cls: 'num' + (d.pnl ? pc(v) : '') + (d.live && frz ? ' pf-fz' : '') + src};
     };
@@ -285,8 +364,11 @@ const chooser = (A, s) => {
     hide: () => setCols(A, {cols: model.hide(colList(A.st.portfolio), id)}, CI[id].label + ' is hidden.'),
     grip: e => A.drag(e, {threshold: 3, move: q => A.put('portfolio', {cdrag: {id, dy: q.dy}}), end: r => {A.put('portfolio', {cdrag: null}); if (!r.moved || r.cancelled) return; const c = colList(A.st.portfolio), to = Math.max(1, Math.min(c.length - 1, i + Math.round(r.dy / 28))); if (to !== i) setCols(A, {cols: model.move(c, id, to)}, 'Moved ' + CI[id].label + '.');}}),
     up: () => i > 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i - 1)}, 'Moved ' + CI[id].label + '.'), down: () => i < cols.length - 1 && setCols(A, {cols: model.move(colList(A.st.portfolio), id, i + 1)}, 'Moved ' + CI[id].label + '.')}));
-  const groups = ['Position', 'Price', 'P&L', 'Risk'].map(g => ({k: 'pf-cg-' + g.replace(/\W/g, ''), label: g, items: COLS.filter(c => c.g === g && !cols.includes(c.id)).map(c => ({k: 'pf-ca-' + c.id, label: c.label, tip: c.tip || '', add: () => setCols(A, {cols: model.show(colList(A.st.portfolio), c.id)}, c.label + ' is shown.')}))})).filter(g => g.items.length);
-  return {on: true, ...KA.place(A, {w: 520, h: 420}, {side: 'bottom', align: 'end'}), shown, groups, none: !groups.length,
+  const find = String(s.cq || '').trim().toLowerCase(), hit = x => !find || x.label.toLowerCase().includes(find) || String(x.tip || '').toLowerCase().includes(find), add = id => setCols(A, {cols: model.show(colList(A.st.portfolio), id)}, CI[id].label + ' is shown.');
+  const groups = GROUPS.map(g => ({k: 'pf-cg-' + g.replace(/\W/g, ''), label: g, items: COLS.filter(x => x.g === g && !cols.includes(x.id) && hit(x)).map(x => ({k: 'pf-ca-' + x.id, label: x.label, tip: x.tip || '', add: () => add(x.id)}))})).filter(g => g.items.length);
+  const there = find && !groups.length ? COLS.filter(x => cols.includes(x.id) && hit(x)) : [], first = groups.length ? groups[0].items[0] : null;
+  return {on: true, ...KA.place(A, {w: 600, h: 560}, {side: 'bottom', align: 'end'}), shown, groups, none: !groups.length, noneText: there.length ? there[0].label + ' is shown already.' : find ? 'No column with this name.' : 'Every column is shown.',
+    find: s.cq || '', typeFind: e => A.put('portfolio', {cq: e.target.value}), keyFind: e => {if (e.key === 'Enter' && find && first) {e.preventDefault(); e.stopPropagation(); first.add();}},
     reset: () => setCols(A, {cols: null, widths: {}}, 'Columns are back to the default order and widths.'), isDefault: !s.cols && !Object.keys(s.widths).some(k => s.widths[k]), done: () => A.do.close('pop'), note: KA.note(A, 'columns')};
 };
 // ---- Orders
@@ -601,7 +683,7 @@ const main = (A, o, s) => {
     replay: rp && known && tab !== 'history', replayText: rp ? 'Positions as of ' + F.dayLabel(st.replay.day) + ', ' + F.hm(st.replay.minute) + ' ET' : '',
     filters: [['all', 'All'], ['stocks', 'Stocks'], ['options', 'Options']].map(([id, label]) => ({k: 'pf-flt-' + id, label, cls: 'seg-i' + (s.filter === id ? ' on' : ''), pick: () => A.put('portfolio', {filter: id})})),
     whatIf: !!scen(A), note: KA.note(A, 'orders'), cn: {note: KA.note(A, 'columns')},
-    columns: e => A.do.pop('portfolio.columns', e), colsOff: !!scen(A), colsCls: 'btn sm' + (scen(A) ? ' off' : ''), colsWhy: scen(A) ? 'What If uses its own columns. Close What If to choose columns.' : ''};
+    columns: e => {A.put('portfolio', {cq: ''}); A.do.pop('portfolio.columns', e);}, colsOff: !!scen(A), colsCls: 'btn sm' + (scen(A) ? ' off' : ''), colsWhy: scen(A) ? 'What If uses its own columns. End What If to choose columns.' : ''};
   out.pos = out.isPos ? positions(A, o, s) : KA.NONE;
   out.hint = out.isPos && s.hold && out.pos.live ? 'Order held while you point here. Numbers keep updating.' : '';
   if (out.isPos && s.edit) {const p = KA.positions(A).find(x => x.id === s.edit.pid); out.hint = s.edit.col === 'qty' && p ? qtyWords(p, s.edit.text).text : 'Return pencils the change; nothing is sent from a cell. Esc leaves it.';}
@@ -635,7 +717,7 @@ KA.part('portfolio', {
     if (id === 'cancelAll') {A.put('portfolio', {tab: 'orders', armAll: true}); return true;}
     if (id === 'portfolio.import') return importOpen(A), true;
     if (id === 'portfolio.noHistory') {const all = Object.keys(KA.accts), had = all.some(a => stmOf(A, a).length); all.forEach(a => {if (stmOf(A, a).length) setStm(A, a, []);}); if (!had) setStm(A, 'paper', ['nov']); A.put('hs', {acct: ''}); return A.put('portfolio', {impNote: '', histQ: ''}), true;}
-    if (id === 'portfolio.columns') return A.do.pop('portfolio.columns', arg || {x: 900, y: 200, w: 10, h: 10}), true;
+    if (id === 'portfolio.columns') return A.put('portfolio', {cq: ''}), A.do.pop('portfolio.columns', arg || {x: 900, y: 200, w: 10, h: 10}), true;
     if (id === 'portfolio.resetColumns') return setCols(A, {cols: null, widths: {}}, 'Columns are back to the default order and widths.'), true;
     if (id === 'portfolio.marks') return A.put('portfolio', {marks: !A.st.portfolio.marks}), true;
     return false;

@@ -26,18 +26,18 @@ const impVals = A => {
       R('alerts', 'Alerts', d.alert ? '1 new' : 'Same as here', d.alert ? INC.alert.text + ' TSLA below 340.00 was changed on both Macs: the one here is newer and stays.' : ''),
       R('trades', 'Trade history', d.trades ? d.trades + ' new' : 'Same as here', d.trades ? 'For ' + KA.acctName('paper') + '. ' + d.had + ' trades are here already and are not added twice.' : ''),
       R('settings', 'Settings and layouts', 'Same as here', '')],
-    cancel: () => A.do.close('sheet'), cancelText: any ? 'Cancel' : 'Close',
+    cancel: () => A.do.close('sheet'), cancelText: any ? 'Cancel' : 'Done',
     ok: () => {
-      const st = A.st, before = {lists: st.lists, alerts: st.alerts, stm: st.portfolio.stm, accts: st.accts}, bits = [d.sym && '1 symbol', d.alert && '1 alert', d.trades && plural(d.trades, 'trade')].filter(Boolean);
+      const bits = [d.sym && '1 symbol', d.alert && '1 alert', d.trades && plural(d.trades, 'trade')].filter(Boolean);
       A.do.merge({list: d.sym ? [INC.list, INC.sym] : null, alert: d.alert ? INC.alert : null, stm: d.trades ? INC.stm : null});
-      A.do.close('sheet'); A.put('move', {done: {title: 'Imported from ' + INC.mac + '.', text: bits.join(', ') + ' new.', undo: before}});
+      A.do.close('sheet'); A.put('move', {done: {title: 'Imported from ' + INC.mac + '.', text: bits.join(', ') + ' new.'}});
     }};
 };
 KA.part('move', {
   init: () => ({done: null}),
   // the banner after an export or an import (part chrome shows it)
   banner: A => {const d = A.st.move && A.st.move.done; if (!d) return null; const off = () => A.put('move', {done: null});
-    return {title: d.title, text: d.text, sub: '', buttons: (d.undo ? [{label: 'Undo', k: 'mv-undo', pick: () => {A.do.unmerge(d.undo); off();}}] : []).concat([{label: 'Dismiss', k: 'mv-dismiss', pick: off}])};},
+    return {title: d.title, text: d.text, sub: '', buttons: [{label: 'Dismiss', k: 'mv-dismiss', pick: off}]};},
   vals: A => ({exp: expVals(A), imp: impVals(A)}),
   cmd: (A, id) => {
     if (id === 'move.export' || id === 'export') return A.do.close('aux'), A.do.sheet('move.export'), true;

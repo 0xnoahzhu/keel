@@ -1,5 +1,6 @@
 /* Keel app kit, part "strip": the market strip. Fragment main (28 px high, any width). No options, no state.
-   Values: {on, cls, items: [{code, k, last, chg, cls, tag, hasTag, tip, pick, mini, miniD, miniBase, miniCls}], frozen, frozenTip, edit}
+   Values: {on, cls, items: [{code, k, last, chg, cls, tag, hasTag, tip, pick, mini, miniD, miniBase, miniCls}], frozen, frozenTip}
+   No button: what it shows is chosen in Settings, General (the owner, 12-24)
    The cells are those of prefs.stripSyms (at most 8): an index of KD.strip (outside regular hours its ETF stands in, VIX is Closed) or any other symbol */
 KA.part('strip', {
 vals: A => {
@@ -16,7 +17,7 @@ tip: x.name + (x.proxyFor ? ': this ETF stands in for ' + x.proxyFor + ' outside
 cc: 'st-c', pick: () => A.do.symbol(x.sym, {page: 'trade'}), open: () => A.do.symbol(x.sym, {page: 'trade'}), mini: !!sp, miniD: sp ? sp.line : '', miniBase: sp ? 'M0 ' + sp.baseY + 'H36' : '', miniCls: good ? 'up' : 'down'};
 }).filter(Boolean);
 const fz = !c.up && !rp.on;
-return {on: true, cls: fz ? 'st st-fz' : 'st', items, frozen: fz, frozenTip: fz ? 'Prices are frozen since ' + c.lostAt + ': not connected to IB Gateway' : '', edit: () => A.do.settings('general', 'strip')};
+return {on: true, cls: fz ? 'st st-fz' : 'st', items, frozen: fz, frozenTip: fz ? 'Prices are frozen since ' + c.lostAt + ': not connected to IB Gateway' : ''};
 });
 },
 });

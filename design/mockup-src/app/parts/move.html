@@ -16,6 +16,6 @@
   <div class="gbox"><sc-for list="{{move.imp.rows}}" as="r" hint-placeholder-count="4"><div class="{{r.cls}}" data-k="{{r.k}}"><div class="mv-l1"><b class="grow">{{r.title}}</b><span class="num">{{r.right}}</span></div><sc-if value="{{r.has}}" hint-placeholder-val="{{ false }}"><div class="muted t-callout">{{r.text}}</div></sc-if></div></sc-for></div>
   <sc-if value="{{move.imp.none}}" hint-placeholder-val="{{ false }}"><div class="mv-note" data-k="mv-imp-none">Everything in this file is here already.</div></sc-if>
 </div>
-<div class="sheet-foot"><span class="grow muted t-callout"><sc-if value="{{move.imp.any}}" hint-placeholder-val="{{ true }}">Nothing on this Mac gets lost. You can undo it.</sc-if></span><div class="btn" data-k="mv-imp-cancel" onClick="{{move.imp.cancel}}">{{move.imp.cancelText}}</div><sc-if value="{{move.imp.any}}" hint-placeholder-val="{{ true }}"><div class="btn pri" data-k="mv-imp-ok" onClick="{{move.imp.ok}}">Import</div></sc-if></div>
+<div class="sheet-foot"><span class="grow muted t-callout"><sc-if value="{{move.imp.any}}" hint-placeholder-val="{{ true }}">Nothing on this Mac gets lost.</sc-if></span><div class="btn" data-k="mv-imp-cancel" onClick="{{move.imp.cancel}}">{{move.imp.cancelText}}</div><sc-if value="{{move.imp.any}}" hint-placeholder-val="{{ true }}"><div class="btn pri" data-k="mv-imp-ok" onClick="{{move.imp.ok}}">Import</div></sc-if></div>
 </div></div></sc-if>
 <!-- @@/FRAG -->
