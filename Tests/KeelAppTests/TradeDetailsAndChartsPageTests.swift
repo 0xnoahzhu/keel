@@ -1079,9 +1079,10 @@ struct ChartsPageTests {
         let page = try await PageFixture()
         defer { page.cleanUp() }
         await page.openCharts("semis")
+        await page.settle()
         let texts = page.charts.gridView.tileViews.map { $0.canvas?.model.countdownText ?? "" }
         #expect(texts.count == 4)
-        #expect(texts.allSatisfy { !$0.isEmpty })
+        #expect(texts.allSatisfy { !$0.isEmpty }, "\(texts)")
     }
 
     @Test("A14: a window of its own opens in the visible frame of the screen it stands on")

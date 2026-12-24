@@ -15,7 +15,10 @@ struct WaitingOnTheScreenTests {
 
     /// The page asked, the disk had the days before, and the answer is on its way.
     private func keepYesterday(in store: KeelStore) -> Int {
-        let end = OtherMarketBroker.referenceNow.addingTimeInterval(-86_400)
+        keepCandles(in: store, until: OtherMarketBroker.referenceNow.addingTimeInterval(-86_400))
+    }
+
+    private func keepCandles(in store: KeelStore, until end: Date) -> Int {
         let keys = store.market.barLeasesByKey.keys
         for key in keys {
             let length = Double(key.interval.durationSeconds ?? 300)
@@ -80,7 +83,7 @@ struct WaitingOnTheScreenTests {
         await workspace.close()
     }
 
-    @Test("A91: a tile of the gallery without a curve says that it waits, and draws it with the candles that came for a preview")
+    @Test("A91, A102: a tile of the gallery without a curve of today says that it waits, also with the candles of the day before")
     func galleryTiles() async throws {
         let workspace = try await WholeWorkspace(mode: .silent)
         let store = workspace.store
@@ -91,6 +94,9 @@ struct WaitingOnTheScreenTests {
         let tiles = store.tradeGalleryViewModelImmediate().tiles
         #expect(!tiles.isEmpty && tiles.allSatisfy { $0.chartMessage == store.phraseBook.waitingHistory })
         #expect(keepYesterday(in: store) > 0)
+        #expect(store.tradeGalleryViewModelImmediate().tiles.allSatisfy { $0.chartMessage != nil && $0.sparkline.points.isEmpty })
+        // The candles that came for a preview reach into today.
+        #expect(keepCandles(in: store, until: OtherMarketBroker.referenceNow) > 0)
         #expect(store.tradeGalleryViewModelImmediate().tiles.contains { $0.chartMessage == nil && !$0.sparkline.points.isEmpty })
         await workspace.close()
     }

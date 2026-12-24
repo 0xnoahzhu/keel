@@ -343,9 +343,9 @@ struct ChoosingTheMarketTests {
             try await rig.opens { app, store in
                 await comes("the first refusal") { store.firstConnection == .refused(.gatewayProblem(.localNetwork)) }
                 let line = try #require(banner(store)), model = try settings(app)
-                #expect(line.body.hasPrefix("macOS may be asking") && line.after == "Keel keeps trying.")
+                #expect(line.body.hasPrefix("The system may be asking") && line.after == "Keel keeps trying.")
                 let inSettings = try #require(rows(model)["gateway.signedIn"]?.help)
-                #expect(inSettings.hasPrefix("macOS may be asking") && inSettings.contains("Privacy & Security"))
+                #expect(inSettings.hasPrefix("The system may be asking") && inSettings.contains("Privacy & Security"))
                 #expect(line.body.count < 100, "It is one line beside two buttons, and Keel keeps trying stands behind it.")
                 for text in [line.body, inSettings] { #expect(!text.contains("host") && !text.contains("port")) }
                 await rig.gateway.failConnections(with: nil)

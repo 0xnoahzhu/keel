@@ -4004,7 +4004,7 @@
 "gateway.problem.refused" = "IB Gateway refused the connection. Check that it is open, and the port in Settings.";
 "gateway.problem.noAnswer" = "IB Gateway did not answer in time. If its own window asks whether to accept the connection, accept it there.";
 "gateway.problem.unknownName" = "No computer with this host name was found. Check the host in Settings.";
-"gateway.problem.localNetwork" = "macOS may be asking about the local network: click Allow. Otherwise check the network.";
+"gateway.problem.localNetwork" = "The system may be asking about the local network: click Allow. Otherwise check the network.";
 "gateway.problem.endedAtOnce" = "IB Gateway ended the connection at once. Check that it allows this Mac to connect, in its API settings.";
 "gateway.problem.namedNoAccount" = "IB Gateway named no account. Check that it is signed in.";
 "gateway.problem.clientNumberInUse" = "Another program is connected to IB Gateway under client ID %@. Close it, or give Keel another number in Settings.";
@@ -5171,4 +5171,4 @@
 "gateway.typeAddress" = "Type the host and the port of your IB Gateway.";
 "settings.group.address" = "IB Gateway";
 "settings.gateway.former" = "Keel is still connected to the former address.";
-"gateway.problem.localNetwork.here" = "macOS may be asking whether Keel may use your local network: click Allow. If it asks nothing, check the network, and Local Network in System Settings › Privacy & Security.";
+"gateway.problem.localNetwork.here" = "The system may be asking whether Keel may use your local network: click Allow. If it asks nothing, check the network, and Local Network in System Settings › Privacy & Security.";
