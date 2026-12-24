@@ -93,6 +93,11 @@ extension MockGateway {
             refuse(id, reqId, 10197, "No market data during competing live session")
             return
         }
+        if isPriceFarmLost {
+            // Nothing comes before the farm is back.
+            if isSnapshot { later(timing.snapshotEnd, .endSnapshot(session: id, reqId: reqId)) } else { quotesWithoutFarm.insert([id, reqId]) }
+            return
+        }
         if !line.isDelayed {
             send(WireMessage("TickReqParams", ["reqId": reqId, "minTick": "0.01", "bboExchange": "9c0001", "snapshotPermissions": 3]), to: id)
         }

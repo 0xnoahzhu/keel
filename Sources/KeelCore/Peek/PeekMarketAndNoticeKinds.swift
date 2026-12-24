@@ -483,7 +483,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let summary = leg.map {
             StrategyCalculator.evaluate(legs: [$0], spot: spot, iv: optIV ?? 0.0, dte: Double(dte), currentMinuteET: minuteNow, now: moment)
         }
-        let breakeven = summary?.breakevens.first ?? (isCall ? (strike + optAsk) : (strike - optAsk))
+        let breakeven = isAdjusted ? .nan : summary?.breakevens.first ?? (isCall ? (strike + optAsk) : (strike - optAsk))
         let maxLoss = summary?.maxLoss ?? (-contractCost)
 
         let pictureMode = context.contractPictureMode
@@ -597,7 +597,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     label: "Breakeven",
                     line2: PeekStageBuilder.awayText(price: breakeven, from: spot)
                 )
-            ]
+            ].filter { !isAdjusted || $0.id != "be" }
             stage = PeekStageBuilder.buildPriceStage(
                 bars: series.bars,
                 range: .oneDay,
@@ -634,7 +634,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 id: "f-be",
                 label: "Breakeven",
                 value: KeelFormat.averagePrice(breakeven),
-                note: "\(dte) \(dte == 1 ? "day" : "days") left"
+                note: isAdjusted ? context.localizer.format("peek.adjusted", KeelFormat.integer(mult)) : "\(dte) \(dte == 1 ? "day" : "days") left"
             )
         ])
 

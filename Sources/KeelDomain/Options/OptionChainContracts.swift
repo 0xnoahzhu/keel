@@ -25,7 +25,7 @@ extension OptionChainRow {
 
     /// Whether there is such a contract: a row whose contracts the broker named may have one side only.
     public func isListed(_ right: OptionRight) -> Bool {
-        (callContract == nil && putContract == nil) || contract(right) != nil
+        !isBeingLookedUp && ((callContract == nil && putContract == nil) || contract(right) != nil)
     }
 
     /// The same row with other figures: it stays the row of its contracts.
@@ -34,7 +34,8 @@ extension OptionChainRow {
     ) -> OptionChainRow {
         OptionChainRow(
             strike: strike, call: call ?? self.call, put: put ?? self.put, spot: spot, expectedMove: expectedMove,
-            isAdjustedNonStandard: isAdjustedNonStandard, callContract: callContract, putContract: putContract, place: place
+            isAdjustedNonStandard: isAdjustedNonStandard, callContract: callContract, putContract: putContract, place: place,
+            isBeingLookedUp: isBeingLookedUp
         )
     }
 }
@@ -64,8 +65,14 @@ extension OptionChain {
     /// The options whose volatility stands for the whole expiry: those of the strike nearest to `price`. An adjusted contract
     /// delivers something else and says nothing about it.
     public func rowAtTheMoney(price: Double) -> OptionChainRow? {
-        rows.filter { !$0.isAdjustedNonStandard }.min { abs($0.strike - price) < abs($1.strike - price) }
+        rows.filter { !$0.isAdjustedNonStandard && !$0.isBeingLookedUp }.min { abs($0.strike - price) < abs($1.strike - price) }
     }
+
+    /// Whether IBKR has yet to say of some strikes if this expiry has them (`A113`).
+    public var isBeingLookedUp: Bool { rows.contains(where: \.isBeingLookedUp) }
+
+    /// The standard strikes the expiry has, as far as it is known.
+    public var listedStrikes: [Double] { rows.filter { !$0.isAdjustedNonStandard && !$0.isBeingLookedUp }.map(\.strike) }
 
     /// The volatility of the options at the money at `price`: of the call, and where IBKR has none for it of the put. `nil` while
     /// neither has one.

@@ -22,7 +22,46 @@ extension MockGateway {
         }
         // Without IB's servers a request about the market or the account gets no answer at all.
         if isServerLost, !Self.local.contains(request.name) { return }
+        if takesItsTime(request, reqId, on: id) { return }
+        answerAtOnce(request, to: id)
+    }
 
+    static let contractsBeforeItHangs = 60
+
+    /// Questions about options are answered after the pauses of the real Gateway, when `timing` has them.
+    private func takesItsTime(_ request: WireMessage, _ reqId: Int, on id: Int) -> Bool {
+        let contract = request.group("contract") ?? WireMessage("Contract")
+        let pause: Double
+        switch request.name {
+        case "SecDefOptParamsRequest": pause = timing.optionParameters
+        case "ContractDataRequest" where contract.text("secType") == "OPT":
+            let symbol = contract.text("symbol").uppercased()
+            if let end = optionsHangUntil[symbol], end > clock.now {
+                pause = end.timeIntervalSince(clock.now) + timing.optionStrike
+            } else if timing.wholeExpiration > 0, contract.integer("conId") ?? 0 == 0, contract.real("strike") ?? 0 == 0 {
+                optionsHangUntil[symbol] = clock.now.addingTimeInterval(timing.wholeExpiration)
+                contractDetails(request, reqId, on: id, upTo: Self.contractsBeforeItHangs)
+                later(timing.wholeExpiration, .restOfExpiration(session: id, request: request))
+                return true
+            } else {
+                pause = exists(contract, on: id) ? timing.optionStrike : timing.optionRefusal
+            }
+        case "MarketDataRequest" where contract.text("secType") == "OPT":
+            pause = exists(contract, on: id) ? timing.optionQuote : timing.optionRefusal
+            if pause > 0 { quotesToCome.insert([id, reqId]) }
+        default: return false
+        }
+        guard pause > 0 else { return false }
+        later(pause, .option(session: id, request: request))
+        return true
+    }
+
+    private func exists(_ contract: WireMessage, on id: Int) -> Bool {
+        if case .found = market.find(contract, serverVersion: sessions[id]?.version ?? 0, at: clock.now) { true } else { false }
+    }
+
+    func answerAtOnce(_ request: WireMessage, to id: Int) {
+        let reqId = request.integer("reqId") ?? request.integer("orderId") ?? -1
         switch request.name {
         case "StartApiRequest": start(request.integer("clientId") ?? 0, on: id)
         case "ManagedAccountsRequest": send(WireMessage("ManagedAccounts", ["accountsList": accountsList]), to: id)
@@ -38,6 +77,7 @@ extension MockGateway {
             send(WireMessage("FamilyCodes", ["familyCodes": [WireMessage("FamilyCode", ["accountId": market.accountId, "familyCode": ""])]]), to: id)
 
         case "MarketDataRequest": openQuote(request, on: id)
+        case "CancelMarketData" where quotesToCome.remove([id, reqId]) != nil: break
         case "CancelMarketData": if sessions[id]?.quotes.removeValue(forKey: reqId) == nil { unknown(reqId, on: id) }
         case "MarketDepthRequest": openDepth(request, on: id)
         case "CancelMarketDepth": closeDepth(reqId, on: id)
@@ -174,7 +214,8 @@ extension MockGateway {
 
     // MARK: - Contracts
 
-    private func contractDetails(_ request: WireMessage, _ reqId: Int, on id: Int) {
+    /// `from` and `upTo`: a whole expiration comes in two parts, and only the last one has an end.
+    func contractDetails(_ request: WireMessage, _ reqId: Int, on id: Int, from first: Int = 0, upTo last: Int = .max) {
         let contract = request.group("contract") ?? WireMessage("Contract")
         if let bond = bonds[contract.integer("conId") ?? 0]?.group("contract") {
             send(WireMessage("BondContractData", ["reqId": reqId, "contract": bond, "contractDetails": WireMessage("ContractDetails")]), to: id)
@@ -185,8 +226,8 @@ extension MockGateway {
         case .refused(let code, let text):
             refuse(id, reqId, code, text)
         case .found(let found):
-            for instrument in found { send(details(instrument, contract.text("exchange"), reqId), to: id) }
-            send(WireMessage("ContractDataEnd", ["reqId": reqId]), to: id)
+            for instrument in found.dropFirst(first).prefix(last) { send(details(instrument, contract.text("exchange"), reqId), to: id) }
+            if last == .max { send(WireMessage("ContractDataEnd", ["reqId": reqId]), to: id) }
         }
     }
 
@@ -251,6 +292,14 @@ extension MockGateway {
                 send(WireMessage("SecDefOptParameter", [
                     "reqId": reqId, "exchange": venue, "underlyingConId": underlying.id, "tradingClass": chain.tradingClass,
                     "multiplier": "100", "expirations": chain.expirations, "strikes": strikes
+                ]), to: id)
+            }
+            // An adjusted class has a part of its own.
+            let adjusted = market.instruments.values.filter { $0.option?.underlying == underlying.id && $0.tradingClass != chain.tradingClass }
+            for (name, own) in Dictionary(grouping: adjusted, by: \.tradingClass).sorted(by: { $0.key < $1.key }) {
+                send(WireMessage("SecDefOptParameter", [
+                    "reqId": reqId, "exchange": "SMART", "underlyingConId": underlying.id, "tradingClass": name, "multiplier": "100",
+                    "expirations": Set(own.compactMap(\.option?.expiry)).sorted(), "strikes": Set(own.compactMap(\.option?.strike)).sorted()
                 ]), to: id)
             }
         }

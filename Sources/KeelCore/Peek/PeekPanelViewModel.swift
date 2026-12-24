@@ -419,6 +419,8 @@ internal struct PeekBuildContext: Sendable {
 
     /// The line under a last price: the session and the time of now, or since when the price stands still.
     func timeOfLast(_ quote: Quote?) -> String {
+        // A delayed price is not one of now, and IBKR does not say how old it is.
+        if clock.isLive, !isDisconnected, quote?.feedKind.isDelayed == true, quote?.standstill?.since == nil { return localizer.string("phrase.delayed") }
         guard clock.isLive, let standing = quote?.standstill, standing.since != nil else {
             return "\(clock.sessionLabel) \u{00B7} \(clock.formattedTime)"
         }
@@ -435,6 +437,14 @@ internal struct PeekBuildContext: Sendable {
             halted.sessionLabel = localizer.string("trade.halted")
             halted.sessionTooltip = localizer.haltedHelp(symbol)
             return halted
+        }
+        if clock.isLive, !isDisconnected, quote.hasPrice, quote.feedKind.isDelayed, !quote.feedKind.isFrozen {
+            var delayed = column
+            delayed.isFrozen = true
+            delayed.sessionLabel = localizer.string("phrase.delayed")
+            delayed.sessionTooltip = localizer.string("options.help.delayed")
+            delayed.timeText = ""
+            return delayed
         }
         // Beside a dash that never was a price nothing is frozen.
         guard clock.isLive, quote.hasPrice || (isDisconnected && lostText != nil), isDisconnected || quote.feedKind.isFrozen else { return column }

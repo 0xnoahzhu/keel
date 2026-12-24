@@ -224,8 +224,10 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     private func priced(_ leg: StrategyLeg) -> StrategyLeg {
         switch leg.kind {
         case .stock:
-            guard let quote = environment.quote, let last = quote.last ?? spot else { return leg }
-            let isQuoted = quote.bid != nil && quote.ask != nil && !leg.isHeld
+            // In a replay the options have the prices of now, and so has the share beside them.
+            let now = environment.isReplaying ? leadingChain.flatMap { $0.spot > 0 ? $0.spot : nil } : nil
+            guard let quote = environment.quote, let last = now ?? quote.last ?? spot else { return leg }
+            let isQuoted = now == nil && quote.bid != nil && quote.ask != nil && !leg.isHeld
             return .stock(
                 quantity: leg.quantity,
                 price: isQuoted ? quote.midpoint ?? last : last,
@@ -463,7 +465,7 @@ extension StrategyBuilderViewModel {
     /// one of the chain. Nil when the chain is too short to hold the legs apart.
     func legs(of template: StrategyTemplateId) -> [StrategyLeg]? {
         guard let chain, let expiryId, !isExpired(expiryId) else { return nil }
-        let strikes = chain.rows.filter { !$0.isAdjustedNonStandard }.map(\.strike)
+        let strikes = chain.listedStrikes
         guard !strikes.isEmpty else { return nil }
         let found = StrategyCalculator.templates(
             symbol: environment.underlying.symbol,
@@ -487,7 +489,17 @@ extension StrategyBuilderViewModel {
                 dte: leg.dte, expiryId: leg.expiryId, symbol: leg.symbol, multiplier: leg.multiplier
             )
         }) else { return nil }
-        return Set(legs.map(\.mergeKey)).count == legs.count ? legs : nil
+        return Set(legs.map(\.mergeKey)).count == legs.count && !isAnyStrikeOpen(among: legs) ? legs : nil
+    }
+
+    /// A strike that is still being looked up could belong into the template: one between its legs or beside them (`A113`).
+    private func isAnyStrikeOpen(among legs: [StrategyLeg]) -> Bool {
+        guard let chain, chain.isBeingLookedUp else { return false }
+        let places = legs.compactMap(\.strike) + [chain.spot]
+        guard let low = places.min(), let high = places.max() else { return false }
+        let listed = chain.listedStrikes
+        let (from, to) = (listed.last { $0 < low } ?? 0, listed.first { $0 > high } ?? .infinity)
+        return chain.rows.contains { $0.isBeingLookedUp && $0.strike > from && $0.strike < to }
     }
 
     public mutating func clear() -> StrategyNote? {
@@ -840,7 +852,7 @@ extension StrategyBuilderViewModel {
                 ),
                 disabledReason: chain == nil ? t("options.loading") : expiredReason(expiryId)
                     ?? ((chain?.spot ?? 0) <= 0 ? environment.priceRefusal ?? t("options.template.noPrice", environment.underlying.symbol)
-                        : legs(of: id) == nil ? t("options.template.tooShort") : nil)
+                        : legs(of: id) == nil ? t(chain?.isBeingLookedUp == true ? "options.template.lookedUp" : "options.template.tooShort") : nil)
             )
         }
     }

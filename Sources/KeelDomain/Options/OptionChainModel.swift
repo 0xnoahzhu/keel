@@ -531,6 +531,8 @@ public struct OptionChainRow: Sendable, Hashable, Codable {
     /// What the row is called by in the table: its strike, and for an adjusted contract beside the standard ones the next number
     /// above it (`beside`), so that two rows of one strike are two rows.
     public let place: Double
+    /// Whether this expiry has the strike is not known yet (`A113`): nothing can be bought here, and nothing counts with it.
+    public let isBeingLookedUp: Bool
 
     public init(
         strike: Double,
@@ -541,8 +543,10 @@ public struct OptionChainRow: Sendable, Hashable, Codable {
         isAdjustedNonStandard: Bool = false,
         callContract: Contract? = nil,
         putContract: Contract? = nil,
-        place: Double? = nil
+        place: Double? = nil,
+        isBeingLookedUp: Bool = false
     ) {
+        self.isBeingLookedUp = isBeingLookedUp
         self.callContract = callContract
         self.putContract = putContract
         self.place = place ?? strike
@@ -614,8 +618,10 @@ public struct OptionChain: Sendable, Hashable, Codable {
         if let atmIndex, rows.indices.contains(atmIndex) {
             self.atmIndex = atmIndex
         } else if !rows.isEmpty {
-            var best = rows.firstIndex { !$0.standsBeside } ?? 0
-            for i in 1..<rows.count where !rows[i].standsBeside {
+            let counted = rows.contains { !$0.standsBeside && !$0.isBeingLookedUp }
+                ? rows.indices.filter { !rows[$0].standsBeside && !rows[$0].isBeingLookedUp } : rows.indices.filter { !rows[$0].standsBeside }
+            var best = counted.first ?? 0
+            for i in counted {
                 if abs(rows[i].strike - spot) < abs(rows[best].strike - spot) {
                     best = i
                 }
@@ -838,6 +844,7 @@ extension OptionChainRow {
         callContract = row.callContract
         putContract = row.putContract
         place = row.place
+        isBeingLookedUp = row.isBeingLookedUp
     }
 }
 
@@ -885,7 +892,7 @@ extension OptionChainQuote {
             bid: old.bid, ask: old.ask, mid: old.mid, last: old.last, mark: old.mark, impliedVolatility: old.impliedVolatility,
             delta: old.delta, gamma: old.gamma, theta: old.theta, vega: old.vega, openInterest: old.openInterest, volume: old.volume,
             heldQuantity: heldQuantity, hasWorkingOrder: hasWorkingOrder, isAdjustedNonStandard: isAdjustedNonStandard
-        ).standing(since: old.standingSince)
+        ).standing(since: old.standingSince).delayed(old.isDelayed)
     }
 }
 

@@ -85,6 +85,8 @@ public struct StrikeLines: Sendable, Hashable {
     public let wanted: Int
     /// The ceiling Keel keeps to at the moment.
     public let ceiling: Int
+    /// Why IBKR gives no price of them, when it is the subscription.
+    public var refusal: BrokerError?
 }
 
 extension MarketHub {
@@ -218,8 +220,13 @@ extension MarketHub {
         guard !shown.isEmpty else { return nil }
         let without = contractIdsWithoutLine[.quote] ?? []
         return StrikeLines(
-            live: shown.filter { linePlan.lined.contains($0) && !without.contains($0) }.count, wanted: shown.count,
-            ceiling: marketDataLinesLimit
+            live: shown.filter { id in
+                guard linePlan.lined.contains(id), !without.contains(id), let quote = quote(contractId: id).value else { return false }
+                return !quote.awaitsPrices && !quote.feedKind.isDelayed && !quote.feedKind.isFrozen
+            }.count, wanted: shown.count,
+            ceiling: marketDataLinesLimit, refusal: shown.lazy.compactMap { self.quoteRefusal(contractId: $0) }.first { error in
+                if case .gatewayError(let code, _) = error { PriceReason.subscriptionCodes.contains(code) } else { false }
+            }
         )
     }
 }
@@ -284,7 +291,7 @@ extension MarketHub {
 
     private func strikesInTurn() -> [Contract] {
         let now = clock.now
-        let new = linePlan.strikesWithoutLine.filter { linePlan.askedOnce[$0.id] == nil }
+        let new = linePlan.strikesWithoutLine.filter { linePlan.askedOnce[$0.id] == nil && !isBeingLookedUp($0) }
         let old = linePlan.strikesWithoutLine
             .filter { linePlan.askedOnce[$0.id].map { now.timeIntervalSince($0) >= LinePlan.secondsUntilAskedAgain } ?? false }
             .sorted { (linePlan.askedOnce[$0.id] ?? now) < (linePlan.askedOnce[$1.id] ?? now) }
@@ -292,12 +299,19 @@ extension MarketHub {
         return Array((new + strikesNearTheMoney() + old).filter { seen.insert($0.id).inserted }.prefix(LinePlan.strikesInTurn))
     }
 
+    /// The expiry may not have this strike: a one-time quote for it would only be refused (`A113`).
+    private func isBeingLookedUp(_ contract: Contract) -> Bool {
+        guard let option = contract.option,
+              let rows = chainReadings[OptionChainKey(symbol: contract.symbol, expiry: option.expiry)]?.value?.chain.rows else { return false }
+        return rows.contains { $0.isBeingLookedUp && $0.strike == option.strike }
+    }
+
     /// The options around the price that have no figure and that nobody has asked for yet, nearest first.
     private func strikesNearTheMoney() -> [Contract] {
         chainsInUse.sorted { $0.expiry < $1.expiry }.flatMap { key -> [Contract] in
             guard case .ready(let snapshot, _)? = chainReadings[key], !snapshot.rows.isEmpty else { return [] }
             let spot = quote(symbol: key.symbol).value?.last ?? snapshot.spot
-            let near = snapshot.rows.filter { !$0.isAdjustedNonStandard }.sorted { abs($0.strike - spot) < abs($1.strike - spot) }
+            let near = snapshot.rows.filter { !$0.isAdjustedNonStandard && !$0.isBeingLookedUp }.sorted { abs($0.strike - spot) < abs($1.strike - spot) }
             return near.prefix(2 * LinePlan.strikesNearTheMoney + 1).flatMap { row -> [Contract] in
                 [(row.call, OptionRight.call), (row.put, .put)].compactMap { quote, right in
                     guard !quote.hasFigures,

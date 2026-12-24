@@ -1350,7 +1350,9 @@ extension KeelStore {
         case .openTicket(let contract, let side):
             await openOrderTicket(for: contract, side: side)
         case .addAlert(let contract):
-            openSheet("alertwin", argument: contract.kind == .option ? contract.id : contract.symbol)
+            // Without a price it was never seen by the store (`PRF-fates-9`).
+            if contract.kind == .option { takeOver(contract) }
+            openSheet("alertwin", argument: (contract.kind == .option ? AlertWindowRequest.option(contractId: contract.id) : .symbol(contract.symbol)).argument)
         case .reviewExercise(let contract):
             return await openExerciseReview(contract)
         case .openChain(let symbol):

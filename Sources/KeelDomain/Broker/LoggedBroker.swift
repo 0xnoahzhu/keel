@@ -260,6 +260,28 @@ extension LoggingBroker {
         }
     }
 
+    public func optionChainUpdates(underlying: String, expiryId: String) -> AsyncThrowingStream<OptionChainSnapshot, any Error> {
+        let (stream, continuation) = AsyncThrowingStream<OptionChainSnapshot, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let question = Task {
+            do {
+                _ = try await asked(
+                    "optionChain", ["symbol": underlying, "expiry": expiryId],
+                    { (last: OptionChain?) in ["found": last?.listedStrikes.count, "open": last?.rows.count(where: \.isBeingLookedUp)] }
+                ) {
+                    var last: OptionChain?
+                    for try await snapshot in base.optionChainUpdates(underlying: underlying, expiryId: expiryId) {
+                        last = snapshot.chain
+                        continuation.yield(snapshot)
+                    }
+                    return last
+                }
+                continuation.finish()
+            } catch { continuation.finish(throwing: error) }
+        }
+        continuation.onTermination = { _ in question.cancel() }
+        return stream
+    }
+
     public func calculateOptionModel(
         contract: Contract, optionPrice: Double?, impliedVol: Double?, spot: Double
     ) async throws -> OptionModelQuote {

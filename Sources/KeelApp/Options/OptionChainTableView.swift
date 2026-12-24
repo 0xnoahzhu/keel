@@ -96,8 +96,11 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
 
     public var rows: OptionChainRows {
         didSet {
+            // Strikes that this expiry does not have go while the others are being read (`A113`): what is looked at stays where it is.
+            let anchor = rows.strikes == oldValue.strikes && rows.spotIndex == oldValue.spotIndex ? nil : anchor(in: oldValue)
             documentView.rows = rows
             updateDocumentFrame()
+            if let anchor { hold(anchor) }
             needsDisplay = true
         }
     }
@@ -245,6 +248,40 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
 
         scrollToMiddle(rowAt: rows.spotIndex ?? rows.openingIndex ?? (rows.count / 2))
         openedAt = (rank, scrollView.contentView.bounds.minY)
+    }
+
+    /// The row that must not move, and where its top stands in sight: the one under the pointer, else the line of the price, else the first
+    /// in sight that is still there.
+    private func anchor(in old: OptionChainRows) -> (strike: Double?, y: CGFloat)? {
+        let shown = scrollView.contentView.bounds
+        guard shown.height > 0, !old.isEmpty, !rows.isEmpty else { return nil }
+        func top(_ index: Int) -> CGFloat { documentView.rowFrame(at: index).minY - shown.minY }
+        func isInSight(_ index: Int) -> Bool { top(index) + Self.rowHeight > 0 && top(index) < shown.height }
+        let left = Set(rows.strikes)
+        if let pointer = documentView.pointerRow, old.indices.contains(pointer), isInSight(pointer), pointer != old.spotIndex {
+            // When it goes itself, the next one that stays comes under the pointer.
+            let near = old.indices.sorted { abs($0 - pointer) < abs($1 - pointer) }
+            if let stays = near.lazy.first(where: { old.strike(at: $0).map(left.contains) ?? false }), let strike = old.strike(at: stays) {
+                return (strike, stays == pointer || !isInSight(stays) ? top(stays) : top(pointer))
+            }
+        }
+        if let spot = old.spotIndex, rows.spotIndex != nil, isInSight(spot) { return (nil, top(spot)) }
+        return old.indices.first { isInSight($0) && (old.strike(at: $0).map(left.contains) ?? false) }.flatMap { index in
+            old.strike(at: index).map { ($0, top(index)) }
+        }
+    }
+
+    private func hold(_ anchor: (strike: Double?, y: CGFloat)) {
+        guard let index = anchor.strike.map({ rows.index(ofStrike: $0) }) ?? rows.spotIndex else { return }
+        let shown = scrollView.contentView.bounds
+        let y = min(max(0, documentView.rowFrame(at: index).minY - anchor.y), max(0, documentView.frame.height - shown.height))
+        guard abs(y - shown.minY) > 0.5 else { return }
+        isJumping = true
+        defer { isJumping = false }
+        scrollView.contentView.scroll(to: CGPoint(x: 0, y: y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        // Nobody has scrolled: a better place that becomes known later still counts.
+        if abs(openedAt.y - shown.minY) < 1 { openedAt.y = y }
     }
 
     /// Brings the row of `strike` to the middle; false while it is not there yet.
@@ -446,7 +483,7 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
 // MARK: - Scrollable Chain Document View (`.op-body`)
 
 @MainActor
-private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
+final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
     enum HoverTarget: Equatable {
         case optionCell(rowIndex: Int, right: OptionRight, colIndex: Int)
         case spotBuy
@@ -487,6 +524,15 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
 
     private var hoverTarget: HoverTarget?
     private var trackingAreaRef: NSTrackingArea?
+    /// Where the pointer stands in the table that is seen, whatever is scrolled below it.
+    var pointer: CGPoint?
+
+    /// The row under the pointer.
+    var pointerRow: Int? {
+        guard let pointer, let clip = enclosingScrollView?.contentView else { return nil }
+        let place = Int(floor((pointer.y + clip.bounds.minY - 2) / OptionChainTableView.rowHeight))
+        return rows.indices.contains(place) ? place : nil
+    }
 
     init(
         columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]),
@@ -724,6 +770,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
 
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
+        pointer = CGPoint(x: pt.x, y: pt.y - (enclosingScrollView?.contentView.bounds.minY ?? 0))
         let hit = hitTestPoint(pt)
         toolTip = hit.tip
         if hit.hover != hoverTarget {
@@ -734,6 +781,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
 
     override func mouseExited(with event: NSEvent) {
         toolTip = nil
+        pointer = nil
         if hoverTarget != nil {
             hoverTarget = nil
             needsDisplay = true
@@ -995,7 +1043,8 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
             in: textR,
             font: strikeFont,
             // Beside a preview the column has no room for `Adj`: the strike has its color then.
-            color: row.tags.last?.id == .adjusted && tags.last?.tag.id != .adjusted ? theme.warning : theme.text,
+            color: row.isBeingLookedUp ? theme.muted
+                : row.tags.last?.id == .adjusted && tags.last?.tag.id != .adjusted ? theme.warning : theme.text,
             alignment: .left
         )
     }

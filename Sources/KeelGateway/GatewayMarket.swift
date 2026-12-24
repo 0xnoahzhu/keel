@@ -16,7 +16,7 @@ public enum GatewayMarket {
     ///   - rehearsal: a run of the hidden hand on the mock gateway of this Mac. It gets no transport to any other place.
     public static func broker(
         place: GatewayPlace, isReadOnly: Bool, isForced: Bool, autoReconnect: Bool, clock: any KeelClock, log: KeelLog,
-        lastMinutes: (any LastMinutesKeeper)? = nil, rehearsal: Rehearsal? = nil
+        lastMinutes: (any LastMinutesKeeper)? = nil, listings: (any OptionListingKeeper)? = nil, rehearsal: Rehearsal? = nil
     ) -> any KeelBroker & BrokerGatewayControl {
         var session = IBClientConfiguration()
         session.isReadOnly = isReadOnly
@@ -35,6 +35,6 @@ public enum GatewayMarket {
             },
             configuration: session, clock: clock, log: log, lastMinutes: lastMinutes
         )
-        return IBBroker(client: client, configuration: configuration)
+        return IBBroker(client: client, configuration: configuration, listingKeeper: listings)
     }
 }

@@ -139,10 +139,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         log.write(.gateway, "market", ["market": "gateway", "hasAddress": choice.place != nil, "viewOnly": choice.isReadOnly, "forced": isForcedToRead])
         // The file of the settings is read by the store; of it, only this has to be known now.
         let autoReconnect = (try? await disk.readJSON(KeelSettings.self, at: disk.settingsFileURL))??.autoReconnect ?? true
+        let listings = OptionListingStore(diskStore: disk)
         let make = customGatewayBroker ?? { [rehearsal] place, isReadOnly, isForced, autoReconnect, clock, log in
             GatewayMarket.broker(
                 place: place, isReadOnly: isReadOnly, isForced: isForced, autoReconnect: autoReconnect, clock: clock, log: log, lastMinutes: minutes,
-                rehearsal: rehearsal
+                listings: listings, rehearsal: rehearsal
             )
         }
         let broker = make(place, choice.isReadOnly, isForcedToRead, autoReconnect, clock, log)

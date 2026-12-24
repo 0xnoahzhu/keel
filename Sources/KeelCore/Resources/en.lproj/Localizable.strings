@@ -5172,3 +5172,9 @@
 "settings.group.address" = "IB Gateway";
 "settings.gateway.former" = "Keel is still connected to the former address.";
 "gateway.problem.localNetwork.here" = "The system may be asking whether Keel may use your local network: click Allow. If it asks nothing, check the network, and Local Network in System Settings › Privacy & Security.";
+
+/* A113 */
+"options.strike.lookedUp" = "Asking IBKR whether this expiry has the strike…";
+"options.template.lookedUp" = "The strikes around it are still being looked up.";
+"options.closed.help" = "Options trade in the regular hours only. These prices are the last ones.";
+"peek.adjusted" = "adjusted, stands for %@ shares";

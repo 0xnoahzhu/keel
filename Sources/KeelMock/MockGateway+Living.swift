@@ -285,6 +285,14 @@ extension MockGateway {
             notify(message.0, message.1)
         }
         isPriceFarmLost = !isConnected
+        if isConnected {
+            for place in quotesWithoutFarm.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
+                guard let line = sessions[place[0]]?.quotes[place[1]] else { continue }
+                send(WireMessage("MarketDataType", ["reqId": place[1], "marketDataType": line.isDelayed ? 3 : 1]), to: place[0])
+                sendQuote(place[1], line, to: place[0], parts: QuotePart.all)
+            }
+            quotesWithoutFarm = []
+        }
         setQuiet(!isConnected)
     }
 

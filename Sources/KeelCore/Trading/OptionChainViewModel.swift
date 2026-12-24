@@ -233,6 +233,8 @@ public struct OptionStrikeRow: Sendable, Hashable, Identifiable {
     /// From the outside in: Bid and Ask stand beside the strike.
     public let calls: [OptionCell]
     public let puts: [OptionCell]
+    /// Whether the expiry has this strike is not known yet: the row is pale and cannot be used (`A113`).
+    public var isBeingLookedUp = false
 }
 
 /// The line of the current price, with the shares of the strategy.
@@ -446,18 +448,24 @@ extension OptionChainViewModel {
 
     private mutating func findAdjusted() {
         guard let place = adjustedToFind, let chain else { return }
-        adjustedToFind = nil
         // An adjusted contract is never added, and least of all the standard one of its strike in its place.
         if legToAdd == place { legToAdd = nil }
-        guard place.expiryCode == expiryId, let row = chain.rows.first(where: {
+        guard place.expiryCode == expiryId else {
+            adjustedToFind = nil
+            return
+        }
+        let row = chain.rows.first {
             abs($0.strike - place.strike) < 1e-6 && $0.contract(place.right)?.option?.tradingClass == place.tradingClass
-        }) else { return }
-        cursor?.strike = row.place
+        }
+        // It can still be among those that are being looked up.
+        guard row != nil || !chain.isBeingLookedUp else { return }
+        adjustedToFind = nil
+        if let row { cursor?.strike = row.place }
     }
 
     /// `Add to Strategy` of the preview: one contract, long, as after a click on its ask. Another expiry chosen meanwhile gives it up.
     private mutating func addRequestedLeg() {
-        guard let place = legToAdd, chain != nil else { return }
+        guard let place = legToAdd, let chain, chain.row(at: place.strike)?.isBeingLookedUp != true else { return }
         legToAdd = nil
         guard place.expiryCode == expiryId else { return }
         clickCell(strike: place.strike, right: place.right, side: .buy)
@@ -619,7 +627,18 @@ extension OptionChainViewModel {
             notices.append(TicketNotice(t("phrase.delayed"), isRefusal: false))
             noticeHelps[t("phrase.delayed")] = t("options.help.delayed")
         }
-        if let lines = environment.strikeLines, lines.live < lines.wanted, !environment.isReplaying, environment.frozenSince == nil {
+        // The hours of the options are those of the regular session.
+        if !environment.isReplaying, environment.frozenSince == nil, environment.schedule.session(at: environment.now) != .regular {
+            notices.append(TicketNotice(t("strip.closedTag"), isRefusal: false))
+            noticeHelps[t("strip.closedTag")] = t("options.closed.help")
+        }
+        if let lines = environment.strikeLines, lines.live == 0, let refusal = lines.refusal, !environment.isReplaying, environment.frozenSince == nil {
+            let text = environment.localizer.words(.refused(refusal))
+            notices.append(TicketNotice(text, isRefusal: false))
+            noticeHelps[text] = environment.localizer.sentence(.refused(refusal), now: environment.now)
+        }
+        // Where nothing moves the words would only be wrong: the marks beside them say why.
+        if let lines = environment.strikeLines, lines.live > 0, lines.live < lines.wanted, !environment.isReplaying, environment.frozenSince == nil {
             let text = t("options.lines", String(lines.live), String(lines.wanted))
             notices.append(TicketNotice(text, isRefusal: false))
             noticeHelps[text] = t("options.lines.help", String(lines.ceiling))
@@ -707,8 +726,8 @@ extension OptionChainViewModel {
             working: Set(environment.workingOrders.filter { $0.status.isWorking }.flatMap { order in
                 [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
             }),
-            firstInside: chain.rows.firstIndex(where: \.isInsideExpectedMove),
-            lastInside: chain.rows.lastIndex(where: \.isInsideExpectedMove),
+            firstInside: chain.rows.firstIndex { $0.isInsideExpectedMove && !$0.isBeingLookedUp },
+            lastInside: chain.rows.lastIndex { $0.isInsideExpectedMove && !$0.isBeingLookedUp },
             // Around the price an expiry has finer steps than far from it: the finest one says how a strike is written.
             decimals: chain.rows.map { Self.strikeDecimals(step: $0.strike) }.max() ?? 0,
             cursor: isFocused ? currentCursor : nil,
@@ -747,7 +766,7 @@ extension OptionChainViewModel {
             let leg = StrategyLeg.option(right: right, strike: row.strike, quantity: 1, expiryId: context.expiry.id)
             let inStrategy = row.isAdjustedNonStandard ? 0 : context.legs[leg.mergeKey] ?? 0
             let cells = (right == .call ? Self.callOrder(context.columns) : context.columns).map { column in
-                cell(
+                row.isBeingLookedUp ? unknownCell(column, quote, isInTheMoney: right == .call ? row.isCallInTheMoney : row.isPutInTheMoney) : cell(
                     column,
                     quote: quote,
                     name: name,
@@ -774,17 +793,30 @@ extension OptionChainViewModel {
         if row.isAdjustedNonStandard || row.call.isAdjustedNonStandard || row.put.isAdjustedNonStandard {
             tags.append(OptionStrikeTag(id: .adjusted, text: t("options.tag.adjusted"), help: t("options.tag.adjustedHelp")))
         }
+        // The band runs from the first listed strike inside the move to the last one: a row in doubt has no end of it.
+        let isInside = row.isBeingLookedUp
+            ? index > context.firstInside ?? .max && index < context.lastInside ?? .min : row.isInsideExpectedMove
         return OptionStrikeRow(
             id: row.place,
             strikeText: KeelFormat.decimal(row.strike, decimals: context.decimals),
             tags: tags,
             isAtTheMoney: index == context.chain.atmIndex,
-            isInsideExpectedMove: row.isInsideExpectedMove,
+            isInsideExpectedMove: isInside,
             isFirstInside: index == context.firstInside,
             isLastInside: index == context.lastInside,
-            help: row.isInsideExpectedMove ? t("options.insideMove", context.day) : nil,
+            help: row.isBeingLookedUp ? t("options.strike.lookedUp") : isInside ? t("options.insideMove", context.day) : nil,
             calls: call.cells,
-            puts: put.cells
+            puts: put.cells,
+            isBeingLookedUp: row.isBeingLookedUp
+        )
+    }
+
+    /// A cell of a strike that may not exist: a price that has come is shown, and nothing can be clicked.
+    private func unknownCell(_ column: OptionChainColumn, _ quote: OptionChainQuote, isInTheMoney: Bool) -> OptionCell {
+        let known = cell(column, quote: quote, name: "", legQuantity: 0, isInTheMoney: isInTheMoney, isCursor: false)
+        return OptionCell(
+            id: column, text: known.text == KeelFormat.emDash ? "\u{2026}" : known.text, legText: nil, legHelp: nil, isInTheMoney: isInTheMoney,
+            isCursor: false, help: t("options.strike.lookedUp"), legSide: nil, isStanding: true
         )
     }
 
@@ -919,7 +951,7 @@ extension OptionChainViewModel {
 
     /// The menu of one contract: the option ticket, the strategy, an alert, exercise.
     public func menu(strike: Double, right: OptionRight) -> [OptionContractMenuItem] {
-        guard let contract = contract(strike: strike, right: right) else { return [] }
+        guard let contract = contract(strike: strike, right: right), chain?.row(at: strike)?.isBeingLookedUp != true else { return [] }
         let name = phrases.contractName(contract)
         let gate = environment.gate.isAllowed ? nil : environment.gate.reason
         let probe = StrategyLeg.option(right: right, strike: strike, quantity: 1, expiryId: contract.option?.expiry)
@@ -990,8 +1022,8 @@ extension OptionChainViewModel {
 
     /// The cursor, or the Ask of the call at the money before it was moved.
     var currentCursor: OptionChainCursor? {
-        guard let chain, !chain.rows.isEmpty else { return nil }
-        if let cursor, chain.row(at: cursor.strike) != nil { return cursor }
+        guard let chain, chain.rows.contains(where: { !$0.isBeingLookedUp }) else { return nil }
+        if let cursor, chain.row(at: cursor.strike)?.isBeingLookedUp == false { return cursor }
         return OptionChainCursor(strike: chain.rows[chain.atmIndex].place, cell: cursor?.cell ?? .callAsk)
     }
 
@@ -1020,7 +1052,9 @@ extension OptionChainViewModel {
         switch event.key {
         case .arrowUp, .arrowDown:
             let index = chain.rows.firstIndex { $0.place == next.strike } ?? chain.atmIndex
-            next.strike = chain.rows[min(max(index + (event.key == .arrowDown ? 1 : -1), 0), chain.rows.count - 1)].place
+            // Over the strikes that may not exist to the next one that does.
+            let beyond = event.key == .arrowDown ? Array(chain.rows.indices.suffix(from: index).dropFirst()) : chain.rows.indices.prefix(index).reversed()
+            if let found = beyond.first(where: { !chain.rows[$0].isBeingLookedUp }) { next.strike = chain.rows[found].place }
             cursor = next
             return .handled
         case .return:

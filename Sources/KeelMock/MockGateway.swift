@@ -40,6 +40,16 @@ public actor MockGateway {
         public var depthStart = 0.0
         /// From a one-time quote to the word that nothing more comes. The figures come at once; IB says up to eleven seconds.
         public var snapshotEnd = 0.0
+        /// Until the strikes and expirations of a stock's options come.
+        public var optionParameters = 0.0
+        /// From a question for the options at one strike to the answer, and to the word that there is no such strike (200).
+        public var optionStrike = 0.0
+        public var optionRefusal = 0.0
+        /// From the request for the quote of an option to its first tick.
+        public var optionQuote = 0.0
+        /// A question for a whole expiration gives sixty contracts and then nothing for so long, and as long every question about the options
+        /// of the same stock hangs (`GATEWAY-FACTS.md`, Dec 24 2026).
+        public var wholeExpiration = 0.0
 
         public init() {}
 
@@ -57,6 +67,11 @@ public actor MockGateway {
             timing.restart = 20
             timing.depthStart = 6
             timing.snapshotEnd = 11
+            timing.optionParameters = 1.8
+            timing.optionStrike = 2
+            timing.optionRefusal = 1.4
+            timing.optionQuote = 2.1
+            timing.wholeExpiration = 71
             return timing
         }()
     }
@@ -282,7 +297,15 @@ public actor MockGateway {
         case startDepth(session: Int, reqId: Int)
         case endSnapshot(session: Int, reqId: Int)
         case commission(WireFill)
+        case option(session: Int, request: WireMessage)
+        case restOfExpiration(session: Int, request: WireMessage)
     }
+
+    /// Until when the questions about the options of a stock hang, by its symbol.
+    var optionsHangUntil: [String: Date] = [:]
+    /// Quotes of options that were asked for and have not begun, and lines that wait for the farm, by session and number.
+    var quotesToCome: Set<[Int]> = []
+    var quotesWithoutFarm: Set<[Int]> = []
 
     public init(
         _ scenario: WireScenario, serverVersion: Int = 228, clock: any KeelClock, timing: Timing = .immediate, limits: Limits = Limits()
@@ -601,6 +624,12 @@ public actor MockGateway {
             if sessions[session] != nil { send(WireMessage("TickSnapshotEnd", ["reqId": reqId]), to: session) }
         case .commission(let fill):
             tellCommission(fill)
+        case .option(let session, let request):
+            let isQuote = request.name == "MarketDataRequest"
+            guard sessions[session] != nil, !isQuote || quotesToCome.remove([session, request.integer("reqId") ?? 0]) != nil else { return }
+            answerAtOnce(request, to: session)
+        case .restOfExpiration(let session, let request):
+            if sessions[session] != nil { contractDetails(request, request.integer("reqId") ?? 0, on: session, from: Self.contractsBeforeItHangs) }
         }
     }
 

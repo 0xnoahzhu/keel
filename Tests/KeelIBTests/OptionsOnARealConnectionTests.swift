@@ -189,7 +189,7 @@ struct OptionsOnARealConnectionTests {
         }
         let desk = try await Desk(scenario, expiry: expiry)
         desk.open()
-        try await desk.until("the chain is there") { desk.chain?.rows.isEmpty == false }
+        try await desk.until("the chain is there") { desk.chain.map { !$0.rows.isEmpty && !$0.isBeingLookedUp } ?? false }
         var page = desk.page
         #expect(page.header.impliedVolatilityValue == nil && page.header.expectedMoveValue == nil)
         #expect(page.expiryStrip(width: 4_000).chips.allSatisfy { $0.moveText == KeelFormat.emDash })
@@ -239,7 +239,7 @@ struct OptionsOnARealConnectionTests {
         let (scenario, expiry) = try Self.scenario()
         let desk = try await Desk(scenario, expiry: expiry)
         desk.open()
-        try await desk.until("the chain is there") { desk.chain?.rows.isEmpty == false }
+        try await desk.until("the chain is there") { desk.chain.map { !$0.rows.isEmpty && !$0.isBeingLookedUp } ?? false }
         let far = try #require(desk.chain?.rows.first { $0.call.bid == nil && $0.call.last == nil }?.callContract)
         desk.close()
         desk.store.previewOptionContract(far)
@@ -253,6 +253,37 @@ struct OptionsOnARealConnectionTests {
             }
         }
         #expect(desk.store.market.needs(for: .peek).contains(.quote(far)))
+        await desk.end()
+    }
+
+    @Test("A delayed price is marked in the preview and has no time of now, as in the table beside it (PRF-chain-1)")
+    func delayedInThePreview() async throws {
+        let (base, expiry) = try Self.scenario()
+        var scenario = base
+        for id in scenario.instruments.keys { scenario.instruments[id]?.access = .delayed }
+        let desk = try await Desk(scenario, expiry: expiry)
+        let held = try #require(desk.store.livePositions.first { $0.contract.kind != .option })
+        await desk.store.navigate(to: .portfolio)
+        desk.store.setSelection(.position(id: held.id))
+        desk.store.openPeek()
+        try await desk.until("the delayed price is there") {
+            desk.store.updatePeekMarketNeeds()
+            return desk.store.market.quote(held.contract).value.map { $0.feedKind.isDelayed && $0.last != nil } ?? false
+        }
+        let column = try #require(desk.store.peekPanelViewModel().head.quoteColumn)
+        #expect(column.sessionLabel == "Delayed" && column.isFrozen && column.timeText.isEmpty, "\(column)")
+        await desk.end()
+    }
+
+    @Test("Add Alert\u{2026} on an option of the chain that has no price yet opens the window (PRF-fates-9)")
+    func alertWithoutPrice() async throws {
+        let (scenario, expiry) = try Self.scenario()
+        let desk = try await Desk(scenario, expiry: expiry)
+        let option = try Contract.option(underlying: "AAPL", expiry: expiry, strike: 230, right: .call)
+        await desk.store.perform(.addAlert(option))
+        let argument = try #require(desk.store.overlays.sheet?.argument)
+        #expect(AlertWindowRequest(argument: argument) == .option(contractId: option.id))
+        #expect(AlertWindowViewModel(request: .option(contractId: option.id), store: desk.store)?.subject.contract?.id == option.id)
         await desk.end()
     }
 
@@ -386,7 +417,7 @@ struct OptionsOnARealConnectionTests {
         let held = try #require(desk.store.effectivePositions.first { $0.contract.option?.tradingClass == "AAPL1" }).contract
         desk.open([held])
         func chain() -> OptionChain? { desk.store.market.chain("AAPL", expiry: expiry).value?.chain }
-        try await desk.until("the chain is there") { chain()?.rows.isEmpty == false }
+        try await desk.until("the chain is there") { chain().map { !$0.rows.isEmpty && !$0.isBeingLookedUp } ?? false }
         #expect(chain()?.rows.count == 2)
         #expect(chain()?.rows.allSatisfy { $0.isAdjustedNonStandard && !$0.standsBeside } == true)
         let before = try #require(chain()?.quote(of: held)?.ask)

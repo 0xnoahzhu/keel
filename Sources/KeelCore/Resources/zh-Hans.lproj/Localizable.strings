@@ -5172,3 +5172,9 @@
 "settings.group.address" = "IB Gateway";
 "settings.gateway.former" = "Keel 仍连接着之前的地址。";
 "gateway.problem.localNetwork.here" = "系统可能正在询问是否允许 Keel 使用本地网络：请点按“允许”。如果没有询问，请检查网络，以及“系统设置 › 隐私与安全性 › 本地网络”。";
+
+/* A113 */
+"options.strike.lookedUp" = "正在向 IBKR 查询这个到期日有没有这个行权价…";
+"options.template.lookedUp" = "附近的行权价还在查询中。";
+"options.closed.help" = "期权只在常规交易时段交易，这些是最后的价格。";
+"peek.adjusted" = "调整后的合约，对应 %@ 股";

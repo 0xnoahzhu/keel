@@ -72,6 +72,27 @@ struct LinesByPlaceTests {
         #expect(Self.live(budget) == ["ALERT", "ORDER"])
     }
 
+    @Test("A quote that IBKR refuses for good gives its line to the next one, is not ended, and is asked for anew with a new reader or connection")
+    func refusedForGood() {
+        var next: Int32 = 0
+        func number() -> Int32 { next += 1; return next }
+        var budget = Self.budget(lines: 1)
+        _ = budget.rank(Self.places(["A": QuotePlace(.page), "B": QuotePlace(.strikes)]), allocateReqId: number)
+        for symbol in ["A", "B"] { _ = budget.acquireQuote(target: Self.target(symbol), allocateReqId: number) }
+        #expect(Self.live(budget) == ["A"])
+        let refused = budget.refuseQuote(target: Self.target("A"), allocateReqId: number)
+        #expect(refused.ended == 1 && refused.requests.count == 1 && Self.live(budget) == ["B"])
+        // Its reader goes: there is nothing to end.
+        var other = budget
+        #expect(other.releaseQuote(target: Self.target("A"), allocateReqId: number).isEmpty)
+        #expect(other.buildFullRestoreReplayRequests(allocateReqId: number).count == 1)
+        _ = budget.releaseQuote(target: Self.target("B"), allocateReqId: number)
+        #expect(Self.live(budget).isEmpty)
+        var again = budget
+        #expect(again.buildFullRestoreReplayRequests(allocateReqId: number).count == 1 && Self.live(again) == ["A"])
+        #expect(budget.acquireQuote(target: Self.target("A"), allocateReqId: number).wireRequests.count == 1 && Self.live(budget) == ["A"])
+    }
+
     @Test("After a new connection the highest place is asked for first")
     func restoredInOrder() {
         var next: Int32 = 0
@@ -150,9 +171,9 @@ struct PlacesInTheHubTests {
 
             // 20 lines: one for the stock, two for the strip, two for the legs, fifteen for strikes.
             #expect(hub.linePlan.strikesWithoutLine.map(\.id) == shown.dropFirst(15).map(\.id))
-            #expect(hub.strikeLines == StrikeLines(live: 15, wanted: shown.count, ceiling: 20))
             let kept = [BrokerRig.apple] + strip + farLeg + shown.prefix(15)
             try await rig.until("all of them have prices") { kept.allSatisfy { isLive(hub, $0) } }
+            #expect(hub.strikeLines == StrikeLines(live: 15, wanted: shown.count, ceiling: 20))
             #expect(await rig.client.currentDataBudget().marketDataLinesUsed == 20)
             // The nearest are asked for first, though all of them waited for the places.
             let asked = await rig.gateway.requests(named: "MarketDataRequest").filter { !$0.flag("snapshot") }.compactMap { $0.group("contract") }
@@ -214,12 +235,11 @@ struct PlacesInTheHubTests {
             let shown = hub.fromTheMoney(try options(Array(near), expiry), spot: 221.26)
             hub.setNeeds([.quote(BrokerRig.apple), .chain("AAPL", expiry: expiry)] + shown.map { .quote($0) }, for: .optionChain)
             // Twenty lines: the stock, ten rows, nine strikes.
-            #expect(hub.strikeLines == StrikeLines(live: 9, wanted: 24, ceiling: 20))
+            try await rig.until("nine strikes have prices") { hub.strikeLines == StrikeLines(live: 9, wanted: 24, ceiling: 20) }
 
             hub.setOutOfSight(Set(rows.suffix(6).map(\.symbol)), for: .watchlist)
-            #expect(hub.strikeLines?.live == 15)
             try await rig.until("fifteen strikes have prices, and the rows in sight too") {
-                (shown.prefix(15) + rows.prefix(4)).allSatisfy { isLive(hub, $0) }
+                (shown.prefix(15) + rows.prefix(4)).allSatisfy { isLive(hub, $0) } && hub.strikeLines?.live == 15
             }
             #expect(hub.contractIdsWithoutLine[.quote] == Set(rows.suffix(6).map(\.id)))
 

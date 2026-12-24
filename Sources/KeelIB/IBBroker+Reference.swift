@@ -14,6 +14,7 @@ extension IBBroker {
         } else if let known = book.listing(contract.symbol), (known.kind == .index) == (contract.kind == .index) {
             return known
         }
+        if isKnownToBeMissing(contract) { throw BrokerError.unknownSymbol(contract.displayLabel) }
         var wire = IBContractMapper.wire(contract)
         wire.conId = nil
         // The exchange of a listing the app has typed in is a guess. IB finds a US stock by its symbol.
@@ -63,10 +64,9 @@ extension IBBroker {
     /// `asFor`: what the answer has to be. An answer about something else is none.
     private func look(up wire: IBWireContract, asFor wanted: IBWireContract, name: String, primaryExchange: String?) async throws -> Contract {
         if let running = contractLookups[name] { return try await running.value }
-        let client = self.client
         let lookup = Task { () throws -> Contract in
             do {
-                let answers = try await client.fetchContractDetails(wire).filter { Self.isAnswer($0.contract, to: wanted) }
+                let answers = try await self.contractDetails(of: wire).filter { Self.isAnswer($0.contract, to: wanted) }
                 let best = answers.first { primaryExchange != nil && $0.contract.primaryExch == primaryExchange } ?? Self.best(of: answers, for: wanted)
                 guard let best else { throw BrokerError.unknownSymbol(wire.symbol) }
                 let contract = try IBContractMapper.contract(from: best.contract, details: best.contractDetails)
@@ -155,7 +155,7 @@ extension IBBroker {
         var details = book.details(of: contract)
         if details == nil || schedules[contract.id] != nil {
             let wire = IBContractMapper.wire(contract)
-            if let fresh = try? await client.fetchContractDetails(wire).first { details = fresh.contractDetails }
+            if let fresh = try? await contractDetails(of: wire).first { details = fresh.contractDetails }
         }
         guard let details else { return contract.sessionSchedule() }
         let underlying = contract.kind == .option ? try? await resolved(listing: contract.symbol) : nil
@@ -250,7 +250,20 @@ extension IBBroker {
 
     // MARK: - Option chains
 
-    private func optionClasses(of listing: Contract) async throws -> [IBSecDefOptParameterEvent] {
+    /// They stay for the trade date: new expiries and strikes come with a new one (`A113`).
+    func optionClasses(of listing: Contract) async throws -> [IBSecDefOptParameterEvent] {
+        let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
+        if let known = optionParts[listing.symbol], known.day == today { return known.parts }
+        if let asked = optionPartsOnTheWay[listing.symbol] { return try await asked.value }
+        let question = Task { try await askOptionClasses(of: listing) }
+        optionPartsOnTheWay[listing.symbol] = question
+        defer { optionPartsOnTheWay[listing.symbol] = nil }
+        let parts = try await question.value
+        if !parts.isEmpty { optionParts[listing.symbol] = (today, parts) }
+        return parts
+    }
+
+    private func askOptionClasses(of listing: Contract) async throws -> [IBSecDefOptParameterEvent] {
         guard let conId = listing.conId.flatMap(Int32.init(exactly:)) else { throw BrokerError.unknownSymbol(listing.symbol) }
         let reqId = await client.allocateRequestId()
         let request = IBSecDefOptParamsRequest(
@@ -295,7 +308,7 @@ extension IBBroker {
         return byDay.values.sorted { $0.tradeDate < $1.tradeDate }
     }
 
-    private static func isStandard(_ part: IBSecDefOptParameterEvent, of listing: Contract) -> Bool {
+    static func isStandard(_ part: IBSecDefOptParameterEvent, of listing: Contract) -> Bool {
         part.multiplier == "100" && part.tradingClass == listing.symbol.filter { $0 != " " }
     }
 
@@ -314,7 +327,7 @@ extension IBBroker {
     }
 
     /// The same with the price asked for once where no line has it: without it nobody knows which strikes are near.
-    private func marketLevel(of listing: Contract) async -> (spot: Double, volatility: Double) {
+    func marketLevel(of listing: Contract) async -> (spot: Double, volatility: Double) {
         var level = knownLevel(of: listing)
         if level.spot == 0 {
             let quote = await snapshot(of: listing, isPriceEnough: true)
@@ -330,101 +343,12 @@ extension IBBroker {
         try await dailyPoints(IBContractMapper.wire(contract), show: show, days: days)
     }
 
-    /// The strikes on each side of the price that tell the usual step.
-    private static let nearStrikesEachSide = 15
-
-    /// One expiration with every strike it is listed at, from the contract details: the strikes of the option parameters are those of
-    /// all expirations together (`GATEWAY-FACTS.md`). It is there as soon as the contracts are known (`A97`): figures it has only
-    /// where a line is open. The app gives the strikes in sight their lines and asks for the others with `quoteOnce`.
-    public func optionChain(underlying: String, expiryId: String) async throws -> OptionChainSnapshot {
-        try requireConnected()
-        let listing = try await resolved(listing: underlying)
-        guard listing.kind != .index else { throw BrokerError.scopeViolation(.indexNotTradable(symbol: listing.symbol)) }
-        guard let day = TradeDate(yyyymmdd: String(expiryId.prefix(8))) else { throw BrokerError.unknownSymbol(expiryId) }
-        async let level = marketLevel(of: listing)
-        let contracts = try await contracts(of: listing, expiring: day)
-        guard !contracts.isEmpty else { throw BrokerError.unknownSymbol("\(listing.symbol) \(day.fullLabel)") }
-        let market = await level
-
-        var pairs: [Double: (call: Contract?, put: Contract?)] = [:]
-        let own = ownContractIds()
-        // Without a standard contract the adjusted ones are the chain.
-        let hasStandard = contracts.contains { !Self.isAdjusted($0) }
-        for contract in contracts where !hasStandard || !Self.isAdjusted(contract) {
-            guard let option = contract.option else { continue }
-            if option.right == .call { pairs[option.strike, default: (nil, nil)].call = contract }
-            else { pairs[option.strike, default: (nil, nil)].put = contract }
-        }
-        // Beside them only what is held or ordered gets a row, and it is one of its own (`A93`).
-        let adjusted = contracts.filter { contract in
-            guard let option = contract.option, Self.isAdjusted(contract), own.contains(contract.id) else { return false }
-            let pair = pairs[option.strike]
-            return (option.right == .call ? pair?.call : pair?.put)?.id != contract.id
-        }
-        let strikes = pairs.keys.sorted()
-        let center = strikes.indices.min { abs(strikes[$0] - market.spot) < abs(strikes[$1] - market.spot) } ?? 0
-        let near = strikes[max(0, center - Self.nearStrikesEachSide)...min(strikes.count - 1, center + Self.nearStrikesEachSide)]
-        let quotes = contracts.reduce(into: [String: OptionSnapshot]()) { $0[$1.id] = quoteOfOpenLine($1.id) }
-
-        let schedule = await self.schedule(for: listing)
-        let now = clock.now
-        let atmQuote = pairs[strikes[center]]?.call.flatMap { quotes[$0.id] }
-        // The volatility of this expiry and no other: where its options give none the chain says so with 0, and the app takes the
-        // figure for 30 days, as it stands then (`A93`).
-        let volatility = atmQuote?.greeks?.impliedVolatility
-            ?? pairs[strikes[center]]?.put.flatMap { quotes[$0.id]?.greeks?.impliedVolatility } ?? 0
-        let summary = summary(
-            of: day, now: now, market: (market.spot, volatility), schedule: schedule
-        )
-        let positions = currentPositions()
-        let working = Set(registry.open.map(\.contract.id))
-        func side(_ contract: Contract?) -> OptionChainQuote {
-            let quote = contract.flatMap { quotes[$0.id] }
-            return OptionChainQuote(
-                bid: quote?.bid, ask: quote?.ask, last: quote?.last, mark: quote?.greeks?.optionPrice,
-                impliedVolatility: quote?.greeks?.impliedVolatility, delta: quote?.greeks?.delta, gamma: quote?.greeks?.gamma,
-                theta: quote?.greeks?.theta, vega: quote?.greeks?.vega, volume: quote?.volume,
-                heldQuantity: contract.flatMap { held in positions.first { $0.contract.id == held.id }?.quantity.wholeShares } ?? 0,
-                hasWorkingOrder: contract.map { working.contains($0.id) } ?? false,
-                isAdjustedNonStandard: contract.map { Self.isAdjusted($0) } ?? false
-            )
-        }
-        func row(_ strike: Double, _ call: Contract?, _ put: Contract?, at place: Double) -> OptionChainRow {
-            OptionChainRow(
-                strike: strike, call: side(call), put: side(put), spot: market.spot, expectedMove: summary.expectedMove,
-                isAdjustedNonStandard: (call ?? put).map(Self.isAdjusted) ?? false, callContract: call, putContract: put, place: place
-            )
-        }
-        var rows = strikes.map { row($0, pairs[$0]?.call, pairs[$0]?.put, at: $0) }
-        var lastPlace: [Double: Double] = [:]
-        for (_, contracts) in Dictionary(grouping: adjusted, by: { "\($0.option?.strike ?? 0) \($0.option?.tradingClass ?? "")" })
-            .sorted(by: { $0.key < $1.key }) {
-            guard let strike = contracts.first?.option?.strike else { continue }
-            let place = (lastPlace[strike] ?? strike).nextUp
-            lastPlace[strike] = place
-            rows.append(row(
-                strike, contracts.first { $0.option?.right == .call }, contracts.first { $0.option?.right == .put }, at: place
-            ))
-        }
-        rows.sort { $0.place < $1.place }
-        // Far from the price an expiration has wider steps: those around it are the ones people speak of.
-        let step = zip(near.dropFirst(), near).map { $0 - $1 }.min() ?? 1
-        return OptionChainSnapshot(
-            chain: OptionChain(
-                symbol: listing.symbol, expiryId: day.yyyymmdd, expiryDate: day, expiryLabel: summary.label, dte: summary.dte,
-                spot: market.spot, impliedVolatility: volatility,
-                // The rank needs 252 days of history. The page asks for them itself and shows the rank when they have come (`A82`).
-                ivRank: 0,
-                expectedMove: summary.expectedMove, strikeStep: step, rows: rows
-            ),
-            historicalVolatility: quoteLines.values.first { $0.target?.contractId == listing.id }?.historicalVolatility,
-            feedKind: atmQuote?.feedKind ?? .live, asOfTimestamp: now
-        )
-    }
-
     public func quoteOnce(of contract: Contract) async -> Quote? {
-        guard connection.isConnected, let known = try? await resolved(contract) else { return nil }
-        let quote = await snapshot(of: known)
+        guard connection.isConnected else { return nil }
+        // By what it is, without waiting for its number (`A113`).
+        let isDescribed = described(contract) != nil
+        guard !isKnownToBeMissing(contract), let known = isDescribed ? contract : try? await resolved(contract) else { return nil }
+        let quote = await snapshot(of: known, isDescribed: isDescribed)
         guard quote.hasAnything else { return nil }
         return Quote(
             symbol: known.symbol, last: quote.last, bid: quote.bid, ask: quote.ask, previousClose: quote.close,
@@ -433,15 +357,8 @@ extension IBBroker {
         )
     }
 
-    /// What the account holds or has an order for.
-    private func ownContractIds() -> Set<String> {
-        Set(currentPositions().filter { $0.quantity != 0 }.map(\.contract.id) + registry.open.flatMap { order in
-            [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
-        })
-    }
-
     /// The quote of an option that somebody follows at this moment, once it is complete.
-    private func quoteOfOpenLine(_ id: String) -> OptionSnapshot? {
+    func quoteOfOpenLine(_ id: String) -> OptionSnapshot? {
         guard let line = quoteLines[id], line.isCurrent, line.hasLine, let greeks = line.greeks,
               let bid = line.snapshot.bid, let ask = line.snapshot.ask else { return nil }
         return OptionSnapshot(
@@ -452,31 +369,6 @@ extension IBBroker {
 
     static func isAdjusted(_ contract: Contract) -> Bool {
         contract.isAdjustedOption
-    }
-
-    /// Every option of one expiration, the adjusted ones too.
-    private func contracts(of listing: Contract, expiring day: TradeDate) async throws -> [Contract] {
-        let key = "\(listing.symbol)-\(day.yyyymmdd)"
-        if let known = chains[key] { return known }
-        let wire = IBWireContract(
-            symbol: listing.symbol, secType: "OPT", lastTradeDateOrContractMonth: day.yyyymmdd, exchange: "SMART", currency: "USD"
-        )
-        let answers: [IBContractDataEvent]
-        do {
-            answers = try await client.fetchContractDetails(wire)
-        } catch IBClientError.classifiedGatewayError(let error) where error.category == .unknownContract {
-            return []
-        } catch {
-            throw Self.brokerError(error)
-        }
-        var contracts: [Contract] = []
-        for answer in answers {
-            guard let contract = try? IBContractMapper.contract(from: answer.contract, details: answer.contractDetails) else { continue }
-            book.learn(contract, details: answer.contractDetails)
-            contracts.append(contract)
-        }
-        chains[key] = contracts
-        return contracts
     }
 
     /// A one-time quote.
@@ -522,7 +414,7 @@ extension IBBroker {
 
     /// Asks for a quote once. The Gateway takes up to eleven seconds to say that nothing more comes; what has come by then counts, and
     /// an option with bid, ask and model is complete at once. `isPriceEnough`: so is whatever has a last price.
-    func snapshot(of contract: Contract, isPriceEnough: Bool = false) async -> OptionSnapshot {
+    func snapshot(of contract: Contract, isPriceEnough: Bool = false, isDescribed: Bool = false) async -> OptionSnapshot {
         let reqId = await client.allocateRequestId()
         await takeSnapshotPlace(reqId)
         defer { snapshotAnswered() }
@@ -534,7 +426,7 @@ extension IBBroker {
         let box = SnapshotBox()
         let isOption = contract.kind == .option
         let request = IBMarketDataRequest(
-            reqId: reqId, contract: IBContractMapper.wire(contract), genericTickList: "", snapshot: true, regulatorySnapshot: false
+            reqId: reqId, contract: isDescribed ? Self.describedWire(contract) : IBContractMapper.wire(contract), genericTickList: "", snapshot: true, regulatorySnapshot: false
         )
         // Its line is free when the Gateway says so, or eleven seconds after the question, and not when Keel has read enough.
         let clock = self.clock

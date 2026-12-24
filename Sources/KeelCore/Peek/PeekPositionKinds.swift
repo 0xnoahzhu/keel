@@ -572,7 +572,9 @@ public enum PeekPositionKinds: Sendable {
         let posVega = vega * Double(position.quantity) * Double(mult)
         let posGamma = gamma * Double(position.quantity) * Double(mult)
 
-        let breakeven = isPut ? (strike - position.averagePrice) : (strike + position.averagePrice)
+        // An adjusted contract delivers something else than its shares: no price of the stock says where it breaks even.
+        let isAdjusted = position.contract.isAdjustedOption
+        let breakeven = isAdjusted ? .nan : isPut ? (strike - position.averagePrice) : (strike + position.averagePrice)
         let otmDistance = isPut ? (undLast - strike) : (strike - undLast)
         let unrealized = row?.unrealizedPnL ?? position.unrealizedPnL ?? position.computedUnrealizedPnL ?? .nan
         let unrealizedPct = row?.unrealizedPercent ?? position.computedUnrealizedPercent ?? .nan
@@ -628,7 +630,7 @@ public enum PeekPositionKinds: Sendable {
         }
 
         let lossDirectionWord = (isShort == isPut) ? "loss below" : "loss above"
-        levels.append(
+        if !isAdjusted { levels.append(
             PeekStageLevelSpec(
                 id: "be",
                 price: breakeven,
@@ -639,7 +641,7 @@ public enum PeekPositionKinds: Sendable {
                 line3: "\(lossDirectionWord) it at expiry",
                 line3Tone: .down
             )
-        )
+        ) }
 
         let series = context.series(for: und, range: context.selectedRange)
         let stage = PeekStageBuilder.buildPriceStage(
@@ -761,7 +763,8 @@ public enum PeekPositionKinds: Sendable {
             PeekStageBuilder.textFact(id: "de-exp", label: "Expires", value: expLabel, note: "\(dte) \(dte == 1 ? "day" : "days")"),
             PeekStageBuilder.textFact(id: "de-td", label: "Trading days left", value: String(tradingDaysCount), note: "today included"),
             PeekStageBuilder.textFact(id: "de-k", label: "Strike", value: strikeText),
-            PeekStageBuilder.textFact(id: "de-be", label: "Breakeven at expiry", value: KeelFormat.averagePrice(breakeven)),
+            PeekStageBuilder.textFact(id: "de-be", label: "Breakeven at expiry", value: KeelFormat.averagePrice(breakeven),
+                note: isAdjusted ? context.localizer.format("peek.adjusted", KeelFormat.integer(mult)) : nil),
             PeekStageBuilder.textFact(
                 id: "de-otm",
                 label: isPut ? "Above the strike" : "Below the strike",

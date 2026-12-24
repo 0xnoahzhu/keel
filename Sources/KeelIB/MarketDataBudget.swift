@@ -353,6 +353,9 @@ public struct MarketDataBudget: Sendable {
 
     /// Active wire quote subscriptions in least-recently-used (`oldest -> newest`) order.
     public private(set) var activeQuoteLines: [IBQuoteLineEntry] = []
+    /// Quotes that IBKR has refused for good: they have readers and no line, and are asked for anew with a new reader and after a new
+    /// connection (`JN4-L7`).
+    private var refusedQuoteLines: [IBQuoteLineEntry] = []
     /// Quote subscriptions that have readers and no line, in the order they lost it.
     public private(set) var waitingQuoteLines: [IBQuoteLineEntry] = []
     /// The ones among them that only alerts read.
@@ -430,6 +433,7 @@ public struct MarketDataBudget: Sendable {
             )
         }
 
+        takeBackRefused(target)
         // 2. It may be waiting for a line; a new reader is a reason to give it one now.
         var entry: IBQuoteLineEntry
         if let place = waitingQuoteLines.firstIndex(where: { $0.target.key == target.key }) {
@@ -441,6 +445,21 @@ public struct MarketDataBudget: Sendable {
         entry.genericTickList = Self.mergeGenericTickLists(entry.genericTickList, genericTickList)
         entry.marketDataOptions.merge(marketDataOptions) { _, new in new }
         return openQuote(entry, reason: .softCeilingReached, allocateReqId: allocateReqId)
+    }
+
+    /// IBKR has refused this quote for good, and with it the line is free. Returns its number, and the requests of those who waited.
+    mutating func refuseQuote(target: IBSubscriptionTarget, allocateReqId: () -> Int32) -> (ended: Int32?, requests: [IBRequest]) {
+        guard let place = activeQuoteLines.firstIndex(where: { $0.target.key == target.key }) else { return (nil, []) }
+        var entry = activeQuoteLines.remove(at: place)
+        let ended = entry.reqId
+        entry.reqId = nil
+        refusedQuoteLines.append(entry)
+        return (ended, serveWaitingLines(allocateReqId: allocateReqId))
+    }
+
+    private mutating func takeBackRefused(_ target: IBSubscriptionTarget) {
+        guard let place = refusedQuoteLines.firstIndex(where: { $0.target.key == target.key }) else { return }
+        waitingQuoteLines.append(refusedQuoteLines.remove(at: place))
     }
 
     /// Gives an instrument that waits a line, at the cost of another one: somebody has just opened it.
@@ -543,6 +562,11 @@ public struct MarketDataBudget: Sendable {
         role: IBQuoteConsumerRole = .foreground,
         allocateReqId: () -> Int32
     ) -> [IBRequest] {
+        if let place = refusedQuoteLines.firstIndex(where: { $0.target.key == target.key }) {
+            decrementCount(on: &refusedQuoteLines[place], role: role)
+            if refusedQuoteLines[place].totalReaderCount == 0 { refusedQuoteLines.remove(at: place) }
+            return []
+        }
         if let place = waitingQuoteLines.firstIndex(where: { $0.target.key == target.key }) {
             decrementCount(on: &waitingQuoteLines[place], role: role)
             if waitingQuoteLines[place].totalReaderCount == 0 { waitingQuoteLines.remove(at: place) }
@@ -621,6 +645,13 @@ public struct MarketDataBudget: Sendable {
     /// Gives an open quote line a new number and returns the request for it: the Gateway refused the one before. `nil` when nobody
     /// reads this instrument, or when its line has been given up.
     public mutating func renewQuote(target: IBSubscriptionTarget, allocateReqId: () -> Int32) -> IBRequest? {
+        if let place = refusedQuoteLines.firstIndex(where: { $0.target.key == target.key }), activeSharedLineCount < effectiveSharedLineCeiling {
+            var entry = refusedQuoteLines.remove(at: place)
+            let reqId = allocateReqId()
+            entry.reqId = reqId
+            activeQuoteLines.append(entry)
+            return Self.makeQuoteRequest(for: entry, reqId: reqId)
+        }
         guard let place = activeQuoteLines.firstIndex(where: { $0.target.key == target.key }), activeQuoteLines[place].reqId != nil
         else { return nil }
         let reqId = allocateReqId()
@@ -1013,6 +1044,8 @@ public struct MarketDataBudget: Sendable {
         }
 
         var requests: [IBRequest] = []
+        waitingQuoteLines += refusedQuoteLines
+        refusedQuoteLines = []
 
         // What is looked at is asked for first; the order of age stays as it is.
         for idx in activeQuoteLines.indices.sorted(by: { place(activeQuoteLines[$0]) < place(activeQuoteLines[$1]) }) {
@@ -1095,6 +1128,7 @@ public struct MarketDataBudget: Sendable {
     /// Clears all tracked subscriptions and resets dynamic error-101 ceiling.
     public mutating func removeAll() {
         activeQuoteLines.removeAll()
+        refusedQuoteLines.removeAll()
         waitingQuoteLines.removeAll()
         waitingDepthLines.removeAll()
         waitingTickByTickLines.removeAll()

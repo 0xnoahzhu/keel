@@ -2441,7 +2441,8 @@ public final class MarketHub {
         }
 
         // The question for an expiry that was left before its answer came is taken back at once.
-        for key in chainLeases.keys where !desiredKeys.contains(key) && chainReadings[key]?.value == nil {
+        // So are those for its strikes, of which many can still be missing (`A113`).
+        for key in chainLeases.keys where !desiredKeys.contains(key) && chainReadings[key]?.value?.chain.isBeingLookedUp ?? true {
             chainLeases.removeValue(forKey: key)?.graceTask?.cancel()
             cancelGenerationTask(for: "chain|\(key.symbol)|\(key.expiry)")
         }
@@ -2465,22 +2466,21 @@ public final class MarketHub {
 
             launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
                 do {
-                    let snap = try await broker.optionChain(underlying: key.symbol, expiryId: key.expiry)
+                    // The first one has every strike there may be, and the last one those that are (`A113`).
+                    for try await snap in broker.optionChainUpdates(underlying: key.symbol, expiryId: key.expiry) {
+                        guard let self, isCurrent() else { return }
+                        self.takeChain(snap, key)
+                    }
                     guard let self, isCurrent() else { return }
-                    let now = self.clock.now
-                    self.registerOptionChainContracts(from: snap, asOf: now)
-                    // The figures of a chain are asked for once. What a line of its own keeps up to date is filled in after it.
-                    self.questionCame(genKey)
-                    let new = snap.standing(since: now)
-                    self.chainReadings[key] = .ready(self.chainReadings[key]?.value.map(new.keepingFigures) ?? new, asOf: now)
-                    self.chainsCameAt[key] = now
-                    self.fillChainFromOpenLines(key)
-                    self.renewReasonsInChains()
-                    self.takeTurns()
-                    self.notifyChanged()
+                    if self.chainReadings[key]?.value?.chain.isBeingLookedUp == false { self.questionCame(genKey) } else {
+                        // IBKR did not answer about some strikes. The page stands, and they are asked for again.
+                        self.questionFailed(genKey, BrokerError.noAnswerInTime)
+                    }
                 } catch {
                     guard let self, isCurrent() else { return }
                     self.questionFailed(genKey, error)
+                    // What stands there stays: the strikes that are missing are asked for again.
+                    if self.chainReadings[key]?.value?.chain.isBeingLookedUp == true, Self.isForNow(Self.asBrokerError(error)) { return }
                     self.storeQueryFailure(error, into: \.chainReadings, key: key)
                 }
             }
@@ -2491,6 +2491,20 @@ public final class MarketHub {
             desiredKeys: desiredKeys,
             genKeyPrefix: { "chain|\($0.symbol)|\($0.expiry)" }
         )
+    }
+
+    private func takeChain(_ snap: OptionChainSnapshot, _ key: OptionChainKey) {
+        let now = clock.now
+        registerOptionChainContracts(from: snap, asOf: now)
+        // The figures of a chain are asked for once. What a line of its own keeps up to date is filled in after it.
+        let new = snap.standing(since: now)
+        chainReadings[key] = .ready(chainReadings[key]?.value.map(new.keepingFigures) ?? new, asOf: now)
+        // It is whole: for a while it is shown again without a question.
+        chainsCameAt[key] = snap.chain.isBeingLookedUp ? nil : now
+        fillChainFromOpenLines(key)
+        renewReasonsInChains()
+        takeTurns()
+        notifyChanged()
     }
 
     private func reconcileHeadlines(forceAfterReconnect: Bool) {

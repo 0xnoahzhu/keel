@@ -184,6 +184,14 @@ extension KeelStore {
 struct OptionModelAsk: Sendable {
     var spot: Double
     var answer: MarketReading<OptionModelQuote> = .waiting
+    var askedAt: Date
+    /// How often IBKR has refused it in a row.
+    var refusals = 0
+    var isOpen = true
+
+    /// Seconds until the question may be asked again: a price that moves does not need a new answer more often than once a second, and what
+    /// is refused is refused again (`JN4-L5`).
+    var pause: TimeInterval { [1, 15, 60, 300][min(refusals, 3)] }
 }
 
 extension MarketHub {
@@ -235,16 +243,22 @@ extension KeelStore {
         }
         for question in wanted {
             guard var ask = trading.modelAsks[question] else {
-                trading.modelAsks[question] = OptionModelAsk(spot: spot)
+                trading.modelAsks[question] = OptionModelAsk(spot: spot, askedAt: clock.now)
                 send(question)
                 continue
             }
             let reading = market.modelReading(question, spot: ask.spot)
             guard !reading.isWaiting else { continue }
+            if ask.isOpen {
+                ask.isOpen = false
+                ask.refusals = reading.error == nil ? 0 : ask.refusals + 1
+            }
             ask.answer = reading
-            if abs(spot - ask.spot) > ask.spot * Self.modelSpotTolerance {
+            if clock.now.timeIntervalSince(ask.askedAt) >= ask.pause, abs(spot - ask.spot) > ask.spot * Self.modelSpotTolerance {
                 market.forgetModel(question, spot: ask.spot)
                 ask.spot = spot
+                ask.askedAt = clock.now
+                ask.isOpen = true
                 send(question)
             }
             trading.modelAsks[question] = ask

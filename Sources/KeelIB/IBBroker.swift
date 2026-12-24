@@ -19,6 +19,8 @@ public struct IBBrokerConfiguration: Sendable {
     public var commissionSeconds: TimeInterval = 2
     /// How long the pieces of an answer may take in all.
     public var answerSeconds: TimeInterval = 60
+    /// How long the answer about one option may take before it is asked for once more. It is there in two seconds, or it hangs (`A113`).
+    public var optionAnswerSeconds: TimeInterval = 10
     /// How long the first account and positions may take before Keel goes on without them.
     public var loadSeconds: TimeInterval = 15
     /// The pauses between the attempts to connect again; the last one repeats.
@@ -226,6 +228,8 @@ public actor IBBroker: KeelBroker {
     var barLines: [IBLiveBarStreamKey: BarLine] = [:]
     var secondLines: [SecondKey: SecondLine] = [:]
     var isAskingForDelayed = false
+    /// Quotes that were refused live and delayed, by the key of their target.
+    var refusedTwice: Set<String> = []
     /// The one-time quotes that wait for their answer, and those the Gateway may still hold a line for.
     var snapshotsRunning = 0
     var snapshotsHeld: Set<Int32> = []
@@ -255,15 +259,25 @@ public actor IBBroker: KeelBroker {
     var earningsWaiters: [CheckedContinuation<Void, Never>] = []
     /// Two pages that open together ask for it once (`A100`).
     var borrowFeesOnTheWay: [String: Task<(percent: Double?, isOpen: Bool), Never>] = [:]
-    var chains: [String: [Contract]] = [:]
+    /// The strikes of the expiries that were looked at on this trade date, and those on their way (`A113`), by symbol and expiry.
+    var optionListings: [String: OptionListing] = [:]
+    var strikeSearches: [String: StrikeSearch] = [:]
+    let listingKeeper: (any OptionListingKeeper)?
+    var optionParts: [String: (day: TradeDate, parts: [IBSecDefOptParameterEvent])] = [:]
+    var optionPartsOnTheWay: [String: Task<[IBSecDefOptParameterEvent], any Error>] = [:]
+    /// Questions for one exact option that somebody waits for.
+    var exactQuestions = 0
+    /// Options whose quote was refused by their description: they are looked up first.
+    var numberedOnly: Set<String> = []
     /// Contracts IB gave no details of.
     var unknownConIds: Set<Int32> = []
     var providers: [NewsProvider]?
     var headlinesById: [String: NewsHeadline] = [:]
     var bulletinList: [ExchangeBulletin] = []
 
-    public init(client: IBClient, configuration: IBBrokerConfiguration) {
+    public init(client: IBClient, configuration: IBBrokerConfiguration, listingKeeper: (any OptionListingKeeper)? = nil) {
         self.client = client
+        self.listingKeeper = listingKeeper
         self.configuration = configuration
         clock = client.clock
     }
@@ -492,7 +506,15 @@ public actor IBBroker: KeelBroker {
             throw error
         }
         await readOrdersAndFills()
-        if clientState.isUpstreamHealthy { await learnGuessedContracts() }
+        if clientState.isUpstreamHealthy {
+            // An option that IBKR takes long to name holds up neither the account nor the stocks: its name follows (`A113`).
+            let names = Milestone.mark(UUID())
+            await reach(names, within: Self.secondsForNames) {
+                let isNew = await self.learnGuessedContracts()
+                await self.arrive(names)
+                if isNew { await self.later(.positions) }
+            }
+        }
         if providers == nil, clientState.isUpstreamHealthy { _ = await newsProviders() }
         let latestBudget = await client.currentDataBudget()
         await catchUp()
@@ -952,6 +974,8 @@ public actor IBBroker: KeelBroker {
         }
     }
 
+    private static let secondsForNames: TimeInterval = 5
+
     // MARK: - Waiting for the reading task
 
     func arrive(_ milestone: Milestone) {
@@ -1099,6 +1123,8 @@ public actor IBBroker: KeelBroker {
     func positionProfitChanged(conId: Int32, _ event: IBPnLSingleEvent) {
         let conId = Int(conId)
         guard let row = positionBook.rows[conId], let contract = try? book.resolve(row.contract) else { return }
+        // While another session has the prices nothing under `Frozen since` moves, and what is reckoned from a price neither.
+        guard !isPausedByCompetingSession || row.marketPrice == nil else { return }
         positionBook.apply(event, conId: conId, multiplier: contract.multiplier)
         guard isAnnounced, let accountId = account?.accountId, let updated = positionBook.rows[conId], updated.size != 0 else { return }
         hub.publish(.positionPnLUpdated(

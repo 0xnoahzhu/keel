@@ -312,7 +312,11 @@ struct A19BrokerDataTests {
             let asked = await f.broker.counts().calculateOptionModel
             for _ in 0..<5 { await answer(at: spot) }
             #expect(await f.broker.counts().calculateOptionModel == asked)
-            await answer(at: spot + 0.5)
+            // Once a second is enough for a price that never stands still (`JN4-L5`).
+            for step in 1...5 { await answer(at: spot + Double(step) * 0.5) }
+            #expect(await f.broker.counts().calculateOptionModel <= asked + 2)
+            f.clock.advance(by: .seconds(1))
+            await answer(at: spot + 4)
             #expect(await f.broker.counts().calculateOptionModel == asked + 2)
         }
     }

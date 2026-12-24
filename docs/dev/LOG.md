@@ -184,6 +184,7 @@ reader.lines(symbol: "NVDA")
 | `order` `kept-back` | H01. A message that would have placed, changed, cancelled or exercised something, and did not leave because Keel may only read. |
 | `data` `early-hours`, `line` `changes-exchange` `stays-on-smart` | The Early hour and weekends (A57). A question about the exchange `EARLY` names it as `exchange`. |
 | `data` `number-of-another-contract` | H01. IBKR answered a contract number with another instrument; Keel asks once more without the number. |
+| `data` `option-asked-again` `strikes-without-answer` | A113. IBKR did not name an exact option in time and is asked once more; so many strikes of an expiry stayed without an answer twice. |
 | `data` `candles` | A chart's answer: `came`, `used`, `first`, `last`, `holes`, `firstHole`. |
 
 `LoggedOrders` in `Tests/KeelIBTests` gives the order messages of a log to `IBOrderRegistry` once more and shows each order after each message. **A whole session is not played back into `IBClient`**: the numbers of the requests, the turns they wait for and the streams that are only counted are not the same a second time.

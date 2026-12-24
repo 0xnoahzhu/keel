@@ -82,7 +82,11 @@ public protocol KeelBroker: Sendable {
     ) async throws -> [VolatilityPoint]
     func volumeProfile(contract: Contract, regularHoursOnly: Bool) async throws -> [VolumePriceBucket]
     func optionExpirations(underlying: String) async throws -> [OptionExpirationSpec]
+    /// The whole chain, once it is known of every strike whether the expiry has it.
     func optionChain(underlying: String, expiryId: String) async throws -> OptionChainSnapshot
+    /// The same while it grows (`A113`): first with every strike there may be, then with those that are, until all are known. It ends with
+    /// rows that are still being looked up when IBKR did not answer about them. Who stops reading stops the questions.
+    func optionChainUpdates(underlying: String, expiryId: String) -> AsyncThrowingStream<OptionChainSnapshot, any Error>
     func calculateOptionModel(
         contract: Contract,
         optionPrice: Double?,
@@ -132,6 +136,18 @@ public struct BarAnswer: Sendable, Hashable {
 }
 
 extension KeelBroker {
+    public func optionChainUpdates(underlying: String, expiryId: String) -> AsyncThrowingStream<OptionChainSnapshot, any Error> {
+        AsyncThrowingStream { continuation in
+            let question = Task {
+                do {
+                    continuation.yield(try await optionChain(underlying: underlying, expiryId: expiryId))
+                    continuation.finish()
+                } catch { continuation.finish(throwing: error) }
+            }
+            continuation.onTermination = { _ in question.cancel() }
+        }
+    }
+
     public func newsProvidersAnswer() async -> [NewsProvider]? { await newsProviders() }
 
     /// Of a broker without a `BrokerEventHub` nobody knows how far it was read.

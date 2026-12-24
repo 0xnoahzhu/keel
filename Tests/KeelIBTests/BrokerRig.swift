@@ -29,7 +29,7 @@ struct BrokerRig {
         _ scenario: WireScenario = WireScenarioBuilder.paperDay(), serverVersion: Int = 228, limits: MockGateway.Limits = .none,
         budget: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration(),
         configure: (inout IBBrokerConfiguration) -> Void = { _ in }, configureClient: (inout IBClientConfiguration) -> Void = { _ in },
-        keelLog: KeelLog = .silent, lastMinutes: (any LastMinutesKeeper)? = nil,
+        keelLog: KeelLog = .silent, lastMinutes: (any LastMinutesKeeper)? = nil, listings: (any OptionListingKeeper)? = nil,
         wrap: @escaping @Sendable (any IBTransport) -> any IBTransport = { $0 }
     ) async {
         let clock = TestClock(now: scenario.moment)
@@ -47,11 +47,12 @@ struct BrokerRig {
         var configuration = IBBrokerConfiguration(host: "gateway.test", port: 9)
         configuration.answerSeconds = 1_000_000
         configuration.loadSeconds = 1_000_000
+        configuration.optionAnswerSeconds = 1_000_000
         configuration.orderAnswerSeconds = 100_000
         configuration.cancelAnswerSeconds = 100_000
         configuration.commissionSeconds = 1_000
         configure(&configuration)
-        let broker = IBBroker(client: client, configuration: configuration)
+        let broker = IBBroker(client: client, configuration: configuration, listingKeeper: listings)
         let log = BrokerEventLog()
         let events = broker.events()
         self.clock = clock
@@ -73,11 +74,11 @@ struct BrokerRig {
         _ scenario: WireScenario = WireScenarioBuilder.paperDay(), serverVersion: Int = 228, limits: MockGateway.Limits = .none,
         budget: IBMarketDataBudgetConfiguration = IBMarketDataBudgetConfiguration(),
         configure: (inout IBBrokerConfiguration) -> Void = { _ in }, configureClient: (inout IBClientConfiguration) -> Void = { _ in },
-        keelLog: KeelLog = .silent, lastMinutes: (any LastMinutesKeeper)? = nil
+        keelLog: KeelLog = .silent, lastMinutes: (any LastMinutesKeeper)? = nil, listings: (any OptionListingKeeper)? = nil
     ) async throws -> BrokerRig {
         let rig = await BrokerRig(
             scenario, serverVersion: serverVersion, limits: limits, budget: budget, configure: configure,
-            configureClient: configureClient, keelLog: keelLog, lastMinutes: lastMinutes
+            configureClient: configureClient, keelLog: keelLog, lastMinutes: lastMinutes, listings: listings
         )
         try await rig.broker.connect()
         return rig

@@ -1718,6 +1718,15 @@ public actor IBClient {
         await emitBudgetSnapshot()
     }
 
+    /// IBKR has refused the quote for good: its place is free for another one, and there is nothing to end (`JN4-L7`).
+    func noteRefusedQuote(target: IBSubscriptionTarget) async throws {
+        let (ended, requests) = marketDataBudget.refuseQuote(target: target, allocateReqId: { self.allocateRequestId() })
+        guard let ended else { return }
+        writtenLines.remove(ended)
+        try await carryOut(requests)
+        await emitBudgetSnapshot()
+    }
+
     /// Who keeps a line when there are too few (`A97`): the lines go to the highest places at once.
     func rankMarketData(_ places: [String: QuotePlace]) async throws {
         let (requests, shed) = marketDataBudget.rank(places, allocateReqId: { self.allocateRequestId() })
@@ -2061,7 +2070,8 @@ public actor IBClient {
     }
 
     /// Fetches all `IBContractDataEvent` rows for `contract` until `CONTRACT_DATA_END` (`IN 52`).
-    public func fetchContractDetails(_ contract: IBWireContract) async throws -> [IBContractDataEvent] {
+    /// `within`: how long the answer may take, where that is less than for other questions.
+    public func fetchContractDetails(_ contract: IBWireContract, within seconds: TimeInterval? = nil) async throws -> [IBContractDataEvent] {
         let reqId = allocateRequestId()
         waits.insert(.request(reqId))
         defer { endWait(.request(reqId)) }
@@ -2072,7 +2082,7 @@ public actor IBClient {
                     defer { self.limits.sending[reqId] = nil }
                     do {
                         try await self.send(.reqContractData(IBContractDataRequest(reqId: reqId, contract: contract)))
-                        self.limitWait(.request(reqId), configuration.requestAnswerSeconds) { client, late in
+                        self.limitWait(.request(reqId), min(seconds ?? .infinity, configuration.requestAnswerSeconds)) { client, late in
                             client.failContractDetailsWaiter(reqId: reqId, error: late)
                         }
                     } catch {

@@ -236,6 +236,30 @@ extension IBBroker {
         for id in quoteIds(of: target) { refuse(.quote(id), code: error.code, message: error.message) }
     }
 
+    /// IBKR knows no option of this description: there is none, or there are two. Its number tells (`A113`). The strikes are being asked for
+    /// at the same time, and mostly say it first.
+    private func descriptionRefused(_ target: IBSubscriptionTarget) {
+        let clock = self.clock
+        freeRefusedLine(target)
+        for id in quoteIds(of: target) {
+            numberedOnly.insert(id)
+            Task { [weak self] in
+                try? await clock.sleep(seconds: Self.secondsUntilTheNumber)
+                await self?.lookUpRefused(id, target)
+            }
+        }
+    }
+
+    private static let secondsUntilTheNumber: TimeInterval = 3
+
+    private func lookUpRefused(_ id: String, _ target: IBSubscriptionTarget) async {
+        guard let line = quoteLines[id], line.target?.key == target.key else { return }
+        quoteLines[id]?.target = nil
+        quoteLines[id]?.held = []
+        for role in line.held { try? await client.unsubscribeMarketData(target: target, role: role) }
+        await settle([.quote(id)])
+    }
+
     private func stepQuote(_ id: String) async {
         if connection.isConnected { await leaveOldVenue(id) }
         guard let line = quoteLines[id] else { return }
@@ -276,10 +300,15 @@ extension IBBroker {
     private func openQuote(_ id: String) async {
         guard let line = quoteLines[id] else { return }
         if line.target == nil {
-            guard let known = await known(line.contract, for: .quote(id)) else { return }
-            guard quoteLines[id]?.isWanted == true else { return }
-            let wire = IBContractMapper.wire(known, exchange: quoteVenue(for: known))
-            let target = IBSubscriptionTarget(wireContract: wire, contractId: known.id)
+            let wire: IBWireContract, target: IBSubscriptionTarget
+            if let described = described(line.contract), !isKnownToBeMissing(line.contract) {
+                (wire, target) = (Self.describedWire(described), IBSubscriptionTarget(wireContract: Self.describedWire(described), contractId: described.id))
+            } else {
+                guard let known = await known(line.contract, for: .quote(id)) else { return }
+                guard quoteLines[id]?.isWanted == true else { return }
+                wire = IBContractMapper.wire(known, exchange: quoteVenue(for: known))
+                target = IBSubscriptionTarget(wireContract: wire, contractId: known.id)
+            }
             // The same instrument may be open under another name: its line has said everything already.
             if let twin = quoteLines.values.first(where: { $0.target?.key == target.key }) {
                 quoteLines[id]?.snapshot = twin.snapshot
@@ -464,14 +493,20 @@ extension IBBroker {
             if figuresRefused(target, error) { return }
             if error.category == .unknownContract, target.wireContract.exchange == Self.earlyVenue {
                 earlyQuoteRefused(target, ids: quoteIds(of: target))
+            } else if error.category == .unknownContract, target.isOption, target.wireContract.conId == nil {
+                descriptionRefused(target)
             } else if error.shouldFallbackToDelayedMarketData {
-                if hasAskedForDelayed(target) { for id in quoteIds(of: target) { standStill(id) } } else { askForDelayed(target) }
+                if hasAskedForDelayed(target) {
+                    for id in quoteIds(of: target) { standStill(id) }
+                    refusedTwice.insert(target.key)
+                } else { askForDelayed(target) }
                 tellWhenNoneCome(target, error)
             } else {
                 if !error.isNonFailingNotice { for id in quoteIds(of: target) { standStill(id) } }
                 // 101: the line waits for a free one, and says that itself.
                 if error.category != .maxMarketDataLinesReached { refuseQuotes(target, error) }
                 tellLineError(error)
+                if error.category == .unknownContract { freeRefusedLine(target) }
             }
             return
         }
@@ -479,6 +514,7 @@ extension IBBroker {
             for id in quoteIds(of: target) {
                 quoteLines[id]?.hasPriceSinceRefusal = true
                 refuse(.quote(id), code: 0, message: nil)
+                if target.isOption, target.wireContract.conId == nil, let contract = quoteLines[id]?.contract { strikeIsQuoted(contract) }
             }
             if let kind = tick.tickKind, kind.isTradable { noteSeen(kind.isDelayed ? .delayed : .live, on: target) }
         }
@@ -605,6 +641,12 @@ extension IBBroker {
         guard connection.isConnected, quoteIds(of: target).contains(where: { quoteLines[$0]?.hasPriceSinceRefusal == false }) else { return }
         refuseQuotes(target, error)
         tellLineError(error)
+        // Neither live nor delayed: it holds none of the lines. Without a second refusal the question is still open.
+        if refusedTwice.remove(target.key) != nil { freeRefusedLine(target) }
+    }
+
+    private func freeRefusedLine(_ target: IBSubscriptionTarget) {
+        Task { try? await client.noteRefusedQuote(target: target) }
     }
 
     private func tellLineError(_ error: IBClassifiedError) {
