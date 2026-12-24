@@ -30,6 +30,17 @@ Keel was connected for the first time, forced to read only; the coordinator's ow
 - **Prints need the history farm too.** While it is away `reqTickByTickData` is taken but sends nothing, not in four minutes of AAPL before the open. And the streams of a program that has gone still count then: a minute after a probe had ended its three, Keel's own only one was refused with 10190.
 - An option farm that nobody needs goes to 2108 (`inactive but should be available upon demand`) after some minutes and comes back with 2119 and 2104 at the next question.
 
+## The Daily Restart and the Half Hour Before the Open, 2026-12-24, 9:00 to 9:30 AM ET
+
+- **The restart.** The Gateway ended the connection at 9:00:00 AM, the minute it had told. It then took every new connection and **ended it at once**: the attempts after 1, 3.5, 7.5 and 15.5 seconds. The fifth, after 31 seconds, held. Keel was back after 33 seconds by itself; nobody had to sign in.
+- **The history farm came back with the restart.** `ushmds` had been away since 7:19 AM, through every attempt of the Gateway to reach it again; right after the restart it was reported with 2106, and everything that comes from it was answered. So a broken history farm can be a state of the Gateway's own session. Whether a restart always heals it is not known.
+- **Times with the history farm there:** the calendar of 35 days 0.4 to 2.7 seconds, 533 candles of 15 minutes from `SMART` and `EARLY` together 2.8, five-minute candles of a tile 0.6 to 1.5 (6 to 8 while 50 other questions stood before them), 252 days of volatility 0.9 to 4.4, 76 headlines 5.7.
+- **One-hour candles of regular hours begin at 9:30**, the next ones on the hour; the last of a full day begins at 3:00 PM. With extended hours all begin on the hour. A daily candle carries 9:30 AM as its time.
+- **Candles of an index** come with note 2188, `Up-to-the-second historical data requires additional subscription for the API.`, when the account has no subscription for it. The candles come all the same.
+- **Contract details come in small groups.** 51 questions for one stock each, sent within a second: IBKR answered about four at a time, a group every six seconds or so, the last one after 83 seconds. Everything else that needs a contract waited behind them. So they are asked for one by one, when somebody looks; the rows of a scan do without.
+- **A scan names everything a row needs:** 50 rows with contract number, exchange and currency; their prices came as ordinary lines within seconds.
+- **One line alone can be refused with 10197** (`No market data during competing live session`): it came for a single row of a list, while 49 other lines went on.
+
 ## After the upgrade in the evening of 2026-12-22 (Stable 10.50.1j to 10.50.1l)
 
 The owner brought the paper Gateway from build j (of Dec 4) to build l (of Dec 16). Everything below was asked again between 2:10 and 2:25 AM New York time; reading and previews only, no open order before or after. **Nothing that Keel uses changed its form:** server version 228 as before, the same settings, contracts, hours, price steps, quotes, depth, prints, account values, option parameters, news, scanners and candles. IBKR publishes no notes for the letters. What is new is IBKR's own weekend trading (since 2026-12-17), and this version knows it.
@@ -139,8 +150,7 @@ The Early hour itself (8:00 to 9:00 PM: quotes, previews), a weekend (quotes, ca
 
 Questions of the code review (2026-12-22, `docs/dev/reviews/CODE-1.md`), to be answered when Keel is connected to a real Gateway for the first time:
 - **Orders.** After a change is refused, does the original order go on working in every case, and does the unchanged order always come before the error? Are there codes after which a new order works all the same (10349, a time in force set by a preset)? The sign of the limit offset of `TRAIL LIMIT` and of the offsets of snap orders, for a buy and for a sell. Does IB take a closing order while the stop is still being cancelled?
-- **Connection.** Does a position that ended while Keel was away come as a row with size 0 after the new connection? After the nightly restart, does the Gateway take API connections before it is signed in, and does it close them again? Does error 100 carry the number of the request, and is that request lost?
+- **Connection.** Does a position that ended while Keel was away come as a row with size 0 after the new connection? Does error 100 carry the number of the request, and is that request lost?
 - **Lines.** Do one-time quotes, books, tapes and bars that keep updating count as market data lines? How many tick-by-tick streams does the account get? How often do one-time quotes of option strikes come back without a bid or an ask during regular hours when 60 are asked for together?
 - **Messages.** When does the profit of the day start again (8:00 PM, midnight, later), and are its fields unset then? What do the high and low ticks hold between 8:00 PM and 9:30 AM? Does a put deep in the money come with a delta of exactly -1? What does the dividend tick look like when the next date is not known? How late can a commission follow its fill?
-- **Bars.** Do one-hour bars of regular hours begin at 9:30?
 - **The history server sleeps at night.** In the night of 2026-12-23 no historical question was answered from about 1:05 AM ET on (`2105 HMDS data farm connection is broken:ushmds`), while the connection, the account and live prices went on. It answered again at about 2:15 AM ET.
