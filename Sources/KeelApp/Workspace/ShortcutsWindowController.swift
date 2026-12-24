@@ -218,19 +218,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
             KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
         }
 
-        // Active window traffic lights (`19, 19`)
-        let trafficColors = isInOwnWindow ? [] : [
-            KeelTheme.srgb(0xF2, 0x5C, 0x54),
-            KeelTheme.srgb(0xFC, 0xBE, 0x1D),
-            KeelTheme.srgb(0x28, 0xC1, 0x3C)
-        ]
-        for (idx, dx) in ([19, 42, 65] as [CGFloat]).enumerated() where idx < trafficColors.count {
-            KeelDrawing.fillRoundedRect(
-                CGRect(x: dx, y: 19, width: 14, height: 14),
-                radius: 7,
-                color: trafficColors[idx]
-            )
-        }
+        if !isInOwnWindow { PanelLook.drawCloseButton(at: CGPoint(x: 19, y: 19)) }
 
         let titleRect = CGRect(x: 92, y: 16, width: max(0, searchField.frame.minX - 14 - 92), height: 20)
         KeelTypography.drawSingleLine(

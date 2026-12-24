@@ -17,6 +17,11 @@ enum PanelLook {
         }
     }
 
+    /// The close button in a picture of a window that has no other one; in a window of its own macOS draws it.
+    static func drawCloseButton(at origin: CGPoint) {
+        KeelDrawing.fillRoundedRect(CGRect(origin: origin, size: CGSize(width: 14, height: 14)), radius: 7, color: KeelTheme.srgb(0xF2, 0x5C, 0x54))
+    }
+
     /// The line between two rows of a group: ten points short of both sides.
     static func drawSeparator(atY y: CGFloat, width: CGFloat, theme: KeelTheme) {
         theme.separator.setFill()

@@ -143,25 +143,13 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
             KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
         }
 
-        // 1. Active traffic lights (`19, 19`)
-        let trafficColors = isInOwnWindow ? [] : [
-            KeelTheme.srgb(0xF2, 0x5C, 0x54),
-            KeelTheme.srgb(0xFC, 0xBE, 0x1D),
-            KeelTheme.srgb(0x28, 0xC1, 0x3C)
-        ]
-        for (idx, dx) in ([19, 42, 65] as [CGFloat]).enumerated() where idx < trafficColors.count {
-            KeelDrawing.fillRoundedRect(
-                CGRect(x: dx, y: 19, width: 14, height: 14),
-                radius: 7,
-                color: trafficColors[idx]
-            )
-        }
+        if !isInOwnWindow { PanelLook.drawCloseButton(at: CGPoint(x: 19, y: 19)) }
 
-        // 2. Centered `64 × 64` Keel app icon (`settings.css` `.sg-icon`)
+        // 1. Centered `64 × 64` Keel app icon (`settings.css` `.sg-icon`)
         let iconRect = CGRect(x: (rect.width - 64) * 0.5, y: 53, width: 64, height: 64)
         drawAppIcon(in: iconRect)
 
-        // 3. `Keel` title, version, description, and account badge (`DU0000000 · PAPER`)
+        // 2. `Keel` title, version, description, and account badge (`DU0000000 · PAPER`)
         let innerX: CGFloat = 24
         let innerW = max(0, rect.width - 48)
 

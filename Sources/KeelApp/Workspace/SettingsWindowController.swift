@@ -802,19 +802,7 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // Active auxiliary window traffic lights (`18, 18`)
-        let trafficColors = isInOwnWindow ? [] : [
-            KeelTheme.srgb(0xF2, 0x5C, 0x54),
-            KeelTheme.srgb(0xFC, 0xBE, 0x1D),
-            KeelTheme.srgb(0x28, 0xC1, 0x3C)
-        ]
-        for (idx, dx) in ([18, 41, 64] as [CGFloat]).enumerated() where idx < trafficColors.count {
-            KeelDrawing.fillRoundedRect(
-                CGRect(x: dx, y: 18, width: 14, height: 14),
-                radius: 7,
-                color: trafficColors[idx]
-            )
-        }
+        if !isInOwnWindow { PanelLook.drawCloseButton(at: CGPoint(x: 18, y: 18)) }
 
         for (idx, pane) in panes.enumerated() {
             let rRect = rowRect(at: idx)

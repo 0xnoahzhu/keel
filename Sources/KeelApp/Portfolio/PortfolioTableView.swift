@@ -3284,13 +3284,11 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let rlW = KeelTypography.measureSingleLine(sec.realizedSubtotalText, font: daySubFont).width
             KeelTypography.drawSingleLine(sec.realizedSubtotalText, in: CGRect(x: cx, y: banner.minY, width: rlW + 4, height: banner.height), font: daySubFont, color: rlColor, alignment: .left)
 
+            // In a narrow window the sums have the room: the tag says of every day the same, and its help still does.
             let pillModel = Self.provenanceTag(of: sec)
             let ps = KeelTagView.measuredSize(for: pillModel)
-            KeelTagView.draw(
-                model: pillModel,
-                in: CGRect(x: banner.maxX - 8 - ps.width, y: banner.midY - ps.height * 0.5, width: ps.width, height: ps.height),
-                theme: theme
-            )
+            let place = CGRect(x: banner.maxX - 8 - ps.width, y: banner.midY - ps.height * 0.5, width: ps.width, height: ps.height)
+            if place.minX >= cx + rlW + 14 { KeelTagView.draw(model: pillModel, in: place, theme: theme) }
 
         case .fill(let r):
             let tracks = Dictionary(uniqueKeysWithValues: owner.filledTracks.map { ($0.id, $0) })
