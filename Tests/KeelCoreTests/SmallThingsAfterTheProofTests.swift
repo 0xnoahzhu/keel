@@ -74,6 +74,18 @@ struct SmallThingsAfterTheProofTests {
         }
     }
 
+    @Test("PRF-loose-10: beside the error of a stop that cannot be moved so stands no sentence that says how it will move")
+    func noSentenceBesideAnError() throws {
+        var ticket = try Fixture.ticket(.stop, side: .sell, environment: Fixture.environment(held: 600))
+        ticket.type("190", in: .adjustTrigger)
+        ticket.type("184.50", in: .adjustStop)
+        #expect(ticket.commitAll() && ticket.more.adjustmentNote.contains("184.50"))
+        ticket.type("1", in: .adjustTrigger)
+        let isRead = ticket.commitAll()
+        #expect(ticket.more.adjustment.contains { $0.error != nil }, "\(isRead)")
+        #expect(ticket.more.adjustmentNote.isEmpty)
+    }
+
     @Test("PRF-fates-11: the price of then is what the notice says; a percentage or a volume is none")
     func priceOfThen() {
         #expect(PeekMarketAndNoticeKinds.soundedPrice(in: "11:32:08 AM ET at 183.04") == 183.04)
@@ -219,7 +231,7 @@ struct SmallThingsAfterTheProofTests {
         for localizer in [Localizer.english, Self.chinese] {
             for key in ["review.sent.waitsDelayedBid", "review.sent.waitsDelayedAsk", "became.note.delayedBid", "became.note.delayedAsk"] {
                 let text = localizer.format(key, "2.41", "10:17 AM ET")
-                #expect(text.contains("2.41") && text.contains(localizer.language == .english ? "delayed" : "\u{5EF6}\u{8FDF}"), "\(text)")
+                #expect(text.contains("2.41") && text.contains(localizer.language == .english ? "delayed" : "\u{5EF6}\u{65F6}"), "\(text)")
             }
         }
     }

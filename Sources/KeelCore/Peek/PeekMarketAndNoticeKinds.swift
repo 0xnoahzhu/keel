@@ -295,7 +295,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 rows: [
                     PeekStageBuilder.textFact(id: "ds-ex", label: "Exchange", value: exchangeName),
                     PeekStageBuilder.textFact(id: "ds-ind", label: "Industry", value: inst?.industry ?? KeelFormat.emDash),
-                    PeekStageBuilder.textFact(id: "ds-lists", label: "Your lists", value: userListNames.isEmpty ? "None" : context.localizer.list(userListNames)),
+                    // Joined as English is: the names are put into words one by one, and joined with the mark of the language there.
+                    PeekStageBuilder.textFact(id: "ds-lists", label: "Your lists", value: userListNames.isEmpty ? "None" : userListNames.joined(separator: ", ")),
                     PeekStageBuilder.textFact(id: "ds-al", label: "Alerts", value: alertSummaryText)
                 ]
             )
@@ -318,7 +319,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         }
         let listsClause = userListNames.isEmpty
             ? " \u{00B7} in no list of yours"
-            : " \u{00B7} in \(context.localizer.list(userListNames))"
+            : " \u{00B7} in \(userListNames.joined(separator: ", "))"
 
         let head = context.makeHead(
             eyebrowBold: sym,
@@ -736,13 +737,13 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
         let head = context.makeHead(
             eyebrowBold: contractTitle,
-            eyebrowMuted: companyName,
+            eyebrowMuted: isAdjusted ? context.localizer.format("peek.adjusted.head", KeelFormat.integer(mult)) : companyName,
             answerValue: KeelFormat.price(optAsk, isOption: true),
             answerTone: .plain,
             answerWord: "ask",
             pillText: contractCost.isFinite ? "\(KeelFormat.decimal(contractCost, decimals: 2)) a contract" : nil,
             pillTone: .accent,
-            sentence: "\(isAdjusted ? "\(context.localizer.format("peek.adjusted", KeelFormat.integer(mult))) \u{00B7} " : "Breakeven \(KeelFormat.price(breakeven)) at expiry \u{00B7} ")\u{0394} \(KeelFormat.decimal(delta, decimals: 2)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
+            sentence: "\(isAdjusted ? "" : "Breakeven \(KeelFormat.price(breakeven)) at expiry \u{00B7} ")\u{0394} \(KeelFormat.decimal(delta, decimals: 2)) \u{00B7} \(dte) \(dte == 1 ? "day" : "days") left",
             rightColumnMode: .quote,
             quotedSymbol: und,
             isMutedAName: true

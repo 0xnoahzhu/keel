@@ -443,7 +443,9 @@ final class HistoryTableView: HistoryRowsTableView {
         let roomyWidth = Self.roomy.values.reduce(0, +) + max(0, quantity - (Self.roomy[.quantity] ?? 0))
         let isRoomy = !(namesOptions && hasAmount) && width >= KeelTypography.columnWidth(roomyWidth) + HistoryColumn.margin * 2
         lay(HistoryColumn.placed(kinds.map {
-            let usual = (isRoomy ? Self.roomy[$0.id] : nil) ?? (hasAmount ? $0.wide : $0.narrow)
+            // The name of an option in Chinese is long: day, side, price and commission still have their room in the narrow widths.
+            let givesWay = namesOptions && [.date, .side, .price, .commission].contains($0.id)
+            let usual = (isRoomy ? Self.roomy[$0.id] : nil) ?? (hasAmount && !givesWay ? $0.wide : $0.narrow)
             let own = $0.id == .quantity ? max(usual, quantity) : usual
             return ($0.id.rawValue, localizer.string($0.title), own, $0.id == .symbol ? 1 : 0, $0.isNumber)
         }, in: width), width: width)

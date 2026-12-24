@@ -470,7 +470,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                     quantityRect: qtyR,
                     plusButtonRect: plusR,
                     nameRect: nameR,
-                    shownName: KeelTypography.measureSingleLine(leg.nameText, font: legFont).width <= nameR.width ? leg.nameText : leg.shortNameText,
+                    shownName: Self.name(of: leg, room: nameR.width),
                     priceRect: priceR,
                     removeButtonRect: removeR
                 )
@@ -809,6 +809,13 @@ private final class FocusReportingTextField: NSTextField {
 }
 
 // MARK: - Strategy Builder Scroll Document Canvas
+
+extension StrategyBuilderView {
+    /// The name of a leg, short where the whole one would lose its last word: call or put (`PRF-chain-6`).
+    static func name(of leg: StrategyLegRow, room: CGFloat) -> String {
+        KeelTypography.measureSingleLine(leg.nameText, font: StrategyDocumentView.legFont).width <= room ? leg.nameText : leg.shortNameText
+    }
+}
 
 @MainActor
 private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {

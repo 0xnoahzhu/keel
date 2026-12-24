@@ -338,6 +338,33 @@ struct StrikesOneByOneTests {
         await rig.end()
     }
 
+    @Test("Behind such a question the page keeps its rows in doubt, asks again by itself, and is whole when the Gateway goes on")
+    func pageAsksAgain() async throws {
+        let day = try Day()
+        let rig = try await Self.connected(day, optionAnswerSeconds: 10)
+        let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-strikes")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let hub = MarketHub(broker: rig.broker, clock: rig.clock, diskStore: try DiskStore(rootDirectory: folder))
+        await hub.start()
+        hub.setNeeds([.quote(BrokerRig.apple), .expirations("AAPL")], for: .optionChain)
+        try await rig.until("the page of the stock") { hub.quote(BrokerRig.apple).value?.last != nil && hub.expirations("AAPL").value != nil }
+        rig.holdsClock(true)
+        await rig.gateway.hangOptions(of: ["AAPL"], for: 71)
+        hub.setNeeds([.quote(BrokerRig.apple), .expirations("AAPL"), .chain("AAPL", expiry: day.wide)], for: .optionChain)
+        var chain: OptionChain? { hub.chain("AAPL", expiry: day.wide).value?.chain }
+        #expect(try await Self.seconds(rig, atMost: 30) { chain != nil } < 3)
+        // Every strike has been asked for twice in vain by now; the rows stand, and no error takes their place.
+        try await Self.seconds(rig, atMost: 60) { false }
+        #expect(chain?.rows.isEmpty == false && chain?.isBeingLookedUp == true && hub.chain("AAPL", expiry: day.wide).error == nil)
+        // The first pauses are short enough that it is whole soon after the Gateway goes on.
+        let took = try await Self.seconds(rig, atMost: 400) { chain?.isBeingLookedUp == false }
+        #expect(took < 120, "\(took) s")
+        #expect(chain?.rows.map(\.strike) == stride(from: 170.0, through: 270, by: 5).map(\.self))
+        await Self.expectNoWholeExpiration(rig)
+        await hub.stop()
+        await rig.end()
+    }
+
     @Test("A held option that IBKR does not name for a minute holds up neither the account nor the prices of the stocks")
     func accountIsNotHeldUp() async throws {
         let day = try Day()

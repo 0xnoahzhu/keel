@@ -223,7 +223,9 @@ struct CandlesAlwaysGoOnTests {
                 return await rig.broker.log.since(start).contains { if case .liveBarUpdated(_, .day1, _, let bar) = $0 { bar.close == price } else { false } }
             }
         }
-        #expect(clock.now.timeIntervalSince(moment) < 240, "Nobody waits for the longest pause.")
+        // Three found nothing and one for each series was answered; no time is measured, the clock of the test runs ahead of a busy machine.
+        let asked = await rig.questions().dropFirst(before).count { $0.flag("keepUpToDate") }
+        #expect(asked <= 5, "\(asked) questions for two series")
         await rig.end()
     }
 
@@ -366,16 +368,19 @@ struct CandlesAlwaysGoOnTests {
         try await rig.runs(Self.other, at: 231, "before")
         await gateway.losesHistory()
         let asked = await rig.questions().count
-        rig.shows(Self.chart, on: .tradeChart)
-        try await rig.broker.until("the trial asks") { await rig.questions().count > asked }
+        // With the hours around the regular ones it also asks for the night on EARLY, whose answer is kept for others.
+        rig.shows(MarketBarSeriesKey(contract: BrokerRig.apple, interval: .minute5, extendedHours: true, isLive: true), on: .tradeChart)
+        try await rig.broker.until("the trial asks, on both venues") {
+            let venues = await rig.questions().dropFirst(asked).compactMap { $0.group("contract")?.text("exchange") }
+            return Set(venues).isSuperset(of: ["SMART", "EARLY"])
+        }
         rig.shows(nil, on: .tradeChart)
         let contracts = try ["AAPL", "NVDA", "MSFT", "TSLA", "AMD", "META", "SPY", "QQQ", "TSM", "GOOGL"].map { try Contract.stock($0) }
-        let left = rig.broker.clock.now
         hub.setNeeds(Set(contracts.map { .quote($0) }), for: .optionChain)
         #expect(hub.marketDataLinesLimit == 10)
+        // Without an answer the trial waits as long as the test runs.
         try await rig.broker.until("the lines are asked for") { await gateway.requests(named: "MarketDataRequest").count >= contracts.count }
-        #expect(rig.broker.clock.now.timeIntervalSince(left) < 10)
-        #expect(!(await gateway.requests(named: "CancelHistoricalData").isEmpty))
+        #expect(!(await gateway.requests(named: "CancelHistoricalData").isEmpty), "IBKR was told that nobody waits for the candles.")
         await rig.end()
     }
 

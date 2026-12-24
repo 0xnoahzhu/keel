@@ -4754,8 +4754,8 @@
 "review.close.movedAsk" = "按下确认时，卖价已升到限价之上。没有撤销任何订单，也没有发送。限价已随之调整：请再次确认。";
 "review.close.oldBid" = "买价 %@ 是%@的价格，不再变动：限价不会跟随市场。";
 "review.close.oldAsk" = "卖价 %@ 是%@的价格，不再变动：限价不会跟随市场。";
-"review.close.delayedBid" = "IBKR 只提供延迟行情。买价 %@ 于%@收到，实际时间更早：限价不会跟随市场。";
-"review.close.delayedAsk" = "IBKR 只提供延迟行情。卖价 %@ 于%@收到，实际时间更早：限价不会跟随市场。";
+"review.close.delayedBid" = "IBKR 只提供延时行情。买价 %@ 于%@收到，实际时间更早：限价不会跟随市场。";
+"review.close.delayedAsk" = "IBKR 只提供延时行情。卖价 %@ 于%@收到，实际时间更早：限价不会跟随市场。";
 "review.close.missingBid" = "IBKR 目前没有提供买价：限价不会跟随市场。";
 "review.close.missingAsk" = "IBKR 目前没有提供卖价：限价不会跟随市场。";
 "review.close.beyondBid" = "限价 %@ 高于买价 %@：订单将等待成交。";
@@ -5255,8 +5255,8 @@
 "exercise.put.short" = "行权会卖出 %@ 股 %@，而你持有 %@ 股：其中 %@ 股会成为空头。";
 "exercise.put.working" = "这些订单仍然有效，并卖出同样的股票：%@。加上行权，会比持仓多卖 %@ 股。";
 "exercise.call.working" = "这些订单仍然有效，并买回同样的股票：%@。加上行权，会比空头多买 %@ 股。";
-"exercise.sale.putSent" = "已发出的认沽行权会在晚上卖出 %@ 股 %@。加上这张订单，会比持仓多卖 %@ 股。";
-"outage.orderNotArrived" = "期间发出的一张订单没有送达 IBKR。";
+"exercise.sale.putSent" = "已发出的看跌期权行权会在晚上卖出 %@ 股 %@。加上这笔订单，会比持仓多卖 %@ 股。";
+"outage.orderNotArrived" = "期间发出的一笔订单没有送达 IBKR。";
 "notKnown.orders.exercise" = "IB Gateway 尚未发来订单：可能还有卖出同一合约的订单在生效。收到之后才能确认。";
 "peek.notice.short.exerciseSent" = "已发出";
 
@@ -5266,10 +5266,10 @@
 "orders.hours.extendedMark" = "延长";
 "peek.fact.n.read" = "已读";
 "shortcuts.key.space" = "空格";
-"review.sent.waitsDelayedBid" = "尚未成交。延迟行情的买价为 %@（%@）。";
-"review.sent.waitsDelayedAsk" = "尚未成交。延迟行情的卖价为 %@（%@）。";
-"became.note.delayedBid" = "延迟行情的买价为 %@（%@）。";
-"became.note.delayedAsk" = "延迟行情的卖价为 %@（%@）。";
+"review.sent.waitsDelayedBid" = "尚未成交。延时行情的买价为 %@（%@）。";
+"review.sent.waitsDelayedAsk" = "尚未成交。延时行情的卖价为 %@（%@）。";
+"became.note.delayedBid" = "延时行情的买价为 %@（%@）。";
+"became.note.delayedAsk" = "延时行情的卖价为 %@（%@）。";
 "notifications.fact.keelTime" = "时间";
 "detail.book.loading" = "正在载入盘口…";
 
@@ -5278,3 +5278,4 @@
 "tradeDetail.beforeBidAsk" = "早于第一次买卖报价";
 "strip.noPrices" = "没有价格";
 "strip.noPrices.help" = "IB Gateway 已连接，但自 %@ 起没有发来任何代码的价格。";
+"peek.adjusted.head" = "调整后的合约，对应 %@ 股";

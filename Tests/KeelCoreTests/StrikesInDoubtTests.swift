@@ -125,7 +125,8 @@ struct StrikesInDoubtTests {
             environment.strikeLines = StrikeLines(live: 0, wanted: 48, ceiling: 50, refusal: .gatewayError(code: 354, message: "Not subscribed"))
             page.receive(environment)
             #expect(words().count == 1 && !words()[0].contains("live"), "\(words())")
-            environment.strikeLines = nil
+            // On a Saturday the lines are open and nothing moves.
+            environment.strikeLines = StrikeLines(live: 33, wanted: 50, ceiling: 50)
             environment.now = try #require(TradeDate(yyyymmdd: "20261226")).easternDate(hour: 12, minute: 0)
             page.receive(environment)
             #expect(words() == ["Closed"])

@@ -33,10 +33,11 @@ extension IBBroker {
         let key = EarlyCandlesKey(contractId: known.id, interval: interval)
         let today = schedule.tradeDate(at: now)
         let from = (plan.end ?? now).addingTimeInterval(-86_400 * Double(days))
-        if let kept = earlyCandles[key], kept.day == today, kept.from <= from.addingTimeInterval(3_600), let bars = await kept.answer.value {
+        if let kept = earlyCandles[key], kept.day == today, kept.from <= from.addingTimeInterval(3_600), let bars = await Self.wait(for: kept.answer) {
             // Those that wanted fewer days get fewer; more are left out by the first trade date of the answer they are joined with.
             return plan.end.map { end in bars.filter { $0.timestamp < end } } ?? bars
         }
+        guard !Task.isCancelled else { return nil }
         guard plan.end == nil else { return await askEarlyVenue(of: known, interval: interval, plan: plan, schedule: schedule) }
         let attention = BrokerAsker.attention
         let answer = Task {
@@ -45,9 +46,20 @@ extension IBBroker {
             }
         }
         earlyCandles[key] = EarlyCandles(day: today, from: from, answer: answer)
-        let bars = await answer.value
-        if bars == nil, earlyCandles[key]?.answer == answer { earlyCandles[key] = nil }
+        let bars = await Self.wait(for: answer)
+        if bars == nil, !Task.isCancelled, earlyCandles[key]?.answer == answer { earlyCandles[key] = nil }
         return bars
+    }
+
+    /// The answer is there for others as well and goes on; whoever has left does not wait for it, or the lines he gives back would (`A110`).
+    private static func wait(for answer: Task<[Bar]?, Never>) async -> [Bar]? {
+        let (stream, continuation) = AsyncStream<[Bar]?>.makeStream()
+        Task {
+            continuation.yield(await answer.value)
+            continuation.finish()
+        }
+        for await bars in stream { return bars }
+        return nil
     }
 
     static func isEarly(_ session: SessionKind) -> Bool { session == .early || session == .weekend }

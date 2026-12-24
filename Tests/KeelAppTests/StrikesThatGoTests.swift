@@ -81,3 +81,30 @@ struct StrikesThatGoTests {
         #expect(document.pointerRow == table.rows.index(ofStrike: 220))
     }
 }
+
+/// `PRF-chain-6`: with the mark of a delayed price beside it a Chinese name lost its last word, call or put.
+@Suite("A113: the name of a leg keeps its last word")
+@MainActor
+struct NameOfALegTests {
+    private static func leg(_ name: String, _ short: String) -> StrategyLegRow {
+        var row = StrategyLegRow(
+            id: "leg", side: .buy, sideTitle: "Buy", flipDisabledReason: nil, quantityText: "1", increaseDisabledReason: nil, nameText: name, priceText: "5.26"
+        )
+        row.shortNameText = short
+        return row
+    }
+
+    @Test("Where the whole name has no room the short one stands there, and it fits")
+    func short() {
+        let words = Localizer(language: .simplifiedChinese)
+        // "Dec 31" in Chinese: 12, month, 31, day.
+        let row = Self.leg(words.format("options.leg.call", "12\u{6708}31\u{65E5}", "185"), words.format("options.leg.call", "12/31", "185"))
+        // So much is left in the panel beside `D` and the price.
+        #expect(StrategyBuilderView.name(of: row, room: 100) == row.shortNameText)
+        #expect(StrategyBuilderView.name(of: row, room: 160) == row.nameText)
+        let width = KeelTypography.measureSingleLine(row.shortNameText, font: KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)).width
+        #expect(width <= 100, "\(width)")
+        let english = Self.leg("Dec 31 185 Call", "12/31 185 Call")
+        #expect(StrategyBuilderView.name(of: english, room: 100) == "Dec 31 185 Call")
+    }
+}

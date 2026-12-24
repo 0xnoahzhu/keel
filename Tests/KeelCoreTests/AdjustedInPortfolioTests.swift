@@ -40,7 +40,7 @@ struct AdjustedInPortfolioTests {
             store.setSelection(.position(id: id))
             store.openPeek()
             let panel = await store.settledPeekPanel()
-            #expect(panel.head.sentence.hasSuffix("adjusted, stands for 100 shares") == isAdjusted, "\(panel.head.sentence)")
+            #expect((panel.head.eyebrowMuted == "stands for 100 shares") == isAdjusted, "\(panel.head.eyebrowMuted)")
             #expect(breakeven(panel) == (isAdjusted ? KeelFormat.emDash : "102.00"), "\(breakeven(panel) ?? "none")")
         }
         await store.shutdown()
