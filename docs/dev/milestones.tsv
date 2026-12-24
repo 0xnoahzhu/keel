@@ -147,6 +147,10 @@ A115	fix(app): show two decimals and read what the paper Gateway really sends	ui
 A116	fix(app): repair the second list of what the paper Gateway showed	ui
 A117	fix(app): repair what the steps after the proof left open in charts, cards, the chain and the banner	ui
 A118	fix(core): repair what the steps after the proof left open in orders, questions and the mock	logic
+A119	feat(app): move, zoom and read the chart as the hand expects it	ui
+A120	feat(app): offer symbols, connect by a button, say which market data there is and ask where a card goes	ui
+A121	fix(core): repair what the testers found in alerts, the mock and the first hours at the paper Gateway	logic
+A122	fix(app): repair what the testers found on Trade, in the gallery and in strategies	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
