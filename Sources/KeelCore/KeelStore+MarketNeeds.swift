@@ -186,7 +186,8 @@ extension KeelStore {
             activeAlertSymbols: currentActiveAlertSymbols()
         ).filter { !$0.isHidden }
         guard let set = chartsSet(among: sets) ?? sets.first else { return }
-        for symbol in set.symbols { plan.add(symbol: symbol, to: .chartsSet) }
+        // The tiles ask for the facts of those in sight; the others of a scan are only rows of it, as in the side bar.
+        for symbol in set.symbols { plan.add(symbol: symbol, to: .chartsSet, withFacts: !set.isScanner) }
     }
 
     private func addStrip(to plan: inout MarketNeedPlan) {

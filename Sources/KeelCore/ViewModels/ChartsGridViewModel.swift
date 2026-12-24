@@ -1972,6 +1972,8 @@ extension KeelStore {
         for tile in tiles {
             guard let contract = chartContract(forSymbol: tile.symbol) else { continue }
             needs.insert(.quote(contract))
+            // The hours of its contract shade its candles.
+            needs.insert(.facts(contract.symbol))
             if contract.kind != .index { needs.insert(.pastSessions(contract)) }
             needs.formUnion(chartSeriesNeeds(chartsTileRequest(
                 contract,

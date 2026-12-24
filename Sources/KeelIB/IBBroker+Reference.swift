@@ -227,7 +227,7 @@ extension IBBroker {
     private func borrowFee(_ contract: Contract) async -> (percent: Double?, isOpen: Bool) {
         let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
         if let known = borrowFees[contract.symbol], known.day == today { return (known.percent, false) }
-        guard !isHistoryAway else { return (nil, true) }
+        guard BrokerAsker.wantsBorrowFee, !isHistoryAway else { return (nil, true) }
         let answer: Task<(percent: Double?, isOpen: Bool), Never>
         if let asked = borrowFeesOnTheWay[contract.symbol] { answer = asked } else {
             // Counted where the fees are: with the candles of a minute and more (`JN4-L2`).

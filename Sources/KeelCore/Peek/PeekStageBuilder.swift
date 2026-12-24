@@ -1215,6 +1215,8 @@ public enum PeekStageBuilder: Sendable {
             printsNote = context.localizer.refusalSentence(error, now: context.present.now, areServersAway: context.areServersAway)
         } else if context.market.isWaitingToAskForTrades(norm) {
             printsNote = context.localizer.string("detail.tapeWaits")
+        } else if printsReading.isWaiting {
+            printsNote = context.localizer.string("detail.tape.loading")
         } else {
             printsNote = rawPrints.isEmpty ? context.localizer.string("peek.book.noTrades") : nil
         }

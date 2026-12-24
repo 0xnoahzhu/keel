@@ -187,6 +187,8 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     private var givenBars: [String: [Bar]] = [:]
     private var barFailures: [String: BrokerError] = [:]
     private var openFees: Set<String> = []
+    /// The stocks whose facts were asked for with what it costs to borrow them, one for each question.
+    public private(set) var feeQuestions: [String] = []
     private var givenLimits: [String: (reasons: [String], borrowFee: Double?)] = [:]
     private var historyBySeries: [String: [Bar]] = [:]
     private var barQuestions: [BarQuery] = []
@@ -1210,7 +1212,8 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
             strikeStep: (seed.basePrice > 500) ? 25.0 : 0.5,
             borrowFeeRate: givenLimits[contract.symbol]?.borrowFee
         )
-        if openFees.contains(contract.symbol) { metadata.isBorrowFeeOpen = true }
+        if BrokerAsker.wantsBorrowFee { feeQuestions.append(contract.symbol) }
+        if openFees.contains(contract.symbol) || !BrokerAsker.wantsBorrowFee { metadata.isBorrowFeeOpen = true }
         return metadata
     }
 

@@ -235,8 +235,11 @@ public final class SymbolDirectory {
     func isBorrowFeeOpen(forKey key: String) -> Bool { factsByKey[key]?.reading.value?.isBorrowFeeOpen == true }
 
     /// Whether facts for `key` still need to be requested from the broker on `currentTradeDate` (`once a trade date`).
-    /// `now` lets facts with an open answer be asked for again after a pause.
-    public func shouldFetchFacts(forKey key: String, currentTradeDate: TradeDate, now: Date? = nil) -> Bool {
+    /// `now` lets facts with an open answer be asked for again after a pause. An open borrow fee counts only where the fee is shown,
+    /// and there it is asked for at once when nobody has asked for it yet.
+    public func shouldFetchFacts(
+        forKey key: String, currentTradeDate: TradeDate, now: Date? = nil, showsFee: Bool = true, wasFeeAsked: Bool = true
+    ) -> Bool {
         guard let entry = factsByKey[key] else {
             return true
         }
@@ -246,8 +249,8 @@ public final class SymbolDirectory {
         guard entry.reading.isReady, let fetchedDay = entry.fetchedTradeDate else {
             return true
         }
-        if case .ready(let facts, let asOf) = entry.reading, facts.isBorrowFeeOpen == true, let now,
-           now.timeIntervalSince(asOf) >= Self.openFactsPause { return true }
+        if case .ready(let facts, let asOf) = entry.reading, facts.isBorrowFeeOpen == true, showsFee, let now,
+           !wasFeeAsked || now.timeIntervalSince(asOf) >= Self.openFactsPause { return true }
         return fetchedDay < currentTradeDate
     }
 

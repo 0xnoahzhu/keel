@@ -248,6 +248,8 @@ public final class MarketHub {
     var lateFactsTask: Task<Void, Never>?
     var openFactsTask: Task<Void, Never>?
     var openFactsTrials = 0
+    /// The keys of the facts that were asked for with the borrow fee, with the trade date.
+    var feesAsked: [String: TradeDate] = [:]
     /// How often in a row a ranking did not come.
     var scanFailures: [String: Int] = [:]
     /// What IB said of contracts and is not on the disk yet (`A74`).
@@ -1288,12 +1290,16 @@ public final class MarketHub {
             }
         }
 
+        let showingFee = symbolsShowingFee
         for sym in requestedSymbols {
             let factsKey = SymbolDirectory.symbolFactsKey(for: sym)
+            let showsFee = showingFee.contains(sym)
             guard !inFlightFactsKeys.contains(factsKey),
                   !waitsToAskAgain("facts|\(factsKey)"),
-                  symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today, now: clock.now) else {
-                if symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
+                  symbolDirectory.shouldFetchFacts(
+                    forKey: factsKey, currentTradeDate: today, now: clock.now, showsFee: showsFee, wasFeeAsked: feesAsked[factsKey] == today
+                  ) else {
+                if showsFee, symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
                 continue
             }
             switch symbolDirectory.makeMetadataProbeContract(forSymbol: sym) {
@@ -1312,10 +1318,13 @@ public final class MarketHub {
 
         for (cid, contract) in requestedContracts {
             let factsKey = SymbolDirectory.contractIdFactsKey(cid)
+            let showsFee = contract.kind != .option && showingFee.contains(contract.symbol)
             guard !inFlightFactsKeys.contains(factsKey),
                   !waitsToAskAgain("facts|\(factsKey)"),
-                  symbolDirectory.shouldFetchFacts(forKey: factsKey, currentTradeDate: today, now: clock.now) else {
-                if symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
+                  symbolDirectory.shouldFetchFacts(
+                    forKey: factsKey, currentTradeDate: today, now: clock.now, showsFee: showsFee, wasFeeAsked: feesAsked[factsKey] == today
+                  ) else {
+                if showsFee, symbolDirectory.isBorrowFeeOpen(forKey: factsKey) { askLaterForOpenFacts() }
                 continue
             }
             fetchFacts(
@@ -1343,8 +1352,10 @@ public final class MarketHub {
                     if self?.inFlightFactsKeys.isEmpty == true { await self?.keepFacts() }
                     return
                 }
-                let metadata = try await broker.contractMetadata(for: probeContract)
+                let showsFee = self?.showsFee(symbol: requestedSymbol, of: probeContract) == true
+                let metadata = try await BrokerAsker.$wantsBorrowFee.withValue(showsFee) { try await broker.contractMetadata(for: probeContract) }
                 guard let self else { return }
+                if showsFee { self.feesAsked[factsKey] = SessionSchedule.usEquities.tradeDate(at: self.clock.now) }
                 self.questionCame(genKey)
                 self.inFlightFactsKeys.remove(factsKey)
                 guard isCurrent() else { return }
@@ -1360,7 +1371,10 @@ public final class MarketHub {
                 self.factsToKeep.rules.append(CachedMarketRuleRecord(rule: toPersist.ruleToCache, cachedAt: now))
                 if let quote = self.quote(symbol: metadata.contract.symbol).value { self.takeDividend(of: quote) }
                 self.reconcileOpenListings()
-                if metadata.isBorrowFeeOpen == true { self.askLaterForOpenFacts() }
+                if metadata.isBorrowFeeOpen == true, self.showsFee(symbol: requestedSymbol, of: probeContract) {
+                    // Its facts were opened while a row of a list was asking for them.
+                    if showsFee { self.askLaterForOpenFacts() } else { self.reconcileFacts() }
+                }
                 if self.inFlightFactsKeys.isEmpty || self.factsToKeep.contracts.count >= 50 { await self.keepFacts() }
                 self.notifyChanged()
             } catch {
@@ -1380,6 +1394,10 @@ public final class MarketHub {
                 self.notifyChanged()
             }
         }
+    }
+
+    private func showsFee(symbol: String?, of contract: Contract) -> Bool {
+        contract.kind != .option && symbolsShowingFee.contains(symbol ?? contract.symbol)
     }
 
     func addFactsToKeep(_ record: CachedContractRecord) { factsToKeep.contracts.append(record) }

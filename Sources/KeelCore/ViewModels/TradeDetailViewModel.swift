@@ -764,6 +764,13 @@ extension KeelStore {
     /// Where no row stands, nothing stands still either; a replay is said all the same.
     private func notesWithoutRows(_ notes: [String]) -> [String] { replayEngine.isReplaying ? notes : [] }
 
+    /// Asked and not answered yet: said in words, like the order book beside it. The first trades come from IBKR's history, which can take
+    /// many seconds.
+    private func whyNoTrades(of contract: Contract?, reading: MarketReading<[TradePrint]>) -> String {
+        let why = whyNoRows(of: contract)
+        return why == KeelFormat.emDash && reading.isWaiting ? localizer.string("detail.tape.loading") : why
+    }
+
     private func whyNoRows(of contract: Contract?) -> String {
         if let why = priceReason(for: contract) { return localizer.sentence(why, now: clock.now) }
         return connectionState.isConnected || replayEngine.isReplaying ? KeelFormat.emDash : noConnectionText
@@ -1008,7 +1015,7 @@ extension KeelStore {
                 isDelayed: isDelayed,
                 isUnavailable: true,
                 unavailableMessage: (reading.error ?? facts.error).map { refusalText(for: $0) }
-                    ?? tapeAwayNote ?? (isWaitingToAsk ? localizer.string("detail.tapeWaits") : whyNoRows(of: contract)),
+                    ?? tapeAwayNote ?? (isWaitingToAsk ? localizer.string("detail.tapeWaits") : whyNoTrades(of: contract, reading: reading)),
                 bannerNotes: notesWithoutRows(isWaitingToAsk ? Array(bannerNotes.dropLast()) : bannerNotes),
                 rows: []
             )

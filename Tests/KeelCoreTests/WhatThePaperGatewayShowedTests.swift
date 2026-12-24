@@ -313,7 +313,7 @@ struct WhatThePaperGatewayShowedTests {
     func openFees() async throws {
         let desk = try await Hub()
         await desk.broker.setFeeOpen(true, for: "ZZTA")
-        desk.hub.setNeeds([.facts("ZZTA")], for: .tradeFacts)
+        desk.hub.setNeeds([.facts("ZZTA"), .figures(OtherMarketBroker.contract(for: "ZZTA"))], for: .tradeFacts)
         func pass(minutes: Int) async -> Int {
             let before = await desk.broker.counts().contractMetadata
             for _ in 0..<minutes * 4 {
@@ -326,13 +326,40 @@ struct WhatThePaperGatewayShowedTests {
         await desk.hub.settled()
         let speaking = await pass(minutes: 20)
         #expect((3...6).contains(speaking), "\(speaking)")
-        desk.hub.historySilence = HistorySilence()
+        desk.hub.historySilence = HistorySilence(since: desk.clock.now)
         #expect(await pass(minutes: 20) == 0)
         desk.hub.historySilence = nil
         await desk.broker.setFeeOpen(false, for: "ZZTA")
         #expect(await pass(minutes: 6) >= 1)
         #expect(desk.hub.facts("ZZTA").value?.isBorrowFeeOpen != true)
         #expect(await pass(minutes: 12) == 0)
+        await desk.close()
+    }
+
+    @Test("What a stock costs to borrow is asked for where it is shown: not for the rows of a list, and at once when the facts of one are opened")
+    func feeOfOpenFacts() async throws {
+        let desk = try await Hub()
+        let symbols = ["ZZTA", "QRNX"]
+        desk.hub.setNeeds(Set(symbols.map { .facts($0) }), for: .watchlist)
+        await desk.hub.settled()
+        #expect(symbols.allSatisfy { desk.hub.facts($0).value != nil })
+        // Nor later: an open fee of a row is no reason to ask for its facts again.
+        for _ in 0..<40 {
+            desk.clock.advance(by: .seconds(15))
+            await desk.hub.settled()
+        }
+        #expect(await desk.broker.feeQuestions.isEmpty)
+        #expect(await desk.broker.counts().contractMetadata == 2)
+
+        desk.hub.setNeeds([.facts("ZZTA"), .figures(OtherMarketBroker.contract(for: "ZZTA"))], for: .tradeFacts)
+        await desk.hub.settled()
+        #expect(await desk.broker.feeQuestions == ["ZZTA"])
+        #expect(desk.hub.facts("ZZTA").value?.isBorrowFeeOpen != true)
+        // Another page and back: it is known for the day.
+        desk.hub.setNeeds([], for: .tradeFacts)
+        desk.hub.setNeeds([.facts("ZZTA"), .figures(OtherMarketBroker.contract(for: "ZZTA"))], for: .tradeFacts)
+        await desk.hub.settled()
+        #expect(await desk.broker.feeQuestions == ["ZZTA"])
         await desk.close()
     }
 

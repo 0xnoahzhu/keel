@@ -98,6 +98,11 @@ extension MarketHub {
         }
     }
 
+    /// The stocks whose facts are open in front of the person. What it costs to borrow a stock stands nowhere else.
+    var symbolsShowingFee: Set<String> {
+        Set(needsBySurface.values.joined().compactMap { if case .figures(let contract) = $0 { contract.symbol } else { nil } })
+    }
+
     /// The borrow fee was put off: the facts are asked for again after a while, as long as somebody reads them. One timer serves all
     /// listings: those that came later than the first one start it again when it is over.
     func askLaterForOpenFacts() {
@@ -123,6 +128,7 @@ extension MarketHub {
         openFactsTask?.cancel()
         openFactsTask = nil
         openFactsTrials = 0
+        feesAsked = [:]
     }
 }
 

@@ -5272,6 +5272,7 @@
 "became.note.delayedAsk" = "延时行情的卖价为 %@（%@）。";
 "notifications.fact.keelTime" = "时间";
 "detail.book.loading" = "正在载入盘口…";
+"detail.tape.loading" = "正在载入逐笔成交…";
 
 /* A115: what the paper Gateway showed */
 "tradeDetail.fact.topOnly" = "另有 %@ 家只给最优买卖价。";

@@ -76,6 +76,10 @@ public final class BrokerAttention: Sendable {
 extension BrokerAsker {
     /// Set around a call of the broker, like `name`. `nil` is `inSight`.
     @TaskLocal public static var attention: BrokerAttention?
+
+    /// Whether the facts of a stock are wanted with what it costs to borrow it. That is a question to IBKR's history, which answers
+    /// slowly after about sixty: the hub says `false` for a stock whose facts nobody looks at.
+    @TaskLocal public static var wantsBorrowFee = true
 }
 
 /// Who keeps a market data line when there are fewer lines than quotes (`A97`). The hub gives every quote it reads its place, and

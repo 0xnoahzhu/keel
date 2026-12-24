@@ -5272,6 +5272,7 @@
 "became.note.delayedAsk" = "The delayed ask was %@ at %@.";
 "notifications.fact.keelTime" = "Time";
 "detail.book.loading" = "Loading the order book…";
+"detail.tape.loading" = "Loading the trades…";
 
 /* A115: what the paper Gateway showed */
 "tradeDetail.fact.topOnly" = "Best bid and ask only: %@ more.";

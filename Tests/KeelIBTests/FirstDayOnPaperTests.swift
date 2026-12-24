@@ -116,6 +116,22 @@ struct FirstDayOnPaperTests {
         await rig.end()
     }
 
+    @Test("The facts of a stock that nobody looks at leave what it costs to borrow open, and put no question to the history for it")
+    func factsWithoutTheFee() async throws {
+        let rig = try await BrokerRig.connected()
+        func fees() async -> Int { await rig.gateway.requests(named: "HistoricalDataRequest").count { $0.text("whatToShow") == "FEE_RATE" } }
+        let row = try await BrokerAsker.$wantsBorrowFee.withValue(false) { try await rig.broker.contractMetadata(for: Self.apple) }
+        #expect(row.isBorrowFeeOpen == true && row.borrowFeeRate == nil)
+        #expect(await fees() == 0)
+        let opened = try await rig.broker.contractMetadata(for: Self.apple)
+        #expect(opened.isBorrowFeeOpen != true && opened.borrowFeeRate != nil)
+        #expect(await fees() == 1)
+        // Known for the day, it goes along with every answer.
+        let again = try await BrokerAsker.$wantsBorrowFee.withValue(false) { try await rig.broker.contractMetadata(for: Self.apple) }
+        #expect(again.borrowFeeRate == opened.borrowFeeRate && again.isBorrowFeeOpen != true)
+        await rig.end()
+    }
+
     @Test("JN4-L-X2: news providers that do not answer are not an empty list of headlines")
     func headlinesWithoutProviders() async throws {
         let rig = try await BrokerRig.connected(configure: { $0.answerSeconds = 20 })
