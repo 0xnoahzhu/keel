@@ -589,7 +589,7 @@ public struct EngineText: Sendable, Hashable {
         "soundedAgainFrom", "soundedAgainAfter", "soundedQuietUntil", "soundedWatching",
         "crossedWhileClosed", "aboveNow", "belowNow",
         "aboveMarketDelayed", "belowMarketDelayed", "aboveMarket", "belowMarket",
-        "watchingDelayed", "watching", "notLookedUp", "noHistory"
+        "watchingDelayed", "watching", "notLookedUp", "noHistory", "keelWaits"
     ].map { "alerts.status.\($0)" }
 
     static let rearmKeys: [String] = [

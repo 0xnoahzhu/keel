@@ -165,8 +165,12 @@ extension KeelStore {
 
     /// A replay reads the quotes of its moment out of bars (`pastQuote(for:)`), so it asks for those of the contracts in sight.
     private func updatePastNeeds() {
-        guard replayEngine.isReplaying, !isLocked else { return market.release(.past) }
+        guard replayEngine.isReplaying, !isLocked else {
+            market.replayStands(at: nil)
+            return market.release(.past)
+        }
         let day = replayEngine.moment.tradeDate
+        market.replayStands(at: day == replayEngine.liveTradeDate ? replayEngine.moment.timestamp : nil)
         var needs: Set<MarketNeed> = []
         for contract in contractsInSight {
             needs.insert(.replayDay(contract, tradeDate: day))

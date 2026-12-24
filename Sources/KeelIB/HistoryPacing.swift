@@ -1,4 +1,5 @@
 import Foundation
+import KeelDomain
 
 /// What was asked of IB's history in the last ten minutes, and when the next question may leave (`A82`).
 ///
@@ -106,7 +107,9 @@ struct HistoryPacing {
     var openCount: Int { asked.count(where: \.isOpen) }
 
     /// When a question may leave, and what holds it up longest. `distantFuture`: when another one has left or ended.
-    func ready(_ descriptor: IBHistoricalPacingDescriptor, isOutOfSight: Bool = false, at now: Date) -> (at: Date, limit: Limit?) {
+    func ready(
+        _ descriptor: IBHistoricalPacingDescriptor, rank: BrokerAttention.Rank = .inFront, at now: Date
+    ) -> (at: Date, limit: Limit?) {
         var result: (at: Date, limit: Limit?) = (now, nil)
         func wait(until moment: Date, for limit: Limit) {
             if !Self.isOver(moment, at: now), moment > result.at { result = (moment, limit) }
@@ -125,21 +128,45 @@ struct HistoryPacing {
 
         let isSmall = descriptor.isSmall || countsEverything
         let ceiling = isSmall ? configuration.maxHistoryWeightPer10Min : configuration.maxLargerHistoryPer10Min
-        wait(
-            until: free(
-                descriptor.weight, of: counted(small: isSmall, at: now).map { ($0, $0.descriptor.weight) },
-                // What is out of sight does not use the ten minutes up: whoever looks at the next symbol then does not wait for them.
-                limit: isOutOfSight ? ceiling - ceiling / configuration.partKeptForSight : ceiling, after: window
-            ),
-            for: isSmall ? .smallBars : .largerBars
-        )
+        if isSmall || descriptor.countsWithCandles {
+            wait(
+                until: free(
+                    descriptor.weight, of: counted(small: isSmall, at: now).map { ($0, $0.descriptor.weight) },
+                    limit: share(of: ceiling, isSmall: isSmall, for: rank), after: window
+                ),
+                for: isSmall ? .smallBars : .largerBars
+            )
+        }
         if !descriptor.isSmall {
             // An answer that nobody heard of gives its place back after a while.
-            let places = configuration.maxLargerHistoryAtOnce - (isOutOfSight ? configuration.placesKeptForSight : 0)
+            let places = configuration.maxLargerHistoryAtOnce - (rank == .outOfSight ? configuration.placesKeptForSight : 0)
             let open = asked.filter { $0.isOpen && isWithin(configuration.openHistorySeconds, $0, now) }
             wait(until: free(1, of: open.map { ($0, 1) }, limit: max(1, places), after: configuration.openHistorySeconds), for: .openAtOnce)
         }
         return result
+    }
+
+    /// What is out of sight does not use the ten minutes up, and the rest of a page leaves a part for what is in front (`A100`): whoever
+    /// looks at the next symbol then does not wait for them.
+    private func share(of ceiling: Int, isSmall: Bool, for rank: BrokerAttention.Rank) -> Int {
+        switch rank {
+        case .inFront: ceiling
+        case .inSight: isSmall ? ceiling : ceiling - ceiling / configuration.partKeptForFront
+        case .outOfSight: ceiling - ceiling / configuration.partKeptForSight
+        }
+    }
+
+    /// About when a question leaves that waits for the ten minutes behind others of the weight `ahead`; `nil` when it waits for something
+    /// that is over in a moment.
+    func leaves(_ descriptor: IBHistoricalPacingDescriptor, rank: BrokerAttention.Rank, behind ahead: Int, at now: Date) -> Date? {
+        let isSmall = descriptor.isSmall || countsEverything
+        guard isSmall || descriptor.countsWithCandles else { return nil }
+        let ceiling = isSmall ? configuration.maxHistoryWeightPer10Min : configuration.maxLargerHistoryPer10Min
+        let limit = share(of: ceiling, isSmall: isSmall, for: rank)
+        let at = free(
+            min(limit, descriptor.weight + ahead), of: counted(small: isSmall, at: now).map { ($0, $0.descriptor.weight) }, limit: limit, after: window
+        )
+        return at < .distantFuture && at.timeIntervalSince(now) > 5 ? at : nil
     }
 
     // MARK: - Arithmetic
@@ -150,7 +177,10 @@ struct HistoryPacing {
     private func seconds(_ length: TimeInterval) -> TimeInterval { length + configuration.forgivenessSeconds }
 
     private func counted(small: Bool, at now: Date) -> [Asked] {
-        asked.filter { ($0.descriptor.isSmall || countsEverything) == small && isWithin(window, $0, now) }
+        asked.filter { one in
+            let isSmall = one.descriptor.isSmall || countsEverything
+            return isSmall == small && (isSmall || one.descriptor.countsWithCandles) && isWithin(window, one, now)
+        }
     }
 
     private func end(of one: Asked, after length: TimeInterval) -> Date { one.leftAt?.addingTimeInterval(length) ?? .distantFuture }

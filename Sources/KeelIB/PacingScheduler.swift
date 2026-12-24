@@ -42,6 +42,8 @@ public struct IBPacingConfiguration: Sendable, Equatable {
     public var placesKeptForSight = 5
     /// Of the questions in ten minutes what is out of sight leaves this part: one third.
     public var partKeptForSight = 3
+    /// The part of the ceiling of larger bars that only what is in front may use: one sixth (`A100`).
+    public var partKeptForFront = 6
     /// After so long a question no longer counts as open, whatever became of its answer.
     public var openHistorySeconds: TimeInterval = 60
 
@@ -100,14 +102,19 @@ public struct IBHistoricalPacingDescriptor: Sendable, Equatable, Hashable {
     public let identicalKey: String
     /// Whether it counts toward the 60 in ten minutes: bars of 30 seconds or less, ticks of the past, questions for the earliest date.
     public let isSmall: Bool
+    /// Whether it counts toward Keel's own ceiling for larger candles. Volume by price does not (`A100`): IB names no number for it, and
+    /// it must not cost a chart its candles.
+    public let countsWithCandles: Bool
 
     public init(
         weight: Int = 1,
         sameTargetKey: String,
         identicalKey: String,
-        isSmall: Bool = true
+        isSmall: Bool = true,
+        countsWithCandles: Bool = true
     ) {
         self.isSmall = isSmall
+        self.countsWithCandles = isSmall || countsWithCandles
         self.weight = max(1, weight)
         self.sameTargetKey = sameTargetKey
         self.identicalKey = identicalKey
@@ -157,7 +164,8 @@ public struct IBHistoricalPacingDescriptor: Sendable, Equatable, Hashable {
                 weight: 1,
                 sameTargetKey: "\(contractKey)|\(exch)|HISTOGRAM",
                 identicalKey: "HISTOGRAM|\(contractKey)|\(exch)|\(req.timePeriod)|\(req.useRTH)",
-                isSmall: false
+                isSmall: false,
+                countsWithCandles: false
             )
 
         case .reqHistoricalNews(let req):
@@ -506,12 +514,13 @@ public actor PacingScheduler {
         try Task.checkCancellation()
         let normalized = IBHistoricalPacingDescriptor(
             weight: min(descriptor.weight, configuration.maxHistoryWeightPer10Min),
-            sameTargetKey: descriptor.sameTargetKey, identicalKey: descriptor.identicalKey, isSmall: descriptor.isSmall
+            sameTargetKey: descriptor.sameTargetKey, identicalKey: descriptor.identicalKey, isSmall: descriptor.isSmall,
+            countsWithCandles: descriptor.countsWithCandles
         )
 
         let now = clock.now
         history.prune(asOf: now)
-        let ready = history.ready(normalized, isOutOfSight: Self.rank(BrokerAsker.attention) == .outOfSight, at: now)
+        let ready = history.ready(normalized, rank: Self.rank(BrokerAsker.attention), at: now)
         if historicalWaiters.isEmpty, ready.limit == nil {
             history.take(normalized, turn: turn, request: request)
             if leavesAtOnce { history.left(turn, at: now) }
@@ -784,18 +793,25 @@ public actor PacingScheduler {
         var held: Set<HistoryPacing.Limit> = []
         var kept: [HistoricalWaiter] = []
         var ready: [HistoricalWaiter] = []
+        // What waits before the next one, of the smallest bars and of the larger ones.
+        var ahead = [true: 0, false: 0]
         var earliest = Date.distantFuture
         let ranked = historicalWaiters.map { (waiter: $0, rank: Self.rank($0.attention)) }
         for rank in BrokerAttention.Rank.allCases {
             for (waiter, its) in ranked where its == rank {
-                let answer = history.ready(waiter.descriptor, isOutOfSight: rank == .outOfSight, at: now)
+                let answer = history.ready(waiter.descriptor, rank: rank, at: now)
                 let isSmall = waiter.descriptor.isSmall || history.countsEverything
-                let isOvertaking = isSmall ? held.contains(.smallBars) : held.contains(.largerBars) || held.contains(.openAtOnce)
+                let countsInCeiling = isSmall || waiter.descriptor.countsWithCandles
+                let isOvertaking = isSmall ? held.contains(.smallBars)
+                    : held.contains(.openAtOnce) || (countsInCeiling && held.contains(.largerBars))
                 if answer.limit == nil, !isOvertaking {
                     history.take(waiter.descriptor, turn: waiter.id, request: waiter.request)
                     if waiter.leavesAtOnce { history.left(waiter.id, at: now) }
+                    waiter.attention?.waits(until: nil)
                     ready.append(waiter)
                 } else {
+                    waiter.attention?.waits(until: history.leaves(waiter.descriptor, rank: rank, behind: ahead[isSmall, default: 0], at: now))
+                    if countsInCeiling { ahead[isSmall, default: 0] += waiter.descriptor.weight }
                     if let limit = answer.limit {
                         if limit.isShared { held.insert(limit) }
                         earliest = min(earliest, answer.at)
@@ -851,6 +867,7 @@ public actor PacingScheduler {
     private func cancelHistoricalWaiter(id: UInt64) {
         if let idx = historicalWaiters.firstIndex(where: { $0.id == id }) {
             let removed = historicalWaiters.remove(at: idx)
+            removed.attention?.waits(until: nil)
             removed.continuation.resume(throwing: CancellationError())
             drainHistoricalAndScheduleWake(timerFired: false)
             return

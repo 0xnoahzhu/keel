@@ -119,8 +119,23 @@ struct KeepingTheLimitsTests {
             let hidden = Task { try await ask(1_000, .outOfSight) }
             await Self.waits { await pacing.queuedHistoricalRequestCount == 1 }
             // The clock stands still: these return at once, or never.
-            for number in (all / 3 * 2 + 1)...all { try await ask(number, number.isMultiple(of: 2) ? .inFront : .inSight) }
+            let forAll = size == "5 mins" ? 200 : all
+            for number in (all / 3 * 2 + 1)...forAll { try await ask(number, number.isMultiple(of: 2) ? .inFront : .inSight) }
             #expect(await pacing.queuedHistoricalRequestCount == 1)
+            guard forAll < all else {
+                hidden.cancel()
+                continue
+            }
+            // The last sixth of the larger ones is for what is in front alone (`A100`), and who waits for it knows how long.
+            let page = BrokerAttention(.inSight)
+            let tile = Task { try await BrokerAsker.$attention.withValue(page) { try await pacing.acquire(for: Self.bars(2_000, size: size)) } }
+            await Self.waits { await pacing.queuedHistoricalRequestCount == 2 }
+            for number in (forAll + 1)...all { try await ask(number, .inFront) }
+            #expect(await pacing.queuedHistoricalRequestCount == 2)
+            let wait = try #require(page.waitsUntil).timeIntervalSince(TestClock().now)
+            #expect(wait > 590 && wait < 610, "ten minutes after the first question: \(wait)")
+            tile.cancel()
+            await Self.waits { page.waitsUntil == nil }
             hidden.cancel()
         }
     }
@@ -147,13 +162,17 @@ struct KeepingTheLimitsTests {
     func ceiling() async throws {
         let clock = TestClock()
         let pacing = PacingScheduler(configuration: IBPacingConfiguration(initialMaxMessagesPerSecond: 1_000), clock: clock)
+        // What is in front may use all of them (`A100`).
+        func ask(_ number: Int32) async throws {
+            try await BrokerAsker.$attention.withValue(BrokerAttention(.inFront)) { try await pacing.acquire(for: Self.bars(number)) }
+        }
         for number in Int32(1)...240 {
-            try await pacing.acquire(for: Self.bars(number))
+            try await ask(number)
             await pacing.historyEnded(number, isAnswered: true)
         }
         let metrics = await pacing.metrics()
         #expect(metrics.largerHistoryLast10Min == 240 && metrics.largerHistoryAnsweredLast10Min == 240 && metrics.historyWeightLast10Min == 0)
-        let next = Task { try await pacing.acquire(for: Self.bars(241)) }
+        let next = Task { try await ask(241) }
         await clock.waitForSleepers(atLeast: 1)
         clock.advance(seconds: 600)
         #expect(await pacing.queuedHistoricalRequestCount == 1)

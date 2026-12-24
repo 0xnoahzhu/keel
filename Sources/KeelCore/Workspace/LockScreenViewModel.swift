@@ -420,8 +420,8 @@ public final class LockScreenViewModel {
         guard let key = series?.key else { return nil }
         guard fetchedBars == nil else { return lastCandle?.isBehind == true ? store.silentHistoryNote(lastBar: bars.last) : nil }
         guard store.connectionState.isConnected else { return bars.isEmpty ? store.localizer.string("start.notConnected") : nil }
-        if let last = bars.last { return store.silentHistoryNote(lastBar: last) }
-        return store.market.bars(key).error.map { store.refusalText(for: $0) } ?? store.phraseBook.waitingHistory
+        if let last = bars.last { return store.keelWaitsNote(key, lastBar: last) ?? store.silentHistoryNote(lastBar: last) }
+        return store.market.bars(key).error.map { store.refusalText(for: $0) } ?? store.keelWaitsNote(key) ?? store.phraseBook.waitingHistory
     }
 
     /// How the last candle stands to the price; `nil` without a price.

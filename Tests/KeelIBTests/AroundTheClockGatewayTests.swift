@@ -136,7 +136,8 @@ struct AroundTheClockGatewayTests {
         let none = try await answer(Self.overTheCounter.get(), days: 2)
         #expect(!none.misses && !none.bars.isEmpty)
         await rig.gateway.setEarlyHistory(isAnswering: false)
-        #expect(try await answer(Self.apple, days: 2).misses)
+        // Farther back than what was asked for on this trade date (`A100`).
+        #expect(try await answer(Self.apple, days: 5).misses)
         await rig.end()
     }
 

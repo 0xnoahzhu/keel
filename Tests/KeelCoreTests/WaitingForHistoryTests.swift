@@ -42,6 +42,28 @@ struct WaitingForHistoryTests {
         }
     }
 
+    @Test("A100: while Keel itself holds the question back, the chart says so and about when it goes on, with and without older candles")
+    func keelWaits() async throws {
+        try await Market.withStore(mode: .silent) { market in
+            let store = market.store
+            store.setTradeChartVisible(Market.box)
+            for _ in 0..<20 { await Task.yield() }
+            let key = try #require(store.market.barLeasesByKey.keys.first { $0.contract.id == Self.contract.id && $0.isLive && $0.interval == .minute5 })
+            let until = store.clock.now.addingTimeInterval(420)
+            let time = EasternWallTime(date: until).timeLabel
+            store.market.barAttention[key]?.waits(until: until)
+            var chart = await store.tradeChartViewModel(box: Market.box)
+            let empty = "Keel has asked IBKR for as many candles as it may in ten minutes. These come at about \(time)."
+            #expect(chart.emptyState?.message == empty, "\(String(describing: chart.emptyState))")
+            keepYesterday(in: store)
+            chart = await store.tradeChartViewModel(box: Market.box)
+            #expect(chart.historyNote
+                == "Keel has asked IBKR for as many candles as it may in ten minutes. Candles until Mon, May 17, the rest at about \(time).")
+            store.market.barAttention[key]?.waits(until: nil)
+            #expect(await store.tradeChartViewModel(box: Market.box).historyNote == "Waiting for IB history\u{2026} Candles until Mon, May 17.")
+        }
+    }
+
     @Test("Trade: with the candles of today there is no note, and the last one is the latest")
     func tradeChartAnswered() async throws {
         try await Market.withStore { market in

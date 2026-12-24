@@ -636,6 +636,13 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         }
         if !interaction.isDraggingLine {
             interaction.syncWithModel(newModel, from: oldModel)
+            if let range = interaction.goOnWithSwipe(from: oldModel, to: newModel) {
+                // Not from here: whoever hears it hands over a new model.
+                Task { @MainActor [weak self] in
+                    guard let self, self.interaction.liveVisibleRange == range, self.model.bars.first == newModel.bars.first else { return }
+                    self.onViewportChange?(ChartViewportEvent(visibleRange: range))
+                }
+            }
         }
         configureAccessibility()
 

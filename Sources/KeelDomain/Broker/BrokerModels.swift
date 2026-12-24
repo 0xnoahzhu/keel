@@ -589,20 +589,27 @@ public struct BarQuery: Sendable, Hashable, Codable {
     public let maxCount: Int?
     /// Optional lookback span in trading days (`reqHistoricalData` `"N D"`).
     public let durationTradingDays: Int?
+    /// Only the bars from this moment of the running trade date on are wanted (`A100`). The answer may begin earlier.
+    public let since: Date?
 
     public init(
         tradeDate: TradeDate? = nil,
         untilMinuteET: Int? = nil,
         endTimestamp: Date? = nil,
         maxCount: Int? = nil,
-        durationTradingDays: Int? = nil
+        durationTradingDays: Int? = nil,
+        since: Date? = nil
     ) {
         self.tradeDate = tradeDate
         self.untilMinuteET = untilMinuteET
         self.endTimestamp = endTimestamp
         self.maxCount = maxCount.map { max(1, $0) }
         self.durationTradingDays = durationTradingDays.map { max(1, $0) }
+        self.since = since
     }
+
+    /// What has come since `moment`, up to now: the gap after an outage.
+    public static func since(_ moment: Date) -> BarQuery { BarQuery(since: moment) }
 
     public static func latest(count: Int? = nil) -> BarQuery {
         BarQuery(maxCount: count)

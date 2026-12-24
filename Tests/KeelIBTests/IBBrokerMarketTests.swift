@@ -171,8 +171,9 @@ struct IBBrokerMarketTests {
         #expect(Set(whole.bars.map(\.tradeDayOffset)).count == 4)
         #expect(zip(whole.bars, whole.bars.dropFirst()).allSatisfy { $0.timestamp < $1.timestamp })
 
+        // The hour is asked for once a trade date (`A100`); farther back than it was asked for, it is a new question.
         await rig.gateway.setEarlyHistory(isAnswering: false)
-        let short = try await answer(901)
+        let short = try await answer(1_800)
         #expect(short.misses && !short.bars.isEmpty)
         #expect(short.bars.allSatisfy { $0.session != SessionKind.early.rawValue })
         await rig.end()

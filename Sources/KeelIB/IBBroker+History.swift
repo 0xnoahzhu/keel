@@ -83,11 +83,16 @@ extension IBBroker {
         // trade dates are kept (`A43`), so each of them is asked for whole, also in a long answer.
         let isStock = known.kind == .stock || known.kind == .etf
         let reachesEarlyVenue = hours && isStock && (plan.tradeDate != nil || plan.duration.hasSuffix(" D"))
-        async let earlyAnswer = reachesEarlyVenue ? earlyVenueBars(of: known, interval: interval, plan: plan, schedule: schedule) : []
-        var bars: [Bar]
         let running = keepUpToDate ? liveKey(contract, interval, hours) : nil
         let line = running.flatMap { barLines[$0]?.id }
         if let running { barLines[running]?.readers += 1 }
+        // In the Early hour and at weekends the candle that runs is traded there as well (`A100`).
+        if hours, isStock, plan.end == nil, plan.tradeDate == nil, quoteVenue(for: known) != nil, let answer = try await barsWhileEarly(
+            contract, known: known, interval: interval, plan: plan, schedule: schedule, isGap: query.since != nil,
+            opensLine: keepUpToDate && running == nil
+        ) { return answer }
+        async let earlyAnswer = reachesEarlyVenue ? earlyVenueBars(of: known, interval: interval, plan: plan, schedule: schedule) : []
+        var bars: [Bar]
         if keepUpToDate, plan.end == nil, running == nil {
             bars = try await openLiveBars(contract, known: known, interval: interval, extendedHours: hours, plan: plan, schedule: schedule)
         } else {
@@ -100,12 +105,7 @@ extension IBBroker {
             }
         }
         let early = await earlyAnswer
-        if let early, !early.isEmpty {
-            let taken = Set(bars.map(\.timestamp))
-            // The question reaches back over weekends, so it can bring trade dates from before the first one of this answer.
-            let firstDay = bars.first?.tradeDayOffset ?? .min
-            bars = (early.filter { !taken.contains($0.timestamp) && ($0.tradeDayOffset ?? 0) >= firstDay } + bars).sorted { $0.timestamp < $1.timestamp }
-        }
+        bars = Self.joined(early ?? [], bars)
         let misses = early == nil
         return BarAnswer(bars: Self.keep(plan, of: bars, schedule: schedule, now: clock.now), misses: misses)
     }
@@ -133,18 +133,28 @@ extension IBBroker {
         try? await client.unsubscribeLiveBars(streamKey: key)
     }
 
+    /// The candles of `EARLY` and those of SMART in one row.
+    static func joined(_ early: [Bar], _ bars: [Bar]) -> [Bar] {
+        guard !early.isEmpty else { return bars }
+        let taken = Set(bars.map(\.timestamp))
+        // The question reaches back over weekends, so it can bring trade dates from before the first one of this answer.
+        let firstDay = bars.first?.tradeDayOffset ?? .min
+        return (early.filter { !taken.contains($0.timestamp) && ($0.tradeDayOffset ?? 0) >= firstDay } + bars).sorted { $0.timestamp < $1.timestamp }
+    }
+
     private func liveKey(_ contract: Contract, _ interval: BarInterval, _ extendedHours: Bool) -> IBLiveBarStreamKey? {
         barLines.first {
             $0.value.contract.id == contract.id && $0.value.interval == interval && $0.value.extendedHours == extendedHours
         }?.key
     }
 
-    private func openLiveBars(
-        _ contract: Contract, known: Contract, interval: BarInterval, extendedHours: Bool, plan: HistoryPlan, schedule: SessionSchedule
+    func openLiveBars(
+        _ contract: Contract, known: Contract, venue: String? = nil, interval: BarInterval, extendedHours: Bool, plan: HistoryPlan,
+        schedule: SessionSchedule
     ) async throws -> [Bar] {
         guard let size = Self.barSize(interval) else { throw BrokerError.noBars(of: interval) }
         let key = IBLiveBarStreamKey(
-            target: IBSubscriptionTarget(wireContract: IBContractMapper.wire(known), contractId: known.id),
+            target: IBSubscriptionTarget(wireContract: IBContractMapper.wire(known, exchange: venue), contractId: known.id),
             barSizeSetting: size, duration: plan.duration, useRTH: !extendedHours, whatToShow: "TRADES"
         )
         let opened = BarLine(contract: contract, interval: interval, extendedHours: extendedHours, schedule: schedule, openedAt: clock.now)
@@ -426,7 +436,15 @@ extension IBBroker {
     func openBarsAgain() async {
         let client = self.client
         // The turn of a question for history can be minutes away: nobody waits for it here, and none holds up the next.
-        for (key, line) in barLines where line.isComplete || line.waitsToAsk { Task { _ = try? await client.subscribeLiveBars(streamKey: key) } }
+        for (old, line) in barLines where line.isComplete || line.waitsToAsk {
+            // One whose question never got an answer has no candles: it is asked for whole.
+            let key = gapKey(of: old, line, since: line.isComplete ? line.stoodStillAt ?? outage?.lostAt : nil)
+            if key != old, barLines[key] == nil {
+                barLines[old] = nil
+                barLines[key] = line
+            }
+            Task { _ = try? await client.subscribeLiveBars(streamKey: barLines[key] == nil ? old : key) }
+        }
     }
 
     func history(
@@ -530,6 +548,10 @@ extension IBBroker {
         }
         if let moment = end, moment >= now { end = nil }
         var plan = HistoryPlan(end: end, duration: "1 D", tradeDate: nil, count: query.maxCount)
+        if let since = query.since, end == nil {
+            plan.duration = gapDuration(since: since, interval: interval, schedule: schedule, now: now)
+            return plan
+        }
         guard interval.isIntraday, let length = interval.durationSeconds else {
             let count = max(1, query.maxCount ?? query.durationTradingDays ?? 252)
             switch interval {

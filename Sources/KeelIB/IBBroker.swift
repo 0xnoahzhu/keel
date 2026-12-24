@@ -232,6 +232,8 @@ public actor IBBroker: KeelBroker {
     var schedules: [String: (day: TradeDate, schedule: SessionSchedule)] = [:]
     /// What IB said of a stock on the exchange `EARLY`.
     var aroundTheClock: [String: (day: TradeDate, hours: AroundTheClockHours)] = [:]
+    /// The candles of `EARLY`, over for the running trade date: one question a trade date (`IBBroker+OneQuestion.swift`).
+    var earlyCandles: [EarlyCandlesKey: EarlyCandles] = [:]
     var borrowFees: [String: (day: TradeDate, percent: Double?)] = [:]
     /// The letters of the exchanges, by the code of their map (`A92`).
     var venueLetters: [String: VenueLetters] = [:]

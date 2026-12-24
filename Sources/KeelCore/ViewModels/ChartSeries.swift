@@ -127,6 +127,8 @@ struct ChartSeries: Sendable, Hashable {
     var lacksEnd = false
     /// The last candle is the newest there can be: only then it may be called so (`A91`).
     var endsNow = true
+    /// Keel itself waits, and says until when (`A100`).
+    var keelWaits: String?
 
     static let waiting = ChartSeries(bars: [], status: .waiting)
 }
@@ -196,7 +198,9 @@ extension KeelStore {
         switch market.bars(chartSeriesKey(request)) {
         case .waiting:
             bars = replayEngine.isReplaying ? [] : market.keptBars(chartSeriesKey(request))
-            guard !bars.isEmpty else { return .waiting }
+            guard !bars.isEmpty else {
+                return ChartSeries(bars: [], status: .waiting, keelWaits: keelWaitsNote(chartSeriesKey(request)))
+            }
             lacksEnd = true
         case .refused(let error): return ChartSeries(bars: [], status: .refused(error))
         case .ready(let ready, _): bars = ready
@@ -229,7 +233,8 @@ extension KeelStore {
             (shown, lacksEnd, endsNow) = (moved.bars, moved.isBehind, moved.isLatest)
         }
         let before = shown.first.flatMap { first in usable.last { $0.timestamp < first.timestamp } }
-        return ChartSeries(bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd, endsNow: endsNow)
+        let note = lacksEnd ? keelWaitsNote(chartSeriesKey(request), lastBar: shown.last) : nil
+        return ChartSeries(bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd, endsNow: endsNow, keelWaits: note)
     }
 
     /// More candles on the left. The broker is asked only for those that are not there yet.
@@ -265,8 +270,8 @@ extension KeelStore {
     /// The sentence of a chart without candles because they are on their way or IB refused them; `nil` when they came.
     func chartSeriesMessage(_ series: ChartSeries) -> String? {
         switch series.status {
-        case .ready: return series.lacksEnd ? silentHistoryNote(lastBar: series.bars.last) : nil
-        case .waiting: return phraseBook.waitingHistory
+        case .ready: return series.lacksEnd ? series.keelWaits ?? silentHistoryNote(lastBar: series.bars.last) : nil
+        case .waiting: return series.keelWaits ?? phraseBook.waitingHistory
         case .refused(let error): return refusalText(for: error)
         case .unavailable(let reason): return reason
         }

@@ -472,6 +472,16 @@ extension MarketNeed: Hashable {
 public struct MarketHubConfiguration: Sendable, Equatable {
     /// Grace duration (`3.0 s`) before releasing a subscription or query lease that no surface needs anymore.
     public var releaseGraceSeconds: Double
+    /// How long a running candle series is held after the last surface has left it: some minutes, because it costs nothing more while it
+    /// runs, and a question to open it again (`A100`).
+    public var runningGraceSeconds: Double = 300
+    /// So many running series at most, those of the alerts included, before the oldest one that nobody sees ends. IB's older
+    /// documentation allows 50 open questions for history.
+    public var maxRunningSeries = 36
+    /// Seconds that the chart in front waits before it asks for another symbol: the next one may follow at once.
+    public var symbolPauseSeconds: TimeInterval = 1.0 / 3
+    /// How long an outage must be over before the candles of what is out of sight are asked for.
+    public var calmSeconds: Double = 30
     /// How long the trades of a contract that was left are kept as long as there is a free place (`15 s`).
     public var tradesGraceSeconds: Double
     /// IBKR takes one question for the trades of a contract in this time (`15 s`).

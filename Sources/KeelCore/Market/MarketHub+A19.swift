@@ -462,7 +462,7 @@ extension KeelStore {
     public func orderChartEndNote(of underlying: Contract) -> String? {
         let key = orderChartSeries(of: underlying).key
         guard market.bars(key).isWaiting, !replayEngine.isReplaying else { return nil }
-        return silentHistoryNote(lastBar: market.keptBars(key).last)
+        return keelWaitsNote(key, lastBar: market.keptBars(key).last) ?? silentHistoryNote(lastBar: market.keptBars(key).last)
     }
 
     /// The bars that are known for the small chart, up to the moment that is replayed. It shows the last of them.

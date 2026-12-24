@@ -185,7 +185,7 @@ extension LoggingBroker {
     ) -> LogFields {
         LogFields(contract: contract).with([
             "interval": interval, "tradeDate": query.tradeDate, "until": query.endTimestamp, "count": query.maxCount,
-            "days": query.durationTradingDays, "extendedHours": extendedHours, "live": keepUpToDate
+            "days": query.durationTradingDays, "since": query.since, "extendedHours": extendedHours, "live": keepUpToDate
         ])
     }
 

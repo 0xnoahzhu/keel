@@ -18,6 +18,8 @@ struct HistorySilence {
 struct AnsweredBars {
     var bars: [Bar]
     var answeredAt: Date
+    /// Older ones are wanted too, and are asked for afterwards (`A100`).
+    var lacksOlder = false
 }
 
 extension MarketHub {
@@ -55,9 +57,18 @@ extension MarketHub {
         line.count = count
         if let shared = await barsOfRunningSeries(key, count: count) { return shared }
         guard isCurrent() else { return nil }
+        var isRunning = false
+        switch try await askForGap(key, count: count, isTrial: isTrial, line: line, isCurrent: isCurrent) {
+        case .joined(let whole): return whole
+        case .notWanted: return nil
+        case .doesNotFit: isRunning = key.isLive
+        case .notAsked: break
+        }
         guard let candles, KeptCandles.keeps(key.interval) else {
             if historySilence != nil, !isTrial { throw Self.silence }
-            let answer = try await ask(key, on: line, key.tradeDate.map { .tradeDay($0, count: count) } ?? .latest(count: count))
+            let answer = try await ask(
+                key, on: line, key.tradeDate.map { .tradeDay($0, count: count) } ?? .latest(count: count), keepsUpToDate: !isRunning
+            )
             return AnsweredBars(bars: answer.bars, answeredAt: clock.now)
         }
 
@@ -84,7 +95,6 @@ extension MarketHub {
         if seriesStore.storeKept(keptBars, for: key) { notifyChanged() }
         if historySilence != nil, !isTrial { throw Self.silence }
 
-        var isRunning = false
         let days = daysHolding(wanted, of: key, schedule: schedule)
         if let newest = kept.last?.tradeDate {
             let reach = KeptCandles.reach(since: newest, interval: key.interval, now: clock.now, schedule: schedule)
@@ -93,7 +103,9 @@ extension MarketHub {
                 ? keptBars.count >= wanted || kept.count + reach >= days
                 : keptBars.count + reach - KeptCandles.overlap > wanted
             if isLongEnough, isIntraday ? reach < days : reach < wanted {
-                let answer = try await ask(key, on: line, isIntraday ? BarQuery(durationTradingDays: reach) : .latest(count: reach))
+                let answer = try await ask(
+                    key, on: line, isIntraday ? BarQuery(durationTradingDays: reach) : .latest(count: reach), keepsUpToDate: !isRunning
+                )
                 isRunning = true
                 // Whoever is gone keeps the answer all the same: it has cost a question.
                 let now = clock.now
@@ -133,17 +145,32 @@ extension MarketHub {
 
     /// The same bars for a surface that does not need them live: a running series has them, or gets them in a moment.
     private func barsOfRunningSeries(_ key: MarketBarSeriesKey, count: Int) async -> AnsweredBars? {
-        guard !key.isLive, key.tradeDate == nil else { return nil }
+        guard !key.isLive else { return nil }
+        let schedule = schedule(for: key.contract)
+        // Of the days, only the one that runs is in a running series.
+        if let day = key.tradeDate, day != schedule.tradeDate(at: clock.now) { return nil }
         let running = MarketBarSeriesKey(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours, isLive: true)
-        guard let lease = barLeasesByKey[running], lease.isLiveSubscribed, lease.graceTask == nil, lease.requestedCount >= count else { return nil }
+        guard let lease = barLeasesByKey[running], lease.isLiveSubscribed else { return nil }
         await activeTaskByGenerationKey[Self.barsGenKey(for: running)]?.task.value
+        // The answer often reaches farther back than it was asked to (`REH-R8`).
         guard let bars = seriesStore.reading(for: running).value, let answeredAt = seriesStore.answeredAt(for: running) else { return nil }
-        return AnsweredBars(bars: bars, answeredAt: answeredAt)
+        guard let day = key.tradeDate else {
+            // It may hold fewer than are wanted: they are taken all the same, and only the older ones are asked for.
+            let isEnough = holdsBars(running, count)
+            guard isEnough || !bars.isEmpty else { return nil }
+            return AnsweredBars(bars: bars, answeredAt: answeredAt, lacksOlder: !isEnough)
+        }
+        // Whole from its first minute: the candle before it belongs to another day.
+        guard let first = bars.first, BarStatistics.barTradeDate(of: first, schedule: schedule) < day else { return nil }
+        return AnsweredBars(bars: bars.filter { BarStatistics.barTradeDate(of: $0, schedule: schedule) == day }, answeredAt: clock.now)
     }
 
-    private func ask(
+    func ask(
         _ key: MarketBarSeriesKey, on line: LiveBarLine, _ query: BarQuery, keepsUpToDate: Bool = true
     ) async throws -> BarAnswer {
+        let pause = line.pause
+        line.pause = 0
+        try await waits(pause, BrokerAsker.attention)
         if key.isLive, keepsUpToDate { line.isAsked = true }
         let answer: BarAnswer
         do {
@@ -377,6 +404,7 @@ extension MarketHub {
         endHistorySilence()
         for one in waiting where one.key != asked && isBarSeriesNeededNow(one.key) { fetchAgain(one.key, count: one.count) }
         askHistoryQuestionsAgain()
+        onHistoryBack?()
     }
 
     func endHistorySilence() {
@@ -393,6 +421,7 @@ extension MarketHub {
         guard connectionState.isConnected, let farm = ours.first(where: { $0.connectivity == .broken }) ?? ours.first else { return }
         let before = historyFarm
         historyFarm = farm.connectivity
+        defer { if before == .broken, farm.connectivity != .broken { onHistoryBack?() } }
         if farm.connectivity == .broken {
             guard historySilence == nil else { return }
             historySilence = HistorySilence()

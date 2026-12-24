@@ -173,7 +173,7 @@ extension MarketHub {
         let strikes = sorted.filter { $0.value.place.tier == .strikes }
         // Rows that cannot be seen come after the strikes: they do not make the room smaller.
         let before = sorted.count { $0.value.place.tier < .strikes }
-        let room = max(0, marketDataLinesLimit - linesOfCandles - before)
+        let room = max(0, marketDataLinesLimit - (linesOfCandles - linesOfKeptSeries) - before)
         let without = strikes.dropFirst(room)
         linePlan.strikesWithoutLine = without.map(\.value.contract)
         let left = Set(without.map(\.key))

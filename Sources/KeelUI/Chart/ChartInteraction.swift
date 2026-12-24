@@ -158,9 +158,12 @@ internal final class ChartInteractionController {
     private(set) var isUserViewport = false
 
     private var swipe = ChartSwipe()
+    /// So many candles the person swiped on past the oldest one: the chart goes there when older ones join (`A100`).
+    private var candlesOwed = 0
 
     func resetViewport() {
         swipe = ChartSwipe()
+        candlesOwed = 0
         isUserViewport = false
         liveVisibleRange = nil
     }
@@ -176,6 +179,26 @@ internal final class ChartInteractionController {
         let upper = min(new.bars.count - 1, range.upperBound + shift + follow)
         let lower = min(upper, max(0, range.lowerBound + shift + follow))
         return lower...upper
+    }
+
+    /// Older candles have joined where a swipe had come to the oldest one: the chart goes on by what was left of it. Returns where it is
+    /// now, for whoever keeps the place; `nil` when nothing was owed.
+    func goOnWithSwipe(from old: ChartCanvasModel, to new: ChartCanvasModel) -> ClosedRange<Int>? {
+        guard candlesOwed > 0 else { return nil }
+        // The same candle, not only the same moment: another symbol has nothing to go on with.
+        guard let first = old.bars.first, let joined = new.bars.firstIndex(where: { $0.timestamp == first.timestamp }),
+              new.interval == old.interval, new.bars[joined].open == first.open,
+              activeDrag == nil, let range = liveVisibleRange, range.lowerBound == joined else {
+            candlesOwed = 0
+            return nil
+        }
+        guard joined > 0 else { return nil }
+        let way = min(candlesOwed, joined)
+        candlesOwed -= way
+        let moved = (range.lowerBound - way)...(range.upperBound - way)
+        liveVisibleRange = moved
+        isUserViewport = true
+        return moved
     }
 
     func syncWithModel(_ model: ChartCanvasModel, from oldModel: ChartCanvasModel? = nil) {
@@ -543,6 +566,8 @@ internal final class ChartInteractionController {
         case .bars(let right):
             let stepBars = -right
             let updated = shiftedRange(current, by: stepBars, totalBars: model.bars.count)
+            // At most one width of the chart: whoever swipes on and on while nothing comes is not thrown far away.
+            candlesOwed = stepBars < 0 && updated.lowerBound == 0 ? min(current.count, candlesOwed - stepBars - current.lowerBound) : 0
             if updated != current {
                 liveVisibleRange = updated
                 isUserViewport = true
@@ -553,6 +578,7 @@ internal final class ChartInteractionController {
                 onViewportChange?(ChartViewportEvent(visibleRange: current))
             }
         case .zoom(let deltaY):
+            candlesOwed = 0
             // Positive deltaY (scroll up) zooms in; negative zooms out.
             let factor = pow(1.04, -deltaY)
             applyZoomFactor(

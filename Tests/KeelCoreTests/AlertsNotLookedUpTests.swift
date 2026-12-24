@@ -126,6 +126,13 @@ struct AlertsNotLookedUpTests {
         await f.price(180, of: Self.brmx)
         #expect(f.store.alertStatusLines()["b"]?.hasPrefix("Missed alerts not checked yet") == true, "\(f.store.alertStatusLines())")
         #expect(f.store.alertStatusLines()["a"]?.hasPrefix("Missed alerts not checked yet") == false)
+        // Keel itself holds the question back (`A100`): it says so, and never that IBKR does not answer.
+        let until = f.store.clock.now.addingTimeInterval(300)
+        f.store.alertWatch.attention?.waits(until: until)
+        #expect(f.store.alertStatusLines()["b"]
+            == "Missed alerts not checked yet: Keel asks IBKR for the candles again at about \(EasternWallTime(date: until).timeLabel)")
+        f.store.alertWatch.attention?.waits(until: nil)
+        #expect(f.store.alertStatusLines()["b"] == KeelStore.notLookedUpStatus)
 
         // Keel is quit and opened again before the history answers: it still knows what it has not looked up.
         await f.wait(120)

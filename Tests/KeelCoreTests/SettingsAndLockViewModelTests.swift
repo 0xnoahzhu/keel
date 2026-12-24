@@ -904,9 +904,13 @@ struct SettingsAndLockViewModelTests {
             await store.setSimulatedConnection(up: true)
             #expect(await settle(streams: 1))
             await lock.chooseStock("TSLA")
+            #expect(await settle(streams: 2), "the bars of the first stock run on for five minutes (A100)")
+            clock.advance(by: .seconds(300))
             #expect(await settle(streams: 1), "the bars of the first stock were given back")
             #expect(lock.chart(width: 1_348, height: 580).lastPrice?.text != "190.00")
             await type("123456", in: lock)
+            await store.market.settled()
+            clock.advance(by: .seconds(300))
             #expect(await settle(streams: 0))
         }
     }

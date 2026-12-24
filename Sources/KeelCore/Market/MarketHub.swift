@@ -76,6 +76,8 @@ public final class MarketHub {
         var requestedCount: Int
         var isLiveSubscribed: Bool
         var graceTask: Task<Void, Never>?
+        /// When the last surface that wanted it was gone (`A100`).
+        var leftAt: Date?
     }
 
     private struct QueryLease<Key: Hashable> {
@@ -102,6 +104,8 @@ public final class MarketHub {
 
     /// Invoked on `@MainActor` whenever any reading in `MarketHub` changes.
     public var onChange: (@MainActor () -> Void)?
+    /// The history of IBKR answers again (`A100`).
+    var onHistoryBack: (@MainActor () -> Void)?
 
     /// Optional hook set by `KeelStore` so `settled()` also drains any pending store event loop turns.
     /// Nobody needs the quote of this contract any more: what is known of it grows old from here on.
@@ -146,11 +150,22 @@ public final class MarketHub {
         var isAsked = false
         /// The candles its question asks for.
         var count = 0
+        /// So long its first question waits (`A100`).
+        var pause: TimeInterval = 0
     }
     var liveBarLines: [MarketBarSeriesKey: LiveBarLine] = [:]
     /// What failed for the moment and is asked again (`MarketHub+A96.swift`).
     var questions = QuestionsAgain()
     var volatilityRefusals: [String: BrokerError] = [:]
+    /// How far the candles of each series reach, what waits after an outage, and the moment of today that is replayed (`MarketHub+A100.swift`).
+    var heldBars: [MarketBarSeriesKey: HeldBars] = [:]
+    var calmAt: Date?
+    var calmTask: Task<Void, Never>?
+    var replayOfToday: Date?
+    /// Series whose older candles are on their way because a surface wants more of them (`A100`).
+    var growingBars: Set<MarketBarSeriesKey> = []
+    /// The symbol that the chart in front changed to last, when, and whether there was one before it (`A100`).
+    var lastSymbolInFront: (contractId: String, at: Date, isChange: Bool)?
     /// How near the last question for a series is to the person (`MarketHub+A82.swift`).
     var barAttention: [MarketBarSeriesKey: BrokerAttention] = [:]
     /// Questions that everybody has left, and whose answer is on its way all the same.
@@ -337,6 +352,7 @@ public final class MarketHub {
         isNewsProvidersLeased = false
         inFlightFactsKeys.removeAll()
         inFlightLoadOlderKeys.removeAll()
+        growingBars.removeAll()
         inFlightArticleKeys.removeAll()
         inFlightOptionModelKeys.removeAll()
 
@@ -443,6 +459,7 @@ public final class MarketHub {
 
         case .marketLineChanged(let contractId, let line, let hasLine):
             lineChanged(line, contractId: contractId, hasLine: hasLine)
+            if line == .quote, !hasLine { _ = endKeptSeries(all: true) }
             notifyChanged()
 
         case .marketLineRefused(let contractId, let line, let code, let message):
@@ -500,6 +517,8 @@ public final class MarketHub {
             ceilingIs(budget.marketDataLinesLimit)
 
         case .brokerNotice(let code, let message, _):
+            // No line was left, maybe for a chart: what nobody sees gives way.
+            if code == Self.quoteLimitErrorCode { _ = endKeptSeries(all: true) }
             if code == 2_152 {
                 lastDepthSubscriptionNotice = message
                 for (cid, reading) in booksByContractId {
@@ -878,7 +897,7 @@ public final class MarketHub {
         let loadGenKey = "older|\(baseGenKey)"
         inFlightLoadOlderKeys.insert(key)
 
-        launchGenerationGuardedOperation(key: loadGenKey) { [weak self] isCurrent in
+        launchGenerationGuardedOperation(key: loadGenKey, attention: BrokerAttention(rankOfBars(key))) { [weak self] isCurrent in
             await self?.bringOlderBars(before: earliest, for: key, count: max(1, count)) { [weak self] in
                 isCurrent() && (self?.currentGenerationByKey[baseGenKey] ?? 0) == seriesGenerationAtStart
             }
@@ -1156,18 +1175,14 @@ public final class MarketHub {
         for slot in bookSlotsByContractId.values where slot.pendingUnsubscribeOnFirstRows { giveBackPendingBook(slot.contract, reconciles: false) }
         inFlightFactsKeys.removeAll()
         inFlightLoadOlderKeys.removeAll()
+        growingBars.removeAll()
         inFlightArticleKeys.removeAll()
         inFlightOptionModelKeys.removeAll()
         inFlightSearchQueryKey = nil
         quotesStandStill(quotesByContractId.keys)
         renewReasonsInChains()
 
-        for (key, var lease) in barLeasesByKey {
-            // The broker counts the readers of a running series, and the one after the outage counts anew.
-            if lease.isLiveSubscribed { stopLiveBars(lease.key, after: requests[Self.barsGenKey(for: key)]) }
-            lease.isLiveSubscribed = false
-            barLeasesByKey[key] = lease
-        }
+        leaveBarsBehind(requests)
 
         // What nobody reads any more is struck out now: after the outage it would be opened first and ended afterwards (`REH-X24`).
         for (id, slot) in quoteSlotsByContractId where slot.graceTask != nil {
@@ -1197,6 +1212,7 @@ public final class MarketHub {
         endHistorySilence()
         forgetBooksOfBefore()
         renewReasonsInChains()
+        waitForCalm()
         reconcileAllNeeds(forceAfterReconnect: true)
     }
 
@@ -1421,14 +1437,14 @@ public final class MarketHub {
     /// A line is kept for a moment after its last reader has left, because he often comes back. Where the lines run out, one that
     /// nobody reads must not cost a price on the screen its own: the oldest of them go at once.
     private func giveBackLinesNobodyReads(toMakeRoomFor needed: Set<String>) {
-        linesOnTheirWayBack = []
         let held = Set(quoteSlotsByContractId.keys)
+        linesOnTheirWayBack = endKeptSeries(quotes: held.union(needed).count)
         let surplus = held.union(needed).count + linesOfCandles - marketDataLinesLimit
         guard surplus > 0 else { return }
         let unread = held.subtracting(needed).sorted {
             (quoteSlotsByContractId[$0]?.releaseAt ?? .distantFuture, $0) < (quoteSlotsByContractId[$1]?.releaseAt ?? .distantFuture, $1)
         }
-        linesOnTheirWayBack = unread.prefix(surplus).compactMap { cid in
+        linesOnTheirWayBack += unread.prefix(surplus).compactMap { cid in
             quoteSlotsByContractId[cid]?.graceTask?.cancel()
             giveBackLine(of: cid)
             return lineOperation(.quote, of: cid)
@@ -1871,7 +1887,7 @@ public final class MarketHub {
 
     // MARK: 5. Bar Series (`.bars`)
 
-    private func reconcileBars(forceAfterReconnect: Bool) {
+    func reconcileBars(forceAfterReconnect: Bool) {
         var desiredByKey: [MarketBarSeriesKey: (key: MarketBarSeriesKey, count: Int)] = [:]
 
         for needs in needsBySurface.values {
@@ -1901,17 +1917,29 @@ public final class MarketHub {
         // Among them what is in front.
         let ranks = Dictionary(uniqueKeysWithValues: desiredByKey.keys.map { ($0, rankOfBars($0)) })
         func place(_ key: MarketBarSeriesKey) -> (Int, Int) { (key.isLive ? 0 : 1, ranks[key]?.rawValue ?? 0) }
+        let now = clock.now
         for (key, desired) in desiredByKey.sorted(by: { place($0.key) < place($1.key) }) {
             let genKey = Self.barsGenKey(for: key)
             if var existingLease = barLeasesByKey[key] {
                 existingLease.key = desired.key
                 existingLease.graceTask?.cancel()
                 existingLease.graceTask = nil
+                let comesBack = existingLease.leftAt != nil
+                existingLease.leftAt = nil
+                if waitsForCalm(key, rank: ranks[key]) {
+                    barLeasesByKey[key] = existingLease
+                    continue
+                }
 
                 // While a question is on its way, this one joins it: `askForMoreBars` looks whether the answer is enough.
-                let needsMoreBars = activeTaskByGenerationKey[genKey] == nil && desired.count > existingLease.requestedCount
+                var needsMoreBars = activeTaskByGenerationKey[genKey] == nil && desired.count > existingLease.requestedCount
                     && seriesStore.cachedBarCount(for: key) < desired.count
                     && !seriesStore.hasReachedEarliestHistory(for: key)
+                if needsMoreBars, growsBack(key) {
+                    // Only the older ones are missing: what runs goes on.
+                    growBack(key, to: desired.count)
+                    needsMoreBars = false
+                }
 
                 // Given back after a refusal and needed again before the lease ran out.
                 let isWaitingForNothing = self.isWaitingForNothing(key)
@@ -1919,8 +1947,12 @@ public final class MarketHub {
                 // Asked for again while it runs: the broker would count a second reader.
                 let endsRunningSeries = existingLease.isLiveSubscribed
 
-                let shouldFetch = forceAfterReconnect
-                    || (key.isLive && !existingLease.isLiveSubscribed)
+                // One that waited after an outage still has its hole.
+                let hasHole = heldBars[key]?.brokenAt != nil && seriesStore.reading(for: key).isReady
+                let shouldFetch = (forceAfterReconnect || comesBack || hasHole) && !key.isLive
+                    && activeTaskByGenerationKey[genKey] == nil && !comesBackWhole(key, count: desired.count)
+                    // The outage has ended every running series, also one that somebody asked for while nothing answered.
+                    || (key.isLive && (!existingLease.isLiveSubscribed || forceAfterReconnect))
                     || needsMoreBars
                     || isWaitingForNothing
 
@@ -1941,21 +1973,27 @@ public final class MarketHub {
                     isLiveSubscribed: key.isLive,
                     graceTask: nil
                 )
-                fetchBarSeries(key: desired.key, count: desired.count)
+                if !comesBackWhole(key, count: desired.count) {
+                    let pause = pauseBeforeAsking(for: desired.key.contract.id, at: now)
+                    fetchBarSeries(key: desired.key, count: desired.count, after: pause)
+                }
             }
         }
 
         for existingKey in Array(barLeasesByKey.keys) where desiredByKey[existingKey] == nil {
             guard var lease = barLeasesByKey[existingKey], lease.graceTask == nil else { continue }
-            // What only waits for its turn has cost nothing yet: it is taken back at once.
-            let grace = barAttention[existingKey]?.onlyWaits == true ? 0 : configuration.releaseGraceSeconds
+            let grace = graceOfBars(lease)
             let clock = self.clock
             let deadline = clock.now.addingTimeInterval(grace)
+            lease.leftAt = clock.now
+            breakBars(existingKey, at: clock.now)
             lease.graceTask = Task { @MainActor [weak self] in
                 do {
                     if grace > 0 {
                         try await clock.sleep(until: deadline)
                     }
+                    // A replay of today reads what runs.
+                    while grace > 0, existingKey.isLive, self?.replayOfToday != nil { try await clock.sleep(seconds: 60) }
                 } catch {
                     return
                 }
@@ -1965,32 +2003,37 @@ public final class MarketHub {
                     return
                 }
                 if expiring.isLiveSubscribed {
+                    self.holdRunningBars(existingKey, until: self.clock.now)
                     self.stopLiveBars(expiring.key)
                 }
                 self.leaveBarQuestion(existingKey)
             }
             barLeasesByKey[existingKey] = lease
         }
+        _ = endKeptSeries()
     }
 
     /// Whether bars of `key` are on their way: those that are there already may be fewer than a surface asked for.
     func isFetchingBars(_ key: MarketBarSeriesKey) -> Bool {
-        activeTaskByGenerationKey[Self.barsGenKey(for: key)] != nil
+        activeTaskByGenerationKey[Self.barsGenKey(for: key)] != nil || growingBars.contains(key)
     }
 
     /// Ends the running series that was asked for last. The request may still be on its way: a stop that overtakes it ends nothing,
     /// and the series would keep its line for good.
     /// A question that was cancelled takes its own reader back; `cancelled` is waited for, or the reader of an alert would be taken too.
-    func stopLiveBars(_ key: MarketBarSeriesKey, after cancelled: Task<Void, Never>? = nil) {
+    @discardableResult
+    func stopLiveBars(_ key: MarketBarSeriesKey, after cancelled: Task<Void, Never>? = nil) -> Task<Void, Never> {
         let request = cancelled ?? activeTaskByGenerationKey[Self.barsGenKey(for: key)]?.task
         let line = liveBarLines.removeValue(forKey: key)
-        launchTrackedOperation { [weak self, broker] in
+        let end = Task { @MainActor [weak self, broker] in
             defer { self?.roomForStrikesChanged() }
             await request?.value
             // Replaced before it had asked: there is nothing to end, and the broker would take the line from another reader, an alert.
             guard line?.isAsked != false else { return }
             await broker.stopLiveBars(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
         }
+        launchTrackedOperation { await end.value }
+        return end
     }
 
     /// Neither an answer nor a question on its way, though the broker could be asked.
@@ -2002,12 +2045,14 @@ public final class MarketHub {
             && !waitsForHistory(key)
     }
 
-    func fetchBarSeries(key: MarketBarSeriesKey, count: Int, isTrial: Bool = false) {
+    func fetchBarSeries(key: MarketBarSeriesKey, count: Int, isTrial: Bool = false, after pause: TimeInterval = 0) {
         let genKey = Self.barsGenKey(for: key)
         let room = key.isLive ? linesOnTheirWayBack : []
         let line = LiveBarLine()
+        line.pause = pause
         if key.isLive { liveBarLines[key] = line }
-        let attention = BrokerAttention(rankOfBars(key))
+        // Whoever shows the series says how long Keel waits.
+        let attention = BrokerAttention(rankOfBars(key)) { [weak self] in Task { @MainActor in self?.notifyChanged() } }
         barAttention[key] = attention
         let before = abandonedBars[key]
         launchGenerationGuardedOperation(key: genKey, attention: attention) { [weak self] isCurrent in
@@ -2025,10 +2070,12 @@ public final class MarketHub {
                 }
                 guard let answer, let self, isCurrent() else { return }
                 self.seriesStore.storeInitialBars(answer.bars, for: key, asOf: self.clock.now, answeredAt: answer.answeredAt)
-                // Whoever is told now finds that nothing more is on its way.
+                let answered = answer.lacksOlder ? answer.bars.count : max(count, line.count)
+                self.holdBars(key, answeredAt: answer.answeredAt, count: answered)
+                // Whoever is told now finds whether more is on its way.
                 self.activeTaskByGenerationKey.removeValue(forKey: genKey)
+                self.askForMoreBars(key, than: answered)
                 self.notifyChanged()
-                self.askForMoreBars(key, than: max(count, line.count))
             } catch {
                 guard let self, isCurrent() else { return }
                 self.didNotCome(error)
@@ -2093,8 +2140,10 @@ public final class MarketHub {
 
             // What is renewed waits behind everything else.
             let attention = volumeByPriceReadings[key]?.isReady == true && isAskedAgain(genKey) ? BrokerAttention(.outOfSight) : nil
+            let pause = pauseBeforeAsking(for: key.contractId, at: clock.now)
             launchGenerationGuardedOperation(key: genKey, attention: attention) { [weak self, broker] isCurrent in
                 do {
+                    try await self?.waits(pause, nil)
                     let buckets = try await broker.volumeProfile(
                         contract: contract,
                         regularHoursOnly: key.regularHoursOnly
@@ -2931,6 +2980,7 @@ public final class MarketHub {
         tradesWaits.values.forEach { $0.cancel() }
         tradesWaits.removeAll()
         for lease in barLeasesByKey.values { lease.graceTask?.cancel() }
+        calmTask?.cancel()
         for lease in volumeByPriceLeases.values { lease.graceTask?.cancel() }
         for lease in pastSessionsLeases.values { lease.graceTask?.cancel() }
         for lease in volatilityLeases.values { lease.graceTask?.cancel() }

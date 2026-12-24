@@ -184,7 +184,8 @@ struct MarketHubTests {
         await hub.settled()
         #expect(await broker.activeQuoteContractIds().isEmpty)
         #expect(await broker.activeDepthContractIds().isEmpty)
-        #expect(await broker.activeLiveBarSeriesKeys().isEmpty)
+        // A running series costs no question while it stays: five minutes (`A100`), looked at below.
+        #expect(await broker.activeLiveBarSeriesKeys().count == 1)
         // The trades stay for 15 seconds: IBKR takes the question for them once in that time (G08).
         #expect(await broker.activeTimeAndSalesContractIds().count == 1)
         clock.advance(seconds: 12)

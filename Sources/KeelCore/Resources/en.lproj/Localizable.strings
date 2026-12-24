@@ -5012,3 +5012,7 @@
 "peek.fact.o.proceedsAtRefusal" = "Proceeds at the refusal";
 "notifications.text.costAlert" = "{sym} is back at your cost";
 "notifications.text.costAlertBody" = "Open Keel to see it.";
+/* A100 */
+"alerts.status.keelWaits" = "Missed alerts not checked yet: Keel asks IBKR for the candles again at about {t}";
+"history.keelWaits" = "Keel has asked IBKR for as many candles as it may in ten minutes. These come at about %@.";
+"history.keelWaitsUntil" = "Keel has asked IBKR for as many candles as it may in ten minutes. Candles until %@, the rest at about %@.";

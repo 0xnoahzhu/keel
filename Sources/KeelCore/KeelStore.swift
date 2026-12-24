@@ -4641,7 +4641,7 @@ public final class KeelStore {
                     defaultQuietMinutes: settings.alertConfiguration.defaultQuietMinutes,
                     disconnectedSince: lastDisconnectedAt
                 )
-                if isNotLookedUp(rule), !line.hasPrefix("Not watch") { return (rule.id, Self.notLookedUpStatus) }
+                if isNotLookedUp(rule), !line.hasPrefix("Not watch") { return (rule.id, notLookedUpStatusNow) }
                 if rule.isEnabled, alertWatch.unwatchedWhileClosed.contains(rule.id), !line.hasPrefix("Not watch") {
                     return (rule.id, Self.notWatchedWhileClosedStatus)
                 }
@@ -5118,6 +5118,7 @@ public final class KeelStore {
     // MARK: - T27 MarketHub Integration
 
     private func configureT27MarketHubCallbacks() {
+        market.onHistoryBack = { [weak self] in self?.historyIsBack() }
         market.onChange = { [weak self] in
             // Market data is collected like the numbers of the messages; a message that is being read is told when it was read.
             guard let self else { return }

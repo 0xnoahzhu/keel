@@ -222,7 +222,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         var seriesNote: String?
         switch series {
         case .ready: seriesNote = store.orderChartEndNote(of: stockContract)
-        case .waiting: seriesNote = localizer.string("phrase.waitingHistory")
+        case .waiting: seriesNote = store.orderChartEndNote(of: stockContract) ?? localizer.string("phrase.waitingHistory")
         case .refused(let error): seriesNote = store.refusalText(for: error)
         }
 

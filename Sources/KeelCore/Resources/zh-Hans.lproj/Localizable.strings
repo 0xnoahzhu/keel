@@ -5012,3 +5012,7 @@
 "peek.fact.o.proceedsAtRefusal" = "按被拒时价格的所得";
 "notifications.text.costAlert" = "{sym} 回到你的成本价";
 "notifications.text.costAlertBody" = "打开 Keel 查看。";
+/* A100 */
+"alerts.status.keelWaits" = "尚未检查错过的提醒：Keel 约在 {t} 再向 IBKR 查询 K 线";
+"history.keelWaits" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限，这些约在 %@ 到。";
+"history.keelWaitsUntil" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限。K 线到%@为止，其余约在 %@ 到。";

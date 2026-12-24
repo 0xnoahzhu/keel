@@ -517,6 +517,8 @@ struct AlertAndNotificationsViewModelTests {
             ]
             // The last three are written by the store (`AlertsNotLookedUpTests`, `AlertsNotWatchedTests`).
             var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus, KeelStore.notWatchedWhileClosedStatus, KeelStore.noHistoryStatus]
+            // And one more, while Keel itself holds the question back (`A100`).
+            lines.insert("Missed alerts not checked yet: Keel asks IBKR for the candles again at about 1:51 PM")
             for rule in rules {
                 for life in Self.lives(of: rule, at: now) {
                     for (index, market) in snapshots.enumerated() {

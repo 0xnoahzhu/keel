@@ -26,6 +26,8 @@ struct AlertWatching {
     var notLookedUp: [Stretch] = []
     /// The symbols for which IBKR said that it has no history. They are not asked for again before the next start (`A84`).
     var withoutHistory: Set<String> = []
+    /// How the questions of the search stand: Keel may hold them back itself (`A100`).
+    var attention: BrokerAttention?
     /// When it is asked for again, after a pause that grows.
     var nextLook: Date?
     var looks = 0
@@ -338,12 +340,22 @@ extension KeelStore {
         alertWatch.gap = nil
         alertWatch.search = nil
         if let account { alertWatch.accountsLeft[account] = nil }
-        remember(found.flatMap(\.missing))
+        let missing = found.flatMap(\.missing)
+        remember(missing)
         alertWatch.seenBeforeClosing = [:]
         for looked in found { await tellMissedAlerts(looked, again: false) }
         await saveWatchedUntil()
         // The line above the pages waited for this.
         tradingDidChange()
+        // The connection is back and nothing of this stretch is missing: what an earlier one still owes is looked up now (`REH-X7`).
+        if missing.isEmpty { historyIsBack() }
+    }
+
+    /// The connection or the history is back: what could not be looked up does not wait for the end of its pause.
+    func historyIsBack() {
+        guard isStarted, connectionState.isConnected, alertWatch.nextLook != nil else { return }
+        (alertWatch.looks, alertWatch.nextLook) = (0, clock.now)
+        lookAgainWhenDue()
     }
 
     // MARK: - What Could Not Be Looked Up (`A74`)
@@ -377,8 +389,16 @@ extension KeelStore {
         }
     }
 
+    /// The same when Keel itself holds the questions back, because it has asked for as many candles as it may in ten minutes.
+    var notLookedUpStatusNow: String {
+        guard let until = alertWatch.attention?.waitsUntil, until > clock.now else { return Self.notLookedUpStatus }
+        return "Missed alerts not checked yet: Keel asks IBKR for the candles again at about \(EasternWallTime(date: until).timeLabel)"
+    }
+
     /// Whether the history still owes what happened to `rule`: in a stretch that nobody watched, or today before now.
     func isNotLookedUp(_ rule: AlertRule) -> Bool {
+        if rule.isEnabled, alertWatch.search != nil, MissedAlertScanner.readsBars(of: rule.condition.kind),
+           let until = alertWatch.attention?.waitsUntil, until > clock.now { return true }
         guard rule.isEnabled, alertWatch.nextLook != nil || !alertWatch.notLookedUp.isEmpty else { return false }
         if rule.watch.awaitsDayBars, AlertEvaluator.measuresDayExtreme(rule.condition.kind) { return alertWatch.nextLook != nil }
         return alertWatch.notLookedUp.contains { stretch in
@@ -564,6 +584,9 @@ extension KeelStore {
         var waiting = symbols.subtracting(known).sorted().map { ($0, equityOrIndexContract(forSymbol: $0) ?? ofAlerts[$0]) }[...]
         var found = Dictionary(uniqueKeysWithValues: symbols.intersection(known).map { ($0, [Bar]()) })
         var without: Set<String> = []
+        // First of all (`A100`): what was missed cannot wait until the charts have their candles. Two questions a stock.
+        let attention = BrokerAttention(.inFront) { [weak self] in Task { @MainActor in self?.tradingDidChange() } }
+        alertWatch.attention = attention
         await withTaskGroup(of: (String, [Bar]?, isWithout: Bool).self) { [broker, log] group in
             func askNext() {
                 while let (symbol, contract) = waiting.popFirst() {
@@ -573,8 +596,7 @@ extension KeelStore {
                     }
                     group.addTask {
                         do {
-                            // A chart that somebody looks at goes before them (`A82`).
-                            return (symbol, try await BrokerAsker.$attention.withValue(BrokerAttention(.outOfSight)) {
+                            return (symbol, try await BrokerAsker.$attention.withValue(attention) {
                                 try await broker.bars(
                                     contract: contract, interval: interval, query: query, extendedHours: interval != .day1, keepUpToDate: false
                                 )

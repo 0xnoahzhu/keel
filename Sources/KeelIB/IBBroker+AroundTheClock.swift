@@ -50,6 +50,7 @@ extension IBBroker {
     func followQuoteVenues() async {
         planQuoteVenues()
         await settle(quoteLines.keys.map { .quote($0) })
+        await followBarVenues()
     }
 
     func planQuoteVenues() {
@@ -73,6 +74,10 @@ extension IBBroker {
     /// not come, so that nobody takes a trade date without them for a whole one.
     func earlyVenueBars(of known: Contract, interval: BarInterval, plan: HistoryPlan, schedule: SessionSchedule) async -> [Bar]? {
         guard isEarlyVenueKnown, aroundTheClock[known.id]?.hours.isTraded != false else { return [] }
+        return await earlyBarsOnce(of: known, interval: interval, plan: plan, schedule: schedule)
+    }
+
+    func askEarlyVenue(of known: Contract, interval: BarInterval, plan: HistoryPlan, schedule: SessionSchedule) async -> [Bar]? {
         let wire = IBContractMapper.wire(known, exchange: Self.earlyVenue)
         let plan = Self.earlyVenuePlan(plan, schedule: schedule, now: clock.now)
         guard let bars = try? await history(wire, interval: interval, plan: plan, extendedHours: true, schedule: schedule) else {

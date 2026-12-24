@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 
 /// How near what a question brings is to the person (`A82`): the questions that wait for their turn leave in this order. A question
@@ -18,11 +19,18 @@ public final class BrokerAttention: Sendable {
         var rank: Rank
         var waiting = 0
         var left = 0
+        var waitsUntil: Date?
     }
 
     private let state: Mutex<State>
 
-    public init(_ rank: Rank = .inSight) { state = Mutex(State(rank: rank)) }
+    private let waitChanged: (@Sendable () -> Void)?
+
+    /// `waitChanged` is told whenever `waitsUntil` is another moment.
+    public init(_ rank: Rank = .inSight, waitChanged: (@Sendable () -> Void)? = nil) {
+        state = Mutex(State(rank: rank))
+        self.waitChanged = waitChanged
+    }
 
     public var rank: Rank {
         get { state.withLock { $0.rank } }
@@ -40,6 +48,23 @@ public final class BrokerAttention: Sendable {
             $0.waiting -= 1
             if hasLeft { $0.left += 1 }
         }
+    }
+
+    /// About when its question leaves, when Keel itself holds it back because it has asked for as much as it may in ten minutes
+    /// (`A100`). `nil`: it does not wait for that.
+    public var waitsUntil: Date? { state.withLock { $0.waitsUntil } }
+
+    public func waits(until moment: Date?) {
+        let isNew = state.withLock { state in
+            defer { state.waitsUntil = moment }
+            // A second more or less is no news.
+            return switch (state.waitsUntil, moment) {
+            case (nil, nil): false
+            case (let before?, let now?): abs(before.timeIntervalSince(now)) >= 1
+            default: true
+            }
+        }
+        if isNew { waitChanged?() }
     }
 
     /// Nothing has left yet: whoever does not want it any more takes it back, and it has cost nothing.

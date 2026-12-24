@@ -53,6 +53,7 @@ extension MarketHub {
         guard let lease = barLeasesByKey[key], lease.graceTask == nil, lease.requestedCount > count,
               seriesStore.cachedBarCount(for: key) < lease.requestedCount, !seriesStore.hasReachedEarliestHistory(for: key),
               !isFetchingBars(key) else { return }
+        if growsBack(key) { return growBack(key, to: lease.requestedCount) }
         if lease.isLiveSubscribed { stopLiveBars(key) }
         fetchBarSeries(key: key, count: lease.requestedCount)
     }
