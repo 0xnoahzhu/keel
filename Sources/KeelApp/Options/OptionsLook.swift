@@ -109,7 +109,7 @@ enum OptionsLook {
         case .value: KeelTypography.drawWrapped(text, in: rect, style: .body, color: color, emphasized: true)
         case .name, .sentence:
             let attributes = attributes(kind, color: color)
-            (text as NSString).draw(with: rect, options: .usesLineFragmentOrigin, attributes: attributes)
+            (KeelTypography.withoutHidden(text) as NSString).draw(with: rect, options: .usesLineFragmentOrigin, attributes: attributes)
             DrawnTextRecorder.note(DrawnText(
                 text: text, availableSize: rect.size,
                 neededSize: CGSize(width: rect.width, height: PanelLook.height(of: text, attributes: attributes, width: rect.width)),

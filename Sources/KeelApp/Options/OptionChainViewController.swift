@@ -327,9 +327,15 @@ public final class OptionChainViewController: NSViewController {
             syncNeeds()
             if store.market.needs(for: .optionChain) == asked { break }
         }
-        await refreshComboPreviewIfNeeded()
+        await askForComboPreview()
         guard !Task.isCancelled, store.isStarted else { return }
         syncViews()
+    }
+
+    /// The question of this strategy that is on its way already, or a new one.
+    private func askForComboPreview() async {
+        scheduleComboPreviewIfNeeded()
+        await comboPreviewTask?.value
     }
 
     private func scheduleComboPreviewIfNeeded() {
@@ -359,13 +365,16 @@ public final class OptionChainViewController: NSViewController {
             return
         }
         let reviewVM = OrderReviewViewModel.combination(subject, environment: ticketEnv)
-        guard let request = reviewVM.previewRequest,
-              let preview = (await store.log.attempt("preview a combination") { try await store.previewOrder(request) }),
-              !Task.isCancelled,
-              store.isStarted else {
-            return
+        guard let request = reviewVM.previewRequest else { return }
+        do {
+            let preview = try await store.previewOrder(request)
+            guard !Task.isCancelled, store.isStarted else { return }
+            viewModel.builder.receive(preview: preview, for: subject)
+        } catch {
+            // The store has written it into the thread of the order.
+            guard !Task.isCancelled, store.isStarted else { return }
+            viewModel.builder.receive(previewFailure: error, for: subject, in: request.accountId)
         }
-        viewModel.builder.receive(preview: preview, for: subject)
     }
 
     // MARK: - Public Actions & Keyboard / Context Menu Drivers
@@ -419,7 +428,7 @@ public final class OptionChainViewController: NSViewController {
             self.viewModel.builder.restore(previousDraft)
             self.syncViews()
         }
-        await refreshComboPreviewIfNeeded()
+        await askForComboPreview()
         syncViews()
         return true
     }

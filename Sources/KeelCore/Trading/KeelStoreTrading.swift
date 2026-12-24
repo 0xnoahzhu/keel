@@ -46,6 +46,17 @@ public struct TradingWorkspace: Sendable {
     var answers = OrderAnswers()
     /// The contract that the note about a draft is about, with the text of that note.
     var draftNoteOwner: (text: String, contractId: String)?
+    /// The messages about orders that left the review and have no answer yet, by contract: no second one of the same contract goes out
+    /// beside them, whatever became of the sheet.
+    var onTheirWay: [String: Int] = [:]
+    /// The closing order in the open review that failed after it had cancelled others. Its words stand in that review alone: when the
+    /// account goes, they go out as a notification.
+    var failedClose: FailedClose?
+}
+
+struct FailedClose: Sendable {
+    let order: OrderDraft?
+    let error: BrokerError
 }
 
 struct UnansweredOrder: Sendable {
@@ -185,9 +196,28 @@ extension KeelStore {
 
     /// False when orders are blocked; an alert says why.
     private func passesGate(for contract: Contract) -> Bool {
+        // The review on screen says that its order is being sent.
+        guard !isReviewBeingSent else { return false }
+        if let reason = reasonToWait(for: contract) {
+            showTradeGateAlert(reason: reason)
+            return false
+        }
         let gate = currentTradeGate(forSymbol: contract.symbol)
         if !gate.isAllowed { showTradeGateAlert(reason: gate.reason) }
         return gate.isAllowed
+    }
+
+    /// Confirm was pressed and IBKR has not answered: until then nothing takes the review away or begins it anew. Only the lock covers
+    /// it, and only the end of Keel or another account ends it.
+    var isReviewBeingSent: Bool {
+        guard let session = trading.review, isOrderReviewOpen else { return false }
+        return session.outcome == nil && session.review.arming.isSending
+    }
+
+    /// Why an order of this contract has to wait: another one has no answer yet.
+    private func reasonToWait(for contract: Contract) -> String? {
+        guard trading.onTheirWay[contract.id] != nil else { return nil }
+        return localizer.format("review.onItsWay", tradingPhrases.contractLabel(contract))
     }
 
     /// The longest a window or a review that is about to open waits for IBKR. Then it opens with what is known.
@@ -322,7 +352,7 @@ extension KeelStore {
 
     /// Takes an edit of the order window. A review of the old draft closes.
     public func updateOrderDraft(_ draft: OrderDraft) {
-        guard let current = activeOrderDraft, current.contract.id == draft.contract.id, current != draft else { return }
+        guard let current = activeOrderDraft, current.contract.id == draft.contract.id, current != draft, !isReviewBeingSent else { return }
         let closesReview = isOrderReviewOpen
         setOrderDraft(draft, isReviewOpen: false)
         if closesReview {
@@ -354,6 +384,7 @@ extension KeelStore {
     /// Closes the window. A draft the user worked on stays and can be resumed.
     public func closeOrderWindow() async {
         let act = LoggedAct(log, "close-order-window"); defer { act.end() }
+        guard !isReviewBeingSent else { act.no("isReviewBeingSent"); return }
         let isKept = isActiveOrderDraftTouched && activeOrderDraft != nil
         closeOrderWindowParkingDraft()
         if isKept { await postTradingNote(localizer.string("ticket.draft.kept"), in: Self.draftNotes) }
@@ -362,6 +393,7 @@ extension KeelStore {
     /// Discard Change in the order window: the order goes on as it is, and the window closes.
     public func discardOrderChange() async {
         let act = LoggedAct(log, "discard-order-change"); defer { act.end() }
+        guard !isReviewBeingSent else { act.no("isReviewBeingSent"); return }
         guard let id = idOfOrderInChange else { act.no("idOfOrderInChange"); return }
         let hadChange = portfolioState.pendingModificationsByOrderId.removeValue(forKey: id) != nil
         closeOrderWindowParkingDraft()
@@ -577,6 +609,12 @@ extension KeelStore {
                 guard let self else { throw CancellationError() }
                 let draft = review.kind == .place ? self.trading.review?.review.ticket?.draft ?? review.ticket?.draft : nil
                 let sentAt = self.clock.now
+                let contractId = review.environment.contract.id
+                self.trading.onTheirWay[contractId, default: 0] += 1
+                defer {
+                    let left = (self.trading.onTheirWay[contractId] ?? 1) - 1
+                    self.trading.onTheirWay[contractId] = left > 0 ? left : nil
+                }
                 do {
                     switch submission {
                     case .place(let request):
@@ -611,6 +649,10 @@ extension KeelStore {
                     // The sheet was left meanwhile: its draft is kept back here, not offered.
                     if !self.isReviewOnScreen, let draft { self.forgetSentDraft(draft) }
                     throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
+                } catch let error as BrokerError where !error.cancelledByClosing.isEmpty {
+                    let failed = FailedClose(order: review.reviewedDraft, error: error)
+                    if account == self.shownAccount { self.trading.failedClose = failed } else { await self.tell(failed, in: account) }
+                    throw error
                 }
             }
         ))
@@ -648,7 +690,10 @@ extension KeelStore {
             if !session.review.arming.isSending { endReview() }
             return
         }
-        if let environment = orderTicketEnvironment(for: session.review.environment.contract) {
+        if var environment = orderTicketEnvironment(for: session.review.environment.contract) {
+            if !session.review.arming.isSending, environment.gate.isAllowed, let reason = reasonToWait(for: environment.contract) {
+                environment.gate = TradeActionGate(isAllowed: false, reason: reason)
+            }
             session.receive(environment, workingOrders: liveOpenOrders)
         }
     }
@@ -657,6 +702,7 @@ extension KeelStore {
         let session = trading.review
         trading.review = nil
         trading.reviewSheet = nil
+        trading.failedClose = nil
         if let session { orderThreads.reviewClosed(why: session.outcome == nil ? "left" : "sent") }
         session?.cancel()
     }
@@ -714,6 +760,8 @@ extension KeelStore {
             log.write(.do, "confirm-review", ["result": "refused", "why": "no review is open"])
             return
         }
+        // Another order of this contract may have left since the last look.
+        if trading.onTheirWay[session.review.environment.contract.id] != nil { refreshReview() }
         let canSend = session.outcome == nil && session.review.footer.isConfirmEnabled
         let why = canSend ? nil : session.review.footer.statusText
         if canSend {
@@ -884,6 +932,46 @@ extension KeelStore {
                 cancelledBefore: (lost?.cancelled ?? []).map(OrderTicketViewModel.draft(for:))
             ), isUnread: true, in: account)
         }
+    }
+
+    /// A closing order failed after it had cancelled others, and the review that says so is gone with its account: the position there
+    /// stands without them.
+    func tell(_ failed: FailedClose, in account: AccountNumber) async {
+        guard let order = failed.order else { return }
+        let phrases = TradingPhrases(localizer: .english, now: clock.now)
+        let gone = failed.error.cancelledByClosing.map(OrderTicketViewModel.draft(for:))
+        let (news, detail): (OrderNotice.News, String) = switch failed.error {
+        case .closeRefused(_, let reason, _): (.rejected, "IBKR: \(OrderReviewViewModel.withoutStop(reason)).")
+        case .closeNotSent(.anotherAccount, _): (.notArrived, Localizer.english.string("review.fact.orderNotArrived"))
+        case .closeNotSent(let why, _): (.notArrived, OrderReviewViewModel.message(for: why, phrases: phrases))
+        case .closeStopped(let blocking, let reason, _):
+            // Without a connection nobody confirmed the cancel; only a reason of IBKR's own is one to tell.
+            (.notArrived, OrderReviewViewModel.message(
+                for: BrokerError.closeStopped(
+                    blocking: blocking, reason: reason == BrokerError.notConnected.description ? nil : reason, cancelled: []
+                ), phrases: phrases
+            ))
+        default: (.notArrived, OrderReviewViewModel.message(for: failed.error, phrases: phrases))
+        }
+        let notice = OrderNotice(news, order, detail: detail, cancelledBefore: gone)
+        await deliverCategoryNotification(
+            preferenceKind: .reject,
+            soundCue: .reject,
+            owner: .account(account),
+            item: NotificationItem(
+                id: nextGeneratedNotificationId(prefix: "rej"),
+                timestamp: clock.now,
+                kind: .reject,
+                symbol: order.contract.symbol,
+                title: phrases.title(of: notice),
+                body: phrases.body(of: notice, at: clock.now),
+                destination: "orders",
+                actionLabel: "Show in Orders",
+                needsAction: true,
+                isUnread: true,
+                order: notice
+            )
+        )
     }
 
     static let orderIdFact = "IB order id"

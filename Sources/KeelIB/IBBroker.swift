@@ -191,6 +191,8 @@ public actor IBBroker: KeelBroker {
     var cancelsAsked: Set<String> = []
     /// What IB said about something just sent, with a code that can be a refusal or a warning: the orders tell which.
     var doubts: [Int32: Doubt] = [:]
+    /// Words that can be the refusal of a change or a warning about it, until the change shows or does not.
+    var changeDoubts: [Int32: IBClassifiedError] = [:]
     /// The option exercises of today, by their number.
     var exercises: [Int32: SentExercise] = [:]
     var lastSweep: Sweep?
@@ -403,7 +405,7 @@ public actor IBBroker: KeelBroker {
             positionBook = IBPositionBook(accountId: accountId)
             registry = IBOrderRegistry(accountId: accountId, log: log, clock: clock)
             lostAnswers = []
-            (exercises, doubts) = ([:], [:])
+            (exercises, doubts, changeDoubts) = ([:], [:], [:])
             (fills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [], [:], nil, [])
         }
         let config = await log.attempt("read the settings of IB Gateway") { try await client.fetchConfig() }

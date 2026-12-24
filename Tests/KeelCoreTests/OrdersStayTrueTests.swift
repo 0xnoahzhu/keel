@@ -52,7 +52,7 @@ struct OrdersStayTrueTests {
         }
     }
 
-    @Test("The sheet was left while the order was on its way and the answer is lost: no draft is left that could be sent twice")
+    @Test("The sheet cannot be left while the order is on its way; when the answer is lost it can, and no draft is left that could be sent twice")
     func answerLostAfterLeaving() async throws {
         try await Fixture.run { store, clock in
             let session = try await reviewOfAnOrder(store, clock)
@@ -60,8 +60,10 @@ struct OrdersStayTrueTests {
             let sending = Task { await store.confirmReview() }
             await Fixture.settle { session.review.arming.isSending || session.review.isAnswerUnknown }
             await store.closeOrderWindow()
+            #expect(store.openedReview() === session)
             await sending.value
-            #expect(store.activeOrderDraft == nil && store.parkedOrderDraftsByKey.isEmpty)
+            await store.closeOrderWindow()
+            #expect(store.overlays.sheet == nil && store.activeOrderDraft == nil && store.parkedOrderDraftsByKey.isEmpty)
             await store.setSimulatedConnection(up: true)
             await store.flushBrokerEvents()
             #expect(store.parkedOrderDraftsByKey.values.map(\.limitPrice) == [170])

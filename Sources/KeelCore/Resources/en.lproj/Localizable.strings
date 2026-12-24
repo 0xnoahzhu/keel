@@ -4627,3 +4627,13 @@
 /* A82 */
 "chart.note.historyWaiting" = "Waiting for IB history… Candles until %@.";
 "market.historySilent" = "IBKR’s history is not answering. Keel asks again.";
+
+/* A83 */
+"review.warning.closePreviewRefused" = "IBKR’s preview refuses this: %@. It previews the closing order beside the orders that Keel cancels first (%@), so they may be counted too. IBKR decides about the order itself once they are cancelled.";
+"review.warning.netTurnedCredit" = "The market for this combination has turned: it now pays a net credit of %@. This order pays a net debit of %@.";
+"review.warning.netTurnedDebit" = "The market for this combination has turned: it now costs a net debit of %@. This order asks for a net credit of %@.";
+"review.onItsWay" = "Another order for %@ is on its way to IBKR. Wait for its answer.";
+"options.net.mixedSizes" = "No net price: the contracts differ in size.";
+"options.margin.refused" = "Margin: Keel estimate. IBKR did not preview this strategy: %@";
+"options.net.noSide" = "No price at %@ right now. Type one, or mid.";
+/* A83: end */

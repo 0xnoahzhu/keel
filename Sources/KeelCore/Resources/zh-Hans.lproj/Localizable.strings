@@ -4627,3 +4627,13 @@
 /* A82 */
 "chart.note.historyWaiting" = "正在等待 IB 历史数据，K 线到%@为止。";
 "market.historySilent" = "IBKR 的历史数据暂无应答，Keel 会再次询问。";
+
+/* A83 */
+"review.warning.closePreviewRefused" = "IBKR 的预览拒绝了此订单：%@。预览把平仓订单与 Keel 会先取消的订单（%@）并列计算，这些订单可能被重复计入。它们取消之后，订单本身由 IBKR 决定。";
+"review.warning.netTurnedCredit" = "此组合的市场方向已反转：现在可得净收入 %@，而此订单要付净支出 %@。";
+"review.warning.netTurnedDebit" = "此组合的市场方向已反转：现在要付净支出 %@，而此订单要求净收入 %@。";
+"review.onItsWay" = "%@ 的另一张订单正在发往 IBKR。请等待答复。";
+"options.net.mixedSizes" = "没有净价：各合约的规模不同。";
+"options.margin.refused" = "保证金：Keel 估算。IBKR 未能预览此策略：%@";
+"options.net.noSide" = "%@目前没有价格。请输入价格，或 mid。";
+/* A83: end */

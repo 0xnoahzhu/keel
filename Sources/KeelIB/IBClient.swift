@@ -739,6 +739,8 @@ public actor IBClient {
 
     private var nextRequestIdCounter: Int32
     private var nextOrderIdCounter: Int32?
+    private var isNumberTurnTaken = false
+    private var numberTurns: [CheckedContinuation<Void, Never>] = []
 
     // Heartbeat state
     private var inboundTask: Task<Void, Never>?
@@ -981,6 +983,20 @@ public actor IBClient {
         nextOrderIdCounter = updated
         syncSessionSnapshotOrderId(updated)
         return ids
+    }
+
+    /// Waits until everything that has a number already has left. IB refuses a new number that is not above the last one it saw from this
+    /// client (103), so whoever takes one keeps the turn from `allocateOrderId` until the last part of its message is out.
+    func takeNumberTurn() async {
+        guard isNumberTurnTaken else {
+            isNumberTurnTaken = true
+            return
+        }
+        await withCheckedContinuation { numberTurns.append($0) }
+    }
+
+    func endNumberTurn() {
+        if numberTurns.isEmpty { isNumberTurnTaken = false } else { numberTurns.removeFirst().resume() }
     }
 
     /// Requests fresh `NextValidId` sequence reservation from IB Gateway (`OUT 8` `REQ_IDS`).
@@ -2297,7 +2313,12 @@ public actor IBClient {
         order rawOrder: IBWireOrder,
         attachedOrders: IBWireAttachedOrders? = nil
     ) async throws -> IBOrderPreviewResult {
-        let orderId = try allocateOrderId()
+        await takeNumberTurn()
+        let orderId: Int32
+        do { orderId = try allocateOrderId() } catch {
+            endNumberTurn()
+            throw error
+        }
         var whatIfOrder = rawOrder
         whatIfOrder.orderId = orderId
         whatIfOrder.whatIf = true
@@ -2324,6 +2345,7 @@ public actor IBClient {
                 )
                 Task {
                     do {
+                        defer { self.endNumberTurn() }
                         try await self.send(.placeOrder(request))
                         // A preview that has its first answer waits for the margins on its own timer.
                         self.limitWait(.preview(orderId), configuration.previewAnswerSeconds) { client, late in

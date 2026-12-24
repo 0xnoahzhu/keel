@@ -312,7 +312,9 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                 KeelSegmentItem(
                     id: btn.id.rawValue,
                     title: btn.title,
-                    toolTip: btn.help
+                    toolTip: btn.help,
+                    isEnabled: btn.disabledReason == nil,
+                    disabledReason: btn.disabledReason
                 )
             }
             pricePickControl.selectedId = netSec.buttons.first(where: \.isSelected)?.id.rawValue

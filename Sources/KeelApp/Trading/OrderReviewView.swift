@@ -316,6 +316,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
                     }
                 )
             }
+            sugCard.isButtonEnabled = pv.isSuggestionEnabled
             y += Self.previewGap
             let height = KeelControlSize.small.height + 12
             sugCard.frame = CGRect(x: padX, y: y, width: contentW, height: height)
@@ -971,6 +972,9 @@ private final class ReviewSuggestedSizeView: ReviewSpokenView, KeelThemeable {
     }
 
     private var useButton: KeelButton?
+    var isButtonEnabled = true {
+        didSet { if useButton?.isEnabled != isButtonEnabled { useButton?.isEnabled = isButtonEnabled } }
+    }
 
     init(
         text: String,

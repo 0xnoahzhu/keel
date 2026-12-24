@@ -272,7 +272,7 @@ final class AlertsTextView: NSView, KeelThemeable {
         return strength < 1 ? color.withAlphaComponent(color.alphaComponent * strength) : color
     }
 
-    private var attributedText: NSAttributedString {
+    var attributedText: NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
         paragraph.lineBreakMode = .byWordWrapping
@@ -281,7 +281,7 @@ final class AlertsTextView: NSView, KeelThemeable {
         // AppKit puts the extra height of a line above the letters; the design has them in its middle. Drawn without the leading
         // of the font, which together with an offset would bring the lines closer than their height.
         let naturalHeight = font.ascender - font.descender + font.leading
-        return NSAttributedString(string: text, attributes: [
+        return NSAttributedString(string: KeelTypography.withoutHidden(text), attributes: [
             .font: font,
             .foregroundColor: color,
             .paragraphStyle: paragraph,

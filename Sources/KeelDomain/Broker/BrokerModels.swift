@@ -61,6 +61,14 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     public static let defaultForeignClientOrderMessage =
         "Placed in another app. Keel can only cancel it with Cancel all."
 
+    /// What a closing order had cancelled before it failed: gone, although the position is still there.
+    public var cancelledByClosing: [Order] {
+        switch self {
+        case .closeStopped(_, _, let cancelled), .closeRefused(_, _, let cancelled), .closeNotSent(_, let cancelled): cancelled
+        default: []
+        }
+    }
+
     public var description: String {
         switch self {
         case .notConnected:

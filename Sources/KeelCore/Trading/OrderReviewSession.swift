@@ -98,7 +98,7 @@ public final class OrderReviewSession {
     }
 
     public func useSuggestedSize() {
-        guard outcome == nil, review.useSuggestedSize() else { return }
+        guard outcome == nil, !review.arming.isSending, review.useSuggestedSize() else { return }
         start()
     }
 

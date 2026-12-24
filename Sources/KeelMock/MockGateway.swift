@@ -541,7 +541,7 @@ public actor MockGateway {
     /// The next free order number of a client.
     func nextOrderId(for clientId: Int) -> Int {
         let known = (book.working + book.finished).filter { $0.clientId == clientId }.compactMap(\.orderId)
-        return max(market.nextOrderId, (known.max() ?? 0) + 1)
+        return max(market.nextOrderId, (known.max() ?? 0) + 1, (book.lastNumbers[clientId] ?? 0) + 1)
     }
 
     // MARK: - Time

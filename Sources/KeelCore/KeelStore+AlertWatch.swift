@@ -50,6 +50,9 @@ struct AlertWatching {
     var clockTask: Task<Void, Never>?
     var lastTradeDate: TradeDate?
     var lastSaved: Date?
+    /// Whether this connection has read what the last run left in the file. Before that nothing is written over it: it says since when
+    /// nothing was watched, also for the other accounts.
+    var hasReadWatchedFile = false
 
     mutating func lineWasLost() {
         contractsBeforeOutage.formUnion(contractsWithLiveQuote)
@@ -80,6 +83,7 @@ extension KeelStore {
         }
         alertWatch.accountsLeft = watched?.accounts ?? [:]
         alertWatch.notLookedUp = watched?.notLookedUp ?? []
+        alertWatch.hasReadWatchedFile = true
         guard connectionState.isConnected else { return }
         alertWatch.hasLiveAccount = liveAccount != nil
         positionsCame()
@@ -131,7 +135,7 @@ extension KeelStore {
     }
 
     func saveWatchedUntil() async {
-        guard !alertEngineState.rules.isEmpty || !alertWatch.accountsLeft.isEmpty else { return }
+        guard alertWatch.hasReadWatchedFile, !alertEngineState.rules.isEmpty || !alertWatch.accountsLeft.isEmpty else { return }
         alertWatch.lastSaved = clock.now
         let date = alertWatch.gap?.start ?? clock.now
         var accounts = alertWatch.accountsLeft
@@ -170,8 +174,7 @@ extension KeelStore {
 
     func stopAlertWatch() async {
         await saveRunningAlertValues()
-        // Without a connection nothing was watched: what was missed still begins where the last run ended.
-        if !isAwaitingFirstConnection { await saveWatchedUntil() }
+        await saveWatchedUntil()
         alertWatch.search?.cancel()
         stopAlertClock()
         alertWatch = AlertWatching()

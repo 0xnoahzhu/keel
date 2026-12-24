@@ -219,10 +219,12 @@ extension KeelStore {
         let openCancels = ordersWithOpenCancel
         let alerts = (await log.attempt("read the alerts") { try await keptAlerts(of: next) }) ?? []
         await undoStack.clearAll()
+        let failedClose = trading.failedClose
         leaveAccount(for: next, with: alerts)
         // Once more, for a note that was on its way there.
         await undoStack.clearAll()
         if let former { for order in lost { await tellOfLostAnswer(order, in: former) } }
+        if let former, let failedClose { await tell(failedClose, in: former) }
         for order in openCancels {
             await tellOfLostAnswer(
                 OrderTicketViewModel.draft(for: order), in: order.accountId, detail: "cancel.fact.accountChanged", quantity: order.totalQuantity
@@ -345,6 +347,7 @@ extension TradingWorkspace {
         review = nil
         reviewSheet = nil
         cancelAlertRestsOn = nil
+        failedClose = nil
         sentOrderId = nil
         sentNote = nil
         unanswered = [:]

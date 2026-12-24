@@ -22,6 +22,8 @@ struct IBOrderRegistry {
         var rejectReason: String?
         /// Why it was cancelled, in IB's words, when a message said so.
         var cancelReason: String?
+        /// Sent, and without an answer in time: what is said of its end for as long as IB has never named it.
+        var isUnanswered = false
         /// The order as it was last told to the app.
         var order: Order?
         var finished: CompletedOrder?
@@ -174,13 +176,15 @@ struct IBOrderRegistry {
         if let cancellation { entries[id]?.cancelReason = cancellation }
     }
 
-    /// Orders without an answer count from now on as missing when the lists do not have them.
-    mutating func doubtUnanswered() {
+    /// Orders without an answer count from now on as missing when the lists do not have them. With `orderIds` only these: another one
+    /// can be on its way at the same moment.
+    mutating func doubtUnanswered(_ orderIds: [Int32]? = nil) {
         for (id, entry) in entries where !entry.isAcknowledged {
+            if let orderIds, !orderIds.contains(where: { $0 == entry.orderId }) { continue }
             cause = "no answer"
             say(entry, "doubted")
             entries[id]?.isAcknowledged = true
-            entries[id]?.cancelReason = "IBKR does not know this order. It may never have arrived."
+            entries[id]?.isUnanswered = true
         }
     }
 
@@ -427,7 +431,9 @@ struct IBOrderRegistry {
         switch entry.status {
         case .filled: return "Filled Size: \(IBOrderMapper.quantity(entry.filled) ?? entry.order?.filledQuantity ?? 0)"
         case .inactive: return entry.rejectReason ?? "Rejected"
-        default: return entry.cancelReason ?? "Cancelled"
+        default:
+            let isLost = entry.isUnanswered && !entry.isKnownToIB
+            return entry.cancelReason ?? (isLost ? "IBKR does not know this order. It may never have arrived." : "Cancelled")
         }
     }
 

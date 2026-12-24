@@ -82,11 +82,14 @@ public struct OrderPreviewRefusal: Sendable, Hashable, Codable {
     public let code: Int?
     public let text: String
     public let suggestedHoursChoices: [TradingHoursChoice]
+    /// The size IBKR would take, when it named one with its refusal.
+    public let suggestedSize: Double?
 
-    public init(code: Int?, text: String, suggestedHoursChoices: [TradingHoursChoice] = []) {
+    public init(code: Int?, text: String, suggestedHoursChoices: [TradingHoursChoice] = [], suggestedSize: Double? = nil) {
         self.code = code
         self.text = text
         self.suggestedHoursChoices = suggestedHoursChoices
+        self.suggestedSize = suggestedSize
     }
 }
 

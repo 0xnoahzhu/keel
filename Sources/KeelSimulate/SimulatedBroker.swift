@@ -43,6 +43,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var isReadOnly: Bool = false
 
     private var orderMishap: OrderMishap?
+    private var previewRefusal: BrokerError?
+    public private(set) var previewsAsked = 0
     private var partsKeepTheirSize = false
     private var cancelMishaps: [String: CancelMishap] = [:]
     private var searchManner = SearchManner.atOnce
@@ -972,8 +974,13 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 message: "What-if margin preview is not supported for combination orders on this Gateway version (360)."
             )
         }
+        previewsAsked += 1
+        if let previewRefusal { throw previewRefusal }
         return computeWhatIfPreview(for: sanitizeAndSnapOrderRequest(request))
     }
+
+    /// Refuses every preview without figures, as IBKR does for what the account may not trade; `nil` answers them again.
+    public func refusePreviews(with error: BrokerError?) { previewRefusal = error }
 
     /// What goes wrong with the next order or the next change. A test sets it.
     public enum OrderMishap: Sendable, Equatable {
@@ -2005,6 +2012,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             )
         }
 
+        if case .late? = orderMishap {
+            orderMishap = nil
+            _ = await withCheckedContinuation { lateOrder = $0 }
+        }
         if case .answerLost(false)? = orderMishap {
             orderMishap = nil
             await setConnectionUp(false)

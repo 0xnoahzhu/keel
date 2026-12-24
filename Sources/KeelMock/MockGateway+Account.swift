@@ -452,6 +452,7 @@ extension MockGateway {
             return
         }
         guard let instrument = one(request.group("contract") ?? WireMessage("Contract"), orderId, on: id) else { return }
+        guard book.takesNumber(orderId, of: sessions[id]?.clientId ?? 0) else { return refuse(id, orderId, 103, "Duplicate order id") }
         guard let held = book.position(instrument.id)?.quantity, held > 0 else {
             refuse(id, orderId, 322, "Error processing request.-'bO' : cause - No unlapsed long position exists in this option in account \(market.accountId)")
             return

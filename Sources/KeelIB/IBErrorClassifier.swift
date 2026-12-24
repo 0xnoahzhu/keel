@@ -103,7 +103,7 @@ public enum IBErrorCategory: Sendable, Hashable {
     case unknownContract
     /// Error `201`, `387`, `10052`, `10243`, `10244`, `10255`, `10257`, `10267`, `10329`, `10375`, `10376`: Order rejected by IBKR.
     case orderRejected
-    /// Error `105`, `439`, `440`, `462`, `10326`, `10327`: Order modification refused.
+    /// Error `104`, `105`, `439`, `440`, `462`, `10326`, `10327`: Order modification refused.
     case orderModifyRejected
     /// Error `161`, `10147`, `10148`: Order cancellation refused / order not found.
     case orderCancelRejected
@@ -267,7 +267,7 @@ public enum IBErrorClassifier: Sendable {
         case 101:
             return (.maxMarketDataLinesReached, .requestError)
 
-        case 105, 439, 440, 462, 10_326, 10_327:
+        case 104, 105, 439, 440, 462, 10_326, 10_327:
             return (.orderModifyRejected, .requestError)
 
         case 110:

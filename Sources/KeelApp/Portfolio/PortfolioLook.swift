@@ -38,7 +38,7 @@ enum PortfolioLook {
     }
 
     static func drawSentence(_ text: String, in rect: CGRect, color: NSColor) {
-        (text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin], attributes: sentenceAttributes(color: color))
+        (KeelTypography.withoutHidden(text) as NSString).draw(with: rect, options: [.usesLineFragmentOrigin], attributes: sentenceAttributes(color: color))
         DrawnTextRecorder.note(DrawnText(
             text: text, availableSize: rect.size, neededSize: CGSize(width: rect.width, height: sentenceHeight(text, width: rect.width)), isWrapped: true
         ))

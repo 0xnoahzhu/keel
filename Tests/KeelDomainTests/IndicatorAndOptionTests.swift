@@ -477,7 +477,7 @@ struct IndicatorAndOptionTests {
             dte: 14
         )
         #expect(adjShortCall.warnings.contains("Short 182.125 call is in the money: early assignment is possible."))
-        #expect(adjShortCall.net == -780.0 && adjShortCall.netPerUnit == -7.80 && adjShortCall.comboQuote.mid == -7.80)
+        #expect(adjShortCall.net == -780.0 && adjShortCall.netPerUnit == -5.20 && adjShortCall.comboQuote.mid == -5.20)
 
         let emptySketch = ChartGeometry.payoff(points: [], box: ChartBox(x: 40, y: 50, width: 300, height: 150))
         #expect(emptySketch.x(forPrice: 100.0) == 40.0)

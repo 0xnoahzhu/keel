@@ -1804,6 +1804,8 @@ public final class KeelStore {
         case .blockedByLock, .none:
             break
         case .cancelledOrderReview:
+            // The order is on its way: the review stays until IBKR has answered, as Cancel does.
+            guard !isReviewBeingSent else { break }
             isOrderReviewOpen = false
             if activeOrderDraft != nil {
                 overlays.sheet = SheetOverlay(id: "orderWindow")
@@ -2047,6 +2049,7 @@ public final class KeelStore {
     public func openSheet(_ id: String, argument: String? = nil) {
         let act = LoggedAct(log, "open-sheet", ["id": id, "argument": argument]); defer { act.end() }
         guard !isLocked else { act.no("!isLocked"); return }
+        guard !isReviewBeingSent else { act.no("!isReviewBeingSent"); return }
         overlays.openMenuId = nil
         overlays.contextMenu = nil
         overlays.popover = nil
@@ -2366,6 +2369,7 @@ public final class KeelStore {
     @discardableResult
     public func enterReplay(dayOffset: Int? = nil, relativeMinuteET: Int? = nil) -> Bool {
         let act = LoggedAct(log, "enter-replay", ["dayOffset": dayOffset, "relativeMinuteET": relativeMinuteET]); defer { act.end() }
+        guard !isReviewBeingSent else { return act.no("!isReviewBeingSent") }
         pauseReplayPlayback()
         let changed = replayEngine.enterReplay(dayOffset: dayOffset, relativeMinuteET: relativeMinuteET)
         if replayEngine.isReplaying && isOrderReviewOpen {
@@ -2430,6 +2434,7 @@ public final class KeelStore {
 
     public func startReplayPlayback() {
         let act = LoggedAct(log, "start-replay-playback"); defer { act.end() }
+        guard !isReviewBeingSent else { act.no("!isReviewBeingSent"); return }
         replayEngine.updateLiveClock(date: clock.now)
         guard replayEngine.startPlaying() else { act.no("replayEngine.startPlaying()"); return }
         if isOrderReviewOpen {
@@ -2483,6 +2488,7 @@ public final class KeelStore {
         let act = LoggedAct(log, "open-order-ticket",
             ["symbol": rawSymbol, "side": side, "menuOrderType": String(describing: menuOrderType), "quantity": quantity]
         ); defer { act.end() }
+        guard !isReviewBeingSent else { return act.no("!isReviewBeingSent") }
         let gate = currentTradeGate(forSymbol: rawSymbol)
         guard gate.isAllowed else {
             raiseTradeGateDeniedAlert(reason: gate.reason)
@@ -2527,6 +2533,7 @@ public final class KeelStore {
     }
 
     public func closeOrderWindowParkingDraft() {
+        guard !isReviewBeingSent else { return }
         if let draft = activeOrderDraft, isActiveOrderDraftTouched, !isUnanswered(draft) {
             parkedOrderDraftsByKey[draft.contract.id] = draft
         } else if let draft = activeOrderDraft {
@@ -2546,6 +2553,7 @@ public final class KeelStore {
     @discardableResult
     public func openOrderReview() -> Bool {
         let act = LoggedAct(log, "open-order-review"); defer { act.end() }
+        guard !isReviewBeingSent else { return act.no("!isReviewBeingSent") }
         let sym = activeOrderDraft?.contract.symbol
         let gate = currentTradeGate(forSymbol: sym)
         guard gate.isAllowed else {
@@ -2832,6 +2840,7 @@ public final class KeelStore {
     }
 
     func setOrderDraft(_ draft: OrderDraft?, isReviewOpen: Bool) {
+        guard isReviewOpen || !isReviewBeingSent else { return }
         activeOrderDraft = draft
         isActiveOrderDraftTouched = draft?.isTouched ?? false
         isOrderReviewOpen = isReviewOpen
@@ -4319,6 +4328,8 @@ public final class KeelStore {
         if let key = removeParkedKey {
             parkedOrderDraftsByKey.removeValue(forKey: key)
         }
+        // The window shows a review whose order is on its way: the draft is kept for later.
+        guard !isReviewBeingSent else { return parkOrderDraftDirectly(draft) }
         activeOrderDraft = onPriceSteps(draft)
         isActiveOrderDraftTouched = true
         isOrderReviewOpen = false
@@ -4403,7 +4414,7 @@ public final class KeelStore {
     /// Closes the sheet with this id. Another sheet that is open by now stays.
     public func closeSheet(_ id: String) {
         let act = LoggedAct(log, "close-sheet", ["id": id]); defer { act.end() }
-        guard overlays.sheet?.id == id else { act.no("overlays.sheet?.id == id"); return }
+        guard overlays.sheet?.id == id, !isReviewBeingSent else { act.no("overlays.sheet?.id == id, !isReviewBeingSent"); return }
         overlays.sheet = nil
         bumpVersion()
     }

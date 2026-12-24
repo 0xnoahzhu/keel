@@ -1504,7 +1504,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 width: sentW,
                 height: drawH
             )
-            (footerSentenceText as NSString).draw(
+            (KeelTypography.withoutHidden(footerSentenceText) as NSString).draw(
                 with: sentRect,
                 options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine],
                 attributes: attrs

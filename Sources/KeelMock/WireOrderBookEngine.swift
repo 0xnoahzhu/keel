@@ -121,6 +121,8 @@ public struct WireOrderBookEngine: Sendable {
     private var nextExecution = 1
     /// What a test wants refused next: code and text, once.
     var nextRefusal: (code: Int, text: String)?
+    /// The highest number that came in a new order, a preview or an exercise of each client.
+    private(set) var lastNumbers: [Int: Int] = [:]
 
     public init(_ scenario: WireScenario) {
         working = scenario.workingOrders
@@ -147,6 +149,13 @@ public struct WireOrderBookEngine: Sendable {
 
     // MARK: - Placing and changing
 
+    /// Takes the number of something new. False when it is not above the last one of this client: IB answers with 103 then.
+    mutating func takesNumber(_ orderId: Int, of clientId: Int) -> Bool {
+        guard orderId > lastNumbers[clientId] ?? 0 else { return false }
+        lastNumbers[clientId] = orderId
+        return true
+    }
+
     public mutating func place(
         orderId: Int, clientId: Int, contract: WireMessage, order: WireMessage, in market: WireScenario, serverVersion: Int, at now: Date
     ) -> [Effect] {
@@ -159,6 +168,7 @@ public struct WireOrderBookEngine: Sendable {
             return done.status == "Filled"
                 ? refuse(104, "Cannot modify a filled order.") : refuse(103, "Duplicate order id")
         }
+        guard takesNumber(orderId, of: clientId) else { return refuse(103, "Duplicate order id") }
         if let nextRefusal {
             self.nextRefusal = nil
             return refused(nextRefusal, orderId, clientId, contract, order, isPreview: isPreview)

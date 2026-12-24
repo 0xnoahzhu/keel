@@ -24,7 +24,7 @@ public struct StrategyLeg: Sendable, Hashable, Codable {
     public let impliedVolatility: Double?
     public let greeks: OptionGreeks?
     public let multiplier: Int
-    /// True when a stock leg represents already-held shares (e.g. `"600 shares (held)"` in a Covered Call or Protective Put), excluded from net cashflow and new buying-power debit (`options.md`).
+    /// True when a leg stands for what is held already (`"600 shares (held)"` in a Covered Call or Protective Put; the option that a sold leg closes), excluded from net cashflow and new buying-power debit (`options.md`).
     public let isHeld: Bool
 
     public init(
@@ -56,7 +56,7 @@ public struct StrategyLeg: Sendable, Hashable, Codable {
         self.impliedVolatility = impliedVolatility?.isFinite == true ? impliedVolatility : nil
         self.greeks = greeks
         self.multiplier = multiplier ?? (kind == .stock ? 1 : 100)
-        self.isHeld = (kind == .stock) ? isHeld : false
+        self.isHeld = isHeld
     }
 
     /// Convenience factory for an option leg (`quantity > 0` long, `quantity < 0` short).
@@ -72,7 +72,8 @@ public struct StrategyLeg: Sendable, Hashable, Codable {
         dte: Double? = nil,
         expiryId: String? = nil,
         symbol: String? = nil,
-        multiplier: Int = 100
+        multiplier: Int = 100,
+        isHeld: Bool = false
     ) -> StrategyLeg {
         StrategyLeg(
             kind: .option,
@@ -88,7 +89,7 @@ public struct StrategyLeg: Sendable, Hashable, Codable {
             impliedVolatility: impliedVolatility,
             greeks: greeks,
             multiplier: multiplier,
-            isHeld: false
+            isHeld: isHeld
         )
     }
 
@@ -131,6 +132,19 @@ public struct StrategyLeg: Sendable, Hashable, Codable {
     }
 }
 
+extension [StrategyLeg] {
+    /// The options of the account that cover this sold one: the same contract.
+    func heldQuantity(covering leg: StrategyLeg) -> Int {
+        filter { $0.isHeld && $0.kind == .option && $0.mergeKey == leg.mergeKey && $0.multiplier == leg.multiplier }.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// Every traded leg sells an option that the account holds: the order opens nothing.
+    public var onlyCloseHeldOptions: Bool {
+        let traded = filter { !$0.isHeld }
+        return !traded.isEmpty && traded.allSatisfy { $0.kind == .option && $0.quantity < 0 && heldQuantity(covering: $0) >= -$0.quantity }
+    }
+}
+
 /// Net debit/credit direction of a multi-leg strategy.
 public enum NetCashflowKind: String, Sendable, Hashable, Codable, CaseIterable {
     case debit
@@ -156,14 +170,15 @@ public struct ComboQuote: Sendable, Hashable, Codable {
     public func impliedVolatilityPercent(
         forLimitPrice limitPrice: Double,
         averageLegIV: Double?,
-        totalStrategyVega: Double
+        totalStrategyVega: Double,
+        sharesOfPrice: Int = 100
     ) -> Double? {
         guard limitPrice.isFinite, limitPrice > 0,
               let averageLegIV, averageLegIV.isFinite,
               abs(totalStrategyVega) > 0.01 else {
             return nil
         }
-        let rawPct = averageLegIV * 100.0 + ((limitPrice - abs(mid)) * 100.0) / abs(totalStrategyVega)
+        let rawPct = averageLegIV * 100.0 + ((limitPrice - abs(mid)) * Double(sharesOfPrice)) / abs(totalStrategyVega)
         return min(300.0, max(1.0, rawPct))
     }
 }
@@ -221,7 +236,7 @@ public struct PayoffPoint: Sendable, Hashable, Codable {
 public struct StrategySummary: Sendable, Hashable, Codable {
     /// Total net debit (`> 0`) or credit (`< 0`) in USD across newly traded legs (excluding held shares).
     public let net: Double
-    /// Per-share IB combination price (`net / 100.0`).
+    /// Per-share IB combination price: `net` divided by `StrategyCalculator.sharesOfPrice`.
     public let netPerUnit: Double
     public let netKind: NetCashflowKind
     /// `"debit"`, `"credit"`, or `"even"` (`DATA-KIT.md` `netLabel`).
@@ -470,7 +485,7 @@ public enum StrategyCalculator: Sendable {
         }
 
         // Buying power & risk warnings (`keel-data.js` `strategyStats`).
-        let hasHeldShares = resolved.legs.contains { $0.leg.isHeld }
+        let hasHeldShares = resolved.legs.contains { $0.leg.isHeld && $0.leg.kind == .stock }
 
         let buyingPower: Double
         if unlimitedLoss {
@@ -503,7 +518,9 @@ public enum StrategyCalculator: Sendable {
             warnings.append(StrategySummary.unlimitedLossWarning)
         }
 
-        for item in resolved.legs where item.leg.kind == .option && item.leg.quantity < 0 {
+        let all = resolved.legs.map(\.leg)
+        for item in resolved.legs where item.leg.kind == .option && item.leg.quantity < 0
+            && all.heldQuantity(covering: item.leg) < -item.leg.quantity {
             let isITM = (item.right == .call) ? (item.strike < cleanSpot) : (item.strike > cleanSpot)
             if isITM {
                 let strikeText = formatStrikeForWarning(item.strike)
@@ -528,7 +545,7 @@ public enum StrategyCalculator: Sendable {
 
         return StrategySummary(
             net: net,
-            netPerUnit: round2(net / 100.0),
+            netPerUnit: round2(net / Double(sharesOfPrice(resolved.legs.map(\.leg)) ?? 100)),
             netKind: netKind,
             maxProfit: maxProfit,
             maxLoss: maxLoss,
@@ -990,18 +1007,29 @@ public enum StrategyCalculator: Sendable {
         return sum
     }
 
+    /// How many shares a price per share counts for: the multiplier that the traded options have in common, 100 for shares alone. Nil
+    /// when their multipliers differ, or when shares are traded beside options of another size: such legs have no net price.
+    public static func sharesOfPrice(_ legs: [StrategyLeg]) -> Int? {
+        let traded = legs.filter { !$0.isHeld && $0.quantity != 0 }
+        let multipliers = Set(traded.filter { $0.kind == .option }.map(\.multiplier))
+        guard multipliers.count <= 1 else { return nil }
+        let shares = multipliers.first ?? 100
+        return shares == 100 || traded.allSatisfy { $0.kind == .option } ? shares : nil
+    }
+
     private static func computeComboQuote(_ resolvedLegs: [ResolvedLeg]) -> ComboQuote {
         let active = resolvedLegs.filter { !$0.leg.isHeld }
         guard !active.isEmpty else {
             return ComboQuote(bid: 0.0, mid: 0.0, ask: 0.0)
         }
 
+        let shares = Double(sharesOfPrice(active.map(\.leg)) ?? 100)
         var mid = 0.0
         var buyNatural = 0.0
         var sellNatural = 0.0
 
         for item in active {
-            let unitRatio = Double(item.leg.quantity * item.leg.multiplier) / 100.0
+            let unitRatio = Double(item.leg.quantity * item.leg.multiplier) / shares
             let legMid = item.entryPrice
             let legBid = item.leg.bid ?? legMid
             let legAsk = item.leg.ask ?? legMid

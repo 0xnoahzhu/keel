@@ -68,6 +68,8 @@ public struct OrderReviewPreviewSection: Sendable, Hashable, Codable {
     public let cannotSendText: String?
     public let suggestionText: String?
     public let useSuggestionTitle: String?
+    /// Not while the order is on its way.
+    public let isSuggestionEnabled: Bool
 }
 
 public struct OrderReviewHoursSection: Sendable, Hashable, Codable {
@@ -114,8 +116,13 @@ public struct ComboReviewSubject: Sendable, Hashable {
     public let summary: StrategySummary
     /// The middle of the market for one combination, per share.
     public let marketPrice: Double
+    /// The price was typed for a debit and the market now pays a credit, or the other way round.
+    public let isMarketOnOtherSide: Bool
 
-    public init(draft: OrderDraft, legs: [StrategyLeg], summary: StrategySummary, marketPrice: Double? = nil) {
+    public init(
+        draft: OrderDraft, legs: [StrategyLeg], summary: StrategySummary, marketPrice: Double? = nil, isMarketOnOtherSide: Bool = false
+    ) {
+        self.isMarketOnOtherSide = isMarketOnOtherSide
         self.draft = draft
         self.legs = legs
         self.summary = summary
@@ -391,6 +398,13 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         return draft
     }
 
+    /// What is still to be filled of it: during a change the rest is in the position, and in the account, already.
+    private var remainingDraft: OrderDraft? {
+        guard var draft = reviewedDraft else { return nil }
+        if kind == .modify { draft.quantity = max(1, draft.quantity - (ticket?.modifiedOrder?.filledQuantity.wholeShares ?? 0)) }
+        return draft
+    }
+
     /// Asks again from the start: a new preview, the 0.6 seconds, and the warnings. A warning that did not change keeps
     /// its tick.
     private mutating func restart() {
@@ -408,13 +422,13 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     /// What IBKR is asked to preview; nil for an exercise.
     public var previewRequest: BrokerOrderRequest? {
-        guard let draft = reviewedDraft else { return nil }
+        guard let draft = remainingDraft else { return nil }
         return BrokerOrderRequest(
             draft: draft,
             resolvedQuantity: draft.quantity,
             accountId: environment.account.accountId,
             bracketStopType: environment.settings.defaultBracketStopType.rawValue,
-            // A change replaces its order: the preview must not count both.
+            // What a change or a closing order takes the place of. IBKR's preview counts it all the same (`warnOfRefusedPreview`).
             cancelsWorkingOrderIds: (kind == .modify ? ticket?.modifiedOrder.map { [$0.id] } : nil) ?? cancelledOrders.map(\.id)
         )
     }
@@ -482,12 +496,11 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     public mutating func receive(preview: OrderWhatIfPreview) {
         guard kind != .exercise else { return }
-        if let reason = preview.rejectReason, !reason.isEmpty, kind == .modify {
-            warnOfRefusedPreview(reason, preview)
-            return
-        }
         if let reason = preview.rejectReason, !reason.isEmpty {
-            refuse(OrderPreviewRefusal(code: nil, text: t("review.rejected", Self.withoutStop(reason))))
+            guard !countsWhatItReplaces else { return warnOfRefusedPreview(reason, preview) }
+            refuse(OrderPreviewRefusal(
+                code: nil, text: t("review.rejected", Self.withoutStop(reason)), suggestedSize: preview.suggestedSize
+            ))
             return
         }
         answer = .ready(preview)
@@ -505,15 +518,23 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     static let previewWarningId = "preview"
 
+    /// A change, or a closing order that cancels others first: IBKR previews both beside the orders they take the place of.
+    private var countsWhatItReplaces: Bool { kind == .modify || kind == .close && !cancelledOrders.isEmpty }
+
     /// IBKR previews a change as a new order beside the one that works, so it can refuse for its margin or its shares what it would
-    /// take as a change. IBKR judges the change itself: this is said, and does not stand in the way.
+    /// take as a change. A closing order is previewed beside the stop that it cancels first, as a second sale of the same shares.
+    /// IBKR judges the order itself: this is said, and does not stand in the way.
     private mutating func warnOfRefusedPreview(_ reason: String, _ preview: OrderWhatIfPreview) {
         answer = .ready(preview)
         arming.previewPhase = .ready
         arming.refusalText = nil
         arming.warnings.removeAll { $0.id == Self.previewWarningId }
         arming.warnings.append(ReviewWarning(
-            id: Self.previewWarningId, text: t("review.warning.changePreviewRefused", Self.withoutStop(reason)), mustTick: true
+            id: Self.previewWarningId,
+            text: kind == .close
+                ? t("review.warning.closePreviewRefused", Self.withoutStop(reason), names(of: cancelledOrders))
+                : t("review.warning.changePreviewRefused", Self.withoutStop(reason)),
+            mustTick: true
         ))
     }
 
@@ -527,7 +548,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             arming.refusalText = nil
             return
         }
-        if kind == .modify, case .orderRejected(201?, let reason)? = error as? BrokerError {
+        if countsWhatItReplaces, case .orderRejected(201?, let reason)? = error as? BrokerError {
             warnOfRefusedPreview(reason, OrderWhatIfPreview())
             return
         }
@@ -595,7 +616,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         return "\(title) \u{00D7} \(KeelFormat.quantity(order.totalQuantity)) \(phrases.contractLabel(order.contract))"
     }
 
-    private static func withoutStop(_ reason: String) -> String {
+    static func withoutStop(_ reason: String) -> String {
         reason.hasSuffix(".") ? String(reason.dropLast()) : reason
     }
 
@@ -626,15 +647,19 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     /// The size IBKR suggested, when it is smaller than the order's.
     var suggestedQuantity: Int? {
-        guard kind == .place, case .ready(let preview) = answer, let size = preview.suggestedSize,
-              let quantity = reviewedDraft?.quantity, size >= 1, size < Double(quantity) else { return nil }
+        let suggested: Double? = switch answer {
+        case .ready(let preview): preview.suggestedSize
+        case .refused(let refusal): refusal.suggestedSize
+        default: nil
+        }
+        guard kind == .place, let size = suggested, let quantity = reviewedDraft?.quantity, size >= 1, size < Double(quantity) else { return nil }
         return Int(size.rounded(.down))
     }
 
     /// Takes the suggested size and reviews again. False when IBKR suggested none.
     @discardableResult
     public mutating func useSuggestedSize() -> Bool {
-        guard let size = suggestedQuantity, var changed = ticket else { return false }
+        guard !arming.isSending, let size = suggestedQuantity, var changed = ticket else { return false }
         changed.receive(draft: changed.draft.editing { draft in
             draft.sizeMode = .shares
             draft.quantity = size
@@ -711,9 +736,7 @@ extension OrderReviewViewModel {
     private func makeWarnings() -> [ReviewWarning] {
         switch kind {
         case .place, .modify, .close:
-            guard var draft = reviewedDraft else { return [] }
-            // What was filled already is in the position.
-            draft.quantity = max(1, draft.quantity - (ticket?.modifiedOrder?.filledQuantity.wholeShares ?? 0))
+            guard let draft = remainingDraft else { return [] }
             let context = ReviewWarningContext(
                 accountNetLiquidation: environment.account.netLiquidation,
                 accountMode: environment.account.mode,
@@ -868,6 +891,14 @@ extension OrderReviewViewModel {
     /// A net price more than a tenth away from the market's. It must be ticked when it is to the user's disadvantage.
     private func netWarning(_ combo: ComboReviewSubject) -> ReviewWarning? {
         let market = combo.marketPrice
+        if combo.isMarketOnOtherSide, let limit = combo.draft.limitPrice.map(abs) {
+            let isDebit = combo.draft.side == .buy
+            return ReviewWarning(
+                id: "net",
+                text: t(isDebit ? "review.warning.netTurnedCredit" : "review.warning.netTurnedDebit", phrases.price(market), phrases.price(limit)),
+                mustTick: isDebit
+            )
+        }
         guard let limit = combo.draft.limitPrice.map(abs), limit > 0, market >= 0.01 else { return nil }
         let share = (limit - market) / market
         guard abs(share) > 0.10 + 1e-9 else { return nil }
@@ -1006,6 +1037,8 @@ extension OrderReviewViewModel {
     public var comboFigures: [OrderReviewRow] {
         guard let summary = combo?.summary else { return [] }
         let unlimited = t("review.combo.unlimited")
+        // What it closes was bought before: nothing here knows what was won or lost on it.
+        let isClosing = combo?.legs.onlyCloseHeldOptions == true
         return [
             OrderReviewRow(
                 id: "net",
@@ -1015,12 +1048,12 @@ extension OrderReviewViewModel {
             OrderReviewRow(
                 id: "loss",
                 label: t("review.combo.largestLoss"),
-                value: summary.unlimitedLoss ? unlimited : summary.maxLoss.map { KeelFormat.usd(-abs($0)) } ?? KeelFormat.emDash
+                value: isClosing ? KeelFormat.emDash : summary.unlimitedLoss ? unlimited : summary.maxLoss.map { KeelFormat.usd(-abs($0)) } ?? KeelFormat.emDash
             ),
             OrderReviewRow(
                 id: "gain",
                 label: t("review.combo.largestGain"),
-                value: summary.unlimitedProfit
+                value: isClosing ? KeelFormat.emDash : summary.unlimitedProfit
                     ? unlimited
                     : summary.maxProfit.map { KeelFormat.usd(abs($0), signed: true) } ?? KeelFormat.emDash
             )
@@ -1147,9 +1180,11 @@ extension OrderReviewViewModel {
             fixes: (refusal?.suggestedHoursChoices ?? []).map {
                 OrderReviewFix(id: $0, title: t("review.fix.\($0.rawValue)"))
             },
-            cannotSendText: !isRefusalComplete && refusal.map { $0.suggestedHoursChoices.isEmpty } == true ? t("review.preview.cannotSend") : nil,
+            cannotSendText: !isRefusalComplete && refusal.map { $0.suggestedHoursChoices.isEmpty } == true && suggestedQuantity == nil
+                ? t("review.preview.cannotSend") : nil,
             suggestionText: suggestedQuantity.map { t("review.preview.suggested", KeelFormat.integer($0)) },
-            useSuggestionTitle: suggestedQuantity == nil ? nil : t("review.preview.useSuggested")
+            useSuggestionTitle: suggestedQuantity == nil ? nil : t("review.preview.useSuggested"),
+            isSuggestionEnabled: !arming.isSending
         )
     }
 

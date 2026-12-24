@@ -1508,6 +1508,7 @@ From `docs/dev/reviews/READ-2.md`: all findings `OUT2`, `ORD2` and `DISK2`. `OUT
 - **The mock** refuses a new order number that is not above the last one it saw from this client (103), as IBKR documents it.
 - **Tests:** each finding gets one that fails without the repair, with the real window where the finding is about keys or clicks, over the mock where it is about an answer of IBKR.
 - **Added while the step was being built**, from the areas read later: `NUM2-3` (with `ORD2-3`, the same function: a side of the market whose sign differs from that of the middle has no price; its button shows a dash and cannot be picked, and the word in the field gives none), `JOIN2-X1` (the account that is left is told which orders a failed closing order had cancelled) and `JOIN2-X2` (the preview of a change asks for what is still to be filled, so that IBKR's figures and Keel's mean the same).
+- **Decided by the coordinator while the step was being built:** an order on its way counts by the contracts in it, a combination by its legs. Shares of the underlying wait for its answer only when the combination has a leg of shares; another strategy on the same underlying waits only when it holds one of the same option contracts.
 
 ### A84 Small Things Left Over, the Second List (`ui`, after `A71` to `A80`)
 What the reports of `A71` to `A80` and the first walk of the rehearsal (`A77`) named and nobody repaired. Look at each in the code first; one that no longer holds is named so in the report.

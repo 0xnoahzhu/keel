@@ -283,11 +283,23 @@ public enum KeelTypography {
     /// written. The longest first.
     @MainActor public static var hiddenTexts: [String] = []
 
-    private static func withoutHidden(_ text: String) -> String {
+    /// `text` with dots in place of `hiddenTexts`. For what a view draws without the functions below.
+    public static func withoutHidden(_ text: String) -> String {
         guard Thread.isMainThread else { return text }
         return MainActor.assumeIsolated { hiddenTexts }.reduce(text) { text, hidden in
             text.contains(hidden) ? text.replacing(hidden, with: String(repeating: "\u{2022}", count: hidden.count)) : text
         }
+    }
+
+    /// The same for a text with its looks: every hidden part has as many dots as it had letters.
+    public static func withoutHidden(_ text: NSAttributedString) -> NSAttributedString {
+        let (before, after) = (text.string, withoutHidden(text.string))
+        guard before != after else { return text }
+        let result = NSMutableAttributedString(attributedString: text)
+        for (place, letter) in zip(before.indices, after) where before[place] != letter {
+            result.mutableString.replaceCharacters(in: NSRange(place...place, in: before), with: String(letter))
+        }
+        return result
     }
 
     /// Draws `text` vertically centered inside `rect` with horizontal `alignment` and tail truncation. A place has a fixed width:

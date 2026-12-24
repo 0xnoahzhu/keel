@@ -369,7 +369,7 @@ final class AnotherMacSheetView: KeelFlippedView {
                 named: "exclamationmark.triangle", in: CGRect(x: Self.edge, y: problem.minY + 1, width: 13, height: 13), pointSize: 12, color: theme.danger
             )
         }
-        for block in places.blocks { block.text.draw(with: block.rect, options: .usesLineFragmentOrigin) }
+        for block in places.blocks { KeelTypography.withoutHidden(block.text).draw(with: block.rect, options: .usesLineFragmentOrigin) }
     }
 
     private func draw(_ file: AnotherMacSheetContent.File, in box: CGRect) {

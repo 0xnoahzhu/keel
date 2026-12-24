@@ -49,6 +49,8 @@ public struct StrategyPriceButton: Sendable, Hashable, Identifiable {
     public let priceText: String
     public let isSelected: Bool
     public let help: String
+    /// Why there is no price to take.
+    public let disabledReason: String?
 }
 
 /// The price of the combination and what goes with it.
@@ -95,17 +97,21 @@ public struct StrategyDraft: Sendable, Hashable, Codable {
     public var templateId: StrategyTemplateId?
     /// Empty while the price follows the middle of the market.
     public var netText: String
+    /// Whether the typed price brings money in: the side the market had when it was typed. Nil without a typed price.
+    public var isNetCredit: Bool?
     public var tif: TimeInForce
 
     public init(
         legs: [StrategyLeg] = [],
         templateId: StrategyTemplateId? = nil,
         netText: String = "",
+        isNetCredit: Bool? = nil,
         tif: TimeInForce = .day
     ) {
         self.legs = legs
         self.templateId = templateId
         self.netText = netText
+        self.isNetCredit = isNetCredit
         self.tif = tif
     }
 }
@@ -144,6 +150,20 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     public private(set) var pointerPrice: Double?
     /// IBKR's margin preview of these legs.
     public private(set) var preview: OrderWhatIfPreview?
+    /// The strategy whose preview IBKR refused, and what it said: the same question is not asked again by itself.
+    private var refusedPreview: RefusedPreview?
+
+    /// What makes a preview another one: the legs with their sizes, and the account.
+    private struct PreviewQuestion: Sendable, Hashable {
+        let legs: [String]
+        let account: AccountNumber?
+    }
+
+    private struct RefusedPreview: Sendable, Hashable {
+        let question: PreviewQuestion
+        let text: String
+    }
+
     /// What IB's option model answered to `modelQuestions`.
     private var models: [OptionModelQuestion: MarketReading<OptionModelQuote>] = [:]
 
@@ -158,6 +178,8 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     public mutating func receive(_ environment: OptionChainEnvironment, expiryId: String?) {
         self.environment = environment
         self.expiryId = expiryId
+        // Another connection can have another answer.
+        if environment.frozenSince != nil { refusedPreview = nil }
         refresh()
     }
 
@@ -186,6 +208,7 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     private mutating func refresh() {
         draft.legs = draft.legs.map(priced)
         summary = hasLegs && unquotedLeg == nil ? evaluate(calculatedLegs) : nil
+        keepSideOfNet()
         if !hasLegs { pointerPrice = nil }
     }
 
@@ -249,15 +272,33 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     /// The legs with the shares of the account that cover a call sold here, as Covered Call counts them: warning, largest
     /// loss, buying power and the curve are those of what the user then has.
     private var calculatedLegs: [StrategyLeg] {
-        let needed = StrategyCalculator.sharesNeededToCover(draft.legs, dte: Double(leadingChain?.dte ?? 0))
+        let held = heldOptions
+        let needed = StrategyCalculator.sharesNeededToCover(held + draft.legs, dte: Double(leadingChain?.dte ?? 0))
         let used = draft.legs.filter(\.isHeld).reduce(0) { $0 + $1.quantity }
         let covering = min(needed, max(0, environment.freeShares(for: tradedLegs) - used)) / Self.sharesPerStep * Self.sharesPerStep
-        guard covering > 0 else { return draft.legs }
+        guard covering > 0 else { return held + draft.legs }
         var legs = draft.legs.filter { !$0.isHeld }
         legs.insert(
             .stock(quantity: used + covering, price: spot, isHeld: true, symbol: environment.underlying.symbol), at: 0
         )
-        return legs
+        return held + legs
+    }
+
+    /// The options of the account that are sold here: such a sale closes what is held, and is no naked one. Those that another working
+    /// order sells are left out.
+    private var heldOptions: [StrategyLeg] {
+        tradedLegs.filter { $0.kind == .option && $0.quantity < 0 }.compactMap { leg in
+            guard let contract = contract(of: leg) else { return nil }
+            let leaving = environment.workingOrders.filter { $0.contract.id == contract.id && $0.side == .sell && $0.status.isWorking }
+                .reduce(0) { $0 + $1.remainingQuantity.wholeShares }
+            let covering = min(-leg.quantity, environment.held(contract) - leaving)
+            guard covering > 0, let right = leg.right, let strike = leg.strike else { return nil }
+            return .option(
+                right: right, strike: strike, quantity: covering, price: leg.price, bid: leg.bid, ask: leg.ask,
+                impliedVolatility: leg.impliedVolatility, greeks: leg.greeks, dte: leg.dte, expiryId: leg.expiryId, symbol: leg.symbol,
+                multiplier: leg.multiplier, isHeld: true
+            )
+        }
     }
 
     private func evaluate(_ legs: [StrategyLeg]) -> StrategySummary? {
@@ -309,6 +350,7 @@ extension StrategyBuilderViewModel {
         draft.templateId = nil
         // A typed price belongs to the legs it was typed for.
         draft.netText = ""
+        draft.isNetCredit = nil
         preview = nil
         refresh()
     }
@@ -478,18 +520,30 @@ extension StrategyBuilderViewModel {
     /// The contract of an order of one leg, whose price steps the page asks IBKR for.
     public var singleLegContract: Contract? { tradedLegs.count == 1 ? pricedContract : nil }
 
-    /// The market for one combination, per share, without a sign.
-    private var market: (bid: Double, mid: Double, ask: Double)? {
-        guard let quote = summary?.comboQuote, !tradedLegs.isEmpty, unquotedLeg == nil else { return nil }
+    /// The market for one combination, per share, without a sign. Where the quotes of the legs are wider than the combination is worth, the
+    /// worse side turns: selling what costs money would cost money too, and what brings money in would cost some. That side has no price.
+    private var market: (bid: Double?, mid: Double, ask: Double?)? {
+        guard let quote = summary?.comboQuote, !tradedLegs.isEmpty, unquotedLeg == nil, !hasMixedSizes else { return nil }
         let count = Double(units)
         func price(_ value: Double) -> Double {
             OrderPriceGrid.snap(abs(value) / count, contract: pricedContract, rule: priceRule)
         }
-        return (price(quote.bid), price(quote.mid), price(quote.ask))
+        func side(_ value: Double) -> Double? {
+            guard value != 0, (value < 0) == (quote.mid < 0) else { return nil }
+            let price = price(value)
+            return price > 0 ? price : nil
+        }
+        return (side(quote.bid), price(quote.mid), side(quote.ask))
     }
 
+    /// Contracts of 100 shares beside adjusted ones: a price per share means nothing for them together.
+    private var hasMixedSizes: Bool { StrategyCalculator.sharesOfPrice(draft.legs) == nil }
+
+    /// Why there is no price to take from the market.
+    private var noPriceText: String? { noQuoteText ?? (hasMixedSizes ? t("options.net.mixedSizes") : nil) }
+
     private func price(_ pick: StrategyPricePick) -> Double? {
-        market.map { market in
+        market.flatMap { market in
             switch pick {
             case .bid: market.bid
             case .mid: market.mid
@@ -498,8 +552,17 @@ extension StrategyBuilderViewModel {
         }
     }
 
-    /// The strategy brings money in.
-    public var isCredit: Bool { (summary?.comboQuote.mid ?? 0) < 0 }
+    /// The strategy brings money in: at the market, or as it was when the price was typed. A quote near zero does not turn a typed debit
+    /// into a credit.
+    public var isCredit: Bool { draft.isNetCredit ?? isMarketCredit }
+
+    private var isMarketCredit: Bool { (summary?.comboQuote.mid ?? 0) < 0 }
+
+    private mutating func keepSideOfNet() {
+        if draft.netText.isEmpty { return draft.isNetCredit = nil }
+        // A word of the market in the field, `mid+0.05`, follows it with its price, and so with its side.
+        if summary != nil, draft.isNetCredit == nil || Self.word(draft.netText) != nil { draft.isNetCredit = isMarketCredit }
+    }
 
     /// The price of the order: typed, or the middle of the market. Nil while the text is no price above zero.
     public var netPrice: Double? {
@@ -508,17 +571,45 @@ extension StrategyBuilderViewModel {
         guard let market, !"+-\u{2212}\u{2013}\u{2014}".contains(draft.netText.trimmingCharacters(in: .whitespaces).prefix(1)) else {
             return nil
         }
-        if let sum = Self.sum(draft.netText) { return sum > 0 && sum.isFinite ? OrderPriceGrid.snap(sum, contract: pricedContract) : nil }
-        let quote = Quote(symbol: environment.underlying.symbol, last: market.mid, bid: market.bid, ask: market.ask)
+        if let sum = Self.sum(draft.netText) { return sum > 0 && sum.isFinite ? OrderPriceGrid.snap(sum, contract: pricedContract, rule: priceRule) : nil }
+        // `mid` is the middle of the combination, also where a side has no price.
+        let isMid = Self.word(draft.netText) == .mid
+        let quote = Quote(
+            symbol: environment.underlying.symbol, last: market.mid, bid: isMid ? market.mid : market.bid, ask: isMid ? market.mid : market.ask
+        )
         let parsed = OrderPriceGrid.parsePriceInput(draft.netText, quote: quote, contract: pricedContract, rule: priceRule)
         guard case .success(let input) = parsed, input.value > 0 else { return nil }
         return OrderPriceGrid.snap(input.value, contract: pricedContract, rule: priceRule)
     }
 
+    /// The word that a text begins with, as far as it was typed: `b`, `mid+0.05`.
+    private static func word(_ text: String) -> StrategyPricePick? {
+        let start = text.trimmingCharacters(in: .whitespaces).lowercased().prefix(while: \.isLetter)
+        return start.isEmpty ? nil : [.bid, .ask, .mid].first { $0.rawValue.hasPrefix(start) }
+    }
+
+    /// Why the text in the field is no price.
+    private var netProblem: String {
+        if let noPriceText { return noPriceText }
+        guard let word = Self.word(draft.netText), price(word) == nil else { return t("options.net.problem") }
+        return t("options.net.noSide", t("ticket.word.\(word.rawValue)"))
+    }
+
     /// A whole word becomes its price at once: `mid` turns into `1.13`, and `+0.05` may follow.
     public mutating func typeNet(_ text: String) {
         let word = StrategyPricePick(rawValue: text.trimmingCharacters(in: .whitespaces).lowercased())
-        draft.netText = word.flatMap(price).map(phrases.offset) ?? text
+        if let price = word.flatMap(price) {
+            take(marketPrice: price)
+        } else {
+            draft.netText = text
+            keepSideOfNet()
+        }
+    }
+
+    /// A price of the market comes with its side.
+    private mutating func take(marketPrice: Double) {
+        draft.netText = phrases.offset(marketPrice)
+        draft.isNetCredit = isMarketCredit
     }
 
     /// `1.13+0.05`: a price and a step from it.
@@ -538,7 +629,7 @@ extension StrategyBuilderViewModel {
     }
 
     public mutating func pick(_ pick: StrategyPricePick) {
-        if let price = price(pick), price > 0 { draft.netText = phrases.offset(price) }
+        if let price = price(pick), price > 0 { take(marketPrice: price) }
     }
 
     /// ↑ and ↓ move the price by one step, with Shift by ten.
@@ -548,6 +639,7 @@ extension StrategyBuilderViewModel {
         let increment = OrderPriceGrid.increment(forPrice: start, contract: contract, rule: priceRule)
         let next = OrderPriceGrid.snap(start + Double(steps) * increment, contract: contract, rule: priceRule)
         draft.netText = phrases.offset(max(increment, next))
+        keepSideOfNet()
     }
 
     public mutating func chooseTimeInForce(_ tif: TimeInForce) {
@@ -581,17 +673,19 @@ extension StrategyBuilderViewModel {
         return StrategyNetSection(
             label: t(isCredit ? "review.combo.netCredit" : "review.combo.netDebit"),
             fieldText: shown,
-            problem: tradedLegs.isEmpty || netPrice != nil ? nil : noQuoteText ?? t("options.net.problem"),
+            problem: tradedLegs.isEmpty || netPrice != nil ? nil : netProblem,
             unitsText: units > 1 ? t("options.net.units", String(units)) : nil,
             buttons: StrategyPricePick.allCases.map { pick in
-                let text = price(pick).map(phrases.offset) ?? KeelFormat.emDash
+                let price = price(pick)
+                let text = price.map(phrases.offset) ?? KeelFormat.emDash
                 let title = t("ticket.word.\(pick.rawValue)")
                 return StrategyPriceButton(
                     id: pick,
                     title: title,
                     priceText: text,
                     isSelected: !tradedLegs.isEmpty && shown == text,
-                    help: t("options.net.pickHelp", title, text)
+                    help: t("options.net.pickHelp", title, text),
+                    disabledReason: price ?? 0 > 0 ? nil : noPriceText ?? t("options.net.noSide", title)
                 )
             },
             timesInForce: [TimeInForce.day, .gtc].map {
@@ -666,7 +760,8 @@ extension StrategyBuilderViewModel {
             percent = summary?.comboQuote.impliedVolatilityPercent(
                 forLimitPrice: price * Double(units),
                 averageLegIV: averageVolatility,
-                totalStrategyVega: summary?.vega ?? 0
+                totalStrategyVega: summary?.vega ?? 0,
+                sharesOfPrice: StrategyCalculator.sharesOfPrice(draft.legs) ?? 100
             )
         }
         return percent.map {
@@ -740,7 +835,7 @@ extension StrategyBuilderViewModel {
 
     /// `"Uses the 600 NVDA shares you hold."`
     public var heldSharesText: String? {
-        calculatedLegs.first(where: \.isHeld).map {
+        calculatedLegs.first { $0.isHeld && $0.kind == .stock }.map {
             t("options.usesHeld", KeelFormat.integer($0.quantity), environment.underlying.symbol)
         }
     }
@@ -760,6 +855,8 @@ extension StrategyBuilderViewModel {
         }
         func dollars(_ value: Double?) -> String { KeelFormat.usd(value, decimals: 0) }
         let unlimited = t("review.combo.unlimited")
+        // What is sold here was bought before: nothing here knows what was won or lost on it.
+        let isClosing = calculatedLegs.onlyCloseHeldOptions
         let points = summary.breakevens.map { KeelFormat.decimal($0) }.joined(separator: " \u{00B7} ")
         func figure(_ id: StrategyFigureId, _ value: String, _ tone: TradingTone = .neutral, label: String? = nil) -> StrategyFigure {
             StrategyFigure(
@@ -768,10 +865,10 @@ extension StrategyBuilderViewModel {
         }
         return [
             figure(.net, dollars(abs(summary.net)), label: t(isCredit ? "review.combo.netCredit" : "review.combo.netDebit")),
-            figure(.largestProfit, summary.unlimitedProfit ? unlimited : dollars(summary.maxProfit), .up),
-            figure(.largestLoss, summary.unlimitedLoss ? unlimited : dollars(summary.maxLoss), .down),
-            figure(.breakevens, points.isEmpty ? t("options.figure.noBreakeven") : points),
-            figure(.chance, "\(KeelFormat.decimal(summary.probabilityOfProfit * 100, decimals: 0))%"),
+            figure(.largestProfit, isClosing ? KeelFormat.emDash : summary.unlimitedProfit ? unlimited : dollars(summary.maxProfit), .up),
+            figure(.largestLoss, isClosing ? KeelFormat.emDash : summary.unlimitedLoss ? unlimited : dollars(summary.maxLoss), .down),
+            figure(.breakevens, isClosing ? KeelFormat.emDash : points.isEmpty ? t("options.figure.noBreakeven") : points),
+            figure(.chance, isClosing ? KeelFormat.emDash : "\(KeelFormat.decimal(summary.probabilityOfProfit * 100, decimals: 0))%"),
             figure(.buyingPower, dollars(preview?.initMarginChange ?? summary.buyingPower)),
             figure(.delta, KeelFormat.signed(summary.delta, decimals: 1)),
             figure(.theta, KeelFormat.signed(summary.theta)),
@@ -803,6 +900,7 @@ extension StrategyBuilderViewModel {
     /// Whose margin figure `Buying power used` is.
     public var marginText: String {
         if preview?.initMarginChange != nil { return t("options.margin.ib") }
+        if let refusedPreview, refusedPreview.question == previewQuestion { return t("options.margin.refused", refusedPreview.text) }
         return environment.canPreviewCombinations ? t("options.margin.estimate") : t("options.margin.needsGateway")
     }
 
@@ -887,7 +985,7 @@ extension StrategyBuilderViewModel {
     public var reviewDisabledReason: String? {
         if tradedLegs.isEmpty { return t("options.review.noLegs") }
         if !environment.gate.isAllowed { return environment.gate.reason }
-        return netPrice == nil ? noQuoteText ?? t("options.review.noPrice") : nil
+        return netPrice == nil ? noPriceText ?? t("options.review.noPrice") : nil
     }
 
     /// The order for the combo review. One leg alone goes to IBKR as an order for that contract: a combination needs two.
@@ -936,7 +1034,11 @@ extension StrategyBuilderViewModel {
             guard order.comboLegs.count == traded.count else { return nil }
         }
         guard let summary = summary(at: price) else { return nil }
-        return ComboReviewSubject(draft: order, legs: calculatedLegs, summary: summary, marketPrice: market?.mid)
+        return ComboReviewSubject(
+            draft: order, legs: calculatedLegs, summary: summary, marketPrice: market?.mid,
+            // One leg has the side of its contract, whatever the market does.
+            isMarketOnOtherSide: traded.count > 1 && isCredit != isMarketCredit && (market?.mid ?? 0) >= 0.01
+        )
     }
 
     /// Profit and loss at the price of the order instead of the middle of the market.
@@ -945,12 +1047,14 @@ extension StrategyBuilderViewModel {
         guard let summary, let index = calculated.firstIndex(where: { !$0.isHeld }) else { return nil }
         let target = (isCredit ? -price : price) * Double(units)
         let leg = calculated[index]
-        let share = Double(leg.quantity * leg.multiplier) / 100
+        let shares = Double(StrategyCalculator.sharesOfPrice(calculated) ?? 100)
+        let share = Double(leg.quantity * leg.multiplier) / shares
         guard share != 0, let legPrice = leg.price else { return summary }
         var legs = calculated
+        // From the sum of the legs: the middle of the combination is rounded to a cent, and the amount would be off by half a dollar.
         legs[index] = StrategyLeg(
             kind: leg.kind, symbol: leg.symbol, right: leg.right, strike: leg.strike, expiryId: leg.expiryId, dte: leg.dte,
-            quantity: leg.quantity, price: legPrice + (target - summary.comboQuote.mid) / share,
+            quantity: leg.quantity, price: legPrice + (target - summary.net / shares) / share,
             bid: leg.bid, ask: leg.ask, impliedVolatility: leg.impliedVolatility, greeks: leg.greeks,
             multiplier: leg.multiplier, isHeld: false
         )
@@ -959,12 +1063,27 @@ extension StrategyBuilderViewModel {
 
     /// The order IBKR is asked to preview for the margin figure; nil when the Gateway cannot preview a combination.
     public var previewSubject: ComboReviewSubject? {
-        environment.canPreviewCombinations && preview == nil ? reviewSubject : nil
+        environment.canPreviewCombinations && preview == nil && refusedPreview?.question != previewQuestion ? reviewSubject : nil
+    }
+
+    private static func shape(_ legs: [StrategyLeg]) -> [String] { legs.map { "\(rowId($0)) \($0.quantity)" } }
+
+    private var previewQuestion: PreviewQuestion {
+        PreviewQuestion(legs: Self.shape(tradedLegs), account: environment.account?.accountId)
+    }
+
+    /// IBKR refused the preview, or did not answer. Its words stand where the margin would, until the legs, the account or the connection
+    /// are others.
+    public mutating func receive(previewFailure error: any Error, for subject: ComboReviewSubject, in account: AccountNumber) {
+        guard !(error is CancellationError) else { return }
+        refusedPreview = RefusedPreview(
+            question: PreviewQuestion(legs: Self.shape(subject.legs.filter { !$0.isHeld }), account: account),
+            text: OrderReviewViewModel.message(for: error, phrases: phrases)
+        )
     }
 
     /// Takes IBKR's preview, unless the legs changed since it was asked for.
     public mutating func receive(preview: OrderWhatIfPreview, for subject: ComboReviewSubject) {
-        func shape(_ legs: [StrategyLeg]) -> [String] { legs.map { "\(Self.rowId($0)) \($0.quantity)" } }
-        if shape(subject.legs) == shape(calculatedLegs) { self.preview = preview }
+        if Self.shape(subject.legs) == Self.shape(calculatedLegs) { self.preview = preview }
     }
 }

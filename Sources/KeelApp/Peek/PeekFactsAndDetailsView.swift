@@ -172,7 +172,7 @@ internal enum PeekFactGridRenderer {
             let lines = sentenceSize(text, width: rect.width)
             let drawRect = CGRect(x: rect.minX, y: rect.minY + (rect.height - lines.height) / 2, width: rect.width, height: lines.height)
             DrawnTextRecorder.note(DrawnText(text: text, availableSize: drawRect.size, neededSize: lines, isWrapped: true))
-            (text as NSString).draw(with: drawRect, options: [.usesLineFragmentOrigin], attributes: sentenceAttributes(color: color))
+            (KeelTypography.withoutHidden(text) as NSString).draw(with: drawRect, options: [.usesLineFragmentOrigin], attributes: sentenceAttributes(color: color))
 
         case .text(let value, let tone, let colorRole, let note, let mark):
             let valColor = PeekThemePalette.foreground(for: tone, colorRole: colorRole, theme: theme)
