@@ -1718,7 +1718,7 @@
 "review.outcome.stop" = "At the stop: %@";
 "review.outcome.target" = "At the target: %@";
 "review.outcome.note" = "%@ (Keel estimate from the order's price)";
-"review.modify.attached" = "Its attached stop and target change to × %@ too.";
+"review.modify.attached" = "IBKR should change its attached stop and target to × %@ too: look at them after the change.";
 "review.combo.shares" = "%@ shares";
 "review.combo.netDebit" = "Net debit";
 "review.combo.netCredit" = "Net credit";
@@ -4591,3 +4591,29 @@
 
 /* A76 */
 "tradeDetail.fact.withoutDepth" = "Without the depth of %@.";
+
+/* A72: an order is sent as it was said */
+"ticket.condition.or" = "%@ or %@";
+"ticket.more.adjustNote.limit" = "At %@, IBKR makes this a stop at %@, at market and without its limit (once).";
+"ticket.more.adjustNote.trail" = "At %@, IBKR makes this a fixed stop at %@: it stops trailing (once).";
+"ticket.sentence.stopMoves.limit" = "it becomes a stop at %@, at market and without its limit, once the price reaches %@";
+"ticket.sentence.stopMoves.trail" = "it becomes a fixed stop at %@ and stops trailing once the price reaches %@";
+"review.warning.changePreviewRefused" = "IBKR’s preview refuses this: %@. It previews a change as a new order beside the one that works, so the working order may be counted too. IBKR decides about the change itself.";
+"review.preview.countsTwice" = "IBKR previews a change as a new order: the working order may be counted in these figures too.";
+"review.exercise.alreadySent" = "An exercise or lapse of %@ of these contracts was already sent today. The position changes only when IBKR has processed it.";
+"review.cancelAlert.ownTitleOne" = "Cancel the working order placed by Keel?";
+"review.cancelAlert.ownTitle" = "Cancel the %@ working orders placed by Keel?";
+"review.cancelAlert.ownMessageOne" = "One order placed in another app goes on working: IBKR could cancel it only together with those of your other accounts. Each order may still fill until IBKR confirms.";
+"review.cancelAlert.ownMessage" = "%@ orders placed in other apps go on working: IBKR could cancel them only together with those of your other accounts. Each order may still fill until IBKR confirms.";
+"review.cancelAlert.noneOfKeel" = "These orders were placed in other apps. This login has several accounts, and IBKR could cancel them only together with those of the other accounts. Cancel them where they were placed.";
+"notifications.order.withoutStop" = "It was the stop of %@: the position of that order has no stop.";
+"notifications.order.withoutTarget" = "It was the target of %@: the position of that order has no target.";
+"notifications.fact.partsSize" = "Its stop or target is still for %@, and the order is for %@. That one can be changed once this order has filled; or cancel this order and send it again.";
+"notifications.fact.partNeverArrived" = "It did not reach IBKR before the connection broke";
+"notifications.text.exerciseRefused" = "Exercise refused · {sym}";
+"notifications.text.lapseRefused" = "Lapse refused · {sym}";
+"notifications.fact.exerciseWords" = "IBKR about the exercise of %@";
+"notifications.fact.lapseWords" = "IBKR about the lapse of %@";
+"notifications.fact.live.exerciseRefused" = "The position is as it was. Review it again before the expiry.";
+"review.fact.partialOrder" = "Only a part of this order reached IBKR: its stop or target is missing. Cancel it and send it again.";
+/* A72: end */

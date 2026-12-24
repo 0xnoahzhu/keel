@@ -144,6 +144,11 @@ struct IBOrderRegistry {
         if let permId = entry.permId { idByPermId[permId] = nil }
     }
 
+    /// Takes back the stop and the target of an entry that was refused, as far as IB has not shown them.
+    mutating func forgetParts(of orderId: Int32, clientId: Int32) {
+        for (id, part) in entries where part.clientId == clientId && part.wire.parentId == orderId && !part.isKnownToIB { forget(id) }
+    }
+
     /// Marks an order whose cancellation Keel asked for.
     mutating func markCancelRequested(_ id: String, book: IBContractBook) -> Change {
         guard var entry = entries[id], entry.status.isWorking else { return .none }
@@ -190,8 +195,8 @@ struct IBOrderRegistry {
 
     /// Ends an order that was refused before it ever worked.
     mutating func reject(_ id: String, reason: String, at now: Date, book: IBContractBook) -> Change {
-        guard var entry = entries[id], !entry.isEndPublished, entry.finished == nil || entry.finished?.outcome == .rejected
-        else { return .none }
+        guard var entry = entries[id], !entry.isEndPublished,
+              entry.finished == nil || entry.finished?.outcome == .rejected || !entry.isKnownToIB else { return .none }
         cause = "refused"
         entry.status = .inactive
         entry.rejectReason = reason

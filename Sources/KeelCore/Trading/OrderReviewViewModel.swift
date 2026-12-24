@@ -154,6 +154,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// The order left Keel and the connection broke before IBKR said a word: it may work already, so it is not offered again
     /// before the lists of the next connection were read.
     public private(set) var isAnswerUnknown = false
+    /// The orders that were cancelled for a closing order whose answer was lost.
+    private var cancelledBeforeAnswer: [Order] = []
     /// The refusal says itself what became of the order: `This order cannot be sent.` below it would not be true.
     private var isRefusalComplete = false
 
@@ -480,6 +482,10 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     public mutating func receive(preview: OrderWhatIfPreview) {
         guard kind != .exercise else { return }
+        if let reason = preview.rejectReason, !reason.isEmpty, kind == .modify {
+            warnOfRefusedPreview(reason, preview)
+            return
+        }
         if let reason = preview.rejectReason, !reason.isEmpty {
             refuse(OrderPreviewRefusal(code: nil, text: t("review.rejected", Self.withoutStop(reason))))
             return
@@ -499,6 +505,18 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     static let previewWarningId = "preview"
 
+    /// IBKR previews a change as a new order beside the one that works, so it can refuse for its margin or its shares what it would
+    /// take as a change. IBKR judges the change itself: this is said, and does not stand in the way.
+    private mutating func warnOfRefusedPreview(_ reason: String, _ preview: OrderWhatIfPreview) {
+        answer = .ready(preview)
+        arming.previewPhase = .ready
+        arming.refusalText = nil
+        arming.warnings.removeAll { $0.id == Self.previewWarningId }
+        arming.warnings.append(ReviewWarning(
+            id: Self.previewWarningId, text: t("review.warning.changePreviewRefused", Self.withoutStop(reason)), mustTick: true
+        ))
+    }
+
     /// Takes the reason why IBKR sent no preview. A stock that IBKR does not trade 24/7 comes with the hours that work (10378); a Gateway
     /// that cannot preview combinations (360) leaves them to Keel's own figures.
     public mutating func receive(previewFailure error: any Error) {
@@ -507,6 +525,10 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             answer = .estimated
             arming.previewPhase = .ready
             arming.refusalText = nil
+            return
+        }
+        if kind == .modify, case .orderRejected(201?, let reason)? = error as? BrokerError {
+            warnOfRefusedPreview(reason, OrderWhatIfPreview())
             return
         }
         var choices: [TradingHoursChoice] = []
@@ -545,6 +567,10 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             return sentences(
                 [localizer.format("review.rejected", withoutStop(reason)), cancelledBefore(cancelled, phrases: phrases)], localizer
             )
+        case .closeNotSent(let why, let cancelled):
+            return sentences([message(for: why, phrases: phrases), cancelledBefore(cancelled, phrases: phrases)], localizer)
+        case .answerUnknown(_, _, let cancelled) where !cancelled.isEmpty:
+            return sentences([phrases.text(error.description), cancelledBefore(cancelled, phrases: phrases)], localizer)
         case .anotherAccount(let number): return localizer.format("review.anotherAccount", accountName(number, localizer))
         case .accountNotReachable(let number): return localizer.format("account.unreachable.title", accountName(number, localizer))
         default: return phrases.text(error.description)
@@ -641,9 +667,10 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     public mutating func sendingFailed(_ error: any Error) {
         arming.isSending = false
         switch error as? BrokerError {
-        case .answerUnknown:
+        case .answerUnknown(_, _, let cancelled):
             isAnswerUnknown = true
             isRefusalComplete = true
+            cancelledBeforeAnswer = cancelled
         case .changeRefused, .changeUnconfirmed:
             isRefusalComplete = true
         default:
@@ -655,7 +682,9 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// IBKR never got it. The order is the user's again, to change or to review once more.
     mutating func didNotArrive() {
         isAnswerUnknown = false
-        refuse(OrderPreviewRefusal(code: nil, text: t(kind == .modify ? "review.fact.changeNotArrived" : "review.fact.orderNotArrived")))
+        var texts = [t(kind == .modify ? "review.fact.changeNotArrived" : "review.fact.orderNotArrived")]
+        if !cancelledBeforeAnswer.isEmpty { texts.append(Self.cancelledBefore(cancelledBeforeAnswer, phrases: phrases)) }
+        refuse(OrderPreviewRefusal(code: nil, text: Self.sentences(texts, environment.localizer)))
     }
 
     /// `"Sent to IBKR: Sell 600 NVDA, stop 172.00, …"`.
@@ -714,6 +743,14 @@ extension OrderReviewViewModel {
     /// Exercising out of the money pays more than the market asks, or sells for less than it bids; letting an option in the money
     /// lapse gives its value away.
     private var exerciseWarnings: [ReviewWarning] {
+        let sent = environment.exercisesSentToday
+        guard sent > 0 else { return exerciseLossWarnings }
+        // The position stays as it was until IBKR has worked on it: nothing else on the screen says that this was sent before.
+        return [ReviewWarning(id: "exerciseSent", text: t("review.exercise.alreadySent", KeelFormat.integer(sent)), mustTick: true)]
+            + exerciseLossWarnings
+    }
+
+    private var exerciseLossWarnings: [ReviewWarning] {
         guard let exercise, let option = exercise.contract.option else { return [] }
         let symbol = exercise.contract.symbol
         let stock = environment.conditionContracts.first { $0.symbol == symbol && $0.kind != .option }
@@ -791,8 +828,23 @@ extension OrderReviewViewModel {
     private var comboWarnings: [ReviewWarning] {
         guard let combo else { return [] }
         var warnings = combo.summary.warnings.enumerated().map { index, text in
-            ReviewWarning(id: "strategy-\(index)", text: phrases.text(text), mustTick: false)
+            ReviewWarning(id: "strategy-\(index)", text: phrases.text(text), mustTick: text == StrategySummary.unlimitedLossWarning)
         }
+        // One leg is an order like any other, with everything that is asked before such an order.
+        guard combo.draft.isCombo else {
+            let ofTheOrder = OrderDescriber.warnings(
+                combo.draft, quoteAtReview: quoteAtReview, position: environment.position,
+                context: ReviewWarningContext(
+                    accountNetLiquidation: environment.account.netLiquidation, accountMode: environment.account.mode,
+                    priceIncrementRule: environment.priceIncrementRule, now: environment.now, schedule: environment.schedule
+                )
+            ).map(translated)
+            let known = Set(warnings.map(\.text))
+            return warnings + ofTheOrder.filter { !known.contains($0.text) }
+                + [netWarning(combo), workingOrdersWarning(combo.draft, hasShortWarning: ofTheOrder.contains { $0.id == "short" })]
+                .compactMap(\.self)
+        }
+        if let large = largeCombination(combo) { warnings.append(large) }
         if combo.draft.orderType == "MKT" {
             warnings.append(ReviewWarning(id: "W1", text: phrases.text(TicketCalculator.marketOrderNotice), mustTick: true))
         } else if let net = netWarning(combo) {
@@ -802,6 +854,15 @@ extension OrderReviewViewModel {
             warnings.append(ReviewWarning(id: "live", text: phrases.text(OrderDescriber.liveAccountWarning), mustTick: true))
         }
         return warnings
+    }
+
+    /// What a combination can lose, or the buying power it takes when that has no limit, beside the account: the line of a large order.
+    private func largeCombination(_ combo: ComboReviewSubject) -> ReviewWarning? {
+        let atRisk = combo.summary.unlimitedLoss ? combo.summary.buyingPower : abs(combo.summary.maxLoss ?? 0)
+        let whole = environment.account.netLiquidation
+        guard whole > 0, atRisk / whole > 0.25 else { return nil }
+        let text = "Large order: \(KeelFormat.decimal(atRisk / whole * 100, decimals: 1))% of net liquidation."
+        return ReviewWarning(id: "size", text: phrases.text(text), mustTick: true)
     }
 
     /// A net price more than a tenth away from the market's. It must be ticked when it is to the user's disadvantage.
@@ -1076,6 +1137,9 @@ extension OrderReviewViewModel {
             if kind != .combo, let draft = reviewedDraft, !draft.isOption, draft.tradingHours != .regular {
                 outside = preview.initMarginAfterOutsideRth.map { t("review.preview.outside", KeelFormat.usd($0)) }
                     ?? t("review.preview.noOutside")
+            }
+            if kind == .modify, !marginRows.isEmpty {
+                outside = Self.sentences([outside, t("review.preview.countsTwice")].compactMap(\.self), environment.localizer)
             }
         }
         return OrderReviewPreviewSection(

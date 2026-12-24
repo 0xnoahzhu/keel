@@ -1770,12 +1770,12 @@ struct SimulatedBrokerTests {
             )
         }
 
-        // 3. Option tick-grid snapping ($0.05 >= $3.00 on NVDA options, $0.01 < $3.00 & on penny-pilot SPY options) + triggerMethod == 2:
+        // 3. Option tick-grid snapping ($0.05 >= $3.00 on NVDA options, $0.01 < $3.00 & on penny-pilot SPY options) + IBKR's own trigger method:
         let snappedAbove3 = try await broker.placeOrder(
             BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 3.52)
         )
         #expect(snappedAbove3.limitPrice == 3.50)
-        #expect(snappedAbove3.triggerMethod == 2)
+        #expect(snappedAbove3.triggerMethod == 0)
 
         let snappedBelow3 = try await broker.placeOrder(
             BrokerOrderRequest(contract: nvdaCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 2.524)
@@ -1786,7 +1786,7 @@ struct SimulatedBrokerTests {
             BrokerOrderRequest(contract: spyCall, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 3.13)
         )
         #expect(pennySpyOpt.limitPrice == 3.13)
-        #expect(pennySpyOpt.triggerMethod == 2)
+        #expect(pennySpyOpt.triggerMethod == 0)
 
         // 4. MIDPRICE half-penny midpoint fill (e.g. `184.185` at tick 1, strictly below ask instead of rounding up to whole cent):
         let midOrder = try await broker.placeOrder(

@@ -1,0 +1,76 @@
+import AppKit
+import Testing
+@testable import KeelApp
+@testable import KeelCore
+@testable import KeelDomain
+@testable import KeelSimulate
+@testable import KeelUI
+
+/// A72: what a person reads and ticks before an order leaves, and the question that waits behind the lock.
+@Suite("Using the app: an order is sent as it was said")
+@MainActor
+struct UsingSentAsSaidTests {
+    @Test("OUT-10: Cancel All at a login with several accounts says which orders go on working")
+    func cancelAllNamesWhatStays() async throws {
+        try await AppUser.opensKeel(width: 960, height: 600) { user in
+            await user.broker.addOrder(ofOtherProgram: try Order(
+                id: "tws-1", orderId: 0, permId: 900_001, clientId: 0, contract: try Contract.stock("QQQ"), side: .buy, orderType: "LMT",
+                totalQuantity: 10, limitPrice: 400
+            ))
+            #expect(await user.waits { user.store.liveOpenOrders.contains { $0.id == "tws-1" } })
+            let account = try #require(user.store.shownAccount)
+            user.store.accountDesk.offered = [account, "DU7654321"].map { BrokerAccount(number: $0, host: "127.0.0.1", port: 4_002) }
+            try await user.chooses("Trade", "Cancel All Orders…")
+            #expect(await user.nowSees("Cancel the 4 working orders placed by Keel?"))
+            #expect(user.seesText("One order placed in another app goes on working"))
+        }
+    }
+
+    @Test("ORD-5: a call sold from the strategies is asked about like any order, and Confirm waits for the box")
+    func soldCall() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("Trade", "Option Chain")
+            try await user.click(.named("Covered call", in: StrategyBuilderView.self))
+            try await user.click(.named("Review…", in: StrategyBuilderView.self))
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            #expect(await user.waits { user.seesText("this opens a short option position, and IBKR may assign you.") })
+            #expect(!user.button("Confirm").isEnabled)
+            try await user.ticksAllWarnings()
+        }
+    }
+
+    @Test("OUT-X2: after an exercise the next one says that one was sent today")
+    func exercisedTwice() async throws {
+        try await AppUser.opensKeel { user in
+            let call = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 170, right: .call, conId: nil)
+            _ = try await user.broker.placeOrder(BrokerOrderRequest(contract: call, side: .buy, orderType: "MKT", quantity: 3))
+            #expect(await user.waits { user.store.effectivePositions.contains { $0.contract.option?.strike == 170 } })
+            let held = try #require(user.store.effectivePositions.first { $0.contract.option?.strike == 170 })
+            try await user.store.exerciseOption(OptionExerciseRequest(accountId: held.accountId, contract: held.contract, quantity: 1))
+            #expect(await user.store.openExerciseReview(held.contract) == nil)
+            #expect(await user.nowSees("Exercise Option"))
+            #expect(await user.waits { user.seesText("An exercise or lapse of 1 of these contracts was already sent today.") })
+            #expect(!user.button("Confirm").isEnabled)
+        }
+    }
+
+    @Test("Lock Keel over an open question: it stands there again after the PIN")
+    func questionBehindTheLock() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.chooses("Trade", "Cancel All Orders…")
+            #expect(await user.nowSees("Cancel all 4 working orders?"))
+            _ = await user.store.lockWorkspace()
+            #expect(await user.nowSees("Forgot PIN?"))
+            #expect(!user.sees("Cancel all 4 working orders?"))
+            await user.type("123456")
+            #expect(await user.waits { !user.store.isLocked })
+            #expect(await user.nowSees("Cancel all 4 working orders?"))
+        }
+    }
+}
+
+extension AppUser {
+    fileprivate func seesText(_ part: String) -> Bool {
+        sight.things().contains { $0.name.contains(part) || $0.value.contains(part) } || drawnTexts().contains { $0.text.contains(part) }
+    }
+}

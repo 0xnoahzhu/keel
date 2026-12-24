@@ -50,7 +50,9 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         self.draft = draft
         self.modifiedOrder = order
         self.originalDraft = order == nil ? nil : draft
-        self.metrics = Self.evaluate(draft, environment: environment, isWorkingOrder: order != nil)
+        self.metrics = Self.evaluate(
+            draft, environment: environment, isWorkingOrder: order != nil, filled: order?.filledQuantity.wholeShares ?? 0
+        )
         self.isMoreFromIBOpen = metrics.validation.moreFromIBSetCount > 0 && order == nil
     }
 
@@ -60,7 +62,8 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     private static func evaluate(
         _ draft: OrderDraft,
         environment: OrderTicketEnvironment,
-        isWorkingOrder: Bool
+        isWorkingOrder: Bool,
+        filled: Int = 0
     ) -> TicketMetrics {
         TicketCalculator.evaluate(
             draft,
@@ -70,12 +73,15 @@ public struct OrderTicketViewModel: Sendable, Hashable {
             position: environment.position,
             context: environment.validationContext(isWorkingOrder: isWorkingOrder),
             now: environment.now,
-            schedule: environment.schedule
+            schedule: environment.schedule,
+            filled: filled
         )
     }
 
     private mutating func refresh() {
-        metrics = Self.evaluate(draft, environment: environment, isWorkingOrder: isModifying)
+        metrics = Self.evaluate(
+            draft, environment: environment, isWorkingOrder: isModifying, filled: modifiedOrder?.filledQuantity.wholeShares ?? 0
+        )
     }
 
     // MARK: - Fresh Drafts
@@ -1089,7 +1095,7 @@ extension OrderTicketViewModel {
                 offset = abs(order.auxPrice ?? 0)
             }
         }
-        return OrderDraft(
+        var draft = OrderDraft(
             id: "modify-\(order.id)",
             contract: order.contract,
             comboLegs: order.comboLegs,
@@ -1119,6 +1125,8 @@ extension OrderTicketViewModel {
             adjustableStop: OneTimeStopAdjustment(of: order),
             isTouched: true
         )
+        if order.conditionsCancelOrder { draft.furtherCancelConditions = Array(order.conditions.dropFirst()) }
+        return draft
     }
 
     /// Takes a change that was written elsewhere, so that `patch` is that change again.

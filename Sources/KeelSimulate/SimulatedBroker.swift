@@ -43,6 +43,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var isReadOnly: Bool = false
 
     private var orderMishap: OrderMishap?
+    private var partsKeepTheirSize = false
     private var cancelMishaps: [String: CancelMishap] = [:]
     private var searchManner = SearchManner.atOnce
     private var gatewayMishap: GatewayMishap?
@@ -996,6 +997,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     public func meetNextOrder(with mishap: OrderMishap) { orderMishap = mishap }
 
+    /// A change of the size of an entry leaves its stop and target as they are. What IBKR does is not known (`A72`, ORD-6).
+    public func keepSizeOfParts() { partsKeepTheirSize = true }
+
     /// What goes wrong with the cancel of one order, alone or in a cancel of all of them. A test sets it.
     public enum CancelMishap: Sendable, Equatable {
         case refused(code: Int, reason: String)
@@ -1274,7 +1278,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             routedContract = normalizedRequest.contract
         }
 
-        let defaultTriggerMethod = (routedContract.kind == .option && normalizedRequest.comboLegs.isEmpty) ? 2 : 0
         let adj = normalizedRequest.adjustableStop
         let placedOrder: Order
         do {
@@ -1307,7 +1310,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 includeEarly: normalizedRequest.tradingHours.includeEarly,
                 displaySize: normalizedRequest.displaySize,
                 allOrNone: normalizedRequest.allOrNone,
-                triggerMethod: defaultTriggerMethod,
                 ocaGroup: normalizedRequest.ocaGroup,
                 ocaType: normalizedRequest.ocaGroup != nil ? 1 : nil,
                 transmit: true,
@@ -1377,7 +1379,6 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     tradingHours: normalizedRequest.tradingHours.rawValue,
                     outsideRth: childOutsideRth,
                     includeEarly: childIncludeEarly,
-                    triggerMethod: defaultTriggerMethod,
                     ocaGroup: ocaName,
                     ocaType: 3,
                     status: .preSubmitted,
@@ -1897,7 +1898,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         var eventsToEmit: [BrokerEvent] = [.orderUpdated(modified)]
 
         // Propagate amended quantity to still-held bracket child orders (`core.js` line 461).
-        if resolvedQuantity != existing.totalQuantity {
+        if resolvedQuantity != existing.totalQuantity, !partsKeepTheirSize {
             for childIdx in workingEntries.indices {
                 if workingEntries[childIdx].isHeldForParent,
                    workingEntries[childIdx].order.parentId == existing.orderId,
@@ -2004,6 +2005,11 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             )
         }
 
+        if case .answerLost(false)? = orderMishap {
+            orderMishap = nil
+            await setConnectionUp(false)
+            throw BrokerError.exerciseNotAllowed(reason: BrokerError.exerciseUnanswered)
+        }
         let now = currentSimulationTimestamp(forTick: currentTick)
         guard var optHolding = holdingsByKey[key] else {
             throw BrokerError.exerciseNotAllowed(reason: "Option position not found.")

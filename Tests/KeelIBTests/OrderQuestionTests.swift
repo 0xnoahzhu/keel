@@ -39,7 +39,7 @@ struct OrderQuestionTests {
         let rig = try await BrokerRig.connected { $0.autoReconnect = false }
         await rig.gateway.interruptNext("PlaceOrderRequest", arrives ? .hangUpUnheard : .hangUp)
         let error = await #expect(throws: BrokerError.self) { _ = try await rig.broker.placeOrder(Self.request) }
-        guard case .answerUnknown(let id, false)? = error else { Issue.record("\(String(describing: error))"); return }
+        guard case .answerUnknown(let id, false, _)? = error else { Issue.record("\(String(describing: error))"); return }
         let sent = await rig.gateway.requests(named: "PlaceOrderRequest").count
         let broker = try await Self.nextRun(rig)
         let found = try await broker.findOrders([Self.question(id, .order(Self.request), rig)], in: Self.paper)
@@ -58,7 +58,7 @@ struct OrderQuestionTests {
         let rig = try await BrokerRig.connected { $0.autoReconnect = false }
         await rig.gateway.interruptNext("PlaceOrderRequest", .hangUpUnheard)
         let error = await #expect(throws: BrokerError.self) { _ = try await rig.broker.placeOrder(Self.request) }
-        guard case .answerUnknown(let id, false)? = error else { Issue.record("\(String(describing: error))"); return }
+        guard case .answerUnknown(let id, false, _)? = error else { Issue.record("\(String(describing: error))"); return }
         let before = await NothingLeavesTests.harmful(rig.gateway)
         let broker = try await Self.nextRun(rig, isReadOnly: true)
         #expect(await broker.gatewayInfo().readOnlyReasons == [.keel])

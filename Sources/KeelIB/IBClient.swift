@@ -878,8 +878,8 @@ public actor IBClient {
         guard Self.isUsable(place) else { throw IBClientError.unusablePlace }
         self.place = place
         configuration.clientId = Int32(clamping: place.clientId)
-        // The number of the next order is the one that the other place names.
-        nextOrderIdCounter = nil
+        // The number of the next order is the one that the other place names, but never one that Keel has used in this run: its orders
+        // are known by these numbers.
     }
 
     private static func isUsable(_ place: GatewayPlace) -> Bool {
@@ -2863,8 +2863,22 @@ public actor IBClient {
                 completeOrderPreviewAfter201Grace(orderId: reqId, trailing201: classified)
                 return
             }
-            if classified.isNonFailingNotice {
+            // A code without a meaning of its own can be a warning: the figures come after it, or they do not.
+            let isDoubtful = classified.category == .otherError
+            if classified.isNonFailingNotice || isDoubtful {
                 var updated = previewAcc
+                if isDoubtful, updated.firstWarningOnlyState == nil, updated.marginTimeoutTask == nil {
+                    let clock = self.clock
+                    let seconds = configuration.previewMarginWaitTimeoutSeconds
+                    updated.marginTimeoutTask = Task {
+                        guard (try? await clock.sleep(seconds: seconds)) != nil else { return }
+                        if self.orderPreviewWaiters[reqId]?.firstWarningOnlyState != nil {
+                            self.completeOrderPreviewOnMarginTimeout(orderId: reqId)
+                        } else {
+                            self.failOrderPreviewWaiter(orderId: reqId, error: IBClientError.classifiedGatewayError(classified))
+                        }
+                    }
+                }
                 if !updated.warnings.contains(classified.message) {
                     updated.warnings.append(classified.message)
                 }

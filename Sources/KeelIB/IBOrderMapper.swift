@@ -14,7 +14,6 @@ public enum IBOrderMapper {
     static let capTypes: Set<String> = ["MIDPRICE", "REL"]
     static let auxTypes: Set<String> = ["STP", "STP LMT", "MIT", "LIT", "REL", "SNAP MID", "SNAP MKT"]
     static let trailTypes: Set<String> = ["TRAIL", "TRAIL LIMIT", "TRAIL MIT"]
-    static let triggerTypes: Set<String> = trailTypes.union(["STP", "STP LMT", "MIT", "LIT"])
     static let marketPricedTypes: Set<String> = ["MKT", "MTL", "MOC", "SNAP MID", "SNAP MKT"]
 
     // MARK: - From Keel to the wire
@@ -93,7 +92,7 @@ public enum IBOrderMapper {
         setHours(request.tradingHours, on: &order)
         order.displaySize = request.displaySize.map(Int32.init(clamping:))
         if request.allOrNone { order.allOrNone = true }
-        if request.contract.kind == .option, request.comboLegs.isEmpty, triggerTypes.contains(type) { order.triggerMethod = 2 }
+        // No trigger method: IBKR's own one is the last price for stocks and the double bid and ask for options, as the review says.
         if let group = request.ocaGroup, !group.isEmpty {
             order.ocaGroup = group
             order.ocaType = 1
@@ -139,7 +138,6 @@ public enum IBOrderMapper {
             var order = child(bracket.stopOrderType == "STP" ? "STP" : "STP LMT")
             order.auxPrice = stop
             if order.orderType == "STP LMT" { order.lmtPrice = bracket.stopLimitPrice ?? stop }
-            if request.contract.kind == .option { order.triggerMethod = 2 }
             children.append(order)
         }
         if let target = bracket.targetPrice, target > 0 {

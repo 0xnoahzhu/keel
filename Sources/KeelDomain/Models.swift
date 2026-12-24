@@ -248,6 +248,8 @@ public struct OrderNotice: Sendable, Hashable, Codable {
     public let cancelledBefore: [OrderDraft]
     /// What IBKR said, in IBKR's words. It stands before `detail`.
     public let brokerWords: String?
+    /// The entry whose stop or target this order was: the position that the entry opens stands without it.
+    public var entry: OrderDraft?
 
     public init(
         _ news: News,
@@ -272,7 +274,7 @@ public struct OrderNotice: Sendable, Hashable, Codable {
     public var quantity: Decimal { exactQuantity ?? Decimal(draft.quantity) }
 
     /// Whether the text comes from here too, and not the title alone.
-    public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty || brokerWords != nil }
+    public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty || brokerWords != nil || entry != nil }
 }
 
 /// A persisted notification entry retained for up to 90 days.

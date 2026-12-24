@@ -528,6 +528,12 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
     public var conditions: [OrderConditionSpec]
     /// Server-side `Cancel if` condition (`conditionsCancelOrder == true`).
     public var cancelCondition: OrderConditionSpec?
+    /// The others of an order from another program that has several. Keel's own window writes one.
+    public var furtherCancelConditions: [OrderConditionSpec] = []
+    /// Every condition of the order; `isCancel` when they cancel it.
+    public var allConditions: (conditions: [OrderConditionSpec], isCancel: Bool) {
+        cancelCondition.map { ([$0] + furtherCancelConditions, true) } ?? (conditions, false)
+    }
     /// `Good after` time label in Eastern time (e.g. `"10:00 AM"`).
     public var goodAfterTime: String?
     /// `Show only` iceberg display size.
@@ -689,6 +695,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             rememberedTriggerPrice: try container.decodeIfPresent(Double.self, forKey: .rememberedTriggerPrice),
             proposedPrices: try container.decodeIfPresent(Set<ProposedPrice>.self, forKey: .proposedPrices) ?? []
         )
+        furtherCancelConditions = try container.decodeIfPresent([OrderConditionSpec].self, forKey: .furtherCancelConditions) ?? []
     }
 
     public var isOption: Bool { contract.kind == .option }
@@ -1148,7 +1155,6 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             algoParams["adaptivePriority"] = (adaptivePriority ?? .normal).rawValue
         }
 
-        let defaultTriggerMethod = isOption ? 2 : 0
         return try Order(
             orderId: orderId,
             accountId: accountId,
@@ -1170,7 +1176,6 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
             outsideRth: tradingHours.outsideRth,
             includeEarly: tradingHours.includeEarly,
             displaySize: displaySize,
-            triggerMethod: defaultTriggerMethod,
             algoStrategy: algoStrategy,
             algoParams: algoParams,
             conditions: activeConditions,

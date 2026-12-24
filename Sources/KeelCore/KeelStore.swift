@@ -2598,7 +2598,12 @@ public final class KeelStore {
         }
         let workingCount = workingOrderCount
         guard workingCount > 0 else { return act.no("no order works") }
-        overlays.confirmationAlert = CancelOrderAlerts.all(count: workingCount, localizer: localizer)
+        let staying = workingCount - ordersOfCancelAll.count
+        guard staying < workingCount else {
+            raiseTradeGateDeniedAlert(reason: localizer.string("review.cancelAlert.noneOfKeel"))
+            return act.no("none was sent by Keel, and the login has several accounts")
+        }
+        overlays.confirmationAlert = CancelOrderAlerts.all(count: workingCount - staying, staying: staying, localizer: localizer)
         bumpVersion()
         return true
     }
@@ -2684,11 +2689,11 @@ public final class KeelStore {
             try await sending(in: request.accountId) {
                 do {
                     return try await broker.placeOrder(request)
-                } catch BrokerError.answerUnknown(let id, let isChange) {
+                } catch BrokerError.answerUnknown(let id, let isChange, let cancelled) {
                     await keepQuestion(OrderQuestion(
                         id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told
                     ))
-                    throw BrokerError.answerUnknown(id: id, isChange: isChange)
+                    throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
                 }
             }
         }
@@ -2717,7 +2722,7 @@ public final class KeelStore {
             try await sending(in: account) {
                 do {
                     return try await broker.modifyOrder(id: id, patch: patch, in: account)
-                } catch BrokerError.answerUnknown(let name, let isChange) {
+                } catch BrokerError.answerUnknown(let name, let isChange, _) {
                     if let before {
                         await keepQuestion(OrderQuestion(
                             id: name, account: account, sentAt: sentAt, message: .change(before: before, patch), draft: nil, told: told
@@ -2731,6 +2736,7 @@ public final class KeelStore {
         }
         orderThreads.sent(modified, number: number, tookSince: start)
         if modified.accountId == shownAccount { upsertOpenOrder(modified) }
+        if patch.quantity != nil { compareParts(of: modified) }
         bumpVersion()
         return modified
     }
@@ -2774,7 +2780,14 @@ public final class KeelStore {
         let number = orderThreads.sending("exercising", contract: request.contract, [
             "action": String(describing: request.action), "quantity": request.quantity
         ])
-        try await logged(number, "exercise") { try await sending(in: request.accountId) { try await broker.exerciseOption(request) } }
+        do {
+            try await logged(number, "exercise") { try await sending(in: request.accountId) { try await broker.exerciseOption(request) } }
+        } catch BrokerError.exerciseNotAllowed(let reason) where reason == BrokerError.exerciseUnanswered {
+            // It may have arrived: the next review has to say so.
+            noteSentExercise(request)
+            throw BrokerError.exerciseNotAllowed(reason: reason)
+        }
+        noteSentExercise(request)
         bumpVersion()
     }
 
@@ -2940,18 +2953,8 @@ public final class KeelStore {
             return act.no("no PIN is set")
         }
         heldReturn.end()
-        heldConfirmationAlertWhileLocked = overlays.confirmationAlert
-        overlays.openMenuId = nil
-        overlays.contextMenu = nil
-        overlays.popover = nil
-        overlays.tooltip = nil
-        overlays.confirmationAlert = nil
-        lockState = await readLockState()
-        if settings.lockSoundEnabled {
-            effectsDesk.play(.lock)
-        }
-        await refreshNotificationsAndUndoState()
-        bumpVersion()
+        // The clock of the idle time may have seen the closed lock already, while this waited: the screen is put away once.
+        await adoptLockState(await readLockState())
         return true
     }
 
@@ -3452,13 +3455,15 @@ public final class KeelStore {
             let replaced = trading.replacedOrders.removeValue(forKey: orderId) ?? []
             let gone = replaced.filter { order in !liveOpenOrders.contains { $0.id == order.id } }
             let phrases = TradingPhrases(localizer: .english, now: clock.now)
-            let notice = rejected.map { order in
+            let entry = rejected.flatMap(entry(behind:))
+            var notice = rejected.map { order in
                 OrderNotice(
                     .rejected, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: false,
-                    detail: "IBKR: \(reason).", cancelledBefore: gone.map(OrderTicketViewModel.draft(for:)),
+                    detail: reason == BrokerError.partNeverArrived ? "\(reason)." : "IBKR: \(reason).", cancelledBefore: gone.map(OrderTicketViewModel.draft(for:)),
                     orderQuantity: order.totalQuantity
                 )
             }
+            notice?.entry = entry.map(OrderTicketViewModel.draft(for:))
             await deliverCategoryNotification(
                 preferenceKind: .reject,
                 soundCue: .reject,
@@ -3474,7 +3479,8 @@ public final class KeelStore {
                     actionGuidance: Self.adviceAfterRejection(reason),
                     destination: "orders",
                     actionLabel: "Show in Orders",
-                    facts: Self.orderIdFacts(rejected),
+                    // While the entry works, it is the order to look at: it can still be cancelled.
+                    facts: Self.orderIdFacts(entry.flatMap { $0.status.isWorking ? $0 : nil } ?? rejected),
                     needsAction: true,
                     isUnread: true,
                     order: notice
@@ -3526,6 +3532,9 @@ public final class KeelStore {
 
         case .orderNotice(let account, let orderId, let code, let message, _):
             await orderNoticeCame(orderId: orderId, code: code, message: message, in: account)
+
+        case .exerciseAnswered(let account, let exercise, let code, let message, let isRefused):
+            await exerciseWasAnswered(exercise, code: code, message: message, isRefused: isRefused, in: account)
 
         case .marginWarning(let account, let message, let timestamp):
             await marginWarningCame(message, of: account, at: timestamp)

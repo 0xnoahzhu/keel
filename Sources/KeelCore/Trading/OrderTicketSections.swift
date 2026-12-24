@@ -33,6 +33,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     /// Quotes for `conditionContracts`, by `Contract.id`.
     public var conditionQuotes: [String: Quote]
     public var localizer: Localizer
+    /// How many of these contracts Keel has asked IBKR to exercise or to let lapse since the trade date began.
+    public var exercisesSentToday = 0
 
     public init(
         contract: Contract,

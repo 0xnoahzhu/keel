@@ -571,7 +571,7 @@ extension OrderTicketViewModel {
 
     private var adjustmentNote: String {
         if let trigger = draft.adjustableStop?.triggerPrice, let stop = draft.adjustableStop?.adjustedStopPrice {
-            return t("ticket.more.adjustNote", phrases.price(trigger), phrases.price(stop))
+            return t(TradingPhrases.adjustmentKey(draft.menuEntryId, "ticket.more.adjustNote"), phrases.price(trigger), phrases.price(stop))
         }
         return t("ticket.more.adjustBlank")
     }

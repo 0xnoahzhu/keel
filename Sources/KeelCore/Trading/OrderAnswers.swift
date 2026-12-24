@@ -65,7 +65,7 @@ extension KeelStore {
 
     /// Cancels every order of the account and says how many stay.
     func cancelAllAndTell() async {
-        let working = liveOpenOrders.filter(\.status.isWorking)
+        let working = ordersOfCancelAll
         guard let account = shownAccount, !working.isEmpty else { return }
         let number = ask(about: working, isAll: true)
         do {
@@ -347,6 +347,68 @@ extension KeelStore {
         if working != nil { trading.answers.notices[orderId] = notice }
         guard trading.answers.toldNotices.insert("\(orderId) \(notice.message)").inserted else { return }
         await notify(.message, order, tellsOrder: false, brokerWords: notice.message, isUnread: true)
+    }
+
+    /// The order that a refused stop or target waited for, as long as it can still open a position or has opened one.
+    func entry(behind order: Order) -> Order? {
+        guard let parentId = order.parentId, parentId != 0 else { return nil }
+        let entry = (liveOpenOrders + liveCompletedOrders.map(\.order)).first {
+            $0.orderId == parentId && $0.clientId == order.clientId && $0.contract.id == order.contract.id
+        }
+        return entry.flatMap { $0.status.isWorking || $0.filledQuantity > 0 ? $0 : nil }
+    }
+
+    /// After a change of the size of an entry: whether IBKR has changed the size of its stop and target too is not known before the
+    /// next list of the open orders.
+    func compareParts(of changed: Order) {
+        let clock = clock
+        Task { @MainActor [weak self] in
+            guard (try? await clock.sleep(for: .seconds(OrderAnswers.patience))) != nil, let self,
+                  await readOrders(of: changed.accountId), let entry = workingOrder(changed.id) else { return }
+            let parts = liveOpenOrders.filter {
+                $0.parentId == entry.orderId && entry.orderId != 0 && $0.clientId == entry.clientId && $0.status.isWorking
+                    && $0.contract.id == entry.contract.id
+            }
+            guard let other = parts.first(where: { $0.totalQuantity != entry.totalQuantity }) else { return }
+            let detail = Localizer.english.format(
+                "notifications.fact.partsSize", KeelFormat.quantity(other.totalQuantity), KeelFormat.quantity(entry.totalQuantity)
+            )
+            await notify(.message, entry, tellsOrder: false, detail: detail, isUnread: true)
+        }
+    }
+
+    func noteSentExercise(_ request: OptionExerciseRequest) {
+        if request.accountId == shownAccount { trading.sentExercises.append((request, currentTradeDate)) }
+    }
+
+    /// IBKR says something about an exercise that was sent: a refusal can come long after it was told as sent.
+    func exerciseWasAnswered(
+        _ exercise: OptionExerciseRequest, code: Int, message: String, isRefused: Bool, in account: AccountNumber
+    ) async {
+        if isRefused, let place = trading.sentExercises.lastIndex(where: { $0.request == exercise }) { trading.sentExercises.remove(at: place) }
+        let english = Localizer.english
+        let name = "\(KeelFormat.integer(exercise.quantity)) \(exercise.contract.displayLabel)"
+        let isLapse = exercise.action == .lapse
+        await deliverCategoryNotification(
+            preferenceKind: isRefused ? .reject : .order,
+            soundCue: isRefused ? .reject : .order,
+            owner: .account(account),
+            item: NotificationItem(
+                id: nextGeneratedNotificationId(prefix: "ex"),
+                timestamp: clock.now,
+                kind: isRefused ? .reject : .order,
+                symbol: exercise.contract.symbol,
+                title: isRefused
+                    ? english.slotted("notifications.text.\(isLapse ? "lapse" : "exercise")Refused", ["sym": name])
+                    : english.format("notifications.fact.\(isLapse ? "lapse" : "exercise")Words", name),
+                body: "IBKR: \(TradingPhrases.withStop(message))",
+                actionGuidance: isRefused ? english.string("notifications.fact.live.exerciseRefused") : "",
+                destination: "positions",
+                actionLabel: "Show in Positions",
+                needsAction: isRefused,
+                isUnread: true
+            )
+        )
     }
 
     /// Each warning IBKR sends about the margin of the account is one notification, in IBKR's words.

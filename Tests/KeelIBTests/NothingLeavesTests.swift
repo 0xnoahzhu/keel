@@ -203,10 +203,11 @@ struct NothingLeavesTests {
         let rig = try await switching(atMessage: 203)
         let start = await rig.log.count
         let error = await #expect(throws: BrokerError.self) { _ = try await rig.broker.placeOrder(Self.entry) }
-        guard case .answerUnknown(_, isChange: false)? = error else { Issue.record("\(String(describing: error))"); return }
+        guard case .answerUnknown(_, isChange: false, _)? = error else { Issue.record("\(String(describing: error))"); return }
+        // Once the lists have answered, the gateway has surely read what left before that question.
+        _ = try await rig.log.first(from: start) { if case .sentOrderResolved = $0 { true } else { nil } }
         let sent = await rig.gateway.requests(named: "PlaceOrderRequest").compactMap { $0.group("order") }
         #expect(sent.count == 1 && sent.first?.flag("transmit") == false, "It lies at the Gateway and is not transmitted.")
-        _ = try await rig.log.first(from: start) { if case .sentOrderResolved = $0 { true } else { nil } }
 
         await rig.broker.setReadOnly(false)
         #expect(await rig.broker.gatewayInfo().readOnlyReasons.isEmpty)

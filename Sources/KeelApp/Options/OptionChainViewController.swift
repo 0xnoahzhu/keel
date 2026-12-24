@@ -191,6 +191,8 @@ public final class OptionChainViewController: NSViewController {
         !store.isLocked && store.navigation.page == .trade && store.navigation.tradeSubView == .optionChain
     }
 
+    private var idOfAskedSteps: String?
+
     /// Declares what the page reads now: the chosen expiry, those of the legs, and quotes only for the rows in view.
     private func syncNeeds() {
         guard Self.canBeSeen(in: store) else {
@@ -203,11 +205,20 @@ public final class OptionChainViewController: NSViewController {
             [OptionRight.call, .put].compactMap { viewModel.contract(strike: strike, right: $0) }
         }
         visible += viewModel.builder.legContracts
+        loadPriceSteps()
         store.syncOptionChainNeeds(
             symbol: store.navigation.activeSymbol,
             expiryIds: Set(legs.compactMap(\.expiryId) + [viewModel.expiryId].compactMap { $0 }),
             visibleContracts: visible
         )
+    }
+
+    /// The price of a single leg moves in the steps of its contract, which only IBKR knows.
+    private func loadPriceSteps() {
+        guard let contract = viewModel.builder.singleLegContract, contract.id != idOfAskedSteps,
+              viewModel.environment.priceRules[contract.id] == nil else { return }
+        idOfAskedSteps = contract.id
+        Task { [weak self] in await self?.store.loadFacts(for: contract) }
     }
 
     /// The strikes to follow: those in view, and during a scroll those that were in view before it.

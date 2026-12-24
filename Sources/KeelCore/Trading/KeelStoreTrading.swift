@@ -40,6 +40,8 @@ public struct TradingWorkspace: Sendable {
     var unanswered: [String: UnansweredOrder] = [:]
     /// The orders a closing order took the place of, by the id of the closing order: a refusal that comes late names them.
     var replacedOrders: [String: [Order]] = [:]
+    /// The exercises and lapses that Keel has sent, with their trade date.
+    var sentExercises: [(request: OptionExerciseRequest, day: TradeDate)] = []
     /// What IBKR answered to cancels, and what it said about working orders (G01).
     var answers = OrderAnswers()
     /// The contract that the note about a draft is about, with the text of that note.
@@ -54,6 +56,8 @@ struct UnansweredOrder: Sendable {
     let order: OrderDraft?
     /// When it left Keel.
     let sentAt: Date
+    /// The orders that a closing order takes the place of: they were cancelled before it left.
+    var cancelled: [Order] = []
 }
 
 // MARK: - Order Window
@@ -95,7 +99,7 @@ extension KeelStore {
         guard let account = liveAccount else { return nil }
         let facts = trading.facts[contract.id] ?? market.facts(contract).value
         let known = knownContracts
-        return OrderTicketEnvironment(
+        var environment = OrderTicketEnvironment(
             contract: contract,
             quote: quote(for: contract),
             position: effectivePositions.first { $0.contract.id == contract.id },
@@ -117,6 +121,9 @@ extension KeelStore {
             conditionQuotes: quotes(for: known),
             localizer: localizer
         )
+        environment.exercisesSentToday = trading.sentExercises
+            .filter { $0.request.contract.id == contract.id && $0.day == currentTradeDate }.reduce(0) { $0 + $1.request.quantity }
+        return environment
     }
 
     /// The id of the working order that the open window or the open review changes, whether it still works or not.
@@ -141,6 +148,16 @@ extension KeelStore {
 
     /// The working orders of the account, as the questions before Cancel All count them.
     var workingOrderCount: Int { liveOpenOrders.filter(\.status.isWorking).count }
+
+    /// The working orders that Cancel All reaches. IBKR's one request for all of them takes those of every account of the login: with
+    /// several accounts Keel cancels its own orders, and those of other programs go on working (`IBBroker.cancelAllOrders`).
+    var ordersOfCancelAll: [Order] {
+        let working = liveOpenOrders.filter(\.status.isWorking)
+        guard let own = accountDesk.offered.first(where: { $0.number == shownAccount }),
+              accountDesk.offered.contains(where: { $0.number != own.number && $0.host == own.host && $0.port == own.port })
+        else { return working }
+        return working.filter { $0.isPlacedByKeel(clientId: gatewayInfo?.clientId ?? 0) }
+    }
 
     /// Leaves the change that is being written on its order, where its row and its line on the chart show it. Nothing is sent.
     public func keepChange(of ticket: OrderTicketViewModel) {
@@ -582,18 +599,19 @@ extension KeelStore {
                         if account == self.shownAccount { self.trading.sentOrderId = nil }
                         try await self.exerciseOption(request)
                     }
-                } catch BrokerError.answerUnknown(let id, let isChange) {
+                } catch BrokerError.answerUnknown(let id, let isChange, let cancelled) {
                     self.logOrderWithoutAnswer(id: id, isChange: isChange)
                     guard account == self.shownAccount else {
-                        await self.tellOfLostAnswer(review.reviewedDraft, in: account)
-                        throw BrokerError.answerUnknown(id: id, isChange: isChange)
+                        await self.tellOfLostAnswer(review.reviewedDraft, in: account, cancelled: cancelled)
+                        throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
                     }
                     self.trading.unanswered[id] = UnansweredOrder(
-                        draft: draft, sentence: review.sentence, order: review.reviewedDraft, sentAt: sentAt
+                        draft: draft, sentence: review.sentence, order: review.reviewedDraft, sentAt: sentAt,
+                        cancelled: cancelled
                     )
                     // The sheet was left meanwhile: its draft is kept back here, not offered.
                     if !self.isReviewOnScreen, let draft { self.forgetSentDraft(draft) }
-                    throw BrokerError.answerUnknown(id: id, isChange: isChange)
+                    throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
                 }
             }
         ))
@@ -862,7 +880,10 @@ extension KeelStore {
         if isChange, let order {
             await notify(.changeRefused, order, tellsOrder: false, detail: english.string("review.fact.changeNotArrived"), isUnread: true)
         } else if let order = lost?.order, let account = shownAccount {
-            await notify(OrderNotice(.notArrived, order, detail: english.string("review.fact.orderNotArrived")), isUnread: true, in: account)
+            await notify(OrderNotice(
+                .notArrived, order, detail: english.string("review.fact.orderNotArrived"),
+                cancelledBefore: (lost?.cancelled ?? []).map(OrderTicketViewModel.draft(for:))
+            ), isUnread: true, in: account)
         }
     }
 
@@ -1003,6 +1024,9 @@ extension KeelStore {
         environment.expirationsRefusal = expirations.isEmpty ? listed.error.map { refusalText(for: $0) } : nil
         environment.chainRefusals = refusals
         environment.isVolatilityRanked = BarStatistics.ivRank(values: history) != nil
+        environment.priceRules = trading.facts.values.reduce(into: [:]) { rules, facts in
+            if facts.contract.symbol == contract.symbol { rules[facts.contract.id] = facts.priceIncrementRule }
+        }
         return environment
     }
 

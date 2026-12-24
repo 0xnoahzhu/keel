@@ -30,12 +30,14 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     /// A change left Keel, and neither an answer nor the list of the open orders shows it.
     case changeUnconfirmed(id: String)
     /// An order, or the change of one, left Keel, and the connection broke before IBKR answered. The lists of the next connection
-    /// tell what became of it: `BrokerEvent.sentOrderResolved`.
-    case answerUnknown(id: String, isChange: Bool)
+    /// tell what became of it: `BrokerEvent.sentOrderResolved`. `cancelled` are the orders a closing order takes the place of: they are gone.
+    case answerUnknown(id: String, isChange: Bool, cancelled: [Order] = [])
     /// A closing order was not sent, because an order it takes the place of could not be cancelled. `cancelled` are gone already.
     case closeStopped(blocking: Order, reason: String?, cancelled: [Order])
     /// IBKR refused a closing order after the orders it takes the place of had been cancelled.
     case closeRefused(code: Int?, reason: String, cancelled: [Order])
+    /// A closing order never left Keel, and the orders it takes the place of are cancelled already.
+    indirect case closeNotSent(why: BrokerError, cancelled: [Order])
     /// The account is not kept in US dollars: every figure of it would be shown in the wrong money.
     case accountNotInDollars(currency: String)
     /// The order or the change is of an account that is not the connected one any more. Nothing was sent (`A49`).
@@ -52,6 +54,10 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     /// Keel's own switch is on, or this copy was opened for reading only.
     public static let viewOnlyMessage =
         "Keel is set to view only. Orders cannot be sent, changed or cancelled."
+    /// Why a stop or a target is missing whose entry reached IBKR.
+    public static let partNeverArrived = "It did not reach IBKR before the connection broke"
+    /// An exercise that left Keel and may have arrived.
+    public static let exerciseUnanswered = "The connection broke before IBKR answered. The position shows whether the exercise arrived."
     public static let defaultForeignClientOrderMessage =
         "Placed in another app. Keel can only cancel it with Cancel all."
 
@@ -95,7 +101,7 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             return "IBKR refused the change: \(reason). The order stays as it was."
         case .changeUnconfirmed:
             return "IBKR has not confirmed the change. The list of orders shows what works at IBKR."
-        case .answerUnknown(_, let isChange):
+        case .answerUnknown(_, let isChange, _):
             return isChange
                 ? "The connection broke before IBKR answered. It is not known whether the change arrived. Keel looks for it when the connection is back."
                 : "The connection broke before IBKR answered. It is not known whether the order arrived. Keel looks for it when the connection is back."
@@ -104,6 +110,8 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
         case .closeRefused(_, let reason, let cancelled):
             let ids = cancelled.map { String($0.orderId) }.joined(separator: ", ")
             return "Rejected by IBKR: \(reason). Cancelled before that: order \(ids)."
+        case .closeNotSent(let why, let cancelled):
+            return "\(why.description) Cancelled before that: order \(cancelled.map { String($0.orderId) }.joined(separator: ", "))."
         case .accountNotInDollars(let currency):
             return "This account is kept in \(currency). Keel works with accounts in US dollars only."
         case .anotherAccount(let account):

@@ -284,7 +284,8 @@ public enum TicketCalculator: Sendable {
         position: Position?,
         context: OrderValidationContext = .init(),
         now: Date,
-        schedule: SessionSchedule? = nil
+        schedule: SessionSchedule? = nil,
+        filled: Int = 0
     ) -> TicketMetrics {
         let isIndex = !draft.contract.isTradable
         let isOption = draft.isOption
@@ -392,6 +393,8 @@ public enum TicketCalculator: Sendable {
 
         let multiplier = isCombo ? 100 : draft.contract.multiplier
         let unitMultiplier = Double(units) * Double(multiplier)
+        // What a working order has filled is in the position and in the buying power already.
+        let rest = max(0, units - filled)
         let notional = round2(unitMultiplier * abs(refPrice))
         let pctNetLiq = account.netLiquidation > 0
             ? round2((notional / account.netLiquidation) * 100.0)
@@ -399,7 +402,7 @@ public enum TicketCalculator: Sendable {
 
         // Position after fill.
         let held = (position?.contract.id == draft.contract.id) ? (position?.quantity ?? 0) : 0
-        let afterQty = held + Decimal(buy ? units : -units)
+        let afterQty = held + Decimal(buy ? rest : -rest)
         let afterAvg: Double
         if afterQty == 0 {
             afterAvg = 0.0
@@ -407,7 +410,7 @@ public enum TicketCalculator: Sendable {
             let absAfter = abs(Double(afterQty))
             let absHeld = abs(Double(held))
             if absAfter > absHeld {
-                let weighted = (position.averagePrice * absHeld + refPrice * Double(units)) / absAfter
+                let weighted = (position.averagePrice * absHeld + refPrice * Double(rest)) / absAfter
                 afterAvg = round4(weighted)
             } else {
                 afterAvg = round4(position.averagePrice)
@@ -424,7 +427,7 @@ public enum TicketCalculator: Sendable {
             estCommission = 0.0
         } else if isOption || isCombo {
             // Buying back what is short takes no buying power: its margin comes free, how much of it IBKR says in its preview.
-            let bought = buy && isOption ? max(0, units - max(0, -held).wholeShares) : (buy ? units : 0)
+            let bought = buy && isOption ? max(0, rest - max(0, -held).wholeShares) : (buy ? rest : 0)
             buyingPowerAfter = round2(account.buyingPower - Double(bought) * Double(multiplier) * abs(refPrice))
             let optionContracts: Double
             let stockShares: Int
@@ -453,15 +456,15 @@ public enum TicketCalculator: Sendable {
                 contract: draft.contract,
                 side: draft.side,
                 heldQuantity: held,
-                orderQuantity: units,
+                orderQuantity: rest,
                 price: refPrice
             )
             buyingPowerAfter = round2(account.buyingPower - 4.0 * mgnDelta)
             estCommission = (units > 0 && refPrice > 0) ? stockTieredCommission(shares: units, price: refPrice) : 0.0
         }
 
-        if let problem = closingProblem(of: draft, units: units, held: held) {
-            if Decimal(units) > abs(held) { fieldProblems.append(OrderFieldProblem(field: "qty", text: problem)) }
+        if let problem = closingProblem(of: draft, units: rest, held: held) {
+            if Decimal(rest) > abs(held) { fieldProblems.append(OrderFieldProblem(field: "qty", text: problem)) }
             appendProblem(problem)
         }
 
@@ -512,9 +515,9 @@ public enum TicketCalculator: Sendable {
             diagnostics.append(TicketDiagnostic(level: .block, text: OrderValidator.indexNotTradableReason))
         } else if !isCombo {
             if !isOption {
-                if !buy && !draft.isClosingPosition && Decimal(units) > max(0, held) {
+                if !buy && !draft.isClosingPosition && Decimal(rest) > max(0, held) {
                     let text = held > 0
-                        ? "Sells \(KeelFormat.integer(units)) but you hold \(KeelFormat.quantity(held)): \(KeelFormat.quantity(Decimal(units) - held)) shares would open a short position."
+                        ? "Sells \(KeelFormat.integer(rest)) but you hold \(KeelFormat.quantity(held)): \(KeelFormat.quantity(Decimal(rest) - held)) shares would open a short position."
                         : held < 0
                             ? OrderDescriber.addsToShortText(held: held, contract: draft.contract)
                             : "You hold no \(draft.contract.symbol): this opens a short position."

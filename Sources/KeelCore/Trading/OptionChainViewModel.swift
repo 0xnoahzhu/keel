@@ -32,6 +32,8 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     public var chainRefusals: [String: String] = [:]
     /// The history that ranks the volatility is there. Without it there is no rank.
     public var isVolatilityRanked = true
+    /// The price steps that IBKR has named, by `Contract.id`: for an order of a single leg.
+    public var priceRules: [String: PriceIncrementRule] = [:]
     public var serverVersion: Int?
     public var schedule: SessionSchedule
     public var now: Date

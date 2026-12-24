@@ -318,6 +318,12 @@ public struct TradingPhrases: Sendable, Hashable {
             }
             parts.append(words)
         }
+        if let entry = notice.entry {
+            let isStop = draft.menuEntryId != .limit
+            parts.append(t(
+                isStop ? "notifications.order.withoutStop" : "notifications.order.withoutTarget", titleWithSize(of: entry, quantity: Decimal(entry.quantity))
+            ))
+        }
         if !notice.cancelledBefore.isEmpty {
             let names = notice.cancelledBefore.map { titleWithSize(of: $0, quantity: Decimal($0.quantity)) }
             parts.append(t("review.fact.cancelledBefore", names.joined(separator: "; ")))
@@ -412,22 +418,31 @@ public struct TradingPhrases: Sendable, Hashable {
         if let time = draft.goodAfterTime, !time.isEmpty { parts.append(t("ticket.sentence.goodAfter", time)) }
         if let shown = draft.displaySize, shown > 0 { parts.append(t("ticket.sentence.showsOnly", KeelFormat.integer(shown))) }
         if let move = draft.adjustableStop?.complete {
-            parts.append(t("ticket.sentence.stopMoves", price(move.stop, in: draft), price(move.trigger, in: draft)))
+            let key = Self.adjustmentKey(draft.menuEntryId, "ticket.sentence.stopMoves")
+            parts.append(t(key, price(move.stop, in: draft), price(move.trigger, in: draft)))
         }
         if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
             parts.append(algorithm == "Adaptive"
                 ? t("ticket.sentence.adaptive", t("ticket.priority.\((draft.adaptivePriority ?? .normal).rawValue)"))
                 : algorithm)
         }
-        if let cancel = draft.cancelCondition {
-            parts.append(t("ticket.sentence.cancelIf", condition(cancel, isCancel: true)))
-        } else if let first = draft.conditions.first {
-            let words = draft.conditions.dropFirst().reduce(condition(first, isCancel: false)) {
-                t("ticket.condition.and", $0, condition($1, isCancel: false))
+        let (conditions, isCancel) = draft.allConditions
+        if let first = conditions.first {
+            let words = zip(conditions, conditions.dropFirst()).reduce(condition(first, isCancel: isCancel)) { text, pair in
+                t(pair.0.conjunctionIsAnd ? "ticket.condition.and" : "ticket.condition.or", text, condition(pair.1, isCancel: isCancel))
             }
-            parts.append(t("ticket.sentence.onlyIf", words))
+            parts.append(t(isCancel ? "ticket.sentence.cancelIf" : "ticket.sentence.onlyIf", words))
         }
         return parts
+    }
+
+    /// The one-time move makes a plain stop of every kind of stop: the words say what is lost with it.
+    static func adjustmentKey(_ type: OrderMenuEntryId?, _ key: String) -> String {
+        switch type {
+        case .stopLimit: key + ".limit"
+        case .trailingStop, .trailingStopLimit: key + ".trail"
+        default: key
+        }
     }
 
     /// `"100 AAPL \u{00B7} GTC"`: size and time of an order below its title, as `OrderDescription.detail` has it in English.
@@ -517,12 +532,13 @@ public struct TradingPhrases: Sendable, Hashable {
         if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
             codes.append(algorithm == "Adaptive" ? "ADAPTIVE \((draft.adaptivePriority ?? .normal).rawValue.uppercased())" : algorithm)
         }
-        let conditions = draft.cancelCondition.map { [$0] } ?? draft.conditions
+        let (conditions, isCancel) = draft.allConditions
         if !conditions.isEmpty {
-            codes.append(draft.cancelCondition == nil ? "IF" : "CANCEL IF")
-            codes.append(conditions.map { condition in
-                "\(condition.symbol ?? "") \(condition.operator == .above ? ">" : "<") \(number(condition.threshold))"
-            }.joined(separator: " AND "))
+            codes.append(isCancel ? "CANCEL IF" : "IF")
+            codes.append(conditions.enumerated().map { index, condition in
+                (index == 0 ? "" : conditions[index - 1].conjunctionIsAnd ? "AND " : "OR ")
+                    + "\(condition.symbol ?? "") \(condition.operator == .above ? ">" : "<") \(number(condition.threshold))"
+            }.joined(separator: " "))
         }
         let name = draft.isCombo
             ? "\(draft.contract.symbol) \(comboName(draft.comboName))"

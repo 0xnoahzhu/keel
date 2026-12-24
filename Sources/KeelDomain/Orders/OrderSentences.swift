@@ -512,15 +512,7 @@ public enum OrderDescriber: Sendable {
     ) -> DescriptorInput {
         let levels = TicketCalculator.levels(for: draft, quote: quote, rule: rule)
         let resolvedQty = draft.resolvedUnitCount(levels: levels)
-        let activeConds: [OrderConditionSpec]
-        let cancelFlag: Bool
-        if let cancelCond = draft.cancelCondition {
-            activeConds = [cancelCond]
-            cancelFlag = true
-        } else {
-            activeConds = draft.conditions
-            cancelFlag = false
-        }
+        let (activeConds, cancelFlag) = draft.allConditions
         return DescriptorInput(
             contract: draft.contract,
             comboLegs: draft.comboLegs,
@@ -772,7 +764,7 @@ public enum OrderDescriber: Sendable {
         let conditionClause: String?
         if !conditionDescriptions.isEmpty {
             let prefix = input.conditionsCancelOrder ? "cancel if " : "only if "
-            conditionClause = prefix + conditionDescriptions.joined(separator: " and ")
+            conditionClause = prefix + joined(conditionDescriptions, input.conditions)
         } else {
             conditionClause = nil
         }
@@ -786,7 +778,10 @@ public enum OrderDescriber: Sendable {
             input.goodAfterTime.flatMap { $0.isEmpty ? nil : "not before \($0) ET" },
             input.displaySize.flatMap { $0 > 0 ? "showing only \(KeelFormat.integer($0))" : nil },
             input.adjustment?.complete.map {
-                "the stop moves to \(KeelFormat.price($0.stop, isOption: input.isOption)) once the price reaches \(KeelFormat.price($0.trigger, isOption: input.isOption))"
+                adjustmentWords(
+                    input.menuEntryId, stop: KeelFormat.price($0.stop, isOption: input.isOption),
+                    trigger: KeelFormat.price($0.trigger, isOption: input.isOption)
+                )
             }
         ].compactMap(\.self)
         sentenceParts += onlyParts
@@ -884,7 +879,7 @@ public enum OrderDescriber: Sendable {
             stateNote = stateLabel
         } else if input.status == .preSubmitted && !conditionDescriptions.isEmpty && !input.conditionsCancelOrder {
             // A condition that cancels the order does not hold it: the sentence says "cancel if", and below stands what holds it.
-            stateNote = "Held at IB until \(conditionDescriptions.joined(separator: " and "))"
+            stateNote = "Held at IB until \(joined(conditionDescriptions, input.conditions))"
         } else if let waitingSessionChoice {
             stateNote = "Waits for \(schedule.nextOpenPhrase(for: waitingSessionChoice, from: context.now))"
         } else if input.status == .preSubmitted, let waitPrice {
@@ -1569,6 +1564,23 @@ public enum OrderDescriber: Sendable {
         }
         let s = String(OrderPriceGrid.cleanDecimal(value, decimals: 4))
         return KeelFormat.normalizeMinus(s).replacingOccurrences(of: "-", with: KeelFormat.minusSign)
+    }
+
+    /// Each condition says how the next one is joined to it.
+    private static func joined(_ words: [String], _ conditions: [OrderConditionSpec]) -> String {
+        zip(words, conditions).enumerated().reduce("") { text, part in
+            part.offset == 0 ? part.element.0
+                : text + (conditions[part.offset - 1].conjunctionIsAnd ? " and " : " or ") + part.element.0
+        }
+    }
+
+    /// Where the one-time move of a stop leads: IBKR makes a plain stop of every kind of stop.
+    static func adjustmentWords(_ type: OrderMenuEntryId?, stop: String, trigger: String) -> String {
+        switch type {
+        case .stopLimit: "it becomes a stop at \(stop), at market and without its limit, once the price reaches \(trigger)"
+        case .trailingStop, .trailingStopLimit: "it becomes a fixed stop at \(stop) and stops trailing once the price reaches \(trigger)"
+        default: "the stop moves to \(stop) once the price reaches \(trigger)"
+        }
     }
 
     private static func formatCondition(_ condition: OrderConditionSpec, isCancel: Bool) -> String {

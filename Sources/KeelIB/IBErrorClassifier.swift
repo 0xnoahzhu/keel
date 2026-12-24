@@ -288,7 +288,7 @@ public enum IBErrorClassifier: Sendable {
         case 200:
             return (.unknownContract, .requestError)
 
-        case 201, 387, 163, 10_052, 10_243, 10_244, 10_255, 10_257, 10_267, 10_329, 10_375, 10_376:
+        case 103, 135, 201, 387, 434, 163, 10_052, 10_243, 10_244, 10_255, 10_257, 10_267, 10_329, 10_375, 10_376:
             return (.orderRejected, .requestError)
 
         case 202:
@@ -301,6 +301,10 @@ public enum IBErrorClassifier: Sendable {
             if isReadOnlyText(message) {
                 return (.readOnlyAPI, .requestError)
             }
+            return (.requestValidationError, .requestError)
+
+        case 322:
+            // "Error processing request": the same word for an exercise that no long position stands behind.
             return (.requestValidationError, .requestError)
 
         case 326:

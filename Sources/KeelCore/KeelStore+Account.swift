@@ -306,11 +306,14 @@ extension KeelStore {
 
     /// Nobody waits any more for the answer about an order of an account that Keel has left: its notices say where to look.
     func tellOfLostAnswer(
-        _ order: OrderDraft?, in account: AccountNumber, detail key: String = "review.fact.accountChanged", quantity: Decimal? = nil
+        _ order: OrderDraft?, in account: AccountNumber, detail key: String = "review.fact.accountChanged", quantity: Decimal? = nil,
+        cancelled: [Order] = []
     ) async {
         let english = TradingPhrases(localizer: .english, now: clock.now)
         let detail = Localizer.english.string(key)
-        let notice = order.map { OrderNotice(.answerLost, $0, detail: detail, orderQuantity: quantity) }
+        let notice = order.map { OrderNotice(
+            .answerLost, $0, detail: detail, cancelledBefore: cancelled.map(OrderTicketViewModel.draft(for:)), orderQuantity: quantity
+        ) }
         await deliverCategoryNotification(
             preferenceKind: .order,
             soundCue: .order,

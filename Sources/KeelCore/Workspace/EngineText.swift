@@ -292,7 +292,7 @@ public struct EngineText: Sendable, Hashable {
         case .fill:
             return translated(item.title, from: ["bought", "sold"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
         case .reject:
-            return translated(item.title, from: ["rejectedFor", "rejected"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
+            return translated(item.title, from: ["rejectedFor", "rejected", "exerciseRefused", "lapseRefused"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
         case .connection, .system:
             let keys = ["lostFor", "lost", "restarted", "noLine", "files"].map { "notifications.text.\($0)" }
             return translated(item.title, from: keys) ?? lockedTitle(item)

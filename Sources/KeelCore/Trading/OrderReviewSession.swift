@@ -167,13 +167,16 @@ public enum CancelOrderAlerts {
         )
     }
 
-    public static func all(count: Int, localizer: Localizer) -> ConfirmationAlertOverlay {
+    /// `staying`: the orders of other programs that this does not reach.
+    public static func all(count: Int, staying: Int = 0, localizer: Localizer) -> ConfirmationAlertOverlay {
         ConfirmationAlertOverlay(
             kind: .cancelAllOrders,
             title: count == 1
-                ? localizer.string("review.cancelAlert.allTitleOne")
-                : localizer.format("review.cancelAlert.allTitle", KeelFormat.integer(count)),
-            message: localizer.string("review.cancelAlert.allMessage"),
+                ? localizer.string(staying > 0 ? "review.cancelAlert.ownTitleOne" : "review.cancelAlert.allTitleOne")
+                : localizer.format(staying > 0 ? "review.cancelAlert.ownTitle" : "review.cancelAlert.allTitle", KeelFormat.integer(count)),
+            message: staying == 0 ? localizer.string("review.cancelAlert.allMessage")
+                : staying == 1 ? localizer.string("review.cancelAlert.ownMessageOne")
+                : localizer.format("review.cancelAlert.ownMessage", KeelFormat.integer(staying)),
             buttons: [
                 AlertButtonSpec(
                     id: "keep",

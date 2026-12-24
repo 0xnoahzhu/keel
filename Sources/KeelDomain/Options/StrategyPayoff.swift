@@ -246,6 +246,9 @@ public struct StrategySummary: Sendable, Hashable, Codable {
     public let theta: Double
     /// Total vega in USD per 1% IV point across all legs.
     public let vega: Double
+    /// The one warning of `warnings` that has to be ticked before the order goes out.
+    public static let unlimitedLossWarning = "Naked short call: the loss has no limit if the stock keeps rising."
+
     /// Plain-English risk warnings (naked short call, short ITM early assignment, `<= 8` DTE steep gamma/theta).
     public let warnings: [String]
     /// Per-share combination `Bid`/`Mid`/`Ask` quote.
@@ -497,7 +500,7 @@ public enum StrategyCalculator: Sendable {
         var warnings: [String] = []
         // The long call that covers a sold one is no longer there for the short shares: the loss is the sold call's doing.
         if coverage.hasShortCalls && coverage.isLossUnlimited {
-            warnings.append("Naked short call: the loss has no limit if the stock keeps rising.")
+            warnings.append(StrategySummary.unlimitedLossWarning)
         }
 
         for item in resolved.legs where item.leg.kind == .option && item.leg.quantity < 0 {

@@ -1486,5 +1486,6 @@ extension OrderDraft {
             note: order.orderRef,
             isTouched: true
         )
+        if order.conditionsCancelOrder { furtherCancelConditions = Array(order.conditions.dropFirst()) }
     }
 }

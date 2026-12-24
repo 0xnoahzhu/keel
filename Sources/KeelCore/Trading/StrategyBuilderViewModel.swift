@@ -473,12 +473,24 @@ extension StrategyBuilderViewModel {
     /// The options of the strategy, for the page to ask their quotes for.
     public var legContracts: [Contract] { draft.legs.filter { $0.kind == .option }.compactMap(contract(of:)) }
 
+    /// The steps of the price: those of the contract when one leg is traded, cents for the net price of a combination, whatever its
+    /// stock can be traded in.
+    private var priceRule: PriceIncrementRule? {
+        guard tradedLegs.count == 1 else { return Self.cents }
+        return environment.priceRules[pricedContract.id]
+    }
+
+    private static let cents = try? PriceIncrementRule(ruleId: 0, bands: [PriceIncrementBand(lowEdge: 0, increment: 0.01)])
+
+    /// The contract of an order of one leg, whose price steps the page asks IBKR for.
+    public var singleLegContract: Contract? { tradedLegs.count == 1 ? pricedContract : nil }
+
     /// The market for one combination, per share, without a sign.
     private var market: (bid: Double, mid: Double, ask: Double)? {
         guard let quote = summary?.comboQuote, !tradedLegs.isEmpty, unquotedLeg == nil else { return nil }
         let count = Double(units)
         func price(_ value: Double) -> Double {
-            OrderPriceGrid.snap(abs(value) / count, contract: pricedContract)
+            OrderPriceGrid.snap(abs(value) / count, contract: pricedContract, rule: priceRule)
         }
         return (price(quote.bid), price(quote.mid), price(quote.ask))
     }
@@ -505,9 +517,9 @@ extension StrategyBuilderViewModel {
         }
         if let sum = Self.sum(draft.netText) { return sum > 0 && sum.isFinite ? OrderPriceGrid.snap(sum, contract: pricedContract) : nil }
         let quote = Quote(symbol: environment.underlying.symbol, last: market.mid, bid: market.bid, ask: market.ask)
-        let parsed = OrderPriceGrid.parsePriceInput(draft.netText, quote: quote, contract: pricedContract)
+        let parsed = OrderPriceGrid.parsePriceInput(draft.netText, quote: quote, contract: pricedContract, rule: priceRule)
         guard case .success(let input) = parsed, input.value > 0 else { return nil }
-        return OrderPriceGrid.snap(input.value, contract: pricedContract)
+        return OrderPriceGrid.snap(input.value, contract: pricedContract, rule: priceRule)
     }
 
     /// A whole word becomes its price at once: `mid` turns into `1.13`, and `+0.05` may follow.
@@ -540,8 +552,8 @@ extension StrategyBuilderViewModel {
     public mutating func stepNet(by steps: Int) {
         guard hasLegs, let start = netPrice ?? market?.mid else { return }
         let contract = pricedContract
-        let increment = OrderPriceGrid.increment(forPrice: start, contract: contract)
-        let next = OrderPriceGrid.snap(start + Double(steps) * increment, contract: contract)
+        let increment = OrderPriceGrid.increment(forPrice: start, contract: contract, rule: priceRule)
+        let next = OrderPriceGrid.snap(start + Double(steps) * increment, contract: contract, rule: priceRule)
         draft.netText = phrases.offset(max(increment, next))
     }
 
@@ -634,7 +646,7 @@ extension StrategyBuilderViewModel {
                   let price = models[.price(of: contract, atVolatility: volatility)]?.value?.optionPrice else { return nil }
             total += Double(leg.quantity) * price
         }
-        return OrderPriceGrid.snap(abs(total) / Double(units), contract: pricedContract)
+        return OrderPriceGrid.snap(abs(total) / Double(units), contract: pricedContract, rule: priceRule)
     }
 
     private var modelText: String {

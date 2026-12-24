@@ -137,6 +137,11 @@ extension KeelLog {
             write(.broker, "cancel-refused", ["account": account, "id": id, "code": code, "reason": reason])
         case .orderNotice(let account, let id, let code, let message, let at):
             write(.broker, "order-notice", ["account": account, "id": id, "code": code, "message": message, "at": at])
+        case .exerciseAnswered(let account, let exercise, let code, let message, let isRefused):
+            write(.broker, "exercise-answered", LogFields(contract: exercise.contract).with([
+                "account": account, "action": exercise.action.rawValue, "quantity": exercise.quantity, "code": code, "message": message,
+                "isRefused": isRefused
+            ]))
         case .marginWarning(let account, let message, let at):
             write(.broker, "margin-warning", ["account": account, "message": message, "at": at])
         case .sentOrderResolved(let account, let id, let isChange, let hasArrived, let order):

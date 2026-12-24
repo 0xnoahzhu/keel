@@ -1718,7 +1718,7 @@
 "review.outcome.stop" = "止损时：%@";
 "review.outcome.target" = "止盈时：%@";
 "review.outcome.note" = "%@（Keel 按委托价估算）";
-"review.modify.attached" = "其附加的止损与止盈也改为 × %@。";
+"review.modify.attached" = "IBKR 应会把其附加的止损与止盈也改为 × %@：更改后请查看它们。";
 "review.combo.shares" = "%@ 股票";
 "review.combo.netDebit" = "净支出";
 "review.combo.netCredit" = "净收入";
@@ -4591,3 +4591,29 @@
 
 /* A76 */
 "tradeDetail.fact.withoutDepth" = "不含 %@ 的深度行情。";
+
+/* A72: an order is sent as it was said */
+"ticket.condition.or" = "%@或%@";
+"ticket.more.adjustNote.limit" = "到达 %@ 时，IBKR 把它改为 %@ 的止损单，以市价成交，不再有限价（仅一次）。";
+"ticket.more.adjustNote.trail" = "到达 %@ 时，IBKR 把它改为固定在 %@ 的止损，不再跟踪（仅一次）。";
+"ticket.sentence.stopMoves.limit" = "价格到达 %2$@ 时变为 %1$@ 的止损单，以市价成交，不再有限价（仅一次）";
+"ticket.sentence.stopMoves.trail" = "价格到达 %2$@ 时变为固定在 %1$@ 的止损，不再跟踪（仅一次）";
+"review.warning.changePreviewRefused" = "IBKR 的预览拒绝了此更改：%@。预览把更改当作一张新订单，与仍在挂的原订单并列计算，原订单可能被重复计入。更改本身由 IBKR 决定。";
+"review.preview.countsTwice" = "IBKR 把更改当作新订单来预览：这些数字可能也计入了原来的挂单。";
+"review.exercise.alreadySent" = "今天已提交过 %@ 张此合约的行权或放弃行权。IBKR 处理之后持仓才会变化。";
+"review.cancelAlert.ownTitleOne" = "撤销由 Keel 下的挂单？";
+"review.cancelAlert.ownTitle" = "撤销由 Keel 下的 %@ 张挂单？";
+"review.cancelAlert.ownMessageOne" = "另有 1 张在其他应用中下的订单会继续挂单：IBKR 只能把它与你其他账户的订单一起撤销。在 IBKR 确认前，每张仍可能成交。";
+"review.cancelAlert.ownMessage" = "另有 %@ 张在其他应用中下的订单会继续挂单：IBKR 只能把它们与你其他账户的订单一起撤销。在 IBKR 确认前，每张仍可能成交。";
+"review.cancelAlert.noneOfKeel" = "这些订单是在其他应用中下的。此登录下有多个账户，IBKR 只能把它们与其他账户的订单一起撤销。请在下单的应用中撤销。";
+"notifications.order.withoutStop" = "它是 %@ 的止损单：该订单的持仓没有止损。";
+"notifications.order.withoutTarget" = "它是 %@ 的止盈单：该订单的持仓没有止盈。";
+"notifications.fact.partsSize" = "其止损或止盈仍为 %@，而该订单为 %@。该订单成交后才能修改它；或撤销该订单后重新发送。";
+"notifications.fact.partNeverArrived" = "连接中断前它没有到达 IBKR";
+"notifications.text.exerciseRefused" = "行权被拒绝 · {sym}";
+"notifications.text.lapseRefused" = "放弃行权被拒绝 · {sym}";
+"notifications.fact.exerciseWords" = "IBKR 关于 %@ 行权的消息";
+"notifications.fact.lapseWords" = "IBKR 关于 %@ 放弃行权的消息";
+"notifications.fact.live.exerciseRefused" = "持仓没有变化。请在到期前重新检查。";
+"review.fact.partialOrder" = "此订单只有一部分到达 IBKR：缺少止损或止盈。请撤销后重新发送。";
+/* A72: end */

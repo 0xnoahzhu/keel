@@ -1613,7 +1613,7 @@ struct OrderReviewTests {
         #expect(review.title == "Review Change")
         #expect(review.changes.map(\.after) == ["175.50", "400"])
         #expect(review.notes == [
-            "Its attached stop and target change to \u{00D7} 400 too.",
+            "IBKR should change its attached stop and target to \u{00D7} 400 too: look at them after the change.",
             HoursSentences.workingOrderKeepsHours
         ])
         review.receive(preview: Fixture.preview())

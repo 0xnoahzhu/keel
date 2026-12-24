@@ -104,7 +104,7 @@ struct IBBrokerTruthTests {
         let start = await rig.log.count
         await rig.gateway.interruptNext("PlaceOrderRequest", arrives ? .hangUpUnheard : .hangUp)
         let error = await #expect(throws: BrokerError.self) { _ = try await rig.broker.placeOrder(Self.limit()) }
-        guard case .answerUnknown(let id, false)? = error else { Issue.record("\(String(describing: error))"); return }
+        guard case .answerUnknown(let id, false, _)? = error else { Issue.record("\(String(describing: error))"); return }
         let fate: (Bool, Order?) = try await rig.log.first(from: start) {
             if case .sentOrderResolved(_, id, false, let hasArrived, let order) = $0 { (hasArrived, order) } else { nil }
         }

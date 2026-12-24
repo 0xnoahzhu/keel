@@ -98,6 +98,8 @@ public actor IBBroker: KeelBroker {
         var isSent = false
         /// Whether the connection broke while it was leaving.
         var isLost = false
+        /// Runs from the moment the request has left.
+        var timer: Task<Void, Never>?
         let continuation: CheckedContinuation<Void, any Error>
     }
 
@@ -106,6 +108,27 @@ public actor IBBroker: KeelBroker {
         let ids: [String]
         let change: IBOrderRegistry.Entry.Change?
         let sentAt: Date
+    }
+
+    /// An exercise or a lapse that left Keel. IB confirms none, and may refuse one after a while.
+    struct SentExercise {
+        let request: OptionExerciseRequest
+        let tradeDate: TradeDate
+        /// The lists of finished orders know an exercise by this number alone.
+        var permId: Int64?
+    }
+
+    /// What IB said about something just sent, and when.
+    struct Doubt {
+        let error: IBClassifiedError
+        var at: Date
+    }
+
+    /// The question for the open orders: one at a time is on its way, because the end of its answer has no number.
+    struct Sweep {
+        let id: UUID
+        var hasBegun = false
+        let task: Task<Bool, Never>
     }
 
     let client: IBClient
@@ -164,8 +187,11 @@ public actor IBBroker: KeelBroker {
     var cancelRefusals: [String: String] = [:]
     /// The orders whose cancel left Keel and is not answered yet: an error about one of them is a refusal of the cancel.
     var cancelsAsked: Set<String> = []
-    /// The numbers of option exercises on their way.
-    var exercises: Set<Int32> = []
+    /// What IB said about something just sent, with a code that can be a refusal or a warning: the orders tell which.
+    var doubts: [Int32: Doubt] = [:]
+    /// The option exercises of today, by their number.
+    var exercises: [Int32: SentExercise] = [:]
+    var lastSweep: Sweep?
     /// `false` when a Gateway in Read-Only mode refused to show orders.
     var canReadOrders = true
 
@@ -373,6 +399,7 @@ public actor IBBroker: KeelBroker {
             positionBook = IBPositionBook(accountId: accountId)
             registry = IBOrderRegistry(accountId: accountId, log: log, clock: clock)
             lostAnswers = []
+            (exercises, doubts) = ([:], [:])
             (fills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [], [:], nil, [])
         }
         let config = await log.attempt("read the settings of IB Gateway") { try await client.fetchConfig() }
@@ -782,13 +809,23 @@ public actor IBBroker: KeelBroker {
         case .portfolioValue(let value): positionBook.apply(value)
         case .openOrder(let event):
             guard let clientId = session?.clientId else { return }
-            publish(registry.apply(event, ownClientId: clientId, at: now, book: book))
+            if isExercise(event.orderId, clientId: event.order.clientId) {
+                noteExercise(event.orderId, permId: event.order.permId)
+            } else {
+                publish(registry.apply(event, ownClientId: clientId, at: now, book: book))
+            }
             answerOrder(event.orderId, clientId: event.order.clientId ?? clientId, status: event.orderState.status, order: event.order)
         case .orderStatus(let event):
             guard let clientId = session?.clientId else { return }
-            publish(registry.apply(event, ownClientId: clientId, at: now, book: book))
+            if isExercise(event.orderId, clientId: event.clientId) {
+                noteExercise(event.orderId, permId: event.permId)
+            } else {
+                publish(registry.apply(event, ownClientId: clientId, at: now, book: book))
+            }
             answerOrder(event.orderId, clientId: event.clientId ?? clientId, status: event.status)
-        case .completedOrder(let event): publish(registry.apply(event, at: now, book: book))
+        case .completedOrder(let event):
+            guard !isExercise(event.order.orderId ?? 0, clientId: event.order.clientId), !isExercise(permId: event.order.permId) else { return }
+            publish(registry.apply(event, at: now, book: book))
         case .executionDetails(let event): fillCame(event)
         case .commissionAndFeesReport(let event): commissionCame(event.report)
         case .newsBulletin(let event): bulletinCame(event)
