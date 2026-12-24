@@ -14,7 +14,6 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             editButton.theme = theme
             needsLayout = true
             needsDisplay = true
@@ -42,7 +41,6 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(vm.accessibilityLabel)

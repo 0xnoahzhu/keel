@@ -20,7 +20,6 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             panel.theme = theme
         }
     }
@@ -37,7 +36,6 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         self.theme = theme
         self.panel = SearchPanelView(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(panel)
         takesKeyboard(first: { [weak self] in self?.panel.field })
 

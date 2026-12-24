@@ -33,7 +33,6 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             popoverView.theme = theme
             bodyContentView.theme = theme
             needsDisplay = true
@@ -86,7 +85,6 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
             onCancel: onClose
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         bodyContentView.onDone = onClose
         addSubview(popoverView)
         setAccessibilityElement(true)

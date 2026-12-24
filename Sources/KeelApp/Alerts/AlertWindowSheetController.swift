@@ -480,7 +480,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         let footTop = bounds.height - Self.footHeight
         hairline(from: CGPoint(x: 0, y: footTop + 0.25), to: CGPoint(x: bounds.width, y: footTop + 0.25), color: color, width: 0.5)
         guard !isRefusal, let quoteEdge else { return }
-        let edge = isRightToLeft ? bounds.width - quoteEdge : quoteEdge
+        let edge = quoteEdge
         hairline(from: CGPoint(x: edge, y: 16), to: CGPoint(x: edge, y: Self.headHeight - 16), color: color, width: 0.5)
     }
 }
@@ -587,7 +587,7 @@ final class AlertPreviewColumnView: AlertsSurfaceView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let edge = isRightToLeft ? 0.25 : bounds.width - 0.25
+        let edge = bounds.width - 0.25
         hairline(from: CGPoint(x: edge, y: 0), to: CGPoint(x: edge, y: bounds.height), color: theme.separator, width: 0.5)
     }
 }
@@ -675,7 +675,7 @@ final class AlertFormView: AlertsSurfaceView {
         hoursLabel.toolTip = model.hoursDetail
         noteCaption.text = model.noteCaption
         noteField.placeholder = model.notePlaceholder
-        noteField.textAlignment = isRightToLeft ? .right : .left
+        noteField.textAlignment = .left
         noteField.setAccessibilityLabel(model.noteCaption)
         noteField.text = model.note
         return layoutIfChanged([
@@ -693,7 +693,7 @@ final class AlertFormView: AlertsSurfaceView {
     override func layout() {
         super.layout()
         _ = arrange(width: bounds.width) { view, frame in
-            view.frame = self.leading(frame)
+            view.frame = frame
         }
     }
 

@@ -265,9 +265,9 @@ struct StorageAndUndoTests {
         #expect(legacyLoaded.nextListSequence == 3)
     }
 
-    // MARK: - 2. Six-Pane SettingsStore, 7 Languages + RTL, Launch Page, & Market Strip Reorder
+    // MARK: - 2. Six-Pane SettingsStore, 7 Languages, Launch Page, & Market Strip Reorder
 
-    @Test("Six-pane SettingsStore defaults to Portfolio, supports 7 languages + Arabic RTL, and reorders Market Strip with Undo/Redo")
+    @Test("Six-pane SettingsStore defaults to Portfolio, supports 7 languages, and reorders Market Strip with Undo/Redo")
     func settingsSixPanesLanguagesAndMarketStripUndo() async throws {
         let (diskStore, rootURL) = try makeIsolatedDiskStore()
         defer { cleanupTempRoot(rootURL) }

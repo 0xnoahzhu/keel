@@ -33,7 +33,6 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             prevButton.theme = theme
             nextButton.theme = theme
             needsLayout = true
@@ -96,7 +95,6 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         prevButton.toolTip = earlierExpiriesHelp
         nextButton.toolTip = laterExpiriesHelp
@@ -159,7 +157,6 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let padX: CGFloat = 12
         let cy = rect.height * 0.5
         let showArrows = showsPagingArrows
@@ -170,13 +167,13 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
 
         if showArrows {
             let leadRect = CGRect(
-                x: isRTL ? (rect.width - padX - arrowW) : padX,
+                x: padX,
                 y: cy - arrowW * 0.5,
                 width: arrowW,
                 height: arrowW
             )
             let trailRect = CGRect(
-                x: isRTL ? padX : (rect.width - padX - arrowW),
+                x: rect.width - padX - arrowW,
                 y: cy - arrowW * 0.5,
                 width: arrowW,
                 height: arrowW
@@ -229,24 +226,13 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         var frames: [(id: String, frame: CGRect, chip: OptionExpiryChip)] = []
         frames.reserveCapacity(count)
 
-        if isRTL {
-            var cursorX = windowMaxX
-            for (idx, chip) in strip.chips.enumerated() {
-                let w = desiredWidths[idx]
-                cursorX -= w
-                if cursorX < windowMinX - 1 { break }
-                frames.append((chip.id, CGRect(x: cursorX, y: chipY, width: w, height: Self.chipHeight), chip))
-                cursorX -= Self.chipSpacing
-            }
-        } else {
-            var cursorX = windowMinX
-            for (idx, chip) in strip.chips.enumerated() {
-                let w = desiredWidths[idx]
-                if cursorX + w > windowMaxX + 1 && !frames.isEmpty { break }
-                let clampedW = min(w, max(48, windowMaxX - cursorX))
-                frames.append((chip.id, CGRect(x: cursorX, y: chipY, width: clampedW, height: Self.chipHeight), chip))
-                cursorX += clampedW + Self.chipSpacing
-            }
+        var cursorX = windowMinX
+        for (idx, chip) in strip.chips.enumerated() {
+            let w = desiredWidths[idx]
+            if cursorX + w > windowMaxX + 1 && !frames.isEmpty { break }
+            let clampedW = min(w, max(48, windowMaxX - cursorX))
+            frames.append((chip.id, CGRect(x: cursorX, y: chipY, width: clampedW, height: Self.chipHeight), chip))
+            cursorX += clampedW + Self.chipSpacing
         }
         chipFrames = frames
     }

@@ -2,26 +2,16 @@ import AppKit
 import KeelCore
 import KeelUI
 
-/// Places drawn text and marks from the leading edge, mirrored for right-to-left languages.
+/// Places drawn text and marks from the leading edge.
 @MainActor
 struct PageLeadingLayout {
     let width: CGFloat
-    let isMirrored: Bool
 
-    init(width: CGFloat, theme: KeelTheme) {
-        self.width = width
-        self.isMirrored = theme.layoutDirection == .rightToLeft
-    }
-
-    var leading: NSTextAlignment { isMirrored ? .right : .left }
-    var trailing: NSTextAlignment { isMirrored ? .left : .right }
+    var leading: NSTextAlignment { .left }
+    var trailing: NSTextAlignment { .right }
 
     func rect(x: CGFloat, y: CGFloat, width w: CGFloat, height h: CGFloat) -> CGRect {
-        CGRect(x: isMirrored ? width - x - w : x, y: y, width: w, height: h)
-    }
-
-    func mirrored(_ rect: CGRect) -> CGRect {
-        self.rect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
+        CGRect(x: x, y: y, width: w, height: h)
     }
 
     /// Draws one line inside a box measured from the leading edge.
@@ -34,7 +24,7 @@ struct PageLeadingLayout {
     ) {
         KeelTypography.drawSingleLine(
             text,
-            in: mirrored(box),
+            in: box,
             font: font,
             color: color,
             alignment: atEnd ? trailing : leading
@@ -318,7 +308,7 @@ final class PageLabelView: KeelFlippedView {
     }
 }
 
-/// One line of a tile, filled from both ends; mirrored in right-to-left languages.
+/// One line of a tile, filled from both ends.
 @MainActor
 struct TileRow {
     let box: CGRect
@@ -334,10 +324,8 @@ struct TileRow {
     /// Room left between what stands at the two ends.
     var room: CGFloat { max(0, box.width - leadingX - trailingX) }
 
-    private var isMirrored: Bool { theme.layoutDirection == .rightToLeft }
-
     private func fromLeading(_ x: CGFloat, width: CGFloat) -> CGRect {
-        CGRect(x: isMirrored ? box.maxX - x - width : box.minX + x, y: box.minY, width: width, height: box.height)
+        CGRect(x: box.minX + x, y: box.minY, width: width, height: box.height)
     }
 
     mutating func leading(_ text: String, font: NSFont, color: NSColor, reserving: CGFloat = 0, gap: CGFloat = 6) {
@@ -347,7 +335,7 @@ struct TileRow {
             in: fromLeading(leadingX, width: width),
             font: font,
             color: color,
-            alignment: isMirrored ? .right : .left
+            alignment: .left
         )
         leadingX += width + gap
     }
@@ -360,7 +348,7 @@ struct TileRow {
             in: fromLeading(box.width - trailingX - width, width: width),
             font: font,
             color: color,
-            alignment: isMirrored ? .left : .right
+            alignment: .right
         )
         trailingX += width + gap
     }

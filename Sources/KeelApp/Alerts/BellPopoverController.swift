@@ -120,16 +120,13 @@ public final class BellPopoverController: NSViewController {
 @MainActor
 private final class BellPopoverHostView: KeelFlippedView, KeelThemeable {
     let popoverView: KeelPopoverView
-    var theme: KeelTheme {
-        didSet { userInterfaceLayoutDirection = theme.appKitLayoutDirection }
-    }
+    var theme: KeelTheme
     var onDismissOutside: (() -> Void)?
 
     init(popoverView: KeelPopoverView, theme: KeelTheme) {
         self.popoverView = popoverView
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(popoverView)
     }
 

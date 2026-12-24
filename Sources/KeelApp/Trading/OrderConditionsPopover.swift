@@ -14,7 +14,6 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             popoverView.theme = theme
             bodyView.theme = theme
             needsDisplay = true
@@ -65,7 +64,6 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(popoverView)
     }
 
@@ -112,7 +110,6 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
 private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             kindSegmented.theme = theme
             symbolField.theme = theme
             operatorSegmented.theme = theme
@@ -162,7 +159,6 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         addSubview(kindSegmented)
         addSubview(symbolField)
@@ -281,56 +277,49 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
     override func layout() {
         super.layout()
         let w = bounds.width
-        let isRTL = (theme.layoutDirection == .rightToLeft)
 
         let rows = rows
         let controlH = KeelControlSize.small.height
         kindSegmented.frame = CGRect(x: 0, y: 0, width: w, height: controlH)
 
         let fieldW: CGFloat = 72
-        let fieldX: CGFloat = isRTL ? 0 : max(0, w - fieldW)
+        let fieldX: CGFloat = max(0, w - fieldW)
         symbolField.frame = CGRect(x: fieldX, y: rows.symbol, width: fieldW, height: 24)
         priceField.frame = CGRect(x: fieldX, y: rows.price, width: fieldW, height: 24)
         let opW = operatorSegmented.intrinsicContentSize.width
         operatorSegmented.frame = CGRect(
-            x: isRTL ? fieldW + 6 : max(0, w - fieldW - 6 - opW), y: rows.price + ((24 - controlH) / 2).rounded(), width: opW, height: controlH
+            x: max(0, w - fieldW - 6 - opW), y: rows.price + ((24 - controlH) / 2).rounded(), width: opW, height: controlH
         )
 
         let doneW = doneButton.intrinsicContentSize.width
         let cancelW = cancelButton.intrinsicContentSize.width
-        doneButton.frame = CGRect(x: isRTL ? 0 : max(0, w - doneW), y: rows.buttons, width: doneW, height: controlH)
-        cancelButton.frame = CGRect(x: isRTL ? doneW + 6 : max(0, w - doneW - 6 - cancelW), y: rows.buttons, width: cancelW, height: controlH)
+        doneButton.frame = CGRect(x: max(0, w - doneW), y: rows.buttons, width: doneW, height: controlH)
+        cancelButton.frame = CGRect(x: max(0, w - doneW - 6 - cancelW), y: rows.buttons, width: cancelW, height: controlH)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let align: NSTextAlignment = isRTL ? .right : .left
         let labelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
         let rows = rows
 
         // "Symbol" row label
-        let symLabelRect: CGRect = isRTL
-            ? CGRect(x: symbolField.frame.maxX + 8, y: rows.symbol, width: max(0, w - symbolField.frame.maxX - 8), height: 24)
-            : CGRect(x: 0, y: rows.symbol, width: max(0, symbolField.frame.minX - 8), height: 24)
+        let symLabelRect = CGRect(x: 0, y: rows.symbol, width: max(0, symbolField.frame.minX - 8), height: 24)
         KeelTypography.drawSingleLine(
             localizer.string("settings.strip.field"),
             in: symLabelRect,
             font: labelFont,
             color: theme.glassInk,
-            alignment: align
+            alignment: .left
         )
 
         // "Price is" row label
-        let priceLabelRect: CGRect = isRTL
-            ? CGRect(x: operatorSegmented.frame.maxX + 8, y: rows.price, width: max(0, w - operatorSegmented.frame.maxX - 8), height: 24)
-            : CGRect(x: 0, y: rows.price, width: max(0, operatorSegmented.frame.minX - 8), height: 24)
+        let priceLabelRect = CGRect(x: 0, y: rows.price, width: max(0, operatorSegmented.frame.minX - 8), height: 24)
         KeelTypography.drawSingleLine(
             localizer.string("ticket.ui.priceIs"),
             in: priceLabelRect,
             font: labelFont,
             color: theme.glassInk,
-            alignment: align
+            alignment: .left
         )
 
         // Quote / validation note
@@ -341,7 +330,7 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: 0, y: rows.note, width: w, height: 14),
                 font: KeelTypography.font(.subheadline),
                 color: noteColor,
-                alignment: align
+                alignment: .left
             )
         }
 
@@ -352,7 +341,7 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: 0, y: rows.preview, width: w, height: 16),
                 font: KeelTypography.font(.body, emphasized: true),
                 color: theme.glassInk,
-                alignment: align
+                alignment: .left
             )
         }
     }
@@ -371,7 +360,6 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             popoverView.theme = theme
             bodyView.theme = theme
             needsDisplay = true
@@ -399,7 +387,6 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(popoverView)
     }
 
@@ -438,7 +425,6 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
 private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -452,7 +438,6 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
     }
 
     @available(*, unavailable)
@@ -508,9 +493,8 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
         return dates.enumerated().map { idx, _ in
             let row = idx / cols
             let col = idx % cols
-            let visualCol = (theme.layoutDirection == .rightToLeft) ? (cols - 1 - col) : col
             return CGRect(
-                x: CGFloat(visualCol) * (cellW + gap),
+                x: CGFloat(col) * (cellW + gap),
                 y: startY + CGFloat(row) * (cellH + gap),
                 width: cellW,
                 height: cellH
@@ -548,15 +532,12 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let align: NSTextAlignment = isRTL ? .right : .left
-
         KeelTypography.drawSingleLine(
             titleText,
             in: CGRect(x: 0, y: 0, width: bounds.width, height: 16),
             font: KeelTypography.font(.body, emphasized: true, tabularDigits: false),
             color: theme.glassInk,
-            alignment: align
+            alignment: .left
         )
 
         let rects = dayCellRects()
@@ -585,7 +566,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
             in: CGRect(x: 0, y: footnoteTop, width: bounds.width, height: max(0, bounds.height - footnoteTop)),
             style: .subheadline,
             color: theme.glassSecondaryInk,
-            alignment: align
+            alignment: .left
         )
     }
 }

@@ -7,7 +7,7 @@ import Testing
 @testable import KeelCore
 import KeelTestSupport
 
-@Suite("KeelCore T15 — 7-Language Bundle.module Localization, RTL, PhraseBook, and AccessibilityLabels")
+@Suite("KeelCore T15 — 7-Language Bundle.module Localization, PhraseBook, and AccessibilityLabels")
 struct LocalizationTests {
 
     /// The type of every value in the order of the arguments. `%2$@` names its argument itself: a language may say the

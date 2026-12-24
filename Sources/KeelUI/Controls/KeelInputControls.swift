@@ -194,7 +194,6 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             updateFieldStyling()
             needsDisplay = true
         }
@@ -259,7 +258,6 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         self.onCommit = onCommit
         self.onCancel = onCancel
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         configureInputField(initialText: text, accessibilityLabel: accessibilityLabel)
     }
 
@@ -414,7 +412,7 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
                 in: labelRect,
                 font: KeelTypography.font(.subheadline),
                 color: theme.muted,
-                alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+                alignment: .left
             )
         }
 
@@ -434,7 +432,7 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
                 in: errRect,
                 font: KeelTypography.font(.subheadline),
                 color: theme.danger,
-                alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+                alignment: .left
             )
         }
     }
@@ -498,7 +496,6 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             updateStyling()
             needsDisplay = true
         }
@@ -537,7 +534,6 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         self.theme = theme
         self.onValueChanged = onValueChanged
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setupField(accessibilityLabel: accessibilityLabel)
         syncFieldFromValue()
     }
@@ -856,7 +852,6 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             updateStyling()
             needsDisplay = true
         }
@@ -905,7 +900,6 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         self.onSubmit = onSubmit
         self.onCancel = onCancel
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         configureField(initialText: text, accessibilityLabel: accessibilityLabel)
     }
 
@@ -991,7 +985,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             inputField.applyLook(
                 font: font,
                 color: isInToolbar ? theme.glassInk : theme.text,
-                alignment: theme.layoutDirection == .rightToLeft ? .right : .left,
+                alignment: .left,
                 placeholder: "",
                 placeholderColor: theme.glassSecondaryInk
             )
@@ -1002,11 +996,10 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// the words around it the placeholder looked bold.
     private func drawPlaceholder() {
         guard inputField.stringValue.isEmpty, (inputField.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
-        let isRTL = theme.layoutDirection == .rightToLeft
         KeelTypography.drawSingleLine(
             placeholder, in: inputField.frame.insetBy(dx: 2, dy: 0),
             font: KeelTypography.systemFont(ofSize: textSize, weight: surfaceStyle == .flat ? .regular : .medium),
-            color: theme.glassSecondaryInk, alignment: isRTL ? .right : .left
+            color: theme.glassSecondaryInk, alignment: .left
         )
     }
 
@@ -1043,7 +1036,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     private var clearButtonRect: CGRect {
         let size: CGFloat = 18
-        let x = theme.layoutDirection == .rightToLeft ? 8 : (bounds.width - size - 8)
+        let x = bounds.width - size - 8
         return CGRect(x: x, y: bounds.midY - size * 0.5, width: size, height: size)
     }
 
@@ -1065,7 +1058,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         // As high as a line of its text: the cell of AppKit writes at the top of a field that is higher.
         let font = KeelTypography.systemFont(ofSize: textSize)
         let textH = ceil(font.ascender - font.descender + font.leading)
-        let x = theme.layoutDirection == .rightToLeft ? trailPad : leadPad
+        let x = leadPad
         inputField.frame = CGRect(
             x: x,
             y: (bounds.height - textH) * 0.5,
@@ -1166,7 +1159,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         drawPlaceholder()
 
         let look = iconLook, iconSize = look.box
-        let iconX = theme.layoutDirection == .rightToLeft ? (rect.maxX - look.x - iconSize) : look.x
+        let iconX = look.x
         let iconRect = CGRect(x: iconX, y: rect.midY - iconSize * 0.5, width: iconSize, height: iconSize)
         let iconColor = theme.glassSecondaryInk
         KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: iconSize * 0.85, color: iconColor)
@@ -1177,7 +1170,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             KeelDrawing.drawCross(in: clr, radius: 2.8, lineWidth: 1.3, color: theme.muted)
         } else if let shortcutHint, let w = shortcutHintWidth {
             let font = hintFont
-            let x = theme.layoutDirection == .rightToLeft ? 8 : (rect.maxX - w - 8)
+            let x = rect.maxX - w - 8
             let hintRect = CGRect(x: x, y: rect.midY - 8, width: w, height: 16)
             KeelTypography.drawSingleLine(shortcutHint, in: hintRect, font: font, color: theme.glassLabel, alignment: .center)
         }

@@ -143,7 +143,7 @@ struct AlertAndNotificationsViewModelTests {
         }
     }
 
-    @Test("Arrows walk the kinds, 1 2 3 choose Repeat, Tab goes into the sentence, and Arabic runs the other way")
+    @Test("Arrows walk the kinds, 1 2 3 choose Repeat, and Tab goes into the sentence")
     func alertWindowKeys() async throws {
         try await Support.withStore { store in
             let window = try #require(AlertWindowViewModel(request: .position(id: "NVDA"), store: store))

@@ -88,7 +88,6 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
                 theme = active
                 return
             }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -102,7 +101,6 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
         self.viewModel = viewModel
         self.theme = theme
         super.init(frame: CGRect(origin: .zero, size: AboutWindowController.preferredWindowSize))
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }

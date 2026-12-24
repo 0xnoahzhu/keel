@@ -45,7 +45,6 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             newsDocumentView.theme = theme
             needsDisplay = true
         }
@@ -81,7 +80,6 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         newsScrollView.drawsBackground = false
         newsScrollView.borderType = .noBorder

@@ -250,8 +250,7 @@ private final class PageRowsDocumentView: KeelFlippedView, KeelThemeable {
 
     func press(at point: CGPoint) {
         guard let hit = row(at: point), hit.item.isPressable else { return }
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
-        owner?.onPress?(hit.item.id, place.isMirrored ? bounds.width - point.x : point.x)
+        owner?.onPress?(hit.item.id, point.x)
     }
 
     func open(at point: CGPoint) {
@@ -295,7 +294,7 @@ private final class PageRowsDocumentView: KeelFlippedView, KeelThemeable {
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         let hasKeyboard = window?.firstResponder === self
         for placed in placedRows where placed.rect.intersects(dirtyRect) {
             let item = placed.item

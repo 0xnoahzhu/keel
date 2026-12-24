@@ -98,7 +98,6 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
                 theme = active
                 return
             }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             searchField.theme = theme
             columnsDocumentView.theme = theme
             needsLayout = true
@@ -125,7 +124,6 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
         self.searchField.hasSmallText = true
         self.columnsDocumentView = ShortcutsColumnsDocumentView(theme: theme)
         super.init(frame: CGRect(origin: .zero, size: ShortcutsWindowController.preferredWindowSize))
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
@@ -180,11 +178,8 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let searchW: CGFloat = 220
-        searchField.frame = isRTL
-            ? CGRect(x: 14, y: 12, width: searchW, height: 28)
-            : CGRect(x: max(220, rect.width - 14 - searchW), y: 12, width: searchW, height: 28)
+        searchField.frame = CGRect(x: max(220, rect.width - 14 - searchW), y: 12, width: searchW, height: 28)
 
         let bodyY: CGFloat = 52
         scrollView.frame = CGRect(x: 0, y: bodyY, width: rect.width, height: max(0, rect.height - bodyY))
@@ -238,16 +233,13 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
             )
         }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let titleRect = isRTL
-            ? CGRect(x: searchField.frame.maxX + 14, y: 16, width: max(0, rect.width - 92 - (searchField.frame.maxX + 14)), height: 20)
-            : CGRect(x: 92, y: 16, width: max(0, searchField.frame.minX - 14 - 92), height: 20)
+        let titleRect = CGRect(x: 92, y: 16, width: max(0, searchField.frame.minX - 14 - 92), height: 20)
         KeelTypography.drawSingleLine(
             viewModel.title,
             in: titleRect,
             font: PanelLook.titleFont,
             color: theme.text,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
     }
 }
@@ -366,14 +358,11 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
 
         let colCount = ShortcutsViewModel.columnCount
         let colW = columnWidth(forTotalWidth: rect.width, colCount: colCount)
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let headerFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
         let capFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
 
         for (colIdx, groups) in columns.enumerated() where colIdx < colCount {
-            let colX: CGFloat = isRTL
-                ? (rect.width - horizontalPadding - colW - CGFloat(colIdx) * (colW + columnGap))
-                : (horizontalPadding + CGFloat(colIdx) * (colW + columnGap))
+            let colX: CGFloat = horizontalPadding + CGFloat(colIdx) * (colW + columnGap)
             var y: CGFloat = 4
 
             for group in groups {
@@ -382,7 +371,7 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
                     in: CGRect(x: colX, y: y + 6, width: colW, height: 14),
                     font: headerFont,
                     color: theme.muted,
-                    alignment: isRTL ? .right : .left
+                    alignment: .left
                 )
                 y += groupTitleHeight
 
@@ -393,13 +382,8 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
                     let capRect: CGRect
                     let descRect: CGRect
 
-                    if isRTL {
-                        capRect = CGRect(x: colX, y: y + (rH - capH) * 0.5, width: capW, height: capH)
-                        descRect = CGRect(x: capRect.maxX + 8, y: y, width: max(0, colW - capW - 8), height: rH)
-                    } else {
-                        capRect = CGRect(x: colX + colW - capW, y: y + (rH - capH) * 0.5, width: capW, height: capH)
-                        descRect = CGRect(x: colX, y: y, width: max(0, colW - capW - 8), height: rH)
-                    }
+                    capRect = CGRect(x: colX + colW - capW, y: y + (rH - capH) * 0.5, width: capW, height: capH)
+                    descRect = CGRect(x: colX, y: y, width: max(0, colW - capW - 8), height: rH)
 
                     KeelDrawing.fillRoundedRect(capRect, radius: 5, color: theme.controlSubtleFill)
                     KeelDrawing.strokeRoundedRect(
@@ -413,7 +397,7 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
                             in: CGRect(x: descRect.minX, y: y, width: descRect.width, height: rH),
                             font: KeelTypography.font(.callout, tabularDigits: false),
                             color: theme.text,
-                            alignment: isRTL ? .right : .left
+                            alignment: .left
                         )
                     } else {
                         KeelTypography.drawWrapped(
@@ -421,7 +405,7 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
                             in: descRect,
                             style: .callout,
                             color: theme.text,
-                            alignment: isRTL ? .right : .left
+                            alignment: .left
                         )
                     }
                     y += rH

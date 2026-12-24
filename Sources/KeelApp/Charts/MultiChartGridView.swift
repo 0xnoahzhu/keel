@@ -33,7 +33,6 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             tileViews.forEach { $0.theme = theme }
             emptyView.theme = theme
             needsDisplay = true
@@ -75,7 +74,6 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
         self.theme = theme
         self.emptyView = KeelEmptyStateView(title: "", subtitle: "", titleStyle: .large, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(localizer.string("chartsPage.tiles"))
@@ -146,13 +144,9 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
         needsLayout = true
     }
 
-    /// Place of a cell; the first tile stands at the right in right-to-left languages.
+    /// Place of a cell.
     func frame(of cell: CellRect) -> CGRect {
-        let areaWidth = bounds.width - 2 * Self.margin
-        let x = theme.layoutDirection == .rightToLeft
-            ? areaWidth - CGFloat(cell.x + cell.width)
-            : CGFloat(cell.x)
-        return CGRect(x: x, y: CGFloat(cell.y), width: CGFloat(cell.width), height: CGFloat(cell.height))
+        CGRect(x: CGFloat(cell.x), y: CGFloat(cell.y), width: CGFloat(cell.width), height: CGFloat(cell.height))
             .insetBy(dx: -ChartTileView.outset, dy: -ChartTileView.outset)
             .offsetBy(dx: Self.margin, dy: Self.margin)
     }
@@ -283,11 +277,10 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     var isPreviewOpen: (() -> Bool)?
 
     override public func keyDown(with event: NSEvent) {
-        let isMirrored = theme.layoutDirection == .rightToLeft
         let selected = tileViews.first { $0.content.tile.isSelected }?.content.tile
         switch event.keyCode {
-        case 123: onWalk?(isMirrored ? .right : .left)
-        case 124: onWalk?(isMirrored ? .left : .right)
+        case 123: onWalk?(.left)
+        case 124: onWalk?(.right)
         case 126: onWalk?(.up)
         case 125: onWalk?(.down)
         case 36 where isPreviewOpen?() != true, 76 where isPreviewOpen?() != true:
@@ -324,7 +317,6 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             for control in [openButton, removeButton] { control.theme = theme }
             intervalButton.theme = theme
             canvas?.theme = theme
@@ -417,7 +409,6 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         self.intervalButton = KeelButton(title: content.tile.interval.localizedLabel(using: localizer), size: .mini, theme: theme)
         self.outlineView = ChartTileOutlineView(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
 
@@ -622,7 +613,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     /// `rect` measured from the leading edge of the tile.
     private func placed(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> CGRect {
         CGRect(
-            x: theme.layoutDirection == .rightToLeft ? tileRect.maxX - x - width : tileRect.minX + x,
+            x: tileRect.minX + x,
             y: tileRect.minY + y,
             width: width,
             height: height

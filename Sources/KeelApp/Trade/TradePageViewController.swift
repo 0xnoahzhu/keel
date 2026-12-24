@@ -774,7 +774,6 @@ public final class TradePageViewController: NSViewController {
 private final class TradeHostContainerView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -785,7 +784,6 @@ private final class TradeHostContainerView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
     }
 
     @available(*, unavailable)

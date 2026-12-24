@@ -41,7 +41,6 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             documentView.theme = theme
             noteBarView?.theme = theme
             payoffCanvasView.theme = theme
@@ -131,7 +130,6 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         self.documentView = StrategyDocumentView(theme: theme)
 
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
@@ -606,7 +604,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         bounds.fill()
 
         // The hairline between the chain and the pane (`.op-side { box-shadow: inset .5px 0 0 var(--line) }`)
-        let borderX: CGFloat = (theme.layoutDirection == .rightToLeft) ? (bounds.width - 0.5) : 0
+        let borderX: CGFloat = 0
         theme.line.setFill()
         CGRect(x: borderX, y: 0, width: 0.5, height: bounds.height).fill()
     }
@@ -1001,7 +999,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         bounds.fill()
 
         // The hairline goes on inside the document, which covers it.
-        let borderX: CGFloat = (theme.layoutDirection == .rightToLeft) ? (bounds.width - 0.5) : 0
+        let borderX: CGFloat = 0
         theme.line.setFill()
         CGRect(x: borderX, y: 0, width: 0.5, height: bounds.height).fill()
 

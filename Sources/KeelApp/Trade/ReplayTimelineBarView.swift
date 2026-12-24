@@ -20,7 +20,6 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             applyThemeToControls()
             needsLayout = true
             needsDisplay = true
@@ -75,7 +74,6 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         )
         self.eventMenu = PageMenuOverlayView(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
@@ -346,9 +344,8 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         timeLabel.color = theme.text
         eventsLabel.color = theme.muted
         pnlLabel.color = pnlColor
-        let isMirrored = theme.layoutDirection == .rightToLeft
-        previousDayButton.symbolName = isMirrored ? "chevron.right" : "chevron.left"
-        nextDayButton.symbolName = isMirrored ? "chevron.left" : "chevron.right"
+        previousDayButton.symbolName = "chevron.left"
+        nextDayButton.symbolName = "chevron.right"
     }
 
     // MARK: - Layout
@@ -431,8 +428,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
 
         let midY = bounds.height * 0.5
         func place(_ view: NSView, x: CGFloat, width w: CGFloat, height h: CGFloat) {
-            let resolvedX = theme.layoutDirection == .rightToLeft ? (width - x - w) : x
-            view.frame = CGRect(x: resolvedX, y: (midY - h * 0.5).rounded(), width: w, height: h)
+            view.frame = CGRect(x: x, y: (midY - h * 0.5).rounded(), width: w, height: h)
         }
 
         trackView.isHidden = isCollapsed || !form.showsTrack
@@ -459,9 +455,8 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
             place(pnlLabel, x: x, width: widths.pnl, height: 20)
             place(eventsLabel, x: eventsX, width: eventsWidth, height: 20)
         } else if form.showsTrack {
-            let trackX = theme.layoutDirection == .rightToLeft ? (width - x - builtTrackWidth) : x
             trackView.placeTrack(CGRect(
-                x: trackX,
+                x: x,
                 y: (midY - Self.trackHeight * 0.5).rounded(),
                 width: builtTrackWidth,
                 height: Self.trackHeight

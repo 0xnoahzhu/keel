@@ -874,7 +874,7 @@ public final class ChartsPageViewController: NSViewController {
     /// The tools stand at the end of the row, the sets at its start.
     private func layoutTools() {
         let bounds = surfaceView.bounds
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         let form = toolsForm(inPageOfWidth: bounds.width)
         toolsWidth = width(ofTools: form)
         addButton.isCompact = form.isAddCompact
@@ -938,7 +938,6 @@ public final class ChartsPageViewController: NSViewController {
 private final class ChartsSurfaceView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -949,7 +948,6 @@ private final class ChartsSurfaceView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
     }
 
     @available(*, unavailable)

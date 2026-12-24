@@ -23,7 +23,6 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -41,7 +40,6 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
         self.expectedMoveLegendText = expectedMoveLegendText
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
     }

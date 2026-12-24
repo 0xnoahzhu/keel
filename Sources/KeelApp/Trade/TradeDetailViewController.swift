@@ -15,7 +15,7 @@ public final class TradeDetailViewController: NSViewController {
             surfaceView.theme = theme
             tabBar.theme = theme
             titleLabel.color = theme.muted
-            titleLabel.alignment = theme.layoutDirection == .rightToLeft ? .left : .right
+            titleLabel.alignment = .right
             bookAndTapeView.theme = theme
             newsView.theme = theme
             factsView.theme = theme
@@ -379,7 +379,7 @@ public final class TradeDetailViewController: NSViewController {
             builtSize = size
             rebuildViewModel()
         }
-        let place = PageLeadingLayout(width: size.width, theme: theme)
+        let place = PageLeadingLayout(width: size.width)
         let top = Self.topRowHeight
         let tabsHeight = tabBar.intrinsicContentSize.height
         let tabsWidth = tabBar.intrinsicContentSize.width
@@ -407,7 +407,6 @@ public final class TradeDetailViewController: NSViewController {
 private final class TradeDetailSurfaceView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -417,7 +416,6 @@ private final class TradeDetailSurfaceView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }

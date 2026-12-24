@@ -50,9 +50,9 @@ public final class OrderBookAndTapeView: KeelFlippedView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         let book = bookFrame
-        bookPane.frame = place.mirrored(book)
+        bookPane.frame = book
         if isSideBySide {
             tapePane.frame = place.rect(x: book.maxX + 0.5, y: 0, width: max(0, bounds.width - book.maxX - 0.5), height: bounds.height)
         } else {
@@ -64,7 +64,7 @@ public final class OrderBookAndTapeView: KeelFlippedView, KeelThemeable {
         theme.background.setFill()
         bounds.fill()
         theme.line.setFill()
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         if isSideBySide {
             place.rect(x: bookFrame.maxX, y: 0, width: 0.5, height: bounds.height).fill()
         } else {
@@ -125,7 +125,7 @@ private enum BookTabParts {
             in: CGRect(x: padding, y: top + 14, width: max(0, width - padding * 2), height: max(0, height - top - 14)),
             style: .body,
             color: theme.muted,
-            alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+            alignment: .left
         )
     }
 
@@ -196,7 +196,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
     }
 
     private var place: PageLeadingLayout {
-        PageLeadingLayout(width: bounds.width, theme: theme)
+        PageLeadingLayout(width: bounds.width)
     }
 
     private var ladderTop: CGFloat {
@@ -419,7 +419,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         let needed = figureWidths
         let price = min(max(half, needed.price), max(half, half * 2 - needed.size))
         let size = half * 2 - price
-        let inner = PageLeadingLayout(width: frame.width, theme: theme)
+        let inner = PageLeadingLayout(width: frame.width)
         func box(_ x: CGFloat, _ width: CGFloat) -> CGRect {
             inner.rect(x: x, y: 0, width: width, height: frame.height).offsetBy(dx: frame.minX, dy: frame.minY)
         }
@@ -482,8 +482,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
 
         // Bars grow outwards from the middle of the ladder; in one column they grow from the trailing edge.
         let barWidth = (frame.width * CGFloat(row.barWidthPercent) / 100).rounded()
-        let startsAtLeadingEdge = isTwoSided && isAsk
-        let isAtLeft = startsAtLeadingEdge != (theme.layoutDirection == .rightToLeft)
+        let isAtLeft = isTwoSided && isAsk
         KeelDrawing.fillRoundedRect(
             CGRect(x: isAtLeft ? frame.minX : frame.maxX - barWidth, y: frame.minY + 3, width: barWidth, height: frame.height - 6),
             radius: 3,
@@ -586,7 +585,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     }
 
     private var place: PageLeadingLayout {
-        PageLeadingLayout(width: bounds.width, theme: theme)
+        PageLeadingLayout(width: bounds.width)
     }
 
     /// Tags beside the caption: what has arrived since the tape stands still.

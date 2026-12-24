@@ -108,7 +108,7 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
                 let size = KeelTagView.measuredSize(for: nowTag)
                 KeelTagView.draw(
                     model: nowTag,
-                    in: row.place.mirrored(row.box(x: valueEnd - size.width, y: (row.frame.height - size.height) * 0.5, width: size.width, height: size.height)),
+                    in: row.box(x: valueEnd - size.width, y: (row.frame.height - size.height) * 0.5, width: size.width, height: size.height),
                     theme: row.theme
                 )
                 valueEnd -= size.width + 8
@@ -116,7 +116,7 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
             if fact.isWarning {
                 KeelTypography.drawWrapped(
                     fact.value,
-                    in: row.place.mirrored(row.box(x: valueX, y: 4, width: valueEnd - valueX, height: row.frame.height - 6)),
+                    in: row.box(x: valueX, y: 4, width: valueEnd - valueX, height: row.frame.height - 6),
                     style: .body,
                     color: row.theme.warning,
                     alignment: row.place.leading
@@ -162,11 +162,11 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
 
             let barX = lowX + lowWidth + 8
             let barWidth = max(30, highX - 8 - barX)
-            let barBox = row.place.mirrored(row.box(x: barX, y: 11, width: barWidth, height: 4))
+            let barBox = row.box(x: barX, y: 11, width: barWidth, height: 4)
             KeelDrawing.fillRoundedRect(barBox, radius: 2, color: row.theme.sunk)
             KeelDrawing.strokeRoundedRect(barBox.insetBy(dx: 0.25, dy: 0.25), radius: 2, lineWidth: 0.5, color: row.theme.line)
             KeelDrawing.fillRoundedRect(
-                row.place.mirrored(row.box(x: barX + barWidth * mark - 1.5, y: 7, width: 3, height: 12)),
+                row.box(x: barX + barWidth * mark - 1.5, y: 7, width: 3, height: 12),
                 radius: 1.5,
                 color: row.theme.text
             )
@@ -189,12 +189,12 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
             let area = row.box(x: 10, y: 20, width: row.frame.width - 20, height: 10)
             for segment in bar.segments {
                 let isLast = segment.to >= 1
-                let box = row.place.mirrored(CGRect(
+                let box = CGRect(
                     x: area.minX + area.width * CGFloat(segment.from),
                     y: area.minY,
                     width: max(1, area.width * CGFloat(segment.widthFraction) - (isLast ? 0 : 1)),
                     height: area.height
-                ))
+                )
                 NSGraphicsContext.saveGraphicsState()
                 defer { NSGraphicsContext.restoreGraphicsState() }
                 if segment.kind == .weekend { OrderCoverageBarRenderer.clipToCut(of: box) }
@@ -215,8 +215,8 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
             if let now = bar.nowPosition {
                 let x = area.minX + area.width * CGFloat(now)
                 let marker = CGRect(x: x - 1, y: area.minY - 3, width: 2, height: area.height + 6)
-                KeelDrawing.fillRoundedRect(row.place.mirrored(marker.insetBy(dx: -1, dy: -1)), radius: 2, color: theme.background.withAlphaComponent(0.85))
-                KeelDrawing.fillRoundedRect(row.place.mirrored(marker), radius: 1, color: theme.text)
+                KeelDrawing.fillRoundedRect(marker.insetBy(dx: -1, dy: -1), radius: 2, color: theme.background.withAlphaComponent(0.85))
+                KeelDrawing.fillRoundedRect(marker, radius: 1, color: theme.text)
                 let font = KeelTypography.systemFont(ofSize: 9.5, weight: .semibold)
                 let width = ceil(KeelTypography.measureSingleLine(nowText, font: font).width) + 1
                 let labelX = min(area.maxX - width, max(area.minX, x - width * 0.5))
@@ -254,7 +254,7 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
     override public func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         for (index, note) in (viewModel?.bannerNotes ?? []).enumerated() {
             place.draw(
                 note,

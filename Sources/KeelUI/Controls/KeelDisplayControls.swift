@@ -90,7 +90,7 @@ public final class KeelChip: NSView, KeelThemeable {
 
     public var removeHitRect: CGRect {
         guard showsRemoveButton else { return .zero }
-        let x = theme.layoutDirection == .rightToLeft ? 2 : max(0, bounds.width - 26)
+        let x = max(0, bounds.width - 26)
         return CGRect(x: x, y: 0, width: 24, height: bounds.height)
     }
 
@@ -198,7 +198,7 @@ public final class KeelChip: NSView, KeelThemeable {
 
         let font = KeelTypography.font(.callout)
         let cross: CGFloat = showsRemoveButton ? Self.crossRoom : 9
-        let textX: CGFloat = theme.layoutDirection == .rightToLeft ? cross : 9
+        let textX: CGFloat = 9
         let textRect = CGRect(x: textX, y: 0, width: max(0, rect.width - 9 - cross), height: rect.height)
         KeelTypography.drawSingleLine(
             title,
@@ -1009,7 +1009,6 @@ public final class KeelEmptyStateView: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             actionButton.theme = theme
             needsDisplay = true
         }
@@ -1049,7 +1048,6 @@ public final class KeelEmptyStateView: NSView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         actionButton.onAction = { [weak self] in
             self?.onAction?()
         }

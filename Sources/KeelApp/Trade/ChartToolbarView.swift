@@ -325,7 +325,6 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             buyButton.theme = theme
             sellButton.theme = theme
             optionsButton.theme = theme
@@ -383,7 +382,6 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
@@ -762,7 +760,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             pinnedStripView.theme = theme
             moreButton.theme = theme
             indicatorsButton.theme = theme
@@ -800,7 +797,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
 
@@ -1062,7 +1058,6 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             cardView.theme = theme
             needsDisplay = true
             needsLayout = true
@@ -1086,7 +1081,6 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
         self.theme = theme
         self.cardView = ChartIntervalPopoverCardView(groups: built, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(surface)
         addSubview(cardView)
         takesKeyboard()

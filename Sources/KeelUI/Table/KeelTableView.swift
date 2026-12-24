@@ -102,7 +102,6 @@ public final class KeelTableView: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             columnReorderController.theme = theme
             rowReorderController.theme = theme
             emptyStateView?.theme = theme
@@ -186,7 +185,6 @@ public final class KeelTableView: NSView, KeelThemeable {
         self.columnReorderController = KeelReorderController(axis: .horizontal, theme: theme)
         self.rowReorderController = KeelReorderController(axis: .vertical, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setupViews()
         syncColumnPinnedIndices()
         wireReorderControllers()

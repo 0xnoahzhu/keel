@@ -126,7 +126,6 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             headerView.theme = theme
             documentView.theme = theme
             needsLayout = true
@@ -177,7 +176,6 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
         self.headerView = OptionChainHeaderRowView(columnHeads: columnHeads, theme: theme)
         self.documentView = OptionChainRowsDocumentView(columnHeads: columnHeads, rows: rows, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder

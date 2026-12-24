@@ -17,7 +17,6 @@ import KeelUI
 public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             documentView.applyKeelTheme(theme)
             needsDisplay = true
         }
@@ -44,7 +43,6 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     public init(theme: KeelTheme = .default) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
@@ -109,7 +107,6 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         let totalW = filledWidth > 40 ? filledWidth : 600
         let padX: CGFloat = 20
         let contentW = max(220, totalW - padX * 2)
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         var y: CGFloat = 14
 
         // 1. Plain-language order sentence (`15 pt` bold)
@@ -227,7 +224,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         let pv = review.preview
         let tagView = rows.view("tag \(pv.caption)") { KeelTagView(text: pv.caption, tone: .info, theme: theme) }
         let tagSize = tagView.intrinsicContentSize
-        let tagX = isRTL ? (padX + contentW - tagSize.width) : padX
+        let tagX = padX
         tagView.frame = CGRect(x: tagX, y: y + 1, width: tagSize.width, height: tagSize.height)
         y += 17
 
@@ -434,14 +431,13 @@ private final class ReviewWrappedTextView: ReviewSpokenView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let align: NSTextAlignment = (theme.layoutDirection == .rightToLeft) ? .right : .left
         KeelTypography.drawWrapped(
             text,
             in: bounds,
             style: style,
             color: color,
             emphasized: emphasized,
-            alignment: align
+            alignment: .left
         )
     }
 }
@@ -480,28 +476,26 @@ private final class ReviewTypeDetailsWellView: ReviewSpokenView, KeelThemeable {
 
     override func draw(_ dirtyRect: NSRect) {
         KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let align: NSTextAlignment = isRTL ? .right : .left
         let labelW: CGFloat = 96
         let valW = max(60, bounds.width - 24 - labelW - 10)
         var y: CGFloat = 8
 
         for row in rows {
-            let labelX: CGFloat = isRTL ? (bounds.width - 12 - labelW) : 12
-            let valX: CGFloat = isRTL ? 12 : (12 + labelW + 10)
+            let labelX: CGFloat = 12
+            let valX: CGFloat = 12 + labelW + 10
             KeelTypography.drawSingleLine(
                 row.label,
                 in: CGRect(x: labelX, y: y, width: labelW, height: 16),
                 font: KeelTypography.font(.body),
                 color: theme.muted,
-                alignment: align
+                alignment: .left
             )
             let usedH = KeelTypography.drawWrapped(
                 row.value,
                 in: CGRect(x: valX, y: y, width: valW, height: 120),
                 style: .body,
                 color: theme.text,
-                alignment: align
+                alignment: .left
             )
             y += max(16, usedH) + 4
         }
@@ -732,7 +726,6 @@ private final class ReviewExerciseWellView: ReviewSpokenView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
         let inner = bounds.insetBy(dx: 10, dy: 8)
-        let align: NSTextAlignment = (theme.layoutDirection == .rightToLeft) ? .right : .left
         var y = inner.minY
         for row in rows {
             KeelTypography.drawSingleLine(
@@ -740,14 +733,14 @@ private final class ReviewExerciseWellView: ReviewSpokenView, KeelThemeable {
                 in: CGRect(x: inner.minX, y: y, width: inner.width, height: 16),
                 font: KeelTypography.font(.body, emphasized: true),
                 color: theme.text,
-                alignment: align
+                alignment: .left
             )
             y += 16
             for line in texts(row) {
                 let h = height(of: line.text, style: line.style, width: inner.width)
                 KeelTypography.drawWrapped(
                     line.text, in: CGRect(x: inner.minX, y: y + 3, width: inner.width, height: h),
-                    style: line.style, color: line.color, alignment: align
+                    style: line.style, color: line.color, alignment: .left
                 )
                 y += 3 + h
             }
@@ -836,20 +829,19 @@ private final class ReviewKeyValueRowView: ReviewSpokenView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         KeelTypography.drawSingleLine(
             label,
             in: bounds,
             font: KeelTypography.font(.body, emphasized: false, tabularDigits: false),
             color: theme.text,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
         KeelTypography.drawSingleLine(
             value,
             in: bounds,
             font: KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true),
             color: theme.text,
-            alignment: isRTL ? .left : .right
+            alignment: .right
         )
     }
 }
@@ -934,25 +926,17 @@ private final class ReviewRefusalCardView: KeelFlippedView, KeelThemeable {
     override func layout() {
         super.layout()
         guard !fixButtons.isEmpty else { return }
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let btnY = bounds.height - 8 - KeelControlSize.medium.height - cannotSendHeight(forWidth: bounds.width)
-        var cursorX: CGFloat = isRTL ? (bounds.width - 10) : 10
+        var cursorX: CGFloat = 10
         for btn in fixButtons {
             let bw = btn.intrinsicContentSize.width
-            if isRTL {
-                cursorX -= bw
-                btn.frame = CGRect(x: cursorX, y: btnY, width: bw, height: 24)
-                cursorX -= 6
-            } else {
-                btn.frame = CGRect(x: cursorX, y: btnY, width: bw, height: 24)
-                cursorX += bw + 6
-            }
+            btn.frame = CGRect(x: cursorX, y: btnY, width: bw, height: 24)
+            cursorX += bw + 6
         }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.dangerSoft)
-        let align: NSTextAlignment = (theme.layoutDirection == .rightToLeft) ? .right : .left
         let innerW = max(40, bounds.width - 20)
 
         KeelTypography.drawWrapped(
@@ -960,7 +944,7 @@ private final class ReviewRefusalCardView: KeelFlippedView, KeelThemeable {
             in: CGRect(x: 10, y: 8, width: innerW, height: max(20, bounds.height - 16)),
             style: .body,
             color: theme.danger,
-            alignment: align
+            alignment: .left
         )
 
         if let cannotSendText, !cannotSendText.isEmpty {
@@ -970,7 +954,7 @@ private final class ReviewRefusalCardView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: 10, y: bounds.height - 6 - height, width: innerW, height: height),
                 style: .callout,
                 color: theme.muted,
-                alignment: align
+                alignment: .left
             )
         }
     }
@@ -1021,22 +1005,21 @@ private final class ReviewSuggestedSizeView: ReviewSpokenView, KeelThemeable {
         super.layout()
         guard let useButton else { return }
         let bs = useButton.intrinsicContentSize
-        let x = (theme.layoutDirection == .rightToLeft) ? 10 : max(10, bounds.width - 10 - bs.width)
+        let x = max(10, bounds.width - 10 - bs.width)
         useButton.frame = CGRect(x: x, y: (bounds.height - bs.height) * 0.5, width: bs.width, height: bs.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let btnW = useButton?.frame.width ?? 0
-        let textX: CGFloat = isRTL ? (10 + (btnW > 0 ? btnW + 8 : 0)) : 10
+        let textX: CGFloat = 10
         let textW = max(0, bounds.width - 20 - (btnW > 0 ? btnW + 8 : 0))
         KeelTypography.drawSingleLine(
             text,
             in: CGRect(x: textX, y: 0, width: textW, height: bounds.height),
             font: KeelTypography.font(.body),
             color: theme.text,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
     }
 }
@@ -1116,8 +1099,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
             KeelDrawing.strokeRoundedRect(bounds, radius: 6, lineWidth: 1.0, color: theme.warningFill)
         }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let leadX: CGFloat = isRTL ? (bounds.width - 10 - 16) : 10
+        let leadX: CGFloat = 10
 
         if row.mustTick {
             let boxRect = CGRect(x: leadX, y: 6, width: 16, height: 16)
@@ -1132,7 +1114,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
                 KeelDrawing.drawFocusRing(boxRect, radius: 5, color: theme.focusRing)
             }
         } else {
-            let iconRect = CGRect(x: isRTL ? bounds.width - 10 - 13 : 10, y: 7.5, width: 13, height: 13)
+            let iconRect = CGRect(x: 10, y: 7.5, width: 13, height: 13)
             KeelDrawing.drawSymbol(
                 named: "exclamationmark.triangle",
                 in: iconRect,
@@ -1141,14 +1123,14 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
             )
         }
 
-        let textX = isRTL ? 10 : textInset
+        let textX = textInset
         let textW = max(40, bounds.width - 10 - textInset)
         KeelTypography.drawWrapped(
             row.text,
             in: CGRect(x: textX, y: 6, width: textW, height: max(16, bounds.height - 12)),
             style: .body,
             color: theme.text,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
     }
 }

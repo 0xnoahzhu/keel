@@ -27,7 +27,6 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             for chip in chipViews { chip.theme = theme }
             symbolField.theme = theme
             addButton.theme = theme
@@ -87,7 +86,6 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         )
 
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(sectionTitle)
@@ -226,12 +224,11 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
             availableWidth: Double(availW)
         )
         let positions = layoutModel.positions(order: Array(allWidths.indices))
-        let isRTL = (theme.layoutDirection == .rightToLeft)
 
         func rect(at index: Int, itemH: CGFloat) -> CGRect {
             let pt = positions[index]
             let w = CGFloat(allWidths[index])
-            let x: CGFloat = isRTL ? (totalWidth - padX - CGFloat(pt.x) - w) : (padX + CGFloat(pt.x))
+            let x: CGFloat = padX + CGFloat(pt.x)
             let y = topY + CGFloat(pt.y) + (lineH - itemH) * 0.5
             return CGRect(x: x, y: y, width: w, height: itemH)
         }
@@ -252,9 +249,6 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         restingFieldFrame = computed.field
         restingAddFrame = computed.add
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let dirSign: CGFloat = isRTL ? -1 : 1
-
         if let drag = viewModel.stripDrag, computed.chips.indices.contains(drag.from) {
             let shifts = computed.layout.offsets(from: drag.from, to: drag.to)
             for (idx, chip) in chipViews.enumerated() where idx < computed.chips.count {
@@ -267,13 +261,13 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
                     chip.isLifted = (idx == drag.from)
                     chip.alphaValue = 1.0
                     let shift = shifts[idx]
-                    chip.frame = computed.chips[idx].offsetBy(dx: CGFloat(shift.x) * dirSign, dy: CGFloat(shift.y))
+                    chip.frame = computed.chips[idx].offsetBy(dx: CGFloat(shift.x), dy: CGFloat(shift.y))
                 }
             }
             let fieldShift = shifts[chipViews.count]
             let addShift = shifts[chipViews.count + 1]
-            symbolField.frame = computed.field.offsetBy(dx: CGFloat(fieldShift.x) * dirSign, dy: CGFloat(fieldShift.y))
-            addButton.frame = computed.add.offsetBy(dx: CGFloat(addShift.x) * dirSign, dy: CGFloat(addShift.y))
+            symbolField.frame = computed.field.offsetBy(dx: CGFloat(fieldShift.x), dy: CGFloat(fieldShift.y))
+            addButton.frame = computed.add.offsetBy(dx: CGFloat(addShift.x), dy: CGFloat(addShift.y))
         } else {
             for (idx, chip) in chipViews.enumerated() where idx < computed.chips.count {
                 chip.isLifted = false
@@ -367,12 +361,11 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         press.currentDelta = CGPoint(x: dx, y: dy)
         activePress = press
 
-        let readingDX = (theme.layoutDirection == .rightToLeft) ? -Double(dx) : Double(dx)
         let box = ChartBox(x: 0, y: 0, width: Double(bounds.width), height: Double(bounds.height))
         let outside = MarketStripChipLayout.isOutside(pointer: ChartPoint(x: Double(pt.x), y: Double(pt.y)), box: box)
         viewModel.dragStripChip(
             from: press.sourceIndex,
-            dx: readingDX,
+            dx: Double(dx),
             dy: Double(dy),
             layout: press.layout,
             isOutside: outside
@@ -410,8 +403,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
             height: 24,
             availableWidth: Double(max(120, bounds.width - 20))
         )
-        let readingDX = (theme.layoutDirection == .rightToLeft) ? -Double(dx) : Double(dx)
-        viewModel.dragStripChip(from: sourceIndex, dx: readingDX, dy: Double(dy), layout: chipLayout, isOutside: false)
+        viewModel.dragStripChip(from: sourceIndex, dx: Double(dx), dy: Double(dy), layout: chipLayout, isOutside: false)
         await viewModel.dropStripChip()
     }
 
@@ -458,30 +450,22 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
 
         PanelLook.drawBox(rect, isHighlighted: isHighlightedSection, theme: theme)
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let titleFont = KeelTypography.font(.body)
         let countFont = KeelTypography.font(.body)
         let titleW = KeelTypography.measureSingleLine(sectionTitle, font: titleFont).width
         let countW = KeelTypography.measureSingleLine(currentEditor.countText, font: countFont).width
 
-        if isRTL {
-            let titleRect = CGRect(x: rect.maxX - 10 - titleW, y: 8, width: titleW, height: 16)
-            KeelTypography.drawSingleLine(sectionTitle, in: titleRect, font: titleFont, color: theme.text, alignment: .right)
-            let countRect = CGRect(x: titleRect.minX - 6 - countW, y: 8, width: countW, height: 16)
-            KeelTypography.drawSingleLine(currentEditor.countText, in: countRect, font: countFont, color: theme.muted, alignment: .right)
-        } else {
-            let titleRect = CGRect(x: 10, y: 8, width: titleW, height: 16)
-            KeelTypography.drawSingleLine(sectionTitle, in: titleRect, font: titleFont, color: theme.text, alignment: .left)
-            let countRect = CGRect(x: titleRect.maxX + 4, y: 8, width: countW, height: 16)
-            KeelTypography.drawSingleLine(currentEditor.countText, in: countRect, font: countFont, color: theme.muted, alignment: .left)
-        }
+        let titleRect = CGRect(x: 10, y: 8, width: titleW, height: 16)
+        KeelTypography.drawSingleLine(sectionTitle, in: titleRect, font: titleFont, color: theme.text, alignment: .left)
+        let countRect = CGRect(x: titleRect.maxX + 4, y: 8, width: countW, height: 16)
+        KeelTypography.drawSingleLine(currentEditor.countText, in: countRect, font: countFont, color: theme.muted, alignment: .left)
 
         KeelTypography.drawSingleLine(
             hintLine,
             in: hintRect,
             font: KeelTypography.font(.subheadline, tabularDigits: false),
             color: isTypedSymbolRefused ? theme.danger : theme.muted,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
     }
 }

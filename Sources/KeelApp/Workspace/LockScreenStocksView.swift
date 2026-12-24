@@ -10,7 +10,6 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             listBoxView.theme = theme
             plusButton.theme = theme
             minusButton.theme = theme
@@ -47,7 +46,6 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
@@ -150,14 +148,8 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         listBoxView.frame = CGRect(x: 6, y: listY, width: max(0, w - 12), height: listH)
 
         let barY = listY + listH
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        if isRTL {
-            plusButton.frame = CGRect(x: w - 6 - 26, y: barY + 2, width: 26, height: 24)
-            minusButton.frame = CGRect(x: w - 6 - 26 - 5 - 26, y: barY + 2, width: 26, height: 24)
-        } else {
-            plusButton.frame = CGRect(x: 6, y: barY + 2, width: 26, height: 24)
-            minusButton.frame = CGRect(x: 6 + 26 + 5, y: barY + 2, width: 26, height: 24)
-        }
+        plusButton.frame = CGRect(x: 6, y: barY + 2, width: 26, height: 24)
+        minusButton.frame = CGRect(x: 6 + 26 + 5, y: barY + 2, width: 26, height: 24)
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -167,23 +159,20 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         let cardRect = CGRect(x: 0, y: 0, width: w, height: cardHeight)
         PanelLook.drawBox(cardRect, theme: theme)
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let align: NSTextAlignment = isRTL ? .right : .left
-
         // 1. Built-in row
         KeelTypography.drawSingleLine(
             viewModel.builtInTitle,
             in: CGRect(x: 10, y: 9, width: max(0, w - 20), height: 16),
             font: KeelTypography.font(.body, tabularDigits: false),
             color: theme.text,
-            alignment: align
+            alignment: .left
         )
         KeelTypography.drawSingleLine(
             viewModel.builtInText,
             in: CGRect(x: 10, y: 28, width: max(0, w - 20), height: 15),
             font: KeelTypography.font(.callout),
             color: theme.muted,
-            alignment: align
+            alignment: .left
         )
 
         // Hairline between Built-in and Added by You
@@ -195,12 +184,12 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
             in: CGRect(x: 10, y: builtInSectionHeight + 11, width: max(0, w - 20), height: 16),
             font: KeelTypography.font(.body, tabularDigits: false),
             color: theme.text,
-            alignment: align
+            alignment: .left
         )
 
         // 3. Bottom `+ | −` bar divider and `2 of 20` count
         let barY = builtInSectionHeight + ownHeaderHeight + listBoxView.preferredHeight
-        let divX: CGFloat = isRTL ? (w - 6 - 26 - 2.5) : (6 + 26 + 2.5)
+        let divX: CGFloat = 6 + 26 + 2.5
         let barDiv = NSBezierPath()
         barDiv.lineWidth = 1.0
         barDiv.move(to: CGPoint(x: divX, y: barY + 7))
@@ -211,15 +200,13 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         // While its list is open the plus lies on the grey of a row.
         if viewModel.isSearchOpen { KeelDrawing.fillRoundedRect(plusButton.frame, radius: plusButton.sizeStyle.cornerRadius, color: theme.hoverOverlay) }
 
-        let countRect: CGRect = isRTL
-            ? CGRect(x: 12, y: barY + 2, width: 140, height: 24)
-            : CGRect(x: max(80, w - 152), y: barY + 2, width: 140, height: 24)
+        let countRect = CGRect(x: max(80, w - 152), y: barY + 2, width: 140, height: 24)
         KeelTypography.drawSingleLine(
             viewModel.countText,
             in: countRect,
             font: KeelTypography.font(.callout),
             color: theme.muted,
-            alignment: isRTL ? .left : .right
+            alignment: .right
         )
 
         // 4. Optional offline / 20-symbol limit status line
@@ -232,7 +219,7 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: 10, y: lineTop + 8, width: max(0, w - 20), height: 16),
                 font: KeelTypography.font(.callout, tabularDigits: false),
                 color: theme.text,
-                alignment: align
+                alignment: .left
             )
         }
 
@@ -242,7 +229,7 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
             in: CGRect(x: 0, y: cardHeight + 8, width: w, height: 14),
             font: KeelTypography.font(.subheadline, tabularDigits: false),
             color: theme.muted,
-            alignment: align
+            alignment: .left
         )
     }
 }
@@ -359,7 +346,6 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let symFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold)
         let nameFont = KeelTypography.font(.body, tabularDigits: false)
         let exFont = KeelTypography.font(.callout, tabularDigits: false)
@@ -386,31 +372,17 @@ public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
             }
 
             let exW = ceil(KeelTypography.measureSingleLine(row.exchange, font: exFont).width) + 4
-            if isRTL {
-                let symRect = CGRect(x: rRect.maxX - 8 - 54, y: rRect.minY, width: 54, height: rRect.height)
-                let exRect = CGRect(x: rRect.minX + 8, y: rRect.minY, width: exW, height: rRect.height)
-                let nameRect = CGRect(
-                    x: exRect.maxX + 10,
-                    y: rRect.minY,
-                    width: max(0, symRect.minX - 10 - (exRect.maxX + 10)),
-                    height: rRect.height
-                )
-                KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: symColor, alignment: .right)
-                KeelTypography.drawSingleLine(row.name, in: nameRect, font: nameFont, color: secondaryColor, alignment: .right)
-                KeelTypography.drawSingleLine(row.exchange, in: exRect, font: exFont, color: secondaryColor, alignment: .left)
-            } else {
-                let symRect = CGRect(x: rRect.minX + 8, y: rRect.minY, width: 54, height: rRect.height)
-                let exRect = CGRect(x: rRect.maxX - 8 - exW, y: rRect.minY, width: exW, height: rRect.height)
-                let nameRect = CGRect(
-                    x: symRect.maxX + 10,
-                    y: rRect.minY,
-                    width: max(0, exRect.minX - 10 - (symRect.maxX + 10)),
-                    height: rRect.height
-                )
-                KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: symColor, alignment: .left)
-                KeelTypography.drawSingleLine(row.name, in: nameRect, font: nameFont, color: secondaryColor, alignment: .left)
-                KeelTypography.drawSingleLine(row.exchange, in: exRect, font: exFont, color: secondaryColor, alignment: .right)
-            }
+            let symRect = CGRect(x: rRect.minX + 8, y: rRect.minY, width: 54, height: rRect.height)
+            let exRect = CGRect(x: rRect.maxX - 8 - exW, y: rRect.minY, width: exW, height: rRect.height)
+            let nameRect = CGRect(
+                x: symRect.maxX + 10,
+                y: rRect.minY,
+                width: max(0, exRect.minX - 10 - (symRect.maxX + 10)),
+                height: rRect.height
+            )
+            KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: symColor, alignment: .left)
+            KeelTypography.drawSingleLine(row.name, in: nameRect, font: nameFont, color: secondaryColor, alignment: .left)
+            KeelTypography.drawSingleLine(row.exchange, in: exRect, font: exFont, color: secondaryColor, alignment: .right)
         }
     }
 }
@@ -422,7 +394,6 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             searchField.theme = theme
             resultsView.theme = theme
             needsLayout = true
@@ -448,7 +419,6 @@ public final class LockStocksSearchPopoverContentView: KeelFlippedView, KeelThem
         )
         self.resultsView = SearchResultsDocumentView(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         searchField.onTextChanged = { [weak self] text in
             guard let self else { return }
@@ -625,7 +595,6 @@ private final class SearchResultsDocumentView: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width
         guard w > 0 else { return }
-        let isRTL = (theme.layoutDirection == .rightToLeft)
 
         switch state {
         case .hint(let msg), .searching(let msg), .message(let msg):
@@ -634,7 +603,7 @@ private final class SearchResultsDocumentView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: 7, y: 4, width: max(0, w - 14), height: 20),
                 font: KeelTypography.font(.callout, tabularDigits: false),
                 color: theme.glassSecondaryInk,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
 
         case .results(let rows):
@@ -660,31 +629,17 @@ private final class SearchResultsDocumentView: KeelFlippedView, KeelThemeable {
                 }
 
                 let trailW = ceil(KeelTypography.measureSingleLine(row.trailingText, font: trailFont).width) + 4
-                if isRTL {
-                    let symRect = CGRect(x: rRect.maxX - 7 - 54, y: rRect.minY, width: 54, height: rowH)
-                    let trailRect = CGRect(x: rRect.minX + 7, y: rRect.minY, width: trailW, height: rowH)
-                    let nameRect = CGRect(
-                        x: trailRect.maxX + 8,
-                        y: rRect.minY,
-                        width: max(0, symRect.minX - 8 - (trailRect.maxX + 8)),
-                        height: rowH
-                    )
-                    KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: symColor, alignment: .right)
-                    KeelTypography.drawSingleLine(row.name, in: nameRect, font: nameFont, color: secColor, alignment: .right)
-                    KeelTypography.drawSingleLine(row.trailingText, in: trailRect, font: trailFont, color: secColor, alignment: .left)
-                } else {
-                    let symRect = CGRect(x: rRect.minX + 7, y: rRect.minY, width: 54, height: rowH)
-                    let trailRect = CGRect(x: rRect.maxX - 7 - trailW, y: rRect.minY, width: trailW, height: rowH)
-                    let nameRect = CGRect(
-                        x: symRect.maxX + 8,
-                        y: rRect.minY,
-                        width: max(0, trailRect.minX - 8 - (symRect.maxX + 8)),
-                        height: rowH
-                    )
-                    KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: symColor, alignment: .left)
-                    KeelTypography.drawSingleLine(row.name, in: nameRect, font: nameFont, color: secColor, alignment: .left)
-                    KeelTypography.drawSingleLine(row.trailingText, in: trailRect, font: trailFont, color: secColor, alignment: .right)
-                }
+                let symRect = CGRect(x: rRect.minX + 7, y: rRect.minY, width: 54, height: rowH)
+                let trailRect = CGRect(x: rRect.maxX - 7 - trailW, y: rRect.minY, width: trailW, height: rowH)
+                let nameRect = CGRect(
+                    x: symRect.maxX + 8,
+                    y: rRect.minY,
+                    width: max(0, trailRect.minX - 8 - (symRect.maxX + 8)),
+                    height: rowH
+                )
+                KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: symColor, alignment: .left)
+                KeelTypography.drawSingleLine(row.name, in: nameRect, font: nameFont, color: secColor, alignment: .left)
+                KeelTypography.drawSingleLine(row.trailingText, in: trailRect, font: trailFont, color: secColor, alignment: .right)
             }
         }
     }

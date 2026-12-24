@@ -181,8 +181,8 @@ final class AlertSentenceRowView: AlertsSurfaceView {
         var placedWords: [(String, CGRect)] = []
         _ = arrange(
             width: bounds.width,
-            placeWord: { placedWords.append(($0, self.leading($1))) },
-            placeView: { $0.frame = self.leading($1) }
+            placeWord: { placedWords.append(($0, $1)) },
+            placeView: { $0.frame = $1 }
         )
         words = placedWords
         needsDisplay = true
@@ -248,7 +248,7 @@ final class AlertSentenceRowView: AlertsSurfaceView {
                 in: word.frame,
                 font: Self.wordFont,
                 color: theme.text,
-                alignment: isRightToLeft ? .right : .left,
+                alignment: .left,
                 lineBreakMode: .byClipping
             )
         }
@@ -354,7 +354,7 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     }
 
     private var box: CGRect {
-        leading(CGRect(x: 0, y: (bounds.height - Self.boxHeight) * 0.5, width: boxWidth, height: Self.boxHeight))
+        CGRect(x: 0, y: (bounds.height - Self.boxHeight) * 0.5, width: boxWidth, height: Self.boxHeight)
     }
 
     override func layout() {
@@ -378,10 +378,10 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
         let suffixX = boxWidth + Self.gap + Self.stepperSize.width + Self.gap
         KeelTypography.drawSingleLine(
             suffix,
-            in: leading(CGRect(x: suffixX, y: 0, width: suffixWidth, height: bounds.height)),
+            in: CGRect(x: suffixX, y: 0, width: suffixWidth, height: bounds.height),
             font: Self.suffixFont,
             color: theme.text,
-            alignment: isRightToLeft ? .right : .left,
+            alignment: .left,
             lineBreakMode: .byClipping
         )
     }

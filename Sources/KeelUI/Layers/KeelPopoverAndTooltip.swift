@@ -169,7 +169,6 @@ public final class KeelPopoverView: NSView, KeelThemeable, KeelGlassGround {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             contentView.applyKeelTheme(theme.onGlass)
             needsLayout = true
         }
@@ -198,7 +197,6 @@ public final class KeelPopoverView: NSView, KeelThemeable, KeelGlassGround {
         self.onCancel = onCancel
         self.surface = KeelLayerSurfaceView(kind: .popover, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(surface)
         addSubview(contentView)
         setAccessibilityElement(true)

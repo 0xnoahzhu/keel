@@ -913,7 +913,6 @@ public final class OptionChainViewController: NSViewController {
         guard bounds.width > 0, bounds.height > 0 else { return }
 
         let split = isSplitVisible
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let sideW: CGFloat = split ? StrategyBuilderView.paneWidth : 0
         let mainW = currentChainColumnWidth
         if mainW != laidOutChainWidth {
@@ -922,8 +921,8 @@ public final class OptionChainViewController: NSViewController {
             viewModel.revealExpiry(width: Double(mainW))
             expiryStripView.strip = viewModel.expiryStrip(width: Double(mainW))
         }
-        let mainX: CGFloat = (split && isRTL) ? sideW : 0
-        let sideX: CGFloat = isRTL ? 0 : mainW
+        let mainX: CGFloat = 0
+        let sideX: CGFloat = mainW
 
         strategyBuilderView.isHidden = !split
         if split {
@@ -1016,7 +1015,6 @@ public final class OptionChainViewController: NSViewController {
 private final class OptionChainSurfaceView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -1026,7 +1024,6 @@ private final class OptionChainSurfaceView: KeelFlippedView, KeelThemeable {
     init(accessibilityTitle: String, theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(accessibilityTitle)
@@ -1062,7 +1059,6 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             buySharesButton.theme = theme
             sellSharesButton.theme = theme
             needsLayout = true
@@ -1108,7 +1104,6 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         buySharesButton.customToolTip = buySharesHelp
         sellSharesButton.customToolTip = sellSharesHelp
@@ -1201,18 +1196,12 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
     override func layout() {
         super.layout()
         guard isTradable else { return }
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let buyS = buySharesButton.intrinsicContentSize
         let sellS = sellSharesButton.intrinsicContentSize
         let y: CGFloat = 7 + (28 - buyS.height) * 0.5 + buttonLineHeight(forWidth: bounds.width)
 
-        if isRTL {
-            sellSharesButton.frame = CGRect(x: 12, y: y, width: sellS.width, height: sellS.height)
-            buySharesButton.frame = CGRect(x: 12 + sellS.width + 8, y: y, width: buyS.width, height: buyS.height)
-        } else {
-            sellSharesButton.frame = CGRect(x: bounds.width - 12 - sellS.width, y: y, width: sellS.width, height: sellS.height)
-            buySharesButton.frame = CGRect(x: sellSharesButton.frame.minX - 8 - buyS.width, y: y, width: buyS.width, height: buyS.height)
-        }
+        sellSharesButton.frame = CGRect(x: bounds.width - 12 - sellS.width, y: y, width: sellS.width, height: sellS.height)
+        buySharesButton.frame = CGRect(x: sellSharesButton.frame.minX - 8 - buyS.width, y: y, width: buyS.width, height: buyS.height)
     }
 
     // MARK: The Figures of the Second Line (`.op-h2`)
@@ -1466,7 +1455,6 @@ private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             columnsButton.theme = theme
             needsLayout = true
             needsDisplay = true
@@ -1496,7 +1484,6 @@ private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         columnsButton.customToolTip = columnsHelp
         columnsButton.onAction = { [weak self] in
             self?.onToggleColumns?()
@@ -1562,8 +1549,7 @@ private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
     override func layout() {
         super.layout()
         let size = columnsButton.intrinsicContentSize
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let x = isRTL ? 12 : (bounds.width - 12 - size.width)
+        let x = bounds.width - 12 - size.width
         columnsButton.frame = CGRect(x: x, y: (bounds.height - size.height) * 0.5, width: size.width, height: size.height)
     }
 

@@ -170,7 +170,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
                 theme = active
                 return
             }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             sidebarView.theme = theme
             noteBarView?.theme = theme
             formDocumentView.applyKeelTheme(theme)
@@ -213,7 +212,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         self.theme = theme
         self.sidebarView = SettingsSidebarView(theme: theme)
         super.init(frame: CGRect(origin: .zero, size: SettingsWindowController.preferredWindowSize))
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
@@ -626,13 +624,10 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         guard rect.width > 0, rect.height > 0 else { return }
 
         let sidebarW: CGFloat = 200
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let mainX: CGFloat = isRTL ? 0 : sidebarW
+        let mainX: CGFloat = sidebarW
         let mainW = max(0, rect.width - sidebarW)
 
-        sidebarView.frame = isRTL
-            ? CGRect(x: rect.width - sidebarW, y: 1, width: sidebarW - 1, height: rect.height - 2)
-            : CGRect(x: 1, y: 1, width: sidebarW - 1, height: rect.height - 2)
+        sidebarView.frame = CGRect(x: 1, y: 1, width: sidebarW - 1, height: rect.height - 2)
 
         var contentY: CGFloat = 42
         if let noteBarView {
@@ -698,14 +693,11 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         rect.fill()
 
         let sidebarW: CGFloat = 200
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let sideRect = isRTL
-            ? CGRect(x: rect.width - sidebarW, y: 0, width: sidebarW, height: rect.height)
-            : CGRect(x: 0, y: 0, width: sidebarW, height: rect.height)
+        let sideRect = CGRect(x: 0, y: 0, width: sidebarW, height: rect.height)
         theme.sidebarBackground.setFill()
         sideRect.fill()
 
-        let dividerX = isRTL ? (rect.width - sidebarW + 0.5) : (sidebarW - 0.5)
+        let dividerX = sidebarW - 0.5
         let div = NSBezierPath()
         div.lineWidth = 1.0
         div.move(to: CGPoint(x: dividerX, y: 0))
@@ -713,7 +705,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         theme.line.setStroke()
         div.stroke()
 
-        let mainX: CGFloat = isRTL ? 0 : sidebarW
+        let mainX: CGFloat = sidebarW
         let mainW = max(0, rect.width - sidebarW)
         let titleRect = CGRect(x: mainX + 20, y: 16, width: max(0, mainW - 40), height: 20)
         KeelTypography.drawSingleLine(
@@ -721,7 +713,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
             in: titleRect,
             font: PanelLook.titleFont,
             color: theme.text,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
 
         NSGraphicsContext.restoreGraphicsState()
@@ -803,27 +795,22 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
             )
         }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         for (idx, pane) in panes.enumerated() {
             let rRect = rowRect(at: idx)
             if pane.isSelected {
                 KeelDrawing.fillRoundedRect(rRect, radius: 7.5, color: theme.selectedRowOverlay)
             }
 
-            let iconBox = isRTL
-                ? CGRect(x: rRect.maxX - 29, y: rRect.midY - 10, width: 20, height: 20)
-                : CGRect(x: rRect.minX + 9, y: rRect.midY - 10, width: 20, height: 20)
+            let iconBox = CGRect(x: rRect.minX + 9, y: rRect.midY - 10, width: 20, height: 20)
             SettingsPaneIcons.draw(pane.id, in: iconBox, color: theme.accent)
 
-            let textRect = isRTL
-                ? CGRect(x: rRect.minX + 8, y: rRect.minY, width: max(0, iconBox.minX - 7.5 - (rRect.minX + 8)), height: rRect.height)
-                : CGRect(x: iconBox.maxX + 7.5, y: rRect.minY, width: max(0, rRect.maxX - 8 - (iconBox.maxX + 7.5)), height: rRect.height)
+            let textRect = CGRect(x: iconBox.maxX + 7.5, y: rRect.minY, width: max(0, rRect.maxX - 8 - (iconBox.maxX + 7.5)), height: rRect.height)
             KeelTypography.drawSingleLine(
                 pane.title,
                 in: textRect,
                 font: KeelTypography.systemFont(ofSize: 13, weight: pane.isSelected ? .semibold : .regular, tabularDigits: false),
                 color: theme.text,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
         }
     }
@@ -872,7 +859,7 @@ private final class SectionTitleView: KeelFlippedView, KeelThemeable {
             in: bounds,
             font: KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false),
             color: theme.muted,
-            alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+            alignment: .left
         )
     }
 }
@@ -926,12 +913,9 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
     }
 
     private func cardSlotRect(at index: Int) -> CGRect {
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let slotW: CGFloat = 76
         let gap: CGFloat = 18
-        let x = isRTL
-            ? (bounds.width - 14 - slotW - CGFloat(index) * (slotW + gap))
-            : (14 + CGFloat(index) * (slotW + gap))
+        let x = 14 + CGFloat(index) * (slotW + gap)
         return CGRect(x: x, y: 12, width: slotW, height: 70)
     }
 
@@ -996,13 +980,12 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
             )
         }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         KeelTypography.drawSingleLine(
             helpText,
             in: CGRect(x: 14, y: 90, width: max(0, rect.width - 28), height: 14),
             font: KeelTypography.font(.subheadline, tabularDigits: false),
             color: theme.muted,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
     }
 
@@ -1030,7 +1013,6 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 theme = active
                 return
             }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             for entry in rowControls {
                 entry.primaryView?.applyKeelTheme(theme)
             }
@@ -1063,7 +1045,6 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         self.onUserActivity = onUserActivity
         self.onOpenPopUpMenu = onOpenPopUpMenu
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         buildRowControls()
     }
 
@@ -1425,14 +1406,13 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         let w = bounds.width
         guard w > 0 else { return }
         let rects = computeRowRects(forWidth: w)
-        let isRTL = (theme.layoutDirection == .rightToLeft)
 
         for idx in rowControls.indices where idx < rects.count {
             rowControls[idx].rowFrame = rects[idx]
             if let ctl = rowControls[idx].primaryView {
                 let cw = controlWidth(for: rowControls[idx])
                 let ch = controlHeight(for: rowControls[idx])
-                let cx = isRTL ? 10 : (w - 10 - cw)
+                let cx = w - 10 - cw
                 let cy = rects[idx].midY - ch * 0.5
                 ctl.frame = CGRect(x: cx, y: cy, width: cw, height: ch)
                 // It is the label of its line.
@@ -1447,9 +1427,6 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
 
         PanelLook.drawBox(rect, isHighlighted: isHighlighted, theme: theme)
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let align: NSTextAlignment = isRTL ? .right : .left
-
         for (idx, entry) in rowControls.enumerated() {
             let rRect = entry.rowFrame
             if idx > 0 {
@@ -1459,24 +1436,19 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             let ctlW = Self.isLogin(entry) ? 0 : controlWidth(for: entry)
             // A value stands nearer to its button than a label does.
             let gap: CGFloat = (entry.secondaryInfoText ?? "").isEmpty ? 8 : 6
-            var trailingLimitX: CGFloat = isRTL ? (10 + (ctlW > 0 ? ctlW + gap : 0)) : (rect.width - 10 - (ctlW > 0 ? ctlW + gap : 0))
+            var trailingLimitX: CGFloat = rect.width - 10 - (ctlW > 0 ? ctlW + gap : 0)
 
             if let secText = entry.secondaryInfoText, !secText.isEmpty {
                 let secFont = KeelTypography.font(.body)
                 let secW = ceil(KeelTypography.measureSingleLine(secText, font: secFont).width) + 2
                 let secRect: CGRect
-                if isRTL {
-                    secRect = CGRect(x: trailingLimitX, y: rRect.minY, width: secW, height: rRect.height)
-                    trailingLimitX = secRect.maxX + 10
-                } else {
-                    secRect = CGRect(x: trailingLimitX - secW, y: rRect.minY, width: secW, height: rRect.height)
-                    trailingLimitX = secRect.minX - 10
-                }
-                KeelTypography.drawSingleLine(secText, in: secRect, font: secFont, color: theme.muted, alignment: isRTL ? .left : .right)
+                secRect = CGRect(x: trailingLimitX - secW, y: rRect.minY, width: secW, height: rRect.height)
+                trailingLimitX = secRect.minX - 10
+                KeelTypography.drawSingleLine(secText, in: secRect, font: secFont, color: theme.muted, alignment: .right)
             }
 
-            let textX: CGFloat = isRTL ? trailingLimitX : 10
-            let textW: CGFloat = isRTL ? max(0, rect.width - 10 - trailingLimitX) : max(0, trailingLimitX - 10)
+            let textX: CGFloat = 10
+            let textW: CGFloat = max(0, trailingLimitX - 10)
             let isStatement = (entry.row.control == .statement)
 
             if let help = entry.row.help, !help.isEmpty {
@@ -1488,7 +1460,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                     style: .body,
                     color: theme.text,
                     emphasized: isStatement,
-                    alignment: align
+                    alignment: .left
                 )
                 KeelTypography.drawWrapped(
                     help,
@@ -1496,7 +1468,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                     style: .subheadline,
                     color: theme.muted,
                     emphasized: isStatement,
-                    alignment: align
+                    alignment: .left
                 )
             } else {
                 KeelTypography.drawSingleLine(
@@ -1504,7 +1476,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                     in: CGRect(x: textX, y: rRect.minY, width: textW, height: rRect.height),
                     font: KeelTypography.font(.body, emphasized: isStatement),
                     color: theme.text,
-                    alignment: align
+                    alignment: .left
                 )
             }
         }
@@ -1526,7 +1498,6 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
                 theme = active
                 return
             }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             for rowSwitches in switchMatrix {
                 for sw in rowSwitches { sw.theme = theme }
             }
@@ -1552,7 +1523,6 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
         self.theme = theme
         self.onToggle = onToggle
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         for (rowIndex, row) in rows.enumerated() {
             var switches: [KeelSwitch] = []
@@ -1628,13 +1598,8 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
     }
 
     private func columnCenterX(colIndex: Int, totalWidth: CGFloat) -> CGFloat {
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let count = CGFloat(columns.count)
-        if isRTL {
-            return 10 + CGFloat(colIndex) * (colWidth + colGap) + colWidth * 0.5
-        } else {
-            return totalWidth - 10 - (count - CGFloat(colIndex) - 1) * (colWidth + colGap) - colWidth * 0.5
-        }
+        return totalWidth - 10 - (count - CGFloat(colIndex) - 1) * (colWidth + colGap) - colWidth * 0.5
     }
 
     override func layout() {
@@ -1670,21 +1635,18 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
             )
         }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         for (rIdx, row) in rows.enumerated() where rIdx < rowFrames.count {
             let rRect = rowFrames[rIdx]
             PanelLook.drawSeparator(atY: rRect.minY - 1, width: rect.width, theme: theme)
 
-            let labelRect: CGRect = isRTL
-                ? CGRect(x: 10 + columnsWidth, y: rRect.minY + 8, width: max(0, rect.width - 20 - columnsWidth), height: rRect.height - 16)
-                : CGRect(x: 10, y: rRect.minY + 8, width: max(0, rect.width - 20 - columnsWidth), height: rRect.height - 16)
+            let labelRect = CGRect(x: 10, y: rRect.minY + 8, width: max(0, rect.width - 20 - columnsWidth), height: rRect.height - 16)
             if rRect.height <= 36 {
                 KeelTypography.drawSingleLine(
                     row.title,
                     in: CGRect(x: labelRect.minX, y: rRect.minY, width: labelRect.width, height: rRect.height),
                     font: KeelTypography.font(.body, tabularDigits: false),
                     color: theme.text,
-                    alignment: isRTL ? .right : .left
+                    alignment: .left
                 )
             } else {
                 KeelTypography.drawWrapped(
@@ -1692,7 +1654,7 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
                     in: labelRect,
                     style: .body,
                     color: theme.text,
-                    alignment: isRTL ? .right : .left
+                    alignment: .left
                 )
             }
         }

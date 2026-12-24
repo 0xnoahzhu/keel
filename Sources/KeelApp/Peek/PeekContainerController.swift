@@ -597,7 +597,6 @@ public final class PeekContainerController: NSViewController {
 internal final class PeekRootHostView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -621,7 +620,6 @@ internal final class PeekRootHostView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
     }
 
     @available(*, unavailable)
@@ -734,7 +732,6 @@ public final class PeekCardSurfaceView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -744,7 +741,6 @@ public final class PeekCardSurfaceView: KeelFlippedView, KeelThemeable {
     public init(theme: KeelTheme = .default) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }

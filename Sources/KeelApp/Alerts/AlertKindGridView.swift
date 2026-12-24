@@ -83,7 +83,7 @@ final class AlertKindGridView: AlertsSurfaceView {
     override func layout() {
         super.layout()
         _ = arrange(width: bounds.width) { view, frame in
-            view.frame = self.leading(frame)
+            view.frame = frame
         }
     }
 
@@ -193,8 +193,8 @@ final class AlertKindButtonView: AlertsSurfaceView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let item, let context = NSGraphicsContext.current?.cgContext else { return }
-        let joinsLeft = !stacks && (isRightToLeft ? joinsNext : joinsPrevious)
-        let joinsRight = !stacks && (isRightToLeft ? joinsPrevious : joinsNext)
+        let joinsLeft = !stacks && joinsPrevious
+        let joinsRight = !stacks && joinsNext
         let shape = Self.shape(bounds, radius: 6, squareLeft: joinsLeft, squareRight: joinsRight)
 
         context.saveGState()

@@ -16,7 +16,6 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             confirmationField.theme = theme
             cancelButton.theme = theme
             resetButton.theme = theme
@@ -57,7 +56,6 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
         super.init(frame: .zero)
         confirmationField.textSize = 12
         (cancelButton.titleSize, resetButton.titleSize) = (12, 12)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
         setAccessibilityLabel(form.title)
@@ -150,13 +148,8 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
 
         let gap: CGFloat = 8
         let btnW = floor((card.width - 36 - gap) * 0.5)
-        if theme.layoutDirection == .rightToLeft {
-            resetButton.frame = CGRect(x: card.minX + 18, y: btnY, width: btnW, height: btnH)
-            cancelButton.frame = CGRect(x: card.minX + 18 + btnW + gap, y: btnY, width: btnW, height: btnH)
-        } else {
-            cancelButton.frame = CGRect(x: card.minX + 18, y: btnY, width: btnW, height: btnH)
-            resetButton.frame = CGRect(x: card.minX + 18 + btnW + gap, y: btnY, width: btnW, height: btnH)
-        }
+        cancelButton.frame = CGRect(x: card.minX + 18, y: btnY, width: btnW, height: btnH)
+        resetButton.frame = CGRect(x: card.minX + 18 + btnW + gap, y: btnY, width: btnW, height: btnH)
     }
 
     /// What the reset clears and keeps is drawn; VoiceOver reads it here, before the field.

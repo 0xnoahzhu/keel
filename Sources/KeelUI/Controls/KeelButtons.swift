@@ -84,7 +84,6 @@ public final class KeelButton: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -118,7 +117,6 @@ public final class KeelButton: NSView, KeelThemeable {
         self.theme = theme
         self.onAction = onAction
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(resolvedAccessibilityLabel)
@@ -640,7 +638,6 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             glassView.theme = theme
             rebuildButtons()
         }
@@ -680,7 +677,6 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(glassView)
         setAccessibilityRole(.group)
         rebuildButtons()

@@ -793,7 +793,6 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             clearButton.theme = theme
             closeButton.theme = theme
             reviewButton.theme = theme
@@ -869,7 +868,6 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         self.confirmFace = ConfirmFaceView(theme: theme)
 
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
 
@@ -1182,25 +1180,17 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let bodyH = max(0, card.height - headerH - footerH)
         let leftW = min(OrderLeftChartAndBookView.columnWidth, floor(card.width * 0.44))
         let rightW = max(0, card.width - leftW)
-        let isRTL = (theme.layoutDirection == .rightToLeft)
 
-        if isRTL {
-            leftColumnView.frame = CGRect(x: card.maxX - leftW, y: bodyY, width: leftW, height: bodyH)
-            let rightFrame = CGRect(x: card.minX, y: bodyY, width: rightW, height: bodyH)
-            formView.frame = rightFrame
-            reviewView.frame = rightFrame
-        } else {
-            leftColumnView.frame = CGRect(x: card.minX, y: bodyY, width: leftW, height: bodyH)
-            let rightFrame = CGRect(x: card.minX + leftW, y: bodyY, width: rightW, height: bodyH)
-            formView.frame = rightFrame
-            reviewView.frame = rightFrame
-        }
+        leftColumnView.frame = CGRect(x: card.minX, y: bodyY, width: leftW, height: bodyH)
+        let rightFrame = CGRect(x: card.minX + leftW, y: bodyY, width: rightW, height: bodyH)
+        formView.frame = rightFrame
+        reviewView.frame = rightFrame
 
         let actionsCenterY = card.maxY - 28
         func place(_ button: KeelButton, width: CGFloat, fromLeading leading: CGFloat) {
             let height = button.controlSize.height
             button.frame = CGRect(
-                x: isRTL ? card.maxX - leading - width : card.minX + leading, y: actionsCenterY - height * 0.5, width: width, height: height
+                x: card.minX + leading, y: actionsCenterY - height * 0.5, width: width, height: height
             )
         }
         if !isReviewMode {
@@ -1264,7 +1254,6 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     }
 
     private func drawHeader(in rect: CGRect) {
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let padX: CGFloat = 20
 
         theme.separator.setFill()
@@ -1278,34 +1267,19 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let modeSize = KeelTagView.measuredSize(for: modeModel)
 
         let trailingTotalW = modeSize.width + 8 + acctW
-        if isRTL {
-            KeelTypography.drawSingleLine(
-                accountText,
-                in: CGRect(x: rect.minX + padX, y: rect.minY, width: acctW + 2, height: rect.height),
-                font: acctFont,
-                color: theme.muted,
-                alignment: .left
-            )
-            KeelTagView.draw(
-                model: modeModel,
-                in: CGRect(x: rect.minX + padX + acctW + 8, y: rect.midY - modeSize.height * 0.5, width: modeSize.width, height: modeSize.height),
-                theme: theme
-            )
-        } else {
-            let acctX = rect.maxX - padX - acctW
-            KeelTypography.drawSingleLine(
-                accountText,
-                in: CGRect(x: acctX, y: rect.minY, width: acctW + 2, height: rect.height),
-                font: acctFont,
-                color: theme.muted,
-                alignment: .left
-            )
-            KeelTagView.draw(
-                model: modeModel,
-                in: CGRect(x: acctX - 8 - modeSize.width, y: rect.midY - modeSize.height * 0.5, width: modeSize.width, height: modeSize.height),
-                theme: theme
-            )
-        }
+        let acctX = rect.maxX - padX - acctW
+        KeelTypography.drawSingleLine(
+            accountText,
+            in: CGRect(x: acctX, y: rect.minY, width: acctW + 2, height: rect.height),
+            font: acctFont,
+            color: theme.muted,
+            alignment: .left
+        )
+        KeelTagView.draw(
+            model: modeModel,
+            in: CGRect(x: acctX - 8 - modeSize.width, y: rect.midY - modeSize.height * 0.5, width: modeSize.width, height: modeSize.height),
+            theme: theme
+        )
 
         // Leading title + subtitle + vertical divider + live quote cluster
         let maxLeadX = rect.maxX - padX - trailingTotalW - 16
@@ -1437,7 +1411,6 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     }
 
     private func drawFooter(in rect: CGRect) {
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let padX: CGFloat = 20
 
         // Top hairline separating body (`512 pt`) from footer (`112 pt`)
@@ -1448,16 +1421,16 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         if showsImpactRow {
             let impY = rect.minY + 11
             let capW = Self.impactTitleWidth
-            let capX = isRTL ? (rect.maxX - padX - capW) : (rect.minX + padX)
+            let capX = rect.minX + padX
             KeelTypography.drawSingleLine(
                 impactTitle,
                 in: CGRect(x: capX, y: impactCells.isEmpty ? impY + 11 : impY, width: capW, height: 15),
                 font: KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false),
                 color: theme.muted,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
 
-            let cellsStartX = isRTL ? (rect.minX + padX) : (rect.minX + padX + capW)
+            let cellsStartX = rect.minX + padX + capW
             let cellsTotalW = max(0, rect.width - padX * 2 - capW)
 
             if !impactCells.isEmpty {
@@ -1465,9 +1438,9 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 for (idx, cell) in impactCells.enumerated() where columns.indices.contains(idx) {
                     let column = columns[idx]
                     let colW = column.width
-                    let cx = cellsStartX + (isRTL ? cellsTotalW - column.x - colW : column.x)
+                    let cx = cellsStartX + column.x
                     theme.separator.setFill()
-                    CGRect(x: isRTL ? cx + colW : cx, y: impY, width: 0.5, height: 45 + impactLayout.extraHeight).fill()
+                    CGRect(x: cx, y: impY, width: 0.5, height: 45 + impactLayout.extraHeight).fill()
 
                     let inner = CGRect(x: cx + 9, y: impY, width: max(0, colW - 18), height: 45)
                     let valColor: NSColor
@@ -1476,10 +1449,9 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                     case .down: valColor = theme.fall
                     case .neutral: valColor = cell.isLater ? theme.muted : theme.text
                     }
-                    let align: NSTextAlignment = isRTL ? .right : .left
                     func draw(_ line: String, y: CGFloat, height: CGFloat, font: NSFont, color: NSColor) {
                         let box = CGRect(x: inner.minX, y: inner.minY + y, width: inner.width, height: height)
-                        KeelTypography.drawSingleLine(line, in: box, font: font, color: color, alignment: align)
+                        KeelTypography.drawSingleLine(line, in: box, font: font, color: color, alignment: .left)
                     }
                     let small = ImpactLayout.smallFont
                     for (row, line) in column.title.enumerated() {
@@ -1498,7 +1470,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                     in: CGRect(x: cellsStartX, y: impY + 11, width: cellsTotalW, height: 16),
                     font: KeelTypography.systemFont(ofSize: 12, tabularDigits: true),
                     color: theme.muted,
-                    alignment: isRTL ? .right : .left
+                    alignment: .left
                 )
             }
         }
@@ -1507,8 +1479,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let actionsY = rect.maxY - 56
         if !isReviewMode {
             guard !footerSentenceText.isEmpty else { return }
-            let leftEdge = isRTL ? (reviewButton.frame.maxX + 16) : (closeButton.frame.maxX + 16)
-            let rightEdge = isRTL ? (closeButton.frame.minX - 16) : (reviewButton.frame.minX - 16)
+            let leftEdge = closeButton.frame.maxX + 16
+            let rightEdge = reviewButton.frame.minX - 16
             let sentW = max(0, rightEdge - leftEdge)
             guard sentW > 20 else { return }
 
@@ -1517,7 +1489,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
                 style: .body,
                 color: sentColor,
                 emphasized: !footerSentenceIsError,
-                alignment: isRTL ? .left : .right,
+                alignment: .right,
                 lineBreakMode: .byWordWrapping
             )
             let measured = (footerSentenceText as NSString).boundingRect(
@@ -1541,14 +1513,14 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             let lead = reviewStatusText.isEmpty ? reviewLeadingHintText : reviewStatusText
             guard !lead.isEmpty else { return }
             let isHint = reviewStatusText.isEmpty // where the combination comes from is smaller than what is still to do
-            let leadX = isRTL ? (reviewCancelButton.frame.maxX + 16) : (rect.minX + padX)
-            let leadW = max(0, (isRTL ? rect.maxX - padX : reviewCancelButton.frame.minX - 16) - leadX)
+            let leadX = rect.minX + padX
+            let leadW = max(0, reviewCancelButton.frame.minX - 16 - leadX)
             KeelTypography.drawSingleLine(
                 lead,
                 in: CGRect(x: leadX, y: actionsY, width: leadW, height: 56),
                 font: KeelTypography.font(isHint ? .subheadline : .callout),
                 color: theme.muted,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
         }
     }
@@ -1619,7 +1591,7 @@ private final class ConfirmFaceView: KeelFlippedView, KeelThemeable {
         guard isGrowing else { return }
         let width = max(0, bounds.width - 28)
         let grown = width * armedShare
-        let x = theme.layoutDirection == .rightToLeft ? bounds.maxX - 14 - grown : bounds.minX + 14
+        let x = bounds.minX + 14
         KeelDrawing.fillRoundedRect(
             CGRect(x: x, y: bounds.maxY - 6, width: grown, height: 2), radius: 1, color: ink.withAlphaComponent(0.7)
         )

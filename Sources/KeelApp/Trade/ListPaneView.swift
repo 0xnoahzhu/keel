@@ -67,7 +67,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             plusButton.theme = theme
             tilesButton.theme = theme
             titleRenameField?.theme = theme
@@ -178,7 +177,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         )
         self.rowsView = ListRowsContentView(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 

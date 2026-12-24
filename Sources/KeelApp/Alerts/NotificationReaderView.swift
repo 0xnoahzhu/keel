@@ -176,7 +176,7 @@ final class NotificationReaderView: AlertsSurfaceView {
     override func layout() {
         super.layout()
         _ = arrange(width: bounds.width) { view, frame in
-            view.frame = self.leading(frame)
+            view.frame = frame
         }
     }
 
@@ -323,7 +323,7 @@ final class NotificationQuoteView: AlertsSurfaceView {
         switch style {
         case .quote:
             theme.line.setFill()
-            leading(CGRect(x: 0, y: 0, width: 2, height: bounds.height)).fill()
+            CGRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
         case .guidance:
             KeelDrawing.fillRoundedRect(bounds, radius: 8, color: theme.sunk)
             if theme.showBorders {
@@ -474,10 +474,10 @@ final class NotificationTimelineView: AlertsSurfaceView {
         var top: CGFloat = 0
         let heights = stepHeights(forWidth: bounds.width)
         for (index, height) in heights.enumerated() {
-            KeelDrawing.fillRoundedRect(leading(CGRect(x: 3, y: top + 7, width: 7, height: 7)), radius: 3.5, color: theme.muted)
+            KeelDrawing.fillRoundedRect(CGRect(x: 3, y: top + 7, width: 7, height: 7), radius: 3.5, color: theme.muted)
             if index < heights.count - 1 {
                 theme.line.setFill()
-                leading(CGRect(x: 6, y: top + 16, width: 1, height: height - 16)).fill()
+                CGRect(x: 6, y: top + 16, width: 1, height: height - 16).fill()
             }
             top += height
         }

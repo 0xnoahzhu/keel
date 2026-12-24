@@ -24,7 +24,6 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             resetButton.theme = theme
             closeButton.theme = theme
             moveField.theme = theme
@@ -101,7 +100,6 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         self.plotCanvasView = WhatIfPlotCanvasView(viewModel: viewModel, theme: theme)
 
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(localizer.string("portfolio.whatif.title"))

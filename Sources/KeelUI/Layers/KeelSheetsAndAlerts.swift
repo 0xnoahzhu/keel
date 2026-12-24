@@ -37,7 +37,6 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             contentView.applyKeelTheme(theme)
             cancelButton?.theme = theme
             confirmButton?.theme = theme
@@ -81,7 +80,6 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
         self.onConfirm = onConfirm
         self.surface = KeelLayerSurfaceView(kind: nil, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(surface)
         addSubview(headPaint)
         headPaint.onDraw = { [weak self] _ in self?.drawTitle() }
@@ -233,7 +231,7 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
             in: CGRect(x: 20, y: 20, width: max(0, headPaint.bounds.width - 40), height: 16),
             font: KeelTypography.font(.headline),
             color: theme.text,
-            alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+            alignment: .left
         )
     }
 }
@@ -264,7 +262,6 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable, KeelGlassGr
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             suppressionCheckbox?.theme = theme.onGlass
             for btn in buttonViews { btn.theme = theme.onGlass }
             needsLayout = true
@@ -299,7 +296,6 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable, KeelGlassGr
         self.onToggleSuppression = onToggleSuppression
         self.surface = KeelLayerSurfaceView(kind: .alert, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         words.onDraw = { [weak self] _ in self?.drawWords() }
         addSubview(surface)
         addSubview(words)
@@ -522,16 +518,15 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable, KeelGlassGr
     }
 
     private func drawWords() {
-        let side: NSTextAlignment = theme.layoutDirection == .rightToLeft ? .right : .left
         let width = max(0, words.bounds.width - Self.inset * 2)
         let title = CGRect(
             x: Self.inset, y: Self.headInset, width: width, height: height(of: overlay.title, style: .headline, width: width)
         )
-        KeelTypography.drawWrapped(overlay.title, in: title, style: .headline, color: theme.glassInk, alignment: side)
+        KeelTypography.drawWrapped(overlay.title, in: title, style: .headline, color: theme.glassInk, alignment: .left)
         guard !overlay.message.isEmpty else { return }
         let message = CGRect(
             x: Self.inset, y: title.maxY + 6, width: width, height: height(of: overlay.message, style: .subheadline, width: width)
         )
-        KeelTypography.drawWrapped(overlay.message, in: message, style: .subheadline, color: theme.glassInk, alignment: side)
+        KeelTypography.drawWrapped(overlay.message, in: message, style: .subheadline, color: theme.glassInk, alignment: .left)
     }
 }

@@ -6,8 +6,7 @@ import Testing
 @testable import KeelStorage
 @testable import KeelUI
 
-/// The window itself: questions, the search panel, the list in the sidebar. S1 to S5 are findings of `docs/dev/reviews/WALK-1.md`;
-/// whoever repairs one takes its `withKnownIssue` away.
+/// The window itself: questions, the search panel, the list in the sidebar. S1 to S5 are findings of `docs/dev/reviews/WALK-1.md`.
 @Suite("Using the app: the window, the search panel and the sidebar list")
 @MainActor
 struct UsingTheWindowTests {

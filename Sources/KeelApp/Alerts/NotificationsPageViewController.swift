@@ -305,9 +305,9 @@ final class NotificationsPageView: AlertsSurfaceView {
         bounds.fill()
         theme.line.setFill()
         if !isNarrow {
-            leading(CGRect(x: categoriesColumnWidth - 1, y: 0, width: 1, height: bounds.height)).fill()
+            CGRect(x: categoriesColumnWidth - 1, y: 0, width: 1, height: bounds.height).fill()
         }
-        leading(CGRect(x: categoriesColumnWidth + listColumnWidth - 1, y: 0, width: 1, height: bounds.height)).fill()
+        CGRect(x: categoriesColumnWidth + listColumnWidth - 1, y: 0, width: 1, height: bounds.height).fill()
     }
 }
 
@@ -425,17 +425,17 @@ final class NotificationCategoryRowView: AlertsSurfaceView {
         let countWidth = item.countText.isEmpty ? 0 : KeelTypography.measureSingleLine(item.countText, font: countFont).width + 1
         KeelTypography.drawSingleLine(
             item.title,
-            in: leading(CGRect(x: 10, y: 0, width: max(0, bounds.width - 20 - countWidth - 8), height: bounds.height)),
+            in: CGRect(x: 10, y: 0, width: max(0, bounds.width - 20 - countWidth - 8), height: bounds.height),
             font: KeelTypography.systemFont(ofSize: 13, weight: item.isSelected ? .semibold : .regular),
             color: theme.text,
-            alignment: isRightToLeft ? .right : .left
+            alignment: .left
         )
         KeelTypography.drawSingleLine(
             item.countText,
-            in: leading(CGRect(x: bounds.width - 10 - countWidth, y: 0, width: countWidth, height: bounds.height)),
+            in: CGRect(x: bounds.width - 10 - countWidth, y: 0, width: countWidth, height: bounds.height),
             font: countFont,
             color: item.isUrgent ? theme.danger : theme.muted,
-            alignment: isRightToLeft ? .left : .right
+            alignment: .right
         )
     }
 }

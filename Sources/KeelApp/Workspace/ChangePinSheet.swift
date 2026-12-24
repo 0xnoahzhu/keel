@@ -19,7 +19,6 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             updateFieldAppearance()
             cancelButton.theme = theme
             submitButton.theme = theme
@@ -53,7 +52,6 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
         setAccessibilityLabel(form.title)
@@ -129,7 +127,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
             field.applyLook(
                 font: font,
                 color: theme.text,
-                alignment: (theme.layoutDirection == .rightToLeft) ? .right : .left,
+                alignment: .left,
                 placeholder: "",
                 placeholderColor: theme.muted
             )
@@ -152,8 +150,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
 
     private func fieldBoxRect(rowIndex: Int, in card: CGRect) -> CGRect {
         let y = card.minY + 100 + CGFloat(rowIndex) * 36
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let x = isRTL ? (card.minX + 20) : (card.maxX - 20 - 140)
+        let x = card.maxX - 20 - 140
         return CGRect(x: x, y: y, width: 140, height: 24)
     }
 
@@ -176,13 +173,8 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         let footY = card.maxY - 20 - KeelControlSize.largeCapsule.height
         let subSize = submitButton.intrinsicContentSize
         let canSize = cancelButton.intrinsicContentSize
-        if theme.layoutDirection == .rightToLeft {
-            submitButton.frame = CGRect(x: card.minX + 20, y: footY, width: subSize.width, height: subSize.height)
-            cancelButton.frame = CGRect(x: submitButton.frame.maxX + 8, y: footY, width: canSize.width, height: canSize.height)
-        } else {
-            submitButton.frame = CGRect(x: card.maxX - 20 - subSize.width, y: footY, width: subSize.width, height: subSize.height)
-            cancelButton.frame = CGRect(x: submitButton.frame.minX - 8 - canSize.width, y: footY, width: canSize.width, height: canSize.height)
-        }
+        submitButton.frame = CGRect(x: card.maxX - 20 - subSize.width, y: footY, width: subSize.width, height: subSize.height)
+        cancelButton.frame = CGRect(x: submitButton.frame.minX - 8 - canSize.width, y: footY, width: canSize.width, height: canSize.height)
     }
 
     /// The explanation and the reason why a PIN was refused are drawn; VoiceOver reads them here.
@@ -251,15 +243,12 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         let card = cardFrame
         KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let align: NSTextAlignment = isRTL ? .right : .left
-
         KeelTypography.drawSingleLine(
             form.title,
             in: CGRect(x: card.minX + 20, y: card.minY + 20, width: card.width - 40, height: 16),
             font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
             color: theme.text,
-            alignment: align
+            alignment: .left
         )
 
         KeelTypography.drawWrapped(
@@ -267,7 +256,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
             in: CGRect(x: card.minX + 20, y: card.minY + 44, width: card.width - 40, height: 52),
             style: .callout,
             color: theme.muted,
-            alignment: align
+            alignment: .left
         )
 
         let labels: [(String, NSSecureTextField)] = (form.asksCurrentPIN
@@ -276,15 +265,13 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
 
         for (idx, pair) in labels.enumerated() {
             let box = fieldBoxRect(rowIndex: idx, in: card)
-            let labelRect: CGRect = isRTL
-                ? CGRect(x: box.maxX + 10, y: box.minY, width: max(0, card.maxX - 20 - (box.maxX + 10)), height: box.height)
-                : CGRect(x: card.minX + 20, y: box.minY, width: max(0, box.minX - 10 - (card.minX + 20)), height: box.height)
+            let labelRect = CGRect(x: card.minX + 20, y: box.minY, width: max(0, box.minX - 10 - (card.minX + 20)), height: box.height)
             KeelTypography.drawSingleLine(
                 pair.0,
                 in: labelRect,
                 font: KeelTypography.font(.body, tabularDigits: false),
                 color: theme.text,
-                alignment: align
+                alignment: .left
             )
             KeelDrawing.drawField(box, radius: 6, theme: theme)
             if let editor = pair.1.currentEditor(), window?.firstResponder === editor {
@@ -298,7 +285,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
                 in: messageRect(in: card),
                 font: KeelTypography.font(.callout, tabularDigits: false),
                 color: theme.danger,
-                alignment: align
+                alignment: .left
             )
         }
     }

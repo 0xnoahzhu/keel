@@ -112,13 +112,11 @@ struct ControlsTests {
             increaseContrast: true,
             showBorders: true,
             reduceMotion: true,
-            isWindowInactive: false,
-            layoutDirection: .rightToLeft
+            isWindowInactive: false
         )
         #expect(a11y.reorderAnimationDuration == 0)
         #expect(a11y.tickFlashDuration == 0)
         #expect(a11y.popoverAnimationDuration == 0)
-        #expect(a11y.appKitLayoutDirection == .rightToLeft)
 
         for kind in [KeelGlassKind.sidebarPane, .inspectorPane, .menu, .popover, .alert] {
             for name in [NSAppearance.Name.darkAqua, .aqua] {

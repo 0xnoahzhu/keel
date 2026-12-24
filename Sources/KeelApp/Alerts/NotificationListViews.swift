@@ -62,7 +62,7 @@ final class AlertsLinkView: AlertsSurfaceView {
             in: bounds,
             font: font,
             color: theme.accentInk,
-            alignment: isRightToLeft ? .right : .left,
+            alignment: .left,
             lineBreakMode: .byClipping
         )
         guard isHovered else { return }
@@ -306,13 +306,13 @@ final class NotificationRowView: AlertsSurfaceView {
         }
         if row.needsAction {
             KeelDrawing.fillRoundedRect(
-                leading(CGRect(x: 0, y: 6, width: 3, height: bounds.height - 12)),
+                CGRect(x: 0, y: 6, width: 3, height: bounds.height - 12),
                 radius: 1.5,
                 color: theme.dangerFill
             )
         }
         let glyph = CGRect(x: 8, y: (bounds.height - NotificationGlyph.size) * 0.5, width: NotificationGlyph.size, height: NotificationGlyph.size)
-        NotificationGlyph.draw(row.kind, in: leading(glyph), theme: theme)
+        NotificationGlyph.draw(row.kind, in: glyph, theme: theme)
 
         let hasTrailing = row.isUnread || !dismissButton.isHidden
         let trailing: CGFloat = dismissButton.isHidden ? (row.isUnread ? 8 : 0) : dismissButton.intrinsicContentSize.width
@@ -355,7 +355,7 @@ final class NotificationRowView: AlertsSurfaceView {
             )
         }
         if row.isUnread, dismissButton.isHidden {
-            let dot = leading(CGRect(x: bounds.width - 6 - 8, y: bounds.midY - 4, width: 8, height: 8))
+            let dot = CGRect(x: bounds.width - 6 - 8, y: bounds.midY - 4, width: 8, height: 8)
             KeelDrawing.fillRoundedRect(dot, radius: 4, color: theme.accent)
         }
     }
@@ -364,10 +364,10 @@ final class NotificationRowView: AlertsSurfaceView {
         guard width > 0 else { return }
         KeelTypography.drawSingleLine(
             text,
-            in: leading(CGRect(x: x, y: y, width: width, height: height)),
+            in: CGRect(x: x, y: y, width: width, height: height),
             font: font,
             color: color,
-            alignment: isRightToLeft ? .right : .left
+            alignment: .left
         )
     }
 }
@@ -489,7 +489,7 @@ final class NotificationListView: AlertsSurfaceView {
     override func layout() {
         super.layout()
         _ = arrange(width: bounds.width) { view, frame in
-            view.frame = self.leading(frame)
+            view.frame = frame
         }
     }
 

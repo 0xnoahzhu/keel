@@ -45,7 +45,6 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var showBorders: Bool
     public var reduceMotion: Bool
     public var isWindowInactive: Bool
-    public var layoutDirection: LayoutDirection
     /// Points added to every text (`KeelTypography.textStep`). Part of the theme so that a change measures and draws everything again.
     public var textStep: CGFloat = 0
     /// What stands on a popover, a menu or a question is written in the ink of the glass (`--ink`), white in dark.
@@ -65,8 +64,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         increaseContrast: Bool = false,
         showBorders: Bool = false,
         reduceMotion: Bool = false,
-        isWindowInactive: Bool = false,
-        layoutDirection: LayoutDirection = .leftToRight
+        isWindowInactive: Bool = false
     ) {
         self.riseAndFallSwapped = riseAndFallSwapped
         self.glassLevel = glassLevel
@@ -75,11 +73,6 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         self.showBorders = showBorders
         self.reduceMotion = reduceMotion
         self.isWindowInactive = isWindowInactive
-        self.layoutDirection = layoutDirection
-    }
-
-    public var appKitLayoutDirection: NSUserInterfaceLayoutDirection {
-        layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
     }
 
     // MARK: - Animation Durations (Respecting Reduce Motion)
@@ -903,10 +896,9 @@ public protocol KeelThemeable: AnyObject {
 protocol KeelGlassGround: NSView {}
 
 extension NSView {
-    /// Recursively applies `theme` and its `NSUserInterfaceLayoutDirection` across a view subtree.
+    /// Recursively applies `theme` across a view subtree.
     @MainActor
     public func applyKeelTheme(_ theme: KeelTheme) {
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         if let themeable = self as? any KeelThemeable {
             themeable.theme = theme
         }

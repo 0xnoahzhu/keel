@@ -275,7 +275,7 @@ struct SettingsAndLockViewModelTests {
         }
     }
 
-    @Test("On a chip the arrows go to the neighbor, with Command they move it, and Delete removes it; Arabic runs from the right")
+    @Test("On a chip the arrows go to the neighbor, with Command they move it, and Delete removes it")
     func marketStripKeys() async throws {
         try await Support.withStore { store in
             let model = SettingsViewModel(store: store)

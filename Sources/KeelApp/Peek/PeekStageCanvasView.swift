@@ -28,7 +28,6 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -49,7 +48,6 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
         self.stage = stage
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         rebuildPlacedGeometry()
     }
 

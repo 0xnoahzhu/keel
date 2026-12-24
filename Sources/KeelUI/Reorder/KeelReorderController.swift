@@ -434,7 +434,6 @@ public final class KeelReorderableChipStripView: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             reorderController.theme = theme
             for chip in chipViews { chip.theme = theme }
             needsLayout = true
@@ -461,7 +460,6 @@ public final class KeelReorderableChipStripView: NSView, KeelThemeable {
         self.onRemoveItem = onRemoveItem
         self.reorderController = KeelReorderController(axis: .horizontal, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         reorderController.onStateChanged = { [weak self] _ in
             self?.applyDragTransforms()
         }

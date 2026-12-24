@@ -152,13 +152,13 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
             guard let self else { return }
             let callout = KeelTypography.font(.callout)
             let timeBox = row.box(x: Self.rowLeading, width: Self.timeWidth)
-            let isOverTime = activity.canReplayMoment && row.pointer.map { row.place.mirrored(timeBox).contains($0) } ?? false
+            let isOverTime = activity.canReplayMoment && row.pointer.map { timeBox.contains($0) } ?? false
             let timeInk = isOverTime && !row.isOnTint ? row.theme.accent : row.secondaryInk
             row.place.draw(time, in: timeBox, font: callout, color: timeInk)
             if isOverTime {
                 let width = KeelTypography.measureSingleLine(time, font: callout).width
                 timeInk.setFill()
-                row.place.mirrored(row.box(x: Self.rowLeading, y: 21, width: width, height: 1)).fill()
+                row.box(x: Self.rowLeading, y: 21, width: width, height: 1).fill()
             }
 
             let tag = KeelTagModel(text: activity.kindWord, tone: .neutral)
@@ -166,7 +166,7 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
             let tagX = Self.rowLeading + Self.timeWidth + 6
             KeelTagView.draw(
                 model: tag,
-                in: row.place.mirrored(row.box(x: tagX, y: (row.frame.height - tagSize.height) * 0.5, width: tagSize.width, height: tagSize.height)),
+                in: row.box(x: tagX, y: (row.frame.height - tagSize.height) * 0.5, width: tagSize.width, height: tagSize.height),
                 theme: row.theme,
                 isOnFocusedSelectedRow: row.isOnTint
             )

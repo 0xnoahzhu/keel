@@ -4,16 +4,12 @@ import KeelUI
 
 // MARK: - Surfaces Laid Out from the Leading Edge
 
-/// Base of the alert surfaces. Frames are given from the leading edge and mirrored where the language runs from the right.
+/// Base of the alert surfaces. Frames are given from the leading edge.
 @MainActor
 class AlertsSurfaceView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
-            if theme.layoutDirection != oldValue.layoutDirection {
-                needsLayout = true
-            }
             needsDisplay = true
         }
     }
@@ -21,15 +17,12 @@ class AlertsSurfaceView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
     }
-
-    var isRightToLeft: Bool { theme.layoutDirection == .rightToLeft }
 
     /// What the last layout was made for.
     private var laidOutContents: [AnyHashable?] = []
@@ -45,14 +38,8 @@ class AlertsSurfaceView: KeelFlippedView, KeelThemeable {
         return true
     }
 
-    /// `rect` counted from the leading edge, in the view's own coordinates.
-    func leading(_ rect: CGRect) -> CGRect {
-        guard isRightToLeft else { return rect }
-        return CGRect(x: bounds.width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
-    }
-
     func place(_ view: NSView, x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
-        view.frame = leading(CGRect(x: x, y: y, width: max(0, width), height: max(0, height)))
+        view.frame = CGRect(x: x, y: y, width: max(0, width), height: max(0, height))
     }
 
     /// Places a control in its own size, centered on `midY`, and returns the edge after it.
@@ -273,10 +260,9 @@ final class AlertsTextView: NSView, KeelThemeable {
     }
 
     private var alignment: NSTextAlignment {
-        let isRightToLeft = theme.layoutDirection == .rightToLeft
         switch placement {
-        case .leading: return isRightToLeft ? .right : .left
-        case .trailing: return isRightToLeft ? .left : .right
+        case .leading: return .left
+        case .trailing: return .right
         case .center: return .center
         }
     }

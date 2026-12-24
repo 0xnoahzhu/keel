@@ -22,12 +22,11 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             popoverView.theme = theme
             searchField.theme = theme
             resultsView.theme = theme
             footerLabel.color = theme.muted
-            footerLabel.alignment = theme.layoutDirection == .rightToLeft ? .right : .left
+            footerLabel.alignment = .left
         }
     }
 
@@ -62,7 +61,6 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         for sub in [searchField, resultsView, footerLabel] as [NSView] { contentView.addSubview(sub) }
         addSubview(popoverView)
         searchField.onTextChanged = { [weak self] text in self?.onQuery?(text) }
@@ -95,7 +93,7 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
         }
         footerLabel.text = viewModel.footerText
         footerLabel.color = theme.muted
-        footerLabel.alignment = theme.layoutDirection == .rightToLeft ? .right : .left
+        footerLabel.alignment = .left
         popoverView.setAccessibilityLabel(localizer.string("chartsPage.addSymbol"))
         needsLayout = true
     }
@@ -244,7 +242,7 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
                 in: bounds.insetBy(dx: 7, dy: 6),
                 style: .callout,
                 color: theme.muted,
-                alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+                alignment: .left
             )
             return
         }
@@ -261,7 +259,7 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
         var row = TileRow(box: box.insetBy(dx: 7, dy: 0), theme: theme)
         if item.isAlreadyInSet {
             let mark = CGRect(
-                x: theme.layoutDirection == .rightToLeft ? box.minX + 7 : box.maxX - 7 - 13,
+                x: box.maxX - 7 - 13,
                 y: box.midY - 6.5,
                 width: 13,
                 height: 13

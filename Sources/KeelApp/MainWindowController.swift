@@ -1537,7 +1537,6 @@ extension MainWindowController: KeyRouterOwner {
 private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, KeelPointerCovering {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -1579,7 +1578,6 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, 
     init(frame: CGRect, theme: KeelTheme) {
         self.theme = theme
         super.init(frame: frame)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }

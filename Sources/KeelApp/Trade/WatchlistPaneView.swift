@@ -165,7 +165,6 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             cardView.theme = theme
             needsDisplay = true
             needsLayout = true
@@ -186,7 +185,6 @@ public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
         self.theme = theme
         self.cardView = WatchlistPickerCardView(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(surface)
         addSubview(cardView)
         takesKeyboard(first: { [weak self] in self })
@@ -417,7 +415,6 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             scrollView.applyKeelTheme(theme)
             rowsCanvas.theme = theme
             needsDisplay = true
@@ -443,7 +440,6 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         self.rowsCanvas = WatchlistPickerRowsCanvasView(rows: [], theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true

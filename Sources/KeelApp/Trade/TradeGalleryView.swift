@@ -17,7 +17,6 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             tilesView.theme = theme
             tileMenu.theme = theme
             needsLayout = true
@@ -40,7 +39,6 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         self.tilesView = TradeGalleryTilesView(localizer: store.localizer, theme: theme)
         self.tileMenu = PageMenuOverlayView(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
@@ -242,7 +240,7 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         theme.background.setFill()
         bounds.fill()
 
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .bold)
         let countFont = KeelTypography.systemFont(ofSize: 13)
         let noteFont = KeelTypography.font(.callout)
@@ -339,7 +337,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         let columns = columnsCount
         let x = Self.inset + CGFloat(index % columns) * (size.width + TradeGalleryView.tileGap)
         let y = Self.inset + CGFloat(index / columns) * (size.height + TradeGalleryView.tileGap)
-        return PageLeadingLayout(width: bounds.width, theme: theme).rect(x: x, y: y, width: size.width, height: size.height)
+        return PageLeadingLayout(width: bounds.width).rect(x: x, y: y, width: size.width, height: size.height)
     }
 
     private func tile(at point: CGPoint) -> TradeGalleryTileViewModel? {
@@ -375,10 +373,9 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
     var isPreviewOpen: (() -> Bool)?
 
     override func keyDown(with event: NSEvent) {
-        let isMirrored = theme.layoutDirection == .rightToLeft
         switch event.keyCode {
-        case 123: onWalk?(isMirrored ? .right : .left)
-        case 124: onWalk?(isMirrored ? .left : .right)
+        case 123: onWalk?(.left)
+        case 124: onWalk?(.right)
         case 126: onWalk?(.up)
         case 125: onWalk?(.down)
         case 36 where isPreviewOpen?() != true, 76 where isPreviewOpen?() != true:
@@ -421,7 +418,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
 
     override func draw(_ dirtyRect: NSRect) {
         if let emptyMessage {
-            PageLeadingLayout(width: bounds.width, theme: theme).draw(
+            PageLeadingLayout(width: bounds.width).draw(
                 emptyMessage,
                 in: CGRect(x: 6, y: 24, width: bounds.width - 12, height: 20),
                 font: KeelTypography.font(.body),

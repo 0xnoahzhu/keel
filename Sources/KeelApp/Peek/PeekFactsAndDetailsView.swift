@@ -403,7 +403,6 @@ public final class PeekOverviewLowerView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             severalRowsDocView.theme = theme
             needsDisplay = true
         }
@@ -435,7 +434,6 @@ public final class PeekOverviewLowerView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         self.severalRowsDocView = PeekSeveralRowsDocumentView(rows: severalTable?.rows ?? [], localizer: localizer, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         severalScrollView.drawsBackground = false
         severalScrollView.borderType = .noBorder
@@ -804,7 +802,6 @@ public final class PeekDetailsScrollView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             documentView.theme = theme
             needsDisplay = true
         }
@@ -824,7 +821,6 @@ public final class PeekDetailsScrollView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         self.documentView = PeekDetailsDocumentView(groups: groups, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder

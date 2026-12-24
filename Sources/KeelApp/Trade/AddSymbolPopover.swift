@@ -77,7 +77,6 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             cardView.theme = theme
             needsDisplay = true
             needsLayout = true
@@ -112,7 +111,6 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         super.init(frame: .zero)
         shownQuery = store.watchlistUIState.addQuery
         cardView.onPointAt = { [weak self] index in self?.highlight(index) }
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(surface)
         addSubview(cardView)
         setAccessibilityElement(true)
@@ -300,7 +298,6 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -321,7 +318,6 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
         self.highlightedRowIndex = highlightedRowIndex
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
     }
 
     @available(*, unavailable)

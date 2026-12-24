@@ -28,7 +28,6 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             popoverView.theme = theme
             monthView.theme = theme
             previousMonthButton.theme = theme
@@ -85,7 +84,6 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
         )
         self.popoverView = PagePopoverCard(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         contentView.addSubview(previousMonthButton)
         contentView.addSubview(headerLabel)
         contentView.addSubview(nextMonthButton)
@@ -114,9 +112,8 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
     }
 
     private func applySymbols() {
-        let isMirrored = theme.layoutDirection == .rightToLeft
-        previousMonthButton.symbolName = isMirrored ? "chevron.right" : "chevron.left"
-        nextMonthButton.symbolName = isMirrored ? "chevron.left" : "chevron.right"
+        previousMonthButton.symbolName = "chevron.left"
+        nextMonthButton.symbolName = "chevron.right"
     }
 
     /// Size of the card for the weeks on show.
@@ -149,9 +146,8 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
 
     private func layoutContent() {
         let width = Self.bodyWidth - 20
-        let isMirrored = theme.layoutDirection == .rightToLeft
-        previousMonthButton.frame = CGRect(x: isMirrored ? width - 20 : 0, y: 3, width: 20, height: 20)
-        nextMonthButton.frame = CGRect(x: isMirrored ? 0 : width - 20, y: 3, width: 20, height: 20)
+        previousMonthButton.frame = CGRect(x: 0, y: 3, width: 20, height: 20)
+        nextMonthButton.frame = CGRect(x: width - 20, y: 3, width: 20, height: 20)
         headerLabel.frame = CGRect(x: 26, y: 0, width: width - 52, height: 26)
         monthView.frame = CGRect(x: 0, y: 30, width: width, height: monthView.preferredHeight(forWidth: width))
     }
@@ -215,10 +211,9 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
 
     /// Left and Right go to the day before and after, Up and Down to the week before and after; Return replays the marked day.
     override func keyDown(with event: NSEvent) {
-        let isMirrored = theme.layoutDirection == .rightToLeft
         switch event.keyCode {
-        case 123: moveMark(by: isMirrored ? 1 : -1)
-        case 124: moveMark(by: isMirrored ? -1 : 1)
+        case 123: moveMark(by: -1)
+        case 124: moveMark(by: 1)
         case 125: moveMark(by: 5)
         case 126: moveMark(by: -5)
         case 36, 49, 76: if let markedDay { pick(dayOffset: markedDay.dayOffset) }
@@ -264,8 +259,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
     }
 
     private func columnX(_ column: Int) -> CGFloat {
-        let visual = theme.layoutDirection == .rightToLeft ? (4 - column) : column
-        return CGFloat(visual) * (columnWidth + Self.gap)
+        CGFloat(column) * (columnWidth + Self.gap)
     }
 
     /// Frame of the cell of `dayOffset`, for tests and for the pointer.
@@ -363,7 +357,6 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
 
         guard hasHalfDay else { return }
         let legend = localizer.string("replayCalendar.legend")
-        let legendAlignment: NSTextAlignment = theme.layoutDirection == .rightToLeft ? .right : .left
         let legendHeight = legendHeight(forWidth: bounds.width)
         let legendRect = CGRect(x: 0, y: bounds.height - legendHeight, width: bounds.width, height: legendHeight)
         if legendRect.height > Self.legendLineHeight {
@@ -372,7 +365,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
                 in: legendRect,
                 style: .subheadline,
                 color: theme.glassLabel,
-                alignment: legendAlignment
+                alignment: .left
             )
         } else {
             KeelTypography.drawSingleLine(
@@ -380,7 +373,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
                 in: legendRect,
                 font: smallFont,
                 color: theme.glassLabel,
-                alignment: legendAlignment
+                alignment: .left
             )
         }
     }

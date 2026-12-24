@@ -3,20 +3,10 @@ import Synchronization
 import KeelDomain
 import KeelStorage
 
-/// Horizontal reading and layout direction for programmatic AppKit views (`RULES.md` Rule 16, `PLAN.md` §1.3).
-public enum LayoutDirection: String, Sendable, Hashable, Codable, CaseIterable {
-    case leftToRight
-    case rightToLeft
-}
-
 /// The two languages Keel speaks, shipped in `Bundle.module` (`RULES.md` Rule 16). Both are read from left to right.
 public enum SupportedLanguage: String, Sendable, Hashable, Codable, CaseIterable {
     case english = "en"
     case simplifiedChinese = "zh-Hans"
-
-    public var layoutDirection: LayoutDirection {
-        .leftToRight
-    }
 
     public var localeIdentifier: String {
         rawValue
@@ -104,10 +94,6 @@ public struct Localizer: Sendable, Hashable {
                 preferredSystemLanguages: preferredSystemLanguages
             )
         )
-    }
-
-    public var layoutDirection: LayoutDirection {
-        language.layoutDirection
     }
 
     /// Looks up `key` in `Localizable.strings` for `language`, falling back to `.english` and then `fallback ?? key`.

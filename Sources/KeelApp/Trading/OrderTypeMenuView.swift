@@ -46,7 +46,6 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             reasonTooltipView.theme = theme
             needsDisplay = true
         }
@@ -74,7 +73,6 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         self.reasonTooltipView = KeelTooltipView(text: "", theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         reasonTooltipView.isHidden = true
         addSubview(surface)
         addSubview(menuCardView)
@@ -169,11 +167,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         let margin: CGFloat = 8
 
         let preferredX: CGFloat
-        if theme.layoutDirection == .rightToLeft {
-            preferredX = anchorRect.maxX + 8 - size.width
-        } else {
-            preferredX = anchorRect.minX - 8
-        }
+        preferredX = anchorRect.minX - 8
         let clampedX = min(
             max(margin, preferredX.rounded()),
             max(margin, windowBounds.width - size.width - margin)
@@ -376,7 +370,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         reasonTooltipView.text = reason
         let anchorInOverlay = rowRect.offsetBy(dx: menuCardView.frame.minX, dy: menuCardView.frame.minY)
         let size = reasonTooltipView.measuredSize(maxWidth: 280)
-        let preferredSide: KeelPopoverSide = (theme.layoutDirection == .rightToLeft) ? .left : .right
+        let preferredSide: KeelPopoverSide = .right
         let placed = KeelPlacement.place(
             anchor: anchorInOverlay,
             size: size,
@@ -526,8 +520,6 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
         var activeTheme = owner.theme
         activeTheme.isWindowInactive = false
 
-        let isRTL = (activeTheme.layoutDirection == .rightToLeft)
-        let align: NSTextAlignment = isRTL ? .right : .left
         let headFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
         let itemFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
         let rects = owner.rowRectsInCard()
@@ -537,7 +529,7 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
             switch row {
             case .separator:
                 activeTheme.menuSeparator.setFill()
-                CGRect(x: isRTL ? 16 : 30, y: floor(r.midY), width: max(0, rect.width - 46), height: 1).fill()
+                CGRect(x: 30, y: floor(r.midY), width: max(0, rect.width - 46), height: 1).fill()
 
             case .header(_, let title):
                 let hRect = CGRect(
@@ -548,7 +540,7 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
                     in: hRect,
                     font: headFont,
                     color: activeTheme.muted,
-                    alignment: align
+                    alignment: .left
                 )
 
             case .entry(let entry):
@@ -568,12 +560,12 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
                 }
 
                 if entry.isSelected {
-                    let checkX: CGFloat = isRTL ? (rect.width - 25.5) : 15
+                    let checkX: CGFloat = 15
                     let checkRect = CGRect(x: checkX, y: r.midY - 5, width: 10.5, height: 10.5)
                     KeelDrawing.drawCheckmark(in: checkRect, lineWidth: 1.65, color: fg)
                 }
 
-                let titleX = isRTL ? OrderTypeMenuView.trailingInset - 2 : OrderTypeMenuView.titleInset
+                let titleX = OrderTypeMenuView.titleInset
                 let titleW = max(0, rect.width - OrderTypeMenuView.titleInset - OrderTypeMenuView.trailingInset + 2)
                 let titleRect = CGRect(x: titleX, y: r.minY, width: titleW, height: r.height)
                 KeelTypography.drawSingleLine(
@@ -581,7 +573,7 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
                     in: titleRect,
                     font: itemFont,
                     color: fg,
-                    alignment: align
+                    alignment: .left
                 )
             }
         }

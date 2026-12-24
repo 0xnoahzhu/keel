@@ -52,7 +52,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             tabBar.theme = theme
             assetFilterSegment.theme = theme
             symbolFilterChip.theme = theme
@@ -282,7 +281,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         )
 
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(localizer.string("portfolio.a11yTables"))

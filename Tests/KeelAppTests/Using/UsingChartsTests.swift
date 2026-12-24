@@ -7,8 +7,7 @@ import Testing
 import KeelTestSupport
 @testable import KeelUI
 
-/// The preview panel and the Charts page. C1 to C4 are findings of `docs/dev/reviews/WALK-1.md`; whoever repairs one takes its
-/// `withKnownIssue` away.
+/// The preview panel and the Charts page. C1 to C4 are findings of `docs/dev/reviews/WALK-1.md`.
 @Suite("Using the app: preview and Charts")
 @MainActor
 struct UsingChartsTests {

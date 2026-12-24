@@ -77,7 +77,6 @@ public final class KeelGlassSurfaceView: NSView, KeelThemeable {
     }
 
     private func updateEffectConfiguration() {
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         effectView.isHidden = usesPlainFill
         effectView.material = theme.visualEffectMaterial(for: kind)
         effectView.state = theme.isWindowInactive ? .inactive : .active

@@ -100,7 +100,6 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -112,7 +111,6 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         self.displayModel = displayModel
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         updateAccessibility()

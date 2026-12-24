@@ -49,7 +49,6 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             invalidateFullChart()
         }
     }
@@ -132,7 +131,6 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         interaction.syncWithModel(model)
         configureAccessibility()

@@ -37,7 +37,6 @@ public final class OptionColumnChooserPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             popoverView.theme = theme
             bodyView.theme = theme
             needsDisplay = true
@@ -73,7 +72,6 @@ public final class OptionColumnChooserPopover: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(popoverView)
 
         body.onToggleColumn = { [weak self] col in
@@ -153,7 +151,6 @@ private final class ChooserBodyView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -174,7 +171,6 @@ private final class ChooserBodyView: KeelFlippedView, KeelThemeable {
         self.droppedColumnsText = droppedColumnsText
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
     }
 
     @available(*, unavailable)

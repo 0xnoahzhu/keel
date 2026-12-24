@@ -21,7 +21,6 @@ public final class CancelOrderAlert: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             alertView.theme = theme
             needsDisplay = true
         }
@@ -44,7 +43,6 @@ public final class CancelOrderAlert: KeelFlippedView, KeelThemeable {
         self.onConfirmCancel = onConfirmCancel
         self.alertView = KeelConfirmationAlertView(overlay: overlay, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(alertView)
 
         alertView.onSelectButton = { [weak self] buttonId, suppressed in

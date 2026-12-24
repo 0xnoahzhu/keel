@@ -111,7 +111,6 @@ final class PageMenuOverlayView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             menuView.theme = theme
         }
     }

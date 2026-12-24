@@ -97,7 +97,6 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             keepOnTopButton.theme = theme
             backButton.theme = theme
             gridView.theme = theme
@@ -126,7 +125,6 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
         self.gridView = MultiChartGridView(localizer: localizer, theme: theme)
         self.menuOverlay = PageMenuOverlayView(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         titleLabel.color = theme.text
         for sub in [titleLabel, keepOnTopButton, backButton, gridView] as [NSView] { addSubview(sub) }
         applyTexts()
@@ -179,7 +177,7 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         let backWidth = backButton.intrinsicContentSize.width
         let topWidth = keepOnTopButton.intrinsicContentSize.width
         let y = (Self.titleHeight - KeelControlSize.small.height) * 0.5

@@ -8,8 +8,7 @@ import Testing
 import KeelTestSupport
 @testable import KeelUI
 
-/// The Trade page: chart, options, exercising. T1 to T4 are findings of `docs/dev/reviews/WALK-1.md`; whoever repairs one takes its
-/// `withKnownIssue` away.
+/// The Trade page: chart, options, exercising. T1 to T4 are findings of `docs/dev/reviews/WALK-1.md`.
 @Suite("Using the app: Trade")
 @MainActor
 struct UsingTradeTests {

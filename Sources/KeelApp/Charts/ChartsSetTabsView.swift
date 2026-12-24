@@ -41,7 +41,6 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             reorderController.theme = theme
             renameField?.theme = theme
             needsLayout = true
@@ -69,7 +68,6 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         self.theme = theme
         self.reorderController = KeelReorderController(axis: .horizontal, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
         reorderController.onStateChanged = { [weak self] state in
@@ -133,24 +131,20 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         }
     }
 
-    private var place: PageLeadingLayout { PageLeadingLayout(width: bounds.width, theme: theme) }
+    private var place: PageLeadingLayout { PageLeadingLayout(width: bounds.width) }
 
     func frame(ofTab index: Int) -> CGRect {
-        place.mirrored(leadingFrames()[index])
+        leadingFrames()[index]
     }
 
     var overflowFrame: CGRect? {
         guard overflowLabel != nil, let last = leadingFrames().last else { return nil }
-        return place.mirrored(last)
-    }
-
-    private func leadingPoint(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: theme.layoutDirection == .rightToLeft ? bounds.width - point.x : point.x, y: point.y)
+        return last
     }
 
     private func tabIndex(at point: CGPoint) -> Int? {
         let frames = leadingFrames()
-        return tabs.indices.first { frames[$0].insetBy(dx: -1, dy: -Self.inset).contains(leadingPoint(point)) }
+        return tabs.indices.first { frames[$0].insetBy(dx: -1, dy: -Self.inset).contains(point) }
     }
 
     // MARK: - Renaming
@@ -258,7 +252,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         }
         reorderController.beginPress(
             sourceIndex: index,
-            anchorPoint: leadingPoint(point),
+            anchorPoint: point,
             itemFrames: Array(leadingFrames().prefix(tabs.count))
         )
         if !reorderController.hasPendingOrActivePress {
@@ -268,12 +262,12 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     func drag(to point: CGPoint) {
         guard reorderController.hasPendingOrActivePress else { return }
-        reorderController.updateDrag(currentPoint: leadingPoint(point))
+        reorderController.updateDrag(currentPoint: point)
     }
 
     func release(at point: CGPoint) {
         guard let pressed = reorderController.pressedSourceIndex else { return }
-        let outcome = reorderController.endPress(at: leadingPoint(point))
+        let outcome = reorderController.endPress(at: point)
         if !outcome.didActivateDrag, tabs.indices.contains(pressed) {
             onSelect?(tabs[pressed].setId)
         }
@@ -287,7 +281,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             super.keyDown(with: event)
             return
         }
-        let isForward = (event.keyCode == 124) != (theme.layoutDirection == .rightToLeft)
+        let isForward = event.keyCode == 124
         if event.modifierFlags.contains(.option) {
             _ = reorderController.moveByKeyboard(from: current, delta: isForward ? 1 : -1, itemCount: tabs.count)
         } else {
@@ -331,12 +325,11 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             if hoveredId == "" {
                 KeelDrawing.fillRoundedRect(overflowFrame, radius: overflowFrame.height * 0.5, color: theme.glassHover)
             }
-            let isMirrored = theme.layoutDirection == .rightToLeft
             let textWidth = Self.textWidth(overflowLabel)
             KeelTypography.drawSingleLine(
                 overflowLabel,
                 in: CGRect(
-                    x: isMirrored ? overflowFrame.maxX - Self.padding - textWidth : overflowFrame.minX + Self.padding,
+                    x: overflowFrame.minX + Self.padding,
                     y: overflowFrame.minY,
                     width: textWidth + 2,
                     height: overflowFrame.height
@@ -348,7 +341,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             KeelDrawing.drawSymbol(
                 named: "chevron.down",
                 in: CGRect(
-                    x: isMirrored ? overflowFrame.minX + Self.padding : overflowFrame.maxX - Self.padding - Self.markSize,
+                    x: overflowFrame.maxX - Self.padding - Self.markSize,
                     y: overflowFrame.midY - Self.markSize * 0.5,
                     width: Self.markSize,
                     height: Self.markSize
@@ -364,9 +357,8 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     private func drawTab(_ index: Int) {
         let tab = tabs[index]
-        let isMirrored = theme.layoutDirection == .rightToLeft
         let shift = reorderController.translation(forItemAt: index)
-        let box = frame(ofTab: index).offsetBy(dx: isMirrored ? -shift : shift, dy: 0)
+        let box = frame(ofTab: index).offsetBy(dx: shift, dy: 0)
         if reorderController.isItemLifted(at: index) {
             KeelDrawing.drawLiftedPlate(box, radius: 7, theme: theme)
         } else if tab.isSelected {
@@ -386,7 +378,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         KeelTypography.drawSingleLine(
             tab.name,
             in: CGRect(
-                x: isMirrored ? box.maxX - textX - textWidth : box.minX + textX,
+                x: box.minX + textX,
                 y: box.minY,
                 width: textWidth + 2,
                 height: box.height
@@ -399,7 +391,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             let markX = textX + textWidth + 4
             KeelDrawing.drawWindowsSign(
                 in: CGRect(
-                    x: isMirrored ? box.maxX - markX - Self.markSize : box.minX + markX,
+                    x: box.minX + markX,
                     y: box.midY - Self.markSize * 0.5,
                     width: Self.markSize,
                     height: Self.markSize
@@ -549,7 +541,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     }
 
     func drawContent(ink: NSColor) {
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         KeelDrawing.drawSymbol(
             named: "plus",
             in: place.rect(x: 9, y: bounds.midY - 6.5, width: 13, height: 13),

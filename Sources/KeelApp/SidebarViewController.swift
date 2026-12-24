@@ -187,7 +187,6 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             glassSurface.theme = theme
             navBottomDivider.theme = theme
             trailingEdgeDivider.theme = theme
@@ -214,7 +213,6 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
         self.navBottomDivider = SidebarHairlineView(isTrailingEdge: false, theme: theme)
         self.trailingEdgeDivider = SidebarHairlineView(isTrailingEdge: true, theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(glassSurface)
         addSubview(listPaneView)
         addSubview(navBottomDivider)
@@ -276,7 +274,7 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
             height: max(0, bounds.height - listTop)
         )
 
-        let edgeX = theme.layoutDirection == .rightToLeft ? 0 : max(0, bounds.width - Self.edgeWidth)
+        let edgeX = max(0, bounds.width - Self.edgeWidth)
         trailingEdgeDivider.frame = CGRect(x: edgeX, y: 0, width: Self.edgeWidth, height: bounds.height)
     }
 }
@@ -383,8 +381,7 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
             KeelDrawing.fillRoundedRect(rect, radius: 7.5, color: theme.hoverOverlay)
         }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        let iconX = isRTL ? (rect.maxX - 29.5) : 9.5
+        let iconX: CGFloat = 9.5
         let iconBox = CGRect(x: iconX, y: rect.midY - 7.5, width: 20, height: 15)
         KeelDrawing.drawSymbol(
             named: item.symbolName,
@@ -400,7 +397,7 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
             let bFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true)
             let bW = max(16, ceil(KeelTypography.measureSingleLine(countText, font: bFont).width + 10))
             let bH: CGFloat = 16
-            let bX = isRTL ? 10 : (rect.maxX - 10 - bW)
+            let bX = rect.maxX - 10 - bW
             let bRect = CGRect(x: bX, y: rect.midY - bH * 0.5, width: bW, height: bH)
             KeelDrawing.fillRoundedRect(bRect, radius: bH * 0.5, color: theme.controlFill)
             KeelTypography.drawSingleLine(countText, in: bRect, font: bFont, color: theme.text, alignment: .center)
@@ -412,7 +409,7 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
             weight: item.isSelected ? .semibold : .regular,
             tabularDigits: false
         )
-        let titleX = isRTL ? badgeReserve : 36.5
+        let titleX: CGFloat = 36.5
         let titleW = max(0, rect.width - 36.5 - badgeReserve)
         let titleRect = CGRect(x: titleX, y: 0, width: titleW, height: rect.height)
         KeelTypography.drawSingleLine(
@@ -420,7 +417,7 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
             in: titleRect,
             font: titleFont,
             color: theme.glassInk,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
     }
 }

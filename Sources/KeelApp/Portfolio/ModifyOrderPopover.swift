@@ -28,7 +28,6 @@ public final class ModifyOrderPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             popoverView.theme = theme
             bodyContentView.theme = theme
             needsDisplay = true
@@ -78,7 +77,6 @@ public final class ModifyOrderPopover: KeelFlippedView, KeelThemeable {
             onCancel: onCancel
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         bodyContentView.onCancel = onCancel
         addSubview(popoverView)
         setAccessibilityElement(true)

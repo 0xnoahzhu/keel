@@ -28,7 +28,6 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
                 return
             }
             resolvedTheme = theme
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             chartView.theme = theme
             pickerButton.theme = theme
             touchIDButton.theme = theme
@@ -83,7 +82,6 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         self.unlockGroundView = LockUnlockGroundView(button: touchIDButton)
 
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = activeTheme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
 
@@ -447,23 +445,22 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
     }
 
     private var markBox: CGRect {
-        CGRect(x: resolvedTheme.layoutDirection == .rightToLeft ? bounds.width - 96 - 26 : 96, y: 13, width: 26, height: 26)
+        CGRect(x: 96, y: 13, width: 26, height: 26)
     }
 
     /// The texts and the PIN cells, in the theme and the text size of now.
     private func syncLabels() {
-        let alignment: NSTextAlignment = resolvedTheme.layoutDirection == .rightToLeft ? .right : .left
         titleView.show(
             viewModel.title,
             font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
             color: resolvedTheme.text,
-            alignment: alignment
+            alignment: .left
         )
         dateView.show(
             viewModel.dateText,
             font: KeelTypography.font(.subheadline, tabularDigits: false),
             color: resolvedTheme.muted,
-            alignment: alignment
+            alignment: .left
         )
         unlockWordsView.show(
             viewModel.touchIDTitle,
@@ -839,22 +836,12 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         let nameFont = KeelTypography.font(.body, tabularDigits: false)
         let symW = ceil(KeelTypography.measureSingleLine(symbol, font: symFont).width)
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
-        if isRTL {
-            let symRect = CGRect(x: rect.maxX - 13 - symW, y: 0, width: symW, height: rect.height)
-            KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .right)
-            let chevRect = CGRect(x: 9, y: rect.midY - 6, width: 10, height: 12)
-            KeelDrawing.drawChevron(direction: .upDown, in: chevRect.insetBy(dx: -2.5, dy: -1.5), lineWidth: 1.5, color: theme.glassSecondaryInk)
-            let nameRect = CGRect(x: chevRect.maxX + 6, y: 0, width: max(0, symRect.minX - 7 - (chevRect.maxX + 6)), height: rect.height)
-            KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .right)
-        } else {
-            let symRect = CGRect(x: 16, y: 0, width: symW, height: rect.height)
-            KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .left)
-            let chevRect = CGRect(x: rect.maxX - 22, y: rect.midY - 6, width: 10, height: 12)
-            KeelDrawing.drawChevron(direction: .upDown, in: chevRect.insetBy(dx: -2.5, dy: -1.5), lineWidth: 1.35, color: theme.glassSecondaryInk)
-            let nameRect = CGRect(x: symRect.maxX + 7, y: 0, width: max(0, chevRect.minX - 6 - (symRect.maxX + 7)), height: rect.height)
-            KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .left)
-        }
+        let symRect = CGRect(x: 16, y: 0, width: symW, height: rect.height)
+        KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .left)
+        let chevRect = CGRect(x: rect.maxX - 22, y: rect.midY - 6, width: 10, height: 12)
+        KeelDrawing.drawChevron(direction: .upDown, in: chevRect.insetBy(dx: -2.5, dy: -1.5), lineWidth: 1.35, color: theme.glassSecondaryInk)
+        let nameRect = CGRect(x: symRect.maxX + 7, y: 0, width: max(0, chevRect.minX - 6 - (symRect.maxX + 7)), height: rect.height)
+        KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .left)
     }
 }
 

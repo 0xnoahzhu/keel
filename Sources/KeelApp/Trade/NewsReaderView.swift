@@ -180,7 +180,7 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
             paragraph.minimumLineHeight = 17
             paragraph.maximumLineHeight = 17
             paragraph.alignment = row.place.leading
-            let textBox = row.place.mirrored(row.box(x: 17, y: 5, width: row.frame.width - 34, height: isTwoLines ? 34 : 17))
+            let textBox = row.box(x: 17, y: 5, width: row.frame.width - 34, height: isTwoLines ? 34 : 17)
             (headline.cleanHeadline as NSString).draw(
                 with: textBox,
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
@@ -221,7 +221,7 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         let head = Self.headHeight
         let titleWidth = ceil(titleSize.width)
 
@@ -253,7 +253,7 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
         theme.background.setFill()
         bounds.fill()
         guard let vm = viewModel, vm.openArticle == nil else { return }
-        let place = PageLeadingLayout(width: bounds.width, theme: theme)
+        let place = PageLeadingLayout(width: bounds.width)
         place.draw(
             localizer.string("detail.tab.news"),
             in: CGRect(x: 10, y: 0, width: ceil(titleSize.width) + 2, height: Self.headHeight),
@@ -327,14 +327,13 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
 
     func show(_ article: TradeNewsArticleReaderViewModel, scrollsToTop: Bool) {
         self.article = article
-        let alignment: NSTextAlignment = theme.layoutDirection == .rightToLeft ? .right : .left
         let text = NSMutableAttributedString()
         func append(_ string: String, font: NSFont, color: NSColor, lineHeight: CGFloat, before: CGFloat) {
             let paragraph = NSMutableParagraphStyle()
             paragraph.minimumLineHeight = lineHeight
             paragraph.maximumLineHeight = lineHeight
             paragraph.paragraphSpacingBefore = before
-            paragraph.alignment = alignment
+            paragraph.alignment = .left
             text.append(NSAttributedString(
                 string: (text.length == 0 ? "" : "\n") + string,
                 attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]

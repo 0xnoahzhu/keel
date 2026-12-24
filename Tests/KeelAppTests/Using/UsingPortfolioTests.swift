@@ -7,8 +7,7 @@ import Testing
 import KeelTestSupport
 @testable import KeelUI
 
-/// Portfolio: tables, gallery and their menus. P1 to P4 are findings of `docs/dev/reviews/WALK-1.md`; whoever repairs one takes its
-/// `withKnownIssue` away.
+/// Portfolio: tables, gallery and their menus. P1 to P4 are findings of `docs/dev/reviews/WALK-1.md`.
 @Suite("Using the app: Portfolio")
 @MainActor
 struct UsingPortfolioTests {

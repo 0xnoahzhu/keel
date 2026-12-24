@@ -928,7 +928,6 @@ public final class PortfolioPageViewController: NSViewController {
 private final class PortfolioSurfaceView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -942,7 +941,6 @@ private final class PortfolioSurfaceView: KeelFlippedView, KeelThemeable {
     init(accessibilityTitle: String, theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(accessibilityTitle)

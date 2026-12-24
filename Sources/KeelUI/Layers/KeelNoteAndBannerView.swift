@@ -55,7 +55,6 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             undoButton?.theme = theme
             actionButton?.theme = theme
             dismissButton?.theme = theme
@@ -85,7 +84,6 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
         self.onAction = onAction
         self.onDismiss = onDismiss
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         rebuildControls()
@@ -272,7 +270,6 @@ public final class KeelBannerView: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             primaryButton?.theme = theme
             secondaryButton?.theme = theme
             needsLayout = true
@@ -302,7 +299,6 @@ public final class KeelBannerView: NSView, KeelThemeable {
         self.onOpenConnectionSettings = onOpenConnectionSettings
         self.onDismiss = onDismiss
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         rebuildButtons()

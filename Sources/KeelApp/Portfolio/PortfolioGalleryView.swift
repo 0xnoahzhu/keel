@@ -32,7 +32,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             tabBar.theme = theme
             assetFilterSegment.theme = theme
             symbolFilterChip.theme = theme
@@ -98,7 +97,6 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         )
 
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(localizer.string("portfolio.a11yGallery"))

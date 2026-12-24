@@ -89,7 +89,6 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             sidebarToggleGroup.theme = theme
             accountTitle.theme = theme
             backToTodayGroup.theme = theme
@@ -168,7 +167,6 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         )
 
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
 

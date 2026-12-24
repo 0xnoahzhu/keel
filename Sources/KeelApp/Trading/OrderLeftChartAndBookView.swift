@@ -29,7 +29,6 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             chartHeaderView.theme = theme
             chartCanvasView.theme = theme
             intervalButton.theme = theme
@@ -109,7 +108,6 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         self.orderBookView = OrderBookTwoColumnView(theme: theme)
         self.optionQuoteView = OptionQuoteListView(theme: theme)
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         addSubview(chartHeaderView)
         addSubview(intervalButton)
@@ -597,13 +595,10 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         super.layout()
         let w = bounds.width
         let chartBlockH = chartBlockHeight
-        let isRTL = (theme.layoutDirection == .rightToLeft)
 
         chartHeaderView.frame = CGRect(x: 8, y: 6, width: max(0, w - 16), height: 46)
         let btnSize = intervalButton.intrinsicContentSize
-        let btnX = isRTL
-            ? max(8, w - 16 - chartHeaderView.symbolClusterWidth - 6 - btnSize.width)
-            : min(max(8, w - btnSize.width - 8), 16 + chartHeaderView.symbolClusterWidth + 6)
+        let btnX = min(max(8, w - btnSize.width - 8), 16 + chartHeaderView.symbolClusterWidth + 6)
         intervalButton.frame = CGRect(x: btnX, y: 19 - btnSize.height / 2, width: btnSize.width, height: btnSize.height)
 
         let canvasY: CGFloat = 52
@@ -637,7 +632,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         CGRect(x: 0, y: midY, width: w, height: 0.5).fill()
 
         // Vertical hairline on the trailing edge separating left column (`440 pt`) from Form / Review (`600 pt`)
-        CGRect(x: theme.layoutDirection == .rightToLeft ? 0 : w - 0.5, y: 0, width: 0.5, height: h).fill()
+        CGRect(x: w - 0.5, y: 0, width: 0.5, height: h).fill()
     }
 }
 
@@ -647,7 +642,6 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
 private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -669,7 +663,6 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
     }
 
     @available(*, unavailable)
@@ -718,7 +711,6 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
 
     override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let symFont = KeelTypography.systemFont(ofSize: 12, weight: .bold, tabularDigits: false)
         let pxFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
         let pctFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
@@ -731,19 +723,18 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         }
 
         // Row 1: `NVDA  184.35  +3.34%`
-        var cursorX: CGFloat = isRTL ? w - 8 : 8
+        var cursorX: CGFloat = 8
         func placeTop(_ text: String, font: NSFont, color: NSColor, gap: CGFloat = 6) {
             guard !text.isEmpty else { return }
             let tw = KeelTypography.measureSingleLine(text, font: font).width
-            let rx = isRTL ? (cursorX - tw) : cursorX
             KeelTypography.drawSingleLine(
                 text,
-                in: CGRect(x: rx, y: 0, width: tw + 2, height: 26),
+                in: CGRect(x: cursorX, y: 0, width: tw + 2, height: 26),
                 font: font,
                 color: color,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
-            cursorX = isRTL ? (rx - gap) : (rx + tw + gap)
+            cursorX = cursorX + tw + gap
         }
         placeTop(symbolText, font: symFont, color: theme.text)
         placeTop(lastText, font: pxFont, color: theme.text)
@@ -751,19 +742,18 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
 
         // Row 2: `1:50 PM  O 184.94  H 185.06  L 184.30  C 184.35  −0.59 (−0.32%)  [Latest]`
         let roFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-        var roX: CGFloat = isRTL ? w - 10 : 10
+        var roX: CGFloat = 10
         func placeRO(_ text: String, color: NSColor, gap: CGFloat = 7) {
             guard !text.isEmpty else { return }
             let tw = KeelTypography.measureSingleLine(text, font: roFont).width
-            let rx = isRTL ? (roX - tw) : roX
             KeelTypography.drawSingleLine(
                 text,
-                in: CGRect(x: rx, y: 26, width: tw + 2, height: 20),
+                in: CGRect(x: roX, y: 26, width: tw + 2, height: 20),
                 font: roFont,
                 color: color,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
-            roX = isRTL ? (rx - gap) : (rx + tw + gap)
+            roX = roX + tw + gap
         }
 
         placeRO(timeText, color: theme.muted)
@@ -781,14 +771,14 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         // In a narrow column the tag keeps its place and the change is shortened, or left out, instead of lying under it.
         let badgeFont = KeelTypography.systemFont(ofSize: 10, weight: .semibold)
         let badgeWidth = badgeText.map { KeelTypography.measureSingleLine($0, font: badgeFont).width + 10 } ?? 0
-        let room = (isRTL ? roX : w - roX) - badgeWidth - 7
+        let room = w - roX - badgeWidth - 7
         let short = changeText.components(separatedBy: " (").first ?? changeText
         if let fitting = [changeText, short].first(where: { KeelTypography.measureSingleLine($0, font: roFont).width <= room }) {
             placeRO(fitting, color: chgColor)
         }
 
         if let badgeText, !badgeText.isEmpty {
-            let x = isRTL ? max(2, roX - badgeWidth) : min(max(2, w - badgeWidth - 2), roX)
+            let x = min(max(2, w - badgeWidth - 2), roX)
             let tag = CGRect(x: x, y: 28, width: badgeWidth, height: 16)
             KeelDrawing.fillRoundedRect(tag, radius: 4, color: theme.controlFill)
             KeelTypography.drawSingleLine(badgeText, in: tag, font: badgeFont, color: theme.text, alignment: .center)
@@ -811,7 +801,6 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -840,7 +829,6 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         super.init(frame: .zero)
         clipsToBounds = true
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }
@@ -1044,7 +1032,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         }
         let idx = Int((point.y - top) / rowH)
         let isRightHalf = point.x >= bounds.width * 0.5
-        let isAsk = (theme.layoutDirection == .rightToLeft) ? !isRightHalf : isRightHalf
+        let isAsk = isRightHalf
         let list = isAsk ? asks : bids
         guard list.indices.contains(idx) else { return nil }
         return (isAsk, idx)
@@ -1114,7 +1102,6 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         let h = bounds.height
         guard w > 0, h > 0 else { return }
 
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let padX: CGFloat = 10
 
         // 1. Header row (`Order book` + optional `Delayed` tag + `asOf`)
@@ -1124,14 +1111,14 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
             in: CGRect(x: padX, y: 5, width: w - padX * 2, height: 20),
             font: titleFont,
             color: theme.text,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
 
         if let delayedBadgeText {
             let titleW = KeelTypography.measureSingleLine(titleText, font: titleFont).width
             let tagModel = KeelTagModel(text: delayedBadgeText, tone: .warning, isCompact: true)
             let tagSize = KeelTagView.measuredSize(for: tagModel)
-            let tx = isRTL ? max(padX, w - padX - titleW - 8 - tagSize.width) : (padX + titleW + 8)
+            let tx = padX + titleW + 8
             KeelTagView.draw(model: tagModel, in: CGRect(x: tx, y: 7, width: tagSize.width, height: tagSize.height), theme: theme)
         }
 
@@ -1141,7 +1128,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: padX, y: 6, width: w - padX * 2, height: 18),
                 font: KeelTypography.font(.callout),
                 color: theme.muted,
-                alignment: isRTL ? .left : .right
+                alignment: .right
             )
         }
 
@@ -1152,7 +1139,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: padX, y: cursorY, width: w - padX * 2, height: 16),
                 font: KeelTypography.font(.subheadline),
                 color: theme.warning,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
             cursorY += 17
         }
@@ -1163,15 +1150,15 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: padX, y: cursorY + 12, width: w - padX * 2, height: 20),
                 font: KeelTypography.font(.body),
                 color: theme.muted,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
             return
         }
 
         // 2. Column headers (`Venue | Size | Bid` | `Ask | Size | Venue`)
         let halfW = floor(w * 0.5)
-        let leftRect = isRTL ? CGRect(x: halfW, y: cursorY, width: w - halfW, height: 21) : CGRect(x: 0, y: cursorY, width: halfW, height: 21)
-        let rightRect = isRTL ? CGRect(x: 0, y: cursorY, width: halfW, height: 21) : CGRect(x: halfW, y: cursorY, width: w - halfW, height: 21)
+        let leftRect = CGRect(x: 0, y: cursorY, width: halfW, height: 21)
+        let rightRect = CGRect(x: halfW, y: cursorY, width: w - halfW, height: 21)
 
         let headFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
         let venueHeadFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold)
@@ -1285,7 +1272,6 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
 
         // 5. Three provenance & budget lines (`At bid / At ask / Last`, `SMART book from …`, `Depth lines 2 of 3`)
         let footFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let align: NSTextAlignment = isRTL ? .right : .left
         var footY = footerTop(below: cursorY)
         for line in footerLines {
             KeelTypography.drawSingleLine(
@@ -1293,7 +1279,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: padX, y: footY, width: w - padX * 2, height: Self.lineHeight),
                 font: footFont,
                 color: theme.muted,
-                alignment: align
+                alignment: .left
             )
             footY += Self.lineHeight
         }
@@ -1391,7 +1377,6 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
 private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -1404,7 +1389,6 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         super.init(frame: .zero)
         clipsToBounds = true
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }
@@ -1454,7 +1438,6 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width
         guard w > 0, bounds.height > 0 else { return }
-        let isRTL = (theme.layoutDirection == .rightToLeft)
         let padX: CGFloat = 16
         let innerW = max(0, w - padX * 2)
 
@@ -1463,7 +1446,7 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
             in: CGRect(x: padX, y: 7, width: innerW, height: 18),
             font: KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true),
             color: theme.text,
-            alignment: isRTL ? .right : .left
+            alignment: .left
         )
 
         var y = Self.firstRow
@@ -1479,14 +1462,14 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
                 in: r,
                 font: labelFont,
                 color: theme.muted,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
             KeelTypography.drawSingleLine(
                 row.value,
                 in: r,
                 font: valFont,
                 color: theme.text,
-                alignment: isRTL ? .left : .right
+                alignment: .right
             )
 
             theme.separator.setFill()
@@ -1501,7 +1484,7 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
                 in: CGRect(x: padX, y: y + 3, width: innerW, height: 16),
                 font: KeelTypography.font(.subheadline, emphasized: false, tabularDigits: true),
                 color: theme.muted,
-                alignment: isRTL ? .right : .left
+                alignment: .left
             )
         }
     }

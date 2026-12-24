@@ -17,7 +17,6 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             bannerView?.theme = theme
             noteBarView?.theme = theme
             needsLayout = true
@@ -44,7 +43,6 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
         self.store = store
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
 
         observerToken = store.addObserver(isVisible: { [weak store] in
             guard let store else { return false }

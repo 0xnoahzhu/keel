@@ -35,7 +35,6 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -68,7 +67,6 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         self.localizer = localizer
         self.theme = theme
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
     }
 
     override public func accessibilityChildren() -> [Any]? {

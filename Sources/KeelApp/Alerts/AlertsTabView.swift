@@ -218,7 +218,7 @@ final class AlertsTabView: AlertsSurfaceView {
     override func layout() {
         super.layout()
         _ = arrange(width: bounds.width) { view, frame in
-            view.frame = self.leading(frame)
+            view.frame = frame
         }
     }
 
@@ -472,7 +472,7 @@ final class AlertListRowView: AlertsTabRowView {
     override func layout() {
         super.layout()
         _ = arrange(width: bounds.width) { view, frame in
-            view.frame = self.leading(frame)
+            view.frame = frame
         }
     }
 
@@ -532,7 +532,7 @@ final class AlertListRowView: AlertsTabRowView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        let circle = leading(CGRect(x: 8, y: bellMiddle - Self.bellSize * 0.5, width: Self.bellSize, height: Self.bellSize))
+        let circle = CGRect(x: 8, y: bellMiddle - Self.bellSize * 0.5, width: Self.bellSize, height: Self.bellSize)
         let isRed = row?.freeLine != nil
         KeelDrawing.fillRoundedRect(circle, radius: Self.bellSize * 0.5, color: isRed ? theme.dangerSoft : theme.warningFill.withAlphaComponent(0.16))
         KeelDrawing.drawSymbol(
@@ -599,6 +599,6 @@ final class PositionRiskRowView: AlertsTabRowView {
             width: NotificationGlyph.size,
             height: NotificationGlyph.size
         )
-        NotificationGlyph.draw(.optionRisk, in: leading(glyph), theme: theme)
+        NotificationGlyph.draw(.optionRisk, in: glyph, theme: theme)
     }
 }

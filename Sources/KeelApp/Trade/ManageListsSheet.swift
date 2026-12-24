@@ -39,7 +39,6 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             doneButton.theme = theme
             noteBarView?.theme = theme
             scrollView.applyKeelTheme(theme)
@@ -82,7 +81,6 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
         setAccessibilityLabel(store.localizer.string("watchlist.manageTitle"))
@@ -546,7 +544,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
             in: titleRect,
             font: KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false),
             color: theme.text,
-            alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+            alignment: .left
         )
 
         let capRect = CGRect(x: card.minX + 20, y: card.minY + 48, width: max(0, card.width - 40), height: 15)
@@ -555,7 +553,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
             in: capRect,
             font: KeelTypography.font(.callout, tabularDigits: false),
             color: theme.muted,
-            alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+            alignment: .left
         )
 
         let box = sunkBoxFrame

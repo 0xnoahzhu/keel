@@ -73,7 +73,6 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             needsDisplay = true
         }
     }
@@ -117,7 +116,6 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         self.theme = theme
         self.onSelect = onSelect
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
         if let accessibilityLabel {
@@ -238,8 +236,8 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         }
         let dir: Int
         switch event.keyCode {
-        case 123: dir = theme.layoutDirection == .rightToLeft ? 1 : -1
-        case 124: dir = theme.layoutDirection == .rightToLeft ? -1 : 1
+        case 123: dir = -1
+        case 124: dir = 1
         default:
             super.keyDown(with: event)
             return
@@ -274,7 +272,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         guard bounds.contains(point), !segments.isEmpty else { return nil }
         guard bounds.width > 0 else { return nil }
         let raw = segmentSpans(from: 0, width: bounds.width).lastIndex { point.x >= $0.x } ?? 0
-        return theme.layoutDirection == .rightToLeft ? (segments.count - 1 - raw) : raw
+        return raw
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -299,16 +297,15 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         let innerRadius = max(2, radius - inset)
 
         for (logicalIdx, seg) in segments.enumerated() {
-            let visualIdx = theme.layoutDirection == .rightToLeft ? (segments.count - 1 - logicalIdx) : logicalIdx
             let segRect = CGRect(
-                x: spans[visualIdx].x,
+                x: spans[logicalIdx].x,
                 y: inner.minY,
-                width: spans[visualIdx].width,
+                width: spans[logicalIdx].width,
                 height: inner.height
             )
             let isSelected = (seg.id == selectedId)
 
-            if visualStyle == .toolbarGlass, visualIdx > 0 {
+            if visualStyle == .toolbarGlass, logicalIdx > 0 {
                 theme.glassDivider.setFill()
                 CGRect(x: segRect.minX, y: segRect.midY - 7, width: 1, height: 14).fill(using: .sourceOver)
             }
@@ -419,7 +416,6 @@ public final class KeelTabBar: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             reorderController?.theme = theme
             needsDisplay = true
         }
@@ -452,7 +448,6 @@ public final class KeelTabBar: NSView, KeelThemeable {
         self.theme = theme
         self.onSelectTab = onSelectTab
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
         if let accessibilityLabel {
@@ -513,9 +508,6 @@ public final class KeelTabBar: NSView, KeelThemeable {
         for w in natural {
             rects.append(CGRect(x: x, y: inner.minY, width: w * scale, height: inner.height))
             x += w * scale + gap
-        }
-        if theme.layoutDirection == .rightToLeft {
-            rects.reverse()
         }
         return rects
     }
@@ -1384,7 +1376,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
     override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         let swSize = KeelMetrics.switchSize
-        let trackX = theme.layoutDirection == .rightToLeft ? (rect.maxX - swSize.width) : rect.minX
+        let trackX = rect.minX
         let trackRect = CGRect(
             x: trackX,
             y: rect.midY - swSize.height * 0.5,
@@ -1404,11 +1396,11 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
         if let labelText, !labelText.isEmpty {
             // The word stays readable while the switch cannot be used.
-            let isRTL = theme.layoutDirection == .rightToLeft, x = isRTL ? rect.minX : trackRect.maxX + Self.labelGap
-            let width = isRTL ? trackRect.minX - Self.labelGap : rect.maxX - x
+            let x = trackRect.maxX + Self.labelGap
+            let width = rect.maxX - x
             KeelTypography.drawSingleLine(
                 labelText, in: CGRect(x: x, y: rect.minY, width: max(0, width), height: rect.height), font: Self.labelFont,
-                color: theme.text, alignment: isRTL ? .right : .left
+                color: theme.text, alignment: .left
             )
         }
     }
@@ -1422,7 +1414,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
         let knob = CGSize(width: 21, height: 13)
         let inset = (swSize.height - knob.height) * 0.5
         let place = OffscreenRenderer.isRenderingOffscreen ? (isOn ? 1 : 0) : knobPlace
-        let way = (swSize.width - inset * 2 - knob.width) * (theme.layoutDirection == .rightToLeft ? 1 - place : place)
+        let way = (swSize.width - inset * 2 - knob.width) * place
         let knobRect = CGRect(x: trackRect.minX + inset + way, y: trackRect.minY + inset, width: knob.width, height: knob.height)
         NSGraphicsContext.current?.saveGraphicsState()
         let shadow = NSShadow()
@@ -1550,7 +1542,7 @@ public final class KeelCheckbox: NSView, KeelThemeable {
     override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         let boxSize = KeelMetrics.checkboxSize
-        let boxX = theme.layoutDirection == .rightToLeft ? (rect.maxX - boxSize) : rect.minX
+        let boxX = rect.minX
         let boxY = wrapsLabel ? max(2, rect.minY + 2) : (rect.midY - boxSize * 0.5)
         let boxRect = CGRect(x: boxX, y: boxY, width: boxSize, height: boxSize)
         let strength: CGFloat = isEnabled ? 1 : 0.4
@@ -1580,18 +1572,14 @@ public final class KeelCheckbox: NSView, KeelThemeable {
         if !labelText.isEmpty {
             let fg = theme.text.faded(by: strength)
             let textRect: CGRect
-            if theme.layoutDirection == .rightToLeft {
-                textRect = CGRect(x: rect.minX, y: rect.minY, width: max(0, boxRect.minX - 6), height: rect.height)
-            } else {
-                textRect = CGRect(x: boxRect.maxX + 6, y: rect.minY, width: max(0, rect.maxX - (boxRect.maxX + 6)), height: rect.height)
-            }
+            textRect = CGRect(x: boxRect.maxX + 6, y: rect.minY, width: max(0, rect.maxX - (boxRect.maxX + 6)), height: rect.height)
             if wrapsLabel {
                 KeelTypography.drawWrapped(
                     labelText,
                     in: textRect,
                     style: .body,
                     color: fg,
-                    alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+                    alignment: .left
                 )
             } else {
                 KeelTypography.drawSingleLine(
@@ -1599,7 +1587,7 @@ public final class KeelCheckbox: NSView, KeelThemeable {
                     in: textRect,
                     font: KeelTypography.font(.body),
                     color: fg,
-                    alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+                    alignment: .left
                 )
             }
         }

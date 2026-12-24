@@ -212,7 +212,7 @@ final class AlertPreviewLegendView: AlertsSurfaceView {
         let font = Self.font
         var x: CGFloat = 0
         for (text, isFilled) in [(soundsText, true), (quietText, false)] {
-            let dot = leading(CGRect(x: x, y: Self.rowHeight * 0.5 - 4, width: 8, height: 8))
+            let dot = CGRect(x: x, y: Self.rowHeight * 0.5 - 4, width: 8, height: 8)
             if isFilled {
                 KeelDrawing.fillRoundedRect(dot, radius: 4, color: theme.warningFill)
             } else {
@@ -233,10 +233,10 @@ final class AlertPreviewLegendView: AlertsSurfaceView {
     private func draw(_ text: String, at origin: CGPoint, width: CGFloat, font: NSFont, isTrailing: Bool) {
         KeelTypography.drawSingleLine(
             text,
-            in: leading(CGRect(x: origin.x, y: origin.y, width: width, height: Self.rowHeight)),
+            in: CGRect(x: origin.x, y: origin.y, width: width, height: Self.rowHeight),
             font: font,
             color: theme.muted,
-            alignment: isTrailing == isRightToLeft ? .left : .right
+            alignment: isTrailing ? .right : .left
         )
     }
 }

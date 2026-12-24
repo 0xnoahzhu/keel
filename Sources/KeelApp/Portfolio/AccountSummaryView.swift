@@ -46,7 +46,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             cushionMeterView.theme = theme
             hintNoteView.theme = theme
             makeCardButton.theme = theme
@@ -110,7 +109,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(summaryAccessibilityLabel)

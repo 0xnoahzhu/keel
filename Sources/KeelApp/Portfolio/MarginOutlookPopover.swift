@@ -29,7 +29,6 @@ public final class MarginOutlookPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            userInterfaceLayoutDirection = theme.appKitLayoutDirection
             popoverView.theme = theme
             bodyContentView.theme = theme
             needsDisplay = true
@@ -63,7 +62,6 @@ public final class MarginOutlookPopover: KeelFlippedView, KeelThemeable {
             onCancel: onClose
         )
         super.init(frame: .zero)
-        userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(popoverView)
         setAccessibilityElement(true)
         setAccessibilityRole(.popover)
