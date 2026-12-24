@@ -3487,7 +3487,7 @@
 "review.fact.orderUnknown" = "不确定订单是否已送达。";
 "review.fact.changeUnknown" = "不确定改单是否已送达。";
 "review.fact.looksLater" = "连接恢复后 Keel 会核对。";
-"review.fact.exerciseUnknown" = "持仓会显示行权指令是否已送达。";
+"review.fact.exerciseUnknown" = "不确定行权指令是否已送达：IBKR 当晚处理之后，持仓会显示结果。";
 "review.fact.orderNotArrived" = "订单未送达 IBKR，没有下单。";
 "review.fact.changeNotArrived" = "改单未送达 IBKR，订单保持不变。";
 "review.fact.closeStopped" = "未发送：IBKR 没有及时确认这笔订单已撤销：%@。";
@@ -5043,3 +5043,23 @@
 "close.fact.noStopNow" = "持仓没有止损。";
 "peek.fact.p.closingCancelsStrategy" = "平仓将撤销组合单：%@ × %@。";
 "peek.fact.p.closingCancelsBoth" = "平仓将撤销 %2$@ 的 %1$@ 笔订单。";
+
+/* A106: what became of an order */
+"became.part.hadFilled" = "其中 %1$@ 已成交，共 %2$@。";
+"became.part.stillWorks" = "已成交 %1$@，共 %2$@，其余 %3$@ 仍然有效。";
+"became.part.stillWorksOne" = "已成交 %1$@，共 %2$@，其余 %3$@ 仍然有效。";
+"became.note.bid" = "买价 %@（%@）。";
+"became.note.ask" = "卖价 %@（%@）。";
+"became.note.noPrice" = "IBKR 目前没有提供价格。";
+"became.cancel.goesToo" = "随它一起撤销：%@。";
+"became.cancel.filled" = "已成交 %@，共 %@。";
+"became.cancel.notKnown" = "不确定 IBKR 是否会把它的止损和止盈随其余部分一起撤销：%@。Keel 会在撤单后查看并通知你。";
+"became.calls.one" = "卖出之后，你已卖出或正在挂单卖出的 %@ 张 %@ 看涨期权没有正股对应：若股价持续上涨，亏损没有上限。";
+"became.calls.many" = "卖出之后，你已卖出或正在挂单卖出的 %@ 张 %@ 看涨期权没有正股对应：若股价持续上涨，亏损没有上限。";
+"became.fact.unseen" = "它在 Keel 未连接时结束，IBKR 的列表没有说明是怎样结束的。";
+"became.stopWentWithEntry" = "%@ 已随它一起结束：持仓没有止损。";
+"became.all.part" = "其中一笔已部分成交，%@ / %@：%@。";
+"became.all.partMany" = "其中 %@ 笔已部分成交。";
+"became.all.none" = "全部撤单：这 %@ 笔订单都不再有效。";
+"notifications.fact.sample.stopGone" = "止损已随订单一起结束：%@";
+"notifications.fact.sample.endedUnseen" = "不再有效：%@";

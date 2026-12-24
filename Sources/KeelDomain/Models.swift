@@ -232,6 +232,8 @@ public struct AlertedLevel: Sendable, Hashable, Codable {
 public struct OrderNotice: Sendable, Hashable, Codable {
     public enum News: String, Sendable, Hashable, Codable {
         case placed, changed, cancelled, expired, changeRefused, rejected, notArrived, answerLost, cancelRefused, message, partsDiffer, unconfirmed, notWrittenDown
+        /// The stop of an entry ended with it, and a closing order ended while nobody looked (A106).
+        case stopGone, endedUnseen
     }
 
     public let news: News
@@ -245,11 +247,17 @@ public struct OrderNotice: Sendable, Hashable, Codable {
     /// What follows it, in English: how the order ended, or what IBKR said.
     public let detail: String
     /// The protection that a refused closing order had already taken the place of.
-    public let cancelledBefore: [OrderDraft]
+    public var cancelledBefore: [OrderDraft]
     /// What IBKR said, in IBKR's words. It stands before `detail`.
     public let brokerWords: String?
     /// The entry whose stop or target this order was: the position that the entry opens stands without it.
     public var entry: OrderDraft?
+    /// How much of an order that has ended had filled, when it was a part of it (A106).
+    public var filled: Decimal?
+    /// IBKR's permanent number of the order: the id of an order is another one after a start.
+    public var permId: Int?
+    /// The stops that went for this order or with it: the position has none.
+    public var stopsGone: [OrderDraft]?
 
     public init(
         _ news: News,
@@ -274,7 +282,7 @@ public struct OrderNotice: Sendable, Hashable, Codable {
     public var quantity: Decimal { exactQuantity ?? Decimal(draft.quantity) }
 
     /// Whether the text comes from here too, and not the title alone.
-    public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty || brokerWords != nil || entry != nil }
+    public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty || brokerWords != nil || entry != nil || filled != nil || stopsGone != nil }
 }
 
 /// A persisted notification entry retained for up to 90 days.

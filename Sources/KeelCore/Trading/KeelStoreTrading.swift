@@ -74,6 +74,14 @@ public struct TradingWorkspace: Sendable {
     /// When Keel sent its orders, those of every account.
     var sentTimes: [SentOrderTime] = []
     var areSentTimesRead = false
+    /// The entries whose stop and target are looked at, those that had their last look, and the sizes that were told (A106).
+    var watchedEntries: [String: WatchedEntry] = [:]
+    var judgedEntries: Set<String> = []
+    var toldPartSizes: Set<String> = []
+    /// The ends that were told, by the id of their entry.
+    var toldEnds: Set<String> = []
+    /// The orders that the question of Cancel All on the screen names.
+    var ordersInCancelAll: Set<String> = []
 }
 
 struct FailedClose: Sendable {
@@ -91,6 +99,8 @@ struct UnansweredOrder: Sendable {
     let sentAt: Date
     /// The orders that a closing order takes the place of: they were cancelled before it left.
     var cancelled: [Order] = []
+    /// The review that sent it: its words can change while the answer is away.
+    var session: UUID?
 }
 
 // MARK: - Order Window
@@ -160,6 +170,9 @@ extension KeelStore {
         let sent = openExercises(of: shownAccount) { $0.id == contract.id ? held : nil }.filter { $0.request.contract.id == contract.id }
         environment.ordersWithoutWord = ordersWithoutWord(for: contract)
         environment.ordersArrivedBeside = trading.arrivedBesideReview
+        environment.sharesBehindCalls = contract.kind == .option ? nil : StrategyCalculator.sharesBehindCalls(
+            of: contract.symbol, positions: effectivePositions, workingOrders: effectiveOpenOrders
+        )
         environment.exercisesSentToday = sent.reduce(0) { $0 + $1.request.quantity }
         environment.areExercisesOfToday = sent.allSatisfy { EasternWallTime(date: $0.sentAt).calendarDate == EasternWallTime(date: clock.now).calendarDate }
         return environment
@@ -660,9 +673,10 @@ extension KeelStore {
             },
             send: { [weak self] submission in
                 guard let self else { throw CancellationError() }
-                // The limit of a closing order has followed the market since the sheet opened.
-                let review = self.trading.review?.review.kind == .close ? self.trading.review?.review ?? review : review
-                let draft = review.kind == .place ? self.trading.review?.review.ticket?.draft ?? review.ticket?.draft : nil
+                // The review as it is now: the limit of a closing order has followed the market, the size or the hours were changed in it.
+                let session = self.trading.review
+                let review = session?.review ?? review
+                let draft = review.kind == .place ? review.ticket?.draft : nil
                 let sentAt = self.clock.now
                 let contractId = review.environment.contract.id
                 self.trading.onTheirWay[contractId, default: 0] += 1
@@ -703,7 +717,7 @@ extension KeelStore {
                     }
                     self.trading.unanswered[id] = UnansweredOrder(
                         draft: draft, sentence: review.sentence, order: review.reviewedDraft, sentAt: sentAt,
-                        cancelled: cancelled
+                        cancelled: cancelled, session: session?.id
                     )
                     // The sheet was left meanwhile: its draft is kept back here, not offered.
                     if !self.isReviewOnScreen, let draft { self.forgetSentDraft(draft) }
@@ -885,7 +899,7 @@ extension KeelStore {
     private func tellResolved(_ lost: UnansweredOrder, id: String, isChange: Bool, hasArrived: Bool, order: Order?) async {
         if let order { takeOrder(order) }
         let shown = isReviewOnScreen ? trading.review : nil
-        let session = shown?.review.isAnswerUnknown == true && shown?.review.sentence == lost.sentence ? shown : nil
+        let session = shown?.review.isAnswerUnknown == true && shown?.id == lost.session ? shown : nil
         guard hasArrived else {
             if let session {
                 session.resolve(hasArrived: false)
@@ -900,6 +914,9 @@ extension KeelStore {
         guard let order else { return }
         if session == nil { noteArrivalBesideReview(lost.order) }
         if isChange { dropPendingOrderModification(orderId: id) }
+        // The note, the bell and a refusal that comes later name what went for it (A106).
+        if !lost.cancelled.isEmpty { trading.replacedOrders[order.id] = lost.cancelled }
+        if !isChange { await noteSentTime(of: order, at: lost.sentAt, replaced: lost.cancelled) }
         if let session {
             session.resolve(hasArrived: true)
             endReview()
@@ -910,14 +927,20 @@ extension KeelStore {
         } else if let draft = lost.draft {
             forgetSentDraft(draft)
         }
-        if !isChange { await noteSentTime(of: order, at: lost.sentAt) }
         // One of an earlier run can have ended while Keel was closed: the bell says how, as the banner does. An end in this run is told by
         // a message of its own.
         let noticeId = isChange ? nil : noticeId(ofSent: id, at: lost.sentAt)
         switch order.status {
         case _ where !lost.isOfEarlierRun: await notify(isChange ? .changed : .placed, order, isUnread: true)
+        case .inactive where !lost.cancelled.isEmpty:
+            await tellEnd(
+                order, as: .rejected, id: noticeId, detail: order.rejectReason.map { "IBKR: \($0)." } ?? "",
+                replaced: await takeReplaced(by: order.id)
+            )
         case .inactive:
             await notify(.rejected, order, id: noticeId, tellsOrder: false, detail: order.rejectReason.map { "IBKR: \($0)." } ?? "", isUnread: true)
+        case .cancelled where !lost.cancelled.isEmpty, .apiCancelled where !lost.cancelled.isEmpty:
+            await tellEnd(order, as: .cancelled, id: noticeId, detail: "", replaced: await takeReplaced(by: order.id))
         case .cancelled, .apiCancelled: await notify(.cancelled, order, id: noticeId, isUnread: true)
         default: await notify(isChange ? .changed : .placed, order, id: noticeId, isUnread: true)
         }
@@ -959,11 +982,13 @@ extension KeelStore {
         isUnread: Bool = false
     ) async {
         let hasEnded = news == .cancelled || news == .expired
+        var notice = OrderNotice(
+            news, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: tellsOrder, detail: detail,
+            orderQuantity: order.totalQuantity, brokerWords: brokerWords
+        )
+        if hasEnded { notice.take(OrderTally(order)) }
         await notify(
-            OrderNotice(
-                news, OrderTicketViewModel.draft(for: order), quote: quote(for: order.contract), tellsOrder: tellsOrder, detail: detail,
-                orderQuantity: order.totalQuantity, brokerWords: brokerWords
-            ),
+            notice,
             id: id,
             destination: hasEnded ? "none" : "orders",
             facts: Self.orderIdFacts(order),
@@ -972,14 +997,15 @@ extension KeelStore {
         )
     }
 
-    private func notify(
+    func notify(
         _ notice: OrderNotice, id: String? = nil, destination: String = "none", facts: [NotificationFact] = [], isUnread: Bool,
-        in account: AccountNumber
+        needsAction: Bool = false, in account: AccountNumber
     ) async {
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
+        // A position without its stop is told as loudly as a refusal, also to whoever wants no word about orders placed or changed.
         await deliverCategoryNotification(
-            preferenceKind: .order,
-            soundCue: .order,
+            preferenceKind: needsAction ? .reject : .order,
+            soundCue: needsAction ? .reject : .order,
             owner: .account(account),
             item: NotificationItem(
                 id: id ?? nextGeneratedNotificationId(prefix: "ord"),
@@ -989,8 +1015,9 @@ extension KeelStore {
                 title: phrases.title(of: notice),
                 body: phrases.body(of: notice, at: clock.now),
                 destination: destination,
-                actionLabel: destination == "none" ? "" : "Show in Orders",
+                actionLabel: destination == "none" ? "" : destination == "positions" ? "Show in Positions" : "Show in Orders",
                 facts: facts,
+                needsAction: needsAction,
                 isUnread: isUnread,
                 order: notice
             )
@@ -1012,8 +1039,8 @@ extension KeelStore {
             await notify(.changeRefused, order, tellsOrder: false, detail: english.string("review.fact.changeNotArrived"), isUnread: true)
         } else if let order = lost.order, let account = shownAccount {
             await tellOfSentOrder(
-                .notArrived, order, id: noticeId(ofSent: id, at: lost.sentAt), detail: "review.fact.orderNotArrived", cancelled: lost.cancelled,
-                in: account, needsAction: false
+                .notArrived, order, id: noticeId(ofSent: id, at: lost.sentAt), detail: "review.fact.orderNotArrived", in: account, needsAction: false,
+                replaced: lost.cancelled
             )
         }
     }
@@ -1086,12 +1113,15 @@ extension KeelStore {
         // Order ids can start again on another day.
         let day = Int((ended.completedAt ?? clock.now).timeIntervalSince1970 / 86_400)
         let entryId = "ord-end-\(id)-\(day)"
-        guard !notificationEntries.contains(where: { $0.id == entryId }) else { return }
+        // Two messages can bring the end at the same time: the first one tells it, with what it finds.
+        let isFirst = !notificationEntries.contains { $0.id == entryId } && trading.toldEnds.insert(entryId).inserted
+        let replaced = await takeReplaced(by: id)
+        guard isFirst else { return }
         // "Cancelled by Trader" is what the title says already.
         let why = ended.statusText == "Cancelled by Trader" || ended.statusText == "Expired" ? "" : ended.statusText
         let detail = why.isEmpty || why.hasSuffix(".") ? why : why + "."
         if await tellEndAfterFailedClose(ended, id: entryId) { return }
-        await notify(ended.outcome == .expired ? .expired : .cancelled, ended.order, id: entryId, detail: detail)
+        await tellEnd(ended.order, as: ended.outcome == .expired ? .expired : .cancelled, id: entryId, detail: detail, replaced: replaced)
     }
 }
 

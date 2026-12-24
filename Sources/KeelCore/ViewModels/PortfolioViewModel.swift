@@ -3304,7 +3304,7 @@ extension KeelStore {
             let isOther = !ord.isPlacedByKeel(clientId: ownClientId)
             let modCheck = canOrderBeModified(ord)
             let canCheck = canOrderBeCancelled(ord)
-            let isPartial = ord.filledQuantity > 0 && ord.filledQuantity < ord.totalQuantity
+            let isPartial = OrderTally(ord).isInPart
             let progressPct = ord.totalQuantity > 0 ? (Double(ord.filledQuantity) / Double(ord.totalQuantity)) * 100.0 : 0.0
             let qtyText = isPartial
                 ? "\(KeelFormat.quantity(ord.filledQuantity)) / \(KeelFormat.quantity(ord.totalQuantity))"
@@ -3441,7 +3441,8 @@ extension KeelStore {
             let wall = comp.completedAt.map(EasternWallTime.init(date:))
             let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice
             let pxStr = px.map { KeelFormat.price($0, isOption: ord.contract.kind == .option) } ?? KeelFormat.emDash
-            let qtyStr = KeelFormat.quantity(ord.remainingQuantity > 0 ? ord.remainingQuantity : ord.totalQuantity)
+            let tally = OrderTally(ord)
+            let qtyStr = tally.quantityText
             let atSuffix = (px == nil) ? "" : localizer.format("portfolio.atPrice", pxStr)
             let compTitle = localizer.language == .english
                 ? desc.title
@@ -3464,7 +3465,8 @@ extension KeelStore {
                         priceText: pxStr,
                         summaryLine: "\(compTitle) \(qtyStr) \(compInst)\(atSuffix)",
                         stateLabel: compState,
-                        stateDetail: comp.statusText.isEmpty ? compState : explained(comp.statusText),
+                        stateDetail: [comp.statusText.isEmpty ? compState : explained(comp.statusText), tally.hadFilled(localizer)]
+                            .compactMap(\.self).joined(separator: " \u{00B7} "),
                         timeLabel: wall?.timeLabel,
                         happenedAt: comp.completedAt,
                         isRejected: false,
@@ -3733,7 +3735,7 @@ extension KeelStore {
             let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
             let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
             let wall = comp.completedAt.map(EasternWallTime.init(date:))
-            let qty = ord.remainingQuantity > 0 ? ord.remainingQuantity : ord.totalQuantity
+            let tally = OrderTally(ord)
             let summary = localizer.language == .english
                 ? desc.title
                 : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
@@ -3744,9 +3746,9 @@ extension KeelStore {
                 instrumentLabel: localizer.language == .english ? ord.contract.displayLabel : phrases.contractLabel(ord.contract),
                 timeLabel: wall?.timeLabel ?? "",
                 orderSummaryText: summary,
-                quantityText: KeelFormat.quantity(qty),
+                quantityText: tally.quantityText,
                 tifText: ord.tif.rawValue,
-                reasonText: explained(comp.statusText),
+                reasonText: [explained(comp.statusText), tally.hadFilled(localizer)].compactMap(\.self).joined(separator: " \u{00B7} "),
                 happenedAt: comp.completedAt,
                 isSelected: selection == .cancelledOrder(id: ord.id),
                 contextMenuItems: buildCancelledOrderContextMenu(comp)

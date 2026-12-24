@@ -3487,7 +3487,7 @@
 "review.fact.orderUnknown" = "It is not known whether the order arrived.";
 "review.fact.changeUnknown" = "It is not known whether the change arrived.";
 "review.fact.looksLater" = "Keel looks for it when the connection is back.";
-"review.fact.exerciseUnknown" = "The position shows whether the exercise arrived.";
+"review.fact.exerciseUnknown" = "It is not known whether the exercise arrived: the position shows it after IBKR has worked on it in the evening.";
 "review.fact.orderNotArrived" = "The order did not reach IBKR. Nothing was placed.";
 "review.fact.changeNotArrived" = "The change did not reach IBKR. The order stays as it was.";
 "review.fact.closeStopped" = "Not sent: IBKR did not confirm in time that this order is cancelled: %@.";
@@ -5043,3 +5043,23 @@
 "close.fact.noStopNow" = "The position has no stop.";
 "peek.fact.p.closingCancelsStrategy" = "Closing cancels the strategy %@ × %@.";
 "peek.fact.p.closingCancelsBoth" = "Closing cancels the %@ orders on %@.";
+
+/* A106: what became of an order */
+"became.part.hadFilled" = "%@ of %@ had filled.";
+"became.part.stillWorks" = "%@ of %@ filled, %@ still work.";
+"became.part.stillWorksOne" = "%@ of %@ filled, %@ still works.";
+"became.note.bid" = "The bid was %@ at %@.";
+"became.note.ask" = "The ask was %@ at %@.";
+"became.note.noPrice" = "IBKR sends no price now.";
+"became.cancel.goesToo" = "Cancelled with it: %@.";
+"became.cancel.filled" = "%@ of %@ have filled already.";
+"became.cancel.notKnown" = "It is not known whether IBKR cancels its stop and target with the rest: %@. Keel looks afterwards and tells you.";
+"became.calls.one" = "After this sale %@ %@ call that you have sold or offer for sale has no shares behind it: its loss has no limit if the stock keeps rising.";
+"became.calls.many" = "After this sale %@ %@ calls that you have sold or offer for sale have no shares behind them: their loss has no limit if the stock keeps rising.";
+"became.fact.unseen" = "It ended while Keel was not connected, and IBKR's lists do not tell how.";
+"became.stopWentWithEntry" = "%@ ended with it: the position has no stop.";
+"became.all.part" = "%@ of %@ had filled: %@.";
+"became.all.partMany" = "%@ of them had filled in part.";
+"became.all.none" = "Cancel All: none of the %@ orders works any more.";
+"notifications.fact.sample.stopGone" = "The stop is gone with its order: %@";
+"notifications.fact.sample.endedUnseen" = "%@ no longer works";

@@ -57,7 +57,7 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     /// Why a stop or a target is missing whose entry reached IBKR.
     public static let partNeverArrived = "It did not reach IBKR before the connection broke"
     /// An exercise that left Keel and may have arrived.
-    public static let exerciseUnanswered = "The connection broke before IBKR answered. The position shows whether the exercise arrived."
+    public static let exerciseUnanswered = "The connection broke before IBKR answered. It is not known whether the exercise arrived: the position shows it after IBKR has worked on it in the evening."
     /// A closing order that would sell or buy back more than is held by now.
     public static let positionChanged = "The position has changed meanwhile. Nothing more was sent."
     public static let limitMissing = "The order has no limit price yet."

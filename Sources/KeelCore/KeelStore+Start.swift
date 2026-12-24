@@ -214,6 +214,7 @@ extension KeelStore {
         await readSentExercises()
         await readSentTimes()
         await placeSentTimes()
+        if connectionState.isConnected { await findClosingOrders() }
         guard let account = shownAccount, connectionState.accountId == account,
               let kept = (await log.attempt("read the questions about orders") { try await accountsDisk.orderQuestions(of: account) }), account == shownAccount else { return }
         let questions = kept.filter { trading.unanswered[$0.id] == nil && trading.withoutWord[$0.id] == nil && !trading.writtenDownNow.contains($0.id) }

@@ -259,11 +259,12 @@ struct SentAsSaidStoreTests {
         }
     }
 
-    @Test("Lock Keel puts the screen away once: a question that was open comes back after the PIN, whoever saw the closed lock first")
+    @Test("Lock Keel puts the screen away once: a question that was open and is not about orders comes back after the PIN, whoever saw the closed lock first")
     func questionComesBack() async throws {
         for _ in 0..<10 {
             try await run { store, _, _ in
-                #expect(store.askCancelAllOrders())
+                // One about orders is asked anew instead (A106, `WhatBecameOfAnOrderTests`).
+                store.raiseAlert(.informational, title: "A question", message: "It has nothing to do with orders.")
                 let question = try #require(store.overlays.confirmationAlert)
                 async let isLocked = store.lockWorkspace()
                 async let first = store.updateLock { try await $0.state() }

@@ -191,14 +191,17 @@ extension KeelStore {
               let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }) else { return }
         var phrases = TradingPhrases(localizer: localizer, now: clock.now)
         phrases.isOption = order.contract.kind == .option
-        let quote = quote(for: order.contract)
-        let side = order.side == .sell ? "Bid" : "Ask"
-        if let price = order.side == .sell ? quote?.bid : quote?.ask, price > 0 {
-            let time = localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: clock.now).minuteOfDay))
-            note.wait(localizer.format("review.sent.waits\(side)", arguments: [phrases.price(price), time]))
+        // The price with the time it came (A106): one of another day, or one whose time nobody knows, is none.
+        let environment = reviewEnvironment(for: order.contract)
+        let came = environment?.quoteTime
+        if let price = environment.map({ ClosingPrice(side: order.side, in: $0) })?.price, let came,
+           EasternWallTime(date: came).calendarDate == EasternWallTime(date: clock.now).calendarDate {
+            let time = localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: came).minuteOfDay))
+            note.wait(at: order.side == .sell ? .bid(phrases.price(price), at: time) : .ask(phrases.price(price), at: time))
         } else {
-            note.wait(localizer.string("review.sent.waits"))
+            note.wait(at: .none)
         }
+        note.follow(open: liveOpenOrders, completed: [])
         trading.sentNote = note
         await post(note)
     }

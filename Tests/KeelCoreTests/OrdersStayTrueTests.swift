@@ -168,7 +168,7 @@ struct OrdersStayTrueTests {
             .answerUnknown(id: "1", isChange: true), .answerUnknown(id: "1", isChange: false), .changeUnconfirmed(id: "1"),
             .changeRefused(id: "1", code: nil, reason: "x"), .gatewayError(code: 0, message: "IB Gateway did not answer in time."),
             .accountNotInDollars(currency: "HKD"),
-            .exerciseNotAllowed(reason: "The connection broke before IBKR answered. The position shows whether the exercise arrived."),
+            .exerciseNotAllowed(reason: BrokerError.exerciseUnanswered),
             .orderNotModifiable(id: "1", reason: "The order ended before the change arrived.")
         ]
         for error in errors { #expect(phrases.untranslated(in: error.description) == [], "\(error.description)") }

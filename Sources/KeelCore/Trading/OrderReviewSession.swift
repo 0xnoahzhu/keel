@@ -28,6 +28,8 @@ public final class OrderReviewSession {
         }
     }
 
+    /// An answer that was lost belongs to the review that sent it (A106).
+    let id = UUID()
     public private(set) var review: OrderReviewViewModel
     public private(set) var outcome: OrderReviewOutcome?
     /// Called after every change of `review`, and when the review ended.
@@ -179,14 +181,16 @@ public enum CancelOrderAlerts {
         schedule: SessionSchedule,
         now: Date,
         localizer: Localizer,
-        wording: OrderWordingChoice = .long
+        wording: OrderWordingChoice = .long,
+        // What filled already, and the stop and the target of an entry.
+        more: String? = nil
     ) -> ConfirmationAlertOverlay {
         let sentence = TradingPhrases(localizer: localizer, now: now)
             .sentence(for: order, quote: quote, schedule: schedule, now: now, wording: wording)
         return ConfirmationAlertOverlay(
             kind: .cancelSingleOrder(orderId: order.id),
             title: localizer.string("review.cancelAlert.title"),
-            message: localizer.format("review.cancelAlert.message", sentence),
+            message: [localizer.format("review.cancelAlert.message", sentence), more].compactMap(\.self).joined(separator: "\n\n"),
             buttons: [
                 AlertButtonSpec(id: "keep", title: localizer.string("review.cancelAlert.keep"), role: .cancel),
                 AlertButtonSpec(id: "cancel", title: localizer.string("review.cancelAlert.cancel"), role: .destructive)

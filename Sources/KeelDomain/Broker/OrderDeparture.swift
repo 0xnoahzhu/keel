@@ -43,12 +43,26 @@ public struct SentOrderTime: Sendable, Hashable, Codable {
     /// The number that stays the same on every day and in every connection.
     public let permId: Int
     public let sentAt: Date
+    /// For a closing order that has cancelled others, until it has filled or its end was told (`PLAN.md` A106).
+    public var closing: SentClosing?
 
-    public init(account: AccountNumber, clientId: Int, orderId: Int, permId: Int, sentAt: Date) {
+    public init(account: AccountNumber, clientId: Int, orderId: Int, permId: Int, sentAt: Date, closing: SentClosing? = nil) {
         self.account = account
         self.clientId = clientId
         self.orderId = orderId
         self.permId = permId
         self.sentAt = sentAt
+        self.closing = closing
+    }
+}
+
+/// A closing order and the orders it took the place of: when it ends without a fill, the position stands without them.
+public struct SentClosing: Sendable, Hashable, Codable {
+    public let order: Order
+    public let replaced: [Order]
+
+    public init(order: Order, replaced: [Order]) {
+        self.order = order
+        self.replaced = replaced
     }
 }

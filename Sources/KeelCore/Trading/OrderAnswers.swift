@@ -30,6 +30,8 @@ struct OrderAnswers: Sendable {
     }
 
     var questions: [Question] = []
+    /// The orders that the last Cancel All has counted: a refusal that comes afterwards does not take the place of its note (A106).
+    var counted: Set<String> = []
     var note: Note?
     var lastNumber = 0
     var notices: [String: OrderBrokerNotice] = [:]
@@ -154,6 +156,9 @@ extension KeelStore {
         await notify(
             .cancelRefused, ended.order, tellsOrder: false, detail: Localizer.english.string("cancel.fact.hadFilled"), isUnread: true
         )
+        // The note of a Cancel All counts it with the others.
+        guard !trading.answers.counted.contains(orderId),
+              !trading.answers.questions.contains(where: { $0.isAll && $0.orders.contains { $0.id == orderId } }) else { return }
         await postCancelNote(localizer.format("cancel.note.filled", name(of: ended.order)), kind: .info, in: account)
     }
 
@@ -177,6 +182,11 @@ extension KeelStore {
         }
         await followOrdersWithoutWord()
         await placeSentTimes()
+        var listsAreNew = false
+        if case .ordersSnapshot = event { listsAreNew = true }
+        await followClosingOrders(listsAreNew: listsAreNew)
+        await followStopsGone()
+        dropChangesInForce()
         await followPartsOfAnotherSize()
         if !trading.answers.notices.isEmpty {
             let working = Set(liveOpenOrders.filter(\.status.isWorking).map(\.id))
@@ -231,8 +241,23 @@ extension KeelStore {
 
     /// Nothing of a Cancel All works any more. The note says so in place of an older one, which may no longer be true (A87).
     private func tellAllCancelled(_ question: OrderAnswers.Question) async {
-        let filled = question.orders.count { order in
-            liveCompletedOrders.contains { $0.order.id == order.id && $0.outcome == .filled }
+        guard let account = question.account else { return }
+        trading.answers.counted = Set(question.orders.map(\.id))
+        // The last word about an order can be faster than the list that tells how much of it filled.
+        guard await readOrders(of: account) else {
+            await postCancelNote(localizer.format("became.all.none", KeelFormat.integer(question.orders.count)), kind: .info, in: account)
+            return
+        }
+        let ended = question.orders.compactMap { order in liveCompletedOrders.first { $0.order.id == order.id } }
+        let filled = ended.count { $0.outcome == .filled }
+        let inPart = ended.filter { $0.outcome != .filled && OrderTally($0.order).isInPart }.map(\.order)
+        let part: String? = switch inPart.count {
+        case 0: nil
+        case 1:
+            localizer.format(
+                "became.all.part", KeelFormat.quantity(inPart[0].filledQuantity), KeelFormat.quantity(inPart[0].totalQuantity), name(of: inPart[0])
+            )
+        default: localizer.format("became.all.partMany", KeelFormat.integer(inPart.count))
         }
         let cancelled = question.orders.count - filled
         let what = cancelled == 1 ? localizer.string("cancel.note.allDoneOne")
@@ -240,7 +265,7 @@ extension KeelStore {
         let rest = filled == 0 ? nil : filled == 1 ? localizer.string("cancel.note.allFilledOne")
             : localizer.format("cancel.note.allFilled", KeelFormat.integer(filled))
         await postCancelNote(
-            answerPhrases.together([what, rest].compactMap(\.self), isFullWidth: localizer.language == .simplifiedChinese),
+            answerPhrases.together([what, rest, part].compactMap(\.self), isFullWidth: localizer.language == .simplifiedChinese),
             kind: .info, in: question.account
         )
     }
@@ -319,7 +344,10 @@ extension KeelStore {
     private func tellAlreadyEnded(id: String) async {
         guard let ended = liveCompletedOrders.first(where: { $0.order.id == id }) else { return }
         let key = ended.outcome == .filled ? "cancel.note.filled" : "cancel.note.ended"
-        await postCancelNote(localizer.format(key, name(of: ended.order)), kind: .info, in: ended.order.accountId)
+        let words = [localizer.format(key, name(of: ended.order)), OrderTally(ended.order).hadFilled(localizer)].compactMap(\.self)
+        await postCancelNote(
+            answerPhrases.together(words, isFullWidth: localizer.language == .simplifiedChinese), kind: .info, in: ended.order.accountId
+        )
     }
 
     /// IBKR's own words are marked as such; a reason of Keel's is a sentence in the user's language.

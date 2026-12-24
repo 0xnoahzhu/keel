@@ -54,6 +54,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     var ordersWithoutWord: [String] = []
     /// Those of them that turned out to have arrived while the review was open.
     var ordersArrivedBeside: [String] = []
+    /// The shares held of this symbol and how many of them sold calls need (A106).
+    var sharesBehindCalls: SharesBehindCalls?
     /// Whether all of that was today: it can also have been yesterday evening.
     var areExercisesOfToday = true
     /// When the price in `quote` came. Only a review asks for it (A87).

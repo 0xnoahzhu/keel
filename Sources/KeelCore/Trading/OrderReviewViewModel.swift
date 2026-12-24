@@ -495,6 +495,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         arming.tradingBlockedReason = environment.gate.isAllowed ? nil : environment.gate.reason
         if let workingOrders { compare(with: workingOrders) }
         followTheWord(in: newEnvironment)
+        countAnew(in: newEnvironment)
         takePosition(of: newEnvironment, positions: positions, workingOrders: workingOrders)
         let hadNoLimit = isWithoutLimit
         followTheMarket(in: newEnvironment)
@@ -546,6 +547,20 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     private static let withoutWordId = "withoutWord"
     private static let arrivedBesideId = "arrivedBeside"
+
+    /// The exercises sent and the calls sold since the review opened (A106). A line with another number has to be ticked anew.
+    private mutating func countAnew(in newEnvironment: OrderTicketEnvironment) {
+        guard !arming.isSending, !isAnswerUnknown, newEnvironment.exercisesSentToday != environment.exercisesSentToday
+            || newEnvironment.areExercisesOfToday != environment.areExercisesOfToday
+            || newEnvironment.sharesBehindCalls != environment.sharesBehindCalls else { return }
+        environment.exercisesSentToday = newEnvironment.exercisesSentToday
+        environment.areExercisesOfToday = newEnvironment.areExercisesOfToday
+        environment.sharesBehindCalls = newEnvironment.sharesBehindCalls
+        let ticked = arming.warnings.filter { arming.tickedWarningIds.contains($0.id) }
+        let warnings = makeWarnings() + arming.warnings.filter { $0.id == Self.previewWarningId }
+        arming.warnings = warnings
+        arming.tickedWarningIds = Set(warnings.filter(ticked.contains).map(\.id))
+    }
 
     /// The limit that Keel proposed for a closing order goes along with the market. A price the user set stays, and so does one whose
     /// quote stands still; the lines above the preview say what is to be said about it.
@@ -872,6 +887,10 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             isAnswerUnknown = true
             isRefusalComplete = true
             cancelledBeforeAnswer = cancelled
+        case .exerciseNotAllowed(let reason) where reason == BrokerError.exerciseUnanswered:
+            // It may have arrived: no second one goes out of this sheet (A106).
+            isAnswerUnknown = true
+            isRefusalComplete = true
         case .changeRefused, .changeUnconfirmed:
             isRefusalComplete = true
         case .orderRejected, .closeRefused:
@@ -916,7 +935,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 // MARK: - Warnings
 
 extension OrderReviewViewModel {
-    private func makeWarnings() -> [ReviewWarning] { withoutWordWarning + warningsOfKind() }
+    private func makeWarnings() -> [ReviewWarning] { withoutWordWarning + soldCallsWarning + warningsOfKind() }
 
     /// An order of this contract is out and nobody knows yet whether it arrived: this one could be the second of the same.
     private var withoutWordWarning: [ReviewWarning] {

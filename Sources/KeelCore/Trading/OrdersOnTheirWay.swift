@@ -94,7 +94,7 @@ extension KeelStore {
     func orderWasAnswered(_ order: Order, _ slip: DepartureSlip) async {
         let question = slip.question(order.id)
         guard order.isUnconfirmed else {
-            await noteSentTime(of: order, at: question.sentAt)
+            await noteSentTime(of: order, at: question.sentAt, replaced: question.cancelled ?? [])
             return await strikeOut(slip)
         }
         orderThreads.told("no-word", orderId: order.id, ["isWrittenDown": slip.id != nil])
@@ -112,10 +112,11 @@ extension KeelStore {
             let ended = liveCompletedOrders.first { $0.order.id == id }
             guard let order = open ?? ended?.order, open?.isUnconfirmed != true, trading.withoutWord.removeValue(forKey: id) != nil else { continue }
             if ended?.neverArrived == true {
+                if trading.replacedOrders[id] == nil, let gone = sent.question.cancelled, !gone.isEmpty { trading.replacedOrders[id] = gone }
                 await tellNeverArrived(order)
                 offerAgain(sent.question.draft)
             } else {
-                await noteSentTime(of: order, at: sent.question.sentAt)
+                await noteSentTime(of: order, at: sent.question.sentAt, replaced: sent.question.cancelled ?? [])
                 if ended?.outcome != .rejected { noteArrivalBesideReview(sent.question.told) }
                 // A refusal has a notice of its own.
                 if ended?.outcome != .rejected { await notify(.placed, order, id: noticeId(ofSent: id)) }
@@ -150,22 +151,30 @@ extension KeelStore {
     /// Nothing was cancelled: IBKR never knew it. It leads to the chart of its symbol, where the order can be written again.
     func tellNeverArrived(_ order: Order) async {
         let id = noticeId(ofSent: order.id)
+        // What went for a closing order is gone although the order never arrived.
+        let replaced = await takeReplaced(by: order.id)
         guard !notificationEntries.contains(where: { $0.id == id && $0.item.order?.news == .notArrived }) else { return }
         await tellOfSentOrder(
-            .notArrived, OrderTicketViewModel.draft(for: order), id: id, detail: "review.fact.orderNotArrived", in: order.accountId, needsAction: false
+            .notArrived, OrderTicketViewModel.draft(for: order), id: id, detail: "review.fact.orderNotArrived", in: order.accountId, needsAction: false,
+            replaced: replaced
         )
     }
 
     func tellOfSentOrder(
-        _ news: OrderNotice.News, _ order: OrderDraft?, id: String, detail key: String, cancelled: [Order] = [], in account: AccountNumber,
-        needsAction: Bool
+        _ news: OrderNotice.News, _ order: OrderDraft?, id: String, detail key: String, in account: AccountNumber, needsAction: Bool,
+        replaced: [Order] = []
     ) async {
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         let detail = Localizer.english.string(key)
-        let notice = order.map { OrderNotice(news, $0, detail: detail, cancelledBefore: cancelled.map(OrderTicketViewModel.draft(for:))) }
+        let notice = order.map { order in
+            var notice = OrderNotice(news, order, detail: detail)
+            nameGone(replaced, for: order, in: &notice)
+            return notice
+        }
+        let isWithoutStop = notice?.stopsGone != nil
         await deliverCategoryNotification(
-            preferenceKind: .order,
-            soundCue: .order,
+            preferenceKind: isWithoutStop ? .reject : .order,
+            soundCue: isWithoutStop ? .reject : .order,
             owner: .account(account),
             item: NotificationItem(
                 id: id,
@@ -176,7 +185,7 @@ extension KeelStore {
                 body: notice.map { phrases.body(of: $0, at: clock.now) } ?? detail,
                 destination: news == .notArrived ? "chart" : "orders",
                 actionLabel: news == .notArrived ? "Show Chart" : "Show in Orders",
-                needsAction: needsAction,
+                needsAction: needsAction || isWithoutStop,
                 isUnread: true,
                 order: notice
             )
@@ -230,12 +239,15 @@ extension KeelStore {
 
 extension KeelStore {
     /// IBKR tells no time with its orders: Keel keeps the moment it sent each, by IBKR's permanent number.
-    func noteSentTime(of order: Order, at moment: Date) async {
+    /// `replaced`: what a closing order has cancelled. It is kept until the order has filled or its end was told (A106).
+    func noteSentTime(of order: Order, at moment: Date, replaced: [Order] = []) async {
         peekState.sessionOrderPlacedAtById[order.id] = moment
         guard let permId = order.permId else { return }
         await readSentTimes()
         guard !trading.sentTimes.contains(where: { $0.permId == permId && $0.account == order.accountId }) else { return }
-        trading.sentTimes.append(SentOrderTime(account: order.accountId, clientId: order.clientId, orderId: order.orderId, permId: permId, sentAt: moment))
+        var time = SentOrderTime(account: order.accountId, clientId: order.clientId, orderId: order.orderId, permId: permId, sentAt: moment)
+        if !replaced.isEmpty { time.closing = SentClosing(order: order, replaced: replaced) }
+        trading.sentTimes.append(time)
         await saveSentTimes()
         await placeSentTimes()
     }
@@ -248,7 +260,7 @@ extension KeelStore {
         trading.sentTimes = kept + trading.sentTimes
     }
 
-    private func saveSentTimes() async {
+    func saveSentTimes() async {
         // A file that could not be read is not written over.
         guard trading.areSentTimesRead else { return }
         // An order can stand for months; a year and a half is more than IBKR lets one work.

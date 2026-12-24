@@ -367,6 +367,7 @@ extension TradingWorkspace {
         found = []
         answers.forget()
         replacedOrders = [:]
+        (watchedEntries, judgedEntries, toldPartSizes, toldEnds, ordersInCancelAll) = ([:], [], [], [], [])
         draftNoteOwner = nil
     }
 }

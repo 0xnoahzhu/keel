@@ -25,8 +25,10 @@ public struct SentOrderNote: Sendable, Hashable {
     private var opening: String?
     /// The stops that were cancelled for this closing order: until it fills the position has none (A87).
     private var stopsGone: String?
-    /// What the note says once a closing order has worked for a while without filling.
-    public private(set) var waiting: String?
+    /// A closing order has worked for a while without filling: the price of its side of the market, with the time it came.
+    private(set) var waiting: WaitingPrice?
+    /// How much of it has filled.
+    private var tally: OrderTally?
 
     /// Its price is that of an option contract.
     private var isOption = false
@@ -42,15 +44,24 @@ public struct SentOrderNote: Sendable, Hashable {
         self.stopsGone = stopsGone
     }
 
-    /// A closing order still works: with the price of now, and the note offers to change its limit.
-    mutating func wait(_ words: String) {
-        if fate == .working { waiting = words }
+    enum WaitingPrice: Sendable, Hashable {
+        case bid(String, at: String), ask(String, at: String), none
     }
+
+    /// A closing order still works: with the last price, and the note offers to change its limit.
+    mutating func wait(at price: WaitingPrice) {
+        if fate == .working { waiting = price }
+    }
+
+    var namesStopsGone: Bool { stopsGone != nil }
+    /// The position has another stop by now.
+    mutating func hasStopAgain() { stopsGone = nil }
 
     /// Takes the order as IBKR has it now. What ended does not start again, but a reason may still come.
     public mutating func follow(open: [Order], completed: [CompletedOrder], update: Order? = nil) {
         if let ended = completed.first(where: { $0.order.id == orderId }) {
             isOption = ended.order.contract.kind == .option
+            tally = OrderTally(ended.order)
             let words = [reasonSoFar, ended.order.rejectReason, ended.statusText].compactMap(\.self).first { !$0.isEmpty }
             isUnconfirmed = false
             guard !ended.neverArrived else { return fate = .notArrived }
@@ -64,6 +75,7 @@ public struct SentOrderNote: Sendable, Hashable {
         }
         guard let order = update?.id == orderId ? update : open.first(where: { $0.id == orderId }) else { return }
         isOption = order.contract.kind == .option
+        tally = OrderTally(order)
         isUnconfirmed = order.isUnconfirmed
         switch order.status {
         case .filled: fate = .filled(price: order.averageFillPrice)
@@ -91,14 +103,32 @@ public struct SentOrderNote: Sendable, Hashable {
             let gone = stopsGone.map { localizer.format("review.sent.noStop", $0) }
             guard !isUnconfirmed else { return phrases.together([textOfEnd(localizer), gone].compactMap(\.self), isFullWidth: isFullWidth) }
             return phrases.together(
-                [opening ?? localizer.format("review.sent", sentence), gone, waiting].compactMap(\.self), isFullWidth: isFullWidth
+                [opening ?? localizer.format("review.sent", sentence), gone, waitingWords(localizer)].compactMap(\.self), isFullWidth: isFullWidth
             )
         case .cancelled, .expired, .rejected, .notArrived:
             // The closing order ended and its stop is gone: the position is still held, without one.
             let gone = stopsGone.map { localizer.format("review.sent.stillNoStop", $0) }
-            return phrases.together([textOfEnd(localizer), gone].compactMap(\.self), isFullWidth: isFullWidth)
+            return phrases.together([textOfEnd(localizer), tally?.hadFilled(localizer), gone].compactMap(\.self), isFullWidth: isFullWidth)
         case .filled: return textOfEnd(localizer)
         }
+    }
+
+    /// `It has not filled yet. The bid was 2.41 at 10:17 AM ET.`, or how much has filled and how much still works.
+    private func waitingWords(_ localizer: Localizer) -> String? {
+        guard let waiting else { return nil }
+        guard let part = tally?.stillWorks(localizer) else {
+            return switch waiting {
+            case .bid(let price, let time): localizer.format("review.sent.waitsBid", price, time)
+            case .ask(let price, let time): localizer.format("review.sent.waitsAsk", price, time)
+            case .none: localizer.string("review.sent.waits")
+            }
+        }
+        let price = switch waiting {
+        case .bid(let price, let time): localizer.format("became.note.bid", price, time)
+        case .ask(let price, let time): localizer.format("became.note.ask", price, time)
+        case .none: localizer.string("became.note.noPrice")
+        }
+        return TradingPhrases(localizer: localizer, now: .distantPast).together([part, price], isFullWidth: localizer.language == .simplifiedChinese)
     }
 
     private func textOfEnd(_ localizer: Localizer) -> String {
@@ -144,11 +174,16 @@ extension KeelStore {
             trading.sentNote = nil
             return
         }
-        let before = (note.fate, note.isUnconfirmed)
+        let before = note
         note.follow(open: liveOpenOrders, completed: liveCompletedOrders, update: update)
         if let rejection, rejection.orderId == note.orderId { note.reject(reason: rejection.reason) }
-        guard (note.fate, note.isUnconfirmed) != before else { return }
+        guard note != before else { return }
+        if note.fate != .working, note.namesStopsGone,
+           let order = ([update].compactMap(\.self) + liveCompletedOrders.map(\.order) + liveOpenOrders).first(where: { $0.id == note.orderId }),
+           isHeldWithoutStop(order.contract, exit: order.side, besides: order.id) == false { note.hasStopAgain() }
         trading.sentNote = note
+        // What filled is counted, and has no words of its own before the order has waited or ended.
+        guard note.text(localizer) != before.text(localizer) || note.kind != before.kind else { return }
         await undoStack.postNote(in: Self.orderNotes, text: note.text(localizer), kind: note.kind)
         await refreshTradingNotes()
     }

@@ -1,0 +1,97 @@
+import AppKit
+import Testing
+@testable import KeelApp
+@testable import KeelCore
+@testable import KeelDomain
+@testable import KeelSimulate
+@testable import KeelStorage
+@testable import KeelUI
+
+/// A106: what became of an order, as the user reads it in the real window.
+@Suite("Using the app: what became of an order")
+@MainActor
+struct UsingWhatBecameTests {
+    /// An order of Keel far from the market, as IBKR's lists show it.
+    private func adds(
+        _ id: Int, _ symbol: String, side: OrderSide, type: String = "LMT", price: Double, of total: Decimal, filled: Decimal = 0, parent: Int? = nil,
+        reference: String? = nil, _ user: AppUser
+    ) async throws -> Order {
+        let held = try #require(user.store.livePositions.first { $0.contract.symbol == symbol })
+        let order = try Order(
+            id: "k\(id)", orderId: id, permId: 700_000 + id, clientId: try #require(user.store.gatewayInfo?.clientId), parentId: parent,
+            accountId: CanonicalMarket.accountId, contract: held.contract, side: side, orderType: type, totalQuantity: total,
+            filledQuantity: filled, limitPrice: type == "LMT" ? price : nil, auxPrice: type == "LMT" ? nil : price, tif: .gtc, orderRef: reference,
+            status: .submitted
+        )
+        await user.broker.addOrder(ofOtherProgram: order)
+        #expect(await user.waits { user.store.liveOpenOrders.contains { $0.id == order.id } })
+        await user.settle()
+        return order
+    }
+
+    private func shows(_ part: String, _ user: AppUser) -> Bool {
+        user.sight.things().contains { $0.name.contains(part) || $0.value.contains(part) } || user.drawnTexts().contains { $0.text.contains(part) }
+    }
+
+    @Test("2: the question before an entry is cancelled names its stop and target and what filled; the bell tells what became of them")
+    func entryWithParts() async throws {
+        try await AppUser.opensKeel(held: ["QQQ": 40]) { user in
+            let entry = try await adds(9_200, "QQQ", side: .buy, price: 1, of: 100, filled: 40, user)
+            _ = try await adds(9_201, "QQQ", side: .sell, type: "STP", price: 5, of: 100, parent: 9_200, user)
+            _ = try await adds(9_202, "QQQ", side: .sell, price: 99_999, of: 100, parent: 9_200, user)
+            try await user.click(.named("Orders \(user.store.liveOpenOrders.count { $0.status.isWorking })"))
+            #expect(user.store.askCancelOrder(id: entry.id))
+            #expect(await user.nowSees(.named("Cancel this order?")))
+            let question = try #require(user.store.overlays.confirmationAlert?.message)
+            #expect(question.contains("40 of 100 have filled already.") && question.contains("Sell stop 5.00 \u{00D7} 100"), "\(question)")
+            try await user.click(.named("Cancel Order", in: KeelConfirmationAlertView.self))
+            #expect(await user.waits { user.store.liveCompletedOrders.contains { $0.order.id == entry.id } })
+            #expect(await user.waits { user.store.notificationEntries.contains { $0.id == "parts-filled-\(entry.id)" && $0.activeNeedsAction } })
+            // The row of the cancelled order says how much of it filled.
+            user.store.selectPortfolioTab(.cancelled)
+            #expect(await user.waits { shows("40 / 100", user) }, "\(user.drawnTexts().map(\.text).sorted())")
+        }
+    }
+
+    @Test("4: a closing order that filled in part says so in the note while it waits and when it ends")
+    func filledInPart() async throws {
+        try await AppUser.opensKeel(held: ["QQQ": 200]) { user in
+            let closing = try await adds(9_100, "QQQ", side: .sell, price: 99_999, of: 600, filled: 400, reference: OrderReviewViewModel.closingReference, user)
+            user.store.trading.replacedOrders[closing.id] = [try #require(user.store.liveOpenOrders.first { $0.id == closing.id })].compactMap { order in
+                try? Order(
+                    id: "gone", orderId: 9_099, clientId: order.clientId, accountId: order.accountId, contract: order.contract, side: .sell, orderType: "STP",
+                    totalQuantity: 600, auxPrice: 5, tif: .gtc, status: .cancelled
+                )
+            }
+            await user.store.undoStack.postNote(in: KeelStore.orderNotes, text: "Sent to IBKR: Sell 600 QQQ.")
+            await user.store.refreshTradingNotes()
+            await user.store.startFollowingSentOrder(id: closing.id, sentence: "Sell 600 QQQ")
+            #expect(await user.waits { shows("400 of 600 filled, 200 still work.", user) })
+            #expect(!shows("It has not filled yet", user))
+            #expect(user.store.askCancelOrder(id: closing.id))
+            try await user.click(.named("Cancel Order", in: KeelConfirmationAlertView.self))
+            #expect(await user.waits { shows("400 of 600 had filled.", user) })
+            #expect(shows("the position has no stop.", user))
+            #expect(await user.waits { user.store.notificationEntries.contains { $0.id.hasPrefix("ord-end-\(closing.id)") && $0.activeNeedsAction } },
+                    "\(user.store.notificationEntries.prefix(4).map { ($0.id, $0.isOver, $0.item.body) })")
+        }
+    }
+
+    @Test("5: an order comes while Cancel All asks: the first press cancels nothing and the question names it too")
+    func asksAgain() async throws {
+        try await AppUser.opensKeel(held: ["QQQ": 100]) { user in
+            try await user.click(.named("Orders \(user.store.liveOpenOrders.count { $0.status.isWorking })"))
+            let before = user.store.ordersOfCancelAll.count
+            try await user.click("Cancel All…")
+            #expect(await user.nowSees(.named("Cancel all \(before) working orders?")))
+            _ = try await adds(9_400, "QQQ", side: .sell, type: "STP", price: 5, of: 100, user)
+            try await user.click(.named("Cancel All Orders", in: KeelConfirmationAlertView.self))
+            #expect(await user.nowSees(.named("Cancel all \(before + 1) working orders?")))
+            let question = try #require(user.store.overlays.confirmationAlert?.message)
+            #expect(question.contains("Sell stop 5.00 \u{00D7} 100 QQQ"), "\(question)")
+            #expect(user.store.ordersOfCancelAll.count == before + 1)
+            try await user.click(.named("Cancel All Orders", in: KeelConfirmationAlertView.self))
+            #expect(await user.waits { shows("Cancel All: \(before + 1) orders cancelled.", user) })
+        }
+    }
+}

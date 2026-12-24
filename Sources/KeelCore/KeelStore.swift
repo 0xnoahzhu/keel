@@ -2583,7 +2583,8 @@ public final class KeelStore {
             schedule: order.contract.sessionSchedule(),
             now: clock.now,
             localizer: localizer,
-            wording: settings.orderWording
+            wording: settings.orderWording,
+            more: wordsBeforeCancel(of: order)
         )
         bumpVersion()
         return true
@@ -2604,6 +2605,7 @@ public final class KeelStore {
             raiseTradeGateDeniedAlert(reason: localizer.string("review.cancelAlert.noneOfKeel"))
             return act.no("none was sent by Keel, and the login has several accounts")
         }
+        trading.ordersInCancelAll = Set(ordersOfCancelAll.map(\.id))
         overlays.confirmationAlert = CancelOrderAlerts.all(
             count: workingCount - staying, staying: staying, orders: namesOfOrders(ordersOfCancelAll), localizer: localizer
         )
@@ -2646,6 +2648,12 @@ public final class KeelStore {
             }
             await cancelAndTell(id: orderId)
         case .cancelAllOrders:
+            // An order that has come since is not among the names: nothing is cancelled, and the question names it too (A106).
+            guard trading.ordersInCancelAll.isSuperset(of: ordersOfCancelAll.map(\.id)) else {
+                act.no("an order has come since the question")
+                askCancelAllOrders()
+                return
+            }
             await cancelAllAndTell()
         case .tradeGateDenied, .informational:
             break
@@ -2727,6 +2735,8 @@ public final class KeelStore {
         let sentAt = clock.now
         let before = liveOpenOrders.first { $0.id == id }
         let clientId = gatewayInfo?.clientId
+        // Stop and target of an entry are looked at whatever becomes of the answer (A106).
+        if patch.quantity != nil { watchParts(of: id, in: account) }
         let slip = before.map { before in DepartureSlip(account: account) { id in OrderQuestion(
             id: id, account: account, sentAt: sentAt, message: .change(before: before, patch), draft: nil, told: told, clientId: clientId
         ) } }
@@ -2752,7 +2762,8 @@ public final class KeelStore {
         orderThreads.sent(modified, number: number, tookSince: start)
         if modified.accountId == shownAccount { upsertOpenOrder(modified) }
         if let slip { await strikeOut(slip) }
-        if patch.quantity != nil { compareParts(of: modified) }
+        if patch.quantity != nil { watchParts(of: id, in: account) }
+        await keepClosing(modified)
         bumpVersion()
         return modified
     }
@@ -3005,7 +3016,7 @@ public final class KeelStore {
 
     private func completeWorkspaceUnlock() async {
         if let held = heldConfirmationAlertWhileLocked {
-            overlays.confirmationAlert = held
+            if !held.kind.isAboutOrders { overlays.confirmationAlert = held }
             heldConfirmationAlertWhileLocked = nil
         }
         if settings.lockSoundEnabled {
@@ -3399,6 +3410,8 @@ public final class KeelStore {
         case .positionsUpdated(_, let positions):
             livePositions = positions
             positionsCame()
+            await followStopsGone()
+            if !trading.watchedEntries.isEmpty { await followPartsOfAnotherSize() }
             for pos in positions {
                 registerContract(pos.contract)
             }
@@ -3461,8 +3474,7 @@ public final class KeelStore {
                 ?? liveCompletedOrders.first(where: { $0.order.id == orderId })?.order
             let matchedSym = rejected?.contract.symbol
             // The protection that a closing order took the place of is gone, although the order itself was refused.
-            let replaced = trading.replacedOrders.removeValue(forKey: orderId) ?? []
-            let gone = replaced.filter { order in !liveOpenOrders.contains { $0.id == order.id } }
+            let gone = await takeReplaced(by: orderId)
             let phrases = TradingPhrases(localizer: .english, now: clock.now)
             let entry = rejected.flatMap(entry(behind:))
             var notice = rejected.map { order in

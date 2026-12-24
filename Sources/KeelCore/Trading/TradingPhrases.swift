@@ -305,6 +305,8 @@ public struct TradingPhrases: Sendable, Hashable {
         case .cancelRefused: key = "notCancelled"
         case .message: key = "message"
         case .partsDiffer: key = "partsDiffer"
+        case .stopGone: key = "stopGone"
+        case .endedUnseen: key = "endedUnseen"
         }
         return t("notifications.fact.sample.\(key)", titleWithSize(of: draft, quantity: notice.quantity, quote: notice.quote))
     }
@@ -328,6 +330,7 @@ public struct TradingPhrases: Sendable, Hashable {
         if let said = notice.brokerWords {
             parts.append(t("notifications.order.ibkrSaid", notice.detail.isEmpty ? said : Self.withStop(said)))
         }
+        if let filled = notice.filled, let part = OrderTally(total: notice.quantity, filled: filled).hadFilled(localizer) { parts.append(part) }
         if !notice.detail.isEmpty {
             var words = line(notice.detail)
             if words == notice.detail, words.hasSuffix(".") {
@@ -342,6 +345,10 @@ public struct TradingPhrases: Sendable, Hashable {
             parts.append(t(
                 isStop ? "notifications.order.withoutStop" : "notifications.order.withoutTarget", titleWithSize(of: entry, quantity: Decimal(entry.quantity))
             ))
+        }
+        if let stops = notice.stopsGone, !stops.isEmpty {
+            let names = stops.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.quantity(Decimal($0.quantity)))" }.joined(separator: ", ")
+            parts.append(t(notice.news == .stopGone ? "became.stopWentWithEntry" : "review.sent.stillNoStop", names))
         }
         if !notice.cancelledBefore.isEmpty {
             let names = notice.cancelledBefore.map { titleWithSize(of: $0, quantity: Decimal($0.quantity)) }

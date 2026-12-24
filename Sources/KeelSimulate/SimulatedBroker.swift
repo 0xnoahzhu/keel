@@ -1088,6 +1088,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         eventHub.publish(.ordersSnapshot(accountId: accountId, open: currentOpenOrdersList(), completed: completedOrderRecords))
     }
 
+    /// The lists of IBKR hold the orders that ended today only: the day is over (A106).
+    public func forgetCompletedOrders() { completedOrderRecords = [] }
+
     /// The sample day with an order of TWS, two orders that cannot be cancelled, a notice about an order and a margin warning.
     public func meetTrouble() {
         guard let qqq = CanonicalMarket.contract(for: "QQQ") else { return }
@@ -2736,10 +2739,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         var cancelWordsByOrderId: [String: String] = [:]
         for cancellation in outcome.cancellations {
             let cancelledOrder = cancellation.order
-            let reasonSuffix = cancelledOrder.filledQuantity > 0
-                ? " (\(KeelFormat.quantity(cancelledOrder.filledQuantity)) of \(KeelFormat.quantity(cancelledOrder.totalQuantity)) had filled)"
-                : ""
-            cancelWordsByOrderId[cancelledOrder.id] = cancellation.reason + reasonSuffix
+            // IBKR's words do not say how much had filled; the order does (A106).
+            cancelWordsByOrderId[cancelledOrder.id] = cancellation.reason
         }
         var rejectWordsByOrderId: [String: String] = [:]
         for rejection in outcome.rejections {

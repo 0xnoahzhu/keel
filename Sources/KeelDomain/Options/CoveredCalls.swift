@@ -9,9 +9,20 @@ extension StrategyCalculator {
         workingOrders: [Order] = [],
         strategy: [StrategyLeg] = []
     ) -> Int {
+        guard let cover = sharesBehindCalls(of: symbol, positions: positions, workingOrders: workingOrders, strategy: strategy) else { return 0 }
+        return max(0, cover.held - cover.needed)
+    }
+
+    /// The shares held of `symbol`, and how many of them the calls need that were sold or wait to be sold. `nil` without shares.
+    public static func sharesBehindCalls(
+        of symbol: String,
+        positions: [Position],
+        workingOrders: [Order] = [],
+        strategy: [StrategyLeg] = []
+    ) -> SharesBehindCalls? {
         let ours = positions.filter { $0.contract.symbol == symbol }
         let shares = ours.filter { $0.contract.kind != .option }.reduce(Decimal.zero) { $0 + $1.quantity }.wholeShares
-        guard shares > 0 else { return 0 }
+        guard shares > 0 else { return nil }
 
         var calls: [String: (contract: Contract, quantity: Int)] = [:]
         func add(_ contract: Contract?, _ quantity: Int) {
@@ -42,6 +53,23 @@ extension StrategyCalculator {
                 )
             }
         }
-        return max(0, shares - sharesNeededToCover(legs, dte: 0))
+        return SharesBehindCalls(held: shares, needed: sharesNeededToCover(legs, dte: 0))
+    }
+}
+
+/// Shares and the sold calls that count on them.
+public struct SharesBehindCalls: Sendable, Hashable {
+    public let held: Int
+    public let needed: Int
+
+    public init(held: Int, needed: Int) {
+        self.held = held
+        self.needed = needed
+    }
+
+    /// How many calls that have their shares now would have none after this sale. A contract is 100 shares.
+    public func callsLeftNaked(selling quantity: Int) -> Int {
+        func covered(_ shares: Int) -> Int { max(0, min(needed, shares)) / 100 }
+        return covered(held) - covered(held - quantity)
     }
 }

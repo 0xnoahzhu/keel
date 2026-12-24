@@ -59,17 +59,24 @@ struct UsingSentAsSaidTests {
         }
     }
 
-    @Test("Lock Keel over an open question: it stands there again after the PIN")
-    func questionBehindTheLock() async throws {
+    /// A question about orders is asked anew after the PIN: others can have come meanwhile (A106).
+    @Test("Lock Keel over an open question: it stands there again after the PIN, unless it is about orders", arguments: [false, true])
+    func questionBehindTheLock(_ isAboutOrders: Bool) async throws {
         try await AppUser.opensKeel { user in
-            try await user.chooses("Trade", "Cancel All Orders…")
-            #expect(await user.nowSees("Cancel all 4 working orders?"))
+            let title: Spot = isAboutOrders ? "Cancel all 4 working orders?" : "A question"
+            if isAboutOrders {
+                try await user.chooses("Trade", "Cancel All Orders…")
+            } else {
+                user.store.raiseAlert(.informational, title: "A question", message: "It has nothing to do with orders.")
+            }
+            #expect(await user.nowSees(title))
             _ = await user.store.lockWorkspace()
             #expect(await user.nowSees("Forgot PIN?"))
-            #expect(!user.sees("Cancel all 4 working orders?"))
+            #expect(!user.sees(title))
             await user.type("123456")
             #expect(await user.waits { !user.store.isLocked })
-            #expect(await user.nowSees("Cancel all 4 working orders?"))
+            await user.settle()
+            #expect(await isAboutOrders ? user.nowMisses(title) : user.nowSees(title))
         }
     }
 }
