@@ -154,6 +154,7 @@ A122	fix(app): repair what the testers found on Trade, in the gallery and in str
 A123	feat(app): give the positions the columns of Tape and find one by its name	ui
 A124	feat(app): let what Keel has to say come out of the bell and go by itself, without Undo	ui
 A125	feat(app): say Close of positions only, make black black, move a fold as one and name the hours	ui
+A126	feat(log): record a hang without starting another program	logic
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
