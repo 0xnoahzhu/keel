@@ -1140,8 +1140,9 @@ extension KeelStore {
         // Headlines about the symbol first, then the market's, each newest first (`keel-data.js` `news`).
         let isAbout = { (n: NewsHeadline) in n.directlyMentionsQuerySymbol || n.relatedSymbols.contains(baseSymbol) }
         let ordered = filtered.filter(isAbout) + filtered.filter { !isAbout($0) }
-        // Below the symbol's own ones the times begin anew: the word of the preview says which those are (A111).
-        let marketTag = ordered.contains(where: isAbout) ? " \u{00B7} \(localizer.string("peek.news.marketTag"))" : ""
+        // Below the symbol's own ones the times begin anew: the word of the preview says which those are (A111). It also stands when the symbol
+        // has none of its own: otherwise the news of the market would look like news about it.
+        let marketTag = " \u{00B7} \(localizer.string("peek.news.marketTag"))"
 
         let today = EasternWallTime(date: clock.now).calendarDate
         let headlineRows: [TradeNewsHeadlineRowViewModel] = ordered.map { n in
