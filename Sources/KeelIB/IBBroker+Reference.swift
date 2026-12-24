@@ -228,6 +228,14 @@ extension IBBroker {
         let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
         if let known = borrowFees[contract.symbol], known.day == today { return (known.percent, false) }
         guard budget.historyRequestsLast10Min * 2 < budget.historyRequestsPer10MinLimit else { return (nil, true) }
+        if let asked = borrowFeesOnTheWay[contract.symbol] { return await asked.value }
+        let answer = Task { await askBorrowFee(contract, on: today) }
+        borrowFeesOnTheWay[contract.symbol] = answer
+        defer { borrowFeesOnTheWay[contract.symbol] = nil }
+        return await answer.value
+    }
+
+    private func askBorrowFee(_ contract: Contract, on today: TradeDate) async -> (percent: Double?, isOpen: Bool) {
         let bars: [VolatilityPoint]
         do { bars = try await dailyValues(contract, show: "FEE_RATE", days: 2) } catch {
             // "No data" is an empty list. Of what fails only a missing permission is an answer: the pace and a history that is away pass.

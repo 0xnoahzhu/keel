@@ -539,8 +539,12 @@ struct IBClientSessionTests {
         #expect(await client.pacing.currentMaxMessagesPerSecond == 45)
 
         // Advance 1.0 s so the initial `StartApi` frame ages out of the general window.
+        // On a busy computer that it has left is noted after the clock was moved, and then it would still take one of the 22 places.
         await clock.waitForSleepers(atLeast: 1)
-        clock.advance(seconds: 1.5)
+        repeat {
+            clock.advance(seconds: 1.5)
+            try await Task.sleep(for: .milliseconds(1))
+        } while await client.pacing.metrics().sentMessagesInLastSecond > 0
 
         // Inject IB error `100` from Gateway -> rate must halve `45 -> 22`.
         try await peer.send(

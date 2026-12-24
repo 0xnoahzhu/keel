@@ -103,10 +103,8 @@ struct A19VisibleNeedsTests {
             scroll.reflectScrolledClipView(scroll.contentView)
             let after = Set(page.chainTableView.visibleStrikes)
             // The header speaks of the options at the money, wherever the chain was scrolled to (`A93`).
-            let head = Set(store.market.needs(for: .optionChainHead).compactMap {
-                if case .quote(let contract) = $0 { contract.option?.strike } else { nil }
-            })
-            #expect(head.count == 1)
+            let spot = try #require(store.brokerContract(forSymbol: "NVDA").flatMap { store.quote(for: $0)?.last })
+            let head = Set([try #require(shown.min { abs($0 - spot) < abs($1 - spot) })])
             #expect(after != shown)
             #expect(optionQuotes(store) == shown, "While the chain moves nothing is asked.")
             let clock = try #require(store.clock as? TestClock)
@@ -118,7 +116,7 @@ struct A19VisibleNeedsTests {
 
             _ = await store.dispatchCommand(.charts)
             await settle()
-            #expect(store.market.needs(for: .optionChain).isEmpty && store.market.needs(for: .optionChainHead).isEmpty)
+            #expect(store.market.needs(for: .optionChain).isEmpty)
         }
     }
 

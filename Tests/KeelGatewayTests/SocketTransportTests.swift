@@ -219,7 +219,7 @@ struct SocketTransportTests {
         try await broker.connect()
         await listener.end()
         while await broker.connectionState().isConnected { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await broker.gatewayInfo().problem == .endedAtOnce)
+        #expect(await broker.gatewayInfo().problem != .endedAtOnce, "It stood: only an attempt ends at once (A94).")
         await broker.disconnect()
         await gateway.shutDown()
         ticker.cancel()

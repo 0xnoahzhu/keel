@@ -1287,8 +1287,15 @@ public final class MarketHub {
         inFlightFactsKeys.insert(factsKey)
         let genKey = "facts|\(factsKey)"
 
+        let pause = pauseBeforeAsking(for: probeContract.id, at: clock.now)
         launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
             do {
+                try await self?.waits(pause, nil)
+                if pause > 0, self?.needsFacts(symbol: requestedSymbol, contractId: probeContract.id) != true {
+                    self?.inFlightFactsKeys.remove(factsKey)
+                    if self?.inFlightFactsKeys.isEmpty == true { await self?.keepFacts() }
+                    return
+                }
                 let metadata = try await broker.contractMetadata(for: probeContract)
                 guard let self else { return }
                 self.inFlightFactsKeys.remove(factsKey)
@@ -2146,6 +2153,11 @@ public final class MarketHub {
             launchGenerationGuardedOperation(key: genKey, attention: attention) { [weak self, broker] isCurrent in
                 do {
                     try await self?.waits(pause, nil)
+                    // Its lease goes with it: whoever comes back asks anew.
+                    if pause > 0, let self, !self.needsVolumeByPrice(key) {
+                        self.volumeByPriceLeases.removeValue(forKey: key)?.graceTask?.cancel()
+                        return
+                    }
                     let buckets = try await broker.volumeProfile(
                         contract: contract,
                         regularHoursOnly: key.regularHoursOnly
@@ -2205,8 +2217,14 @@ public final class MarketHub {
 
             let targetContract = item.contract
             let targetDays = pastSessionsLeases[cid]?.parameter ?? item.days
+            let pause = pauseBeforeAsking(for: cid, at: clock.now)
             launchGenerationGuardedOperation(key: genKey) { [weak self, broker] isCurrent in
                 do {
+                    try await self?.waits(pause, nil)
+                    if pause > 0, let self, !self.needsPastSessions(ofContract: cid) {
+                        self.pastSessionsLeases.removeValue(forKey: cid)?.graceTask?.cancel()
+                        return
+                    }
                     let schedules: [HistoricalDaySchedule]
                     if let ext = broker as? any MarketExtendedBroker {
                         schedules = try await ext.tradingSchedule(for: targetContract, lastDays: targetDays)
@@ -2690,17 +2708,33 @@ public final class MarketHub {
         }
     }
 
-    private func expireQueryLeaseIfStillUnneeded<Key: Hashable>(key: Key, genKey: String) {
-        if let vapKey = key as? VolumeByPriceKey {
-            let needed = needsBySurface.values.contains { needs in
-                needs.contains {
-                    if case .volumeByPrice(let c, let rth) = $0 {
-                        return c.id == vapKey.contractId && rth == vapKey.regularHoursOnly
-                    }
-                    return false
+    private func needsVolumeByPrice(_ key: VolumeByPriceKey) -> Bool {
+        needsBySurface.values.contains { needs in
+            needs.contains {
+                if case .volumeByPrice(let c, let rth) = $0 { c.id == key.contractId && rth == key.regularHoursOnly } else { false }
+            }
+        }
+    }
+
+    private func needsPastSessions(ofContract id: String) -> Bool {
+        needsBySurface.values.contains { needs in needs.contains { if case .pastSessions(let c, _) = $0 { c.id == id } else { false } } }
+    }
+
+    private func needsFacts(symbol: String?, contractId: String) -> Bool {
+        needsBySurface.values.contains { needs in
+            needs.contains {
+                switch $0 {
+                case .facts(let wanted): symbol != nil && SymbolDirectory.normalizeSymbol(wanted) == symbol
+                case .contractFacts(let c): c.id == contractId
+                default: false
                 }
             }
-            if !needed {
+        }
+    }
+
+    private func expireQueryLeaseIfStillUnneeded<Key: Hashable>(key: Key, genKey: String) {
+        if let vapKey = key as? VolumeByPriceKey {
+            if !needsVolumeByPrice(vapKey) {
                 volumeByPriceLeases.removeValue(forKey: vapKey)
                 cancelGenerationTask(for: genKey)
             }

@@ -202,8 +202,12 @@ struct AskedOnceGatewayTests {
         var changes: [Date] = []
         for symbol in symbols {
             changes.append(rig.broker.clock.now)
-            rig.hub.setNeeds([.bars(try key(symbol), count: 78)], for: .tradeChart)
-            try await rig.pass(0.1)
+            let contract = try Contract.stock(symbol)
+            rig.hub.setNeeds(
+                [.bars(try key(symbol), count: 78), .volumeByPrice(contract, regularHoursOnly: true), .pastSessions(contract), .facts(symbol)],
+                for: .tradeChart
+            )
+            for _ in 0..<20 { await Task.yield() }
         }
         try await rig.ready(try key("QQQ"))
         try await rig.pass(2)
@@ -214,6 +218,21 @@ struct AskedOnceGatewayTests {
         let mayAsk = Set(stood.map { symbols[$0] } + ["AAPL", "QQQ"])
         #expect(asked.first == "AAPL" && asked.last == "QQQ" && mayAsk.isSuperset(of: asked), "\(asked), may ask: \(mayAsk)")
         #expect(stood.count < 4, "most of them passed by quickly")
+        // What stands around the candles does not ask for those that only passed by either, and comes for the last one.
+        let last = try Contract.stock("QQQ")
+        try await rig.broker.until("the rest of the last one") {
+            rig.hub.volumeByPrice(last, regularHoursOnly: true).isReady && rig.hub.pastSessions(last).isReady && rig.hub.facts("QQQ").isReady
+        }
+        for name in ["HistogramDataRequest", "HistoricalDataRequest"] {
+            let symbols = await rig.broker.gateway.requests(named: name).compactMap { $0.group("contract")?.text("symbol") }
+            #expect(mayAsk.isSuperset(of: symbols), "\(name): \(symbols), may ask: \(mayAsk)")
+        }
+        // Whoever goes back to one that passed by gets all of it.
+        let passed = try Contract.stock("MSFT")
+        rig.hub.setNeeds([.bars(try key("MSFT"), count: 78), .volumeByPrice(passed, regularHoursOnly: true), .pastSessions(passed)], for: .tradeChart)
+        try await rig.broker.until("all of one that passed by") {
+            rig.hub.bars(try key("MSFT")).isReady && rig.hub.volumeByPrice(passed, regularHoursOnly: true).isReady && rig.hub.pastSessions(passed).isReady
+        }
         await rig.end()
     }
 

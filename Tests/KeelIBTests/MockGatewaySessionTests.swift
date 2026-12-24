@@ -501,6 +501,8 @@ struct MockGatewaySessionTests {
         limits.countsEveryHistory = true
         let rig = await MockGatewayRig(limits: limits)
         try await rig.client.connect()
+        // What the start says of the farms has to be through first: it would be counted below.
+        _ = try await rig.heard()
         // The same twice.
         var heard = try await rig.heard {
             try await rig.client.send(ask(1, "5 D"))

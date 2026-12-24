@@ -244,6 +244,8 @@ public actor IBBroker: KeelBroker {
     /// The searches for the dates of earnings that run, and those that wait.
     var earningsScans = 0
     var earningsWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Two pages that open together ask for it once (`A100`).
+    var borrowFeesOnTheWay: [String: Task<(percent: Double?, isOpen: Bool), Never>] = [:]
     var chains: [String: [Contract]] = [:]
     /// Contracts IB gave no details of.
     var unknownConIds: Set<Int32> = []
