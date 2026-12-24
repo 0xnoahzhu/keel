@@ -1110,6 +1110,13 @@ public final class SettingsViewModel {
             )), help: follows)
         }
         let lostAt = store.isAwaitingFirstConnection ? nil : store.lastDisconnectedAt.map(PhraseBook.easternClockLabel(for:))
+        // IBKR's servers come back by themselves: no attempt helps, so there is no button for one (`A99`).
+        if store.areServersAway || store.isWithoutServersFromStart {
+            return SettingsRow(
+                id: "gateway.signedIn", label: lostAt.map { localizer.format("outage.serversAway", $0) } ?? localizer.string("start.notConnected"),
+                help: store.sentence(for: .serversAway), control: .info("")
+            )
+        }
         return SettingsRow(
             id: "gateway.signedIn",
             label: lostAt.map { text("connection.down", ["t": $0]) } ?? localizer.string("start.notConnected"),

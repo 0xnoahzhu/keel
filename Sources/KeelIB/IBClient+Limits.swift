@@ -35,6 +35,8 @@ struct IBLimitsBook {
     private var endedTwice: Set<Int32> = []
     /// Questions for history that the Gateway has and has not finished, and whether each of them runs on after its first answer.
     private var openHistory: [Int32: Bool] = [:]
+    /// Questions for the details of a contract and scans that have left and are not ended.
+    private(set) var openQuestions: Set<Int32> = []
     /// The turn of a question with a waiter of its own is waited for in one of these.
     var sending: [Int32: Task<Void, Never>] = [:]
     var again: Task<Void, Never>?
@@ -44,6 +46,10 @@ struct IBLimitsBook {
     mutating func leaves(_ request: IBRequest, attention: BrokerAttention?, isRepeat: Bool, isHeard: Bool, now: Date) {
         switch request {
         case .reqHistoricalData(let ask): openHistory[ask.reqId] = ask.keepUpToDate
+        case .reqContractData(let ask): openQuestions.insert(ask.reqId)
+        case .cancelContractData(let cancel): openQuestions.remove(cancel.reqId)
+        case .reqScannerSubscription(let ask): openQuestions.insert(ask.reqId)
+        case .cancelScannerSubscription(let cancel): openQuestions.remove(cancel.reqId)
         // While IB's servers are away nobody may hear it: it is said again when they are back.
         case .cancelHistoricalData(let cancel) where isHeard: openHistory[cancel.reqId] = nil
         default: break
@@ -75,6 +81,9 @@ struct IBLimitsBook {
     mutating func heard(_ event: IBEvent) -> (request: Int32, isAnswered: Bool)? {
         if !unanswered.isEmpty { noteAnswer(event) }
         switch event {
+        case .contractDataEnd(let end):
+            openQuestions.remove(end.reqId)
+            return nil
         case .historicalDataEnd(let end):
             if openHistory[end.reqId] == false { openHistory[end.reqId] = nil }
             return (end.reqId, true)
@@ -159,9 +168,15 @@ struct IBLimitsBook {
 }
 
 extension IBClient {
-    /// The end of a question for history leaves only as long as that question is open: IB answers 366 otherwise.
+    /// The end of a question leaves only as long as that question is open: IB answers 366 otherwise.
     func isWorthSending(_ request: IBRequest) -> Bool {
-        if case .cancelHistoricalData(let cancel) = request { limits.isEndedAgain(cancel.reqId) || limits.isOpenHistory(cancel.reqId) } else { true }
+        switch request {
+        case .cancelHistoricalData(let cancel): limits.isEndedAgain(cancel.reqId) || limits.isOpenHistory(cancel.reqId)
+        // Taken back before its turn had come, it was never asked (`A99`).
+        case .cancelContractData(let cancel): limits.openQuestions.contains(cancel.reqId)
+        case .cancelScannerSubscription(let cancel): limits.openQuestions.contains(cancel.reqId)
+        default: true
+        }
     }
 
     static func marketLineEnded(by request: IBRequest) -> Int32? {

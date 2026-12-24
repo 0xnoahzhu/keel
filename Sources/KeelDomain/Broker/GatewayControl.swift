@@ -39,6 +39,8 @@ public enum GatewayProblem: Sendable, Hashable, Codable, CaseIterable {
     case localNetwork
     case endedAtOnce
     case namedNoAccount
+    /// IB Gateway is there, and its own connection to IBKR is not (1100, 2110). It comes back without an attempt.
+    case serversAway
     // Not by itself
     case clientNumberInUse
     case notPaper
@@ -48,7 +50,7 @@ public enum GatewayProblem: Sendable, Hashable, Codable, CaseIterable {
     /// Whether another attempt would end the same way until the person has changed something.
     public var isFinal: Bool {
         switch self {
-        case .refused, .noAnswer, .unknownName, .localNetwork, .endedAtOnce, .namedNoAccount: false
+        case .refused, .noAnswer, .unknownName, .localNetwork, .endedAtOnce, .namedNoAccount, .serversAway: false
         case .clientNumberInUse, .notPaper, .tooOld, .notInDollars: true
         }
     }

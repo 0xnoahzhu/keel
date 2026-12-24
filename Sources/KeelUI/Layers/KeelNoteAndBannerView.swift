@@ -337,10 +337,11 @@ public final class KeelBannerView: NSView, KeelThemeable {
                 theme: theme,
                 onAction: { [weak self] in self?.onOpenConnectionSettings?() }
             )
-            addSubview(rec)
+            // Without a title there is nothing to press: IBKR's servers come back by themselves, or a try is running (`A99`).
+            if !reconnectTitle.isEmpty { addSubview(rec) }
             addSubview(set)
-            primaryButton = rec
-            secondaryButton = set
+            primaryButton = reconnectTitle.isEmpty ? set : rec
+            secondaryButton = reconnectTitle.isEmpty ? nil : set
             setAccessibilityLabel("\(title) \(body)")
 
         case .restored(_, _, let title, let body, let dismissTitle), .accountChanged(let title, let body, let dismissTitle):

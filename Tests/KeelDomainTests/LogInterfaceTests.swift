@@ -118,6 +118,23 @@ struct LogInterfaceTests {
         #expect(sink.entries.last?.fields["id"]?.integer == 5)
     }
 
+    @Test("A lost connection and a question without an answer are ordinary lines, not faults (A99)")
+    func answerless() {
+        let sink = Collector()
+        let log = KeelLog(sink: sink)
+        let ordinary: [BrokerError] = [.notConnected, .noAnswerInTime, .gatewayProblem(.noAnswer), .gatewayProblem(.serversAway), .gatewayError(code: 1100, message: "")]
+        for error in ordinary {
+            log.failed("read the bars", error)
+            #expect(sink.entries.last?.kind == .gateway && sink.entries.last?.event == "unanswered", "\(error)")
+            #expect(sink.entries.last?.fields["what"]?.text == "read the bars" && sink.entries.last?.fields["at"] != nil)
+        }
+        let faults: [BrokerError] = [.gatewayError(code: 200, message: "No security definition"), .gatewayProblem(.notPaper), .invalidOrderRequest("x")]
+        for error in faults {
+            log.failed("read the bars", error)
+            #expect(sink.entries.last?.kind == .fault && sink.entries.last?.event == "error", "\(error)")
+        }
+    }
+
     @Test("An error of macOS has its domain and its number")
     func systemErrors() {
         let missing = URL(filePath: "/nowhere/at all")

@@ -384,7 +384,8 @@ extension IBBroker {
         if let lostAt = line.stoodStillAt ?? outage?.lostAt {
             let length = TimeInterval(line.interval.durationSeconds ?? 86_400)
             let missed = bars.filter { $0.timestamp.addingTimeInterval(length) > lostAt }
-            outage?.backfilledBars += missed.count
+            // The minutes that were missing, however many charts show them.
+            if line.interval == .minute1 { outage?.minutesFilledIn.formUnion(missed.map(\.timestamp)) }
             hub.publish(missed.map {
                 .liveBarUpdated(contract: line.contract, interval: line.interval, extendedHours: line.extendedHours, bar: $0)
             })

@@ -76,6 +76,8 @@ extension IBBroker {
         let wire = IBContractMapper.wire(known, exchange: Self.earlyVenue)
         let plan = Self.earlyVenuePlan(plan, schedule: schedule, now: clock.now)
         guard let bars = try? await history(wire, interval: interval, plan: plan, extendedHours: true, schedule: schedule) else {
+            // Nobody waits for them any more: that says nothing about the stock, and nothing further is asked.
+            guard !Task.isCancelled else { return nil }
             // IB has no history of a stock that it does not trade there. Then nothing is missing.
             return (try? await aroundTheClockHours(for: known))?.isTraded == false ? [] : nil
         }

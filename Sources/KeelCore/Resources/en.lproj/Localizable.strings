@@ -4947,3 +4947,26 @@
 "standing.reason.notYet" = "no new price has come since then.";
 "standing.legs" = "Some legs have old prices. Wait for new ones from IBKR, or type the net price yourself.";
 "options.template.noPrice" = "IBKR sends no price of %@, so Keel cannot choose the strikes.";
+/* A99 */
+"gateway.problem.serversAway" = "IB Gateway is open, but its own connection to IBKR is away. It comes back by itself.";
+"outage.serversAway" = "IB Gateway has had no connection to IBKR since %@.";
+"outage.serversComeBack" = "It comes back by itself.";
+"outage.notReached" = "Attempt %d did not reach it. Keel tries again by itself.";
+"gateway.fact.serversAway" = "IB Gateway has no connection to IBKR's servers.";
+"outage.downFor" = "The connection was down for %@.";
+"outage.noFills" = "No fills while away.";
+"outage.fillsNotRead" = "The fills could not be read yet.";
+"outage.caughtUp.fill" = "Caught up: {n} fill.";
+"outage.caughtUp.fills" = "Caught up: {n} fills.";
+"outage.caughtUp.bar" = "Caught up: {n} one-minute bar.";
+"outage.caughtUp.bars" = "Caught up: {n} one-minute bars.";
+"outage.alert" = "{n} alert came true meanwhile.";
+"outage.alerts" = "{n} alerts came true meanwhile.";
+"outage.lookingUp" = "Keel is looking up what the alerts missed.";
+"outage.notLookedUp" = "What the alerts missed is not looked up yet: IBKR’s history does not answer.";
+"notifications.text.lostTimes" = "IB Gateway connection lost {n} times";
+"notifications.text.serversLost" = "IBKR connection lost";
+"notifications.text.serversLostFor" = "IBKR connection lost for {span}";
+"notifications.text.serversLostTimes" = "IBKR connection lost {n} times";
+"notifications.text.backAgain" = "The first time at {from}. Back since {t}.";
+"outage.step.times" = "{n} interruptions since {from}. The last one:";

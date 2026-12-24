@@ -439,8 +439,10 @@ public final class LockScreenViewModel {
         guard let series else { return [] }
         if let fetchedBars { return fetchedBars }
         let finished = series.key.map { Self.shown(store.market.keptBars($0)) } ?? []
-        guard let end = finished.last?.timestamp, let other = series.keptBars.last?.timestamp, other >= end else {
-            return finished.isEmpty ? series.keptBars : finished
+        let others = series.contract.map { Self.shown(LockCandles.ofOtherPages($0, in: store.market)) } ?? []
+        let known = LockCandles.joined(finished, others)
+        guard let end = known.last?.timestamp, let other = series.keptBars.last?.timestamp, other >= end else {
+            return known.isEmpty ? series.keptBars : known
         }
         return series.keptBars
     }

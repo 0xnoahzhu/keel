@@ -246,6 +246,9 @@ public actor MockGateway {
     var books: [Int: (bids: [BookRow], asks: [BookRow])] = [:]
     var historyTimes: [(at: Date, key: String, target: String, weight: Int)] = []
     var isServerLost = false
+    /// What a script did to orders while IB's servers were away: it is told when they are back.
+    var untold: [WireOrderBookEngine.Effect] = []
+    var isPriceFarmLost = false
     var isHung = false
     var holdsBackProfit = false
     var hasCompetitor = false
@@ -474,6 +477,8 @@ public actor MockGateway {
 
     /// Writes what was said in this turn, in order.
     func flush() {
+        // One that hangs says nothing, whatever happens to the market.
+        guard !isHung else { return }
         let waiting = outbox
         outbox = []
         for id in Set(waiting.map(\.session)).sorted() {
@@ -629,7 +634,9 @@ public actor MockGateway {
             }
             for message in market.farmMessages where message.code == 2104 { refuse(id, -1, message.code, message.text) }
         }
-        flush()
+        carryOut(untold)
+        untold = []
+        timePassed()
     }
 
     /// The nightly restart: every connection closes, new ones are refused until `timing.restart` is over, and finished orders have

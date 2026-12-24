@@ -726,10 +726,9 @@ public final class NotificationsViewModel {
 
     /// `Caught up 1 bar · 2 fills arrived meanwhile`.
     private func caughtUpStep(bars: Int, fills: Int) -> NotificationTimelineStep {
-        let parts = [
-            localizer.counted(bars, one: "notifications.step.caughtUp.barsOne", many: "notifications.step.caughtUp.bars"),
-            localizer.counted(fills, one: "notifications.step.caughtUp.fillsOne", many: "notifications.step.caughtUp.fills")
-        ]
+        var parts: [String] = []
+        if bars > 0 { parts.append(localizer.counted(bars, one: "notifications.step.caughtUp.barsOne", many: "notifications.step.caughtUp.bars")) }
+        if fills > 0 { parts.append(localizer.counted(fills, one: "notifications.step.caughtUp.fillsOne", many: "notifications.step.caughtUp.fills")) }
         return NotificationTimelineStep(timeText: "", text: parts.joined(separator: " \u{00B7} "))
     }
 
@@ -737,22 +736,34 @@ public final class NotificationsViewModel {
         // The outage that is still going on.
         if item.id == store.activeOutageNotificationId, !store.connectionState.isConnected {
             var steps = [step(time, "linkLost")]
-            if case .reconnecting(_, let attempt) = store.connectionState, attempt > 0 {
+            if case .reconnecting(_, let attempt) = store.connectionState, attempt > 0, !store.areServersAway {
                 steps.append(triedStep(attempt))
             }
             return steps + [step("", "waiting")]
         }
         // The last outage of this session, with what was caught up.
-        if let recovery = store.lastOutageRecovery, recovery.restoredAt == item.timestamp {
-            let caughtUp = recovery.backfilledBarsCount == 0 && recovery.missedFillsCount == 0
-                ? step("", "nothingMissed")
-                : caughtUpStep(bars: recovery.backfilledBarsCount, fills: recovery.missedFillsCount)
-            return [
-                step(EasternWallTime(date: recovery.lostAt).timeLabel, "linkLost"),
-                triedStep(recovery.retryAttempts),
-                step(time, recovery.subscriptionsPreservedByGateway ? "restoredKept" : "restoredAsked"),
-                caughtUp
-            ]
+        if let recovery = store.outageDesk.last, recovery.restoredAt == item.timestamp {
+            let found = store.findings(of: recovery)
+            var caughtUp = found.isNothing ? [step("", "nothingMissed")] : []
+            if found.bars > 0 || found.fills > 0 { caughtUp.append(caughtUpStep(bars: found.bars, fills: found.fills)) }
+            func say(_ key: String) { caughtUp.append(NotificationTimelineStep(timeText: "", text: localizer.string(key))) }
+            if !found.fillsWereRead { say("outage.fillsNotRead") }
+            if found.alertsCameTrue > 0 {
+                let text = localizer.counted(found.alertsCameTrue, one: "outage.alert", many: "outage.alerts")
+                caughtUp.append(NotificationTimelineStep(timeText: "", text: text))
+            }
+            if found.alerts != .lookedUp { say(found.alerts == .beingLookedUp ? "outage.lookingUp" : "outage.notLookedUp") }
+            let series = store.outageDesk.series
+            var steps = [step(EasternWallTime(date: recovery.lostAt).timeLabel, "linkLost")]
+            if let series, series.count > 1 {
+                let values = ["n": KeelFormat.integer(series.count), "from": PhraseBook.easternClockLabel(for: series.firstLostAt)]
+                steps.insert(NotificationTimelineStep(timeText: "", text: localizer.slotted("outage.step.times", values)), at: 0)
+            }
+            // Nobody tries anything while only IBKR's servers are away.
+            if series?.wasOnlyServers != true { steps.append(triedStep(recovery.retryAttempts)) }
+            return steps + [
+                step(time, recovery.subscriptionsPreservedByGateway ? "restoredKept" : "restoredAsked")
+            ] + caughtUp
         }
         let facts = Dictionary(item.facts.map { ($0.label, $0.value) }, uniquingKeysWith: { first, _ in first })
         func firstPart(_ label: String) -> String? {
@@ -766,14 +777,17 @@ public final class NotificationsViewModel {
             steps.append(step(restored, "restoredKept"))
             let counts = (facts["Backfilled"] ?? "").components(separatedBy: " \u{00B7} ")
                 .compactMap { $0.split(separator: " ").first.flatMap { Int($0.replacing(",", with: "")) } }
-            if counts.count == 2 {
+            if counts.count == 2, counts.contains(where: { $0 > 0 }) {
                 steps.append(caughtUpStep(bars: counts[0], fills: counts[1]))
             }
             return steps
         }
         // An outage of an earlier session: its title keeps how long it was.
-        let titleKey = "notifications.text.lostFor"
-        if let span = EngineText.englishTemplate(titleKey).slots(in: item.title)?["span"] {
+        func slot(_ name: String, _ keys: [String]) -> String? {
+            keys.lazy.compactMap { EngineText.englishTemplate("notifications.text.\($0)").slots(in: item.title)?[name] }.first
+        }
+        if slot("n", ["lostTimes", "serversLostTimes"]) != nil, item.body.hasPrefix("The first time") { return [step(time, "restored")] }
+        if let span = slot("span", ["lostFor", "serversLostFor"]) {
             let parts = span.split(separator: ":").compactMap { Int($0) }
             if parts.count == 2 {
                 let lostAt = item.timestamp.addingTimeInterval(-Double(parts[0] * 60 + parts[1]))
@@ -919,7 +933,7 @@ public final class NotificationsViewModel {
     /// The blue button and, when that one fixes an order, the way to where the notification leads.
     private func primaryButtons(for entry: StoredNotificationEntry) -> [NotificationButton] {
         let item = entry.item
-        if item.id == store.activeOutageNotificationId, !store.connectionState.isConnected {
+        if item.id == store.activeOutageNotificationId, !store.connectionState.isConnected, !store.areServersAway {
             return [NotificationButton(command: .primary, title: localizer.string("phrase.reconnectNow"))]
         }
         let destination = NotificationDestination(rawValue: item.destination) ?? .none

@@ -280,6 +280,7 @@ extension MockGateway {
             market.farmMessages[place] = message
             notify(message.0, message.1)
         }
+        isPriceFarmLost = !isConnected
         setQuiet(!isConnected)
     }
 

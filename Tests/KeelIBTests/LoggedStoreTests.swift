@@ -73,6 +73,7 @@ struct LoggedStoreTests {
     @Test("The connection is lost at night and comes back: when it went, why, each attempt, and that everything was asked for again")
     func night() async throws {
         let desk = try await Desk()
+        try await desk.rig.until("the lists have their lines") { !desk.room.lines(.out, "reqMktData").isEmpty }
         await desk.rig.gateway.dropConnections()
         try await desk.rig.until("Keel knows of the loss") { !desk.room.lines(.gateway, "lost").isEmpty }
         try await desk.rig.until("Keel is connected again") {

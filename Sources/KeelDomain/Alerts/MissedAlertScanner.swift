@@ -41,6 +41,8 @@ public struct MissedAlertScanResult: Sendable, Hashable, Codable {
     public let unwatchedAlertNotesById: [String: String]
     /// Single silent Bell / Notifications summary entry (`nil` when no alerts crossed during the gap or when disabled in Settings).
     public let silentSummaryNotification: NotificationItem?
+    /// Alerts that are still past their level: their first live value sounds, so they are not told as missed (`A99`).
+    public var soundsNow: Set<String> = []
 
     public init(
         rules: [AlertRule],
@@ -68,7 +70,8 @@ public enum MissedAlertScanner: Sendable {
         previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]] = [:],
         schedule: SessionSchedule = .usEquities,
         isEnabled: Bool = true,
-        positionsById: [String: Position] = [:]
+        positionsById: [String: Position] = [:],
+        toldUntil: [String: Date] = [:]
     ) -> MissedAlertScanResult {
         guard isEnabled, openedAt > closedAt else {
             return MissedAlertScanResult(
@@ -88,7 +91,8 @@ public enum MissedAlertScanner: Sendable {
             schedule: schedule,
             leadPrefix: "While Keel was closed",
             notificationIdPrefix: "missed-closed",
-            positionsById: positionsById
+            positionsById: positionsById,
+            toldUntil: toldUntil
         )
     }
 
@@ -100,7 +104,8 @@ public enum MissedAlertScanner: Sendable {
         oneMinuteBarsBySymbol: [String: [Bar]],
         previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]] = [:],
         schedule: SessionSchedule = .usEquities,
-        positionsById: [String: Position] = [:]
+        positionsById: [String: Position] = [:],
+        toldUntil: [String: Date] = [:]
     ) -> MissedAlertScanResult {
         guard backAt > leftAt else {
             return MissedAlertScanResult(rules: rules, crossings: [], unwatchedAlertNotesById: [:], silentSummaryNotification: nil)
@@ -114,7 +119,8 @@ public enum MissedAlertScanner: Sendable {
             schedule: schedule,
             leadPrefix: "While this account was not signed in",
             notificationIdPrefix: "missed-away",
-            positionsById: positionsById
+            positionsById: positionsById,
+            toldUntil: toldUntil
         )
     }
 
@@ -126,7 +132,8 @@ public enum MissedAlertScanner: Sendable {
         oneMinuteBarsBySymbol: [String: [Bar]],
         previousCloseBySymbolAndTradeDate: [String: [TradeDate: Double]] = [:],
         schedule: SessionSchedule = .usEquities,
-        positionsById: [String: Position] = [:]
+        positionsById: [String: Position] = [:],
+        toldUntil: [String: Date] = [:]
     ) -> MissedAlertScanResult {
         guard restoredAt > lostAt else {
             return MissedAlertScanResult(
@@ -146,7 +153,8 @@ public enum MissedAlertScanner: Sendable {
             schedule: schedule,
             leadPrefix: "While the connection was down",
             notificationIdPrefix: "missed-outage",
-            positionsById: positionsById
+            positionsById: positionsById,
+            toldUntil: toldUntil
         )
     }
 
@@ -189,11 +197,13 @@ public enum MissedAlertScanner: Sendable {
         schedule: SessionSchedule,
         leadPrefix: String,
         notificationIdPrefix: String,
-        positionsById: [String: Position]
+        positionsById: [String: Position],
+        toldUntil: [String: Date]
     ) -> MissedAlertScanResult {
         var updatedRules = rules
         var crossings: [MissedAlertCrossing] = []
         var unwatchedNotes: [String: String] = [:]
+        var soundsNow: Set<String> = []
 
         for idx in updatedRules.indices {
             let rule = updatedRules[idx]
@@ -232,29 +242,35 @@ public enum MissedAlertScanner: Sendable {
                 ruleSchedule = schedule
             }
 
-            // The price before the gap: of the bars, or the last one the alert saw where its value is a price.
-            let baselinePrice = rawBars.last(where: { $0.timestamp <= start })?.close
-                ?? (isMeasuredInPrices(rule.condition.kind) ? rule.lastEvaluatedValue : nil)
-
-            let gapBars = rawBars.filter { $0.timestamp > start && $0.timestamp <= end }
+            let previousCloses = previousCloseBySymbolAndTradeDate[sym] ?? [:]
+            let position = rule.subject.position.map { positionsById[$0.id] ?? $0 }
+            // Every candle that ends after the start of the gap. The first of them can hold minutes that the alert has seen.
+            let gapBars = rawBars.filter { $0.timestamp.addingTimeInterval(barSeconds) > start && $0.timestamp <= end }
             guard !gapBars.isEmpty else { continue }
+            let baselinePrice = lastPrice(
+                before: start, seenBy: rule, bars: rawBars, day: ruleSchedule.tradeDate(at: start), previousCloses: previousCloses, position: position
+            )
+            let broken = BrokenBar(rule: rule, first: gapBars[0], gapStart: start, told: toldUntil[rule.id])
 
             if let hit = findFirstCrossing(
                 rule: rule,
                 symbol: sym,
                 gapBars: gapBars,
+                broken: broken,
                 initialPrice: baselinePrice,
-                previousCloses: previousCloseBySymbolAndTradeDate[sym] ?? [:],
+                previousCloses: previousCloses,
                 schedule: ruleSchedule,
-                position: rule.subject.position.map { positionsById[$0.id] ?? $0 }
+                position: position
             ) {
                 // After an outage the alert's first live value sounds when it is still past its level (`ALERTS.md` section 5): what
                 // sounds is not told as missed.
                 if rule.watch.outageStart != nil, rule.isArmed, let last = gapBars.last, isPast(
                     rule, price: last.close, before: baselinePrice,
-                    day: ruleSchedule.tradeDate(at: last.timestamp), previousCloses: previousCloseBySymbolAndTradeDate[sym] ?? [:],
-                    position: rule.subject.position.map { positionsById[$0.id] ?? $0 }
-                ) { continue }
+                    day: ruleSchedule.tradeDate(at: last.timestamp), previousCloses: previousCloses, position: position
+                ) {
+                    soundsNow.insert(rule.id)
+                    continue
+                }
                 crossings.append(hit)
                 // Keep alert's active/repeat state unchanged, recording only the missed-crossing summary (`ALERTS.md` §5).
                 updatedRules[idx] = rule.copying(
@@ -264,12 +280,14 @@ public enum MissedAlertScanner: Sendable {
         }
 
         guard !crossings.isEmpty else {
-            return MissedAlertScanResult(
+            var nothing = MissedAlertScanResult(
                 rules: updatedRules,
                 crossings: [],
                 unwatchedAlertNotesById: unwatchedNotes,
                 silentSummaryNotification: nil
             )
+            nothing.soundsNow = soundsNow
+            return nothing
         }
 
         let windowText = formatGapWindow(from: start, to: end)
@@ -301,12 +319,64 @@ public enum MissedAlertScanner: Sendable {
             isUnread: true
         )
 
-        return MissedAlertScanResult(
+        var result = MissedAlertScanResult(
             rules: updatedRules,
             crossings: crossings,
             unwatchedAlertNotesById: unwatchedNotes,
             silentSummaryNotification: summaryItem
         )
+        result.soundsNow = soundsNow
+        return result
+    }
+
+    // MARK: - The Minute in Which the Gap Begins (`A99`)
+
+    private static let barSeconds: TimeInterval = 60
+
+    /// The candle in which the gap begins. IB gives it whole, and nobody can tell what in it came before the gap and what after.
+    private struct BrokenBar {
+        let start: Date
+        /// Whether its high and its low say something: the alert watched its first part, and nothing of it is told yet.
+        let isWhole: Bool
+
+        init?(rule: AlertRule, first: Bar, gapStart: Date, told: Date?) {
+            guard first.timestamp < gapStart else { return nil }
+            start = first.timestamp
+            func isInside(_ date: Date) -> Bool { date >= first.timestamp && date <= gapStart }
+            let hasCrossed = rule.sounds.contains { isInside($0.timestamp) } || rule.marks.contains { isInside($0.timestamp) }
+            isWhole = rule.createdAt <= first.timestamp && rule.isArmed && !hasCrossed && (told ?? .distantPast) < first.timestamp
+        }
+    }
+
+    /// The price from which the search starts: the last value that the alert saw. A value that the candles around the start do not know
+    /// is an old one, of an alert that had no line; then it is the last candle that ended before the gap.
+    private static func lastPrice(
+        before start: Date, seenBy rule: AlertRule, bars: [Bar], day: TradeDate, previousCloses: [TradeDate: Double], position: Position?
+    ) -> Double? {
+        let ended = bars.last { $0.timestamp.addingTimeInterval(barSeconds) <= start }
+        // The value of an alert on an option's own price has nothing to do with the candles of its stock.
+        guard rule.subject.category != .option || !rule.condition.kind.watchesOptionContract else { return ended?.close }
+        let seen = rule.lastEvaluatedValue.flatMap { price(ofValue: $0, rule: rule, day: day, previousCloses: previousCloses, position: position) }
+        guard let seen else { return ended?.close }
+        let around = [ended, bars.last { $0.timestamp < start }].compactMap(\.self)
+        guard let low = around.map(\.low).min(), let high = around.map(\.high).max() else { return seen }
+        let slack = max(0.02, high * 0.0005)
+        return seen >= low - slack && seen <= high + slack ? seen : ended?.close ?? seen
+    }
+
+    /// The price behind the value of an alert: some kinds are measured in percent or in dollars of a position.
+    private static func price(
+        ofValue value: Double, rule: AlertRule, day: TradeDate, previousCloses: [TradeDate: Double], position: Position?
+    ) -> Double? {
+        let close = previousCloses[day] ?? position?.previousClose ?? rule.condition.capturedReferencePrice
+        let scale = position.map { Double($0.quantity) * Double(max(1, $0.multiplier)) } ?? 0
+        switch rule.condition.kind {
+        case .upMoreThanPct: return close.map { $0 * (1 + value / 100) }
+        case .downMoreThanPct: return close.map { $0 * (1 - value / 100) }
+        case .positionPnLAbove, .positionPnLBelow: return scale == 0 ? nil : position.map { $0.averagePrice + value / scale }
+        case .losesMoreThanToday: return nil
+        default: return value
+        }
     }
 
     /// Whether the price at the end of the gap is on the other side of the level than the one before it.
@@ -318,14 +388,6 @@ public enum MissedAlertScanner: Sendable {
         ) else { return false }
         if case .crossed(let level) = end.phrase { return before.map { ($0 >= level) != (price >= level) } ?? false }
         return end.met
-    }
-
-    /// The values of the day's move and of a profit are no prices.
-    private static func isMeasuredInPrices(_ kind: AlertKindId) -> Bool {
-        switch kind {
-        case .upMoreThanPct, .downMoreThanPct, .positionPnLAbove, .positionPnLBelow, .losesMoreThanToday: false
-        default: true
-        }
     }
 
     /// The last time in the gap that a reminder was due and could not sound (`PLAN.md` A37, 6).
@@ -376,6 +438,7 @@ public enum MissedAlertScanner: Sendable {
         rule: AlertRule,
         symbol: String,
         gapBars: [Bar],
+        broken: BrokenBar?,
         initialPrice: Double?,
         previousCloses: [TradeDate: Double],
         schedule: SessionSchedule,
@@ -404,7 +467,7 @@ public enum MissedAlertScanner: Sendable {
                 conditionKind: rule.condition.kind,
                 schedule: schedule
             ) && !rule.isQuietForToday(on: td) && !(rule.repeatRule == .onceADay && !rule.sounds(on: td).isEmpty)
-            let points = (bar.close >= bar.open)
+            var points = (bar.close >= bar.open)
                 ? [bar.open, bar.low, bar.high, bar.close]
                 : [bar.open, bar.high, bar.low, bar.close]
 
@@ -422,6 +485,10 @@ public enum MissedAlertScanner: Sendable {
                     wasNotMetConfirmed = true
                 }
             }
+
+            // In the minute in which the gap begins the way starts at what the alert saw last, not at the open. Its high and low count
+            // only for an alert that was not past its level then: otherwise they are the ones it has sounded for.
+            if let broken, broken.start == bar.timestamp { points = broken.isWhole && wasNotMetConfirmed ? Array(points.dropFirst()) : [bar.close] }
 
             for p in points {
                 guard let eval = evaluateScalar(
@@ -629,5 +696,12 @@ public enum MissedAlertScanner: Sendable {
         default:
             return nil
         }
+    }
+}
+
+extension AlertRule {
+    /// This alert with the value that `old`, its state from before a gap, saw last, and armed as that one was.
+    public func seeingAgain(what old: AlertRule) -> AlertRule {
+        copying(isArmed: old.isArmed, lastEvaluatedValue: .some(old.lastEvaluatedValue))
     }
 }

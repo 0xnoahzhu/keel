@@ -463,8 +463,10 @@ public final class KeelStore {
     public private(set) var isAwaitingConnectionAfterReset: Bool = false
     /// The first connection of this run (`KeelStore+Start.swift`).
     var firstConnectionDesk = FirstConnectionDesk()
-    public private(set) var activeOutageNotificationId: String?
+    public internal(set) var activeOutageNotificationId: String?
     public internal(set) var lastOutageRecovery: BrokerOutageRecoverySummary?
+    /// What the line about a lost connection says beside the time (`A99`).
+    var outageDesk = OutageDesk()
     /// What the line above the pages says after a problem was noted (`KeelStore+Problem.swift`).
     var problemNote: ProblemNote? { didSet { if problemNote != oldValue { bumpVersion() } } }
     public private(set) var gatewayInfo: GatewayInfoSnapshot?
@@ -893,6 +895,7 @@ public final class KeelStore {
             await stopAlertWatch()
         }
         firstConnectionDesk.endAttempt()
+        outageDesk.endTasks()
         abortActiveReviewForShutdown()
         collectedFlushTask?.cancel()
         collectedFlushTask = nil
@@ -937,6 +940,7 @@ public final class KeelStore {
         shownAccount = nil
         activeOutageNotificationId = nil
         lastOutageRecovery = nil
+        outageDesk.forget()
         gatewayInfo = nil
         dataBudget = BrokerDataBudget()
         liveAccount = nil
@@ -3095,6 +3099,7 @@ public final class KeelStore {
         liveExecutions = []
         gatewayInfo = nil
         lastOutageRecovery = nil
+        outageDesk.last = nil
 
         // Chosen or opened by the person. Settings, Keyboard Shortcuts, About and the chart windows stay.
         selection = nil
@@ -3288,8 +3293,10 @@ public final class KeelStore {
             }
             if !newState.isConnected { ordersAreAnswered() }
             connectionState = newState
+            ownTryIsOver()
             if !newState.isConnected { heldReturn.end() }
             await log.attempt("set gateway connected") { try await lockSymbolList.setGatewayConnected(newState.isConnected) }
+            if !wasConnected && !newState.isConnected { outageGoesOn() }
             if wasConnected && !newState.isConnected {
                 let lostDate: Date
                 if case .reconnecting(let at, _) = newState {
@@ -3301,7 +3308,7 @@ public final class KeelStore {
                 lastOutageRecovery = nil
                 rememberPositionsInLog(since: lostDate)
                 alertWatchWasInterrupted(at: lostDate)
-                await recordOutageLostNotification(at: lostDate)
+                await tellOfOutage(at: lostDate)
                 await runLiveAlertEvaluation()
             } else if !wasConnected && newState.isConnected {
                 alertWatchCameBack()
@@ -3312,19 +3319,7 @@ public final class KeelStore {
         case .outageRecovered(let summary):
             lastOutageRecovery = summary
             alertLinesAreOpen(kept: summary.subscriptionsPreservedByGateway)
-            if let nid = activeOutageNotificationId {
-                let restoredTime = PhraseBook.easternClockLabel(for: summary.restoredAt)
-                let updatedItem = NotificationItem(
-                    id: nid,
-                    timestamp: summary.restoredAt,
-                    kind: .connection,
-                    title: "IB Gateway connection lost for \(summary.formattedDuration)",
-                    body: "Back since \(restoredTime).",
-                    isUnread: true
-                )
-                await log.attempt("keep a notification") { try await notificationStore.append(updatedItem, of: .everyone, asOf: clock.now) }
-                activeOutageNotificationId = nil
-            }
+            await tellOfRecovery(summary)
             await refreshNotificationsAndUndoState()
             comparePositionsInLog()
             logState(why: "after an outage")
@@ -3894,27 +3889,6 @@ public final class KeelStore {
         return true
     }
 
-    private func recordOutageLostNotification(at lostDate: Date) async {
-        let lostLabel = PhraseBook.easternClockLabel(for: lostDate)
-        let nid = nextGeneratedNotificationId(prefix: "conn")
-        activeOutageNotificationId = nid
-        let item = NotificationItem(
-            id: nid,
-            timestamp: lostDate,
-            kind: .connection,
-            title: "IB Gateway connection lost",
-            body: "Prices are frozen since \(lostLabel). Working orders stay live at IBKR.",
-            actionGuidance: "Keel keeps trying to reconnect.",
-            isUnread: true
-        )
-        await deliverCategoryNotification(
-            preferenceKind: .connection,
-            soundCue: .connectionLost,
-            owner: .everyone,
-            item: item
-        )
-    }
-
     /// The one word about a log that cannot be written; Keel goes on without it.
     public func tellThatLogCannotBeWritten(isDiskFull: Bool) async {
         await deliverCategoryNotification(
@@ -3936,10 +3910,11 @@ public final class KeelStore {
         preferenceKind: NotificationPreferenceKind,
         soundCue: KeelSoundCue,
         owner: DataOwner,
-        item: NotificationItem
+        item: NotificationItem,
+        isKept: Bool = false
     ) async {
         let channels = settings.channels(for: preferenceKind)
-        if channels.inKeel {
+        if channels.inKeel, !isKept {
             await log.attempt("keep a notification") { try await notificationStore.append(item, of: owner, asOf: clock.now) }
         }
         // Of another account only its own list tells, for the time when it is on show again.
@@ -4917,7 +4892,7 @@ public final class KeelStore {
         } else if simulationControl != nil {
             await setSimulatedConnection(up: true)
         } else {
-            await act.attempt("connect") { try await broker.connect() }
+            await tryToReconnect { await act.attempt("connect") { try await broker.connect() } != nil }
         }
     }
 

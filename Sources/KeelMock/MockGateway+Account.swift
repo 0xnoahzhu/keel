@@ -322,6 +322,7 @@ extension MockGateway {
 
     /// Says what the order book decided.
     func carryOut(_ effects: [WireOrderBookEngine.Effect]) {
+        guard !isServerLost else { return untold += effects }
         for effect in effects where !isKeptQuiet(effect) {
             switch effect {
             case .order(let booked):
@@ -586,7 +587,7 @@ extension MockGateway {
     public func timePassed() {
         performDue()
         for conId in Set(book.working.map(\.conId)).sorted() {
-            carryOut(book.marketMoved(conId, price: nil, in: market, at: clock.now))
+            match(conId, price: nil)
         }
         flush()
     }

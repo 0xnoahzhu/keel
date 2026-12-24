@@ -51,6 +51,12 @@ struct AlertWatching {
     /// What has not been searched for missed alerts yet.
     var gap: Gap?
     var search: Task<Void, Never>?
+    /// The alerts as they were when Keel closed or the Mac fell asleep: what they saw last is where the search begins (`A99`).
+    var seenBeforeClosing: [String: AlertRule] = [:]
+    /// The minute of the last crossing that was told as missed, by the alert: two outages can share it.
+    var toldUntil: [String: Date] = [:]
+    /// The alerts that came true in the last outage, whether told as missed or sounding with their first value.
+    var cameTrueInOutage: Set<String> = []
     var clockTask: Task<Void, Never>?
     var lastTradeDate: TradeDate?
     var lastSaved: Date?
@@ -87,6 +93,7 @@ extension KeelStore {
 
     /// The alerts of the last run have no side: nobody watched since.
     func resumeAlertWatch() async {
+        rememberWhatAlertsSaw()
         changeAlertEngine { $0 = $0.forgettingSides() }
         let watched = await log.attempt("read a file") { try await marketDisk.alerts.readJSON(WatchedUntil.self, at: watchedFileURL) }
         if let date = watched?.date, date < clock.now {
@@ -105,6 +112,13 @@ extension KeelStore {
     func alertWatchWasInterrupted(at lostAt: Date) {
         alertWatch.lineWasLost()
         alertWatch.search?.cancel()
+        alertWatch.search = nil
+        if alertWatch.gap?.isOutage != true { alertWatch.cameTrueInOutage = [] }
+        // The words of an alert name the same start as the line above the pages.
+        changeAlertEngine { engine in
+            guard engine.wasConnectedLastStep else { return }
+            (engine.wasConnectedLastStep, engine.disconnectedAt) = (false, lostAt)
+        }
         if alertWatch.gap == nil { alertWatch.gap = AlertWatching.Gap(start: lostAt, isOutage: true) }
     }
 
@@ -142,8 +156,19 @@ extension KeelStore {
         let start = alertWatch.gap?.start ?? clock.now
         alertWatch.gap = AlertWatching.Gap(start: start, isOutage: false)
         alertWatch.contractsWithLiveQuote = []
+        rememberWhatAlertsSaw()
         changeAlertEngine { $0 = $0.forgettingSides() }
         if connectionState.isConnected { searchForMissedAlerts() }
+    }
+
+    private func rememberWhatAlertsSaw() {
+        for rule in alertEngineState.rules where rule.lastEvaluatedValue != nil { alertWatch.seenBeforeClosing[rule.id] = rule }
+    }
+
+    /// The alert as it was when the gap began. One that was changed since then begins without a value.
+    private func asItWasBeforeClosing(_ rule: AlertRule) -> AlertRule {
+        guard let old = alertWatch.seenBeforeClosing[rule.id], rule.lastEvaluatedValue == nil, Self.isSame(old, rule) else { return rule }
+        return rule.seeingAgain(what: old)
     }
 
     func saveWatchedUntil() async {
@@ -265,7 +290,8 @@ extension KeelStore {
         if let gap {
             stretches.append(.init(
                 start: gap.start, end: now, why: gap.isOutage ? .outage : .closed,
-                rules: isBackLater ? rules.filter { !$0.belongsToAccount } : rules, account: nil
+                rules: (isBackLater ? rules.filter { !$0.belongsToAccount } : rules).map { gap.isOutage ? $0 : asItWasBeforeClosing($0) },
+                account: nil
             ))
         }
         alertWatch.search = Task { @MainActor [weak self] in
@@ -304,8 +330,11 @@ extension KeelStore {
         alertWatch.search = nil
         if let account { alertWatch.accountsLeft[account] = nil }
         remember(found.flatMap(\.missing))
+        alertWatch.seenBeforeClosing = [:]
         for looked in found { await tellMissedAlerts(looked, again: false) }
         await saveWatchedUntil()
+        // The line above the pages waited for this.
+        tradingDidChange()
     }
 
     // MARK: - What Could Not Be Looked Up (`A74`)
@@ -468,17 +497,20 @@ extension KeelStore {
         case .outage:
             MissedAlertScanner.scanOutageGap(
                 rules: rules, lostAt: stretch.start, restoredAt: stretch.end, oneMinuteBarsBySymbol: looked.bars,
-                previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions
+                previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions,
+                toldUntil: alertWatch.toldUntil
             )
         case .closed:
             MissedAlertScanner.scanClosedGap(
                 rules: rules, closedAt: stretch.start, openedAt: stretch.end, oneMinuteBarsBySymbol: looked.bars,
-                previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions
+                previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions,
+                toldUntil: alertWatch.toldUntil
             )
         case .away:
             MissedAlertScanner.scanAwayGap(
                 rules: rules, leftAt: stretch.start, backAt: stretch.end, oneMinuteBarsBySymbol: looked.bars,
-                previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions
+                previousCloseBySymbolAndTradeDate: looked.previousCloses, positionsById: positions,
+                toldUntil: alertWatch.toldUntil
             )
         }
         // After an outage or in another account Keel was open: the words are of a closed one.
@@ -489,6 +521,10 @@ extension KeelStore {
                 tradingDidChange()
             }
         }
+        if stretch.why == .outage {
+            alertWatch.cameTrueInOutage.formUnion(result.soundsNow.union(result.crossings.map(\.alertId)))
+        }
+        for crossing in result.crossings { alertWatch.toldUntil[crossing.alertId] = crossing.timestamp }
         guard let found = result.silentSummaryNotification else { return }
         // The same stretch can have two entries, when a part of it was looked up later.
         let later = again ? "-later-\(Int(clock.now.timeIntervalSince1970))" : ""

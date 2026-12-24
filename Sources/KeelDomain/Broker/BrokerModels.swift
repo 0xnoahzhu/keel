@@ -134,6 +134,7 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             case .localNetwork: return "IB Gateway cannot be reached, or macOS does not let Keel use the local network."
             case .endedAtOnce: return "IB Gateway ended the connection at once."
             case .namedNoAccount: return "IB Gateway named no account."
+            case .serversAway: return "IB Gateway has no connection to IBKR's servers."
             case .clientNumberInUse: return "Another program is connected to IB Gateway under the same client number."
             case .notPaper: return "This IB Gateway is signed in to a live account. Keel has closed the connection."
             case .tooOld: return "This IB Gateway is too old for Keel."
@@ -191,6 +192,8 @@ public struct BrokerOutageRecoverySummary: Sendable, Hashable, Codable {
     public let backfilledBarsCount: Int
     public let missedFillsCount: Int
     public let subscriptionsPreservedByGateway: Bool
+    /// `false` when IB did not answer the question for the fills: then nobody knows whether one was missed (`A99`).
+    public let fillsWereRead: Bool
 
     public init(
         lostAt: Date,
@@ -199,7 +202,8 @@ public struct BrokerOutageRecoverySummary: Sendable, Hashable, Codable {
         retryAttempts: Int = 1,
         backfilledBarsCount: Int = 0,
         missedFillsCount: Int = 0,
-        subscriptionsPreservedByGateway: Bool = true
+        subscriptionsPreservedByGateway: Bool = true,
+        fillsWereRead: Bool = true
     ) {
         self.lostAt = lostAt
         self.restoredAt = restoredAt
@@ -210,6 +214,7 @@ public struct BrokerOutageRecoverySummary: Sendable, Hashable, Codable {
         self.backfilledBarsCount = max(0, backfilledBarsCount)
         self.missedFillsCount = max(0, missedFillsCount)
         self.subscriptionsPreservedByGateway = subscriptionsPreservedByGateway
+        self.fillsWereRead = fillsWereRead
     }
 
     /// Formatted `m:ss` outage duration matching `core.js` `mmss` (e.g. `"0:42"`).

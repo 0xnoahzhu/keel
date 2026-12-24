@@ -156,6 +156,9 @@ struct MockGatewayCodecTests {
                 await rig.gateway.say(WireMessage(name, ["reqId": 1, "conId": 8_314, "exchange": "NYSE"]))
             }
             await rig.gateway.say(WireMessage("OrderBound", ["permId": 1_234_567_890, "clientId": 0, "orderId": -7]))
+            // Only a question that is still open is ended (A99).
+            await rig.gateway.interruptNext("ContractDataRequest", .silence)
+            for case .reqContractData(let ask) in Self.questions where ask.reqId == 103 { try await rig.client.send(.reqContractData(ask)) }
             for request in Self.farewells { try await rig.client.send(request) }
         }
         // Beside the notes of the farms: a cancelled order, a short option that cannot lapse, the end of a scan, the four working orders

@@ -86,7 +86,7 @@ Keys that mean the same everywhere, because the reader looks for them:
 | `error` | `log.write(.error, "2106", ["code": 2106, "text": text, "request": 9001, "madeOfIt": "note"])` |
 | `mark` | `log.write(.mark, "problem", ["sentence": sentence])` |
 
-`fault` lines that Keel writes by itself: `error` and `missed` (`what`, `at` = file and line, `error`), `too-much` (a day above 15 MB, with the bytes of each kind).
+`fault` lines that Keel writes by itself: `error` and `missed` (`what`, `at` = file and line, `error`; an error that says only that the connection was gone or that nobody answered is `gateway` `unanswered` with the same fields, `A99`), `too-much` (a day above 15 MB, with the bytes of each kind).
 
 `log` is the log about itself: `head` (first line of each file: `form`, `why` = `start`, `day`, `reset`, `missing` or `again`, `version`, `commit`, `macOS`, `language`, `timeZone`, `began`, `unfinished`), `end` (the run ended in order: `why`, `ran`), `clock-set` (`by`, `before`), `time-zone` (`from`, `to`), `left-out` and `dropped` (lines that are missing, and how many), `hand-over` (`waited`, `times`), `again` (it can be written again: `lost`, `error`).
 
@@ -177,7 +177,7 @@ reader.lines(symbol: "NVDA")
 | `line` `opened` `waits` `got-one` `renewed` `taken-away` `closed` `stands-still` | The market data lines and who needs them, with `used` and `budget`. |
 | `gateway` `account-wanted` `account-shown` `account-not-reached` | The change of the account (A49): from `account-shown` on every line is about that one. |
 | `gateway` `market` `choice` | Which market this run was opened with, whether it views only and whether it was forced to (`H02`); and each change in Settings: market, whether there is an address, the switch, whether it was written, whether it waits for the next start. |
-| `gateway` `opening` `connecting` `connected` `lost` `coming-back` `still-away` `recovered` `ibkr-lost` `ibkr-back` `farm` `heartbeat-missed` | The connection. `isThisMac` and the port, never the address. |
+| `gateway` `opening` `connecting` `connected` `lost` `coming-back` `still-away` `recovered` `ibkr-lost` `ibkr-back` `farm` `heartbeat-missed` `asked-whether-there` | The connection. `isThisMac` and the port, never the address. `lastMessage` is the moment from which an outage counts; `asked-whether-there` (A99) is the heartbeat out of its turn, with `why`: `silence`, or a question that ran out of time. |
 | `gateway` `view-only` `not-paper` `no-connection` | H01. Keel's own switch: `wanted`, `before`, `now`, `forced`. A list with an account that is no paper account ends the connection; the line has only how many names it had. Why an attempt to connect failed: `problem` (the name of a `GatewayProblem`), and `isFinal` when no attempt follows by itself. |
 | `error` its number, `taken` | The number, the text, what it belonged to, what the classifier made of it; `taken` says which branch for orders took it. |
 | `order` `status` `not-understood` `unknown` `held-back` `refused` `cancel-refused` `not-sent` `of-another-account` `fill-of-another-account` `no-answer` | What `IBOrderRegistry` made of a message: `from`, `to`, `by` (the message), and `result`: told to the app or not. |

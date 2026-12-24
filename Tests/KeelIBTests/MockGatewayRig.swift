@@ -49,6 +49,8 @@ struct MockGatewayRig {
         configuration.isReadOnly = false
         configuration.requestAnswerSeconds = .infinity
         configuration.previewAnswerSeconds = .infinity
+        // `HangingGatewayTests` looks after the silence.
+        configuration.silenceSeconds = .infinity
         return configuration
     }
 

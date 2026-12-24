@@ -78,6 +78,7 @@ extension IBClient {
         answerWaiters[id]?.timeout = Task { [weak self] in
             guard (try? await clock.sleep(seconds: seconds)) != nil else { return }
             await self?.failAnswer(id, with: IBClientError.answerTimedOut)
+            await self?.askWhetherItIsThere("a question got no answer in time")
         }
     }
 

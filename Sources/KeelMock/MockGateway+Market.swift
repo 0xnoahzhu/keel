@@ -454,7 +454,7 @@ extension MockGateway {
 
     /// Tells everybody who follows this instrument, or an option on it, that its quote changed; `trade` when it did by a trade.
     func tell(_ conId: Int, trade: WirePrint?) {
-        guard !hasCompetitor, !isServerLost else { return }
+        guard !hasCompetitor, !isServerLost, !isPriceFarmLost else { return }
         for id in sessions.keys.sorted() {
             guard let session = sessions[id] else { continue }
             for (reqId, line) in session.quotes.sorted(by: { $0.key < $1.key }) {
@@ -574,16 +574,22 @@ extension MockGateway {
         market.instruments[conId] = instrument
         if movesQuote { tell(conId, trade: nil) }
         tell(conId, trade: print)
-        carryOut(book.marketMoved(conId, price: price, in: market, at: clock.now))
+        match(conId, price: price)
         moveOptions(of: conId)
         flush()
+    }
+
+    /// The orders on an instrument look at its price. Without IB's servers nothing is filled: they look when those are back.
+    func match(_ conId: Int, price: Double?) {
+        guard !isServerLost else { return }
+        carryOut(book.marketMoved(conId, price: price, in: market, at: clock.now))
     }
 
     /// Orders on the options of an instrument look at the market again after it moved.
     private func moveOptions(of conId: Int) {
         let options = Set(book.working.map(\.conId)).filter { market.instrument($0)?.option?.underlying == conId }
         for option in options.sorted() {
-            carryOut(book.marketMoved(option, price: market.instrument(option, at: clock.now)?.quote.last, in: market, at: clock.now))
+            match(option, price: market.instrument(option, at: clock.now)?.quote.last)
         }
     }
 
@@ -602,7 +608,7 @@ extension MockGateway {
         instrument.quote.askVenue = askVenue
         market.instruments[instrument.id] = instrument
         tell(instrument.id, trade: nil)
-        carryOut(book.marketMoved(instrument.id, price: nil, in: market, at: clock.now))
+        match(instrument.id, price: nil)
         flush()
     }
 

@@ -6,14 +6,14 @@ import KeelDomain
 extension KeelStore {
     /// All that apply now, the most important first.
     public var connectionBanners: [ConnectionBannerState] {
-        let ofConnection = phraseBook.connectionBanner(
+        let ofConnection = outageBanner(phraseBook.connectionBanner(
             connectionState: connectionState,
             lastRecovery: nil,
             fallbackLostTime: lastDisconnectedAt ?? clock.now,
             isAfterReset: isAwaitingConnectionAfterReset,
             readOnlyReasons: readOnlyReasons,
             isTryingOn: isLookingForConnection
-        )
+        ))
         return [
             accountBanner, foundOrdersBanner, firstConnectionBanner == nil ? restoredBanner : nil, firstConnectionBanner ?? endedConnectionBanner ?? ofConnection,
             quotesPausedBanner, problemBanner ?? anotherMac.banner ?? simulatedAlertsBanner
@@ -23,7 +23,7 @@ extension KeelStore {
     /// What came during an outage. It does not hide that nothing can be sent.
     private var restoredBanner: ConnectionBannerState? {
         guard connectionState.isConnected, let lastOutageRecovery else { return nil }
-        return phraseBook.connectionBanner(connectionState: connectionState, lastRecovery: lastOutageRecovery)
+        return outageBanner(phraseBook.connectionBanner(connectionState: connectionState, lastRecovery: lastOutageRecovery))
     }
 
     /// Another session of the login has the prices (10197). It goes by itself when they come again.

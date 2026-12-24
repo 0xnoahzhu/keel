@@ -1482,7 +1482,7 @@ struct AlertAndNotificationsViewModelTests {
             let fills = recovery.missedFillsCount
             let told = try #require(model.reader(width: 1_000)?.timeline.last?.text)
             #expect(bars == 1 && fills == 0)
-            #expect(told == "Caught up 1 bar \u{00B7} 0 fills arrived meanwhile")
+            #expect(told == "Caught up 1 bar", "What did not come is not told (A99).")
         }
         for language in [Localizer.english] + Support.translations.map({ Localizer(choice: $0) }) {
             let engine = EngineText(localizer: language, now: clock.now)

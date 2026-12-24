@@ -184,7 +184,7 @@ struct StartWithoutConnectionTests {
     func withoutServers() async throws {
         try await run(.withoutServers) { store, broker, clock in
             await store.connect()
-            #expect(banner(store)?.body == "IB Gateway is open but has no connection to IBKR." && banner(store)?.more == "Keel keeps trying.")
+            #expect(banner(store)?.body == "IB Gateway is open but has no connection to IBKR." && banner(store)?.more == "It comes back by itself.")
             expectNoNumbers(store)
             #expect(!store.isPortfolioKnown && store.shownAccount == nil)
             await broker.meetConnections(with: nil)

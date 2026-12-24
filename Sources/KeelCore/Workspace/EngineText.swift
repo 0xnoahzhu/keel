@@ -294,7 +294,8 @@ public struct EngineText: Sendable, Hashable {
         case .reject:
             return translated(item.title, from: ["rejectedFor", "rejected", "exerciseRefused", "lapseRefused"].map { "notifications.text.\($0)" }) ?? lockedTitle(item)
         case .connection, .system:
-            let keys = ["lostFor", "lost", "restarted", "noLine", "files", "belowZero"].map { "notifications.text.\($0)" }
+            let keys = ["lostFor", "lost", "lostTimes", "serversLostFor", "serversLost", "serversLostTimes", "restarted", "noLine", "files", "belowZero"]
+                .map { "notifications.text.\($0)" }
             return translated(item.title, from: keys) ?? lockedTitle(item)
         case .optionRisk:
             return translated(item.title, from: Self.riskTitleKeys + ["notifications.text.riskOutside"]) ?? lockedTitle(item)
@@ -339,7 +340,7 @@ public struct EngineText: Sendable, Hashable {
         case .fill:
             return translated(item.body, from: ["notifications.text.filledOn"]) ?? item.body
         case .connection, .system:
-            let keys = ["frozenSince", "backSince", "reconnectedAfter", "noLineBody", "belowZeroBody"].map { "notifications.text.\($0)" }
+            let keys = ["frozenSince", "backSince", "backAgain", "reconnectedAfter", "noLineBody", "belowZeroBody"].map { "notifications.text.\($0)" }
             let ofFiles = ["filesDamaged", "historyDamaged", "filesNewer", "filesUnreadable"].map { "notifications.text.\($0)" }
             return translated(item.body, from: keys)
                 ?? item.body.components(separatedBy: "\n").map { translated($0, from: ofFiles) ?? $0 }.joined(separator: "\n")
@@ -358,7 +359,7 @@ public struct EngineText: Sendable, Hashable {
     }
 
     public func guidance(of item: NotificationItem) -> String {
-        translated(item.actionGuidance, from: ["notifications.text.retrying", "notifications.text.resend", "notifications.text.riskGuide"]) ?? explained(item.actionGuidance, in: item)
+        translated(item.actionGuidance, from: ["notifications.text.retrying", "outage.serversComeBack", "notifications.text.resend", "notifications.text.riskGuide"]) ?? explained(item.actionGuidance, in: item)
     }
 
     /// One line of `Details`.

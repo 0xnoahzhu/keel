@@ -155,6 +155,14 @@ extension KeelStore {
         guard let state = firstConnectionDesk.state else { return nil }
         if state == .afterReset { return nil }
         if let banner = marketsBanner { return banner }
+        // IBKR's servers come back by themselves: there is nothing to press (`A99`).
+        if state == .refused(Self.serversAway) {
+            return .lost(
+                sinceTimeText: "", attempt: 1, title: localizer.string("start.notConnected"), body: firstConnectionSentence ?? "",
+                attemptSubtitle: localizer.string("outage.serversComeBack"), reconnectButtonTitle: "",
+                settingsButtonTitle: phraseBook.connectionSettings
+            )
+        }
         let isTryingOn = if case .refused(let error) = state { triesAgain(after: error) } else { false }
         return .lost(
             sinceTimeText: "",

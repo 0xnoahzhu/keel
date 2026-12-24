@@ -27,6 +27,10 @@ public struct IBClientConfiguration: Sendable, Equatable {
     public var heartbeatIntervalSeconds: TimeInterval
     /// Number of consecutive unanswered `reqCurrentTime` heartbeats that declare a hung transport (`2`).
     public var maxMissedHeartbeats: Int
+    /// After so long without any message, in hours in which prices flow and with lines open, the Gateway is asked at once (`A99`).
+    public var silenceSeconds: TimeInterval = 10
+    /// How long it then has to say anything.
+    public var silenceAnswerSeconds: TimeInterval = 5
     /// Maximum wait for the second `openOrder` carrying margin figures during a two-step what-if preview (`3.0 s`; `GATEWAY-FACTS.md` §Previews).
     public var previewMarginWaitTimeoutSeconds: TimeInterval
     /// Grace window to join a trailing `201` rejection after a margin-deficient / `suggestedSize` preview (`0.25 s`; `GATEWAY-FACTS.md` §Previews).
@@ -466,6 +470,8 @@ public enum IBClientEvent: Sendable, Equatable {
     case connectivityLost(code: Int, lostAt: Date, message: String)
     case connectivityRestored(summary: BrokerOutageRecoverySummary, replayedRequests: [IBRequest])
     case heartbeatTimedOut(missedCount: Int, at: Date)
+    /// The connection is lost, right before the state says so: the moment of the last message that came (`A99`).
+    case outageBegan(at: Date)
     case budgetUpdated(BrokerDataBudget)
     /// A message Keel does not know or cannot read was left out. `count` is how many there were since the client was made.
     case messageSkipped(count: Int, reason: String)
@@ -728,7 +734,7 @@ public actor IBClient {
     /// Where the next attempt goes. `nil` for a client that was handed its transport.
     private var place: GatewayPlace?
     private var frameConnection: IBFrameConnection?
-    private var connectionGeneration: UInt64 = 0
+    var connectionGeneration: UInt64 = 0
     /// Asks for every line again after 1101, beside the loop that reads.
     private var restoreReplayTask: Task<Void, Never>?
     /// Who waits for the answer to a request (`IBClient+Answers.swift`).
@@ -747,7 +753,7 @@ public actor IBClient {
     private var heartbeatTask: Task<Void, Never>?
     /// Raises the ceiling an error 101 has set, step by step.
     private var ceilingTask: Task<Void, Never>?
-    private var awaitingHeartbeatReply: Bool = false
+    var liveness = IBLiveness()
     public private(set) var missedHeartbeatCount: Int = 0
     public private(set) var heartbeatsSentCount: Int = 0
     public private(set) var lastServerTimeEpochSeconds: Int64?
@@ -1064,7 +1070,7 @@ public actor IBClient {
 
         await pacing.resetMessageRate()
         await pacing.forgetOpenHistory()
-        awaitingHeartbeatReply = false
+        liveness.end()
         missedHeartbeatCount = 0
         heartbeatsSentCount = 0
 
@@ -1193,6 +1199,8 @@ public actor IBClient {
                 return snapshot
             } else {
                 state = opened()
+                // What an attempt before this one noted is no outage of this connection.
+                if state.isUpstreamHealthy { outageLostAt = nil }
                 emit(.sessionStateChanged(state))
                 logbook.connected(snapshot, state: state, isReplay: replaySubscriptions, took: clock.now.timeIntervalSince(beganAt))
                 startHeartbeatLoop(generation: generation)
@@ -1383,26 +1391,22 @@ public actor IBClient {
 
         logbook.writeTrafficNowAndThen(await frameConnection?.traffic, history: await historyFigures(), now: clock.now)
         guard generation == connectionGeneration, state.isConnectedToGateway else { return false }
-        if awaitingHeartbeatReply {
+        // Late answers are a matter of their own: as long as anything comes, the Gateway is there.
+        if liveness.messagesAtHeartbeat == liveness.messages {
             missedHeartbeatCount += 1
             log.write(.gateway, "heartbeat-missed", [
                 "connection": logbook.connection, "missed": missedHeartbeatCount, "limit": configuration.maxMissedHeartbeats,
-                "lastAnswer": lastHeartbeatAckAt
+                "lastAnswer": lastHeartbeatAckAt, "lastMessage": liveness.lastMessage
             ])
             if missedHeartbeatCount >= configuration.maxMissedHeartbeats {
-                let missed = missedHeartbeatCount
-                let timeoutInstant = clock.now
-                outageLostAt = outageLostAt ?? timeoutInstant
-                emit(.heartbeatTimedOut(missedCount: missed, at: timeoutInstant))
-                await tearDownSession(
-                    reason: .heartbeatTimedOut(missedCount: missed),
-                    clearSubscriptions: false
-                )
+                await gatewayHangs(missed: missedHeartbeatCount)
                 return false
             }
+        } else {
+            missedHeartbeatCount = 0
         }
 
-        awaitingHeartbeatReply = true
+        liveness.messagesAtHeartbeat = liveness.messages
         heartbeatsSentCount += 1
         do {
             try await send(.reqCurrentTime)
@@ -1410,6 +1414,22 @@ public actor IBClient {
         } catch {
             return false
         }
+    }
+
+    func isStanding(_ generation: UInt64) -> Bool { generation == connectionGeneration && state.isConnectedToGateway }
+
+    var hasOpenLines: Bool { !writtenLines.isEmpty }
+
+    /// It said nothing at all although it was asked.
+    func gatewayHangs(missed: Int) async {
+        noteOutage()
+        emit(.heartbeatTimedOut(missedCount: missed, at: clock.now))
+        await tearDownSession(reason: .heartbeatTimedOut(missedCount: missed), clearSubscriptions: false)
+    }
+
+    /// What was on the screen is as old as the last message, not as the moment in which the loss was noticed.
+    private func noteOutage() {
+        outageLostAt = outageLostAt ?? liveness.lastMessage ?? clock.now
     }
 
     // MARK: - Outbound Request Sending
@@ -1520,6 +1540,7 @@ public actor IBClient {
             logbook.didNotLeave(request, question: question, error, now: clock.now)
             throw mapToClientError(error)
         }
+        if lineNumber != nil { watchForSilence() }
         if case .cancelHistoricalData(let cancel) = request { Task { await pacing.historyEnded(cancel.reqId, isAnswered: false) } }
         return true
     }
@@ -1551,7 +1572,8 @@ public actor IBClient {
                 waitingLineRequests[ended]?.cancel()
                 return
             }
-            if !state.isUpstreamHealthy { endedInOutage.append(request) }
+            // The Gateway can let it go unheard now. It hears of it once, when IB's servers are back.
+            guard state.isUpstreamHealthy else { return endedInOutage.append(request) }
             try await send(request)
         } else if let number = Self.lineOpened(by: request) {
             guard isStillWanted(request), !postponesTape(request) else { return }
@@ -2399,6 +2421,7 @@ public actor IBClient {
                 if generation != connectionGeneration {
                     return
                 }
+                liveness.hears(at: clock.now)
                 // The frame is whole, so the next one starts where it should: one message that Keel does not know, or cannot read, is
                 // left out and counted. It does not cost the connection, on which orders work.
                 let event: IBEvent
@@ -2442,14 +2465,12 @@ public actor IBClient {
             await handleManagedAccounts(managed, generation: generation)
 
         case .currentTime(let timeEvent):
-            awaitingHeartbeatReply = false
             missedHeartbeatCount = 0
             lastServerTimeEpochSeconds = timeEvent.currentTime
             lastHeartbeatAckAt = clock.now
             noteClocks(server: Double(timeEvent.currentTime), precision: 1)
 
         case .currentTimeInMillis(let millisEvent):
-            awaitingHeartbeatReply = false
             missedHeartbeatCount = 0
             lastServerTimeEpochSeconds = millisEvent.currentTimeInMillis / 1_000
             lastHeartbeatAckAt = clock.now
@@ -3299,9 +3320,7 @@ public actor IBClient {
     }
 
     private func handleUnexpectedTransportEnd(reason: IBSessionDisconnectReason) async {
-        if outageLostAt == nil {
-            outageLostAt = clock.now
-        }
+        noteOutage()
         await tearDownSession(reason: reason, clearSubscriptions: false)
     }
 
@@ -3319,7 +3338,8 @@ public actor IBClient {
 
         heartbeatTask?.cancel()
         heartbeatTask = nil
-        awaitingHeartbeatReply = false
+        let lostAt = outageLostAt ?? liveness.lastMessage ?? clock.now
+        liveness.end()
 
         restoreReplayTask?.cancel()
         restoreReplayTask = nil
@@ -3373,6 +3393,7 @@ public actor IBClient {
         let nextState = IBClientSessionState.disconnected(reason: reason)
         if state != nextState {
             state = nextState
+            if reason != .clientRequested { emit(.outageBegan(at: lostAt)) }
             emit(.sessionStateChanged(state))
         }
     }
@@ -3440,7 +3461,10 @@ public actor IBClient {
         }
     }
 
-    private func noteTimedOut(_ wait: Wait) { timedOut.insert(wait) }
+    private func noteTimedOut(_ wait: Wait) {
+        timedOut.insert(wait)
+        askWhetherItIsThere("a question got no answer in time")
+    }
 
     private func endWait(_ wait: Wait) {
         waits.remove(wait)

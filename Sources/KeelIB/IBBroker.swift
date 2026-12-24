@@ -74,7 +74,8 @@ public actor IBBroker: KeelBroker {
         /// Whether the connection itself was lost, not only IB's servers behind it.
         let isTransport: Bool
         let knownFills: Set<String>
-        var backfilledBars = 0
+        var minutesFilledIn: Set<Date> = []
+        var fillsWereRead = true
         /// Whether IB's servers were away while the account was read for the first time: everything is asked for again when they are back.
         var isUnloaded = false
         /// Whether the lines the app reads were never opened.
@@ -165,6 +166,8 @@ public actor IBBroker: KeelBroker {
     /// Every load and every recovery has a number. One that is not the latest any more changes nothing.
     private var loadNumber = 0
     private var upstreamLosses = 0
+    /// When the last message came over the connection that was lost.
+    private var lastWord: Date?
     private var listener: Task<Void, Never>?
     private var reconnector: Task<Void, Never>?
     private var poller: Task<Void, Never>?
@@ -310,9 +313,12 @@ public actor IBBroker: KeelBroker {
     /// `only`: the person asked for this account. A Gateway that is signed in to another one is left again.
     private func connect(only wanted: AccountNumber?) async throws {
         guard !connection.isConnected else { return }
+        // IB Gateway is there and says by itself when IBKR is back. Another connection would only end this one.
+        if wanted == nil, isWaitingForServers { return }
         reconnector?.cancel()
         reconnector = nil
         let isRecovery = outage != nil
+        if isRecovery { countAttempt() }
         noteOpening(isRecovery: isRecovery)
         let hasNoLines = outage?.hasNoLines ?? true
         if listener == nil {
@@ -331,7 +337,12 @@ public actor IBBroker: KeelBroker {
             let told = await failed(error)
             if number == loadNumber {
                 note(told)
-                if isRecovery, !Self.isFinal(told, isRecovery: true) { startReconnecting() } else { await disconnect() }
+                if isRecovery, !Self.isFinal(told, isRecovery: true) {
+                    hub.publish(.gatewayInfoUpdated(makeGatewayInfo()))
+                    startReconnecting(afterAMiss: true)
+                } else {
+                    await disconnect()
+                }
             }
             throw told
         }
@@ -469,6 +480,7 @@ public actor IBBroker: KeelBroker {
                 lostAt: outage?.lostAt ?? clock.now, attempts: outage?.attempts ?? 0, isTransport: false,
                 knownFills: outage?.knownFills ?? Set(fills.keys), isUnloaded: true, hasNoLines: outage?.hasNoLines ?? true
             )
+            if !now.isUpstreamHealthy { problem = .serversAway }
             connection = .reconnecting(lostAt: outage?.lostAt ?? clock.now, attempt: max(1, outage?.attempts ?? 1))
             hub.publish([.connectionChanged(connection), .gatewayInfoUpdated(makeGatewayInfo())])
             // They were away for a moment only, and what was asked for in it got no answer.
@@ -499,7 +511,10 @@ public actor IBBroker: KeelBroker {
     /// The fills come first: they name the permanent number of an order whose answer was lost. While IB's servers are away nobody
     /// answers, so nothing is asked.
     private func readOrdersAndFills() async {
-        if clientState.isUpstreamHealthy { await readFills() }
+        if clientState.isUpstreamHealthy {
+            let areRead = await readFills()
+            outage?.fillsWereRead = areRead
+        }
         if clientState.isUpstreamHealthy { await sweepOpenOrders() }
         if clientState.isUpstreamHealthy { await readFinishedOrders() }
     }
@@ -589,49 +604,65 @@ public actor IBBroker: KeelBroker {
         quotesOutlivedTheConnection()
         expectBarHistories()
         // The next login may see something else.
-        if isTransport { dataSeen = IBDataSeen() }
+        if isTransport { dataSeen = IBDataSeen() } else { problem = .serversAway }
         connection = .reconnecting(lostAt: outage?.lostAt ?? lostAt, attempt: max(1, outage?.attempts ?? 1))
-        hub.publish([.connectionChanged(connection), .gatewayInfoUpdated(makeGatewayInfo())])
+        // The reason first: the line above the pages names it from its first moment on.
+        hub.publish([.gatewayInfoUpdated(makeGatewayInfo()), .connectionChanged(connection)])
         if isTransport {
             giveBackAllSnapshots()
             startReconnecting()
         }
     }
 
-    func startReconnecting() {
-        guard configuration.autoReconnect, reconnector == nil, outage != nil else { return }
+    /// `afterAMiss`: the person has just tried, and nobody was there. The pauses go on where they were.
+    func startReconnecting(afterAMiss: Bool = false) {
+        guard configuration.autoReconnect, reconnector == nil, let outage else { return }
+        let first = afterAMiss ? outage.attempts : 0
         reconnector = Task { [weak self] in
-            var attempt = 0
+            var step = first
             while !Task.isCancelled {
-                guard let self, await self.tryToReconnect(attempt: attempt) else { return }
-                attempt += 1
+                guard let self, await self.tryToReconnect(step: step) else { return }
+                step += 1
             }
         }
     }
 
+    /// Whether only IB's servers are away, behind a connection that stands.
+    private var isWaitingForServers: Bool {
+        guard let outage, !outage.isTransport, case .upstreamOutage = clientState else { return false }
+        return true
+    }
+
+    /// One more attempt of this outage, whoever makes it.
+    private func countAttempt() {
+        guard let current = outage else { return }
+        outage?.attempts = current.attempts + 1
+        connection = .reconnecting(lostAt: current.lostAt, attempt: current.attempts + 1)
+        hub.publish(.connectionChanged(connection))
+    }
+
     /// One attempt. Returns whether another one is needed.
-    private func tryToReconnect(attempt: Int) async -> Bool {
+    private func tryToReconnect(step: Int) async -> Bool {
         let pauses = configuration.reconnectPauses
         guard let last = pauses.last else { return false }
-        guard (try? await clock.sleep(seconds: attempt < pauses.count ? pauses[attempt] : last)) != nil, let lostAt = outage?.lostAt
-        else { return false }
+        let pause = step < pauses.count ? pauses[step] : last
+        guard (try? await clock.sleep(seconds: pause)) != nil, let lostAt = outage?.lostAt else { return false }
         // Switched off while this one waited.
         guard configuration.autoReconnect else {
             reconnector = nil
             return false
         }
         let hasNoLines = outage?.hasNoLines == true
-        outage?.attempts = attempt + 1
-        log.write(.gateway, "coming-back", ["attempt": attempt + 1, "lostAt": lostAt, "pause": attempt < pauses.count ? pauses[attempt] : last])
-        connection = .reconnecting(lostAt: lostAt, attempt: attempt + 1)
-        hub.publish(.connectionChanged(connection))
+        countAttempt()
+        let attempt = outage?.attempts ?? 1
+        log.write(.gateway, "coming-back", ["attempt": attempt, "lostAt": lostAt, "pause": pause])
         let number = beginLoad()
         do {
             let snapshot = try await client.reconnect()
             try await load(snapshot, isRecovery: true, number: number)
         } catch {
             let told = await failed(error)
-            log.write(.gateway, "still-away", ["attempt": attempt + 1, "why": String(describing: told)])
+            log.write(.gateway, "still-away", ["attempt": attempt, "why": String(describing: told)])
             guard number == loadNumber, !Task.isCancelled, outage != nil else { return false }
             note(told)
             guard !Self.isFinal(told, isRecovery: true) else {
@@ -679,6 +710,7 @@ public actor IBBroker: KeelBroker {
         let now = await client.state
         // Lost once more: the next word of the Gateway starts this anew.
         guard number == loadNumber, outage?.isTransport == false, now.isUpstreamHealthy, let state = connectedState() else { return }
+        if problem == .serversAway { problem = nil }
         connection = state
         await followPositions()
         guard number == loadNumber, connection.isConnected else { return }
@@ -702,8 +734,8 @@ public actor IBBroker: KeelBroker {
         let missed = fills.keys.filter { !ended.knownFills.contains($0) }.count
         var events: [BrokerEvent] = [
             .outageRecovered(BrokerOutageRecoverySummary(
-                lostAt: ended.lostAt, restoredAt: now, retryAttempts: max(1, ended.attempts), backfilledBarsCount: ended.backfilledBars,
-                missedFillsCount: missed, subscriptionsPreservedByGateway: preserved
+                lostAt: ended.lostAt, restoredAt: now, retryAttempts: max(1, ended.attempts), backfilledBarsCount: ended.minutesFilledIn.count,
+                missedFillsCount: missed, subscriptionsPreservedByGateway: preserved, fillsWereRead: ended.fillsWereRead
             ))
         ]
         if ended.isTransport, isNightlyRestart(ended.lostAt) {
@@ -768,6 +800,7 @@ public actor IBBroker: KeelBroker {
             skippedMessages = count
             if isLoaded { hub.publish(.gatewayInfoUpdated(makeGatewayInfo())) }
         case .quoteLineShed, .managedAccountsUpdated, .messageRateHalved, .heartbeatTimedOut: break
+        case .outageBegan(let at): lastWord = at
         }
     }
 
@@ -792,7 +825,7 @@ public actor IBBroker: KeelBroker {
             problem = reason.flatMap { Self.problem(of: $0) }.flatMap { $0 == .endedAtOnce ? nil : $0 }
             // Final, also in the middle of a session: no attempt follows by itself.
             guard reason != .notPaper else { return await disconnect() }
-            connectionLost(isTransport: true, at: clock.now)
+            connectionLost(isTransport: true, at: lastWord ?? clock.now)
         }
     }
 
@@ -1038,7 +1071,7 @@ public actor IBBroker: KeelBroker {
         case let error as CancellationError: return error
         case IBClientError.classifiedGatewayError(let classified): return refusal(classified)
         case IBClientError.readOnly: return BrokerError.readOnlyAPI(code: 0, message: BrokerError.viewOnlyMessage)
-        case IBClientError.answerTimedOut: return BrokerError.gatewayError(code: 0, message: "IB Gateway did not answer in time.")
+        case IBClientError.answerTimedOut: return BrokerError.noAnswerInTime
         case IBClientError.unsupportedServerVersion(let actual, _):
             return BrokerError.gatewayError(code: 0, message: "This IB Gateway is too old for Keel (API version \(actual.rawValue)).")
         case is IBClientError: return BrokerError.notConnected

@@ -4949,3 +4949,26 @@
 "standing.reason.notYet" = "此后还没有新的价格。";
 "standing.legs" = "部分腿的价格是旧的。请等待 IBKR 发来新价格，或自己输入净价。";
 "options.template.noPrice" = "IBKR 没有发送 %@ 的价格，Keel 无法选择行权价。";
+/* A99 */
+"gateway.problem.serversAway" = "IB Gateway 已打开，但它与 IBKR 的连接已断开，会自动恢复。";
+"outage.serversAway" = "自 %@ 起 IB Gateway 与 IBKR 断开连接。";
+"outage.serversComeBack" = "会自动恢复。";
+"outage.notReached" = "第 %d 次尝试未能连上，Keel 会继续自动重试。";
+"gateway.fact.serversAway" = "IB Gateway 没有连接到 IBKR 的服务器。";
+"outage.downFor" = "连接中断了 %@。";
+"outage.noFills" = "期间无成交。";
+"outage.fillsNotRead" = "成交记录尚未读到。";
+"outage.caughtUp.fill" = "已补回：{n} 笔成交。";
+"outage.caughtUp.fills" = "已补回：{n} 笔成交。";
+"outage.caughtUp.bar" = "已补回：{n} 根一分钟 K 线。";
+"outage.caughtUp.bars" = "已补回：{n} 根一分钟 K 线。";
+"outage.alert" = "期间有 {n} 个提醒达到条件。";
+"outage.alerts" = "期间有 {n} 个提醒达到条件。";
+"outage.lookingUp" = "Keel 正在查找提醒错过了什么。";
+"outage.notLookedUp" = "提醒错过了什么尚未查到：IBKR 的历史数据没有回应。";
+"notifications.text.lostTimes" = "IB Gateway 连接中断 {n} 次";
+"notifications.text.serversLost" = "IBKR 连接中断";
+"notifications.text.serversLostFor" = "IBKR 连接中断了 {span}";
+"notifications.text.serversLostTimes" = "IBKR 连接中断 {n} 次";
+"notifications.text.backAgain" = "首次中断于 {from}。{t} 起已恢复。";
+"outage.step.times" = "自 {from} 起共中断 {n} 次，最近一次：";
