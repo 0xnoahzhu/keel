@@ -103,7 +103,7 @@ struct MenusListsAndAlertsTests {
                 let groups = CommandRouter.shortcutCheatSheet(from: desk.store.menus(), localizer: localizer)
                 let lists = try #require(groups.first { $0.title == localizer.string("shortcuts.group.lists") })
                 #expect(lists.rows.map(\.keys) == [
-                    "\u{2191} \u{2193}", "\u{2190} \u{2192}", "\u{23CE}", "Space", "\u{2325}\u{2191} \u{2325}\u{2193}", "\u{232B}"
+                    "\u{2191} \u{2193}", "\u{2190} \u{2192}", "\u{23CE}", language == .english ? "Space" : "\u{7A7A}\u{683C}", "\u{2325}\u{2191} \u{2325}\u{2193}", "\u{232B}"
                 ])
                 #expect(!lists.rows.contains { $0.actionDescription.hasPrefix("shortcuts.") })
             }

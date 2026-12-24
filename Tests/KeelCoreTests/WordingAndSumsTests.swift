@@ -71,7 +71,7 @@ struct WordingAndSumsTests {
         #expect(words(capped, .short) == "Buy 100 NVDA REL +0.02 CAP 185.00 DAY")
         let option = OrderDraft(contract: try Fixture.call(), side: .sell, orderType: "LMT", quantity: 2, limitPrice: 5.05)
         #expect(words(option, .short) == "Sell 2 NVDA Dec 11 185 C LMT 5.05 DAY")
-        #expect(words(option, .short, .simplifiedChinese) == "\u{5356}\u{51FA} 2 NVDA 12\u{6708}11\u{65E5} 185 C LMT 5.05 DAY")
+        #expect(words(option, .short, .simplifiedChinese) == "\u{5356}\u{51FA} 2 NVDA 12\u{6708}11\u{65E5} 185 \u{770B}\u{6DA8} LMT 5.05 DAY")
     }
 
     @Test("O10: the long sentence names the time an order waits for and the part that shows, in both languages")

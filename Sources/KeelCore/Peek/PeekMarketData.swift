@@ -420,9 +420,11 @@ extension PeekBuildContext {
         }
     }
 
-    /// 52-week high and low out of the daily bars, else what IB says itself.
+    /// 52-week high and low as IB says them, so that Trade and the preview show one range (A111); else out of the daily bars. A day of
+    /// the past has only the bars before it.
     func week52Range(_ rawSymbol: String, quote: Quote) -> Week52Range? {
         let symbol = Self.normalized(rawSymbol)
+        if clock.isLive, let high = quote.week52High, let low = quote.week52Low { return Week52Range(high: high, low: low) }
         let daily = dailyBars(symbol)
         if !daily.isEmpty { return BarStatistics.week52Range(dailyBars: daily, quote: clock.isLive ? quote : nil) }
         if let high = quote.week52High, let low = quote.week52Low { return Week52Range(high: high, low: low) }

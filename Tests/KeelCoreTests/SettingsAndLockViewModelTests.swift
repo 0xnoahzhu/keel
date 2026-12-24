@@ -1068,7 +1068,8 @@ struct SettingsAndLockViewModelTests {
                     // A key is a sign in every language; what the pointer does is a word.
                     let words = english.rows.filter { ["Double-click", "Right-click", "Drag"].contains($0.keys) }.count
                     #expect(words == (english.title == "Pointer and Keys" ? 3 : 0))
-                    #expect(group.rows.dropFirst(words).map(\.keys) == english.rows.dropFirst(words).map(\.keys))
+                    let space = store.localizer.string("shortcuts.key.space")
+                    #expect(group.rows.dropFirst(words).map(\.keys) == english.rows.dropFirst(words).map { $0.keys == "Space" ? space : $0.keys })
                     #expect(zip(group.rows, english.rows).prefix(words).allSatisfy { $0.keys != $1.keys })
                     for (row, before) in zip(group.rows, english.rows) {
                         #expect(Support.isReadable(row.actionDescription))

@@ -170,7 +170,7 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         let isIndex = tile.isReadOnlyIndex
         let tradeReason = isIndex ? phrases.indexNotTradable : (gate.isAllowed ? nil : gate.reason)
         return [
-            .item(.init(id: "look", title: loc.string("portfolio.menu.quickLook"), shortcutText: "Space")),
+            .item(.init(id: "look", title: loc.string("portfolio.menu.quickLook"), shortcutText: loc.string("shortcuts.key.space"))),
             .separator,
             .item(.init(id: "open", title: loc.format("portfolio.menu.openSymbolOnTrade", symbol))),
             .separator,

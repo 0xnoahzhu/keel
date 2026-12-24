@@ -134,7 +134,7 @@ struct TradeAfterTheRehearsalTests {
         let now = EasternWallTime(date: store.clock.now).minuteOfDay
         _ = store.replayEngine.enterReplay(dayOffset: 0, relativeMinuteET: now - 30)
         #expect(store.replayEngine.isReplaying && store.replayEngine.moment.tradeDate == store.replayEngine.liveTradeDate)
-        #expect(store.replayedBookNote == "This is the book of now, \(KeelFormat.timeOfDay(minute: now)).")
+        #expect(store.replayedBookNote == "Not replayed: this is the book at \(KeelFormat.timeOfDay(minute: now)).")
         let head = await store.tradeChartViewModel().quoteHeader
         #expect(head.bidAskText?.contains(KeelFormat.emDash) != true)
     }

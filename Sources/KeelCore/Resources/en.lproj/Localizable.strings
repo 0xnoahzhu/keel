@@ -5145,10 +5145,10 @@
 "watchlist.notAddedWhy" = "{sym} was not added. {why}";
 "watchlist.notAddedNames" = "Not added: %@.";
 "watchlist.notAddedInList" = "{sym}: already in {list}.";
-"detail.bookOfNow" = "This is the book of now, %@.";
+"detail.bookOfNow" = "Not replayed: this is the book at %@.";
 
 /* A104 */
-"review.exercise.onSale" = "%@ still at work at IBKR: together with this exercise that is %@ more than you hold. Cancel that order first.";
+"review.exercise.onSale" = "Still working at IBKR: %@. With this exercise that is %@ more than you hold. Cancel that order first.";
 "review.exercise.sold" = "Sold at the bid of %@, these contracts bring %@ before commission.";
 "review.exercise.soldLast" = "Sold at the last known bid of %@, these contracts would bring %@ before commission.";
 "review.exercise.soldExercise" = "Exercised they are worth %@: you give up %@.";
@@ -5259,3 +5259,16 @@
 "outage.orderNotArrived" = "An order sent in it did not reach IBKR.";
 "notKnown.orders.exercise" = "IB Gateway has not sent the orders yet: an order that sells the same contracts may still work. Confirm waits for them.";
 "peek.notice.short.exerciseSent" = "Sent";
+
+/* A111: words and small things after the proof by hand */
+"portfolio.gallery.contractsHeld" = "%@ %@";
+"phrase.bracketed" = "%@ (%@)";
+"orders.hours.extendedMark" = "EXT";
+"peek.fact.n.read" = "Read";
+"shortcuts.key.space" = "Space";
+"review.sent.waitsDelayedBid" = "It has not filled yet. The delayed bid was %@ at %@.";
+"review.sent.waitsDelayedAsk" = "It has not filled yet. The delayed ask was %@ at %@.";
+"became.note.delayedBid" = "The delayed bid was %@ at %@.";
+"became.note.delayedAsk" = "The delayed ask was %@ at %@.";
+"notifications.fact.keelTime" = "Time";
+"detail.book.loading" = "Loading the order book…";

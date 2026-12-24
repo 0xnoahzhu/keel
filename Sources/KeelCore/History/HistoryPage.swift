@@ -91,6 +91,8 @@ public struct HistoryViewModel: Sendable {
         /// With the time, for a trade of another year.
         public let wholeTime: String?
         public let instrument: String
+        /// The same without the year, for a column in which the whole name has no room.
+        public let shortInstrument: String
         public let side: String
         public let sideTone: SemanticValueTone
         public let quantity: String
@@ -176,6 +178,8 @@ public struct HistoryViewModel: Sendable {
     /// The trades on the right in their order: places in `trades`.
     private let places: [Int]
     private let rowByPlace: [Int: Int]
+    /// Names of options are longer than the usual column of the symbols.
+    public let namesOptions: Bool
     /// The widest text of the column Qty.
     public let longestQuantity: String
     public let steps: [Step]
@@ -269,6 +273,7 @@ public struct HistoryViewModel: Sendable {
         let own = state.stock.map { stock in found.filter { sums.stocks[$0] == stock } } ?? found
         places = Self.sorted(own, of: sums, by: state.tradeOrder, words: words)
         rowByPlace = Dictionary(uniqueKeysWithValues: places.enumerated().map { ($0.element, $0.offset) })
+        namesOptions = own.contains { sums.trades[$0].contract.option != nil }
         // Few are fractions, and each is written once.
         let quantities = Set(own.map { sums.trades[$0].quantity }), whole = quantities.filter { $0.exponent >= 0 }.max()
         longestQuantity = (quantities.filter { $0.exponent < 0 } + [whole].compactMap(\.self)).map { KeelFormat.exact($0, digits: 0...4) }
@@ -406,7 +411,9 @@ public struct HistoryViewModel: Sendable {
     /// The names under the curve: months, or days in a short period, never closer together than `spacing`.
     public func ticks(width: Double, spacing: Double) -> [(x: Double, text: String)] {
         let length = days.upperBound.calendarDays(from: days.lowerBound) + 1, perDay = width / Double(length)
-        guard length > 1, width > spacing else { return [] }
+        guard width > spacing else { return [] }
+        // One day is named too: without it nothing says of when the line is (A111).
+        guard length > 1 else { return [(0, words.days.date(days.lowerBound))] }
         var ticks: [(x: Double, text: String)] = []
         func add(_ day: TradeDate, _ text: String) {
             let x = Double(day.calendarDays(from: days.lowerBound)) * perDay
@@ -427,6 +434,8 @@ public struct HistoryViewModel: Sendable {
                 add(TradeDate(year: year, month: month, day: 1), month == 1 ? localizer.format("history.per.year", String(year)) : words.days.shortMonth(month))
             }
         }
+        // No named month begins in the period: its first day says where it lies.
+        if ticks.isEmpty { add(days.lowerBound, words.days.date(days.lowerBound)) }
         return ticks
     }
 }

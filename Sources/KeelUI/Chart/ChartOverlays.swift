@@ -1325,6 +1325,15 @@ internal enum ChartOverlays {
                 width: max(0, plotRect.width - 16.0),
                 height: 14.0
             )
+            // On a plate of the ground's colour: candles and the bars of the volume would run through the words (A111).
+            let words = min(rect.width, KeelTypography.measureSingleLine(note, font: nFont).width)
+            ctx.saveGState()
+            ctx.setFillColor(theme.background.withAlphaComponent(0.88).cgColor)
+            ctx.addPath(CGPath(
+                roundedRect: CGRect(x: rect.minX - 4, y: rect.minY - 2, width: words + 8, height: 18), cornerWidth: 4, cornerHeight: 4, transform: nil
+            ))
+            ctx.fillPath()
+            ctx.restoreGState()
             KeelTypography.drawSingleLine(note, in: rect, font: nFont, color: theme.text)
         }
 

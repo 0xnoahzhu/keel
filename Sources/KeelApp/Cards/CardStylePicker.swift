@@ -65,7 +65,8 @@ final class CardStylePicker: KeelFlippedView {
             y += 14 + 12
             for row in MakeCardView.rows where row[0].isQuiet == heading.isQuiet {
                 for column in row.indices {
-                    cells[cell].frame = CGRect(x: 1 + CGFloat(column) * 100, y: y - 4, width: 92, height: CardStyleCell.height)
+                    // 98 and not 100: beside a scroll bar that is always there the ring of the last column would be cut (A111).
+                    cells[cell].frame = CGRect(x: 1 + CGFloat(column) * 98, y: y - 4, width: 92, height: CardStyleCell.height)
                     cell += 1
                 }
                 y += CardStyleCell.height - 8 + 12

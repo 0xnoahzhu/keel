@@ -174,7 +174,7 @@ extension KeelStore {
     /// Which ones were not added and why, or `Searching IB for IWM, KO…`.
     var waitingAddsText: String? {
         if let first = waitingAdds.notAdded.first {
-            let names = waitingAdds.notAdded.map(\.name).joined(separator: ", ")
+            let names = localizer.list(waitingAdds.notAdded.map(\.name))
             guard waitingAdds.notAdded.allSatisfy({ $0.why == first.why }) else { return localizer.format("watchlist.notAddedNames", names) }
             switch first.why {
             case .noMatch: return localizer.format("watchlist.noMatchQuery", names)
@@ -184,6 +184,6 @@ extension KeelStore {
             }
         }
         guard !waitingAdds.entries.isEmpty else { return nil }
-        return localizer.format("watchlist.searchingFor", waitingAdds.entries.map { $0.typed.uppercased() }.joined(separator: ", "))
+        return localizer.format("watchlist.searchingFor", localizer.list(waitingAdds.entries.map { $0.typed.uppercased() }))
     }
 }

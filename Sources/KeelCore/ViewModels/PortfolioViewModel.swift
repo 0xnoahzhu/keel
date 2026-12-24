@@ -1630,6 +1630,8 @@ extension KeelStore {
         portfolioState.modifyPriceText = initialPx
         portfolioState.modifyQuantityText = String(order.totalQuantity.wholeShares)
         openT16Popover(PortfolioModifyPopoverViewModel.popoverId, anchor: anchor, argument: orderId)
+        // The steps of the price come from IBKR (A111).
+        Task { [weak self] in await self?.loadFacts(for: order.contract) }
         return true
     }
 
@@ -2511,7 +2513,9 @@ extension KeelStore {
                     nowRef: nowRef
                 )
 
-                let firstWorking = row.workingOrders.first
+                // The stop stands first: whether a position has one is what the eye looks for (A111).
+                let rowOrders = row.workingOrders.filter(\.isProtectiveStopOrder) + row.workingOrders.filter { !$0.isProtectiveStopOrder }
+                let firstWorking = rowOrders.first
                 let showChip = (firstWorking != nil) && !sentenceMode && !editMode
                 let chipTitle: String?
                 let chipTooltip: String?
@@ -2520,14 +2524,14 @@ extension KeelStore {
                     if localizer.language == .english {
                         let desc = OrderDescriber.describe(firstWorking, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(firstWorking)))
                         chipTitle = desc.title
-                        let listWords = row.workingOrders.map { ord in
+                        let listWords = rowOrders.map { ord in
                             let d = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(ord)))
                             return "\(d.title) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))"
                         }.joined(separator: ", ")
                         chipTooltip = localizer.format("portfolio.showWorkingOrdersTip", row.underlyingSymbol, listWords)
                     } else {
                         chipTitle = phrases.title(of: draftForRow(of: firstWorking), quote: q)
-                        let listWords = localizer.list(row.workingOrders.map { ord in
+                        let listWords = localizer.list(rowOrders.map { ord in
                             let t = phrases.title(of: draftForRow(of: ord), quote: q)
                             return "\(t) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))"
                         })
@@ -2579,10 +2583,7 @@ extension KeelStore {
                 if localizer.language == .english || !row.isOption {
                     displaySymbolTitle = row.tableSymbolTitle
                 } else {
-                    let fullOpt = phrases.contractName(row.contract)
-                    displaySymbolTitle = isMultiGroup
-                        ? fullOpt.replacingOccurrences(of: "\(row.underlyingSymbol) ", with: "")
-                        : fullOpt
+                    displaySymbolTitle = phrases.contractName(row.contract)
                 }
 
                 tableRows.append(
@@ -2964,6 +2965,11 @@ extension KeelStore {
                     : col == .dilutedCost && row.dilutedCost == nil ? dilutedCostViewModel(of: row.position)?.reason : col.isLive ? standing : nil
             )
         }
+    }
+
+    /// `+3 Jan 15 192.5 C`. In Chinese the quantity has its counting word, and a dot stands before the day: `3 1` is read as 31.
+    private func galleryName(quantity: String, contract: String) -> String {
+        localizer.format("portfolio.gallery.contractsHeld", quantity, contract)
     }
 
     private func formatPositionQuantity(_ row: PositionRow) -> String {
@@ -3401,7 +3407,7 @@ extension KeelStore {
                 distanceText: formatOrderDistanceCell(ord, quote: ownQuote(of: ord, underlying: q)),
                 distanceTooltip: desc.distanceText.isEmpty ? nil : phrases.text(desc.distanceText),
                 tifText: ord.tif.rawValue,
-                hoursBadgeText: desc.hoursMark.isEmpty ? nil : desc.hoursMark,
+                hoursBadgeText: desc.hoursMark.isEmpty ? nil : phrases.hoursMark(desc.hoursMark),
                 hoursTooltip: phrases.text(desc.hoursText),
                 statusLabel: phrases.text(desc.state),
                 statusDetailText: statusDetail,
@@ -4048,7 +4054,7 @@ extension KeelStore {
                     let sidePrefix = localizer.language == .english
                         ? (main.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.quantity(abs(main.quantity))
                         : formatPositionQuantity(main)
-                    sub = "\(sidePrefix) \(optPart)"
+                    sub = galleryName(quantity: sidePrefix, contract: optPart)
                 }
 
                 let levels = groupOrders.filter { $0.contract.kind != .option }.compactMap { ord in
@@ -4083,7 +4089,7 @@ extension KeelStore {
                     let sidePrefix = localizer.language == .english
                         ? (extra.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.quantity(abs(extra.quantity))
                         : formatPositionQuantity(extra)
-                    let legName = "\(sidePrefix) \(optPart)"
+                    let legName = galleryName(quantity: sidePrefix, contract: optPart)
                     let unr = extra.unrealizedPnL
                     lines.append(
                         PortfolioGalleryTileLineViewModel(

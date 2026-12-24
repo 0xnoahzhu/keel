@@ -45,7 +45,7 @@ public struct SentOrderNote: Sendable, Hashable {
     }
 
     enum WaitingPrice: Sendable, Hashable {
-        case bid(String, at: String), ask(String, at: String), none
+        case bid(String, at: String, isDelayed: Bool), ask(String, at: String, isDelayed: Bool), none
     }
 
     /// A closing order still works: with the last price, and the note offers to change its limit.
@@ -118,14 +118,16 @@ public struct SentOrderNote: Sendable, Hashable {
         guard let waiting else { return nil }
         guard let part = tally?.stillWorks(localizer) else {
             return switch waiting {
-            case .bid(let price, let time): localizer.format("review.sent.waitsBid", price, time)
-            case .ask(let price, let time): localizer.format("review.sent.waitsAsk", price, time)
+            case .bid(let price, let time, let isDelayed):
+                localizer.format(isDelayed ? "review.sent.waitsDelayedBid" : "review.sent.waitsBid", price, time)
+            case .ask(let price, let time, let isDelayed):
+                localizer.format(isDelayed ? "review.sent.waitsDelayedAsk" : "review.sent.waitsAsk", price, time)
             case .none: localizer.string("review.sent.waits")
             }
         }
         let price = switch waiting {
-        case .bid(let price, let time): localizer.format("became.note.bid", price, time)
-        case .ask(let price, let time): localizer.format("became.note.ask", price, time)
+        case .bid(let price, let time, let isDelayed): localizer.format(isDelayed ? "became.note.delayedBid" : "became.note.bid", price, time)
+        case .ask(let price, let time, let isDelayed): localizer.format(isDelayed ? "became.note.delayedAsk" : "became.note.ask", price, time)
         case .none: localizer.string("became.note.noPrice")
         }
         return TradingPhrases(localizer: localizer, now: .distantPast).together([part, price], isFullWidth: localizer.language == .simplifiedChinese)

@@ -148,9 +148,9 @@ extension OrderReviewViewModel {
 
     /// `Sell stop 173.29 × 596, Sell limit 200.00 × 25`.
     static func names(of orders: [Order], phrases: TradingPhrases) -> String {
-        orders.map {
+        phrases.localizer.list(orders.map {
             "\(phrases.title(of: OrderTicketViewModel.draft(for: $0), quote: nil)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))"
-        }.joined(separator: ", ")
+        })
     }
 }
 
@@ -223,7 +223,9 @@ extension KeelStore {
         if let price = environment.map({ ClosingPrice(side: order.side, in: $0) })?.price, let came,
            EasternWallTime(date: came).calendarDate == EasternWallTime(date: clock.now).calendarDate {
             let time = localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: came).minuteOfDay))
-            note.wait(at: order.side == .sell ? .bid(phrases.price(price), at: time) : .ask(phrases.price(price), at: time))
+            let isDelayed = environment?.quote?.feedKind.isDelayed == true
+            note.wait(at: order.side == .sell
+                ? .bid(phrases.price(price), at: time, isDelayed: isDelayed) : .ask(phrases.price(price), at: time, isDelayed: isDelayed))
         } else {
             note.wait(at: .none)
         }

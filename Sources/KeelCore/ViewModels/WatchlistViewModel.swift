@@ -483,7 +483,7 @@ extension WatchlistSet {
     public func localizedManageListsTitle(using localizer: Localizer) -> String {
         let base = localizedDisplayName(using: localizer)
         guard isScanner else { return base }
-        return "\(base) (\(PhraseBook(localizer: localizer).scanner))"
+        return localizer.bracketed(base, PhraseBook(localizer: localizer).scanner)
     }
 }
 

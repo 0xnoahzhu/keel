@@ -267,6 +267,12 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         }
 
+        let waiting = order.waitingReason(now: context.clock.timestamp, schedule: orderSchedule)
+        // An order that waits for its auction, its time or its conditions does not work, though its hours are open (`REH-O22`).
+        let statusSentence = waiting?.isHeldInItsHours == true
+            ? OrderDescriber.timing(of: OrderTicketViewModel.draft(for: order), schedule: orderSchedule, now: context.clock.timestamp).sentence
+            : orderSchedule.statusSentence(choice: desc.hoursChoice, tif: order.tif, now: context.clock.timestamp)
+        let isHeld = waiting?.isHeldInItsHours == true
         let facts = [
             firstFact,
             PeekStageBuilder.textFact(id: "f-placed", label: "Placed", value: placedDisplayValue, tone: placedTone, tooltip: placedTip),
@@ -274,15 +280,15 @@ public enum PeekOrderAndFillKinds: Sendable {
                 id: "f-hours",
                 label: "Trading hours",
                 value: desc.hoursText,
-                mark: desc.hoursMark.isEmpty ? nil : desc.hoursMark,
+                mark: desc.hoursMark.isEmpty ? nil : TradingPhrases(localizer: context.localizer, now: context.clock.timestamp).hoursMark(desc.hoursMark),
                 tooltip: desc.hoursChoice.hint
             ),
             PeekStageBuilder.meterFact(
                 id: "f-left",
                 label: "Can still fill today",
-                valueText: remainingMinutesToday > 0 ? formatRemainingDuration(minutes: remainingMinutesToday) : "Not now",
-                percent: workPercent,
-                tooltip: remainingMinutesToday > 0
+                valueText: remainingMinutesToday > 0 && !isHeld ? formatRemainingDuration(minutes: remainingMinutesToday) : "Not now",
+                percent: isHeld ? 0 : workPercent,
+                tooltip: isHeld ? statusSentence : remainingMinutesToday > 0
                     ? "Its hours end at \(KeelFormat.timeOfDay(minute: lastCoveredEndMinute)) ET on this trade date"
                     : "Outside its trading hours now"
             ),
@@ -313,11 +319,6 @@ public enum PeekOrderAndFillKinds: Sendable {
                 clock: context.clock,
                 tradeDate: workingDay
             )
-        let waiting = order.waitingReason(now: context.clock.timestamp, schedule: orderSchedule)
-        // An order that waits for its auction, its time or its conditions does not work, though its hours are open (`REH-O22`).
-        let statusSentence = waiting?.isHeldInItsHours == true
-            ? OrderDescriber.timing(of: OrderTicketViewModel.draft(for: order), schedule: orderSchedule, now: context.clock.timestamp).sentence
-            : orderSchedule.statusSentence(choice: desc.hoursChoice, tif: order.tif, now: context.clock.timestamp)
         let groups = OrderGroup.group(context.openOrders, now: context.clock.timestamp)
         let stopGap = groups
             .flatMap(\.members)
@@ -462,9 +463,11 @@ public enum PeekOrderAndFillKinds: Sendable {
         let tabs: [PeekTabId] = [.overview, .details]
         let tabRow = context.makeTabRow(tabs: tabs, chartTabs: [.overview], rangeMode: .chartRange(selected: range))
 
+        // The head names the contract, as that of an option position does; the price beside it then has the name of its stock.
+        let contractTitle = isOption ? order.contract.displayLabel : sym
         let ansPriceSuffix = rawPrimaryPx.map { " @ \(order.isCombo ? KeelFormat.priceDistance($0) : KeelFormat.price($0, isOption: isOption))" } ?? ""
         let head = context.makeHead(
-            eyebrowBold: sym,
+            eyebrowBold: contractTitle,
             eyebrowMuted: combination?.name ?? companyName,
             answerValue: "\(sideWord) \(KeelFormat.quantity(order.totalQuantity))\(ansPriceSuffix)",
             answerTone: .plain,
@@ -514,7 +517,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             usesScrollShadowOnActiveTab: tabRow.activeTab == .details,
             titleBar: context.makeTitleBar(
                 glyphName: "clock",
-                title: sym,
+                title: contractTitle,
                 kindLabel: "Working order",
                 openTooltip: "Show this order on Orders"
             ),

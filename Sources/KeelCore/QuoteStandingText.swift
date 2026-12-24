@@ -7,7 +7,7 @@ extension Localizer {
     /// "10:48 AM ET", and with its day when that is not today.
     func standingTime(_ since: Date, now: Date) -> String {
         let then = EasternWallTime(date: since)
-        let time = "\(KeelFormat.timeOfDay(minute: then.minuteOfDay)) ET"
+        let time = format("ticket.when.time", KeelFormat.timeOfDay(minute: then.minuteOfDay))
         guard then.calendarDate != EasternWallTime(date: now).calendarDate else { return time }
         return "\(WorkspaceDayNames(language: language).translated(then.calendarDate.shortLabel)), \(time)"
     }

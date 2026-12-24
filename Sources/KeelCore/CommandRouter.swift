@@ -269,6 +269,11 @@ public struct KeyShortcut: Sendable, Hashable, Codable {
         tokens.joined()
     }
 
+    /// The same with the name of the space bar in the user's language: the one key that has a word in place of a sign.
+    public func displayString(in localizer: Localizer) -> String {
+        key == .space ? modifiers.glyphs.joined() + localizer.string("shortcuts.key.space") : displayString
+    }
+
     /// True for unmodified single-key shortcuts (`B`, `S`, `A`, `?`), which must never fire while typing in a text field (`GLASS-KIT.md` §6).
     public var isSingleKeyWithoutCommandOrControl: Bool {
         !modifiers.contains(.command) && !modifiers.contains(.control) && !modifiers.contains(.option)
@@ -1397,7 +1402,7 @@ public enum CommandRouter: Sendable {
                         if let shortcut = item.shortcut {
                             rows.append(
                                 ShortcutCheatSheetRow(
-                                    keys: shortcut.displayString,
+                                    keys: shortcut.displayString(in: localizer),
                                     actionDescription: item.title
                                 )
                             )
@@ -1425,7 +1430,7 @@ public enum CommandRouter: Sendable {
                         keys: localizer.string("shortcuts.key.rightClick"), actionDescription: localizer.string("shortcuts.pointer.rightClick")
                     ),
                     ShortcutCheatSheetRow(keys: localizer.string("shortcuts.key.drag"), actionDescription: localizer.string("shortcuts.pointer.drag")),
-                    ShortcutCheatSheetRow(keys: "Space", actionDescription: localizer.string("shortcuts.pointer.space")),
+                    ShortcutCheatSheetRow(keys: localizer.string("shortcuts.key.space"), actionDescription: localizer.string("shortcuts.pointer.space")),
                     row("\u{2190} \u{2192}", "shortcuts.pointer.stepReplay"),
                     row("\u{21E7}\u{2190} \u{21E7}\u{2192}", "shortcuts.pointer.stepReplayHour"),
                     row("Esc", "shortcuts.pointer.escape")
@@ -1436,7 +1441,7 @@ public enum CommandRouter: Sendable {
             row("\u{2191} \u{2193}", "shortcuts.lists.move"),
             row("\u{2190} \u{2192}", "shortcuts.lists.step"),
             row("\u{23CE}", "shortcuts.lists.open"),
-            row("Space", "shortcuts.lists.quickLook"),
+            row(localizer.string("shortcuts.key.space"), "shortcuts.lists.quickLook"),
             row("\u{2325}\u{2191} \u{2325}\u{2193}", "shortcuts.pointer.reorder"),
             row("\u{232B}", "shortcuts.lists.remove")
         ]))

@@ -1095,7 +1095,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             TradeMenuSpecCodec.withShortcut(
                 actionId: "wl-ql:\(symbol)",
                 title: loc.string("a11y.quickLook"),
-                shortcutText: "Space",
+                shortcutText: loc.string("shortcuts.key.space"),
                 commandId: .quickLook
             ),
             TradeMenuSpecCodec.separator(1),

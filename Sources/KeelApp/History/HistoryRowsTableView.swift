@@ -412,6 +412,8 @@ final class HistoryTableView: HistoryRowsTableView {
 
     /// The longest quantity of the trades on show: a fraction of a share is shown whole.
     var longestQuantity = ""
+    /// With options among the trades the free room goes to their names, not to the figures (A111).
+    var namesOptions = false
 
     /// What the column needs for it, in the measure of the widths above, which grow with the size of the text.
     private var quantityWidth: CGFloat {
@@ -430,7 +432,9 @@ final class HistoryTableView: HistoryRowsTableView {
             guard KeelTypography.columnWidth(kinds.map(\.narrow).reduce(0, +)) + HistoryColumn.margin * 2 > width else { break }
             kinds.removeAll { $0.id == next }
         }
-        let isRoomy = width >= KeelTypography.columnWidth(Self.roomy.values.reduce(0, +)) + HistoryColumn.margin * 2
+        // A long quantity takes more than its usual column: without counting it the last column would end outside of the page (A111).
+        let roomyWidth = Self.roomy.values.reduce(0, +) + max(0, quantity - (Self.roomy[.quantity] ?? 0))
+        let isRoomy = !(namesOptions && hasAmount) && width >= KeelTypography.columnWidth(roomyWidth) + HistoryColumn.margin * 2
         lay(HistoryColumn.placed(kinds.map {
             let usual = (isRoomy ? Self.roomy[$0.id] : nil) ?? (hasAmount ? $0.wide : $0.narrow)
             let own = $0.id == .quantity ? max(usual, quantity) : usual
@@ -438,12 +442,19 @@ final class HistoryTableView: HistoryRowsTableView {
         }, in: width), width: width)
     }
 
+    /// The whole name, or the one without the year where it has no room.
+    private static func name(of row: HistoryViewModel.Row, in width: CGFloat) -> String {
+        KeelTypography.fits(row.instrument, font: KeelTypography.systemFont(ofSize: 13, weight: .semibold), width: width - 10)
+            ? row.instrument : row.shortInstrument
+    }
+
     /// The cells of a trade for the columns that are there.
     func cells(of row: HistoryViewModel.Row) -> [Cell] {
-        columns.compactMap { HistoryPageState.TradeColumn(rawValue: $0.id) }.map { column in
+        let nameWidth = columns.first { $0.id == HistoryPageState.TradeColumn.symbol.rawValue }?.width ?? 0
+        return columns.compactMap { HistoryPageState.TradeColumn(rawValue: $0.id) }.map { column in
             switch column {
             case .date: Cell(text: row.time, ink: .muted)
-            case .symbol: Cell(text: row.instrument, isBold: true)
+            case .symbol: Cell(text: Self.name(of: row, in: nameWidth), isBold: true)
             case .side: Cell(text: row.side, ink: Cell.ink(row.sideTone))
             case .quantity: Cell(text: row.quantity)
             case .price: Cell(text: row.price)

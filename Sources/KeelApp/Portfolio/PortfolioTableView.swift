@@ -809,7 +809,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         addSimpleTrack(to: &oTracks, x: &ox, id: "state", title: localizer.string("portfolio.col.state"), width: orders.last)
         if !isDockedCompact {
             // T23: working orders have no placedAt; Done today rows display their finished time here.
-            addSimpleTrack(to: &oTracks, x: &ox, id: "time", title: "", width: KeelTypography.columnWidth(128))
+            addSimpleTrack(to: &oTracks, x: &ox, id: "time", title: vm.ordersTab.doneTodayRows.isEmpty ? "" : localizer.string("portfolio.col.timeET"), width: KeelTypography.columnWidth(128))
         }
         ordersTracks = oTracks
 
@@ -2966,9 +2966,26 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
     }
 
+    /// Where the last text of a row ends: at the edge of the page, not of a table that is wider than the page. Else it is cut in the middle
+    /// of a letter instead of ending with three dots (A111).
+    private func endOfText(in rowRect: CGRect) -> CGFloat {
+        min(rowRect.maxX, enclosingScrollView?.contentView.bounds.maxX ?? rowRect.maxX) - 8
+    }
+
+    /// The columns under the buttons of an order give way as a whole: no half figure looks out between the buttons (A111).
+    private func clearGround(behind rects: [CGRect], tracks: [PortfolioTableView.ResolvedTrack], in row: CGRect, theme: KeelTheme, fill: NSColor) {
+        guard let first = rects.map(\.minX).min(), let track = tracks.last(where: { $0.x <= first - 5 }), !track.isPinnedFirst,
+              track.id != "state" else { return }
+        let ground = CGRect(x: track.x, y: row.minY, width: max(0, endOfText(in: row) + 8 - track.x), height: row.height)
+        for color in [theme.background, fill] {
+            color.setFill()
+            ground.fill()
+        }
+    }
+
     /// Where the state of a working order stands: nothing is beside it but the buttons of the row under the pointer or selected.
     private func stateRect(of row: PortfolioWorkingOrderRowViewModel, track: PortfolioTableView.ResolvedTrack, in rowRect: CGRect, hasButtons: Bool) -> CGRect {
-        let end = hasButtons ? workingOrderActionRects(in: rowRect, actions: row.actions).mod.minX - 4 : rowRect.maxX - 8
+        let end = hasButtons ? workingOrderActionRects(in: rowRect, actions: row.actions).mod.minX - 4 : endOfText(in: rowRect)
         return CGRect(x: track.x + 4, y: rowRect.minY, width: max(24, end - track.x - 4), height: rowRect.height)
     }
 
@@ -3085,6 +3102,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
             if r.isSelected || isHovered {
                 let (modRect, canRect, chartRect) = workingOrderActionRects(in: rowRect, actions: r.actions)
+                clearGround(
+                    behind: [modRect, canRect, chartRect], tracks: owner.ordersTracks, in: rowRect, theme: theme,
+                    fill: r.isSelected ? (theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused) : theme.hoverOverlay
+                )
                 if let modAct = r.actions.first {
                     drawInlineActionButton(
                         title: modAct.title,
@@ -3134,7 +3155,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 let stColor = isFocusedSel ? theme.onTint : (d.isRejected ? theme.danger : theme.muted)
                 // Up to the time, or to the end of the row where no time stands; the button of the row comes before that.
                 let hasButton = d.isSelected || isHovered
-                let button = hasButton && (d.isRejected || d.happenedAt != nil) ? doneActionRect(isRejected: d.isRejected, in: rowRect).minX - 4 : rowRect.maxX - 8
+                let button = hasButton && (d.isRejected || d.happenedAt != nil) ? doneActionRect(isRejected: d.isRejected, in: rowRect).minX - 4 : endOfText(in: rowRect)
                 let end = min(button, tracks["time"]?.x ?? button)
                 drawWhole(d.stateDetail, in: CGRect(x: t.x + 4, y: rowRect.minY, width: max(24, end - t.x - 5), height: rowRect.height), font: bodyFont, color: stColor)
             }

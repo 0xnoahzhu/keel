@@ -234,6 +234,9 @@ public struct Localizer: Sendable, Hashable {
 
 extension Localizer {
     /// Names one after the other, as the language writes them inside a sentence.
+    /// `Top Gainers (IB scanner)`. Chinese has wide brackets, and no space before them.
+    public func bracketed(_ text: String, _ inBrackets: String) -> String { format("phrase.bracketed", text, inBrackets) }
+
     public func list(_ names: [String]) -> String { names.joined(separator: string("phrase.list.comma")) }
 
     /// The same for orders and clauses that may hold a comma of their own.

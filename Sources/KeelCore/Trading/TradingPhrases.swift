@@ -186,9 +186,14 @@ public struct TradingPhrases: Sendable, Hashable {
         return t("ticket.contract.\(option.right == .call ? "call" : "put")", contract.symbol, day, option.strikeInFull)
     }
 
+    /// The mark of the trading hours in the tables: `EXT` is a word in Chinese, `24/7` is the same everywhere.
+    public func hoursMark(_ mark: String) -> String { mark == "EXT" ? t("orders.hours.extendedMark") : mark }
+
     /// `"NVDA Dec 11 185 C"`, as the lists write it.
     public func contractLabel(_ contract: Contract) -> String {
         guard let option = contract.option else { return contract.symbol }
+        // One contract has one name in Chinese (A111): call and put are words there, in every place.
+        guard isEnglish else { return contractName(contract) }
         return "\(contract.symbol) \(expiryDay(option)) \(option.strikeLabel) \(option.right.rawValue)"
     }
 
@@ -353,7 +358,7 @@ public struct TradingPhrases: Sendable, Hashable {
             ))
         }
         if let stops = notice.stopsGone, !stops.isEmpty {
-            let names = stops.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.quantity(Decimal($0.quantity)))" }.joined(separator: ", ")
+            let names = localizer.list(stops.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.quantity(Decimal($0.quantity)))" })
             parts.append(t(notice.news == .stopGone ? "became.stopWentWithEntry" : "review.sent.stillNoStop", names))
         }
         if !notice.cancelledBefore.isEmpty {
@@ -586,7 +591,7 @@ public struct TradingPhrases: Sendable, Hashable {
         if !draft.isCombo {
             switch draft.fillingHours {
             case .regular: break
-            case .extended: codes.append("EXT")
+            case .extended: codes.append(hoursMark("EXT"))
             case .always, .earlyVenueOnly: codes.append(draft.tradingHours.badgeMark)
             }
         }
@@ -860,7 +865,7 @@ public struct TradingPhrases: Sendable, Hashable {
     public func withDays(ofContractsIn text: String) -> String {
         guard !isEnglish else { return text }
         return text.replacing(#/([A-Z][A-Z0-9.]*) ([A-Z][a-z]{2} \d{1,2}) ([\d.]+) ([CP])\b/#) { match in
-            "\(match.1) \(dayText(String(match.2))) \(match.3) \(match.4)"
+            t("ticket.contract.\(match.4 == "C" ? "call" : "put")", String(match.1), dayText(String(match.2)), String(match.3))
         }
     }
 
@@ -931,7 +936,6 @@ public struct TradingPhrases: Sendable, Hashable {
             let day = dayText(String(match.2))
             let isCall = match.4.hasPrefix("C")
             let symbol = String(match.1 ?? "")
-            guard match.4.count > 1 else { return "\(symbol) \(day) \(match.3) \(match.4)".trimmingCharacters(in: .whitespaces) }
             return t(isCall ? "ticket.contract.call" : "ticket.contract.put", symbol, day, String(match.3))
                 .trimmingCharacters(in: .whitespaces)
         }
@@ -1043,7 +1047,7 @@ public struct TradingPhrases: Sendable, Hashable {
 
     private static let book: Book = {
         var book = Book()
-        let english = Localizer.english
+        let english = Localizer.english, columnLabels = Set(PortfolioColumnId.allCases.map(\.label))
         for key in Localizer.allKeys(for: .english).sorted() {
             let parts = key.split(separator: ".")
             let isShared = sharedKeys.contains(key)
@@ -1060,6 +1064,9 @@ public struct TradingPhrases: Sendable, Hashable {
                         Template(key: key, pieces: pieces, literalLength: pieces.reduce(0) { $0 + $1.count })
                     )
                 }
+            } else if key.hasPrefix("portfolio.col."), columnLabels.contains(text), book.exact[text] == nil {
+                // `Moved Diluted cost.`: a note names a column as the head of the table does (A111).
+                book.exact[text] = key
             }
         }
         book.templates.sort { ($0.literalLength, $1.key) > ($1.literalLength, $0.key) }

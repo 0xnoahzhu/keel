@@ -358,7 +358,7 @@ public actor NotificationStore {
 
         let entry = StoredNotificationEntry(item: item, owner: owner, isHandled: isHandled)
         if entry.item.timestamp >= cutoff {
-            entries.append(entry)
+            entries.insert(entry, at: 0)
             entries = Self.sortedDescending(entries)
         }
         try await persist()
@@ -635,12 +635,13 @@ public actor NotificationStore {
     }
 
     private static func sortedDescending(_ input: [StoredNotificationEntry]) -> [StoredNotificationEntry] {
-        input.sorted { lhs, rhs in
-            if lhs.item.timestamp != rhs.item.timestamp {
-                return lhs.item.timestamp > rhs.item.timestamp
-            }
-            return lhs.id < rhs.id
-        }
+        // IB gives the time of a fill in whole seconds, Keel its own to the thousandth: within one second only the order in which the
+        // entries came says what happened last (A111). `input` has the later ones first.
+        func second(_ entry: StoredNotificationEntry) -> Double { entry.item.timestamp.timeIntervalSince1970.rounded(.down) }
+        return input.enumerated().sorted { lhs, rhs in
+            let (left, right) = (second(lhs.element), second(rhs.element))
+            return left == right ? lhs.offset < rhs.offset : left > right
+        }.map(\.element)
     }
 
     private static func groupByDayBucket(

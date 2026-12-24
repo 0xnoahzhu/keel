@@ -28,12 +28,19 @@ public struct HistoryWords: Sendable {
     }
 
     /// `"NVDA"`, `"NVDA Nov 20 200 C"`; with the year when the option ran into another one.
-    func instrument(_ trade: RecordedTrade) -> String {
+    func instrument(_ trade: RecordedTrade) -> String { instrument(trade, namesYear: true) }
+
+    /// Without the year for a narrow column: strike and right say more than the year of the expiry (A111).
+    func instrument(_ trade: RecordedTrade, namesYear: Bool) -> String {
         guard let option = trade.contract.option else { return trade.contract.symbol }
-        let expiry = option.expiry.year == trade.tradeDate.year
+        let expiry = !namesYear || option.expiry.year == trade.tradeDate.year
             ? days.date(option.expiry)
             : days.translated("\(option.expiry.shortLabel) \(option.expiry.year)")
-        return "\(trade.contract.symbol) \(expiry) \(KeelFormat.exact(option.strike, digits: 0...4)) \(option.right.rawValue)"
+        let strike = KeelFormat.exact(option.strike, digits: 0...4)
+        guard localizer.language == .english else {
+            return localizer.format("ticket.contract.\(option.right == .call ? "call" : "put")", trade.contract.symbol, expiry, strike)
+        }
+        return "\(trade.contract.symbol) \(expiry) \(strike) \(option.right.rawValue)"
     }
 
     func side(_ trade: RecordedTrade) -> String {
@@ -68,6 +75,7 @@ public struct HistoryWords: Sendable {
             time: date,
             wholeTime: day.year == today.year ? nil : localizer.format("portfolio.dayAndTimeET", period(day...day), time),
             instrument: instrument(trade),
+            shortInstrument: instrument(trade, namesYear: false),
             side: side(trade),
             sideTone: isEnd ? .neutral : trade.side == .buy ? .positive : .negative,
             quantity: quantity(trade),

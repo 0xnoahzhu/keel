@@ -47,6 +47,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     private init(draft: OrderDraft, order: Order?, environment: OrderTicketEnvironment) {
         var environment = environment
         environment.contract = draft.contract
+        environment.priceIncrementRule = Self.priceRule(of: environment, changing: order)
         self.environment = environment
         var draft = draft
         self.goodTillDate = Self.orderDay(in: &draft, phrases: environment.phrases)
@@ -58,6 +59,20 @@ public struct OrderTicketViewModel: Sendable, Hashable {
         )
         self.isMoreFromIBOpen = metrics.validation.moreFromIBSetCount > 0 && order == nil
     }
+
+    /// The price steps for a change. Until IBKR has sent its own, a working order whose price lies between two of the usual steps
+    /// proves that the contract has finer ones: IBKR took that price, so nothing here may round it.
+    private static func priceRule(of environment: OrderTicketEnvironment, changing order: Order?) -> PriceIncrementRule? {
+        if let rule = environment.priceIncrementRule { return rule }
+        guard let order, !order.isCombo else { return nil }
+        let prices = [order.relevantLimitPrice, order.relevantStopPrice, order.relevantTriggerPrice].compactMap { $0 }
+        guard prices.contains(where: { OrderPriceGrid.offStepReason($0, contract: order.contract) != nil }) else { return nil }
+        let isWhole = prices.allSatisfy { OrderPriceGrid.snap($0, increment: 0.01) == $0 }
+        return try? PriceIncrementRule(ruleId: provenRuleId, bands: [PriceIncrementBand(lowEdge: 0, increment: isWhole ? 0.01 : 0.0001)])
+    }
+
+    /// The number of a rule that a working order proves and IBKR has not sent: no text may call it IBKR's.
+    static let provenRuleId = -1
 
     public var isModifying: Bool { modifiedOrder != nil }
     public var isOption: Bool { draft.isOption }
@@ -220,6 +235,7 @@ public struct OrderTicketViewModel: Sendable, Hashable {
     public mutating func receive(_ newEnvironment: OrderTicketEnvironment, isUnderReview: Bool = false) {
         guard newEnvironment.contract.id == draft.contract.id else { return }
         environment = newEnvironment
+        environment.priceIncrementRule = Self.priceRule(of: newEnvironment, changing: modifiedOrder)
         if !isModifying, !isUnderReview {
             draft = Self.following(draft, in: environment)
         }

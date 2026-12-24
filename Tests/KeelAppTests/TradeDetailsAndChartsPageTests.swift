@@ -441,6 +441,8 @@ struct TradeDetailsPageTests {
         let market = Array(all.dropFirst(about.count))
         #expect(!about.isEmpty && !market.isEmpty)
         #expect(market.allSatisfy { !$0.directlyMentionsSymbol })
+        // The times begin anew below the symbol's own headlines: each of the market's says what it is (`PRF-chinese-21`).
+        #expect(market.allSatisfy { $0.metadataLine.hasSuffix(" \u{00B7} Market") } && about.allSatisfy { !$0.metadataLine.hasSuffix(" \u{00B7} Market") })
         for part in [about, market] {
             let moments = part.map { $0.dayOffset * 1440 + $0.minuteET }
             #expect(moments == moments.sorted(by: >))

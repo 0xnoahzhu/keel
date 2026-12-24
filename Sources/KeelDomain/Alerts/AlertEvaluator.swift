@@ -1094,7 +1094,7 @@ public enum AlertEvaluator: Sendable {
                 isUnread: true
             )
             let sysSummary: NotificationItem?
-            if snapshot.isAppInForeground {
+            if snapshot.isAppInForeground, !snapshot.isLocked {
                 sysSummary = nil
             } else if snapshot.isLocked && nextState.configuration.redactLockedNotifications {
                 sysSummary = NotificationItem(

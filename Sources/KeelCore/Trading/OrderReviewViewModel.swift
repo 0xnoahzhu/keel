@@ -1008,7 +1008,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// `"Sent to IBKR: Sell 600 NVDA, stop 172.00, …"`; a change is told as one, with the old and the new value.
     public var sentText: String {
         guard kind == .modify, let order = ticket?.modifiedOrder, !changes.isEmpty else { return t("review.sent", sentence) }
-        let what = changes.map { "\($0.label) \($0.before) \u{2192} \($0.after)" }.joined(separator: ", ")
+        let what = phrases.localizer.list(changes.map { "\($0.label) \($0.before) \u{2192} \($0.after)" })
         return t("review.changed", Self.name(of: order, phrases: phrases), what)
     }
 

@@ -809,7 +809,9 @@ extension KeelStore {
             } else if let empty = reading.value {
                 sentence = empty.note.map(explained) ?? localizer.string("tradeDetail.noBook")
             } else {
-                sentence = whyNoRows(of: contract)
+                // Asked and not answered yet: said in words, a dash looks like an answer (A111).
+                let why = whyNoRows(of: contract)
+                sentence = why == KeelFormat.emDash ? localizer.string("detail.book.loading") : why
             }
             return TradeOrderBookViewModel(
                 isSideBySideWideLayout: wideLadder,
@@ -1134,13 +1136,15 @@ extension KeelStore {
         // Headlines about the symbol first, then the market's, each newest first (`keel-data.js` `news`).
         let isAbout = { (n: NewsHeadline) in n.directlyMentionsQuerySymbol || n.relatedSymbols.contains(baseSymbol) }
         let ordered = filtered.filter(isAbout) + filtered.filter { !isAbout($0) }
+        // Below the symbol's own ones the times begin anew: the word of the preview says which those are (A111).
+        let marketTag = ordered.contains(where: isAbout) ? " \u{00B7} \(localizer.string("peek.news.marketTag"))" : ""
 
         let today = EasternWallTime(date: clock.now).calendarDate
         let headlineRows: [TradeNewsHeadlineRowViewModel] = ordered.map { n in
             let cleanTitle = TradeDetailViewModel.stripIBHeadlineMetadata(n.headline)
             let wall = EasternWallTime(date: n.timestamp)
             let dayPrefix = wall.calendarDate == today ? "" : dayNames.translated(wall.calendarDate.shortLabel) + localizer.string("ticket.sentence.separator")
-            let meta = "\(dayPrefix)\(explained("\(n.timeLabel) ET")) \u{00B7} \(n.providerName)"
+            let meta = "\(dayPrefix)\(explained("\(n.timeLabel) ET")) \u{00B7} \(n.providerName)\(isAbout(n) ? "" : marketTag)"
             let isRead = tradeDetailState.readArticleIds.contains(n.id)
                 || tradeDetailState.readArticleIds.contains(n.articleId)
             return TradeNewsHeadlineRowViewModel(
@@ -1509,8 +1513,10 @@ extension KeelStore {
                 if !isETF {
                     // What the scan does not find is not known: a dash.
                     let words = meta?.earnings.map { earn in
-                        ([dayNames.translated(earn.shortLabel)] + (earn.timing.map { [$0.localizedLabel(using: localizer)] } ?? []))
-                            .joined(separator: ", ") + " (\(phraseBook.est))"
+                        localizer.bracketed(
+                            localizer.list([dayNames.translated(earn.shortLabel)] + (earn.timing.map { [$0.localizedLabel(using: localizer)] } ?? [])),
+                            phraseBook.est
+                        )
                     }
                     eventRows.append(
                         makeRow(
@@ -1777,13 +1783,14 @@ extension KeelStore {
         for comp in ended where matchesContract(comp.order.contract) {
             let wall = comp.completedAt.map { EasternWallTime(date: $0) }
             let ord = comp.order
-            let px = ord.relevantStopPrice ?? ord.relevantLimitPrice
-            let pxClause = px.map { " \(KeelFormat.price($0, isOption: ord.contract.kind == .option))" } ?? ""
+            // The same words as those of a working order: IB's code for the type says nothing to a person.
+            let title = localizer.language == .english
+                ? OrderDescriber.describe(ord, context: OrderDescriptionContext(now: refNow)).title
+                : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: equityOrIndexQuote(forSymbol: ord.contract.symbol))
             // Keel's own sentence, or IBKR's words letter for letter (`A108`).
             let reason = !comp.statusText.isEmpty
                 ? TradingPhrases(localizer: localizer, now: clock.now).reason(comp.statusText)
                 : localizer.string(comp.outcome == .expired ? "tradeDetail.activity.expired" : "tradeDetail.activity.cancelled")
-            let sideWord = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
             entries.append(
                 RawActivityEntry(
                     id: "act:cancel:\(ord.id)",
@@ -1793,7 +1800,7 @@ extension KeelStore {
                     day: wall?.calendarDate ?? currentTradeDate,
                     minuteET: wall?.minuteOfDay,
                     kindWord: localizer.string(comp.outcome == .rejected ? "portfolio.rejectedState" : "tradeDetail.activity.cancelled"),
-                    summaryText: "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity)) \(ord.orderType)\(pxClause) \u{00B7} \(reason)",
+                    summaryText: "\(title) \u{00D7} \(KeelFormat.quantity(ord.totalQuantity)) \u{00B7} \(reason)",
                     sourceLabel: phraseBook.ibGateway,
                     tooltip: localizer.string("portfolio.filledTip"),
                     selectionTarget: .cancelledOrder(id: ord.id)

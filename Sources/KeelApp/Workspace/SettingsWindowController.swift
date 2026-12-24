@@ -402,7 +402,8 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         if !formDocumentView.subviews.elementsEqual(shown, by: ===) {
             formDocumentView.subviews = shown
         }
-        y += 18
+        // Room for the note over the foot: the last row can always be scrolled free of it (A111).
+        y += 48
         formDocumentView.frame = CGRect(x: 0, y: 0, width: mainW, height: max(y, scrollView.bounds.height))
         // The scroll bar may have come or gone.
         scrollView.tile()
@@ -644,11 +645,9 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
         sidebarView.frame = CGRect(x: 1, y: 1, width: sidebarW - 1, height: rect.height - 2)
 
-        var contentY: CGFloat = 42
-        if let noteBarView {
-            noteBarView.frame = CGRect(x: mainX + 20, y: contentY + 2, width: max(0, mainW - 40), height: 28)
-            contentY += 34
-        }
+        // The note lies over the foot of the page: a switch never moves away under the pointer when it comes or goes (A111).
+        let contentY: CGFloat = 42
+        noteBarView?.frame = CGRect(x: mainX + 20, y: rect.height - 38, width: max(0, mainW - 40), height: 28)
 
         scrollView.frame = CGRect(
             x: mainX,

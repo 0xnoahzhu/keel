@@ -456,6 +456,8 @@ public final class KeelStore {
     var chartsWindowsOutOfSight: Set<String> = []
     public private(set) var holdPrices: Bool = false
     public var isAppInForeground: Bool = true
+    /// In front and not locked: then the page itself shows what came. The lock screen shows nothing of it, so macOS tells (A111).
+    var isSomebodyLooking: Bool { isAppInForeground && !isLocked }
 
     // Live Broker & Market State (keyed strictly by `Contract.id` per `ANSWERS.md` & `T21`)
     public private(set) var connectionState: BrokerConnectionState = .disconnected
@@ -1966,6 +1968,8 @@ public final class KeelStore {
         case .charts, .history, .notifications:
             break
         }
+        // The button of an open popover, Columns for one, may be gone with the view it stands in (A111).
+        if overlays.popover != nil { closePopover() }
         settlePreviewSelection()
         scheduleWorkspaceLayoutSave()
         bumpVersion()
@@ -3906,10 +3910,10 @@ public final class KeelStore {
             logDelivery(
                 .alert, id: delivery.alertId, item: delivery.inAppNotification, inKeel: channels.inKeel,
                 sound: delivery.shouldPlaySound && channels.sound, wantsSound: delivery.shouldPlaySound,
-                macOS: !isAppInForeground && settings.enableMacOSNotifications && channels.macOS && delivery.systemNotification != nil,
+                macOS: !isSomebodyLooking && settings.enableMacOSNotifications && channels.macOS && delivery.systemNotification != nil,
                 wantsMacOS: delivery.systemNotification != nil
             )
-            if !isAppInForeground,
+            if !isSomebodyLooking,
                settings.enableMacOSNotifications,
                channels.macOS,
                let sysNotif = delivery.systemNotification {
@@ -3975,9 +3979,9 @@ public final class KeelStore {
         }
         logDelivery(
             .do, id: nil, item: item, inKeel: isInKeel, sound: channels.sound, wantsSound: true,
-            macOS: !isAppInForeground && settings.enableMacOSNotifications && channels.macOS, wantsMacOS: true
+            macOS: !isSomebodyLooking && settings.enableMacOSNotifications && channels.macOS, wantsMacOS: true
         )
-        if !isAppInForeground && settings.enableMacOSNotifications && channels.macOS {
+        if !isSomebodyLooking && settings.enableMacOSNotifications && channels.macOS {
             let outbound = isLocked ? item.redactedForLockedScreen() : withoutPosition(item)
             let words = isLocked ? nil : BulletinNotice.macOSWords(of: item, localizer: localizer)
             postToMacOS(

@@ -50,10 +50,12 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let hi52Bar = yearBars.max(by: { $0.high < $1.high })
         let lo52Bar = yearBars.min(by: { $0.low < $1.low })
         let refYear = context.clock.tradeDate.year
-        let hi52DateText = hi52Bar.map {
+        // The day of a candle that reaches IBKR's figure, or all but a hundredth of it: another peak would have another day (A111).
+        func isThat(_ price: Double, of figure: Double) -> Bool { abs(price - figure) <= figure * 0.01 }
+        let hi52DateText = hi52Bar.flatMap { isThat($0.high, of: w52.high) ? $0 : nil }.map {
             formatHistoricalDayLabel(PeekStageBuilder.calendarDate(of: $0), referenceYear: refYear)
         }
-        let lo52DateText = lo52Bar.map {
+        let lo52DateText = lo52Bar.flatMap { isThat($0.low, of: w52.low) ? $0 : nil }.map {
             formatHistoricalDayLabel(PeekStageBuilder.calendarDate(of: $0), referenceYear: refYear)
         }
 
@@ -293,7 +295,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 rows: [
                     PeekStageBuilder.textFact(id: "ds-ex", label: "Exchange", value: exchangeName),
                     PeekStageBuilder.textFact(id: "ds-ind", label: "Industry", value: inst?.industry ?? KeelFormat.emDash),
-                    PeekStageBuilder.textFact(id: "ds-lists", label: "Your lists", value: userListNames.isEmpty ? "None" : userListNames.joined(separator: ", ")),
+                    PeekStageBuilder.textFact(id: "ds-lists", label: "Your lists", value: userListNames.isEmpty ? "None" : context.localizer.list(userListNames)),
                     PeekStageBuilder.textFact(id: "ds-al", label: "Alerts", value: alertSummaryText)
                 ]
             )
@@ -316,7 +318,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         }
         let listsClause = userListNames.isEmpty
             ? " \u{00B7} in no list of yours"
-            : " \u{00B7} in \(userListNames.joined(separator: ", "))"
+            : " \u{00B7} in \(context.localizer.list(userListNames))"
 
         let head = context.makeHead(
             eyebrowBold: sym,
@@ -842,6 +844,11 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         text.firstMatch(of: /[0-9][0-9,]*\.[0-9]+/).flatMap { Double($0.output.replacingOccurrences(of: ",", with: "")) }
     }
 
+    /// The price in `11:32:08 AM ET at 183.04`. What an alert says in percent, dollars or contracts is no price of the stock (A111).
+    static func soundedPrice(in fact: String) -> Double? {
+        fact.firstMatch(of: /\ at ([0-9][0-9,]*\.[0-9]+)$/).flatMap { Double($0.output.1.replacingOccurrences(of: ",", with: "")) }
+    }
+
     internal static func buildNotification(
         entry: StoredNotificationEntry,
         context: PeekBuildContext
@@ -928,6 +935,10 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             }
             return shown
         }
+        /// The working orders one after the other, each in the user's words: joined first, only the last of them would be translated.
+        let wordedOrders = context.localizer.list(workingOrdersOnSym.map {
+            w("\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))")
+        })
         func mark(_ when: String) -> String { context.localizer.format(told.markKey, when) }
         let markDay = isToday ? w("today") : engine.dayNames.date(nWall.calendarDate)
         // What stands in the notice, as the page has it.
@@ -945,11 +956,12 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             title: "Notification",
             rows: [
                 PeekStageBuilder.textFact(id: "dn-kind", label: "Kind", value: notificationSingularWord(n.kind)),
-                PeekStageBuilder.textFact(
+                written(PeekStageBuilder.textFact(
                     id: "dn-state",
                     label: "State",
-                    value: "\(n.isUnread ? "Unread" : "Read")\(needsActionNow ? " \u{00B7} needs action" : "")"
-                )
+                    value: context.localizer.string(n.isUnread ? "peek.fact.n.unread" : "peek.fact.n.read")
+                        + (needsActionNow ? " \u{00B7} \(w("needs action"))" : "")
+                ))
             ]
         )
 
@@ -1048,9 +1060,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 : workingStops.compactMap { PeekPositionKinds.primaryOrderPrice($0).map { KeelFormat.price($0) } }.joined(separator: ", ")
             let workingTip = workingOrdersOnSym.isEmpty
                 ? context.ordersNotKnownText ?? "No working orders on \(chartSym)"
-                : "Working on \(chartSym): " + workingOrdersOnSym.map {
-                    "\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))"
-                }.joined(separator: ", ")
+                : "Working on \(chartSym): " + wordedOrders
 
             let overviewFacts = PeekStageBuilder.placeFactTooltips([
                 written(PeekStageBuilder.textFact(
@@ -1119,7 +1129,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                             label: "Working on \(chartSym)",
                             value: workingOrdersOnSym.isEmpty
                                 ? noOrder
-                                : workingOrdersOnSym.map { "\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", "),
+                                : wordedOrders,
                             isWide: true
                         )
                     ]
@@ -1220,8 +1230,16 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         }
 
         // General notifications (`fill`, `order`, `priceAlert`, `optionRisk`, `connection`, `system`)
-        let pxAtMoment = context.price(chartSym, at: n.timestamp) ?? .nan
         let levelPrice = hasOwnSymbol ? n.stockLevel : nil
+        // What the notice itself knows: the price of its fill, or the one at which the alert sounded. A candle only tells where it began (A111).
+        let priceTold: Double? = switch n.kind {
+        case .fill: levelPrice
+        // The premium of an option is no price of the stock; of an alert that sounded several times the last one counts.
+        case .priceAlert where levelPrice != nil:
+            n.facts.last { $0.label == "Triggered" || $0.label.hasPrefix("Sound ") }.flatMap { soundedPrice(in: $0.value) }
+        default: nil
+        }
+        let pxAtMoment = priceTold ?? context.price(chartSym, at: n.timestamp) ?? .nan
 
         let isSoldTitle = n.title.hasPrefix("Sold ")
         let markerAndLevelTone: PeekRailTone = {
@@ -1412,7 +1430,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     label: "Working on \(chartSym)",
                     value: workingOrdersOnSym.isEmpty
                         ? noOrder
-                        : workingOrdersOnSym.map { "\(PeekPositionKinds.orderTitle($0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", "),
+                        : wordedOrders,
                     isWide: true
                 )
             )

@@ -33,7 +33,9 @@ struct PeekClosestPrice: Equatable {
                 .filter { PeekStageBuilder.calendarDate(of: $0) > placedDay && $0.timestamp < first.timestamp }
                 .map { PeekClosestPrice(price: price($0), moment: $0.timestamp, isDaily: true) }
         }
-        if let last, last.isFinite, last > 0, worksAt(now, hours, schedule) {
+        // The candle in which the order was placed is left out: nobody knows which part of it came later. Until a whole one has passed
+        // the price of now alone says nothing about how close the market was (A111).
+        if !candidates.isEmpty, let last, last.isFinite, last > 0, worksAt(now, hours, schedule) {
             candidates.append(PeekClosestPrice(price: last, moment: now, isDaily: false))
         }
         return candidates.filter { $0.price.isFinite && $0.price > 0 }.min {

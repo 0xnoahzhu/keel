@@ -278,7 +278,7 @@ extension OrderTicketViewModel {
         return TicketPriceSection(
             fields: priceFields.map(priceField),
             summary: hasPriceProblem ? "" : phrases.text(metrics.fieldSummaryLine),
-            priceStepText: t(environment.priceIncrementRule == nil ? "ticket.price.step" : "ticket.price.stepFromIB", stepText)
+            priceStepText: t([nil, Self.provenRuleId].contains(environment.priceIncrementRule?.ruleId) ? "ticket.price.step" : "ticket.price.stepFromIB", stepText)
         )
     }
 
@@ -591,6 +591,9 @@ extension OrderTicketViewModel {
     }
 
     private var adjustmentNote: String {
+        // Beside an error the sentence would describe a stop that IBKR never takes.
+        let fields: [OrderTicketField] = [.adjustTrigger, .adjustStop]
+        guard !fields.contains(where: { error(for: $0) != nil }) else { return "" }
         if let trigger = draft.adjustableStop?.triggerPrice, let stop = draft.adjustableStop?.adjustedStopPrice {
             return t(TradingPhrases.adjustmentKey(draft.menuEntryId, "ticket.more.adjustNote"), phrases.price(trigger), phrases.price(stop))
         }

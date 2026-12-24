@@ -100,7 +100,7 @@ public final class MarginOutlookPopover: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
+final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
     var viewModel: MarginOutlookPopoverViewModel {
         didSet { needsDisplay = true; needsLayout = true }
     }
@@ -111,6 +111,12 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet { needsDisplay = true }
+    }
+
+    /// The days with their numbers; none when all of them have IBKR's word for "as many as you like": that word stands once then, four
+    /// times it runs over the label and out of the popover (A111).
+    static func shownDays(_ days: [MarginDayTradeForecastItem], unlimited: String) -> [MarginDayTradeForecastItem] {
+        days.allSatisfy { $0.countText == unlimited } ? [] : days
     }
 
     init(viewModel: MarginOutlookPopoverViewModel, localizer: Localizer, theme: KeelTheme) {
@@ -296,7 +302,13 @@ private final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
             alignment: .left
         )
         var rightCursor = w
-        for item in viewModel.upcomingDayTrades.reversed() {
+        let days = Self.shownDays(viewModel.upcomingDayTrades, unlimited: localizer.string("account.dayTrades.unlimited"))
+        if days.isEmpty, let word = viewModel.upcomingDayTrades.first?.countText {
+            KeelTypography.drawSingleLine(
+                word, in: CGRect(x: w * 0.48, y: y, width: w * 0.52, height: 14), font: subNumFont, color: theme.glassInk, alignment: .right
+            )
+        }
+        for item in days.reversed() {
             let nW = KeelTypography.measureSingleLine(item.countText, font: subNumFont).width
             let dW = KeelTypography.measureSingleLine(item.dayLabel, font: subFont).width
             rightCursor -= nW

@@ -113,11 +113,13 @@ extension PeekBuildContext {
                 rows: [
                     PeekStageBuilder.textFact(id: "do-s-\(order.id)", label: "Order", value: sentence, isWide: true, isTall: true),
                     PeekStageBuilder.textFact(id: "do-st-\(order.id)", label: "State", value: described.state),
-                    PeekStageBuilder.textFact(id: "do-id-\(order.id)", label: "Order id", value: placedText),
+                    PeekStageBuilder.textFact(id: "do-id-\(order.id)", label: "Order id", value: placedText)
+                ] + (described.stateNote == described.state ? [] : [
+                    // The same word twice says nothing (A111).
                     PeekStageBuilder.textFact(
                         id: "do-n-\(order.id)", label: "Note", value: described.stateNote, isWide: true, isTall: true
                     )
-                ]
+                ])
             )
         }
     }

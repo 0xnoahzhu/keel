@@ -168,6 +168,13 @@ public struct WorkspaceDayNames: Sendable, Hashable {
             return TradeDate(year: year, month: month + 1, day: day).easternDate(hour: 12, minute: 0)
                 .formatted(baseStyle.year().month(.abbreviated).day())
         }
+        // `"Wed, Mar 10 2027"`: a day of another year.
+        if words.count == 4, Self.dayOfReferenceWeek(named: words[0]) != nil,
+           let month = Self.englishMonths.firstIndex(of: words[1]),
+           let day = Int(words[2]), (1...31).contains(day), let year = Int(words[3]) {
+            return TradeDate(year: year, month: month + 1, day: day).easternDate(hour: 12, minute: 0)
+                .formatted(baseStyle.year().month(.abbreviated).day().weekday(.abbreviated))
+        }
         let tail = Array(words.suffix(2))
         guard tail.count == 2,
               let month = Self.englishMonths.firstIndex(of: tail[0]),

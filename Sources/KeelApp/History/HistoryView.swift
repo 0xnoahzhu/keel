@@ -263,6 +263,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         let stock = history.page.stock
         stocks.show(count: next.stocks.count, note: nil, isNew: isNew, chosen: next.stocks.firstIndex { $0.symbol == stock })
         table.longestQuantity = next.longestQuantity
+        table.namesOptions = next.namesOptions
         table.show(count: next.rowCount, note: next.missingText, isNew: isNew, chosen: store.selection.flatMap(next.row))
         // What IB has said about a symbol meanwhile.
         for list in [stocks, table] as [NSView] { list.needsDisplay = true }

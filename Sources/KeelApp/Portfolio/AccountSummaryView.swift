@@ -210,7 +210,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         let innerW = max(240, width - 28)
         let isCompactWrap = innerW < 760
-        let tilesH: CGFloat = isCompactWrap ? Self.wrappedHeight + roomForScenarioOverMeter : 76
+        let tilesH: CGFloat = isCompactWrap ? Self.wrappedHeight + roomForScenario + roomForScenarioOverMeter : 76
 
         let detailH: CGFloat
         if viewModel.isDetailsExpanded {
@@ -226,7 +226,10 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
     /// Beside the docked preview: two rows of 50 and 56 with 6 between them, 8 above them, then the line of the stamp (`.pk-dock .pk-tiles`).
     private static let wrappedHeight: CGFloat = 8 + 50 + 6 + 56 + 6 + 14 + 4
-    private static func wrappedRowHeight(_ row: Int) -> CGFloat { row == 0 ? 50 : 56 }
+    private func wrappedRowHeight(_ row: Int) -> CGFloat { row == 0 ? 50 + roomForScenario : 56 }
+
+    /// In the first of two rows the line of the stress test would stand on the captions below it (A111).
+    private var roomForScenario: CGFloat { viewModel.tiles.contains { $0.scenarioProjectionText != nil } ? 15 : 0 }
 
     private func hasMeter(_ tile: AccountHeroTileViewModel) -> Bool { tile.id == .excessLiquidity && !cushionMeterView.isHidden }
 
@@ -302,19 +305,19 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
                 let r = idx / cols
                 let c = idx % cols
                 let w = (c == cols - 1) ? (innerW - colW * CGFloat(cols - 1)) : colW
-                let above = (0..<r).reduce(CGFloat(0)) { $0 + Self.wrappedRowHeight($1) + 6 }
+                let above = (0..<r).reduce(CGFloat(0)) { $0 + wrappedRowHeight($1) + 6 }
                 let rect = CGRect(
                     x: padX + CGFloat(c) * colW,
                     y: topPad + above + (meterRow.map { r > $0 } == true ? roomForScenarioOverMeter : 0),
                     width: w,
-                    height: Self.wrappedRowHeight(r) + (r == meterRow ? roomForScenarioOverMeter : 0)
+                    height: wrappedRowHeight(r) + (r == meterRow ? roomForScenarioOverMeter : 0)
                 )
                 computedTileRects[tile.id] = rect
             }
             let rowsUsed = max(1, (tiles.count + cols - 1) / cols)
-            let stampY = topPad + (0..<rowsUsed).reduce(CGFloat(0)) { $0 + Self.wrappedRowHeight($1) + 6 } + roomForScenarioOverMeter
+            let stampY = topPad + (0..<rowsUsed).reduce(CGFloat(0)) { $0 + wrappedRowHeight($1) + 6 } + roomForScenarioOverMeter
             computedStampRect = CGRect(x: padX + 4, y: stampY, width: innerW - 8, height: 14)
-            yCursor = Self.wrappedHeight + roomForScenarioOverMeter
+            yCursor = Self.wrappedHeight + roomForScenario + roomForScenarioOverMeter
         } else {
             let stampW = Self.stampWidth
             let tilesAvailW = max(180, innerW - stampW)

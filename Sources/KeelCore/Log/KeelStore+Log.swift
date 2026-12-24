@@ -202,7 +202,7 @@ extension KeelStore {
     ) {
         let why = LogFields([
             ("sound", sound, wantsSound ? "off in Settings" : "quiet"),
-            ("macOS", macOS, isAppInForeground ? "Keel is in front"
+            ("macOS", macOS, isSomebodyLooking ? "Keel is in front"
                 : !settings.enableMacOSNotifications ? "notifications are off" : wantsMacOS ? "off in Settings" : "quiet"),
             ("inKeel", inKeel, "off in Settings")
         ].compactMap { name, isUsed, reason in isUsed ? nil : .init(key: name, value: .text(reason)) })

@@ -183,8 +183,8 @@
 "phrase.undo" = "撤销";
 "phrase.cancelling" = "已请求撤单。在 IBKR 确认前仍可能成交。";
 "phrase.arming" = "确认按钮即将就绪…";
-"phrase.watchesWhileOpen" = "Keel 仅在打开期间监控此提醒。";
-"phrase.makeOrderCondition" = "若要在 Keel 关闭期间也执行，请在 IB 提交带价格条件的订单。";
+"phrase.watchesWhileOpen" = "Keel 只在打开时监控提醒。";
+"phrase.makeOrderCondition" = "要在 Keel 关闭时也生效，请在 IB 提交带价格条件的订单。";
 "phrase.heldAtIB" = "在开仓单成交前由 IBKR 暂存。撤销开仓单即可一并撤销。";
 "phrase.outsideKeel" = "在其他 App 中下的单。Keel 只能通过“全部撤单”撤销它。";
 "phrase.scanner" = "IB 扫描器";
@@ -198,7 +198,7 @@
 "phrase.gateReplayingTodayAt" = "正在回放今日美东 %@。回到今天后方可交易。";
 "phrase.gateDisconnected" = "未连接 IB Gateway。恢复连接前无法发送订单。";
 "phrase.gateViewOnly" = "仅查看：IB Gateway 已开启只读 API，无法发送、修改或撤销订单。";
-"phrase.indexNotTradable" = "指数不可交易。请交易对应的 ETF。";
+"phrase.indexNotTradable" = "指数不能交易。请交易对应的 ETF。";
 "phrase.indexNoAlerts" = "Keel 不支持为指数设置提醒，请使用对应 ETF。";
 
 /* Market Strip */
@@ -313,7 +313,7 @@
 "portfolio.action.modify" = "改单…";
 "portfolio.action.cancel" = "撤单…";
 "portfolio.cancelAllNone" = "没有可撤销的挂单。";
-"portfolio.modifyTitle" = "修改 %@";
+"portfolio.modifyTitle" = "修改%@";
 "portfolio.modifyMarketNote" = "此订单由市场定价：此处仅可修改数量。";
 "portfolio.modifyReviewFooter" = "在复核页确认前，IBKR 上的订单不会改变。";
 "portfolio.waitingForIBKR" = "等待 IBKR";
@@ -688,7 +688,7 @@
 "notifications.step.sent" = "已发送到 IB Gateway";
 "notifications.step.notSent" = "尚未重新发送";
 "notifications.step.handled" = "已标记为已处理";
-"notifications.step.working" = "订单在 IBKR 挂单中";
+"notifications.step.working" = "订单在 IBKR 有效";
 "notifications.step.checked" = "Keel 按 {v} 检查了持仓";
 "notifications.step.triedOne" = "Keel 尝试重连 {n} 次";
 "notifications.step.tried" = "Keel 尝试重连 {n} 次";
@@ -1078,8 +1078,8 @@
 "settings.data.delayed.help" = "未订阅对应交易所行情：Keel 标为延时。";
 "settings.data.farms" = "数据中心";
 "settings.data.farms.connected" = "已连接";
-"settings.data.farms.broken" = "中断（2103, 2105）";
-"settings.data.farms.brokenNamed" = "中断（2103, 2105）：{names}";
+"settings.data.farms.broken" = "中断（2103、2105）";
+"settings.data.farms.brokenNamed" = "中断（2103、2105）：{names}";
 "settings.data.farms.help" = "如果此登录在别处使用，Keel 会显示：行情已暂停：此 IB 登录正在另一个实盘会话中使用（10197）。";
 "settings.data.farms.paused" = "行情已暂停：此 IB 登录正在另一个实盘会话中使用（10197）。";
 "settings.connection.down" = "自 {t} 起未连接。";
@@ -1683,7 +1683,7 @@
 "review.title.combo" = "复核组合";
 "review.title.exercise" = "期权行权";
 "review.realized" = "按此价格约实现盈亏 %@（Keel 估算）。";
-"review.bracket.both" = "作为附加订单一同发送，撤销前有效：%@和%@。其中一个成交后，另一个会被撤销。";
+"review.bracket.both" = "作为附加订单一同发送，撤销前有效：%@，以及%@。其中一个成交后，另一个会被撤销。";
 "review.bracket.one" = "作为附加订单一同发送，撤销前有效：%@。";
 "review.outcome.stop" = "止损时：%@";
 "review.outcome.target" = "止盈时：%@";
@@ -2185,7 +2185,7 @@
 "chartsPage.removeFrom" = "从“%@”中移除";
 "chartsPage.openOnTradeTip" = "在交易页打开（双击或回车键）";
 "chartsPage.index" = "指数";
-"chartsPage.indexTip" = "指数不可交易";
+"chartsPage.indexTip" = "指数不能交易";
 "chartsPage.delayedTip" = "延时行情：15 至 20 分钟";
 "chartsPage.frozenTip" = "未连接：最新价已冻结";
 "chartsPage.noCharts" = "没有图表";
@@ -3085,10 +3085,10 @@
 "peek.fact.o.costAtStop" = "按止损价的成本";
 "peek.fact.o.costAtTrigger" = "按触发价的成本";
 "peek.fact.o.costAtLast" = "按最新价的成本";
-"peek.fact.o.proceedsAtLimit" = "按限价的所得";
-"peek.fact.o.proceedsAtStop" = "按止损价的所得";
-"peek.fact.o.proceedsAtTrigger" = "按触发价的所得";
-"peek.fact.o.proceedsAtLast" = "按最新价的所得";
+"peek.fact.o.proceedsAtLimit" = "按限价成交可得";
+"peek.fact.o.proceedsAtStop" = "按止损价成交可得";
+"peek.fact.o.proceedsAtTrigger" = "按触发价成交可得";
+"peek.fact.o.proceedsAtLast" = "按最新价成交可得";
 "peek.fact.o.notYet" = "尚无";
 "peek.fact.o.otherApp" = "在其他 App 中下的单。Keel 只能通过“全部撤单”撤销它。";
 "peek.fact.o.cost" = "成本";
@@ -3542,7 +3542,7 @@
 "peek.fact.x.fixSend" = "修正并重新发送";
 "peek.fact.x.canTrigger" = "%@ %@（%@）；%@到 %@ 时可触发";
 "peek.fact.x.canFill" = "%@ %@（%@）；%@到 %@ 时可成交";
-"peek.fact.x.heldUntil" = "由 IB 暂存，成交价到 %@ 时生效";
+"peek.fact.x.heldUntil" = "由 IB 暂存至 %@ 成交";
 "peek.fact.x.tifDay" = "今天交易时段结束时撤销。";
 "peek.fact.x.tifGtc" = "一直保留，直到成交或你撤单。";
 "peek.fact.x.tifIoc" = "能成交的立即成交，其余撤销。";
@@ -4133,13 +4133,13 @@
 "cards.about.open" = "{what}，还没买回";
 "cards.about.stock" = "{what}，所有交易";
 "cards.about.live" = "今天，实时";
-"cards.about.month" = "这个月";
+"cards.about.month" = "本月";
 "cards.menu" = "制作卡片…";
 "cards.title" = "制作卡片";
 "cards.close" = "关闭";
 "cards.about" = "卡片内容";
 "cards.style" = "样式";
-"cards.quiet" = "安静";
+"cards.quiet" = "素雅";
 "cards.withWick" = "有 Wick";
 "cards.show" = "显示";
 "cards.amount" = "金额";
@@ -4602,7 +4602,7 @@
 /* A90 */
 "alerts.status.noStop" = "未监控：{sym} 没有挂着的止损单";
 "alerts.status.whileClosed" = "Keel 关闭期间未监控";
-"phrase.indexNotTradable.fundHasChain" = "指数不可交易。请交易对应的 ETF：%@ 有期权链。";
+"phrase.indexNotTradable.fundHasChain" = "指数不能交易。请交易对应的 ETF：%@ 有期权链。";
 "shortcuts.lists.step" = "上一个或下一个列表";
 "shortcuts.lists.open" = "在交易页打开所选股票";
 "shortcuts.lists.remove" = "将所选股票从列表移除";
@@ -5145,10 +5145,10 @@
 "watchlist.notAddedWhy" = "{sym} 未添加。{why}";
 "watchlist.notAddedNames" = "未添加：%@。";
 "watchlist.notAddedInList" = "{sym} 已在“{list}”中。";
-"detail.bookOfNow" = "这是现在的盘口，%@。";
+"detail.bookOfNow" = "盘口不回放：这是 %@ 的盘口。";
 
 /* A104 */
-"review.exercise.onSale" = "%@ 仍在 IBKR 挂单：连同这次行权，比持有的多 %@ 张。请先撤销该订单。";
+"review.exercise.onSale" = "仍在 IBKR 挂单：%@。加上这次行权，比持有的多 %@ 张。请先撤销该订单。";
 "review.exercise.sold" = "按买价 %@ 卖出，这些合约可得 %@（未扣佣金）。";
 "review.exercise.soldLast" = "按最后已知的买价 %@ 卖出，这些合约可得 %@（未扣佣金）。";
 "review.exercise.soldExercise" = "行权的价值为 %@：你会放弃 %@。";
@@ -5259,3 +5259,16 @@
 "outage.orderNotArrived" = "期间发出的一张订单没有送达 IBKR。";
 "notKnown.orders.exercise" = "IB Gateway 尚未发来订单：可能还有卖出同一合约的订单在生效。收到之后才能确认。";
 "peek.notice.short.exerciseSent" = "已发出";
+
+/* A111: words and small things after the proof by hand */
+"portfolio.gallery.contractsHeld" = "%@ 张 · %@";
+"phrase.bracketed" = "%@（%@）";
+"orders.hours.extendedMark" = "延长";
+"peek.fact.n.read" = "已读";
+"shortcuts.key.space" = "空格";
+"review.sent.waitsDelayedBid" = "尚未成交。延迟行情的买价为 %@（%@）。";
+"review.sent.waitsDelayedAsk" = "尚未成交。延迟行情的卖价为 %@（%@）。";
+"became.note.delayedBid" = "延迟行情的买价为 %@（%@）。";
+"became.note.delayedAsk" = "延迟行情的卖价为 %@（%@）。";
+"notifications.fact.keelTime" = "时间";
+"detail.book.loading" = "正在载入盘口…";

@@ -424,7 +424,7 @@ public final class NotificationsViewModel {
                 id: category,
                 title: title,
                 countText: countText,
-                menuTitle: countText.isEmpty ? title : "\(title) (\(countText))",
+                menuTitle: countText.isEmpty ? title : localizer.bracketed(title, countText),
                 isSelected: category == self.category,
                 isUrgent: category == .needsAction && count > 0
             )
@@ -637,7 +637,7 @@ public final class NotificationsViewModel {
     }
 
     private func facts(of item: NotificationItem) -> [NotificationFact] {
-        var facts = item.facts.isEmpty ? executionFacts(of: item) : item.facts
+        var facts = (item.facts.isEmpty ? executionFacts(of: item) : item.facts).map(Self.inWords)
         if let shown = store.shownAccount, store.isDemo {
             // Keel's own market has no account of IBKR, also in what an older Keel wrote down.
             facts = facts.map { $0.label == "Account" ? NotificationFact(label: $0.label, value: store.modeText(of: shown)) : $0 }
@@ -648,7 +648,7 @@ public final class NotificationsViewModel {
             let isToday = moment.calendarDate == EasternWallTime(date: store.clock.now).calendarDate
             facts = facts.map(engine.fact)
             facts.append(NotificationFact(
-                label: localizer.string("notifications.fact.time"),
+                label: localizer.string(Self.carriesTimeOfIB(item) ? "notifications.fact.time" : "notifications.fact.keelTime"),
                 value: isToday
                     ? localizer.slotted("notifications.fact.time.today", ["t": moment.timeLabel])
                     : localizer.slotted(
@@ -660,6 +660,18 @@ public final class NotificationsViewModel {
         case .priceAlert, .optionRisk:
             return facts.map(engine.fact)
         }
+    }
+
+    /// IB sends a time with a fill. Every other entry has the time of this Mac: when Keel heard of it, or found it out (A111).
+    private static func carriesTimeOfIB(_ item: NotificationItem) -> Bool { item.kind == .fill }
+
+    /// `SLD 50 AAPL @ 222.80`, as IB writes a side and as an earlier Keel kept it, in words.
+    private static func inWords(_ fact: NotificationFact) -> NotificationFact {
+        guard fact.label == "Fill" else { return fact }
+        for (code, word) in [("BOT ", "Bought "), ("SLD ", "Sold ")] where fact.value.hasPrefix(code) {
+            return NotificationFact(label: fact.label, value: word + fact.value.dropFirst(code.count))
+        }
+        return fact
     }
 
     /// The entry of a fill. IB numbers a fill once for ever, Keel's own market begins again at every start: without the second in which it
@@ -674,7 +686,7 @@ public final class NotificationsViewModel {
             return []
         }
         let price = KeelFormat.price(fill.price, isOption: fill.contract.kind == .option)
-        let trade = "\(fill.side == .buy ? "BOT" : "SLD") \(KeelFormat.quantity(fill.quantity)) \(fill.contract.displayLabel) @ \(price)"
+        let trade = "\(fill.side == .buy ? "Bought" : "Sold") \(KeelFormat.quantity(fill.quantity)) \(fill.contract.displayLabel) @ \(price)"
         var facts = [NotificationFact(label: "Fill", value: "\(trade) \u{00B7} \(fill.venue)")]
         if let commission = fill.commission {
             facts.append(NotificationFact(label: "Commission", value: KeelFormat.decimal(commission, decimals: 2)))

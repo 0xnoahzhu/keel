@@ -32,7 +32,7 @@ struct SmallThingsTests {
         let contract = try Contract.option(underlying: "TSLA", expiry: "20261218", strike: 340, right: .put)
         let engine = EngineText(localizer: Self.chinese, now: TradingFixture.now)
         // The 18th of December.
-        #expect(engine.contractLabel(contract) == "TSLA 12\u{6708}18\u{65E5} 340 P")
+        #expect(engine.contractLabel(contract) == "TSLA 12\u{6708}18\u{65E5} 340 \u{770B}\u{8DCC}")
         for condition in [AlertKindId.optionPriceAbove, .optionPriceBelow].map({ AlertCondition(kind: $0, parameters: [.value: .number(5)]) }) {
             let rule = try AlertRule(id: "a", subject: .option(contract: contract, position: nil), condition: condition)
             let sentence = engine.alertSentence(rule)

@@ -124,7 +124,7 @@ public struct PhraseBook: Sendable, Hashable {
     public var arming: String { localizer.string("phrase.arming") }
     public var watchesWhileOpen: String { localizer.string("phrase.watchesWhileOpen") }
     public var makeOrderCondition: String { localizer.string("phrase.makeOrderCondition") }
-    public var alertProvenanceFull: String { "\(watchesWhileOpen) \(makeOrderCondition)" }
+    public var alertProvenanceFull: String { watchesWhileOpen + (localizer.language == .simplifiedChinese ? "" : " ") + makeOrderCondition }
     public var heldAtIB: String { localizer.string("phrase.heldAtIB") }
     public var outsideKeel: String { localizer.string("phrase.outsideKeel") }
     public var scanner: String { localizer.string("phrase.scanner") }

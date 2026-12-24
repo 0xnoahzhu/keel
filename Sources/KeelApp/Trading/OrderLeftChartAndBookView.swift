@@ -59,7 +59,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     private var currentDecimals: Int = 2
     private var currentInterval: BarInterval = .minute5
     private var hoveredBarIndex: Int?
-    private var pinnedBarIndex: Int?
+    private(set) var pinnedBarIndex: Int?
     public struct OptionQuoteRow: Sendable, Hashable {
         public let title: String
         public let value: String
@@ -185,6 +185,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         changedOrder: ChangedOrder? = nil,
         allowsInteraction: Bool = true
     ) {
+        // Every window begins with the latest candle: one that was pinned belongs to the window in which it was clicked (A111).
+        if let lastContract, lastContract.id != contract.id { pinnedBarIndex = nil }
         self.lastStoreRef = store
         self.lastContract = contract
         self.lastTicketChart = ticketChart
@@ -604,6 +606,12 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     }
 
     // MARK: - Layout & Dividers
+
+    /// The window of the next order begins with the latest candle, for the same stock too (A111).
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { pinnedBarIndex = nil }
+    }
 
     override public func layout() {
         super.layout()
