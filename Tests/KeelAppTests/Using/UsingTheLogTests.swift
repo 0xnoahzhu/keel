@@ -194,7 +194,7 @@ struct UsingTheLogTests {
             store.selectTradeChartInterval("1h")
             await user.settle()
         }
-        let ranges = lines.filter { $0.kind == .view && $0.event == "zoom" }
+        let ranges = lines.filter { $0.kind == .view && $0.event == "chartPart" }
         #expect(ranges.map { $0["by"]?.text } == ["person", "Keel"])
     }
 

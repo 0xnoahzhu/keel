@@ -7,6 +7,8 @@ final class ChartPointerViews {
     private let vertical = ChartPointerLine(isVertical: true)
     private let horizontal = ChartPointerLine(isVertical: false)
     private let priceAxis = ChartPointerAxis()
+    /// The price of the pointer where it stands beside the last price, on the plot (`A119`).
+    private let priceBeside = ChartPointerAxis()
     private let timeAxis = ChartPointerAxis()
 
     /// What an axis shows, so that it is only drawn when that changes.
@@ -29,7 +31,8 @@ final class ChartPointerViews {
             return
         }
         // The labels at the price lines lie over the crosshair.
-        let covered = plan.plotLineEntries.compactMap(\.pillRect)
+        let beside = plan.priceAxisPills.map(\.rect).first { $0.midX < layout.priceAxisRect.minX }
+        let covered = plan.plotLineEntries.compactMap(\.pillRect) + (beside.map { [$0] } ?? [])
         vertical.show(at: x, from: topY, to: bottomY, except: covered, theme: theme, in: canvas)
         if let y {
             horizontal.show(at: y, from: minX, to: maxX, except: covered, theme: theme, in: canvas)
@@ -42,7 +45,13 @@ final class ChartPointerViews {
         let prices = Labels(pills: plan.priceAxisPills, ticks: plan.priceAxisTicks)
         if isChartNew || prices != shownPrices {
             shownPrices = prices
-            priceAxis.show(prices.pills.reduce(layout.priceAxisRect) { $0.union($1.rect) }, in: canvas) { drawAxis($0, plan) }
+            let onAxis = prices.pills.filter { $0.rect != beside }
+            priceAxis.show(onAxis.reduce(layout.priceAxisRect) { $0.union($1.rect) }, in: canvas) { drawAxis($0, plan) }
+            if let beside {
+                priceBeside.show(beside, in: canvas) { drawAxis($0, plan) }
+            } else if !priceBeside.isHidden {
+                priceBeside.isHidden = true
+            }
         }
         let times = Labels(pills: plan.timeAxisPills, ticks: plan.timeAxisTicks)
         if isChartNew || times != shownTimes {
@@ -54,7 +63,7 @@ final class ChartPointerViews {
     func hide() {
         vertical.hide()
         horizontal.hide()
-        for axis in [priceAxis, timeAxis] where !axis.isHidden { axis.isHidden = true }
+        for axis in [priceAxis, priceBeside, timeAxis] where !axis.isHidden { axis.isHidden = true }
         (shownPrices, shownTimes) = (nil, nil)
     }
 }

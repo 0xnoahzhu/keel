@@ -5360,3 +5360,7 @@
 "detail.tapeOfNow" = "Not replayed: these are the trades of now.";
 "detail.tapeNotRecordedReplay" = "Keel does not record the trades. These are today’s.";
 "trade.moreTools" = "More chart tools";
+
+/* A119 */
+"chart.fitPrices" = "Auto";
+"chart.tip.fitPrices" = "Fit the prices to the candles in view";

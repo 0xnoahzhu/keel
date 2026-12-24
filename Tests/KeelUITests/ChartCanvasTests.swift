@@ -1138,7 +1138,7 @@ struct ChartCanvasTests {
         #expect(abs(price.frame.midY - place.y) <= 0.5)
         #expect(!canvas.placedTags.contains { $0.category == .priceAxisTick && $0.text == tick.label })
         let time = try #require(canvas.placedTags.first { $0.id == "time-crosshair-pill" })
-        #expect(time.frame.width == 120 && time.text.hasPrefix("Fri, Dec 4 \u{00B7} ") && !time.text.hasSuffix("ET"), "\(time.text)")
+        #expect(time.frame.width >= 120 && time.frame.width < 170 && time.text.hasPrefix("Fri, Dec 4 \u{00B7} ") && time.text.contains("\u{2013}") && !time.text.hasSuffix("ET"), "\(time.text)")
 
         canvas.model = model.withDates(inLocale: "zh-Hans")
         canvas.simulateHover(at: place)

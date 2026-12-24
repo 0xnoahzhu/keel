@@ -946,9 +946,9 @@ public struct TradingPhrases: Sendable, Hashable {
         return list.count > 1 ? joined(list.map { word($0, depth: depth) }) : english
     }
 
-    /// `"at 9:30 AM ET tomorrow"`, `"Monday 9:30 AM ET"`, `"Mon 4:00 AM ET"`, `"Dec 18 9:31 AM ET"`, `"1:40:00 PM ET"`.
+    /// `"3:45\u{2013}4:00 PM ET"` (the span of a candle), `"at 9:30 AM ET tomorrow"`, `"Monday 9:30 AM ET"`, `"Mon 4:00 AM ET"`, `"Dec 18 9:31 AM ET"`, `"1:40:00 PM ET"`.
     private func clock(_ english: String) -> String? {
-        guard let match = english.wholeMatch(of: #/(at )?([A-Z][a-z]+day |[A-Z][a-z]{2} (?:\d{1,2} )?)?(\d{1,2}:\d{2}(?::\d{2})? [AP]M) ET( tomorrow)?/#) else {
+        guard let match = english.wholeMatch(of: #/(at )?([A-Z][a-z]+day |[A-Z][a-z]{2} (?:\d{1,2} )?)?((?:\d{1,2}:\d{2}(?: [AP]M)?\u{2013})?\d{1,2}:\d{2}(?::\d{2})? [AP]M) ET( tomorrow)?/#) else {
             return nil
         }
         let time = String(match.3)

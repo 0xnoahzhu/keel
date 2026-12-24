@@ -274,13 +274,14 @@ struct UsingDrawingsOnTheChartTests {
             #expect(user.store.tradeChartState.instance().intervalId == "r1Y" && year > 40)
             #expect(try await zoomItem("Zoom Out") == false)
             #expect(try await zoomItem("Zoom In"))
-            #expect(shown() == Int((Double(year) / 1.5).rounded()))
+            // A quarter fewer (`A119`), the empty room behind the newest one included.
+            #expect(abs(chart(user).shownPart.count - Double(year + 3) / 1.25) < 1e-6 && shown() < year)
             #expect(try await zoomItem("Zoom Out"))
             #expect(shown() == year)
             #expect(try await zoomItem("Zoom Out") == false)
             var steps = 0
-            while try await zoomItem("Zoom In"), steps < 20 { steps += 1 }
-            #expect(shown() == 8 && steps < 20)
+            while try await zoomItem("Zoom In"), steps < 25 { steps += 1 }
+            #expect(abs(chart(user).shownPart.count - 5) < 1e-6 && steps < 25)
         }
     }
 

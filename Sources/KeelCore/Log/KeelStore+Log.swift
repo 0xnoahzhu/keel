@@ -12,8 +12,12 @@ extension KeelStore {
     /// Called after every change of the store: each part of the screen that is different now has a line, whoever changed it.
     func logView() {
         guard !log.isSilent else { return }
-        let now = viewInLog()
+        var now = viewInLog()
         let before = shownInLog
+        if isChartUnderGesture, let before, tradeChartState.instance().viewedPart != nil {
+            now["chartPart"] = before["chartPart"]
+            now["olderCandles"] = before["olderCandles"]
+        }
         shownInLog = now
         guard let before else {
             log.write(.view, "first", now)
@@ -21,6 +25,8 @@ extension KeelStore {
         }
         guard before != now else { return }
         for key in Set(before.map(\.key)).union(now.map(\.key)).sorted() where before[key] != now[key] {
+            // A gesture has one line, from where to where; the older candles it asked for stand with the messages of the Gateway.
+            if key == "olderCandles", isRangeSetByPerson, before["chartPart"] != now["chartPart"] { continue }
             if key == "replay", replayEngine.isPlaying {
                 log.count(.view, "replay-plays", of: "replay", ["moment": now[key]])
             } else {
@@ -238,7 +244,7 @@ private extension AlertMeasurement {
 
 private extension ChartViewedPart {
     /// The part of a chart that somebody scrolled to: the interval and the symbol have lines of their own.
-    var inLog: LogFields { ["firstCandle": firstBar, "candles": barCount, "followsNewest": followsNewest] }
+    var inLog: LogFields { ["firstCandle": firstBar, "candles": barCount, "followsNewest": followsNewest, "pricesSet": pricesAreSet ? true : nil] }
 }
 
 extension AlertCondition {

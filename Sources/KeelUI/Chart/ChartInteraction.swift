@@ -113,13 +113,21 @@ public struct ChartToolUpdateEvent: Sendable, Hashable {
     }
 }
 
-/// Visible bar range emitted when scrolling, pinching to zoom, or dragging to pan.
+/// Where a gesture has brought the chart. It is said once the gesture rests, and on the way when older candles are needed (`A119`).
 public struct ChartViewportEvent: Sendable, Hashable {
+    public let part: ChartPart
+    /// The candles in view, also those that the edge of the plot cuts.
     public let visibleRange: ClosedRange<Int>
+    public let isAtRest: Bool
+    /// Less than a screen of older candles is left.
+    public let needsOlder: Bool
     public var visibleCount: Int { visibleRange.count }
 
-    public init(visibleRange: ClosedRange<Int>) {
+    public init(part: ChartPart, visibleRange: ClosedRange<Int>, isAtRest: Bool, needsOlder: Bool) {
+        self.part = part
         self.visibleRange = visibleRange
+        self.isAtRest = isAtRest
+        self.needsOlder = needsOlder
     }
 }
 
@@ -131,9 +139,14 @@ internal final class ChartInteractionController {
     private enum ActiveDrag {
         case line(id: String, originalPrice: Double, startPoint: CGPoint, didMove: Bool)
         case tool(selection: ChartToolSelection, startAnchor: ChartToolAnchor, startPoint: CGPoint, didMove: Bool)
-        case panOrClick(startPoint: CGPoint, initialRange: ClosedRange<Int>, stepWidth: Double, didPan: Bool)
+        case panOrClick(startPoint: CGPoint, from: ChartPart, step: Double, way: PanWay?)
+        /// Along an axis: that of the prices, or that of the times.
+        case axis(isOfPrices: Bool, startPoint: CGPoint, from: ChartPart)
         case button(ChartHotSpot)
     }
+
+    /// A drag that began sideways stays sideways; one that began up or down moves the prices too.
+    private enum PanWay { case sideways, free }
 
     private(set) var activeDragPrices: [String: Double] = [:]
     private(set) var liveHoverPoint: CGPoint?
@@ -148,90 +161,130 @@ internal final class ChartInteractionController {
         return nil
     }
     private(set) var livePinnedBarIndex: Int?
-    private(set) var liveVisibleRange: ClosedRange<Int>?
+    /// The part the person has moved the chart to, as long as the model does not say it itself.
+    private(set) var livePart: ChartPart?
 
     private var activeDrag: ActiveDrag?
     var isDragging: Bool { activeDrag != nil }
 
     /// The part of the chart the user went to by scrolling or zooming stays while bars join it on either side.
     var keepsUserViewport = false
-    private(set) var isUserViewport = false
+    /// The chart has moved, and whoever keeps its place has not heard of it yet.
+    private(set) var isMoving = false
+    /// The oldest candle there was when older ones were asked for.
+    private var askedAt: Date?
 
     private var swipe = ChartSwipe()
     /// So many candles the person swiped on past the oldest one: the chart goes there when older ones join (`A100`).
-    private var candlesOwed = 0
+    private var candlesOwed = 0.0
 
     func resetViewport() {
         swipe = ChartSwipe()
         candlesOwed = 0
-        isUserViewport = false
-        liveVisibleRange = nil
+        livePart = nil
+        isMoving = false
+        askedAt = nil
     }
 
-    /// Where the user's part of `old` lies in `new`; nil when the two have no bars in common.
-    private func movedUserRange(from old: ChartCanvasModel, to new: ChartCanvasModel) -> ClosedRange<Int>? {
-        guard keepsUserViewport, isUserViewport, old.interval == new.interval, let range = liveVisibleRange,
-              let first = old.bars.first, let last = old.bars.last,
-              let shift = new.bars.firstIndex(where: { $0.timestamp == first.timestamp }) else { return nil }
-        let appended = new.bars.reversed().prefix { $0.timestamp > last.timestamp }.count
-        // At the right edge the chart goes along with the newest bar.
-        let follow = range.upperBound >= old.bars.count - 1 ? appended : 0
-        let upper = min(new.bars.count - 1, range.upperBound + shift + follow)
-        let lower = min(upper, max(0, range.lowerBound + shift + follow))
-        return lower...upper
-    }
+    // MARK: - The Part in View
 
-    /// Older candles have joined where a swipe had come to the oldest one: the chart goes on by what was left of it. Returns where it is
-    /// now, for whoever keeps the place; `nil` when nothing was owed.
-    func goOnWithSwipe(from old: ChartCanvasModel, to new: ChartCanvasModel) -> ClosedRange<Int>? {
-        guard candlesOwed > 0 else { return nil }
-        // The same candle, not only the same moment: another symbol has nothing to go on with.
-        guard let first = old.bars.first, let joined = new.bars.firstIndex(where: { $0.timestamp == first.timestamp }),
-              new.interval == old.interval, new.bars[joined].open == first.open,
-              activeDrag == nil, let range = liveVisibleRange, range.lowerBound == joined else {
-            candlesOwed = 0
+    /// How many candles joined in front of those of `old`; `nil` when `new` is another chart.
+    private func shift(from old: ChartCanvasModel, to new: ChartCanvasModel) -> Int? {
+        guard old.interval == new.interval, let first = old.bars.first else { return nil }
+        let shift: Int
+        if let place = new.bars.firstIndex(where: { $0.timestamp >= first.timestamp }), new.bars[place].timestamp == first.timestamp {
+            shift = place
+        } else if let front = new.bars.first, let place = old.bars.firstIndex(where: { $0.timestamp == front.timestamp }) {
+            // The oldest ones went.
+            shift = -place
+        } else {
             return nil
         }
-        guard joined > 0 else { return nil }
-        let way = min(candlesOwed, joined)
-        candlesOwed -= way
-        let moved = (range.lowerBound - way)...(range.upperBound - way)
-        liveVisibleRange = moved
-        isUserViewport = true
-        return moved
+        // The same candle, not only the same moment: another symbol has candles of the same times.
+        let middle = max(old.bars.count / 2, -shift)
+        guard old.bars.indices.contains(middle), new.bars.indices.contains(middle + shift) else { return nil }
+        let (before, now) = (old.bars[middle], new.bars[middle + shift])
+        return before.timestamp == now.timestamp && (before.open == now.open || middle == old.bars.count - 1) ? shift : nil
     }
 
-    func syncWithModel(_ model: ChartCanvasModel, from oldModel: ChartCanvasModel? = nil) {
+    /// Where `part` of `old` lies in `new`; `nil` when that is another chart.
+    private func moved(_ part: ChartPart, from old: ChartCanvasModel, to new: ChartCanvasModel) -> ChartPart? {
+        guard let shift = shift(from: old, to: new) else { return nil }
+        var part = part
+        part.left += Double(shift)
+        // A chart that shows the newest candle whole goes along with the next one; not under a finger that drags it.
+        if part.right >= Double(old.bars.count + shift) - 1e-6, !isPanning, let last = old.bars.last {
+            part.left += Double(new.bars.reversed().prefix { $0.timestamp > last.timestamp }.count)
+        }
+        part.left = max(0, part.left)
+        return part
+    }
+
+    private var isPanning: Bool {
+        if case .panOrClick = activeDrag { return true }
+        return false
+    }
+
+    /// Older candles have joined where a swipe had come to the oldest one: the chart goes on by what was left of it. True when it moved.
+    private func goOnWithSwipe(over joined: Int) -> Bool {
+        guard candlesOwed > 0, joined > 0 else { return false }
+        guard activeDrag == nil, var part = livePart, abs(part.left - Double(joined)) < 1e-6 else {
+            candlesOwed = 0
+            return false
+        }
+        let way = min(candlesOwed, Double(joined))
+        candlesOwed -= way
+        isMoving = true
+        part.left -= way
+        livePart = part
+        return true
+    }
+
+    /// True when a swipe goes on over candles that joined, so that somebody has to hear of the new place.
+    @discardableResult
+    func syncWithModel(_ model: ChartCanvasModel, from oldModel: ChartCanvasModel? = nil) -> Bool {
         if let modelPin = model.pinnedBar {
             livePinnedBarIndex = modelPin.barIndex
         } else if oldModel?.pinnedBar != nil {
             livePinnedBarIndex = nil
         }
         // Candles that join on the left must not carry a drag along.
-        if case .panOrClick(let start, let initial, let step, let didPan) = activeDrag,
-           let oldFirst = oldModel?.bars.first, let newFirst = model.bars.first, newFirst.timestamp < oldFirst.timestamp,
-           let shift = model.bars.firstIndex(where: { $0.timestamp == oldFirst.timestamp }) {
-            activeDrag = .panOrClick(
-                startPoint: start, initialRange: (initial.lowerBound + shift)...(initial.upperBound + shift), stepWidth: step, didPan: didPan
-            )
+        let joined = oldModel.flatMap { shift(from: $0, to: model) }
+        if let joined, joined != 0 {
+            switch activeDrag {
+            case .panOrClick(let start, var from, let step, let way):
+                from.left += Double(joined)
+                activeDrag = .panOrClick(startPoint: start, from: from, step: step, way: way)
+            case .axis(let isOfPrices, let start, var from):
+                from.left += Double(joined)
+                activeDrag = .axis(isOfPrices: isOfPrices, startPoint: start, from: from)
+            default: break
+            }
         }
         moveToolDrag(from: oldModel, to: model)
-        if let oldModel, let kept = movedUserRange(from: oldModel, to: model) {
-            liveVisibleRange = kept
-        } else if let modelRange = model.visibleRange {
-            liveVisibleRange = modelRange
-            isUserViewport = false
-        } else if let liveRange = liveVisibleRange, !model.bars.isEmpty {
-            let maxIdx = model.bars.count - 1
-            if liveRange.upperBound > maxIdx {
-                liveVisibleRange = nil
+
+        var goesOn = false
+        // What the person does goes before what the model says, until somebody has heard of it.
+        let isOwn = isMoving || keepsUserViewport || (model.part == nil && model.visibleRange == nil)
+        // A swipe that waited at the oldest candle has been heard, and goes on all the same.
+        let owes = candlesOwed > 0 && (joined ?? 0) > 0
+        if let part = livePart ?? (owes ? oldModel?.part : nil), isOwn || owes, !model.bars.isEmpty {
+            livePart = oldModel.map { moved(part, from: $0, to: model) } ?? part
+            if livePart == nil {
+                resetViewport()
+                if isPanning { activeDrag = nil }
+            } else {
+                goesOn = goOnWithSwipe(over: joined ?? 0)
             }
-        } else if model.bars.isEmpty {
-            liveVisibleRange = nil
+        } else {
+            livePart = nil
+            isMoving = false
+            if oldModel != nil, joined == nil { candlesOwed = 0 }
         }
         if model.toolOverlay != nil {
             liveToolOverlay = nil
         }
+        return goesOn
     }
 
     /// A tool that is being drawn stays on its candles when others join on the left; on other candles it is dropped.
@@ -334,6 +387,7 @@ internal final class ChartInteractionController {
         // 3. `⌥`-click with price (`ALERTS2.md` quick alert / option-click price handler)
         if modifiers.contains(.option) {
             if let ev = makeContextPriceEvent(at: point, model: model, layout: layout) {
+                holdPointer(on: ev, at: point, layout: layout)
                 onOptionClick?(ev)
             }
             return
@@ -364,16 +418,20 @@ internal final class ChartInteractionController {
         }
 
         // 6. Click-to-pin or drag-to-pan inside plot / volume strip
-        guard layout.frame.visibleCount > 0, !model.bars.isEmpty else { return }
+        _ = beginMoving(at: point, model: model, layout: layout)
+    }
+
+    /// Presses the plot or an axis; false where there is nothing to move.
+    func beginMoving(at point: CGPoint, model: ChartCanvasModel, layout: ChartResolvedLayout) -> Bool {
+        guard layout.frame.visibleCount > 0, !model.bars.isEmpty else { return false }
+        if let isOfPrices = axis(at: point, layout: layout) {
+            activeDrag = .axis(isOfPrices: isOfPrices, startPoint: point, from: layout.frame.part)
+            return true
+        }
         let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
-        guard cross.isInsidePlot || cross.isInsideVolume else { return }
-        let currentRange = layout.frame.fromIndex...layout.frame.toIndex
-        activeDrag = .panOrClick(
-            startPoint: point,
-            initialRange: currentRange,
-            stepWidth: max(1.0, layout.frame.step),
-            didPan: false
-        )
+        guard cross.isInsidePlot || cross.isInsideVolume else { return false }
+        activeDrag = .panOrClick(startPoint: point, from: layout.frame.part, step: layout.frame.step, way: nil)
+        return true
     }
 
     func handlePrimaryDrag(
@@ -429,23 +487,42 @@ internal final class ChartInteractionController {
             requestRedraw()
             onToolUpdate?(event)
 
-        case .panOrClick(let startPoint, let initialRange, let stepWidth, var didPan):
+        case .panOrClick(let startPoint, let from, let step, var way):
             let dx = Double(point.x - startPoint.x)
             let dy = Double(point.y - startPoint.y)
-            if !didPan && hypot(dx, dy) < Double(KeelMetrics.dragActivationThreshold) {
-                return
+            if way == nil {
+                guard hypot(dx, dy) >= Self.dragBegins else { return }
+                way = abs(dx) >= abs(dy) ? .sideways : .free
+                activeDrag = .panOrClick(startPoint: startPoint, from: from, step: step, way: way)
             }
-            didPan = true
-            activeDrag = .panOrClick(startPoint: startPoint, initialRange: initialRange, stepWidth: stepWidth, didPan: true)
+            guard !model.bars.isEmpty, step > 0 else { return }
+            var part = from
+            part.left -= dx / step
+            part.prices = livePart?.prices ?? layout.frame.part.prices
+            if way == .free, let prices = from.prices {
+                // Up and down as far as every candle in view stays whole.
+                let fit = layout.frame.fittedPrices
+                let perPoint = (prices.upperBound - prices.lowerBound) / max(1, usableHeight(layout.frame))
+                let shift = min(max(dy * perPoint, min(0, fit.upperBound - prices.upperBound)), max(0, fit.lowerBound - prices.lowerBound))
+                part.prices = (prices.lowerBound + shift)...(prices.upperBound + shift)
+            }
+            show(part, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
 
-            guard !model.bars.isEmpty else { return }
-            let deltaBars = Int((-dx / stepWidth).rounded())
-            let newRange = shiftedRange(initialRange, by: deltaBars, totalBars: model.bars.count)
-            if liveVisibleRange != newRange {
-                liveVisibleRange = newRange
-                isUserViewport = true
-                requestRedraw()
-                onViewportChange?(ChartViewportEvent(visibleRange: newRange))
+        case .axis(let isOfPrices, let startPoint, let from):
+            if isOfPrices {
+                let factor = exp(Double(point.y - startPoint.y) * Self.perPointOnAnAxis)
+                let prices = from.prices ?? layout.frame.fittedPrices
+                stretchPrices(prices, by: factor, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
+            } else {
+                let limits = layout.frame.countLimits
+                let count = min(max(from.count * exp(-Double(point.x - startPoint.x) * Self.perPointOnAnAxis), limits.lowerBound), limits.upperBound)
+                // The newest candle stays where it is while it is in sight, else the right edge.
+                let fixed = min(from.right, Double(model.bars.count))
+                var part = from
+                part.count = count
+                part.left = fixed - (fixed - from.left) / from.count * count
+                part.prices = livePart?.prices ?? layout.frame.part.prices
+                show(part, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
             }
         }
     }
@@ -507,8 +584,11 @@ internal final class ChartInteractionController {
                 requestRedraw()
             }
 
-        case .panOrClick(_, _, _, let didPan):
-            guard !didPan else { return }
+        case .axis:
+            return
+
+        case .panOrClick(_, _, _, let way):
+            guard way == nil else { return }
             let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y))
             guard (cross.isInsidePlot || cross.isInsideVolume),
                   model.bars.indices.contains(cross.barIndex) else {
@@ -543,11 +623,86 @@ internal final class ChartInteractionController {
     ) {
         guard layout.style != .lock else { return }
         if let event = makeContextPriceEvent(at: point, model: model, layout: layout) {
+            holdPointer(on: event, at: point, layout: layout)
             onRightClick?(event)
         }
     }
 
-    // MARK: - Scroll & Pinch Zoom / Pan
+    /// The pointer and the alert that is offered there say one price, the rounded one, until the pointer moves again.
+    private func holdPointer(on event: ChartContextPriceEvent, at point: CGPoint, layout: ChartResolvedLayout) {
+        let y = layout.frame.y(forPrice: event.alertSnappedPrice)
+        guard liveHoverPoint != nil, Double(point.y) >= layout.frame.plot.minY, Double(point.y) <= layout.frame.plot.maxY,
+              y >= layout.frame.plot.minY, y <= layout.frame.plot.maxY else { return }
+        liveHoverPoint = CGPoint(x: point.x, y: ChartMath.cg(y))
+    }
+
+    // MARK: - Moving and Zooming (`PLAN.md` A119)
+
+    /// Points that a press goes before it is a drag.
+    private static let dragBegins = 5.0
+    /// How much a point up or down of two fingers zooms. A browser takes a pinch to be about 0.01.
+    static let perPoint = 0.0015
+    /// How much a point zooms along an axis.
+    static let perPointOnAnAxis = 0.006
+
+    /// The lock screen stands still, and a small tile always shows all it has.
+    private func moves(_ layout: ChartResolvedLayout) -> Bool {
+        layout.style != .lock && !layout.isCompactSparkTile && layout.frame.visibleCount > 0
+    }
+
+    /// True over the axis of the prices, false over that of the times, `nil` elsewhere.
+    func axis(at point: CGPoint, layout: ChartResolvedLayout) -> Bool? {
+        guard layout.style != .stage, moves(layout) else { return nil }
+        if layout.priceAxisRect.width > 0, layout.priceAxisRect.contains(point) { return true }
+        return layout.timeAxisRect.height > 0 && layout.timeAxisRect.contains(point) ? false : nil
+    }
+
+    private func usableHeight(_ frame: ChartFrame) -> Double {
+        frame.y(forPrice: frame.minPrice) - frame.y(forPrice: frame.maxPrice)
+    }
+
+    private func range(_ part: ChartPart, of count: Int) -> ClosedRange<Int> {
+        let lower = min(max(0, Int(floor(part.left + 1e-6))), max(0, count - 1))
+        return lower...min(max(lower, Int(ceil(part.right - 1e-6)) - 1), max(0, count - 1))
+    }
+
+    /// The part the chart stands at: that of the last gesture, whether it has been drawn yet or not.
+    private func current(_ layout: ChartResolvedLayout) -> ChartPart { livePart ?? layout.frame.part }
+
+    /// Brings the chart to `wanted`, as far as its limits let it. `wantsMore`: it would take in more candles than are loaded.
+    private func show(
+        _ wanted: ChartPart, wantsMore: Bool = false, model: ChartCanvasModel, layout: ChartResolvedLayout,
+        onViewportChange: ((ChartViewportEvent) -> Void)?, requestRedraw: () -> Void
+    ) {
+        let count = model.bars.count
+        let before = current(layout)
+        let part = wanted.within(layout.frame.countLimits, barCount: count)
+        if part != before {
+            isMoving = true
+            livePart = part
+            requestRedraw()
+        }
+        // Older candles are asked for before their place comes into sight, once for each oldest one.
+        guard wanted.left < part.count, let oldest = model.bars.first?.timestamp, askedAt != oldest, part != before || wanted.left < 0 || wantsMore else { return }
+        askedAt = oldest
+        isMoving = true
+        livePart = part
+        onViewportChange?(event(part, count: count, isAtRest: false))
+    }
+
+    private func event(_ part: ChartPart, count: Int, isAtRest: Bool) -> ChartViewportEvent {
+        ChartViewportEvent(part: part, visibleRange: range(part, of: count), isAtRest: isAtRest, needsOlder: part.left < part.count)
+    }
+
+    /// The gesture has come to rest: what is to be said of it, once.
+    func rest(model: ChartCanvasModel) -> ChartViewportEvent? {
+        defer {
+            isMoving = false
+            askedAt = nil
+        }
+        guard let part = livePart, isMoving, !model.bars.isEmpty else { return nil }
+        return event(part, count: model.bars.count, isAtRest: true)
+    }
 
     func handleScroll(
         _ scroll: ChartScroll,
@@ -557,39 +712,29 @@ internal final class ChartInteractionController {
         onViewportChange: ((ChartViewportEvent) -> Void)?,
         requestRedraw: () -> Void
     ) {
-        guard layout.style != .lock, !model.bars.isEmpty, layout.frame.visibleCount > 0 else { return }
-        let current = liveVisibleRange ?? (layout.frame.fromIndex...layout.frame.toIndex)
+        guard moves(layout), !model.bars.isEmpty else { return }
+        let isOverPrices = axis(at: point, layout: layout) == true
 
-        switch swipe.take(scroll, pointsPerBar: max(2.0, layout.frame.step)) {
+        switch swipe.take(scroll) {
         case .none:
             return
-        case .bars(let right):
-            let stepBars = -right
-            let updated = shiftedRange(current, by: stepBars, totalBars: model.bars.count)
+        case .sideways(let points):
+            guard !isOverPrices, layout.frame.plot.width > 0 else { return }
+            var part = current(layout)
+            part.left -= points / layout.frame.plot.width * part.count
             // At most one width of the chart: whoever swipes on and on while nothing comes is not thrown far away.
-            candlesOwed = stepBars < 0 && updated.lowerBound == 0 ? min(current.count, candlesOwed - stepBars - current.lowerBound) : 0
-            if updated != current {
-                liveVisibleRange = updated
-                isUserViewport = true
-                requestRedraw()
-                onViewportChange?(ChartViewportEvent(visibleRange: updated))
-            } else if stepBars < 0 {
-                // At the oldest candle: who has more of them hears that they are wanted.
-                onViewportChange?(ChartViewportEvent(visibleRange: current))
-            }
-        case .zoom(let deltaY):
+            candlesOwed = points > 0 && part.left < 0 ? min(part.count, candlesOwed - part.left) : 0
+            show(part, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
+        case .upAndDown(let points):
             candlesOwed = 0
-            // Positive deltaY (scroll up) zooms in; negative zooms out.
-            let factor = pow(1.04, -deltaY)
-            applyZoomFactor(
-                factor,
-                anchorPoint: point,
-                currentRange: current,
-                model: model,
-                layout: layout,
-                onViewportChange: onViewportChange,
-                requestRedraw: requestRedraw
-            )
+            if isOverPrices {
+                stretchPrices(
+                    current(layout).prices ?? layout.frame.fittedPrices, by: exp(-points * Self.perPointOnAnAxis),
+                    model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw
+                )
+            } else {
+                zoom(by: exp(-points * Self.perPoint), at: point, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
+            }
         }
     }
 
@@ -601,19 +746,74 @@ internal final class ChartInteractionController {
         onViewportChange: ((ChartViewportEvent) -> Void)?,
         requestRedraw: () -> Void
     ) {
-        guard layout.style != .lock, !model.bars.isEmpty, layout.frame.visibleCount > 0, abs(magnification) > 1e-4 else { return }
-        let current = liveVisibleRange ?? (layout.frame.fromIndex...layout.frame.toIndex)
-        let factor = 1.0 / max(0.25, 1.0 + magnification)
-        applyZoomFactor(
-            factor,
-            anchorPoint: point,
-            currentRange: current,
-            model: model,
-            layout: layout,
-            onViewportChange: onViewportChange,
-            requestRedraw: requestRedraw
+        guard moves(layout), !model.bars.isEmpty, magnification != 0, magnification.isFinite else { return }
+        candlesOwed = 0
+        zoom(
+            by: 1 / max(0.25, 1 + magnification), at: point,
+            model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw
         )
     }
+
+    /// `factor` times as many candles; what is under the pointer stays there. At the limit nothing changes, the place neither.
+    private func zoom(
+        by factor: Double, at point: CGPoint, model: ChartCanvasModel, layout: ChartResolvedLayout,
+        onViewportChange: ((ChartViewportEvent) -> Void)?, requestRedraw: () -> Void
+    ) {
+        let (plot, limits) = (layout.frame.plot, layout.frame.countLimits)
+        guard plot.width > 0 else { return }
+        var part = current(layout)
+        let count = min(max(part.count * factor, limits.lowerBound), limits.upperBound)
+        let along = min(max(0, (Double(point.x) - plot.x) / plot.width), 1)
+        if count != part.count {
+            part.left += along * (part.count - count)
+            part.count = count
+        }
+        let wantsMore = factor > 1 && part.count >= Double(model.bars.count) && limits.upperBound < plot.width
+        show(part, wantsMore: wantsMore, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
+    }
+
+    /// The scale `prices`, `factor` times as long about its middle, and never tighter than the fit.
+    private func stretchPrices(
+        _ prices: ClosedRange<Double>, by factor: Double, model: ChartCanvasModel, layout: ChartResolvedLayout,
+        onViewportChange: ((ChartViewportEvent) -> Void)?, requestRedraw: () -> Void
+    ) {
+        let fit = layout.frame.fittedPrices
+        let fitted = fit.upperBound - fit.lowerBound
+        guard factor.isFinite, fitted > 0 else { return }
+        // Farther than that the candles are one line.
+        let length = min(max((prices.upperBound - prices.lowerBound) * factor, fitted), fitted * 50)
+        let middle = (prices.lowerBound + prices.upperBound) / 2
+        let lower = min(max(middle - length / 2, fit.upperBound - length), fit.lowerBound)
+        var part = current(layout)
+        part.prices = length <= fitted * (1 + 1e-9) ? nil : lower...max(fit.upperBound, lower + length)
+        show(part, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
+    }
+
+    func fitPrices(model: ChartCanvasModel, layout: ChartResolvedLayout, onViewportChange: ((ChartViewportEvent) -> Void)?, requestRedraw: () -> Void) {
+        var part = current(layout)
+        part.prices = nil
+        show(part, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
+    }
+
+    /// The width a chart begins with; the right edge stays.
+    func fitWidth(to count: Double, model: ChartCanvasModel, layout: ChartResolvedLayout, onViewportChange: ((ChartViewportEvent) -> Void)?, requestRedraw: () -> Void) {
+        var part = current(layout)
+        let kept = min(max(count, layout.frame.countLimits.lowerBound), layout.frame.countLimits.upperBound)
+        part.left = part.right - kept
+        part.count = kept
+        show(part, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
+    }
+
+    /// The drag moves the chart: nothing it needs depends on what is drawn.
+    var movesChart: Bool {
+        switch activeDrag {
+        case .panOrClick, .axis: true
+        default: false
+        }
+    }
+
+    /// The first click of a double click pinned a candle that nobody wanted pinned.
+    func takeBackPin() { livePinnedBarIndex = nil }
 
     // MARK: - Escape Stack (`KU.esc`: Active Drag -> Tool -> Pinned Bar -> Hover)
 
@@ -773,60 +973,6 @@ internal final class ChartInteractionController {
                 endPrice: overlay.end.price
             )
             return ChartToolUpdateEvent(overlay: overlay, measurement: nil, pattern: p, isCompleted: isCompleted)
-        }
-    }
-
-    private func shiftedRange(_ range: ClosedRange<Int>, by delta: Int, totalBars: Int) -> ClosedRange<Int> {
-        guard totalBars > 0 else { return 0...0 }
-        let span = max(1, min(totalBars, range.count))
-        let maxStart = max(0, totalBars - span)
-        let newStart = min(max(0, range.lowerBound + delta), maxStart)
-        let newEnd = min(totalBars - 1, newStart + span - 1)
-        return newStart...newEnd
-    }
-
-    private func applyZoomFactor(
-        _ factor: Double,
-        anchorPoint: CGPoint,
-        currentRange: ClosedRange<Int>,
-        model: ChartCanvasModel,
-        layout: ChartResolvedLayout,
-        onViewportChange: ((ChartViewportEvent) -> Void)?,
-        requestRedraw: () -> Void
-    ) {
-        let total = model.bars.count
-        guard total > 1 else { return }
-        let minBars = min(total, 8)
-        let currentCount = currentRange.count
-        var desiredCount = Int((Double(currentCount) * factor).rounded())
-        if desiredCount == currentCount {
-            desiredCount = factor < 1.0 ? (currentCount - 1) : (currentCount + 1)
-        }
-        let clampedCount = min(max(minBars, desiredCount), total)
-        guard clampedCount != currentCount else {
-            if factor > 1.0 { onViewportChange?(ChartViewportEvent(visibleRange: currentRange)) }
-            return
-        }
-
-        let anchorBar = layout.frame.barIndex(atX: Double(anchorPoint.x))
-        let validAnchor = (anchorBar >= currentRange.lowerBound && anchorBar <= currentRange.upperBound)
-            ? anchorBar
-            : currentRange.upperBound
-        let anchorRatio = currentCount > 1
-            ? Double(validAnchor - currentRange.lowerBound) / Double(currentCount - 1)
-            : 1.0
-
-        let rawStart = Int((Double(validAnchor) - anchorRatio * Double(clampedCount - 1)).rounded())
-        let maxStart = max(0, total - clampedCount)
-        let start = min(max(0, rawStart), maxStart)
-        let end = min(total - 1, start + clampedCount - 1)
-        let updated = start...end
-
-        if updated != currentRange {
-            liveVisibleRange = updated
-            isUserViewport = true
-            requestRedraw()
-            onViewportChange?(ChartViewportEvent(visibleRange: updated))
         }
     }
 }

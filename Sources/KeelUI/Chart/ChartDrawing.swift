@@ -248,7 +248,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
         // Include active Bollinger band extremes in scale when Bollinger is displayed so bands never clip unexpectedly.
         var allIncluded = included
         if let bollingerCurves, !model.bars.isEmpty {
-            let range = resolvedFromTo(barsCount: model.bars.count, visibleRange: model.visibleRange)
+            let range = resolvedFromTo(barsCount: model.bars.count, visibleRange: model.part.map(Self.candles) ?? model.visibleRange)
             for idx in range where bollingerCurves.points.indices.contains(idx) {
                 if let pt = bollingerCurves.points[idx] {
                     switch bollingerCurves.spec.display {
@@ -289,7 +289,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
                 toIndex: toIdx,
                 gapRight: effectiveGapRight,
                 maxBarWidth: style == .lock ? 9.0 : 14.0,
-                minStep: model.seriesMode == .line ? 0.5 : 2.0,
+                minStep: model.seriesMode == .line ? 0.5 : ChartPart.narrowestCandle,
                 decimals: model.decimals,
                 mode: model.seriesMode == .line ? .line : .candles,
                 previousClose: model.previousClose,
@@ -300,6 +300,9 @@ public struct ChartResolvedLayout: Sendable, Hashable {
                 schedule: model.schedule
             )
             opts.writesPaths = false
+            opts.part = model.part
+            opts.namesTimesToCome = style != .lock
+            opts.today = model.today
             frame = ChartGeometry.frame(bars: model.bars, box: mainBox, options: opts)
         }
 
@@ -418,6 +421,8 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             schedule: model.schedule
         )
         opts.writesPaths = false
+        opts.part = model.part
+        opts.today = model.today
         let frame = ChartGeometry.frame(bars: model.bars, box: stageGeom.plot, options: opts)
 
         let payoffGeom: PayoffChartGeometry?
@@ -462,6 +467,11 @@ public struct ChartResolvedLayout: Sendable, Hashable {
         guard !model.bars.isEmpty else { return 0 }
         let r = resolvedFromTo(barsCount: model.bars.count, visibleRange: model.visibleRange)
         return r.count
+    }
+
+    private static func candles(of part: ChartPart) -> ClosedRange<Int> {
+        let lower = max(0, Int(floor(part.left + 1e-6)))
+        return lower...max(lower, Int(ceil(part.right - 1e-6)) - 1)
     }
 
     private static func resolvedFromTo(barsCount: Int, visibleRange: ClosedRange<Int>?) -> ClosedRange<Int> {
@@ -684,7 +694,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             let futureMinute = (wall.minuteOfDay + slot * barMinutes) % 1_440
             // 2-hour clock marks (e.g. 2 PM = 840, 4 PM = 960, 6 PM = 1080)
             guard futureMinute.isMultiple(of: 120) else { continue }
-            let x = frame.x(forBarAt: frame.toIndex + slot)
+            let x = frame.x(forBarAt: frame.toIndex + slot) - frame.step / 2
             guard x >= prevTickX + ChartGeometry.minTimeTickGap,
                   x <= frame.plot.maxX - ChartGeometry.minTimeEdgeInset else {
                 continue
@@ -762,7 +772,7 @@ internal struct ChartStaticLayerContent: Hashable {
         isCompactSparkTile = layout.isCompactSparkTile
         rects = [layout.stageWellRect ?? .null, layout.priceAxisRect]
         boxes = [frame.plot, frame.volumeBox]
-        scale = [Double(frame.fromIndex), Double(frame.toIndex), frame.step, frame.barWidth, frame.minPrice, frame.maxPrice, frame.baseY]
+        scale = [frame.part.left, Double(frame.fromIndex), Double(frame.toIndex), frame.step, frame.barWidth, frame.minPrice, frame.maxPrice, frame.baseY]
         bars = model.bars[history.clamped(to: model.bars.indices)]
         volumeBars = [frame.paths.volumeUpBars, frame.paths.volumeDownBars].map { $0.filter { history.contains($0.index) } }
         yTicks = frame.yTicks
@@ -793,6 +803,47 @@ internal struct ChartStaticLayerContent: Hashable {
                 referenceLines: pane.referenceLines
             )
         }
+    }
+}
+
+/// Where candles stand on the pixels of the screen: each wick on whole ones, each body as wide as the others and with its wick in the
+/// middle, wherever the chart has been moved to (`A119`).
+struct CandleGrid {
+    private let frame: ChartFrame
+    /// Pixels in a point.
+    private let scale: Double
+    /// The width between the middles of the edges of a body; the line around it is one point wide.
+    private let width: Double
+
+    init(_ ctx: CGContext, frame: ChartFrame) {
+        self.frame = frame
+        let size = ctx.convertToDeviceSpace(CGSize(width: 1, height: 1))
+        let scale = max(1, abs(Double(size.width)).rounded())
+        self.scale = scale
+        var pixels = max(scale, ((frame.barWidth + 1) * scale).rounded())
+        // As many pixels on the left of the wick as on the right.
+        if (pixels - scale).truncatingRemainder(dividingBy: 2) != 0 { pixels -= 1 }
+        width = pixels / scale - 1
+    }
+
+    /// The middle of the wick.
+    func wick(_ index: Int) -> CGFloat {
+        ChartMath.cg(((frame.x(forBarAt: index) - 0.5) * scale).rounded() / scale + 0.5)
+    }
+
+    private func row(_ y: Double) -> Double { ((y - 0.5) * scale).rounded() / scale + 0.5 }
+
+    /// What is filled and has a line of one point on its edge.
+    func body(_ index: Int, top: Double, height: Double) -> CGRect {
+        let (upper, lower) = (row(top), row(top + height))
+        return ChartMath.safeRect(x: Double(wick(index)) - width / 2, y: upper, width: width > 0 ? width : 0.01, height: max(1 / scale, lower - upper))
+    }
+
+    /// A volume bar below the candle, as wide as its body without the line, and at least one point.
+    func column(_ index: Int, top: Double, height: Double) -> CGRect {
+        let wide = max(1, width)
+        let upper = (top * scale).rounded() / scale, lower = ((top + height) * scale).rounded() / scale
+        return ChartMath.safeRect(x: Double(wick(index)) - wide / 2, y: upper, width: wide, height: max(1 / scale, lower - upper))
     }
 }
 
@@ -1118,10 +1169,10 @@ internal enum ChartDrawing {
     ) {
         guard !frame.separators.isEmpty else { return }
         ctx.saveGState()
-        let color = style == .stage ? theme.text.withAlphaComponent(0.17) : theme.faint
-        ctx.setStrokeColor(color.cgColor)
+        // Quiet and solid like the lines of the prices, for dashes belong to the pointer and to prices (`A119`); in the colour of
+        // `.ch-sepl`, because that of the grid is lost on the shaded hours, where most days begin.
+        ctx.setStrokeColor(theme.line.cgColor)
         ctx.setLineWidth(1.0)
-        ctx.setLineDash(phase: 0, lengths: style == .stage ? [2, 3] : [3, 3])
 
         let topY = ChartMath.cg(frame.plot.minY)
         let botY = ChartMath.cg(bottomY)
@@ -1205,11 +1256,15 @@ internal enum ChartDrawing {
         theme: KeelTheme
     ) {
         guard frame.volumeBox != nil else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        clipSideways(ctx, to: frame.plot)
 
         let upFill = theme.riseFill.withAlphaComponent(0.30)
         upFill.setFill()
+        let grid = CandleGrid(ctx, frame: frame)
         for bar in frame.paths.volumeUpBars where indexFilter(bar.index) {
-            let rect = ChartMath.safeRect(x: bar.x, y: bar.y, width: bar.width, height: bar.height)
+            let rect = grid.column(bar.index, top: bar.y, height: bar.height)
             if rect.width > 0, rect.height > 0 {
                 ctx.fill(rect)
             }
@@ -1218,11 +1273,17 @@ internal enum ChartDrawing {
         let downFill = theme.fallFill.withAlphaComponent(0.30)
         downFill.setFill()
         for bar in frame.paths.volumeDownBars where indexFilter(bar.index) {
-            let rect = ChartMath.safeRect(x: bar.x, y: bar.y, width: bar.width, height: bar.height)
+            let rect = grid.column(bar.index, top: bar.y, height: bar.height)
             if rect.width > 0, rect.height > 0 {
                 ctx.fill(rect)
             }
         }
+    }
+
+    /// A candle that the edge of the plot cuts ends there, and not under the prices beside it.
+    private static func clipSideways(_ ctx: CGContext, to plot: ChartBox) {
+        let whole = ctx.boundingBoxOfClipPath
+        ctx.clip(to: CGRect(x: ChartMath.cg(plot.minX), y: whole.minY, width: ChartMath.cg(plot.width), height: whole.height))
     }
 
     private static func drawCandles(
@@ -1239,29 +1300,22 @@ internal enum ChartDrawing {
             ctx.setAlpha(0.55)
         }
 
+        clipSideways(ctx, to: frame.plot)
         let upColor = theme.riseFill
         let downColor = theme.fallFill
 
-        // Up wicks
-        ctx.setStrokeColor(upColor.cgColor)
+        let grid = CandleGrid(ctx, frame: frame)
+        // Rectangles of one point: for thousands of candles they cost a third of what stroking a path costs.
+        for (wicks, color) in [(frame.paths.upWicks, upColor), (frame.paths.downWicks, downColor)] {
+            ctx.setFillColor(color.cgColor)
+            ctx.fill(wicks.compactMap { wick in
+                guard indexFilter(wick.index) else { return nil }
+                return CGRect(x: grid.wick(wick.index) - 0.5, y: ChartMath.cg(wick.y0), width: 1, height: ChartMath.cg(wick.y1 - wick.y0))
+            })
+        }
         ctx.setLineWidth(1.0)
-        for wick in frame.paths.upWicks where indexFilter(wick.index) {
-            let wx = ChartMath.pixelAligned(wick.x)
-            ctx.move(to: CGPoint(x: wx, y: ChartMath.cg(wick.y0)))
-            ctx.addLine(to: CGPoint(x: wx, y: ChartMath.cg(wick.y1)))
-        }
-        ctx.strokePath()
 
-        // Down wicks
-        ctx.setStrokeColor(downColor.cgColor)
-        for wick in frame.paths.downWicks where indexFilter(wick.index) {
-            let wx = ChartMath.pixelAligned(wick.x)
-            ctx.move(to: CGPoint(x: wx, y: ChartMath.cg(wick.y0)))
-            ctx.addLine(to: CGPoint(x: wx, y: ChartMath.cg(wick.y1)))
-        }
-        ctx.strokePath()
-
-        // Bodies: filled, then a line of one point on the edge, so that neighbours nearly touch and a quiet bar is still seen.
+        // Bodies reach half a point past their own edge on each side, so that neighbours nearly touch and a quiet bar is still seen.
         // Rising ones are filled with the ground when they are hollow.
         for (bodies, color, fill) in [
             (frame.paths.upBodies, upColor, fillStyle == .hollow ? groundColor : upColor), (frame.paths.downBodies, downColor, downColor)
@@ -1269,7 +1323,7 @@ internal enum ChartDrawing {
             ctx.setStrokeColor(color.cgColor)
             fill.setFill()
             for body in bodies where indexFilter(body.index) {
-                let rect = ChartMath.safeRect(x: body.x, y: body.y, width: body.width, height: body.height)
+                let rect = grid.body(body.index, top: body.y, height: body.height)
                 guard rect.width > 0, rect.height > 0 else { continue }
                 ctx.fill(rect)
                 ctx.stroke(rect)

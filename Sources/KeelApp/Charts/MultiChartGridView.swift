@@ -443,12 +443,13 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             bars: tile.bars,
             at: shown,
             closeBefore: tile.closeBefore,
-            decimals: tile.frame.decimals
+            decimals: tile.frame.decimals,
+            schedule: content.context.schedule
         )
     }
 
     private func readoutOf(_ bar: Int) -> BarReadout? {
-        ChartGeometry.readout(bars: tile.bars, at: bar, closeBefore: tile.closeBefore, decimals: tile.frame.decimals)
+        ChartGeometry.readout(bars: tile.bars, at: bar, closeBefore: tile.closeBefore, decimals: tile.frame.decimals, schedule: content.context.schedule)
     }
 
     private func applyContent() {
@@ -459,7 +460,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
                 view.onHover = { [weak self] event in self?.hoveredBar = event?.barIndex }
                 view.keepsUserViewport = true
                 view.onViewportChange = { [weak self] viewport in
-                    guard let self, viewport.visibleRange.lowerBound == 0 else { return }
+                    guard let self, viewport.needsOlder else { return }
                     self.onReachOldest?(self.content.tile)
                 }
                 canvas = view
@@ -554,7 +555,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             countdownText: tile.countdownOrStatusText,
             isFrozen: tile.isFrozen,
             averages: content.averages.map(ChartAverageSpec.ma),
-            showsVolume: content.showsVolume,
+            showsVolume: content.showsVolume && !tile.isReadOnlyIndex,
             lines: content.context.lines.map(taggedLine),
             pinnedBar: pinnedBar.map { bar in
                 ChartPinnedBar(barIndex: bar, volumeBadgeText: readoutOf(bar).map { localizer.format("trade.pinnedVolBadge", $0.volume) })
@@ -566,6 +567,9 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             accessibilitySummary: "\(tile.symbol) \(tile.interval.localizedLabel(using: localizer))"
         )
         model.barsBefore = tile.barsBefore
+        model.today = content.context.today
+        model.fitPricesTitle = localizer.string("chart.fitPrices")
+        model.fitPricesTooltip = localizer.string("chart.tip.fitPrices")
         model.lastPriceTooltip = tile.isFrozen
             ? tile.frozenTooltip
             : tile.haltedTooltip ?? (tile.countdownOrStatusText == nil ? nil : localizer.string(tile.interval.barInterval.isIntraday ? "trade.tag.timeLeftBar" : "trade.tag.timeLeftSession"))
@@ -753,6 +757,10 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Pointer
 
+    /// Where the button went down, until it is let go.
+    private var press: CGPoint?
+    private var isDraggingCandles = false
+
     /// The chart below is only looked at: a click selects the tile, and the lens and the menu belong to the tile.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let superview, frame.contains(point) else { return nil }
@@ -761,6 +769,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         where !control.isHidden && control.frame.contains(local) {
             return control
         }
+        if let canvas, let control = canvas.control(at: canvas.convert(local, from: self)) { return control }
         return self
     }
 
@@ -790,7 +799,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         if event.clickCount == 2 {
             onOpen?(tile)
         } else if event.clickCount == 1 {
-            pinBar(at: convert(event.locationInWindow, from: nil))
+            press = convert(event.locationInWindow, from: nil)
             onSelect?(tile)
         }
     }
@@ -807,20 +816,42 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
     /// The menu of the candles zooms by the same steps as the chart of the Trade page.
     func canZoom(isIn: Bool) -> Bool {
-        guard let shown = canvas?.shownBars else { return false }
-        return isIn ? shown.count > 12 : shown.count < tile.bars.count
+        canvas?.canZoomStep(isIn: isIn) ?? false
     }
 
     /// The latest bars stay where they are.
     func zoom(isIn: Bool) {
         guard let canvas, canZoom(isIn: isIn) else { return }
-        canvas.simulateMagnify(isIn ? 0.5 : -1.0 / 3.0, at: CGPoint(x: canvas.bounds.maxX, y: canvas.bounds.midY))
+        canvas.zoomStep(isIn: isIn)
     }
 
     /// The tile takes the pointer for its canvas, so it hands on what moves the candles.
     override func scrollWheel(with event: NSEvent) {
         guard let canvas else { return super.scrollWheel(with: event) }
         canvas.scrollWheel(with: event)
+    }
+
+    /// A press on the candles that moves drags them, as on the chart of Trade; one that does not move pins the bar when it is let go.
+    override func mouseDragged(with event: NSEvent) {
+        guard let canvas, let press else { return super.mouseDragged(with: event) }
+        let point = convert(event.locationInWindow, from: nil)
+        if !isDraggingCandles {
+            guard hypot(point.x - press.x, point.y - press.y) >= 5 else { return }
+            isDraggingCandles = canvas.beginMoving(at: canvas.convert(press, from: self))
+            guard isDraggingCandles else { return self.press = nil }
+        }
+        canvas.mouseDragged(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { (press, isDraggingCandles) = (nil, false) }
+        if isDraggingCandles {
+            canvas?.mouseUp(with: event)
+        } else if let press {
+            pinBar(at: press)
+        } else {
+            super.mouseUp(with: event)
+        }
     }
 
     override func magnify(with event: NSEvent) {

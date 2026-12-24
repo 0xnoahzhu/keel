@@ -251,12 +251,51 @@ public struct ChartViewedPart: Sendable, Hashable, Codable {
     public internal(set) var barCount: Int
     /// The newest bar is in sight, so the chart goes along with it.
     public internal(set) var followsNewest: Bool
+    /// The candle at the right edge, how many candles the edge lies behind its beginning, and how many are in view, all with fractions.
+    /// Older versions wrote none of the four (`A119`).
+    private var edgeBar: Date?
+    private var behindEdge: Double?
+    private var count: Double?
+    private var lowestPrice: Double?
+    private var highestPrice: Double?
 
-    func range(in bars: [Bar]) -> ClosedRange<Int>? {
+    var pricesAreSet: Bool { lowestPrice != nil }
+
+    /// The empty candles behind the newest one in a chart that nobody has moved.
+    static let room = 3.0
+
+    init(subject: Subject, part: ChartPart, of bars: [Bar]) {
+        self.subject = subject
+        let first = min(max(0, Int(floor(part.left + 1e-6))), bars.count - 1)
+        let edge = min(max(first, Int(ceil(part.right - 1e-6)) - 1), bars.count - 1)
+        firstBar = bars[first].timestamp
+        barCount = edge - first + 1
+        followsNewest = part.right >= Double(bars.count) - 1e-6
+        edgeBar = bars[edge].timestamp
+        behindEdge = part.right - Double(edge)
+        count = part.count
+        lowestPrice = part.prices?.lowerBound
+        highestPrice = part.prices?.upperBound
+    }
+
+    /// The same part among the candles there are now; `nil` when none of them is in it.
+    func part(in bars: [Bar]) -> ChartPart? {
         guard !bars.isEmpty else { return nil }
-        if followsNewest { return max(0, bars.count - barCount)...(bars.count - 1) }
-        guard let lower = bars.firstIndex(where: { $0.timestamp >= firstBar }) else { return nil }
-        return lower...min(bars.count - 1, lower + barCount - 1)
+        let newest = Double(bars.count)
+        let count = min(count ?? Double(barCount) + Self.room, newest + Self.room)
+        let left: Double
+        if followsNewest {
+            left = newest + (behindEdge.map { $0 - 1 } ?? Self.room) - count
+        } else if let edgeBar, let behindEdge, let edge = bars.firstIndex(where: { $0.timestamp >= edgeBar }) {
+            left = Double(edge) + behindEdge - count
+        } else if let first = bars.firstIndex(where: { $0.timestamp >= firstBar }) {
+            left = Double(first)
+        } else {
+            return nil
+        }
+        var part = ChartPart(left: max(0, left), count: count)
+        if let lowestPrice, let highestPrice, lowestPrice < highestPrice { part.prices = lowestPrice...highestPrice }
+        return part
     }
 }
 
@@ -792,6 +831,8 @@ public struct TradeChartViewModel: Sendable, Hashable, Codable {
     public let gallery: TradeGalleryViewModel
     /// The prices of lines and tags that the scale takes in besides the candles.
     public internal(set) var scalePrices: [Double] = []
+    /// Where somebody has moved the chart to; `nil` shows the newest candles.
+    public internal(set) var part: ChartPart?
     /// The close of the bar before the first one.
     var closeBefore: Double?
     /// The candles before the first shown one, for the moving averages (`A102`).
@@ -917,6 +958,7 @@ extension KeelStore {
         isRangeSetByPerson = true
         defer { isRangeSetByPerson = false }
         guard let next = zoomedTradeChart(by: delta, instanceId: instanceId) else { act.no("a zoom step that is left"); return }
+        isChartUnderGesture = false
         tradeChartState.instancesById[instanceId] = next
         refreshTradeChartNeeds()
         notifyT16StateChanged()
@@ -927,7 +969,7 @@ extension KeelStore {
         zoomedTradeChart(by: delta, instanceId: instanceId) != nil
     }
 
-    /// The chart a zoom step closer or farther; `nil` when it stays as it is. 1M to Max begin from the range they show, as pinching does.
+    /// The chart with a quarter fewer candles or more; `nil` when it stays as it is.
     private func zoomedTradeChart(by delta: Int, instanceId: String) -> ChartInstanceState? {
         guard delta != 0 else { return nil }
         let symbol = navigation.activeSymbol
@@ -939,27 +981,31 @@ extension KeelStore {
         let fitting = Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: inst.zoomLevel)
         guard let request = tradeChartRequest(symbol: symbol, instance: inst, visibleCount: fitting) else { return nil }
         let bars = chartSeries(request, quote: nil).bars
-        guard let first = bars.first else { return nil }
+        guard !bars.isEmpty else { return nil }
         let hasMore = !isWholeRange && !market.hasOldestBar(chartSeriesKey(request))
+        let (newest, room) = (Double(bars.count), ChartViewedPart.room)
 
-        var part = viewedPart(of: inst, symbol: symbol)
-        if part == nil, isWholeRange {
-            part = ChartViewedPart(
-                subject: chartSubject(of: inst, symbol: symbol), firstBar: first.timestamp, barCount: bars.count, followsNewest: true
-            )
-        }
-        guard let part else {
-            let level = max(-6, min(8, inst.zoomLevel + delta))
-            let next = Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: level)
-            guard next != fitting, hasMore || min(next, bars.count) != min(fitting, bars.count) else { return nil }
-            inst.zoomLevel = level
+        let shown = viewedPart(of: inst, symbol: symbol)?.part(in: bars) ?? {
+            let count = isWholeRange ? newest : min(Double(fitting), newest)
+            return ChartPart(left: newest - count, count: count + room)
+        }()
+        // Those that are still to come count too: the chart asks for them.
+        let limits = ChartPart.countLimits(barCount: hasMore ? .max : bars.count, plotWidth: width, gapRight: room)
+        let wanted = min(max(shown.count * pow(1.25, -Double(delta)), limits.lowerBound), limits.upperBound)
+        guard abs(wanted - shown.count) > 1e-6 else { return nil }
+        // About the newest candle while it is in sight, else about the middle.
+        let fixed = shown.right >= newest - 1e-6 ? newest - 0.5 : shown.left + shown.count / 2
+        var next = shown
+        next.count = wanted
+        next.left = fixed - (fixed - shown.left) * wanted / shown.count
+        // The whole range again: it takes in the candles that come.
+        if isWholeRange, wanted >= limits.upperBound - 1e-6, next.prices == nil, next.right >= newest {
+            inst.viewedPart = nil
             return inst
         }
-        var next = zoomed(part, by: delta, instance: inst)
-        if !hasMore { next.barCount = min(next.barCount, bars.count) }
-        guard next.barCount != min(part.barCount, hasMore ? .max : bars.count) else { return nil }
-        // The whole range again: it takes in the candles that come.
-        inst.viewedPart = isWholeRange && next.barCount == bars.count ? nil : next
+        inst.viewedPart = ChartViewedPart(subject: chartSubject(of: inst, symbol: symbol), part: next, of: bars)
+        // Farther back than the candles that are there: as many as are wanted have to come.
+        if next.left < 0, hasMore { inst.viewedPart?.barCount = Int(ceil(wanted)) }
         return inst
     }
 
@@ -975,28 +1021,58 @@ extension KeelStore {
         notifyT16StateChanged()
     }
 
-    /// The user scrolled, dragged or zoomed the chart to `range` of `bars`, the candles it shows.
+    /// A gesture has brought the chart to `part` of `bars`, the candles it shows. It is told once the gesture rests, which is the one
+    /// line of the log (`chartPart`, from where to where), and before that only when older candles are needed.
     public func viewTradeChart(
-        _ range: ClosedRange<Int>,
+        _ part: ChartPart,
         of bars: [Bar],
         in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
+        isAtRest: Bool = true,
+        needsOlder: Bool = false,
         instanceId: String = ChartInstanceState.mainInstanceId
     ) {
-        let act = LoggedAct(log, "view-trade-chart", ["instanceId": instanceId, "candles": range.count]); defer { act.end() }
+        guard !bars.isEmpty else { return }
         isRangeSetByPerson = true
+        isChartUnderGesture = !isAtRest
         defer { isRangeSetByPerson = false }
-        guard bars.indices.contains(range.lowerBound), bars.indices.contains(range.upperBound) else { act.no("bars.indices.contains(range.lowerBound), bars.indices.contains(range.upperBound)"); return }
         var inst = tradeChartState.instance(for: instanceId)
-        inst.viewedPart = ChartViewedPart(
-            subject: chartSubject(of: inst, symbol: navigation.activeSymbol),
-            firstBar: bars[range.lowerBound].timestamp,
-            barCount: range.count,
-            followsNewest: range.upperBound == bars.count - 1
-        )
-        let isNew = tradeChartState.instancesById[instanceId]?.viewedPart != inst.viewedPart
+        let viewed = ChartViewedPart(subject: chartSubject(of: inst, symbol: navigation.activeSymbol), part: part, of: bars)
+        let isNew = inst.viewedPart != viewed
+        inst.viewedPart = viewed
         tradeChartState.instancesById[instanceId] = inst
-        if range.lowerBound == 0 { showOlderTradeChartBars(instanceId: instanceId, in: box) }
-        if isNew { notifyT16StateChanged() }
+        if needsOlder { showOlderTradeChartBars(instanceId: instanceId, in: box) }
+        if isNew || needsOlder { notifyT16StateChanged() }
+    }
+
+    /// The newest candles again, with the width a chart begins with and prices that fit.
+    public func showNewestTradeChartBars(instanceId: String = ChartInstanceState.mainInstanceId) {
+        let act = LoggedAct(log, "show-newest-trade-chart-bars", ["instanceId": instanceId]); defer { act.end() }
+        var inst = tradeChartState.instance(for: instanceId)
+        inst.viewedPart = nil
+        inst.zoomLevel = 0
+        inst.olderBarCount = 0
+        tradeChartState.instancesById[instanceId] = inst
+        refreshTradeChartNeeds()
+        notifyT16StateChanged()
+    }
+
+    /// Whether the chart of `symbol` has a volume below its candles: IBKR sends none for an index.
+    public func showsChartVolume(forSymbol symbol: String) -> Bool {
+        tradeChartState.showVolume && chartContract(forSymbol: symbol)?.kind != .index
+    }
+
+    /// The trade date that runs on a chart: that of now, or of the moment that is replayed.
+    public func chartToday(_ schedule: SessionSchedule) -> TradeDate {
+        schedule.tradeDate(at: replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now)
+    }
+
+    /// So many candles a chart begins with, those behind the newest one included.
+    public func automaticTradeChartCount(in box: ChartBox, instanceId: String = ChartInstanceState.mainInstanceId) -> Double {
+        let inst = tradeChartState.instance(for: instanceId)
+        let spec = ChartIntervalCatalog.spec(for: inst.intervalId)
+        if spec.isRangePreset || spec.isFullHistoryRange { return .greatestFiniteMagnitude }
+        let width = max(80.0, max(200.0, floor(box.width)) - TradeChartViewModel.axisWidthPoints)
+        return Double(Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: 0)) + ChartViewedPart.room
     }
 
     private func chartSubject(of instance: ChartInstanceState, symbol: String) -> ChartViewedPart.Subject {
@@ -1011,20 +1087,6 @@ extension KeelStore {
     private func viewedPart(of instance: ChartInstanceState, symbol: String) -> ChartViewedPart? {
         guard let part = instance.viewedPart, part.subject == chartSubject(of: instance, symbol: symbol) else { return nil }
         return part
-    }
-
-    /// `part` a step closer or farther: about its middle, or about the newest bar while that is in sight.
-    private func zoomed(_ part: ChartViewedPart, by delta: Int, instance: ChartInstanceState) -> ChartViewedPart {
-        var next = part
-        next.barCount = max(8, min(4_000, Int((Double(part.barCount) * pow(1.5, -Double(delta))).rounded())))
-        guard !part.followsNewest,
-              let request = tradeChartRequest(symbol: part.subject.symbol, instance: instance, visibleCount: part.barCount) else { return next }
-        let bars = chartSeries(request, quote: nil).bars
-        guard let range = part.range(in: bars) else { return next }
-        let lower = max(0, (range.lowerBound + range.upperBound + 1 - next.barCount) / 2)
-        next.firstBar = bars[min(lower, bars.count - 1)].timestamp
-        next.followsNewest = lower + next.barCount >= bars.count
-        return next
     }
 
     public func setTradeChartExtendedHours(_ enabled: Bool) {
@@ -1765,6 +1827,8 @@ extension KeelStore {
         let series: ChartSeries
         var bars: [Bar] { series.bars }
         let frame: ChartFrame
+        /// Where somebody has moved the chart to; `nil` shows the newest candles.
+        let part: ChartPart?
         let plotWidth: Double
         let plotHeight: Double
         let frameHeight: Double
@@ -1802,7 +1866,7 @@ extension KeelStore {
         let fw = max(80.0, totalW - TradeChartViewModel.axisWidthPoints)
         let fh = max(40.0, plotH - TradeChartViewModel.timeAxisHeightPoints)
 
-        let part = viewedPart(of: inst, symbol: symbol)
+        let viewedPart = viewedPart(of: inst, symbol: symbol)
         let wantCount = Self.fittingBarCount(plotWidth: fw, interval: spec.barInterval, zoomLevel: inst.zoomLevel)
         let series = tradeChartRequest(symbol: symbol, instance: inst, visibleCount: wantCount)
             .map { chartSeries($0, quote: quote) } ?? .waiting
@@ -1812,9 +1876,10 @@ extension KeelStore {
         let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: bars, schedule: schedule) ?? -1
         let fromIndex: Int
         let toIndex: Int?
-        if let viewed = part?.range(in: bars) {
-            fromIndex = viewed.lowerBound
-            toIndex = viewed.upperBound
+        let part = viewedPart?.part(in: bars)
+        if let part {
+            fromIndex = min(max(0, Int(floor(part.left + 1e-6))), bars.count - 1)
+            toIndex = min(max(fromIndex, Int(ceil(part.right - 1e-6)) - 1), bars.count - 1)
         } else if spec.isRangePreset || spec.isFullHistoryRange {
             fromIndex = 0
             toIndex = nil
@@ -1830,7 +1895,7 @@ extension KeelStore {
         let visible = bars.isEmpty ? [] : bars[fromIndex...(toIndex ?? bars.count - 1)]
         let scalePrices = includePrices + Self.pricesInReach(pricesIfNear, of: visible)
         var options = ChartFrameOptions(
-            showVolume: tradeChartState.showVolume,
+            showVolume: showsChartVolume(forSymbol: symbol),
             movingAverages: mas,
             includePrices: scalePrices,
             fromIndex: fromIndex,
@@ -1845,6 +1910,9 @@ extension KeelStore {
             schedule: schedule
         )
         options.writesPaths = false
+        options.part = part
+        options.namesTimesToCome = true
+        options.today = chartToday(schedule)
         let frame = ChartGeometry.frame(
             bars: bars,
             box: ChartBox(x: 0.0, y: 0.0, width: fw, height: fh),
@@ -1855,6 +1923,7 @@ extension KeelStore {
             schedule: schedule,
             series: series,
             frame: frame,
+            part: part,
             plotWidth: fw,
             plotHeight: plotH,
             frameHeight: fh,
@@ -1962,7 +2031,8 @@ extension KeelStore {
         guard shown > 0, shown >= instance.shownBarCountBeforeOlder + instance.olderBarCount
             || market.mayHaveOlderBars(chartSeriesKey(request)) else { return }
         if instance.olderBarCount == 0 { instance.shownBarCountBeforeOlder = shown }
-        instance.olderBarCount += count
+        // One screen of them, however many a screen has now.
+        instance.olderBarCount += max(count, viewedPart(of: instance, symbol: navigation.activeSymbol)?.barCount ?? 0)
         tradeChartState.instancesById[instanceId] = instance
         var older = request
         older.olderCount = instance.olderBarCount
@@ -2324,6 +2394,7 @@ extension KeelStore {
             gallery: gallery
         )
         model.scalePrices = computed.scalePrices
+        model.part = computed.part
         model.closeBefore = computed.series.closeBefore
         model.barsBefore = computed.series.barsBefore
         model.historyNote = computed.bars.isEmpty ? nil : seriesMessage
@@ -2334,8 +2405,9 @@ extension KeelStore {
     // MARK: - Pointer
 
     /// The chart with the crosshair at the pointer and the bar there in the readout. No other view is told: nothing else changes.
-    public func pointAtTradeChart(x: Double, y: Double, in model: TradeChartViewModel) -> TradeChartViewModel {
-        guard let cross = chartCrosshair(x: x, y: y, bars: model.bars, frame: model.frame, plotWidth: model.plotWidth) else { return model }
+    /// `barIndex` is the candle that the canvas found: under a gesture it stands elsewhere than in the frame of `model`.
+    public func pointAtTradeChart(x: Double, y: Double, barIndex: Int? = nil, in model: TradeChartViewModel) -> TradeChartViewModel {
+        guard let cross = chartCrosshair(x: x, y: y, barIndex: barIndex, bars: model.bars, frame: model.frame, plotWidth: model.plotWidth) else { return model }
         let wall = EasternWallTime(date: model.bars[cross.barIndex].timestamp)
         tradeChartState.hover = ChartHoverState(
             instanceId: model.instanceId, x: x, y: y, barIndex: cross.barIndex, date: wall.calendarDate,
@@ -2355,14 +2427,15 @@ extension KeelStore {
     }
 
     private func chartCrosshair(
-        x: Double, y: Double, bars: [Bar], frame: ChartFrame, plotWidth: Double
+        x: Double, y: Double, barIndex: Int? = nil, bars: [Bar], frame: ChartFrame, plotWidth: Double
     ) -> TradeChartCrosshairViewModel? {
         let cross = ChartGeometry.crosshair(in: frame, px: x, py: y)
-        guard bars.indices.contains(cross.barIndex) else { return nil }
-        let bar = bars[cross.barIndex]
+        let index = barIndex ?? cross.barIndex
+        guard bars.indices.contains(index) else { return nil }
+        let bar = bars[index]
         let hSegment = cross.isInsidePlot ? "M0 \(ChartGeometry.snap(cross.y))H\(ChartGeometry.snap(plotWidth))" : ""
         return TradeChartCrosshairViewModel(
-            barIndex: cross.barIndex,
+            barIndex: index,
             x: cross.x,
             y: cross.y,
             price: cross.price,
@@ -2390,7 +2463,7 @@ extension KeelStore {
             lowText: numbers.low,
             closeText: numbers.close,
             changeSummaryText: numbers.changeSummary,
-            volumeText: numbers.volume,
+            volumeText: chartContract(forSymbol: symbol)?.kind == .index ? "" : numbers.volume,
             direction: numbers.direction,
             tone: tone,
             colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
@@ -3631,7 +3704,7 @@ extension KeelStore {
             for: day, interval: interval, yearOfNow: EasternWallTime(date: now).calendarDate.year, localeIdentifier: localizer.language.localeIdentifier
         ) ?? chartDayLabel(day)
         if interval.isIntraday || (interval.durationSeconds ?? 60) < 60 {
-            return "\(dayLabel) \u{00B7} \(explained("\(ChartGeometry.clockLabel(wall, interval: interval)) ET"))"
+            return "\(dayLabel) \u{00B7} \(localizer.format("ticket.when.time", ChartGeometry.spanLabel(wall, interval: interval, schedule: chartSchedule(forSymbol: navigation.activeSymbol))))"
         }
         return dayLabel
     }

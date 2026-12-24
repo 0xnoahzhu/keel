@@ -547,6 +547,15 @@ public struct ChartCanvasModel: Sendable, Hashable, Codable {
     public var toolOverlay: ChartToolOverlay?
 
     public var visibleRange: ClosedRange<Int>?
+    /// The part in view with fractions of a candle; it goes before `visibleRange` (`A119`).
+    public var part: ChartPart?
+    /// So many candles a double click on the axis of time gives back; without it all that `visibleRange` names.
+    public var automaticCount: Double?
+    /// The trade date of now. A chart whose newest candle is of another day says which.
+    public var today: TradeDate?
+    /// The button that fits the prices again, and what it says when the pointer rests on it.
+    public var fitPricesTitle = "Auto"
+    public var fitPricesTooltip: String?
     public var gapRightBars: Double?
     public var includePrices: [Double]
 

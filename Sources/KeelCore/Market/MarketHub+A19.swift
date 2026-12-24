@@ -504,7 +504,24 @@ extension KeelStore {
                 schedule: market.facts(underlying).value?.schedule ?? .usEquities
             )
         }
-        return .ready(Array(bars.suffix(series.count)), asOf: asOf)
+        return .ready(Array(bars.suffix(series.count + olderOrderChartCount(series.key))), asOf: asOf)
+    }
+
+    private func olderOrderChartCount(_ key: MarketBarSeriesKey) -> Int {
+        trading.orderChartOlder.flatMap { $0.key == key ? $0.count : nil } ?? 0
+    }
+
+    /// Somebody moves the small chart to its oldest candles: older ones join there, as on Trade (`A119`).
+    public func showOlderOrderChartBars(of underlying: Contract) {
+        let series = orderChartSeries(of: underlying)
+        let older = olderOrderChartCount(series.key)
+        let available = market.bars(series.key).value?.count ?? 0
+        // Those asked for last time are on their way, or there are no older ones.
+        guard available > 0, available >= series.count + older || market.mayHaveOlderBars(series.key) else { return }
+        trading.orderChartOlder = (series.key, older + series.count)
+        let missing = 2 * series.count + older - available
+        if missing > 0 { market.loadOlder(series.key, count: missing) }
+        notifyT16StateChanged()
     }
 
     /// The close of the bar before the first one the small chart shows, when it is known.

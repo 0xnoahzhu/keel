@@ -1528,7 +1528,7 @@ extension KeelStore {
             let want = Self.fittingBarCount(plotWidth: fw, interval: effectiveIv.barInterval, zoomLevel: 0)
             let fromIdx = max(0, bars.count - want)
             var opts = ChartFrameOptions(
-                showVolume: tradeChartState.showVolume,
+                showVolume: showsChartVolume(forSymbol: symbol),
                 movingAverages: settings.showMovingAverages ? tradeChartState.enabledMovingAverages : [],
                 fromIndex: fromIdx,
                 gapRight: 3.0,
@@ -1831,6 +1831,8 @@ public struct ChartTileContext: Sendable, Hashable {
     /// The session outside regular hours, for the head of the tile.
     public let sessionTag: String?
     public let lines: [ChartTilePriceLine]
+    /// The trade date of now, for candles of an earlier one.
+    public var today: TradeDate?
 
     public init(
         previousClose: Double?,
@@ -2000,13 +2002,15 @@ extension KeelStore {
         let moment = replayEngine.moment
         let session = schedule.session(at: moment.isLive ? clock.now : moment.timestamp)
         let quote = chartQuote(forSymbol: tile.symbol)
-        return ChartTileContext(
+        var context = ChartTileContext(
             previousClose: quote?.previousClose,
             lastPrice: quote?.last,
             schedule: schedule,
             sessionTag: session == .regular ? nil : phraseBook.sessionName(session),
             lines: tile.renderMode == .detailedCandles ? chartTilePriceLines(symbol: tile.symbol) : []
         )
+        context.today = chartToday(chartSchedule(forSymbol: tile.symbol))
+        return context
     }
 
     /// Keeps the lens on this tile (`Pin Lens Here`).

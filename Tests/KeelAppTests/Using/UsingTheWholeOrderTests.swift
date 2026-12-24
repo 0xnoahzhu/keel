@@ -251,22 +251,23 @@ struct UsingTheWholeOrderTests {
             let chart = try #require(user.sight.views(of: OrderLeftChartAndBookView.self).first as? OrderLeftChartAndBookView)
             #expect(await user.waits { chart.chartCanvasView.model.bars.count > 12 })
             let plot = Double(chart.bounds.width) - 16 - 54
-            let shown = chart.chartCanvasView.model.bars
+            let all = chart.chartCanvasView.model.bars
+            let shown = all[try #require(chart.chartCanvasView.shownBars)]
             #expect(shown.count == Int((plot / 4.2).rounded()))
             #expect(abs(plot / Double(shown.count) - 4.2) < 0.05)
             // The last ones: the newest candle is there.
             #expect(shown.last?.close == user.draft.flatMap { user.store.quote(for: $0.contract)?.last })
             // The line of the draft lies on the scale, also far from the candles.
             #expect(chart.chartCanvasView.model.includePrices.contains { $0 == user.draft?.limitPrice })
-            #expect(chart.chartCanvasView.model.averages.allSatisfy { $0.customValues?.count == shown.count })
+            #expect(chart.chartCanvasView.model.averages.allSatisfy { $0.customValues?.count == all.count })
             // In every interval that the chart goes through, also those of which Trade keeps few.
             for interval in ["15m", "1h", "D", "1m"] {
                 let button = try #require(chart.subviews.first { $0 is KeelButton && !$0.isHidden })
                 try await user.click(.view(button))
                 #expect(chart.selectedIntervalId == interval)
                 let width = interval == "D" ? 5.5 : interval == "1m" ? 3.5 : 4.2
-                #expect(await user.waits { chart.chartCanvasView.model.bars.count == Int((plot / width).rounded()) },
-                        "\(interval): \(chart.chartCanvasView.model.bars.count)")
+                #expect(await user.waits { chart.chartCanvasView.shownBars?.count == Int((plot / width).rounded()) },
+                        "\(interval): \(String(describing: chart.chartCanvasView.shownBars))")
             }
         }
     }

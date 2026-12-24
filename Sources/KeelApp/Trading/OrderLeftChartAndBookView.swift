@@ -58,7 +58,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     private var endsNow = true
     private var currentDecimals: Int = 2
     private var currentInterval: BarInterval = .minute5
-    private var hoveredBarIndex: Int?
+    private(set) var hoveredBarIndex: Int?
     private(set) var pinnedBarIndex: Int?
     public struct OptionQuoteRow: Sendable, Hashable {
         public let title: String
@@ -91,6 +91,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
 
     private var lastStoreRef: KeelStore?
     private var lastContract: Contract?
+    /// The stock whose candles stand there, also for an option.
+    private var shownContract: Contract?
     private var lastTicketChart: TicketChartSection?
     private var lastFallbackCornerNote: String?
     private var lastOptionRows: [OptionQuoteRow]?
@@ -123,6 +125,11 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             self?.cycleChartInterval()
         }
 
+        chartCanvasView.keepsUserViewport = true
+        chartCanvasView.onViewportChange = { [weak self] viewport in
+            guard let self, viewport.needsOlder, let store = self.lastStoreRef, let contract = self.shownContract else { return }
+            store.showOlderOrderChartBars(of: contract)
+        }
         chartCanvasView.onHover = { [weak self] event in
             guard let self else { return }
             self.hoveredBarIndex = event?.barIndex
@@ -211,6 +218,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let stockContract = store.market.facts(underlyingSymbol).value?.contract
             ?? store.equityOrIndexContract(forSymbol: underlyingSymbol)
             ?? contract
+        shownContract = stockContract
         let stockQuote = store.quote(for: stockContract)
         let dp = store.chartDecimals(forSymbol: underlyingSymbol)
         self.currentDecimals = dp
@@ -238,18 +246,20 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             (bars, lacksEnd, endsNow) = moved
             if lacksEnd { seriesNote = store.historyEndNote(lastBar: bars.last, of: stockContract) }
         }
-        // The last candles, as many as fit at the width that Trade gives them; the ones before them only feed the averages.
+        // The last candles, as many as fit at the width that Trade gives them; whoever moves the chart comes to the ones before them.
         shownBarCount = store.orderChartBarCount(plotWidth: chartPlotWidth)
         let averages = (store.settings.showMovingAverages ? [20, 50] : []).map { period in
-            ChartAverageSpec(
-                id: "ma-\(period)", period: period, customValues: Array(KeptIndicators.ma(bars, period: period).suffix(shownBarCount))
-            )
+            ChartAverageSpec(id: "ma-\(period)", period: period, customValues: KeptIndicators.ma(bars, period: period))
         }
-        bars = Array(bars.suffix(shownBarCount))
-        // A pinned candle stays the same one while new ones push it to the left.
-        if let pin = pinnedBarIndex, currentBars.indices.contains(pin) {
-            let pinned = currentBars[pin].timestamp
-            pinnedBarIndex = bars.firstIndex { $0.timestamp == pinned }
+        // A pinned candle stays the same one while older ones join on its left, and so does the one under the pointer.
+        if currentBars.first?.timestamp != bars.first?.timestamp {
+            func same(_ index: Int?) -> Int? {
+                guard let index, currentBars.indices.contains(index) else { return nil }
+                let moment = currentBars[index].timestamp
+                return bars.firstIndex { $0.timestamp == moment }
+            }
+            pinnedBarIndex = same(pinnedBarIndex)
+            hoveredBarIndex = same(hoveredBarIndex)
         }
         self.currentBars = bars
         self.closeBeforeFirstBar = store.orderChartCloseBefore(bars, of: stockContract)
@@ -405,7 +415,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         ]
         let priceStep = store.priceStep(of: stockContract, at: max(0.01, lastPrice))
 
-        chartCanvasView.model = ChartCanvasModel(
+        var model = ChartCanvasModel(
             bars: bars,
             interval: spec.barInterval,
             decimals: dp,
@@ -427,10 +437,15 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             lines: taggedLines,
             shadedZones: shadedZones,
             pinnedBar: pinnedBarIndex.map { ChartPinnedBar(barIndex: $0) },
+            visibleRange: bars.isEmpty ? nil : max(0, bars.count - shownBarCount)...(bars.count - 1),
             includePrices: includePrices,
             cornerNote: seriesNote ?? ticketChart?.cornerNote ?? fallbackCornerNote,
             accessibilitySummary: ([underlyingSymbol] + spokenLines).filter { !$0.isEmpty }.spokenList()
-        ).withDates(inLocale: localizer.language.localeIdentifier)
+        )
+        model.today = store.chartToday(schedule)
+        model.fitPricesTitle = localizer.string("chart.fitPrices")
+        model.fitPricesTooltip = localizer.string("chart.tip.fitPrices")
+        chartCanvasView.model = model.withDates(inLocale: localizer.language.localeIdentifier)
 
         // 3. Configure chart header & OHLC readout
         let shownPrice = stockQuote?.closeWithoutTrade ?? lastPrice
@@ -589,7 +604,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         )
         let wall = EasternWallTime(date: bar.timestamp)
         let timeStr = currentInterval.isIntraday
-            ? KeelFormat.timeOfDay(minute: wall.minuteOfDay)
+            ? ChartGeometry.spanLabel(wall, interval: currentInterval, schedule: chartCanvasView.model.schedule)
             : wall.calendarDate.shortLabel
         let chgStr = (ro.open == KeelFormat.emDash) ? "" : ro.changeSummary
         let tone: TradingTone = ro.direction > 0 ? .up : (ro.direction < 0 ? .down : .neutral)
@@ -609,7 +624,12 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     // MARK: - Layout & Dividers
 
     /// The order window closed: the next one begins with the latest candle, for the same stock too (A111).
-    func forgetPinnedCandle() { pinnedBarIndex = nil }
+    func forgetPinnedCandle() {
+        pinnedBarIndex = nil
+        // Nobody says that the pointer left a window that closed under it.
+        chartCanvasView.simulateHoverExit()
+        chartCanvasView.resetViewport()
+    }
 
     override public func layout() {
         super.layout()

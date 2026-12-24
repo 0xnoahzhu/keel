@@ -374,6 +374,8 @@ public final class KeelStore {
     var shownInLog: LogFields?
     /// While a person moves or zooms the main chart: every other change of its range is one of Keel.
     var isRangeSetByPerson = false
+    /// The chart has asked for older candles and still moves: its place gets its line in the log when it rests.
+    var isChartUnderGesture = false
     var alertsInLog: [String: AlertMeasurement] = [:]
     var positionsInLog: (since: Date, quantities: [String: Decimal])?
 

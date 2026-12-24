@@ -32,6 +32,8 @@ public struct TradingWorkspace: Sendable {
     var cancelAlertRestsOn: TradeDate?
     /// The interval of the small chart in the order window.
     public internal(set) var orderChartIntervalId = "5m"
+    /// The candles that were asked for on its left, and the series they belong to (`A119`).
+    var orderChartOlder: (key: MarketBarSeriesKey, count: Int)?
     /// The questions IB's option model was asked last, each with the price of the underlying it was asked at.
     var modelAsks: [OptionModelQuestion: OptionModelAsk] = [:]
     /// The hours that the contracts of the chains came with, read once (`A113`).

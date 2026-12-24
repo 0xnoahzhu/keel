@@ -52,7 +52,7 @@ public final class TradePageViewController: NSViewController {
     private var dragTargetsByLineId: [String: ChartDraggableTagTarget] = [:]
     private var observerToken: UUID?
     private var isUpdatingFromCanvasHover = false
-    private var lastProjectedBox: ChartBox = ChartBox(x: 0, y: 0, width: 860, height: 420)
+    private(set) var lastProjectedBox: ChartBox = ChartBox(x: 0, y: 0, width: 860, height: 420)
     private var lastProjectedStoreVersion: UInt64 = .max
     private var lastProjectedWidth: CGFloat = -1
     private var lastProjectedHeight: CGFloat = -1
@@ -274,7 +274,9 @@ public final class TradePageViewController: NSViewController {
             if let ev = hoverEvent {
                 // The canvas moves its crosshair itself; of everything else only the readout follows.
                 guard let shown = self.currentChartViewModel else { return }
-                let next = self.store.pointAtTradeChart(x: Double(ev.locationInView.x), y: Double(ev.locationInView.y), in: shown)
+                let next = self.store.pointAtTradeChart(
+                    x: Double(ev.locationInView.x), y: Double(ev.locationInView.y), barIndex: ev.barIndex, in: shown
+                )
                 self.currentChartViewModel = next
                 if next.readout != shown.readout { self.chartReadoutView.displayModel = ChartReadoutDisplayModel(next.readout) }
             } else {
@@ -287,9 +289,7 @@ public final class TradePageViewController: NSViewController {
             guard let self else { return }
             if let ev = pinEvent {
                 // The chart stays where it is, also when the pinned bar leaves on the left one day.
-                if let range = self.chartCanvasView.model.visibleRange {
-                    self.store.viewTradeChart(range, of: self.chartCanvasView.model.bars, in: self.lastProjectedBox)
-                }
+                self.store.viewTradeChart(self.chartCanvasView.shownPart, of: self.chartCanvasView.model.bars, in: self.lastProjectedBox)
                 var inst = self.store.tradeChartState.instance()
                 inst.pinnedBar = PinnedBarAnchor(bar: ev.bar)
                 self.store.tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = inst
@@ -302,8 +302,13 @@ public final class TradePageViewController: NSViewController {
 
         chartCanvasView.onViewportChange = { [weak self] viewport in
             guard let self else { return }
-            self.store.viewTradeChart(viewport.visibleRange, of: self.chartCanvasView.model.bars, in: self.lastProjectedBox)
+            self.store.viewTradeChart(
+                viewport.part, of: self.chartCanvasView.model.bars, in: self.lastProjectedBox,
+                isAtRest: viewport.isAtRest, needsOlder: viewport.needsOlder
+            )
         }
+
+        chartCanvasView.onBackToNewest = { [weak self] in self?.store.showNewestTradeChartBars() }
 
         chartCanvasView.onLineDragChanged = { [weak self] dragEvent in
             guard let self, let target = self.dragTargetsByLineId[dragEvent.lineId] else { return }
@@ -722,7 +727,7 @@ public final class TradePageViewController: NSViewController {
             countdownText: vm.lastPriceTag?.countdownOrStatusText,
             isFrozen: vm.quoteHeader.isFrozen,
             averages: mas,
-            showsVolume: store.tradeChartState.showVolume,
+            showsVolume: store.showsChartVolume(forSymbol: vm.symbol),
             volumeProfile: vpSpec,
             lines: taggedLines,
             shadedZones: shadedZones,
@@ -739,6 +744,11 @@ public final class TradePageViewController: NSViewController {
         )
         model.lastPriceTooltip = vm.lastPriceTag?.tooltip
         model.barsBefore = vm.barsBefore
+        model.part = vm.part
+        model.automaticCount = store.automaticTradeChartCount(in: lastProjectedBox)
+        model.today = store.chartToday(schedule)
+        model.fitPricesTitle = loc.string("chart.fitPrices")
+        model.fitPricesTooltip = loc.string("chart.tip.fitPrices")
         model.clearToolTooltip = loc.string("chart.tip.clearDrawing")
         model.dropChangeTooltip = loc.string("chart.tip.dropChange")
         return model.withDates(inLocale: loc.language.localeIdentifier)

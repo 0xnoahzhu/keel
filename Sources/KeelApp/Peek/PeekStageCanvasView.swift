@@ -198,9 +198,9 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
         let gridColor = theme.text.withAlphaComponent(isDark ? 0.07 : 0.075)
         strokeSVGPaths(stage.gridPaths, offsetX: ox, in: ctx, color: gridColor, lineWidth: 1.0)
 
-        // 4. Dotted session & day separators (`qp-seam`)
+        // 4. Where a session or a day begins: quiet and solid like the grid, for dashes belong to the pointer and to prices (`A119`)
         let seamColor = theme.text.withAlphaComponent(0.17)
-        strokeSVGPaths(stage.separatorPaths, offsetX: ox, in: ctx, color: seamColor, lineWidth: 1.0, dashes: [2.0, 3.0])
+        strokeSVGPaths(stage.separatorPaths, offsetX: ox, in: ctx, color: gridColor, lineWidth: 1.0)
 
         // 5. Horizontal level lines & ghost continuations (`qp-lv`, `qx-pair`, `qx-zero`)
         drawHorizontalLevels(in: ctx, offsetX: ox, seamColor: seamColor)

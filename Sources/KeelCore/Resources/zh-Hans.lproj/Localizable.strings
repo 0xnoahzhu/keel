@@ -5360,3 +5360,7 @@
 "detail.tapeOfNow" = "逐笔成交不回放：这是现在的成交。";
 "detail.tapeNotRecordedReplay" = "Keel 不记录历史逐笔成交，此处显示今日数据。";
 "trade.moreTools" = "更多图表工具";
+
+/* A119 */
+"chart.fitPrices" = "自动";
+"chart.tip.fitPrices" = "让价格范围贴合当前可见的 K 线";

@@ -285,8 +285,10 @@ internal enum ChartOverlays {
         let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         let tagHeight: CGFloat = 20.0
         let tagPitch: Double = 20.0
-        // On daily and longer charts the newest candles stay in sight: the tags stand at the left end (`A102`, point 3).
-        let tagsAreAtLeft = !model.interval.isIntraday && [.full, .tile, .order].contains(layout.style)
+        // On daily and longer charts the newest candles stay in sight: the tags stand at the left end (`A102`, point 3), and so they do
+        // where somebody has gone back and other candles stand at the right edge (`A119`).
+        let isPagedBack = frame.visibleCount > 0 && frame.toIndex < model.bars.count - 1
+        let tagsAreAtLeft = (!model.interval.isIntraday || isPagedBack) && [.full, .tile, .order].contains(layout.style)
         let noteRoom = tagsAreAtLeft && frame.volumeBox == nil && model.cornerNote?.isEmpty == false ? 24.0 : 0.0
         var resolvedPlotLines: [ResolvedPlotLineOverlay] = []
 
@@ -570,8 +572,9 @@ internal enum ChartOverlays {
                     if c.isInsidePlot && !layout.isCompactSparkTile {
                         crosshairPricePillInput = (y: c.y, label: c.priceLabel)
                     }
-                    if !layout.isCompactSparkTile, layout.timeAxisRect.height >= 16.0, model.bars.indices.contains(c.barIndex) {
-                        let tText = explicitTime ?? defaultCrosshairTimeLabel(bar: model.bars[c.barIndex], model: model)
+                    if !layout.isCompactSparkTile, layout.timeAxisRect.height >= 16.0,
+                       let start = ChartGeometry.candleStart(bars: model.bars, at: c.slot, interval: model.interval, schedule: model.schedule) {
+                        let tText = explicitTime ?? defaultCrosshairTimeLabel(start: start, model: model)
                         crosshairTimePill = makeTimeAxisCrosshairPill(text: tText, centerX: ChartMath.cg(c.x), timeAxisRect: layout.timeAxisRect)
                     }
                 }
@@ -593,7 +596,7 @@ internal enum ChartOverlays {
                     if !layout.isCompactSparkTile {
                         crosshairPricePillInput = (y: cy, label: KeelFormat.price(price, upTo: model.decimals))
                         if layout.timeAxisRect.height >= 16.0, model.bars.indices.contains(bIdx) {
-                            let tText = explicitTime ?? defaultCrosshairTimeLabel(bar: model.bars[bIdx], model: model)
+                            let tText = explicitTime ?? defaultCrosshairTimeLabel(start: EasternWallTime(date: model.bars[bIdx].timestamp), model: model)
                             crosshairTimePill = makeTimeAxisCrosshairPill(text: tText, centerX: ChartMath.cg(cx), timeAxisRect: layout.timeAxisRect)
                         }
                     }
@@ -721,7 +724,7 @@ internal enum ChartOverlays {
             )
         }
 
-        let pointerPriceRect = crosshairPricePillInput.map {
+        var pointerPriceRect = crosshairPricePillInput.map {
             CGRect(x: layout.priceAxisRect.minX + 2.0, y: ChartMath.cg($0.y) - 9.0, width: max(0, layout.priceAxisRect.width - 4.0), height: 18.0)
         }
         var priceAxisTicks: [ResolvedAxisTick] = []
@@ -749,6 +752,10 @@ internal enum ChartOverlays {
         }
 
         // The pointer's price stands exactly at the pointer, over everything else on the axis.
+        // Where it would lie over the last price it stands beside it, on the plot, so that both can be read (`A119`).
+        if let last = resolvedLastTagRect, let own = pointerPriceRect, own.intersects(last), layout.priceAxisRect.width >= 28.0 {
+            pointerPriceRect = own.offsetBy(dx: -own.width - 4.0, dy: 0)
+        }
         if let cp = crosshairPricePillInput, let pointerPriceRect, layout.priceAxisRect.width >= 28.0 {
             let pill = ResolvedAxisPill(
                 id: "axis-crosshair-price",
@@ -2360,12 +2367,12 @@ internal enum ChartOverlays {
 
     // MARK: - Axis De-Collision & Utility Helpers
 
-    /// The width the price axis needs for its widest label: the prices of the visible bars, the last price and the lines
+    /// The width the price axis needs for its widest label: the prices of the candles, the last price and the lines
     /// that have a label there (`drawAxisPill` leaves 2 pt around a label and 4 pt inside).
     static func priceAxisWidthNeeded(model: ChartCanvasModel, style: ChartStyle) -> CGFloat {
-        let indices = model.bars.indices
-        let shown = model.visibleRange.map { indices.clamped(to: max(0, $0.lowerBound)..<max(0, $0.upperBound) + 1) } ?? indices
-        let highest = model.bars[shown].map(\.high).filter(\.isFinite).max()
+        // Of all candles and not only those in view: an axis that grew under a moving chart would push it aside (`A119`).
+        var highest: Double?
+        for bar in model.bars where bar.high.isFinite && bar.high > (highest ?? -.infinity) { highest = bar.high }
         let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         func width(_ price: Double, lead: CGFloat) -> CGFloat {
             KeelTypography.measureSingleLine(KeelFormat.price(price, upTo: model.decimals), font: font).width + lead
@@ -2465,9 +2472,8 @@ internal enum ChartOverlays {
         )
     }
 
-    private static func defaultCrosshairTimeLabel(bar: Bar, model: ChartCanvasModel) -> String {
-        let wall = EasternWallTime(date: bar.timestamp)
-        let yearOfNow = EasternWallTime(date: model.bars.last?.timestamp ?? bar.timestamp).calendarDate.year
+    private static func defaultCrosshairTimeLabel(start wall: EasternWallTime, model: ChartCanvasModel) -> String {
+        let yearOfNow = (model.today ?? model.bars.last.map { EasternWallTime(date: $0.timestamp).calendarDate } ?? wall.calendarDate).year
         let day = CandleDateWords.text(
             for: wall.calendarDate, interval: model.interval, yearOfNow: yearOfNow, localeIdentifier: model.dateLocaleIdentifier
         ) ?? ChartDateWords(localeIdentifier: model.dateLocaleIdentifier).withWeekday(wall.calendarDate)
@@ -2475,7 +2481,7 @@ internal enum ChartOverlays {
         case .day1, .week1, .month1, .quarter1, .year1:
             return day
         default:
-            return "\(day) \u{00B7} \(ChartGeometry.clockLabel(wall, interval: model.interval))"
+            return "\(day) \u{00B7} \(ChartGeometry.spanLabel(wall, interval: model.interval, schedule: model.schedule))"
         }
     }
 

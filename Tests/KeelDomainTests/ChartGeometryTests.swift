@@ -235,7 +235,9 @@ struct ChartGeometryTests {
 
         if options.mode == .candles {
             let bodies = frame.paths.upBodies + frame.paths.downBodies
-            #expect(bodies.count == frame.visibleCount)
+            // A candle narrower than three points is a line from its low to its high (`A119`).
+            #expect(bodies.count == (frame.step < 3 ? 0 : frame.visibleCount))
+            if frame.step < 3 { #expect((frame.paths.upWicks + frame.paths.downWicks).count == frame.visibleCount) }
             for body in bodies {
                 #expect(body.height >= 1.0 - 1e-6)
                 #expect(abs(body.width - ChartGeometry.round1(frame.barWidth)) <= 0.06)

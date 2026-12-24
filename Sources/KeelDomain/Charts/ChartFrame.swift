@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// Axis-aligned rectangle in framework-free chart points (`CHART-KIT-SPEC.md`).
 public struct ChartBox: Sendable, Hashable, Codable {
@@ -120,6 +119,12 @@ public struct ChartFrameOptions: Sendable, Hashable, Codable {
     /// Whether the frame also has its candles and averages as the path texts of the prototype. A chart that is drawn has no use for
     /// them, and they cost more than all the rest.
     public var writesPaths = true
+    /// The part in view, with fractions of a candle; it goes before `fromIndex`, `toIndex` and, but for the limit, `gapRight` (`A119`).
+    public var part: ChartPart?
+    /// Behind the newest candle the axis goes on with the times to come.
+    public var namesTimesToCome = false
+    /// The trade date of now, for a chart whose newest candle is of another day.
+    public var today: TradeDate?
 
     public init(
         showVolume: Bool = true,
@@ -133,7 +138,7 @@ public struct ChartFrameOptions: Sendable, Hashable, Codable {
         toIndex: Int? = nil,
         gapRight: Double = 2.0,
         maxBarWidth: Double = 14.0,
-        minStep: Double = 2.0,
+        minStep: Double = ChartPart.narrowestCandle,
         decimals: Int = 2,
         mode: ChartMode = .candles,
         previousClose: Double? = nil,
@@ -361,6 +366,12 @@ public struct ChartFrame: Sendable, Hashable, Codable {
     public let highMark: PriceExtremeMark
     public let lowMark: PriceExtremeMark
     public let lastMark: LastBarMark
+    /// The part in view as it is drawn, within the limits.
+    public internal(set) var part: ChartPart
+    /// How few and how many candles this plot takes; whoever moves the chart asks here.
+    public internal(set) var countLimits: ClosedRange<Double>
+    /// The scale that fits the candles in view; `minPrice` and `maxPrice` are never tighter.
+    public internal(set) var fittedPrices: ClosedRange<Double>
 
     internal let yTop: Double
     internal let priceScaleY: Double
@@ -411,6 +422,10 @@ public struct ChartFrame: Sendable, Hashable, Codable {
         self.highMark = highMark
         self.lowMark = lowMark
         self.lastMark = lastMark
+        let count = Double(Swift.max(1, visibleCount))
+        part = ChartPart(left: Double(Swift.max(0, fromIndex)), count: count)
+        countLimits = Swift.min(ChartPart.fewestCandles, count)...count
+        fittedPrices = Swift.min(minPrice, maxPrice)...Swift.max(minPrice, maxPrice)
     }
 
     // Aliases matching `CHART-KIT-SPEC.md` field names
@@ -428,7 +443,7 @@ public struct ChartFrame: Sendable, Hashable, Codable {
 
     /// Exact X coordinate of bar center `index`.
     public func x(forBarAt index: Int) -> Double {
-        plot.x + (Double(index - fromIndex) + 0.5) * step
+        plot.x + (Double(index) - part.left + 0.5) * step
     }
 
     /// Exact Y coordinate for `price`.
@@ -448,9 +463,11 @@ public struct ChartFrame: Sendable, Hashable, Codable {
     public func barIndex(atX px: Double) -> Int {
         guard visibleCount > 0, step > 0 else { return -1 }
         let clean = px.isFinite ? px : plot.x
-        let raw = fromIndex + Int(floor((clean - plot.x) / step))
-        return Swift.min(Swift.max(raw, fromIndex), toIndex)
+        return Swift.min(Swift.max(Int(floor(position(atX: clean))), fromIndex), toIndex)
     }
+
+    /// Where `px` stands, in candles and fractions of one.
+    public func position(atX px: Double) -> Double { step > 0 ? part.left + (px - plot.x) / step : part.left }
 }
 
 // MARK: - Overlay, Profile, Sparkline, Depth & Day-Axis Value Types
@@ -477,6 +494,8 @@ public struct ChartCrosshair: Sendable, Hashable, Codable {
     public let priceLabel: String
     public let isInsidePlot: Bool
     public let isInsideVolume: Bool
+    /// The place in the row of candles, also where none stands yet: behind the newest one it goes on counting (`A119`).
+    public internal(set) var slot: Int
 
     public init(
         barIndex: Int,
@@ -494,6 +513,7 @@ public struct ChartCrosshair: Sendable, Hashable, Codable {
         self.priceLabel = priceLabel
         self.isInsidePlot = isInsidePlot
         self.isInsideVolume = isInsideVolume
+        slot = barIndex
     }
 
     public var i: Int { barIndex }
@@ -766,10 +786,10 @@ public enum ChartGeometry: Sendable {
     /// Minimum horizontal inset in points between an X-axis label center and plot sides (`CHART-KIT-SPEC.md`).
     public static let minTimeEdgeInset: Double = 20.0
 
-    private static let intradayTickStridesSeconds: [Int] =
+    static let intradayTickStridesSeconds: [Int] =
         [5, 10, 15, 30] + [1, 2, 5, 10, 15, 30, 60, 120, 240, 360, 720].map { $0 * 60 }
     /// `"1:48:15 PM"` is wider than `"1:48"`.
-    private static let minSecondsTickGap = 84.0
+    static let minSecondsTickGap = 84.0
 
     // MARK: - Primary Chart Frame & Mini Frame
 
@@ -795,7 +815,7 @@ public enum ChartGeometry: Sendable {
             padTop: 4.0,
             padBottom: 4.0,
             gapRight: 0.0,
-            minStep: mode == .line ? 0.0 : 2.0,
+            minStep: mode == .line ? 0.0 : ChartPart.narrowestCandle,
             decimals: decimals,
             mode: mode,
             previousClose: previousClose
@@ -881,9 +901,9 @@ public enum ChartGeometry: Sendable {
         let rawPrice = frame.price(atY: clampedY)
         let factor = pow(10.0, Double(frame.decimals))
         let roundedPrice = (rawPrice * factor).rounded() / factor
-        let snappedX = barIdx < 0
-            ? min(max(cleanX, p.minX), p.maxX)
-            : frame.x(forBarAt: barIdx)
+        // Behind the newest candle the pointer stands on one that is still to come.
+        let slot = barIdx < 0 ? barIdx : max(barIdx, Int(floor(frame.position(atX: min(max(cleanX, p.minX), p.maxX) - 1e-6))))
+        let snappedX = min(max(barIdx < 0 ? cleanX : frame.x(forBarAt: slot), p.minX), p.maxX)
 
         let inX = px.isFinite && px >= p.minX && px <= p.maxX
         let hasBars = frame.visibleCount > 0 && barIdx >= 0
@@ -895,7 +915,7 @@ public enum ChartGeometry: Sendable {
             insideVol = false
         }
 
-        return ChartCrosshair(
+        var cross = ChartCrosshair(
             barIndex: barIdx,
             x: round1(snappedX),
             y: round1(clampedY),
@@ -904,6 +924,8 @@ public enum ChartGeometry: Sendable {
             isInsidePlot: insidePlot,
             isInsideVolume: insideVol
         )
+        cross.slot = slot
+        return cross
     }
 
     /// `"1:48 PM"`, and `"1:48:05 PM"` where bars are shorter than a minute.
@@ -918,7 +940,8 @@ public enum ChartGeometry: Sendable {
         bars: [Bar],
         at index: Int,
         closeBefore: Double? = nil,
-        decimals: Int = 2
+        decimals: Int = 2,
+        schedule: SessionSchedule = .usEquities
     ) -> BarReadout {
         let dp = max(0, min(8, decimals))
         guard bars.indices.contains(index) else {
@@ -956,7 +979,7 @@ public enum ChartGeometry: Sendable {
         case .year1:
             timeString = String(wall.calendarDate.year)
         default:
-            timeString = clockLabel(wall, interval: bar.interval)
+            timeString = spanLabel(wall, interval: bar.interval, schedule: schedule)
         }
 
         return BarReadout(
@@ -1645,50 +1668,6 @@ public enum ChartGeometry: Sendable {
         return NiceTickScale(step: step, ticks: generateTicks(min: minVal, max: maxVal, step: step))
     }
 
-    // MARK: - Time Axis
-
-    /// What the ticks, the days and the bands under the candles depend on: not on any price, so a tick changes none of it.
-    private struct TimeAxisKey: Equatable, Sendable {
-        struct Place: Equatable, Sendable {
-            let time: Date
-            let session: String?
-        }
-
-        let places: [Place]
-        /// The newest candle there is: dates and years are written where the chart shows another one.
-        let newest: Date?
-        let from: Int
-        let step: Double
-        let x: Double
-        let width: Double
-        let interval: BarInterval
-        let dayLabelStyle: ChartDayLabelStyle
-        let customDayLabels: [Int: String]
-        let schedule: SessionSchedule
-
-        init(bars: [Bar], from: Int, to: Int, step: Double, plot: ChartBox, options: ChartFrameOptions) {
-            places = bars[max(0, from - 1)...to].map { Place(time: $0.timestamp, session: $0.session) }
-            newest = bars.last?.timestamp
-            self.from = from
-            self.step = step
-            x = plot.x
-            width = plot.width
-            interval = options.interval ?? bars[from].interval
-            dayLabelStyle = options.dayLabelStyle
-            customDayLabels = options.customDayLabels
-            schedule = options.schedule
-        }
-    }
-
-    private struct TimeAxis: Sendable {
-        let ticks: [TimeTick]
-        let bands: [ChartSessionBand]
-        let separators: [ChartDaySeparator]
-    }
-
-    /// Those of the last charts, newest first: a page of small charts has a dozen, and the large one is worked out twice.
-    private static let timeAxes = Mutex<[(key: TimeAxisKey, axis: TimeAxis)]>([])
-
     private static func buildFrame(
         bars: [Bar],
         box: ChartBox,
@@ -1719,11 +1698,17 @@ public enum ChartGeometry: Sendable {
             : nil
 
         let gapR = max(0.0, options.gapRight.isFinite ? options.gapRight : (isMini ? 0.0 : 2.0))
-        let minStep = max(0.0, options.minStep.isFinite ? options.minStep : (isMini && lineMode ? 0.0 : 2.0))
+        let minStep = max(0.0, options.minStep.isFinite ? options.minStep : (isMini && lineMode ? 0.0 : ChartPart.narrowestCandle))
 
         let toIndex: Int
         var fromIndex: Int
-        if totalBars > 0 {
+        let limits = ChartPart.countLimits(barCount: totalBars, plotWidth: plotW, gapRight: gapR, narrowest: minStep)
+        let part = totalBars > 0 && plotW > 0 ? options.part?.within(limits, barCount: totalBars) : nil
+        if let part {
+            // A candle that the edge of the plot cuts is in view.
+            fromIndex = min(max(0, Int(floor(part.left + 1e-6))), totalBars - 1)
+            toIndex = min(max(fromIndex, Int(ceil(part.right - 1e-6)) - 1), totalBars - 1)
+        } else if totalBars > 0 {
             toIndex = min(max(options.toIndex ?? (totalBars - 1), 0), totalBars - 1)
             fromIndex = min(max(options.fromIndex ?? 0, 0), toIndex)
             if minStep > 0 && plotW > 0 {
@@ -1736,7 +1721,10 @@ public enum ChartGeometry: Sendable {
         }
 
         let visibleCount = totalBars > 0 ? (toIndex - fromIndex + 1) : 0
-        let step = plotW / max(Double(visibleCount) + gapR, 1.0)
+        let shown = part ?? ChartPart(left: Double(max(0, fromIndex)), count: max(Double(visibleCount) + gapR, 1.0))
+        let step = plotW / shown.count
+        // Narrower than this a candle is a line from its low to its high.
+        let isLines = !isMini && step < 3.0
         let maxBarW = max(1.0, options.maxBarWidth.isFinite ? options.maxBarWidth : 14.0)
         let barWidth = min(max(step * 0.68, 1.0), maxBarW)
 
@@ -1790,8 +1778,10 @@ public enum ChartGeometry: Sendable {
             pmax += eps
         }
 
-        let minPrice = pmin - (pmax - pmin) * 0.04
-        let maxPrice = pmax + (pmax - pmin) * 0.04
+        let fittedPrices = (pmin - (pmax - pmin) * 0.04)...(pmax + (pmax - pmin) * 0.04)
+        // No candle in view is ever cut: a scale that somebody has set is widened where it is tighter than the fit.
+        let minPrice = min(fittedPrices.lowerBound, shown.prices?.lowerBound ?? .infinity)
+        let maxPrice = max(fittedPrices.upperBound, shown.prices?.upperBound ?? -.infinity)
 
         let padT = max(0.0, options.padTop.isFinite ? options.padTop : (isMini ? 4.0 : 16.0))
         let padB = max(0.0, options.padBottom.isFinite ? options.padBottom : (isMini ? 4.0 : 8.0))
@@ -1803,7 +1793,7 @@ public enum ChartGeometry: Sendable {
         let plotBottom = plot.maxY
 
         func xAt(_ i: Int) -> Double {
-            plot.x + (Double(i - fromIndex) + 0.5) * step
+            plot.x + (Double(i) - shown.left + 0.5) * step
         }
         func yAt(_ price: Double) -> Double {
             let clean = price.isFinite ? price : ((minPrice + maxPrice) / 2.0)
@@ -1868,7 +1858,19 @@ public enum ChartGeometry: Sendable {
                 closePoints.append(closePt)
                 if writes { lineCoordParts.append("\(svgNumber(closePt.x)) \(svgNumber(closePt.y))") }
 
-                if !lineMode {
+                if !lineMode, isLines {
+                    var high = round1(yAt(bar.high)), low = round1(yAt(bar.low))
+                    if low - high < 1.0 { (high, low) = (round1((high + low) / 2 - 0.5), round1((high + low) / 2 + 0.5)) }
+                    let segment = VerticalSegment(index: i, x: round1(cx), y0: high, y1: low)
+                    let command = writes ? "M\(svgNumber(segment.x)) \(svgNumber(high))V\(svgNumber(low))" : ""
+                    if isUp {
+                        upWicks.append(segment)
+                        if writes { upWickParts.append(command) }
+                    } else {
+                        downWicks.append(segment)
+                        if writes { downWickParts.append(command) }
+                    }
+                } else if !lineMode {
                     var yt = yAt(isUp ? bar.close : bar.open)
                     var yb = yAt(isUp ? bar.open : bar.close)
                     if yb - yt < 1.0 {
@@ -2043,275 +2045,9 @@ public enum ChartGeometry: Sendable {
             }
         }
 
-        var xTicks: [TimeTick] = []
-        var bands: [ChartSessionBand] = []
-        var separators: [ChartDaySeparator] = []
-
-        let timeAxisKey = isMini || visibleCount == 0 || plot.width <= 0
-            ? nil : TimeAxisKey(bars: bars, from: fromIndex, to: toIndex, step: step, plot: plot, options: options)
-        if let timeAxisKey, let known = timeAxes.withLock({ $0.first { $0.key == timeAxisKey }?.axis }) {
-            (xTicks, bands, separators) = (known.ticks, known.bands, known.separators)
-        } else if let timeAxisKey {
-            let resolvedInterval = options.interval ?? bars[fromIndex].interval
-            let isIntraday = resolvedInterval.isIntraday
-            let barSeconds: Int
-            if isIntraday {
-                barSeconds = max(1, resolvedInterval.durationSeconds ?? inferredIntradaySeconds(bars))
-            } else {
-                barSeconds = 86_400
-            }
-
-            let firstWall = max(0, fromIndex - 1)
-            let wallTimes: [EasternWallTime] = (firstWall...toIndex).map { EasternWallTime(date: bars[$0].timestamp) }
-            func wallTime(_ idx: Int) -> EasternWallTime { wallTimes[idx - firstWall] }
-
-            // The date comes from the time of the candle, whatever day the broker counted from (`A74`).
-            let tradeDays = isIntraday ? wallTimes.map { options.schedule.tradeDate(wallTime: $0) } : wallTimes.map(\.calendarDate)
-            func tradeDayOf(_ idx: Int) -> TradeDate { tradeDays[idx - firstWall] }
-
-            func sessionOf(_ idx: Int) -> SessionKind {
-                if let raw = bars[idx].session, let parsed = SessionKind(rawValue: raw) {
-                    return parsed
-                }
-                return options.schedule.session(wallTime: wallTime(idx))
-            }
-
-            func dayText(for day: TradeDate) -> String { options.customDayLabels[day.epochDay] ?? day.shortLabel }
-
-            func nonIntradayLabel(_ idx: Int) -> String {
-                let d = wallTime(idx).calendarDate
-                if resolvedInterval == .year1 { return String(d.year) }
-                if resolvedInterval == .month1 || resolvedInterval == .quarter1 {
-                    let monthStr = d.shortLabel.split(separator: " ").first.map(String.init) ?? ""
-                    return "\(monthStr) \(d.year)"
-                }
-                // The first candle of a year names it.
-                if idx > 0, d.year != wallTime(idx - 1).calendarDate.year { return "\(CandleDateWords.monthName(d)) \(d.year)" }
-                return d.shortLabel
-            }
-
-            func majorGroup(_ idx: Int) -> String {
-                let d = wallTime(idx).calendarDate
-                if resolvedInterval == .year1 { return "" }
-                if resolvedInterval == .month1 || resolvedInterval == .quarter1 {
-                    return String(d.year)
-                }
-                return String(d.month)
-            }
-
-            func sessionOpen(forMinute m: Int, on date: TradeDate) -> Int {
-                let cuts = sessionCutMinutes(on: date, schedule: options.schedule)
-                var open = 0
-                for c in cuts where c <= m {
-                    open = c
-                }
-                return open
-            }
-
-            var everySeconds = 0
-            if isIntraday {
-                for strideCandidate in intradayTickStridesSeconds {
-                    if strideCandidate >= barSeconds
-                        && (Double(strideCandidate) * step) / Double(barSeconds)
-                            >= (strideCandidate < 60 ? minSecondsTickGap : minTimeTickGap) {
-                        everySeconds = strideCandidate
-                        break
-                    }
-                }
-            }
-
-            func secondOfDay(_ wall: EasternWallTime) -> Int { wall.minuteOfDay * 60 + wall.second }
-
-            func slot(_ wall: EasternWallTime) -> Int {
-                let s = secondOfDay(wall)
-                guard everySeconds > 0 else { return s }
-                let open = sessionOpen(forMinute: wall.minuteOfDay, on: wall.calendarDate) * 60
-                let base = (open % barSeconds != 0) ? open : 0
-                let bucket = Int(floor(Double(s - base) / Double(everySeconds)))
-                return base + bucket * everySeconds
-            }
-
-            func clockTick(_ wall: EasternWallTime) -> String {
-                everySeconds < 60
-                    ? KeelFormat.timeOfDay(minute: wall.minuteOfDay, second: wall.second)
-                    : shortClockLabel(minuteOfDay: wall.minuteOfDay)
-            }
-
-            struct TickCandidate {
-                let x: Double
-                let label: String
-                let isTurn: Bool
-                let barIndex: Int
-                let separatorIndex: Int?
-                var isMajor: Bool
-            }
-
-            let nonIntradayStride = max(1, Int(ceil(minTimeTickGap / max(1e-9, step))))
-            var anchor = fromIndex
-            var bandStart = -1
-            var candidates: [TickCandidate] = []
-
-            func makeBand(from startIdx: Int, to endIdx: Int, session: SessionKind) -> ChartSessionBand {
-                let xa = round1(xAt(startIdx) - step / 2.0)
-                let xb = round1(xAt(endIdx) + step / 2.0)
-                return ChartSessionBand(x: xa, width: round1(xb - xa), session: session)
-            }
-
-            for i in fromIndex...toIndex {
-                let xi = xAt(i)
-                let xr = round1(xi)
-                let hasPrev = i > 0
-                let isTurn: Bool
-                if hasPrev {
-                    if isIntraday {
-                        isTurn = tradeDayOf(i) != tradeDayOf(i - 1)
-                    } else {
-                        isTurn = majorGroup(i) != majorGroup(i - 1)
-                    }
-                } else {
-                    isTurn = false
-                }
-
-                var label = ""
-                if !isIntraday {
-                    if isTurn { anchor = i }
-                    if (i - anchor).isMultiple(of: nonIntradayStride) {
-                        label = nonIntradayLabel(i)
-                    }
-                } else if isTurn {
-                    label = dayText(for: tradeDayOf(i))
-                } else if everySeconds > 0 {
-                    if hasPrev {
-                        // At a weekend a trade date has more than one day: the same hour of another day is another tick.
-                        if slot(wallTime(i)) != slot(wallTime(i - 1)) || wallTime(i).calendarDate != wallTime(i - 1).calendarDate {
-                            label = clockTick(wallTime(i))
-                        }
-                    } else if slot(wallTime(i)) == secondOfDay(wallTime(i)) {
-                        label = clockTick(wallTime(i))
-                    }
-                }
-
-                var sepIdx: Int?
-                if isIntraday && isTurn && i > fromIndex {
-                    sepIdx = separators.count
-                    separators.append(
-                        ChartDaySeparator(
-                            x: round1(xi - step / 2.0),
-                            label: "",
-                            tradeDate: tradeDayOf(i)
-                        )
-                    )
-                }
-
-                let edgeInset = max(minTimeEdgeInset, Double(label.count) * 3.3)
-                if !label.isEmpty && xi >= plot.minX + edgeInset && xi <= plot.maxX - edgeInset {
-                    candidates.append(
-                        TickCandidate(
-                            x: xr,
-                            label: label,
-                            isTurn: isTurn,
-                            barIndex: i,
-                            separatorIndex: sepIdx,
-                            isMajor: false
-                        )
-                    )
-                }
-
-                if isIntraday {
-                    let sess = sessionOf(i)
-                    let extSession: SessionKind? = (sess != .regular && sess != .closed) ? sess : nil
-                    if bandStart >= 0 && extSession != sessionOf(bandStart) {
-                        bands.append(makeBand(from: bandStart, to: i - 1, session: sessionOf(bandStart)))
-                        bandStart = -1
-                    }
-                    if extSession != nil && bandStart < 0 {
-                        bandStart = i
-                    }
-                }
-            }
-
-            if bandStart >= 0 {
-                bands.append(makeBand(from: bandStart, to: toIndex, session: sessionOf(bandStart)))
-            }
-
-            // Two-pass right-to-left spacing so newest trade dates and sessions retain their labels.
-            var nextMajorX = Double.greatestFiniteMagnitude
-            for k in candidates.indices.reversed() {
-                let c = candidates[k]
-                let major = c.isTurn && (nextMajorX - c.x >= minTimeTickGap)
-                candidates[k].isMajor = major
-                if major {
-                    nextMajorX = c.x
-                    if let sepIdx = c.separatorIndex {
-                        separators[sepIdx] = ChartDaySeparator(
-                            x: separators[sepIdx].x,
-                            label: c.label,
-                            tradeDate: separators[sepIdx].tradeDate
-                        )
-                    }
-                }
-            }
-
-            let majors = candidates.filter(\.isMajor)
-            let candidateTurns = Set(candidates.filter(\.isTurn).map(\.barIndex))
-            var nextTickX = Double.greatestFiniteMagnitude
-            var majorCursor = majors.count - 1
-            var selected: [TimeTick] = []
-
-            for k in candidates.indices.reversed() {
-                let c = candidates[k]
-                if c.isMajor {
-                    majorCursor -= 1
-                } else {
-                    if nextTickX - c.x < minTimeTickGap { continue }
-                    if majorCursor >= 0 && (c.x - majors[majorCursor].x) < minTimeTickGap { continue }
-                }
-                selected.append(
-                    TimeTick(
-                        x: c.x,
-                        label: c.label,
-                        isMajor: c.isMajor,
-                        barIndex: c.barIndex
-                    )
-                )
-                nextTickX = c.x
-            }
-            xTicks = selected.reversed()
-            // The words for morning and evening stand on full hours. Where a session starts at another minute, no tick may fall on one:
-            // then the first time names its half of the day, and each one where another half begins.
-            let clockTicks = xTicks.indices.filter { !xTicks[$0].isMajor && isIntraday && everySeconds >= 60 && !candidateTurns.contains(xTicks[$0].barIndex) }
-            if !clockTicks.contains(where: { wallTime(xTicks[$0].barIndex).minuteOfDay.isMultiple(of: 60) }) {
-                var half: Bool?
-                for index in clockTicks {
-                    let tick = xTicks[index], isMorning = wallTime(tick.barIndex).minuteOfDay < 720
-                    defer { half = isMorning }
-                    guard half != isMorning else { continue }
-                    xTicks[index] = TimeTick(
-                        x: tick.x, label: tick.label + (isMorning ? " AM" : " PM"), isMajor: tick.isMajor, barIndex: tick.barIndex
-                    )
-                }
-            }
-            // Whoever has gone back reads the day, or the year, at the left end (`A102`).
-            if let first = xTicks.first, let newest = bars.last.map({ EasternWallTime(date: $0.timestamp) }), resolvedInterval != .year1 {
-                let now = isIntraday ? options.schedule.tradeDate(wallTime: newest) : newest.calendarDate
-                let day = tradeDayOf(first.barIndex)
-                let namesYear = xTicks.contains { tick in
-                    tick.barIndex > 0 && !isIntraday && wallTime(tick.barIndex).calendarDate.year != wallTime(tick.barIndex - 1).calendarDate.year
-                }
-                var label: String?
-                if isIntraday, day != now, !candidateTurns.contains(first.barIndex) || day.year != now.year {
-                    label = day.year == now.year ? dayText(for: day) : CandleDateWords.dateAndYear(day)
-                } else if !isIntraday, day.year != now.year, !namesYear, resolvedInterval != .month1, resolvedInterval != .quarter1 {
-                    label = CandleDateWords.dateAndYear(day)
-                }
-                if let label { xTicks[0] = TimeTick(x: first.x, label: label, isMajor: isIntraday || first.isMajor, barIndex: first.barIndex) }
-            }
-            let axis = TimeAxis(ticks: xTicks, bands: bands, separators: separators)
-            timeAxes.withLock { known in
-                known.insert((timeAxisKey, axis), at: 0)
-                if known.count > 24 { known.removeLast() }
-            }
-        }
+        let axis = isMini || visibleCount == 0 || plot.width <= 0 ? TimeAxis() : timeAxis(
+            bars: bars, part: shown, from: fromIndex, to: toIndex, step: step, plot: plot, options: options
+        )
 
         func makeExtremeMark(index: Int, price: Double) -> PriceExtremeMark {
             let label = KeelFormat.price(price, upTo: dp)
@@ -2368,7 +2104,7 @@ public enum ChartGeometry: Sendable {
         let basePrice = prevClose ?? firstFiniteOpen
         let baseY = round1(min(max(yAt(basePrice), plot.minY), plotBottom))
 
-        return ChartFrame(
+        var frame = ChartFrame(
             box: b,
             plot: plot,
             volumeBox: volumeBox,
@@ -2385,13 +2121,17 @@ public enum ChartGeometry: Sendable {
             priceScaleY: ky,
             paths: paths,
             yTicks: yTicks,
-            xTicks: xTicks,
-            bands: bands,
-            separators: separators,
+            xTicks: axis.ticks,
+            bands: axis.bands,
+            separators: axis.separators,
             highMark: highMark,
             lowMark: lowMark,
             lastMark: lastMark
         )
+        frame.part = shown
+        frame.countLimits = limits
+        frame.fittedPrices = fittedPrices
+        return frame
     }
 
     private static func clipPolyline(
@@ -2453,7 +2193,7 @@ public enum ChartGeometry: Sendable {
         return (d.joined(), segments)
     }
 
-    private static func shortClockLabel(minuteOfDay: Int) -> String {
+    static func shortClockLabel(minuteOfDay: Int) -> String {
         let m = ((minuteOfDay % 1_440) + 1_440) % 1_440
         let h24 = m / 60
         let h12 = (h24 % 12 == 0) ? 12 : (h24 % 12)
@@ -2466,7 +2206,7 @@ public enum ChartGeometry: Sendable {
         return "\(h12)\(meridiem)"
     }
 
-    private static func sessionCutMinutes(on date: TradeDate?, schedule: SessionSchedule) -> [Int] {
+    static func sessionCutMinutes(on date: TradeDate?, schedule: SessionSchedule) -> [Int] {
         guard let date else {
             let regOpen = schedule.defaultRegularOpenMinute
             let regClose = schedule.defaultRegularCloseMinute
@@ -2496,7 +2236,7 @@ public enum ChartGeometry: Sendable {
         return Array(Set(raw)).sorted()
     }
 
-    private static func nextSessionCutLinearSecond(
+    static func nextSessionCutLinearSecond(
         from wall: EasternWallTime,
         schedule: SessionSchedule
     ) -> Int {
@@ -2511,7 +2251,7 @@ public enum ChartGeometry: Sendable {
         return (wall.calendarDate.epochDay + 1) * 86_400
     }
 
-    private static func inferredIntradaySeconds(_ bars: [Bar]) -> Int {
+    static func inferredIntradaySeconds(_ bars: [Bar]) -> Int {
         guard bars.count >= 2 else {
             return bars.first?.interval.durationSeconds ?? 300
         }
@@ -2527,7 +2267,7 @@ public enum ChartGeometry: Sendable {
         return best < Int.max ? best : 300
     }
 
-    private static func mondayEpochDay(of date: TradeDate) -> Int {
+    static func mondayEpochDay(of date: TradeDate) -> Int {
         // Weekday rawValue: Sunday=0, Monday=1, ..., Saturday=6 -> offset since Monday is (raw + 6) % 7
         let daysSinceMonday = (date.weekday.rawValue + 6) % 7
         return date.epochDay - daysSinceMonday

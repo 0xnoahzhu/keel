@@ -128,7 +128,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         }
         let prices = zip(priceLabels, [vm.openText, vm.highText, vm.lowText, vm.closeText])
             .map { "\($0) \($1)" }.joined(separator: " ")
-        let summary = "\(vm.timeLabel) \(prices) \(vm.changeSummaryText) \(volPrefixLabel) \(vm.volumeText)"
+        let summary = "\(vm.timeLabel) \(prices) \(vm.changeSummaryText)" + (vm.volumeText.isEmpty ? "" : " \(volPrefixLabel) \(vm.volumeText)")
         setAccessibilityLabel(summary)
     }
 
@@ -167,7 +167,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
             needed += measure(ma.label, maFont) + measure(ma.formattedValue, numFont) + 14
         }
         let time = measure(vm.timeLabel, numFont) + 12
-        let volume = pair(volumeLabel, vm.volumeText)
+        let volume = vm.volumeText.isEmpty ? 0 : pair(volumeLabel, vm.volumeText)
         if needed + volume + time <= width { return (true, true) }
         return (false, needed + volume <= width)
     }
@@ -226,7 +226,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
             x += cw + 10
         }
 
-        if shown.volume { drawKeyValue(volPrefixLabel, vm.volumeText) }
+        if shown.volume, !vm.volumeText.isEmpty { drawKeyValue(volPrefixLabel, vm.volumeText) }
 
         let tagModel = KeelTagModel(text: vm.tagText ?? "", tone: vm.isPinned ? .info : .neutral)
         let tagSize = KeelTagView.measuredSize(for: tagModel)

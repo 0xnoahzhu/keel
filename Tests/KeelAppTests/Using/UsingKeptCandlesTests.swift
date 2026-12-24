@@ -62,7 +62,7 @@ struct UsingKeptCandlesTests {
             await user.waits(.seconds(1))
             let chart = user.controller.tradePageViewController.chartCanvasView
             #expect(chart.currentLayout.frame.fromIndex == 0)
-            let first = try #require(chart.model.bars.first?.timestamp), shown = chart.currentLayout.frame.visibleCount
+            let first = try #require(chart.model.bars.first?.timestamp), shown = chart.shownPart.count
             let step = chart.currentLayout.frame.step
             chart.simulateScroll(deltaX: step * 20, deltaY: 0, at: CGPoint(x: 300, y: 100))
             await user.store.market.settled()
@@ -71,7 +71,7 @@ struct UsingKeptCandlesTests {
             let place = try #require(chart.model.bars.firstIndex { $0.timestamp == first })
             let from = chart.currentLayout.frame.fromIndex
             #expect(from < place && from >= place - 21, "\(from), \(place)")
-            #expect(chart.currentLayout.frame.visibleCount == shown)
+            #expect(abs(chart.shownPart.count - shown) < 0.01)
             #expect(user.store.tradeChartState.instance().viewedPart?.firstBar == chart.model.bars[from].timestamp)
         }
     }

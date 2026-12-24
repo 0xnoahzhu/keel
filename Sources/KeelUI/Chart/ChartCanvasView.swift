@@ -70,7 +70,19 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     public var onEmptyStateAction: (() -> Void)?
 
     /// The bars in sight now: those the user went to, or those of the model.
-    public var shownBars: ClosedRange<Int>? { interaction.liveVisibleRange ?? model.visibleRange }
+    public var shownBars: ClosedRange<Int>? {
+        let frame = currentLayout.frame
+        return frame.visibleCount > 0 ? frame.fromIndex...frame.toIndex : nil
+    }
+
+    /// The part in view, with fractions of a candle.
+    public var shownPart: ChartPart { currentLayout.frame.part }
+
+    /// Fingers, or a held button, move the chart, and whoever keeps its place has not heard of it yet.
+    public var isUnderGesture: Bool { interaction.isMoving }
+
+    /// A double click on the plot of a chart that somebody keeps the place of. Without it the chart goes back to its beginning itself.
+    public var onBackToNewest: (() -> Void)?
 
     /// Whether the part of the chart the user scrolled or zoomed to stays when new bars arrive.
     public var keepsUserViewport: Bool {
@@ -80,7 +92,12 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     /// The next model shows its own range again (another symbol, interval or zoom step).
     public func resetViewport() {
+        let wasMoved = interaction.livePart != nil
+        restTask?.cancel()
         interaction.resetViewport()
+        guard wasMoved else { return }
+        invalidateFullChart()
+        viewportMoved()
     }
 
     /// The model's crosshair is shown until the pointer moves again (the arrow keys took over).
@@ -96,6 +113,19 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     public private(set) var staticLayerRebuildCount: Int = 0
 
     // MARK: - Private State & Caches
+
+    /// Runs out when a gesture has come to rest.
+    private var restTask: Task<Void, Never>?
+    /// The chart has moved under a pointer that rests: what it says is worked out once for each frame of the display.
+    private var pointerIsLate = false
+    private var pinnedByClick = false
+    private lazy var fitButton: ChartFitButton = {
+        let button = ChartFitButton()
+        button.onPress = { [weak self] in self?.fitPrices() }
+        addSubview(button)
+        return button
+    }()
+    private var showsFitButton = false
 
     private let interaction = ChartInteractionController()
     private var trackingAreaRef: NSTrackingArea?
@@ -302,6 +332,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
                 onEmptyStateAction: onEmptyStateAction,
                 requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
             )
+            settleViewport()
         }
     }
 
@@ -311,36 +342,177 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             at: point,
             model: current.effectiveModel,
             layout: current.layout,
-            onRightClick: onRightClick
+            onRightClick: { [weak self] event in
+                self?.invalidateOverlaysOnly()
+                self?.pointerMoved()
+                self?.onRightClick?(event)
+            }
         )
     }
 
     public func simulateScroll(deltaX: Double, deltaY: Double, at point: CGPoint) {
         scroll(ChartScroll(deltaX: deltaX, deltaY: deltaY), at: point)
+        settleViewport()
     }
 
     private func scroll(_ scroll: ChartScroll, at point: CGPoint) {
-        let current = ensureLayoutAndPlan()
+        let current = layoutForMoving()
         interaction.handleScroll(
             scroll,
             at: point,
             model: current.effectiveModel,
             layout: current.layout,
             onViewportChange: onViewportChange,
-            requestRedraw: { [weak self] in self?.invalidateFullChart() }
+            requestRedraw: { [weak self] in self?.viewportMoved() }
         )
+        gestureWentOn(isOver: scroll.isOver)
     }
 
     public func simulateMagnify(_ magnification: Double, at point: CGPoint) {
-        let current = ensureLayoutAndPlan()
+        pinch(magnification, at: point)
+        settleViewport()
+    }
+
+    private func pinch(_ magnification: Double, at point: CGPoint) {
+        let current = layoutForMoving()
         interaction.handleMagnify(
             magnification: magnification,
             at: point,
             model: current.effectiveModel,
             layout: current.layout,
             onViewportChange: onViewportChange,
-            requestRedraw: { [weak self] in self?.invalidateFullChart() }
+            requestRedraw: { [weak self] in self?.viewportMoved() }
         )
+        gestureWentOn(isOver: false)
+    }
+
+    // MARK: - Moving the Chart (`PLAN.md` A119)
+
+    /// What an event that moves the chart starts from. While it moves nothing is worked out for an event, only for a drawing.
+    private func layoutForMoving() -> (effectiveModel: ChartCanvasModel, layout: ChartResolvedLayout) {
+        if let cachedLayout, cachedLayoutSize == resolvedCanvasSize(), interaction.livePart != nil || cachedEffectiveModel?.part == model.part {
+            return (model, cachedLayout)
+        }
+        let now = ensureLayoutAndPlan()
+        return (now.effectiveModel, now.layout)
+    }
+
+    private func viewportMoved() {
+        lastUpdateMode = .full
+        pointerIsLate = pointerPlace != nil || isPointerApart
+        needsDisplay = true
+    }
+
+    private func gestureWentOn(isOver: Bool) {
+        restTask?.cancel()
+        restTask = nil
+        guard interaction.isMoving else { return }
+        guard !isOver else { return settleViewport() }
+        restTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            self?.settleViewport()
+        }
+    }
+
+    /// The gesture rests: whoever keeps the place of the chart hears of it, once.
+    public func settleViewport() {
+        restTask?.cancel()
+        restTask = nil
+        guard !interaction.isDragging, let event = interaction.rest(model: model) else { return }
+        needsDisplay = true
+        onViewportChange?(event)
+    }
+
+    /// A step of the commands Zoom In and Zoom Out and of the keys + and -: a quarter of the candles, about the newest one while it is in
+    /// sight, else about the middle.
+    public func zoomStep(isIn: Bool) {
+        let frame = currentLayout.frame
+        let seesNewest = frame.visibleCount > 0 && frame.toIndex >= model.bars.count - 1
+        let x = seesNewest ? min(frame.x(forBarAt: frame.toIndex), frame.plot.maxX) : (frame.plot.minX + frame.plot.maxX) / 2
+        simulateMagnify(isIn ? 0.25 : -0.2, at: CGPoint(x: x, y: Double(bounds.midY)))
+    }
+
+    /// Whether such a step changes anything.
+    public func canZoomStep(isIn: Bool) -> Bool {
+        let frame = currentLayout.frame
+        return frame.visibleCount > 0 && (isIn ? frame.part.count > frame.countLimits.lowerBound : frame.part.count < frame.countLimits.upperBound)
+    }
+
+    /// Presses the plot or an axis for somebody who takes the pointer for this chart. False where there is nothing to move.
+    public func beginMoving(at point: CGPoint) -> Bool {
+        let current = ensureLayoutAndPlan()
+        return interaction.beginMoving(at: point, model: current.effectiveModel, layout: current.layout)
+    }
+
+    /// The button that stands over the chart at `point`.
+    public func control(at point: CGPoint) -> NSView? {
+        showsFitButton && fitButton.frame.contains(point) ? fitButton : nil
+    }
+
+    private func fitPrices() {
+        let current = layoutForMoving()
+        interaction.fitPrices(model: current.effectiveModel, layout: current.layout, onViewportChange: onViewportChange, requestRedraw: { viewportMoved() })
+        settleViewport()
+    }
+
+    /// A double click on an axis fits what stands on it, one on the plot gives the newest candles back. False where it means nothing.
+    private func doubleClick(at point: CGPoint) -> Bool {
+        let current = ensureLayoutAndPlan()
+        let (model, layout) = (current.effectiveModel, current.layout)
+        guard layout.frame.visibleCount > 0, interaction.line(at: point, model: model, plan: current.plan) == nil else { return false }
+        if let isOfPrices = interaction.axis(at: point, layout: layout) {
+            if isOfPrices {
+                fitPrices()
+            } else {
+                let count = model.automaticCount ?? Double(model.visibleRange?.count ?? model.bars.count) + (model.gapRightBars ?? 3)
+                interaction.fitWidth(to: count, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: { viewportMoved() })
+                settleViewport()
+            }
+            return true
+        }
+        guard style != .tile, style != .lock, style != .stage, model.activeTool == nil,
+              ChartGeometry.crosshair(in: layout.frame, px: Double(point.x), py: Double(point.y)).isInsidePlot,
+              !current.plan.placedTags.contains(where: { $0.dropButtonFrame?.contains(point) == true }),
+              current.plan.toolResultCardRect?.contains(point) != true else { return false }
+        if pinnedByClick, interaction.livePinnedBarIndex != nil {
+            interaction.takeBackPin()
+            onPinBar?(nil)
+        }
+        pinnedByClick = false
+        restTask?.cancel()
+        interaction.resetViewport()
+        onBackToNewest?()
+        invalidateFullChart()
+        viewportMoved()
+        return true
+    }
+
+    override public func viewWillDraw() {
+        super.viewWillDraw()
+        if pointerIsLate { catchUpWithPointer() }
+        placeFitButton()
+    }
+
+    /// The candle under the pointer is another one now.
+    private func catchUpWithPointer() {
+        pointerIsLate = false
+        if let pointerPlace { simulateHover(at: pointerPlace) } else if isPointerApart { showPointer(isChartNew: true) }
+    }
+
+    private func placeFitButton() {
+        let layout = currentLayout
+        let axis = layout.priceAxisRect
+        let isNeeded = style != .lock && style != .stage && axis.width > 0 && layout.timeAxisRect.height > 0 && layout.frame.part.prices != nil
+        guard isNeeded || showsFitButton else { return }
+        showsFitButton = isNeeded
+        fitButton.isHidden = !isNeeded
+        guard isNeeded else { return }
+        fitButton.show(title: model.fitPricesTitle, toolTip: model.fitPricesTooltip, theme: theme)
+        let row = layout.timeAxisRect
+        let height = min(16, row.height)
+        let width = min(axis.width - 4, fitButton.widthNeeded)
+        fitButton.frame = CGRect(x: axis.minX + (axis.width - width) / 2, y: row.minY + (row.height - height) / 2, width: width, height: height)
     }
 
     @discardableResult
@@ -389,6 +561,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             simulateRightClick(at: pt)
             return
         }
+        if event.clickCount == 2, !event.modifierFlags.contains(.option), doubleClick(at: pt) { return }
         let current = ensureLayoutAndPlan()
         interaction.handlePrimaryDown(
             at: pt,
@@ -404,6 +577,19 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     override public func mouseDragged(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
+        if interaction.movesChart {
+            let current = layoutForMoving()
+            interaction.handlePrimaryDrag(
+                to: pt, model: current.effectiveModel, layout: current.layout,
+                onLineDragChanged: nil, onToolUpdate: nil, onViewportChange: onViewportChange,
+                requestRedraw: { [weak self] in self?.viewportMoved() }
+            )
+            // The crosshair and its price go along with the pointer, once for each drawing.
+            pointerPlace = pt
+            pointerIsLate = true
+            needsDisplay = true
+            return
+        }
         let current = ensureLayoutAndPlan()
         interaction.handlePrimaryDrag(
             to: pt,
@@ -434,6 +620,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             onEmptyStateAction: onEmptyStateAction,
             requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
         )
+        pinnedByClick = event.clickCount == 1 && interaction.livePinnedBarIndex != nil
+        settleViewport()
         showHotSpot()
     }
 
@@ -449,21 +637,17 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     override public func magnify(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        simulateMagnify(Double(event.magnification), at: pt)
+        pinch(Double(event.magnification), at: pt)
     }
 
     override public func keyDown(with event: NSEvent) {
         // KeyCode 53 = Escape
         if event.keyCode == 53, leaveWithEscape() { return }
-        // About the newest bar while it is in sight, else about the middle.
-        let frame = ensureLayoutAndPlan().layout.frame
-        let seesNewest = frame.visibleCount > 0 && frame.toIndex >= model.bars.count - 1
-        let mid = CGPoint(x: seesNewest ? CGFloat(frame.x(forBarAt: frame.toIndex)) : bounds.midX, y: bounds.midY)
         switch event.charactersIgnoringModifiers {
         case "+", "=":
-            simulateMagnify(0.25, at: mid)
+            zoomStep(isIn: true)
         case "-":
-            simulateMagnify(-0.25, at: mid)
+            zoomStep(isIn: false)
         default:
             super.keyDown(with: event)
         }
@@ -523,6 +707,11 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     private func drawHistory(in cgCtx: CGContext, effectiveModel: ChartCanvasModel, layout: ChartResolvedLayout) {
+        // Under a gesture no picture is good for a second time, so none is kept.
+        guard !interaction.isMoving else {
+            ChartDrawing.drawStaticHistoricalLayer(in: cgCtx, model: effectiveModel, layout: layout, theme: theme)
+            return
+        }
         let staticImage = resolveStaticHistoricalImage(
             effectiveModel: effectiveModel,
             layout: layout,
@@ -570,7 +759,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         pointerViews.show(state.plan, layout: state.layout, theme: theme, in: self, isChartNew: isChartNew, showsAxes: style != .stage) { [weak self] ctx, plan in
             guard let self else { return }
             // The chart below is as it was, unless it is drawn anew itself.
-            if let image = self.staticCacheImage, self.staticCacheLayoutSize == state.layout.viewSize, !self.needsDisplay {
+            if let image = self.staticCacheImage, self.staticCacheLayoutSize == state.layout.viewSize, !self.needsDisplay, !self.interaction.isMoving {
                 Self.drawPart(of: image, size: state.layout.viewSize, in: ctx)
             } else {
                 self.drawHistory(in: ctx, effectiveModel: state.effectiveModel, layout: state.layout)
@@ -621,9 +810,9 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         if newModel == oldModel {
             // The same chart again. What the user moved may go back to it, and nothing else has to be drawn.
             guard !interaction.isDraggingLine else { return }
-            let before = (interaction.liveVisibleRange, interaction.livePinnedBarIndex, interaction.liveToolOverlay)
+            let before = (interaction.livePart, interaction.livePinnedBarIndex, interaction.liveToolOverlay)
             interaction.syncWithModel(newModel, from: oldModel)
-            if before != (interaction.liveVisibleRange, interaction.livePinnedBarIndex, interaction.liveToolOverlay) { invalidateFullChart() }
+            if before != (interaction.livePart, interaction.livePinnedBarIndex, interaction.liveToolOverlay) { invalidateFullChart() }
             return
         }
         defer {
@@ -635,18 +824,11 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             }
         }
         if !interaction.isDraggingLine {
-            interaction.syncWithModel(newModel, from: oldModel)
-            if let range = interaction.goOnWithSwipe(from: oldModel, to: newModel) {
-                // Not from here: whoever hears it hands over a new model, and may do so once more with the place of before.
-                let start = newModel.bars[range.lowerBound].timestamp
-                Task { @MainActor [weak self] in
-                    guard let self, let from = self.model.bars.firstIndex(where: { $0.timestamp == start }),
-                          self.model.bars.indices.contains(from + range.count - 1) else { return }
-                    self.onViewportChange?(ChartViewportEvent(visibleRange: from...(from + range.count - 1)))
-                }
-            }
+            if interaction.syncWithModel(newModel, from: oldModel) { gestureWentOn(isOver: false) }
         }
         configureAccessibility()
+        // Another part under a pointer that rests: whoever prints its candle hears of it.
+        if newModel.part != oldModel.part, pointerPlace != nil { pointerIsLate = true }
 
         let currentSize = resolvedCanvasSize()
         guard currentSize.width >= 2,
@@ -901,9 +1083,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     private func buildEffectiveModel(base: ChartCanvasModel) -> ChartCanvasModel {
         var copy = base
         if isPointerApart { copy.crosshair = nil }
-        if let liveRange = interaction.liveVisibleRange {
-            copy.visibleRange = liveRange
-        }
+        if let part = interaction.livePart { copy.part = part }
         if let liveTool = interaction.liveToolOverlay {
             copy.toolOverlay = liveTool
         }

@@ -48,7 +48,10 @@ public struct LockChart: Sendable, Hashable {
 
     /// `lastPrice` closes the last candle while that candle runs, so the chart shows the price that the rest of the app shows; a price of a
     /// later time has only its line and its tag (`A91`, `A101`).
-    public init(bars: [Bar], lastPrice: Double?, closesLastCandle: Bool = true, now date: Date, width: Double, height: Double) {
+    public init(
+        bars: [Bar], lastPrice: Double?, closesLastCandle: Bool = true, now date: Date, width: Double, height: Double,
+        dayName: (TradeDate) -> String = { $0.shortLabel }
+    ) {
         let lastX = max(width - min(Self.futureWidth, width * 0.2), Self.bodyWidth)
         let visible = bars.suffix(Int((lastX - Self.barSpacing / 2) / Self.barSpacing) + 1)
         let current = Self.slot(of: date)
@@ -57,7 +60,7 @@ public struct LockChart: Sendable, Hashable {
         // Long after the last candle the tag waits at the right edge.
         let nowX = min(lastX + slotsSince * Self.barSpacing, max(lastX, width - Self.priceInset))
         now = Mark(position: nowX, text: LockClockDisplay.format(date: date).accessibilityLabel)
-        hours = Self.hourMarks(visible: Array(visible), newest: newest, lastX: lastX, nowX: nowX, width: width)
+        hours = Self.hourMarks(visible: Array(visible), newest: newest, lastX: lastX, nowX: nowX, width: width, dayName: dayName)
 
         guard let newestBar = visible.last else {
             candles = []
@@ -108,17 +111,23 @@ public struct LockChart: Sendable, Hashable {
         (date.timeIntervalSince1970 / barSeconds).rounded(.down) * barSeconds
     }
 
-    /// Every second hour, on the left edge of its candle. The label nearest to now gives way to the time there.
-    private static func hourMarks(visible: [Bar], newest: Double, lastX: Double, nowX: Double, width: Double) -> [Mark] {
+    /// Every second hour, on the left edge of its candle, and with the name of its day where a trade date begins. The label nearest to now
+    /// gives way to the time there.
+    private static func hourMarks(visible: [Bar], newest: Double, lastX: Double, nowX: Double, width: Double, dayName: (TradeDate) -> String) -> [Mark] {
         let past = visible.isEmpty
             ? (0...Int(lastX / barSpacing)).map { newest - Double($0) * barSeconds }.reversed()
             : visible.map { slot(of: $0.timestamp) }
         let future = (0..<Int((width - lastX) / barSpacing) + 1).map { newest + Double($0 + 1) * barSeconds }
+        let schedule = SessionSchedule.usEquities
+        var before: TradeDate?
         return (past + future).enumerated().compactMap { index, seconds in
-            let minute = EasternWallTime(date: Date(timeIntervalSince1970: seconds)).minuteOfDay
+            let wall = EasternWallTime(date: Date(timeIntervalSince1970: seconds))
+            let (minute, day) = (wall.minuteOfDay, schedule.tradeDate(wallTime: wall))
+            defer { before = day }
+            let isNewDay = before != nil && before != day
             let x = lastX + Double(index - past.count + 1) * barSpacing - barSpacing / 2
-            guard minute % 120 == 0, (0...width).contains(x) else { return nil }
-            let text = KeelFormat.timeOfDay(minute: minute).replacingOccurrences(of: ":00", with: "")
+            guard minute % 120 == 0 || isNewDay, (0...width).contains(x) else { return nil }
+            let text = isNewDay ? dayName(day) : KeelFormat.timeOfDay(minute: minute).replacingOccurrences(of: ":00", with: "")
             return Mark(position: x, text: abs(x - nowX) < 64 ? "" : text)
         }
     }
@@ -409,7 +418,8 @@ public final class LockScreenViewModel {
             closesLastCandle: fetchedBars != nil && lastCandle?.holdsPrice != false,
             now: store.clock.now,
             width: width,
-            height: height
+            height: height,
+            dayName: TradingPhrases(localizer: store.localizer, now: store.clock.now).shortDay
         )
         // Without a quote the tag names the close of the last candle.
         chart.isStanding = live?.hasPrice != true || live?.feedKind.isFrozen == true
