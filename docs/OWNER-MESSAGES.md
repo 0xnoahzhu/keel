@@ -260,3 +260,129 @@ Short replies such as "Go ahead, add it" or "Change it as planned" answer a ques
 233. **07:16**<br>Why is there Chinese? Did I not say English only?
 234. **07:18**<br>Remove the Chinese from all commits, except the Chinese of the app's languages. Documents, comments and so on must all be in English
 235. **07:19**<br>If earlier commits contain Chinese and have been pushed, force a rebase for me and force-push them again
+236. **07:41**<br>This email address is public anyway
+237. **09:43**<br>Show me the current progress
+238. **09:46** · viewing Keel · Peek (in depth) / Q-Peek<br>For the languages, do only English and Chinese
+239. **10:19**<br>What command did you write?
+240. **10:30**<br>From now on handle all tasks with the opus model
+241. **10:30**<br>Do not use agy any more
+242. **20:54**<br>What are you doing? You have been stuck for 3 hours already
+243. **21:14**<br>I've moved the project to a new location due to the lack of disk space, so continue to see if there're any issues for this movement.
+244. **21:51**<br>Delete the old screenshots
+245. **21:53**<br>Take them out, show only the current day
+246. **21:55**<br>About the candlestick chart: how can its performance be improved? Does it fetch all the data every time?
+247. **22:03**<br>Because the history of the candles does not actually change. Following that logic, see how to optimize it
+248. **22:04**<br>Where is your data stored
+249. **22:11**<br>You store the candle history directly in files?
+250. **22:11**<br>Should it not be kept in a database
+251. **22:15**<br>The trade history is still needed, so the trade history can be done by importing the official csv statement
+252. **22:20**<br><statement file><br>These are all the trades. I would like to ask: on IB's side, what is the difference between Transactions and Statements? Is it enough if I export only Transactions?
+253. **22:21**<br>You can look at this csv to see how the import logic has to work; duplicates have to be removed
+254. **22:23**<br>So it would be better if I give you the statement, right?
+255. **22:23**<br>Find out which one is better and do that one; there is no need to do both
+256. **22:25**<br>So where the import is done, this explanation is needed, telling the user how to export the statement
+257. **22:26**<br><statement file><br>This is the statement
+258. **22:48** · viewing Keel · Peek (in depth) / Q-Peek<br>There is actually one more question. Say I use this client on this computer and then want to move to another computer: how is the data migrated, or synchronized?
+259. **22:51**<br>Both computers will be used, but basically I use one of them for a while, then change to the other, and then perhaps change again
+260. **22:53**<br>One more question: when switching between two accounts, paper and live for example, the data must not get mixed; it has to be kept apart by account. But things like the candlestick charts should be shared. See which should be kept separate and which need not be
+261. **22:53**<br>I do not want to use iCloud for the sync
+262. **22:53**<br>Think of another way; I accept import and export
+263. **23:09**<br>I have upgraded IB Gateway, from version j to l. Have a look at what was updated, and whether changes in the api affect us
+
+## 2026-12-23
+
+264. **00:16**<br>Has the log been done too? It makes it easier to analyze problems later
+265. **01:30**<br>What is the bundle id of this app
+266. **01:31**<br>app.nevorix.keel
+267. **01:31**<br>Change it to this
+268. **01:32**<br>The PIN of the lock screen must not be kept in the Keychain. This app should not use the Keychain
+269. **03:09**<br>The same question again: see which things can be done in parallel, and just do them in parallel
+270. **03:09**<br>Speed up the development
+271. **07:56**<br>How much work is still left to do
+272. **07:57**<br>Are you not connected to the IB paper trading data now
+273. **07:59**<br>Connect it as soon as that is done
+274. **08:47**<br>One more feature has to be added: work out my true cost of a stock from the trade history. For example, I bought a stock at 100 the first time and then sold it at 150, and the second time I bought it at 125. What is my true cost then?
+275. **08:48**<br>Is there a professional term (name) for this price?
+276. **08:49**<br>What is it called in English
+277. **08:50**<br>Diluted cost is also the break-even price, is it? That is, a price above this one does not count as a loss?
+278. **08:51**<br>ok, we do not change what is from IBKR. Should we add a column? Or how should this be designed?
+279. **08:53**<br>ok, that works. But I think we need one more feature: one place where I can see all the stocks I have ever traded, how much money I made on each of them and how much I paid in fees in total; a place like that for looking at the statistics.
+280. **08:53**<br>You can help me think about how to design this
+281. **08:57**<br>It is really just a place for statistics. Of course all the past trades can be seen there too, filtered by symbol and so on, think it through for me, and filtered by period as well. First think of several designs for me and let me have a look, then I will think about it
+282. **08:57**<br>I will choose one
+283. **08:58**<br>Every single trade, its amount and its fees, has to be visible, and then there is a summary as well
+284. **09:07** · viewing Keel · Peek (in depth) / Q-A-Add<br>Where did you put it, I do not see your design
+285. **09:07**<br>The statistics I was talking about
+286. **09:12** · viewing Keel · Peek (in depth) / Q-Peek<br>Actually I am wondering, is it right to put it inside Portfolio?
+287. **09:14**<br>Right, but then why did you put it into Portfolio in the first place
+288. **09:15**<br>There is actually one more thing to adjust: the positions of the notifications, the lock button and the search field. Your design feels a bit odd to me. See how the whole could be arranged better. Of course you can argue against my view, and give your reasons
+289. **09:24** · with a screenshot<br>Also, here is a feature we could do: when a trade is finished, for example, there could be a cute card that shows how that trade turned out, a bit like the results people share on moomoo. But we have to design a cute mascot of our own that goes with our own theme. Then one can open a past trade and a card comes out, showing the cost price, the final selling price, how much was made or what percentage, and so on. See how to design this, and design several styles for me to look at. And the entry point: see where it fits best. I feel there should also be one for, say, the total profit of this year and the profit in percent, that can be generated too, and the profit on the trades of a single stock as well. Think for me which other cases there are
+290. **09:25**<br>Of course one can also be generated just for today's profit, perhaps even a real one
+291. **09:25**<br>Real-time
+292. **09:26**<br>Have you finished designing History? Where did you put it?
+293. **09:28** · with a screenshot<br>Does this not look very much out of place
+294. **09:31** · viewing Keel · Peek (in depth) / Q-H-Page<br>Could History have something like a calendar, to see how much money was made or lost on each day?
+295. **09:34** · with a screenshot<br>Using tabs for the years like this is not really suitable. What if there are quite a few years of history? How do you handle that then?
+296. **09:35**<br>On a white background the design of this search field is really too ugly
+297. **09:36**<br>This search field is only for searching symbols; things like buy and sell commands do not need to be in it
+298. **09:37**<br>Drop the calendar
+299. **09:38**<br>The drop-down menu of years should go by the data there is. For example, if I have no data for 2024, then 2024 should not be shown in the drop-down
+300. **09:40** · viewing Keel · Peek (in depth) / Q-Peek<br>The cards are all designed very well. You can design a few more sets for me; when generating a card the user can choose the style, and then it is generated
+301. **09:55**<br>The unlock button could actually be moved a little. One problem now is that after clicking lock, the mouse is over the symbol drop-down of the lock screen, which is not very friendly.
+302. **09:55** · viewing Keel · Peek (in depth) / Q-C-10, Q-C-11<br>I have not worked out yet how this layout should be designed
+303. **09:57** · viewing Keel · Peek (in depth) / Q-Peek, Q-C-7, Q-C-8, Q-C-9<br>I see that these pictures are all animated. When I export them later to share, can they be animated?
+304. **09:58** · viewing Keel · Peek (in depth) / Q-C-11<br>Also, in the preview there has to be an effect when the mouse hovers over it
+305. **09:59**<br>I mean, on hover it has to have the effect of a real card
+306. **10:00** · viewing Keel · Peek (in depth) / Q-C-7<br>You could actually design a few more for me, to make it 14
+307. **10:01** · viewing Keel · Peek (in depth) / Q-C-10<br>There is actually one more problem with these cards. Everything you have given me so far is in Chinese; what about English? This should follow the language the user chooses for the app
+308. **10:03** · viewing Keel · Peek (in depth) / Q-C-11<br>And when it is a short sale, for example nothing was bought before and it was sold short directly, how should such a card be designed
+309. **10:03**<br>And then options
+310. **10:03**<br>There are many cases you have to think of
+311. **10:04** · viewing Keel · Peek (in depth) / Q-C-1<br>Also, this card could actually have a little thickness, so that it looks three-dimensional
+312. **10:08** · viewing Keel · Peek (in depth) / Q-C-11<br>Seen from the front this thickness should not be visible; it only shows once the mouse moves over the card and it is at an angle
+313. **10:08** · viewing Keel · Peek (in depth) / Q-C-6<br>And what you have made now is too thick; the thickness of one sheet of paper is enough
+314. **10:19**<br>Chinese or English is not for the user to choose; it simply follows the system
+315. **10:19** · viewing Keel · Peek (in depth) / Q-C-11<br>The words do not need to be changed
+316. **10:20**<br>Just copy or save will do, no need for save picture
+317. **10:31**<br>Make the export a still picture then, no more animated ones
+318. **10:32**<br>The preview can be animated
+319. **10:48**<br>What is the progress now
+320. **10:49**<br>Give this mascot a name. What would you call him?
+321. **10:51**<br>Do you feel that these cards of ours do not quite go with our theme
+322. **10:53**<br>What I mean is that our theme is actually very quiet, a style that feels very professional, but these cards are very cute, like cartoons
+323. **10:54**<br>Just do it for now. Let us get the first version done well first, and see about the rest later
+324. **10:54**<br>First draw three quiet cards; I think those do have to be done
+325. **10:55**<br>We do the first version first. When it is done, we can see later whether to show different theme styles by switching the theme
+326. **11:01**<br>Design 4 more quiet cards, 7 of them in total, which makes 21 cards altogether
+327. **11:05** · viewing Keel · Peek (in depth) / Q-C-1<br>Open sessions and use up all of the quota, until it stops by itself
+328. **11:07**<br>The mascot is called Wick then
+329. **11:21** · viewing Keel · Peek (in depth) / Q-C-18<br>You can add 7 more designs for me, cute cartoon ones or quiet ones, either is fine, to make it 28
+330. **11:21**<br>Replace the Dial card for me. I do not want it, it is too ugly
+331. **11:22** · viewing Keel · Peek (in depth) / Q-C-20<br>This oval on Engraved is too ugly, it could be changed
+332. **11:23**<br>How far along is it now
+333. **11:24**<br>When the quota is used up, can you use that reset card for me automatically
+334. **11:25**<br>Reset only after it is used up
+335. **11:25**<br>ok, then go ahead and start the tasks
+336. **11:25**<br>You still have 9
+337. **12:16** · viewing Keel · Peek (in depth) / Q-C-Cases<br>Which entry points are there for this card?
+338. **12:17** · viewing Keel · Peek (in depth) / Q-L6-List<br>Which one is the prototype? Has it not been updated
+339. **12:19** · viewing Keel · Peek (in depth) / Q-L6-List, Q-T-Window, Q-T-Panel, Q-T-Bar, Q-L6-Stock, Q-P-Position, Q-P-OptionPos, Q-P-Symbol, Q-C-1, Q-C-2, Q-C-3, Q-C-4, Q-C-5, Q-C-6, Q-C-7, Q-C-8, Q-C-9, Q-C-10, Q-C-11, Q-C-12<br>What is the prototype called
+340. **12:25** · viewing Keel · Peek (in depth) / Q-Peek<br>Design two more of the quiet cards
+341. **12:48**<br>Go on
+342. **12:51** · viewing Keel · Peek (in depth) / Q-Peek-Before<br>Again I cannot find your prototype
+343. **13:07** · viewing ★ Cards (30 styles) / Q-C-Cases<br>That is not right, this latest prototype of yours is not complete either, just one confirmation popup?
+344. **13:15** · viewing Round 1 · Styles / Main<br>You can clear out all the old ones from before and keep what is needed
+345. **13:15** · viewing ★ Cards (30 styles) / Q-C-29<br>Many of the earlier designs are no longer needed
+346. **13:35**<br>Open the app and let me have a look
+347. **13:38** · viewing ★ Latest prototype / Q-Peek<br>A lot in the app is not aligned yet. And the sound design: I only tried the sound of the lock screen, and it is terrible
+348. **13:38**<br>Get on with it quickly, finish all of it
+349. **13:40**<br>Also, there is a problem here: live and paper cannot just be switched at will, because IB Gateway can only be signed in to in one mode at a time. So which account it is at the moment should come from the connection set up in the settings, and then you know from the user name whether it is live or paper. For this logic you can actually look at the logic of Tape and borrow from it; of course the design is still yours to do.
+350. **13:42**<br>Of course, if you have a way of your own to do it, use your own. If you do not know how to do it, you can look at how Tape does it, but there is no guarantee that Tape's design is the best one
+351. **13:52**<br>Where is the page for listening to the sounds
+352. **13:56** · viewing ★ Sounds / Q-Sounds<br>You can design a few more sets of sounds
+353. **14:00**<br>Actually the tune of these sounds could be changed, not only the style
+354. **14:01**<br>Design several more sets of tunes. I feel the present set of tunes will not do
+355. **14:08** · viewing ★ Sounds / Q-Sounds<br>Should lock and unlock not simply be the sound of a lock. And for things like a fill, do not add so many frills either; simple, crisper. None of these of yours will do
+356. **14:09**<br>Too complicated
+357. **14:12**<br>I am not saying that the others should just sound once. Of course they should differ a little from each other. The 10 sets of sounds you have designed now are too complicated
+358. **14:20** · viewing ★ Sounds / Q-Sounds<br>Drawer lock, wood block

@@ -1,41 +1,45 @@
 # Keel: where the work stands
 
-**As of 00:15 on 2026-12-23 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 16:28 on 2026-12-23 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
 
-Keel is a native macOS client for IB Gateway, for US stocks, ETFs and their listed options, written with AppKit. The design is settled (the prototype `Q-Peek` on the design canvas). The app exists and is built further by unattended Claude sessions with the Opus model: **68 of the 79 steps** in `docs/dev/milestones.tsv` are in `main`. It runs on a simulated market; `zsh scripts/make-app.sh` puts it into `build/Keel.app`. It has never been connected to a real IB Gateway, and no order has ever been sent by it.
+Keel is a native macOS client for IB Gateway, for US stocks, ETFs and their listed options, written with AppKit. The design is settled (the prototype `Q-Peek` on the design canvas). The app is built by unattended Claude sessions with the Opus model: **107 of the 115 steps** in `docs/dev/milestones.tsv` are in `main`. `zsh scripts/make-app.sh` puts it into `build/Keel.app`. It opens with a simulated market. Settings › Connection can point it at an IB Gateway, for viewing only until the person decides otherwise; so far that way has met only Keel's own mock gateway. A real one comes next, after the repairs of a review that read the whole code for this moment (`docs/dev/reviews/READ-1.md`). No order has ever been sent by Keel to IBKR.
 
 ## What the app can do
 
-- **Portfolio** (positions, orders, today's fills, cancelled orders; list and gallery), **Trade** (chart, order book, trades, option chain, strategies, details, replay of a day), **Charts** (tiles, chart windows of their own), **Notifications**; the preview with Space; the large order window with 18 stock and 10 option order types, the review before sending, typed orders; 33 kinds of alerts; Settings; the lock screen with a candle chart, a PIN and Touch ID. English and Simplified Chinese, light and dark.
-- **Under it:** the rules of orders, hours and money (`KeelDomain`), the storage with a database for the trades of imported statements (`KeelStorage`), the simulated market (`KeelSimulate`), and Keel's own IB client, written from IBKR's documentation and tested against a mock gateway that answers as the owner's paper Gateway did (`KeelWire`, `KeelIB`, `KeelMock`).
+- **Portfolio** (positions, orders, today's fills, cancelled orders; IBKR's average cost and the diluted cost beside it), **Trade** (chart, order book, trades, option chain, strategies, news, details, replay of a day), **Charts** (tiles, chart windows of their own), **History** (every trade of imported Activity Statements, the result and the commissions of each stock, a curve), **Notifications**; the preview with Space; the large order window with 18 stock and 10 option order types and the review before sending; 33 kinds of alerts; result cards in 30 styles; Settings; the lock screen with a candle chart, a PIN and Touch ID; sounds of Keel's own. English and Simplified Chinese, light and dark.
+- **Around it:** regular, extended and 24/7 hours with nights and weekends; the data of each account apart, by account number; one file that takes everything to another Mac; a log for each day that explains a fault afterwards, with Help › Note a Problem….
+- **Under it:** the rules of orders, hours and money (`KeelDomain`), the storage with databases for trades and finished candles (`KeelStorage`), the simulated market (`KeelSimulate`), and Keel's own IB client, written from IBKR's documentation and tested against a mock gateway that answers as the owner's paper Gateway did (`KeelWire`, `KeelIB`, `KeelGateway`, `KeelMock`).
 - How it is built: `docs/dev/PLAN.md` (architecture and every step), `docs/dev/README.md` (how the sessions work).
 
 ## What is being built
 
-In the order of `docs/dev/needs.tsv`; each has its section in `docs/dev/PLAN.md`:
+Several steps at the same time, each in a copy of its own; each has its section in `docs/dev/PLAN.md`:
 
-- **At work, seven at the same time:** `A43` (finished candles in a database, and a faster chart), `A47` (menus, keyboard, VoiceOver, settings, lock), `A48` (fractions of a share), `A49` (the data of each account apart), and, taken out of larger steps so that they need not wait, `A55` (the writer of the log), `A56` (the joining of the data of two Macs), `A57` (24/7 and weekends below the window).
-- **Next:** `A54` (Return takes the symbol that was typed), `A50` (one file that takes Keel to another Mac), `A51` (24/7 and weekends in the windows), `A52` and `A53` (a log that explains a fault afterwards; until they are in, Keel writes none).
+- **Before the first real Gateway:** `A72` (an order is sent as it was said), `A73` (what comes from the Gateway is shown as what it is), `A74` (dates of candles, missed alerts, files), `A75` (numbers and time).
+- **The look:** `A71` (Portfolio and the preview beside the prototype), `A62` (the account follows the login of IB Gateway), `A76` (small things that earlier steps left over).
+- **Then** the first trial with the paper Gateway, reading only.
 - **Last** `A23` (code that only the languages needed that are gone) and an audit that compares the whole with the specifications.
 
 ## What waits for the owner
 
-- **Orders on the paper Gateway:** Keel is connected to it as soon as the steps at work are through (the owner, 2026-12-23), reading first. The orders are placed by the owner. The questions that only a real one can answer are at the end of `docs/dev/GATEWAY-FACTS.md`.
+- **The first trial with the paper Gateway** ([dev/HOOKUP.md](dev/HOOKUP.md)): the owner types the address in Settings › Connection, turns Read-Only API on in IB Gateway and stays near the Mac. The assistant only reads. Orders are placed by the owner alone. The questions that only a real one can answer are at the end of `docs/dev/GATEWAY-FACTS.md`.
 - **Pushing:** later commits wait for the owner's word. The repository on GitHub is public.
-- Questions about the design that the building sessions decided with care are in the section "Questions" of `docs/dev/reports/*.md`. The important ones are put to the owner when the steps are through.
+- Questions about the design that the building sessions decided with care are in the reports (`docs/dev/reports/*.md`). The important ones are put to the owner when the steps are through.
 
 ## What was checked, and what was not
 
-- Every step passes one check on top of all others before it goes in: build without warnings, all tests (1,365 at this point), pictures of every surface, `docs/dev/accept.sh`. The tests of the window click and type like a person (`Tests/KeelAppTests/Using/`).
-- The opened app was used twice from end to end with a hidden copy of the keyboard and the mouse (`docs/dev/hand/`): 164 findings the first time, 99 the second (`docs/dev/reviews/WALK-1.md`, `WALK-2.md`). Of 159 old faults that were tried again, 156 were gone. One review read the lower layers line by line (`CODE-1.md`, 59 findings).
+- Steps go into `main` in stacks: each stack passes one check (build without warnings, all tests, pictures of every surface, `docs/dev/accept.sh`), what it finds is repaired and tried again. The tests of the window click and type like a person (`Tests/KeelAppTests/Using/`).
+- The opened app was used from end to end with a hidden copy of the keyboard and the mouse (`docs/dev/hand/`): 164 findings the first time, 99 the second (`docs/dev/reviews/WALK-1.md`, `WALK-2.md`). Every page was then put beside the prototype and brought in line (`A64` to `A71`).
+- Before the first real Gateway the code was read by ten sessions, five that searched and five that doubted (`READ-1.md`): 74 real problems, the heaviest in the trigger of option stops and in the date of intraday candles.
 - The owner's paper Gateway was read by scripts of the assistant (hours, quotes, depth, candles, orders and fills that the owner had placed, previews): `docs/dev/GATEWAY-FACTS.md`.
-- **Not checked:** Keel itself against a real Gateway; real sounds, notifications and Touch ID beyond their code; VoiceOver with a person listening; two screens and full screen; the Chinese texts by a native reader; a real weekend of trading; a statement in Chinese.
+- A data folder of an older version was opened with the newest one: lists, alerts, settings and PIN stayed.
+- **Not checked:** Keel itself against a real Gateway; real sounds, notifications and Touch ID beyond their code; VoiceOver with a person listening; two screens and full screen; a real weekend of trading; a statement in Chinese.
 
 ## Going on with the work
 
 1. Read `CLAUDE.md`, this page, the end of `docs/DECISIONS.md`, and `docs/dev/README.md`.
-2. The run that builds: `docs/dev/run.sh`; `run.sh status` says what is going on. A complete check of one folder: `zsh docs/dev/check.sh <step>`.
-3. Accept a step only after using it in the opened app; pictures and green tests did not show the faults of the first walk.
+2. A step is built in a copy of its own by two sessions, the second with fresh eyes; the coordinator joins finished steps into one stack and brings it into `main` after one complete check: `zsh docs/dev/check.sh <step> packaging`.
+3. Accept a step only after using it in the opened app (`docs/dev/hand/README.md`); pictures and green tests did not show the faults of the first walk. Nobody starts the bare program: it opens the data of whoever is signed in.
 4. The canvas, its boards and how they are built: [CANVAS.md](CANVAS.md). A change of the design goes into the prototype first. Its sources are copied to `design/mockup-src/`.

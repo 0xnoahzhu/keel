@@ -104,6 +104,7 @@ A72	fix(orders): send an order as it was said, and say what IBKR answers	logic
 A73	fix(ib): show what comes from the gateway as what it is	logic
 A74	fix(app): date candles by their time stamps, look missed alerts up again and write files less often	logic
 A75	fix(app): work out commissions, buying power and time to expiry in one place, and right	logic
+A76	fix(app): repair the small things that earlier steps left over	ui
 A23	refactor(app): take out the mirrored layout of the languages that are gone	ui
 A10	feat(app): complete both languages, accessibility, and the consistency pass	ui
 A11	feat(app): finalize Keel.app packaging, layered icon pipeline, and bundle checks	ui
