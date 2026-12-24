@@ -420,8 +420,8 @@ struct WhatAPreviewSaysTests {
             .map { RawIBAccountTagValue(key: $0.key, value: $0.value, currency: "USD") }
     }
 
-    private static func header(_ extra: [String: String], _ language: SupportedLanguage = .english) throws -> AccountHeaderViewModel {
-        let figures = try AccountProjection.normalizeIBAccountTags(accountId: "DU0000000", tags: tags(extra)).figures
+    private static func header(_ extra: [String: String], _ language: SupportedLanguage = .english, expiry: String? = nil) throws -> AccountHeaderViewModel {
+        let figures = try AccountProjection.normalizeIBAccountTags(accountId: "DU0000000", tags: tags(extra), postExpirationLabel: expiry).figures
         return AccountHeaderViewModel.build(
             snapshot: figures, upcomingTradingDays: [TradeDate(year: 2026, month: 12, day: 7)], positionRows: [],
             localizer: Localizer(language: language), now: Fixture.now
@@ -448,7 +448,7 @@ struct WhatAPreviewSaysTests {
         let told = try #require(try Self.header(["ExcessLiquidity": "80000"]).tiles.first { $0.id == .excessLiquidity })
         #expect(told.formattedValue == "80,000.00" && told.cushionBand == .comfortable)
 
-        let outlook = try Self.header(["LookAheadMaintMarginReq": "21000", "PostExpirationExcess": "81000"]).marginOutlook
+        let outlook = try Self.header(["LookAheadMaintMarginReq": "21000", "PostExpirationExcess": "81000"], expiry: "Fri, Jan 15 2027").marginOutlook
         #expect(outlook.lookAheadMaintenanceMarginText == "21,000.00")
         #expect([outlook.lookAheadInitialMarginText, outlook.lookAheadExcessLiquidityText, outlook.lookAheadAvailableFundsText] == Array(repeating: KeelFormat.emDash, count: 3))
         #expect(outlook.postExpirationExcessLiquidityText == "81,000.00" && outlook.postExpirationMarginText == KeelFormat.emDash)

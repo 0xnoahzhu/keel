@@ -111,7 +111,7 @@ public struct IBAccountAggregator: Sendable {
             accountId: accountId,
             tags: rowsOfBefore.map { before in orderOfBefore.compactMap { before[$0] } } ?? order.compactMap { rows[$0] },
             livePnL: livePnL,
-            postExpirationLabel: postExpirationDate?.label ?? "Upcoming expiry",
+            postExpirationLabel: postExpirationDate?.label,
             postExpirationDate: postExpirationDate,
             asOfLabel: wall.map { KeelFormat.timeOfDay(minute: $0.minuteOfDay) },
             asOfMinuteET: wall?.minuteOfDay,

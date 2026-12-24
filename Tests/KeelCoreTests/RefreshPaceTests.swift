@@ -378,7 +378,9 @@ struct RefreshPaceTests {
             let row = try #require(rows.first { $0.contract.id == nvda.id })
             #expect(row.dayPnL == held.dayPnL)
             #expect(row.unrealizedPnL == held.unrealizedPnL)
-            #expect(row.lastPrice == held.marketPrice)
+            #expect(row.valuationPrice == held.marketPrice)
+            // Last is the last trade, whatever the position is valued with (A116).
+            #expect(row.lastPrice == 184.0 + Double(step) * 3.0)
 
             let ticket = try #require(f.store.orderTicketEnvironment(for: nvda)?.position)
             #expect(ticket.dayPnL == row.dayPnL)

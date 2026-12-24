@@ -491,7 +491,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// What IBKR is asked to preview; nil for an exercise.
     public var previewRequest: BrokerOrderRequest? {
         guard let draft = remainingDraft, !isWithoutLimit else { return nil }
-        return BrokerOrderRequest(
+        var request = BrokerOrderRequest(
             draft: draft,
             resolvedQuantity: draft.quantity,
             accountId: environment.account.accountId,
@@ -500,6 +500,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             // gone from the list by now is named too: the broker holds the closing order back when it has filled.
             cancelsWorkingOrderIds: (kind == .modify ? ticket?.modifiedOrder.map { [$0.id] } : nil) ?? cancelledAtReview.map(\.id)
         )
+        request.acceptsUnknownOrders = acceptsUnknownOrders
+        return request
     }
 
     /// Takes the trade gate, the position and the working orders as they are now. The order itself stays as it was.
@@ -593,10 +595,12 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     /// The list of open orders has come, or is gone with the connection: the line about it goes or comes. The comparison names what it says.
     private mutating func takeListOfOrders(of newEnvironment: OrderTicketEnvironment) {
-        let known = (environment.areOrdersKnown, environment.lastKnownPrice)
+        let known = (environment.areOrdersKnown, environment.lastKnownPrice), wasSilent = environment.areOrdersSilent
         environment.areOrdersKnown = newEnvironment.areOrdersKnown
+        environment.areOrdersSilent = newEnvironment.areOrdersSilent
         environment.lastKnownPrice = newEnvironment.lastKnownPrice
-        guard !arming.isSending, !isAnswerUnknown, known.0 != environment.areOrdersKnown || (known.1 == nil) != (environment.lastKnownPrice == nil) else { return }
+        guard !arming.isSending, !isAnswerUnknown, known.0 != environment.areOrdersKnown
+            || wasSilent != environment.areOrdersSilent || (known.1 == nil) != (environment.lastKnownPrice == nil) else { return }
         makeWarningsAnew()
     }
 
@@ -954,7 +958,11 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private var submission: OrderReviewSubmission? {
         switch kind {
         case .exercise:
-            return exercise.map(OrderReviewSubmission.exercise)
+            return exercise.map { exercise in
+                var request = exercise
+                request.acceptsUnknownOrders = acceptsUnknownOrders
+                return .exercise(request)
+            }
         case .modify:
             guard let ticket, let order = ticket.modifiedOrder, !ticket.patch.isEmpty else { return nil }
             return .modify(orderId: order.id, patch: ticket.patch)

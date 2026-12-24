@@ -134,10 +134,12 @@ final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
     func measuredHeight(forWidth width: CGFloat) -> CGFloat {
         let w = max(180, width)
         let laHelpH = wrappedSubHeight(viewModel.lookAheadHelpText, width: w)
-        let peHelpH = wrappedSubHeight(viewModel.postExpirationHelpText, width: w)
+        let postExpiryH = hasPostExpiration ? 36 + wrappedSubHeight(viewModel.postExpirationHelpText, width: w) + 8 : 0
         // Lines of 16, 2 apart inside a part and 8 between the parts; the two last ones are 14 high.
-        return 24 + (36 + laHelpH) + 8 + (36 + peHelpH) + 8 + 24 + 24 + 22 + 14
+        return 24 + (36 + laHelpH) + 8 + postExpiryH + 24 + 24 + 22 + 14
     }
+
+    private var hasPostExpiration: Bool { !viewModel.postExpirationTitle.isEmpty }
 
     private func wrappedSubHeight(_ text: String, width: CGFloat) -> CGFloat {
         PortfolioLook.wrappedHeight(text, style: .subheadline, width: width)
@@ -226,36 +228,38 @@ final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
         )
         y += wrappedSubHeight(viewModel.lookAheadHelpText, width: w) + 8
 
-        // Block 2: Post-Expiration
-        KeelTypography.drawSingleLine(
-            viewModel.postExpirationTitle,
-            in: CGRect(x: 0, y: y, width: w, height: 16),
-            font: bodyFont,
-            color: theme.glassInk,
-            alignment: .left
-        )
-        y += 18
+        // Block 2: Post-Expiration, only with an option that expires
+        if hasPostExpiration {
+            KeelTypography.drawSingleLine(
+                viewModel.postExpirationTitle,
+                in: CGRect(x: 0, y: y, width: w, height: 16),
+                font: bodyFont,
+                color: theme.glassInk,
+                alignment: .left
+            )
+            y += 18
 
-        drawKeyValueRow(
-            leftText: localizer.string("portfolio.margin.excessThen"),
-            leftFont: bodyFont,
-            leftColor: theme.glassSecondaryInk,
-            rightText: viewModel.postExpirationExcessLiquidityText,
-            rightFont: numFont,
-            rightColor: theme.glassInk,
-            y: y,
-            width: w
-        )
-        y += 18
+            drawKeyValueRow(
+                leftText: localizer.string("portfolio.margin.excessThen"),
+                leftFont: bodyFont,
+                leftColor: theme.glassSecondaryInk,
+                rightText: viewModel.postExpirationExcessLiquidityText,
+                rightFont: numFont,
+                rightColor: theme.glassInk,
+                y: y,
+                width: w
+            )
+            y += 18
 
-        KeelTypography.drawWrapped(
-            viewModel.postExpirationHelpText,
-            in: CGRect(x: 0, y: y, width: w, height: 90),
-            style: .subheadline,
-            color: theme.glassSecondaryInk,
-            alignment: .left
-        )
-        y += wrappedSubHeight(viewModel.postExpirationHelpText, width: w) + 8
+            KeelTypography.drawWrapped(
+                viewModel.postExpirationHelpText,
+                in: CGRect(x: 0, y: y, width: w, height: 90),
+                style: .subheadline,
+                color: theme.glassSecondaryInk,
+                alignment: .left
+            )
+            y += wrappedSubHeight(viewModel.postExpirationHelpText, width: w) + 8
+        }
 
         // Cushion row
         drawKeyValueRow(

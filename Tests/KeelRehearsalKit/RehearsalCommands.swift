@@ -22,6 +22,9 @@ package enum RehearsalCommands {
         refusecancel CODE TEXT              the next cancel is refused: 135, 161, 10147 or 10148; 202 says it is gone and leaves it at work
         compete on | off                    10197
         halt SYMBOL [off]                   trading stops, and goes on
+        openorders off | on                 who asks for the open orders hears nothing; the list comes late
+        earlierprints off | on              a tape that is opened begins without the prints of before
+        untraded SYMBOL                     no trade today: only the close, for every line that is opened from now on
         news SYMBOL HEADLINE
         bulletin TEXT
         account KEY VALUE                   a figure of the account, for example ExcessLiquidity -500
@@ -98,6 +101,11 @@ package enum RehearsalCommands {
             guard let symbol = rest.first?.uppercased() else { throw Misunderstood() }
             guard await gateway.market.instrument(symbol) != nil else { return "no such stock: \(symbol)" }
             await gateway.halt(symbol, rest.dropFirst().first != "off")
+        case "openorders": await gateway.holdBackOrders(try !isOn(rest))
+        case "earlierprints": await gateway.setPartsOfEarlierPrints(try isOn(rest) ? 1 : 0)
+        case "untraded":
+            guard let symbol = rest.first?.uppercased() else { throw Misunderstood() }
+            guard await gateway.leaveUntraded(symbol) else { return "no such stock: \(symbol)" }
         case "news": try await news(rest.first, text, on: gateway)
         case "bulletin":
             guard !rest.isEmpty else { throw Misunderstood() }

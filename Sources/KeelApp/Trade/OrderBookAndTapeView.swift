@@ -668,7 +668,8 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     override public func accessibilityChildren() -> [Any]? {
         (viewModel?.rows ?? []).enumerated().map { index, row in
             PageAccessibilityElement.make(
-                label: [row.timeText, row.priceWithGlyphText, row.tooltip, row.sizeText, row.venueName].spokenList(),
+                label: row.gapText.map { [$0, row.tooltip].spokenList() }
+                    ?? [row.timeText, row.priceWithGlyphText, row.tooltip, row.sizeText, row.venueName].spokenList(),
                 rect: CGRect(x: 0, y: rowsTop + CGFloat(index) * BookTabParts.rowHeight, width: bounds.width, height: BookTabParts.rowHeight),
                 in: self
             )
@@ -708,6 +709,10 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
         for (index, row) in vm.rows.enumerated() {
             let y = rowsTop + CGFloat(index) * BookTabParts.rowHeight
             guard y + BookTabParts.rowHeight <= legendTop else { break }
+            if let gap = row.gapText {
+                drawGap(gap, y: y)
+                continue
+            }
             let cols = columns(widths, y: y, height: BookTabParts.rowHeight)
             place.draw(row.timeText, in: cols.time, font: BookTabParts.noteFont, color: theme.muted)
             place.draw(row.priceWithGlyphText, in: cols.price, font: BookTabParts.valueFont, color: ink(for: row.tone), atEnd: true)
@@ -715,6 +720,15 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
             place.draw(row.venueName, in: cols.venue, font: BookTabParts.noteFont, color: theme.muted)
         }
         drawLegend(y: legendTop, place: place)
+    }
+
+    /// The break between two prints, on a ground of its own across all columns.
+    private func drawGap(_ text: String, y: CGFloat) {
+        let row = CGRect(x: 0, y: y, width: bounds.width, height: BookTabParts.rowHeight)
+        KeelDrawing.fillRoundedRect(row.insetBy(dx: 6, dy: 2), radius: 5, color: theme.selectedRowOverlay)
+        KeelTypography.drawSingleLine(
+            text, in: row.insetBy(dx: BookTabParts.padding, dy: 0), font: BookTabParts.noteFont, color: theme.muted, alignment: .center
+        )
     }
 
     private func ink(for tone: SemanticValueTone) -> NSColor {

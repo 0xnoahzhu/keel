@@ -371,6 +371,10 @@ struct EverySentenceTests {
 
     /// Sentences that reach nobody as they stand, with why. A new sentence belongs into the tables, not here.
     private static let notShownLikeThis = [
+        // Read in the notices that an earlier Keel stored, and written nowhere (A116).
+        """
+        IB Gateway nightly restart
+        """,
         // Half a sentence: the whole one, with what follows, has a key of its own.
         """
         Need additional market data permissions

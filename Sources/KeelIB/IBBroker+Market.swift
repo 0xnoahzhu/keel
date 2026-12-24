@@ -90,6 +90,10 @@ extension IBBroker {
         var newest: Int64 = 0
         /// When the last print came (`A110`).
         var cameAt: Date?
+        /// The prints of before, which IBKR sends first, have not come since the line was opened (`A116`).
+        var awaitsEarlier = false
+        /// The newest print of before, as long as those after it are missing.
+        var missingSince: Int64?
     }
 
     /// A line whose contract could not be looked up is asked for again after a pause that grows, as long as somebody reads it.
@@ -783,7 +787,7 @@ extension IBBroker {
         if let line = tapeLines[contract.id], line.readers > 0 {
             tapeLines[contract.id]?.readers += 1
         } else {
-            tapeLines[contract.id, default: TapeLine(contract: contract)].readers = 1
+            tapeLines[contract.id, default: TapeLine(contract: contract, newest: newestPrints[contract.id] ?? 0)].readers = 1
             // The quote at the moment of a print tells whether it was bought or sold.
             await subscribeQuotes([contract])
         }
@@ -809,6 +813,7 @@ extension IBBroker {
         let target = IBSubscriptionTarget(wireContract: IBContractMapper.wire(known), contractId: known.id)
         tapeLines[id]?.target = target
         tapeLines[id]?.isHeld = true
+        tapeLines[id]?.awaitsEarlier = true
         if (try? await client.subscribeTickByTick(target: target, numberOfTicks: Self.earlierPrints)) == nil {
             tapeLines[id]?.isHeld = false
             tapeLines[id]?.target = nil
@@ -820,9 +825,20 @@ extension IBBroker {
         switch event {
         case .historicalTicksLast(let ticks):
             // Nobody knows the quote of that moment any more: these have no side.
+            // They reach back so far only: when the oldest is newer than the last one the app has, some between them are missing.
+            // A second part of the same answer follows the first one without a break.
+            if line.awaitsEarlier, let oldest = ticks.ticks.map(\.time).min() {
+                tapeLines[id]?.awaitsEarlier = false
+                if line.newest > 0, Int64(oldest) > line.newest { tapeLines[id]?.missingSince = line.newest }
+            }
             for tick in ticks.ticks where tick.time > line.newest { publishPrint(tick, id: id, contract: line.contract, side: .unknown) }
         case .tickByTick(let tick):
             guard case .trade(_, let trade) = tick.payload else { return }
+            if line.awaitsEarlier {
+                // IBKR has sent nothing of before: what was traded since the last print the app has is missing.
+                tapeLines[id]?.awaitsEarlier = false
+                if line.newest > 0, Int64(trade.time) > line.newest + 1 { tapeLines[id]?.missingSince = line.newest }
+            }
             let quote = quoteLines[id]?.snapshot
             let side: PrintSide = switch (quote?.bid, quote?.ask) {
             case (_, let ask?) where trade.price >= ask: .buy
@@ -837,16 +853,21 @@ extension IBBroker {
     }
 
     private func publishPrint(_ tick: IBHistoricalTickLast, id: String, contract: Contract, side: PrintSide) {
-        if let newest = tapeLines[id]?.newest { tapeLines[id]?.newest = max(newest, Int64(tick.time)) }
+        if let newest = tapeLines[id]?.newest {
+            tapeLines[id]?.newest = max(newest, Int64(tick.time))
+            newestPrints[id] = max(newest, Int64(tick.time))
+        }
         tapeLines[id]?.cameAt = clock.now
         // The app counts whole shares; a print of less than one is left out.
         guard let size = IBOrderMapper.whole(tick.size), size > 0 else { return }
         let moment = Date(timeIntervalSince1970: TimeInterval(tick.time))
-        let print = TradePrint(
+        var print = TradePrint(
             timestamp: moment, price: tick.price, size: size, venue: tick.exchange, side: side,
             session: contract.sessionSchedule().session(at: moment).rawValue, isPastLimit: tick.attrib.pastLimit,
             isUnreported: tick.attrib.unreported
         )
+        print.missingSince = tapeLines[id]?.missingSince.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+        tapeLines[id]?.missingSince = nil
         hub.publish(.tradePrint(contractId: id, print: print))
         tradePrinted(print, contractId: id)
     }

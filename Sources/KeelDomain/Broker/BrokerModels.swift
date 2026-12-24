@@ -1723,6 +1723,8 @@ public struct BrokerOrderRequest: Sendable, Hashable, Codable {
     public let orderRef: String?
     public let closesPosition: Bool
     public let cancelsWorkingOrderIds: [String]
+    /// Ticked in the review: IBKR's list of open orders has not come, and the closing order goes without it (`A116`).
+    public var acceptsUnknownOrders: Bool?
 
     public init(
         accountId: AccountNumber,
@@ -2034,6 +2036,8 @@ public struct OptionExerciseRequest: Sendable, Hashable, Codable {
     public let action: OptionExerciseAction
     public let quantity: Int
     public let overrideAutomaticAction: Bool
+    /// As in `BrokerOrderRequest`.
+    public var acceptsUnknownOrders: Bool?
 
     public init(
         accountId: AccountNumber,

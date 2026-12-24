@@ -226,6 +226,8 @@ public actor IBBroker: KeelBroker {
     var quoteLines: [String: QuoteLine] = [:]
     var depthLines: [String: DepthLine] = [:]
     var tapeLines: [String: TapeLine] = [:]
+    /// The time of the newest print the app has of a contract, also after its tape was closed (`A116`).
+    var newestPrints: [String: Int64] = [:]
     var unsettled: Set<LineKey> = []
     var settlers: [LineKey: Task<Void, Never>] = [:]
     var barLines: [IBLiveBarStreamKey: BarLine] = [:]
@@ -614,7 +616,15 @@ public actor IBBroker: KeelBroker {
             let areRead = await readFills()
             outage?.fillsWereRead = areRead
         }
-        if clientState.isUpstreamHealthy { await sweepOpenOrders() }
+        if clientState.isUpstreamHealthy {
+            // A silent list holds the account up for `loadSeconds`, not for the whole patience of a question: it follows when it comes,
+            // and until then the app says that it is not there (`A116`).
+            let orders = Milestone.mark(UUID())
+            await reach(orders, within: configuration.loadSeconds) {
+                await self.sweepOpenOrders()
+                await self.arrive(orders)
+            }
+        }
         if clientState.isUpstreamHealthy { await readFinishedOrders() }
     }
 

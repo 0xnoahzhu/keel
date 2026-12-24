@@ -1058,7 +1058,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let quote = store.quote(for: contract) ?? env.quote
         let comboMarket = store.comboMarket(of: review.combo?.draft)
         lastPriceText = comboMarket.map { "\(localizer.string("ticket.word.mid")) \(KeelFormat.decimal($0.mid, decimals: 2))" }
-            ?? quote?.last.map(phrases.price) ?? KeelFormat.emDash
+            ?? (contract.kind == .option ? quote?.last : quote?.shownPrice).map(phrases.price) ?? KeelFormat.emDash
         if comboMarket != nil {
             changeOrSpotText = "\(contract.symbol) \(KeelFormat.price(quote?.last))"
             changeTone = .neutral
@@ -1068,7 +1068,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             changeOrSpotText = "\(sym) \(KeelFormat.price(stockPrice))"
             changeTone = .neutral
         } else {
-            var chgText = ""
+            // Without a trade today the close stands with its name, as in the form (`A116`).
+            var chgText = localizer.closeInPlaceOfChange(quote) ?? ""
             if let chg = quote?.change {
                 chgText = KeelFormat.signed(chg)
                 if let pct = quote?.changePercent {

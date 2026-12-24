@@ -3371,7 +3371,7 @@ public final class KeelStore {
                 id: nextGeneratedNotificationId(prefix: "restart"),
                 timestamp: reconnectedAt,
                 kind: .system,
-                title: "IB Gateway nightly restart completed",
+                title: "IB Gateway daily restart completed",
                 body: "Reconnected after \(downSecs)s.",
                 isUnread: false
             )

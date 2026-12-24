@@ -1713,7 +1713,7 @@ extension KeelStore {
         let rowVMs: [WatchlistSymbolRowViewModel] = orderedSymbols.enumerated().map { idx, sym in
             let q = equityOrIndexQuote(forSymbol: sym)
             let contract = knownContract(forSymbol: sym)
-            let dp = KeelFormat.priceDecimals(q?.last)
+            let dp = KeelFormat.priceDecimals(q?.shownPrice)
             let flashDir = isFlashing(since: watchlistUIState.flashTickBySymbol[sym], at: tickNow)
                 ? (watchlistUIState.flashDirectionBySymbol[sym] ?? 0)
                 : 0
@@ -1736,7 +1736,7 @@ extension KeelStore {
                 }
                 switch col {
                 case .last:
-                    let txt = q?.last.map { KeelFormat.price($0) } ?? KeelFormat.emDash
+                    let txt = q?.shownPrice.map { KeelFormat.price($0) } ?? KeelFormat.emDash
                     return WatchlistRowCellViewModel(
                         id: col,
                         text: txt,
@@ -1750,7 +1750,7 @@ extension KeelStore {
                     let tone = SemanticValueTone.forSignedNumber(chg, decimals: dp)
                     return WatchlistRowCellViewModel(
                         id: col,
-                        text: chg.map { KeelFormat.priceChange($0, of: q?.last) } ?? "",
+                        text: chg.map { KeelFormat.priceChange($0, of: q?.last) } ?? (q?.closeWithoutTrade == nil ? "" : KeelFormat.emDash),
                         isScannerFigure: false,
                         tone: tone,
                         colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
@@ -1761,7 +1761,7 @@ extension KeelStore {
                     let tone = SemanticValueTone.forSignedNumber(pct)
                     return WatchlistRowCellViewModel(
                         id: col,
-                        text: pct.map { KeelFormat.percent($0, decimals: 2) } ?? "",
+                        text: pct.map { KeelFormat.percent($0, decimals: 2) } ?? (q?.closeWithoutTrade == nil ? "" : KeelFormat.emDash),
                         isScannerFigure: false,
                         tone: tone,
                         colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
@@ -1941,7 +1941,7 @@ extension KeelStore {
         }
         switch field {
         case .last:
-            return q.last ?? -Double.greatestFiniteMagnitude
+            return q.shownPrice ?? -Double.greatestFiniteMagnitude
         case .change:
             return q.change ?? -Double.greatestFiniteMagnitude
         case .changePercent:

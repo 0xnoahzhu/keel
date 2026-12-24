@@ -706,6 +706,8 @@ public struct PeekBookPrintRowViewModel: Sendable, Hashable, Codable, Identifiab
     public let sizeText: String
     public let venue: String
     public internal(set) var sideAtText: String
+    /// Instead of a print: from when to when the prints are missing (`A116`).
+    public internal(set) var gapText: String?
 }
 
 /// Presentation model for the `Book` tab of Kinds 1 and 3 (`QP.book`, `booknews.html`).
@@ -1220,7 +1222,7 @@ public enum PeekStageBuilder: Sendable {
         } else {
             printsNote = rawPrints.isEmpty ? context.localizer.string("peek.book.noTrades") : nil
         }
-        let printRows: [PeekBookPrintRowViewModel] = rawPrints.prefix(15).enumerated().map { idx, pr in
+        let printRows: [PeekBookPrintRowViewModel] = Array(rawPrints.prefix(15).enumerated().flatMap { idx, pr in
             let wall = EasternWallTime(date: pr.timestamp)
             let baseHM = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
             let secStr = String(format: "%02d", wall.second)
@@ -1232,7 +1234,7 @@ public enum PeekStageBuilder: Sendable {
             case .mid: sideAt = "Mid"
             case .unknown: sideAt = ""
             }
-            return PeekBookPrintRowViewModel(
+            let row = PeekBookPrintRowViewModel(
                 id: "pr-\(idx)-\(pr.timestamp.timeIntervalSince1970)",
                 timeText: timeWithSec,
                 priceText: KeelFormat.price(pr.price, upTo: dp),
@@ -1240,7 +1242,14 @@ public enum PeekStageBuilder: Sendable {
                 venue: bookVenueName(pr.venue),
                 sideAtText: sideAt
             )
-        }
+            // The newest print stands on top: what is missing before it stands below it.
+            return [row] + (pr.missingSince.map { since in
+                [PeekBookPrintRowViewModel(
+                    id: "gap-\(since.timeIntervalSince1970)", timeText: "", priceText: "", sizeText: "", venue: "", sideAtText: "",
+                    gapText: context.localizer.tapeGap(from: since, to: pr.timestamp)
+                )]
+            } ?? [])
+        }.prefix(15))
 
         return PeekBookTabViewModel(
             sourceCaption: sourceCaption,

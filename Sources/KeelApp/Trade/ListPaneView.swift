@@ -348,6 +348,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         case .alert: store.localizer.format("watchlist.alertSetTip", symbol)
         case .draft: store.localizer.string("watchlist.draftTip")
         case .delayed: store.localizer.string("watchlist.delayedTip")
+        case .close: store.localizer.closeHelp(store.equityOrIndexQuote(forSymbol: symbol), symbol: symbol) ?? ""
         }
     }
 
@@ -1186,16 +1187,17 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             lastSeenStoreVersion = store.stateVersion
         }
 
+        let columns = visibleColumns
         var items: [ListRowDisplayItem] = baseSymbols.enumerated().map { rawIndex, sym in
             let quote = store.equityOrIndexQuote(forSymbol: sym)
             let cid = store.equityAndIndexContractIdsBySymbol[sym]
             let hasParked = cid.map { store.parkedOrderDraftsByKey[$0] != nil } ?? false
-            let last = quote?.last
+            let last = quote?.shownPrice
             let decimals = store.knownContract(forSymbol: sym)?.kind == .index ? 2 : KeelFormat.priceDecimals(last)
             let chg = quote?.change
             let chgPct = quote?.changePercent
 
-            if let last {
+            if let last = quote?.last {
                 if let prevPrice = lastRenderedPricesBySymbol[sym],
                    abs(prevPrice - last) > 1e-6,
                    isLiveConnected,
@@ -1220,6 +1222,13 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 change: chg
             )
 
+            // The name of the close stands where the change would, "Close —" across the two columns (`A116`): beside the symbol of a
+            // narrow list there is no room for it. A list that shows no change has it there all the same.
+            let closeWord = quote?.closeWithoutTrade == nil ? nil : store.localizer.string("quote.close")
+            let isScannerColumn = isCustomScannerFigure(scannerCode: list.scannerCode)
+            let namesCloseInChange = closeWord != nil && !isScannerColumn && columns.contains(.change)
+            let namesCloseInPercent = closeWord != nil && !namesCloseInChange && columns.contains(.changePercent)
+
             return ListRowDisplayItem(
                 symbol: sym,
                 originalIndex: rawIndex,
@@ -1227,15 +1236,16 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 thirdValue: thirdSortValue,
                 changePercent: chgPct,
                 formattedLast: KeelFormat.price(last, upTo: decimals),
-                formattedThird: changeColText,
-                formattedChangePercent: KeelFormat.percent(chgPct, decimals: 2),
-                isScannerFigureColumn: isCustomScannerFigure(scannerCode: list.scannerCode),
+                formattedThird: namesCloseInChange ? closeWord ?? "" : changeColText,
+                formattedChangePercent: (namesCloseInPercent ? store.localizer.closeInPlaceOfChange(quote) : nil) ?? KeelFormat.percent(chgPct, decimals: 2),
+                isScannerFigureColumn: isScannerColumn,
                 changeTone: .forChange(chgPct, ofSymbol: sym),
                 isHeld: heldSet.contains(sym),
                 hasActiveAlert: alertSymbols.contains(sym),
                 hasParkedDraft: hasParked,
                 isDelayed: quote?.feedKind.isDelayed == true,
-                standing: store.standingHelp(quote),
+                standing: store.localizer.closeHelp(quote, symbol: sym) ?? store.standingHelp(quote),
+                closeTag: namesCloseInChange || namesCloseInPercent ? nil : closeWord,
                 refusal: store.refusal(ofSymbol: sym),
                 isSelected: selectedSym == sym,
                 isLiftedForDrag: false,
@@ -1990,7 +2000,7 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
 // MARK: - Internal Watchlist Rows Document View
 
 /// The small marks beside a symbol, in their order.
-enum ListRowMark { case held, alert, draft, delayed }
+enum ListRowMark { case held, alert, draft, delayed, close }
 
 struct ListRowDisplayItem: Sendable, Hashable {
     let symbol: String
@@ -2011,6 +2021,8 @@ struct ListRowDisplayItem: Sendable, Hashable {
     let isDelayed: Bool
     /// Since when and why the price stands still; `nil` for a live one.
     var standing: String?
+    /// The word for the close where nothing has traded today and no column of the change says it (`A116`).
+    var closeTag: String?
     /// One sentence when IB Gateway refuses the symbol or its quotes.
     let refusal: String?
     let isSelected: Bool
@@ -2268,6 +2280,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     }
 
     private static let delayedTag = KeelTagModel(text: "D", tone: .warning, isCompact: true)
+    private static func closeTag(_ word: String) -> KeelTagModel { KeelTagModel(text: word, tone: .neutral, isCompact: true) }
 
     private func symbolRect(of row: ListRowDisplayItem, in cell: CGRect) -> CGRect {
         let x = cell.minX + 10
@@ -2288,6 +2301,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         if row.hasActiveAlert { add(.alert, CGSize(width: 12, height: 12)) }
         if row.hasParkedDraft { add(.draft, CGSize(width: 12, height: 12)) }
         if row.isDelayed { add(.delayed, KeelTagView.measuredSize(for: Self.delayedTag)) }
+        if let word = row.closeTag { add(.close, KeelTagView.measuredSize(for: Self.closeTag(word))) }
         return marks
     }
 
@@ -2366,6 +2380,8 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                                 KeelDrawing.drawSymbol(named: KeelDrawing.pencilSymbolName, in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
                             case .delayed:
                                 KeelTagView.draw(model: Self.delayedTag, in: rect, theme: theme, isOnFocusedSelectedRow: showStrongSelection)
+                            case .close:
+                                KeelTagView.draw(model: Self.closeTag(row.closeTag ?? ""), in: rect, theme: theme, isOnFocusedSelectedRow: showStrongSelection)
                             }
                         }
 

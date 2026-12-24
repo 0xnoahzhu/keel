@@ -380,7 +380,7 @@ public enum AccountProjection: Sendable {
         mode: AccountMode? = nil,
         tags: [RawIBAccountTagValue],
         livePnL: LiveAccountPnLUpdate? = nil,
-        postExpirationLabel: String = "Upcoming expiry",
+        postExpirationLabel: String? = nil,
         postExpirationDate: TradeDate? = nil,
         asOfLabel: String? = nil,
         asOfMinuteET: Int? = nil,
@@ -567,7 +567,8 @@ public enum AccountProjection: Sendable {
         let postExpiration: PostExpirationOutlook?
         let peMargin = doubleValue("PostExpirationMargin", "PostExpirationMargin-S")
         let peExcess = doubleValue("PostExpirationExcess", "PostExpirationExcess-S")
-        if peMargin != nil || peExcess != nil {
+        // Without an option that expires IBKR sends zeros: that is no figure (`A116`).
+        if let postExpirationLabel, peMargin != nil || peExcess != nil {
             postExpiration = PostExpirationOutlook(
                 expiryLabel: postExpirationLabel,
                 expiryDate: postExpirationDate,

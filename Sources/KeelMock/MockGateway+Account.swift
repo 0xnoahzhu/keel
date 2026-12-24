@@ -419,7 +419,7 @@ extension MockGateway {
     /// The client's own orders. A Gateway sends them on every connection before anything is asked. Orders have no text form in
     /// this mock, so a client below server version 203 gets the end alone.
     func sendOwnOrders(to id: Int) {
-        guard let session = sessions[id] else { return }
+        guard let session = sessions[id], !holdsBackOrders else { return }
         if session.version >= 203 {
             for booked in book.working where booked.clientId == session.clientId {
                 send(orderMessage(booked), to: id)
@@ -430,6 +430,7 @@ extension MockGateway {
     }
 
     func sendAllOrders(to id: Int) {
+        guard !holdsBackOrders else { return }
         for booked in book.working {
             send(orderMessage(booked), to: id)
             send(statusMessage(booked), to: id)

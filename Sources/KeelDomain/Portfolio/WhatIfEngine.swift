@@ -263,7 +263,7 @@ public enum WhatIfEngine: Sendable {
             let left = OptionExpiryTime.yearsLeft(until: expiry, at: now)
             years = left
             let own = row.greeks?.impliedVolatility ?? row.impliedVolatility
-            let solved = row.lastPrice.flatMap { price in
+            let solved = (row.valuationPrice ?? row.lastPrice).flatMap { price in
                 [BlackScholes.defaultRiskFreeRate, 0].lazy.compactMap { rate in
                     BlackScholes.impliedVolatility(
                         targetPrice: price, spot: row.underlyingLastPrice ?? 0, strike: option.strike, timeToExpiryYears: left,
@@ -284,7 +284,7 @@ public enum WhatIfEngine: Sendable {
             let units = Double(row.quantity) * Double(row.multiplier)
             guard row.isOption else { return units * move }
 
-            guard let last = row.lastPrice else { return nil }
+            guard let last = row.valuationPrice ?? row.lastPrice else { return nil }
             let price = max(0.0, last)
             let shift = ivShiftPoints.isFinite ? ivShiftPoints : 0.0
             let days = daysElapsed.isFinite ? daysElapsed : 0.0
@@ -384,7 +384,7 @@ public enum WhatIfEngine: Sendable {
             let known = row.beta.flatMap { $0.isFinite ? $0 : nil }
             let units = row.quantity * Decimal(row.multiplier)
             let scenarioPrice: Double?
-            if let last = row.lastPrice, let roundedPnL, units != 0 {
+            if let last = row.valuationPrice ?? row.lastPrice, let roundedPnL, units != 0 {
                 scenarioPrice = max(0.0, PortfolioCalculator.cleanDecimal(last + (roundedPnL / Double(units)), decimals: 2))
             } else {
                 scenarioPrice = nil

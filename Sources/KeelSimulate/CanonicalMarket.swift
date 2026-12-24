@@ -1673,9 +1673,9 @@ public enum CanonicalMarket: Sendable {
                 timestamp: BarGenerator.easternTimestamp(dayOffset: -1, minuteET: 1_425),
                 kind: .system,
                 symbol: nil,
-                title: "IB Gateway nightly restart",
+                title: "IB Gateway daily restart",
                 body: "Reconnected automatically at 11:47 PM.",
-                lead: "IB Gateway restarted on its nightly schedule at 11:45 PM and Keel reconnected at 11:47 PM.",
+                lead: "IB Gateway restarted on its daily schedule at 11:45 PM and Keel reconnected at 11:47 PM.",
                 destination: "none",
                 facts: [
                     fact("Restart", "11:45 PM"),

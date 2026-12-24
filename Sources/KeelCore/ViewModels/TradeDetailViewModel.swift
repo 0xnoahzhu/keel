@@ -128,6 +128,8 @@ public struct TradeTapePrintRowViewModel: Sendable, Hashable, Codable, Identifia
     public let sizeText: String
     public let venueName: String
     public let tooltip: String
+    /// Instead of a print: from when to when the prints are missing (`A116`).
+    public var gapText: String?
 }
 
 /// Time & Sales (`Tape`) half of the `Book` tab, supporting hover pause & queued-print counting (`detail.js` `tape`, `PLAN.md` §2 T16).
@@ -771,7 +773,7 @@ extension KeelStore {
         return why == KeelFormat.emDash && reading.isWaiting ? localizer.string("detail.tape.loading") : why
     }
 
-    private func whyNoRows(of contract: Contract?) -> String {
+    func whyNoRows(of contract: Contract?) -> String {
         if let why = priceReason(for: contract) { return localizer.sentence(why, now: clock.now) }
         return connectionState.isConnected || replayEngine.isReplaying ? KeelFormat.emDash : noConnectionText
     }
@@ -814,7 +816,7 @@ extension KeelStore {
             } else if let error = reading.error ?? facts.error {
                 sentence = refusalText(for: error)
             } else if let empty = reading.value {
-                sentence = empty.note.map(explained) ?? localizer.string("tradeDetail.noBook")
+                sentence = empty.note.map(bookNote) ?? localizer.string("tradeDetail.noBook")
             } else {
                 // Asked and not answered yet: said in words, a dash looks like an answer (A111).
                 let why = whyNoRows(of: contract)
@@ -908,7 +910,7 @@ extension KeelStore {
             if !allBookVenues.contains(v) { allBookVenues.append(v) }
         }
         // Which exchanges give no depth is IB's own sentence (2152).
-        let sourceLine = rawBook.note.map(explained)
+        let sourceLine = rawBook.note.map(bookNote)
             ?? (rawBook.isFullDepthSubscribed
                 ? localizer.format("tradeDetail.smartBookFrom", localizer.list(allBookVenues))
                 : localizer.string("tradeDetail.topOfBookOnly"))
@@ -1024,7 +1026,7 @@ extension KeelStore {
         let avail = tapeHeight - 52.0 - Double(bannerNotes.count) * 18.0 - 20.0
         let visibleCount = max(1, min(30, Int(floor(avail / 22.0))))
 
-        let rows: [TradeTapePrintRowViewModel] = Array(sourcePrints.prefix(visibleCount)).enumerated().map { idx, p in
+        let rows: [TradeTapePrintRowViewModel] = Array(Array(sourcePrints.prefix(visibleCount)).enumerated().flatMap { idx, p in
             let glyph: String
             let word: String
             let tone: SemanticValueTone
@@ -1049,19 +1051,12 @@ extension KeelStore {
             }
 
             let wall = EasternWallTime(date: p.timestamp)
-            let hm = wall.timeLabel
-            let secPadded = String(format: "%02d", wall.second)
-            let timeWithSeconds: String
-            if let spaceIdx = hm.firstIndex(of: " ") {
-                timeWithSeconds = "\(hm[..<spaceIdx]):\(secPadded)\(hm[spaceIdx...])"
-            } else {
-                timeWithSeconds = "\(hm):\(secPadded)"
-            }
+            let timeWithSeconds = Self.timeWithSeconds(wall)
             let pxFormatted = KeelFormat.price(p.price, upTo: dp)
             let session = p.session.flatMap(SessionKind.init(rawValue:))
             let sessionSuffix = session.flatMap { $0 == .regular ? nil : " \u{00B7} \(phraseBook.sessionName($0))" } ?? ""
 
-            return TradeTapePrintRowViewModel(
+            let row = TradeTapePrintRowViewModel(
                 id: "print:\(idx):\(p.timestamp.timeIntervalSince1970)",
                 timeText: timeWithSeconds,
                 price: p.price,
@@ -1075,7 +1070,9 @@ extension KeelStore {
                 venueName: TradeDetailViewModel.venueDisplayName(p.venue),
                 tooltip: "\(word)\(sessionSuffix)"
             )
-        }
+            // The newest print stands on top: what is missing before it stands below it.
+            return [row] + (p.missingSince.map { [tapeGapRow(from: $0, to: p.timestamp)] } ?? [])
+        }.prefix(visibleCount))
 
         var notes = bannerNotes
         let refTimestamp = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now

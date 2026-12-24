@@ -330,7 +330,8 @@ struct StoreFromTheBrokerTests {
         #expect(page.accountHeader.tiles.first?.formattedValue == "184,501.00")
         #expect(f.store.toolbarStatus.account == OtherMarketBroker.accountId)
         #expect(page.accountHeader.marginOutlook.upcomingDayTrades.map(\.dayLabel) == ["Wed", "Thu", "Fri", "Mon"])
-        #expect(page.accountHeader.marginOutlook.postExpirationTitle == "After expiration")
+        // This account holds no option that expires: the part about it is not there (A116).
+        #expect(page.accountHeader.marginOutlook.postExpirationTitle.isEmpty)
         let rows = f.store.currentPortfolioPositionRows()
         #expect(rows.map(\.underlyingSymbol).sorted() == ["QRNX", "ZZTA"])
         #expect(rows.first { $0.underlyingSymbol == "ZZTA" }?.lastPrice == 7.34)

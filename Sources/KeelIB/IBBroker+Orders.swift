@@ -816,7 +816,7 @@ extension IBBroker {
                 threshold: condition.threshold, timeString: condition.timeString, conjunctionIsAnd: condition.conjunctionIsAnd
             ))
         }
-        return BrokerOrderRequest(
+        var prepared = BrokerOrderRequest(
             accountId: request.accountId, clientId: session.map { Int($0.clientId) } ?? request.clientId,
             contract: try await resolved(request.contract), comboLegs: legs, nonGuaranteedCombo: request.nonGuaranteedCombo,
             side: request.side, orderType: type, quantity: request.quantity, limitPrice: request.limitPrice, auxPrice: request.auxPrice,
@@ -828,6 +828,8 @@ extension IBBroker {
             adjustableStop: request.adjustableStop, bracket: request.bracket, ocaGroup: request.ocaGroup, orderRef: request.orderRef,
             closesPosition: request.closesPosition, cancelsWorkingOrderIds: request.cancelsWorkingOrderIds
         )
+        prepared.acceptsUnknownOrders = request.acceptsUnknownOrders
+        return prepared
     }
 
     /// Asks IB what an order would do to the margin, without placing it. A combination that IB does not preview is refused with `360`:
@@ -880,7 +882,9 @@ extension IBBroker {
             let childCount = IBOrderMapper.wireChildren(of: request, account: request.accountId, parentId: 0).count
             if contract.conId == nil, contract.comboLegs.isEmpty { contract.conId = book.conId(of: request.contract).map(Int32.init) }
 
-            if request.closesPosition { try await requireLists(symbol: request.contract.symbol) }
+            if request.closesPosition {
+                try await requireLists(symbol: request.contract.symbol, acceptsUnknownOrders: request.acceptsUnknownOrders == true)
+            }
             try await waitForPosition(behind: request)
             let cancelled = try await cancelSuperseded(request.cancelsWorkingOrderIds)
             // Whatever keeps the closing order from leaving now: the orders it takes the place of are gone, and that is told with it.
@@ -1218,7 +1222,9 @@ extension IBBroker {
         guard request.quantity >= 1 else {
             throw BrokerError.exerciseNotAllowed(reason: "Exercise quantity must be at least 1 contract.")
         }
-        do { try await requireLists(symbol: request.contract.symbol) } catch BrokerError.invalidOrderRequest(let reason) {
+        do {
+            try await requireLists(symbol: request.contract.symbol, acceptsUnknownOrders: request.acceptsUnknownOrders == true)
+        } catch BrokerError.invalidOrderRequest(let reason) {
             throw BrokerError.exerciseNotAllowed(reason: reason)
         }
         try requireTrading(in: request.accountId)

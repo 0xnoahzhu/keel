@@ -190,6 +190,7 @@ extension KeelStore {
         environment.isHalted = isTradingHalted(contract)
         environment.waitsForCancels = trading.closingsUnderWay.values.contains { $0.told?.contract.id == contract.id }
         environment.areOrdersKnown = areOrdersKnown || !connectionState.isConnected || replayEngine.isReplaying
+        environment.areOrdersSilent = !environment.areOrdersKnown && areOrdersSilent
         if environment.quote?.bid == nil || environment.quote?.ask == nil {
             environment.lastKnownPrice = lastKnownPrice(of: contract, position: environment.position)
             environment.reasonForNoPrice = reasonForNoPrice(of: contract)

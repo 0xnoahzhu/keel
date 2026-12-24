@@ -190,6 +190,7 @@ public struct MarginOutlookPopoverViewModel: Sendable, Hashable, Codable {
     public let lookAheadAvailableFundsText: String
     public let lookAheadHelpText: String
 
+    /// Empty without an option that expires: the whole part is left out.
     public let postExpirationTitle: String
     public let postExpirationExcessLiquidityText: String
     public let postExpirationMarginText: String
@@ -614,7 +615,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         let engineText = EngineText(localizer: localizer, now: now)
         let postExpirationTitle = projected.figures.postExpiration.map {
             localizer.format("account.marginPostExpiryTitle", dayNames.translated($0.expiryLabel))
-        } ?? localizer.string("account.marginPostExpiryTitleNoDate")
+        } ?? ""
         let marginOutlookVM = MarginOutlookPopoverViewModel(
             isOpen: isMarginPopoverOpen,
             lookAheadTitle: localizer.string("account.marginLookAheadTitle"),

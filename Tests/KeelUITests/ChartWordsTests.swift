@@ -84,6 +84,47 @@ struct ChartWordsTests {
         }
     }
 
+    @Test("A116-10: on a one-hour chart the price of the highest and of the lowest candle, and the line to it, never lie over a date", arguments: [ChartStyle.full, .tile, .order], [CGFloat(0), 3])
+    func extremesBesideDates(style: ChartStyle, textStep: CGFloat) {
+        /// The room that the letters take: larger ones are higher than their place.
+        func letters(_ place: CGRect, _ text: String, _ weight: NSFont.Weight) -> CGRect {
+            let height = KeelTypography.measureSingleLine(text, font: KeelTypography.systemFont(ofSize: 11, weight: weight)).height
+            return height > place.height ? place.insetBy(dx: 0, dy: (place.height - height) / 2) : place
+        }
+        func crosses(_ callout: ResolvedExtremeCallout, _ place: CGRect) -> Bool {
+            // Without a line the price stands beside its candle.
+            callout.leaderEndX != callout.anchorX && (0...22).contains { step in
+                let part = CGFloat(step) / 22
+                return place.contains(CGPoint(
+                    x: callout.anchorX + (callout.leaderEndX - callout.anchorX) * part, y: callout.anchorY + (callout.leaderEndY - callout.anchorY) * part
+                ))
+            }
+        }
+        KeelTypography.$textSizeScope.withValue(KeelTextSizeScope(step: textStep)) {
+            var seen = 0
+            for (count, width) in [(30, 360.0), (80, 520), (80, 1_000), (200, 1_000)] {
+                for peak in stride(from: 0, to: count, by: 1) {
+                    var bars = Self.bars(count, step: 3_600, from: Self.day.addingCalendarDays(-9).easternDate(hour: 4, minute: 0))
+                    let old = bars[peak]
+                    bars[peak] = Bar(timestamp: old.timestamp, open: old.open, high: 200, low: old.low, close: old.close, volume: 100)
+                    let model = ChartCanvasModel(bars: bars, interval: .hour1)
+                    let layout = ChartResolvedLayout.build(model: model, style: style, size: CGSize(width: width, height: 340))
+                    let words = ChartOverlays.dayWords(model: model, layout: layout)
+                    let plan = ChartOverlays.plan(model: model, layout: layout)
+                    for callout in plan.extremeCallouts where !callout.text.isEmpty {
+                        seen += 1
+                        for word in words {
+                            let date = letters(word.rect, word.text, .semibold)
+                            #expect(!letters(callout.textRect, callout.text, .regular).intersects(date), "\(callout.text) over \(word.text), peak \(peak), width \(width)")
+                            #expect(!crosses(callout, date), "the line of \(callout.text) through \(word.text), peak \(peak), width \(width)")
+                        }
+                    }
+                }
+            }
+            #expect(seen > 300, "\(seen)")
+        }
+    }
+
     @Test("REH-C23: VoiceOver hears why a chart is empty, and of a full one only its name")
     func emptyChart() {
         var model = ChartCanvasModel(emptyState: ChartEmptyStateSpec(message: "Waiting for IB history\u{2026}"), accessibilitySummary: "INTC 5m")

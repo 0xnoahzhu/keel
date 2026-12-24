@@ -1686,8 +1686,8 @@ extension KeelStore {
             intervalTooltip: chartsGridState.isIntervalSynced
                 ? localizer.string("charts.intervalSyncedTip")
                 : localizer.string("charts.nextIntervalTip"),
-            lastText: KeelFormat.price(quote?.last, upTo: dp),
-            changePercentText: KeelFormat.percent(quote?.changePercent, decimals: 2, signed: true),
+            lastText: KeelFormat.price(quote?.shownPrice, upTo: dp),
+            changePercentText: localizer.closeInPlaceOfChange(quote) ?? KeelFormat.percent(quote?.changePercent, decimals: 2, signed: true),
             tone: tone,
             colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
             canRemoveFromSet: canRemove,

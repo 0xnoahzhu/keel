@@ -476,15 +476,19 @@ internal enum ChartOverlays {
                     width: textW,
                     height: 14.0
                 )
-                let place = extremePlace(of: textRect, anchorX: anchorX, isLow: entry.isLow, among: allTags + words, in: plotRect)
+                let anchor = CGPoint(x: anchorX, y: anchorY)
+                let place = extremePlace(of: textRect, anchor: anchor, isLow: entry.isLow, among: allTags + words, words: words, in: plotRect)
                 let isLeft = (place?.midX ?? textRect.midX) < anchorX
+                // A line through a date would strike it out: then the price stands beside its candle without one (`A116`).
+                let end = CGPoint(x: isLeft ? anchorX - 22.0 : anchorX + 22.0, y: place.map { $0.minY == textRect.minY ? anchorY : $0.midY } ?? anchorY)
+                let hasLeader = !leader(from: anchor, to: end, runsThrough: words)
                 extremeCallouts.append(
                     ResolvedExtremeCallout(
                         id: entry.id,
                         anchorX: anchorX,
                         anchorY: anchorY,
-                        leaderEndX: isLeft ? anchorX - 22.0 : anchorX + 22.0,
-                        leaderEndY: place.map { $0.minY == textRect.minY ? anchorY : $0.midY } ?? anchorY,
+                        leaderEndX: hasLeader ? end.x : anchorX,
+                        leaderEndY: hasLeader ? end.y : anchorY,
                         text: place == nil ? "" : entry.mark.label,
                         textRect: place ?? CGRect(x: isLeft ? anchorX - 22.0 : anchorX, y: anchorY, width: 22.0, height: 1.0),
                         alignment: isLeft ? .right : .left
@@ -2479,22 +2483,37 @@ internal enum ChartOverlays {
     /// Where the price of the highest or the lowest candle stands: at `wanted`, on the other side of the candle, or past the tag
     /// that stands there, toward the middle of the chart (`DECISIONS-X2`).
     private static func extremePlace(
-        of wanted: CGRect, anchorX: CGFloat, isLow: Bool, among tags: [ChartPlacedTag], in plotRect: CGRect
+        of wanted: CGRect, anchor: CGPoint, isLow: Bool, among tags: [ChartPlacedTag], words: [ChartPlacedTag], in plotRect: CGRect
     ) -> CGRect? {
         func isFree(_ rect: CGRect) -> Bool { !intersectsAny(rect.insetBy(dx: -3, dy: -2), in: tags) }
-        if isFree(wanted) { return wanted }
-        let mirrored = CGRect(x: 2 * anchorX - wanted.maxX, y: wanted.minY, width: wanted.width, height: wanted.height)
-        if plotRect.minX <= mirrored.minX, mirrored.maxX <= plotRect.maxX, isFree(mirrored) { return mirrored }
-        for side in [wanted, mirrored] where plotRect.minX <= side.minX && side.maxX <= plotRect.maxX {
+        /// Whether the line from the candle to this place strikes out no date.
+        func isReached(_ rect: CGRect) -> Bool {
+            let end = CGPoint(x: anchor.x + (rect.midX < anchor.x ? -22 : 22), y: rect.minY == wanted.minY ? anchor.y : rect.midY)
+            return !leader(from: anchor, to: end, runsThrough: words)
+        }
+        let mirrored = CGRect(x: 2 * anchor.x - wanted.maxX, y: wanted.minY, width: wanted.width, height: wanted.height)
+        let sides = [wanted, mirrored].filter { plotRect.minX <= $0.minX && $0.maxX <= plotRect.maxX }
+        var places = (sides.contains(wanted) ? [] : [wanted]) + sides
+        places = places.filter(isFree)
+        for side in sides {
             var rect = side
             // A few tags can stand one below the other.
             for _ in 0..<4 {
                 guard let tag = tags.first(where: { $0.frame.intersects(rect.insetBy(dx: -3, dy: -2)) }) else { break }
                 rect.origin.y = isLow ? tag.frame.minY - rect.height - 3 : tag.frame.maxY + 3
             }
-            if plotRect.minY <= rect.minY, rect.maxY <= plotRect.maxY, abs(rect.midY - side.midY) <= 70, isFree(rect) { return rect }
+            if plotRect.minY <= rect.minY, rect.maxY <= plotRect.maxY, abs(rect.midY - side.midY) <= 70, isFree(rect) { places.append(rect) }
         }
-        return nil
+        return places.first(where: isReached) ?? places.first
+    }
+
+    private static func leader(from start: CGPoint, to end: CGPoint, runsThrough words: [ChartPlacedTag]) -> Bool {
+        words.contains { word in
+            (0...22).contains { step in
+                let part = CGFloat(step) / 22
+                return word.frame.insetBy(dx: -1, dy: -1).contains(CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part))
+            }
+        }
     }
 
     private static func intersectsAny(_ candidate: CGRect, in placed: [ChartPlacedTag]) -> Bool {

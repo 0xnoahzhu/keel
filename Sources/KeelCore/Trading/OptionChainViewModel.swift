@@ -658,8 +658,9 @@ extension OptionChainViewModel {
         return OptionChainHeader(
             symbol: underlying.symbol,
             name: underlying.name ?? underlying.symbol,
-            lastText: KeelFormat.price(quote?.last),
-            changeText: change.map { "\(KeelFormat.priceChange($0, of: quote?.last)) (\(KeelFormat.percent(quote?.changePercent)))" } ?? "",
+            lastText: KeelFormat.price(quote?.shownPrice),
+            changeText: change.map { "\(KeelFormat.priceChange($0, of: quote?.last)) (\(KeelFormat.percent(quote?.changePercent)))" }
+                ?? environment.localizer.closeInPlaceOfChange(quote) ?? "",
             changeTone: change.map { $0 > 0 ? .up : $0 < 0 ? .down : .neutral } ?? .neutral,
             impliedVolatilityText: implied.map { t("options.iv", $0) },
             historicalVolatilityText: historical.map { t("options.hv", $0) },

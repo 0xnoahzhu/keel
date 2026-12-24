@@ -320,6 +320,11 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
     /// When the connection was away, for an entry about that: one entry can stand for several times (`A102`).
     public var interruptions: [DateInterval] = []
 
+    /// The restart of IB Gateway is at an hour the person has chosen. An earlier Keel called it nightly, and has stored it so (`A116`).
+    private static func titleOfToday(_ title: String) -> String {
+        title.hasPrefix("IB Gateway nightly restart") ? title.replacingOccurrences(of: "nightly", with: "daily") : title
+    }
+
     public init(
         id: String,
         timestamp: Date,
@@ -350,7 +355,7 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         } else {
             self.symbol = nil
         }
-        self.title = title
+        self.title = Self.titleOfToday(title)
         self.body = body
         self.lead = lead
         self.actionGuidance = actionGuidance

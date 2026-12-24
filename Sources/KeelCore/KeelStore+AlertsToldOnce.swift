@@ -160,6 +160,7 @@ extension KeelStore {
     func ordersCame() {
         alertWatch.hasLiveOrders = connectionState.isConnected && gatewayInfo?.showsOrders != false && gatewayInfo?.knowsOrders != false
             && alertWatch.haveOrdersCome
+        watchForSilentOrders()
     }
 
     /// IB Gateway said something about itself: a list can be whole now that was not before, or orders are hidden.

@@ -181,6 +181,43 @@ struct PeekOtherMarketTests {
 
     // MARK: - What Has Not Arrived, and What Is Refused
 
+    @Test("A116-6: in the tab Book prints that nobody read are one line with their two times, between those before and after")
+    func missingPrints() async throws {
+        let desk = try await open()
+        desk.store.setSelection(.position(id: try positionId(desk, "ZZTA")))
+        desk.store.selectPeekTab(.book)
+        _ = await desk.store.settledPeekPanel()
+        let start = desk.clock.now
+        for (seconds, price, since) in [(1.0, 7.31, nil), (367, 7.35, start.addingTimeInterval(1)), (368, 7.36, nil)] as [(Double, Double, Date?)] {
+            var print = TradePrint(timestamp: start.addingTimeInterval(seconds), price: price, size: 100, venue: "NASDAQ")
+            print.missingSince = since
+            await desk.broker.emit(.tradePrint(contractId: OtherMarketBroker.contract(for: "ZZTA").id, print: print))
+        }
+        let prints = try #require(await desk.store.settledPeekPanel().bookTab?.prints)
+        #expect(prints.prefix(4).map(\.priceText) == ["7.36", "7.35", "", "7.31"], "\(prints)")
+        #expect(prints.compactMap(\.gapText) == [desk.store.localizer.tapeGap(from: start.addingTimeInterval(1), to: start.addingTimeInterval(367))])
+        await desk.close()
+    }
+
+    @Test("A116-2: a held stock without a trade today: the table of the positions shows the close, and its tip says that it is one")
+    func closeInThePositions() async throws {
+        let desk = try await open()
+        let id = OtherMarketBroker.contract(for: "ZZTA").id
+        func cell() async throws -> PortfolioPositionCellViewModel {
+            for _ in 0..<40 { await desk.store.flushBrokerEvents() }
+            let rows = await desk.store.portfolioViewModel().positionsTab.rows
+            let row = try #require(rows.first { $0.symbolTitle == "ZZTA" })
+            return try #require(row.cells.first { $0.columnKey == PortfolioColumnId.last.rawValue })
+        }
+        await desk.broker.emit(.quoteUpdated(contractId: id, quote: Quote(symbol: "ZZTA", last: nil, previousClose: 7.10)))
+        let close = try await cell()
+        #expect(close.text == "7.10" && close.tooltip == desk.store.localizer.format("quote.close.help", "ZZTA", "7.10"), "\(close)")
+        await desk.broker.emit(.quoteUpdated(contractId: id, quote: Quote(symbol: "ZZTA", last: 7.40, previousClose: 7.10, lastTradeTimestamp: desk.clock.now)))
+        let traded = try await cell()
+        #expect(traded.text == "7.40" && traded.tooltip == nil, "\(traded)")
+        await desk.close()
+    }
+
     @Test("With a silent broker every number is a dash, the frame says the history is on its way, and no sentence is half empty")
     func silent() async throws {
         let desk = try await open()

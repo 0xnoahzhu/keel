@@ -43,6 +43,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var arePositionsKnown = true
     /// IBKR has sent its list of open orders on this connection. `true` without a connection and in a replay (A114).
     var areOrdersKnown = true
+    /// It has not come in ten seconds (`A116`).
+    var areOrdersSilent = false
     /// The last price that Keel knows when the quote has none, and why IBKR sends none.
     var lastKnownPrice: LastKnownPrice?
     var reasonForNoPrice: String?

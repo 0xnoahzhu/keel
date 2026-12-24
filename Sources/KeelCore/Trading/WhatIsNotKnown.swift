@@ -12,8 +12,42 @@ struct LastKnownPrice: Sendable, Hashable {
     let time: Date?
 }
 
+extension KeelStore {
+    /// How long a closing order waits for a silent list of open orders before the person may decide.
+    static let patienceWithOrders: TimeInterval = 10
+
+    /// IBKR has not sent its list of open orders for ten seconds of this connection. Where IB Gateway hides the orders nobody waits.
+    var areOrdersSilent: Bool {
+        guard connectionState.isConnected, !areOrdersKnown, gatewayInfo?.showsOrders != false, let since = alertWatch.ordersAwaitedSince else { return false }
+        return clock.now.timeIntervalSince(since) >= Self.patienceWithOrders
+    }
+
+    /// Called whenever the list may have come: the ten seconds run from the first time it had not. Nothing else may happen when they end.
+    func watchForSilentOrders() {
+        guard connectionState.isConnected, !areOrdersKnown else {
+            alertWatch.ordersAwaitedSince = nil
+            return
+        }
+        guard alertWatch.ordersAwaitedSince == nil else { return }
+        let (since, clock) = (clock.now, clock)
+        alertWatch.ordersAwaitedSince = since
+        Task { @MainActor [weak self] in
+            guard (try? await clock.sleep(for: .seconds(Self.patienceWithOrders))) != nil, let self, alertWatch.ordersAwaitedSince == since,
+                  areOrdersSilent else { return }
+            log.write(.order, "list-is-silent", ["seconds": Int(Self.patienceWithOrders)])
+            bumpVersion()
+        }
+    }
+}
+
 extension OrderReviewViewModel {
     // MARK: - Lists That Have Not Come
+
+    /// The person has ticked that the open orders are not known.
+    var acceptsUnknownOrders: Bool? {
+        (kind == .close || kind == .exercise) && arming.warnings.contains { $0.id == Self.ordersNotKnownId }
+            && arming.tickedWarningIds.contains(Self.ordersNotKnownId) ? true : nil
+    }
 
     static let ordersNotKnownId = "ordersNotKnown"
 
@@ -22,12 +56,17 @@ extension OrderReviewViewModel {
         guard kind == .close || kind == .exercise else { return nil }
         guard environment.arePositionsKnown else { return environment.localizer.string("notKnown.positions") }
         // The broker would hold it back as well: it could not name what it has to cancel first.
-        guard environment.areOrdersKnown else { return environment.localizer.string(kind == .close ? "notKnown.orders.close" : "notKnown.orders.exercise") }
+        // After ten seconds of silence that is a line to tick, and no reason that holds Confirm (`A116`).
+        guard environment.areOrdersKnown || environment.areOrdersSilent else { return environment.localizer.string(kind == .close ? "notKnown.orders.close" : "notKnown.orders.exercise") }
         return nil
     }
 
     /// IBKR's list of open orders has not come: a stop or another order may work, and the review cannot name it.
     var ordersNotKnownWarning: [ReviewWarning] {
+        if kind == .close || kind == .exercise, environment.areOrdersSilent, !environment.areOrdersKnown {
+            let key = kind == .close ? "notKnown.orders.silentClose" : "notKnown.orders.silentExercise"
+            return [ReviewWarning(id: Self.ordersNotKnownId, text: environment.localizer.string(key), mustTick: true)]
+        }
         guard !environment.areOrdersKnown, kind == .place else { return [] }
         let isStop = [ticket?.draft].contains { draft in
             guard let draft, ["STP", "STP LMT", "TRAIL", "TRAIL LIMIT"].contains(draft.orderType) else { return false }

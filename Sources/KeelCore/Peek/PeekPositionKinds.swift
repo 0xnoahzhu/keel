@@ -103,7 +103,9 @@ public enum PeekPositionKinds: Sendable {
         let sym = position.contract.symbol
         let q = context.quote(forSymbol: sym)
         // What has not arrived is not a number: every text made of it is `—`.
-        let lastPx = row?.lastPrice ?? position.marketPrice ?? q.last ?? .nan
+        let lastPx = row?.lastPrice ?? q.shownPrice ?? position.marketPrice ?? .nan
+        // The last trade; without one its close, and without a quote the price IBKR values the position at, each with its own name (`A116`).
+        let lastLabel = q.last != nil || !lastPx.isFinite ? "Last" : q.closeWithoutTrade != nil ? "Previous close" : "Mark"
         let dp = PeekStageBuilder.priceDecimals(forPrice: lastPx)
         let inst = context.instrument(sym)
         let companyName = position.contract.name ?? inst?.name ?? sym
@@ -166,8 +168,8 @@ public enum PeekPositionKinds: Sendable {
                 price: lastPx,
                 priceText: KeelFormat.price(lastPx),
                 tone: .last,
-                label: "Last",
-                line2: context.timeOfLast(q)
+                label: lastLabel,
+                line2: q.closeWithoutTrade != nil ? "no trade today yet" : context.timeOfLast(q)
             )
         )
         levels.append(
@@ -545,7 +547,7 @@ public enum PeekPositionKinds: Sendable {
         let sideWord = isShort ? "Short" : "Long"
 
         let row = context.positionRowsById[position.id]
-        let mark = row?.lastPrice ?? position.marketPrice ?? .nan
+        let mark = row?.valuationPrice ?? position.marketPrice ?? row?.lastPrice ?? .nan
         let chain = context.market.chain(und, expiry: expiryCode).value?.chain
         // The option has a line of its own since Keel knows the position; the chain fills in what that one lacks (`A93`).
         let own = context.market.optionQuote(position.contract).value
@@ -1023,14 +1025,16 @@ public enum PeekPositionKinds: Sendable {
         var levels: [PeekStageLevelSpec] = rebasedList.map { item in
             let endPct = item.bars.last?.close ?? .nan
             let sym = item.position.contract.symbol
-            let lastPx = context.quote(forSymbol: sym).last ?? item.position.marketPrice ?? .nan
+            let q = context.quote(forSymbol: sym)
+            let lastPx = q.shownPrice ?? item.position.marketPrice ?? .nan
+            let word = q.last != nil || !lastPx.isFinite ? "last" : q.closeWithoutTrade != nil ? "previous close" : "mark"
             return PeekStageLevelSpec(
                 id: "leg-\(item.position.id)",
                 price: endPct,
                 priceText: KeelFormat.percent(endPct, decimals: 2),
                 tone: .plain,
                 label: sym,
-                line2: "last \(KeelFormat.price(lastPx))",
+                line2: "\(word) \(KeelFormat.price(lastPx))",
                 legendSwatch: item.style,
                 fromEndOfSwatchLine: true
             )

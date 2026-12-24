@@ -531,7 +531,7 @@ internal struct PeekBuildContext: Sendable {
         if let qSym = quotedSymbol, resolvedMode != .none {
             let norm = Self.normalized(qSym)
             let q = quote(forSymbol: norm)
-            let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
+            let dp = PeekStageBuilder.priceDecimals(forPrice: q.shownPrice)
             let chg = q.change ?? .nan
             let chgTone = PeekSemanticTone.directional(chg, inverse: Contract.risesWithFear(norm))
             let column: PeekHeadQuoteColumnViewModel
@@ -546,8 +546,8 @@ internal struct PeekBuildContext: Sendable {
                 column = PeekHeadQuoteColumnViewModel(
                     symbol: norm,
                     hasSymbolPrefix: norm != eyebrowBold,
-                    lastText: KeelFormat.price(q.last),
-                    changeText: PeekStageBuilder.changeText(q, decimals: dp),
+                    lastText: KeelFormat.price(q.shownPrice),
+                    changeText: localizer.closeInPlaceOfChange(q) ?? PeekStageBuilder.changeText(q, decimals: dp),
                     changeTone: chgTone,
                     changeColorRole: chgTone.colorRole(riseAndFall: riseAndFall),
                     bidAskOrReplayText: baText,

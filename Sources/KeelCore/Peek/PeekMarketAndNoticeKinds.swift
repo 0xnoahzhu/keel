@@ -25,12 +25,13 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         }
 
         let q = context.quote(forSymbol: sym)
-        let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
-        // What has not arrived is not a number: every text made of it is `—`.
-        let lastPx = q.last ?? .nan
+        let dp = PeekStageBuilder.priceDecimals(forPrice: q.shownPrice)
+        // What has not arrived is not a number: every text made of it is `—`. Without a trade today the close stands, without a change.
+        let lastPx = q.shownPrice ?? .nan
         let prevClose = q.previousClose ?? .nan
-        let chg = q.change ?? (lastPx - prevClose)
-        let chgPct = q.changePercent ?? (prevClose > 0 ? ((lastPx - prevClose) / prevClose) * 100.0 : .nan)
+        let chg = q.change ?? .nan
+        let chgPct = q.changePercent ?? .nan
+        let isOnlyClose = q.closeWithoutTrade != nil
         let companyName = inst?.name ?? sym
         let kindWord = (inst?.kind == .etf) ? "ETF" : "Stock"
 
@@ -86,7 +87,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 )
             )
         }
-        levels.append(
+        if !isOnlyClose { levels.append(
             PeekStageLevelSpec(
                 id: "last",
                 price: lastPx,
@@ -95,7 +96,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 label: "Last",
                 line2: context.timeOfLast(q)
             )
-        )
+        ) }
         levels.append(
             PeekStageLevelSpec(
                 id: "prev",
@@ -103,7 +104,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 priceText: KeelFormat.price(prevClose),
                 tone: .plain,
                 label: "Previous close",
-                line2: "change counts from here"
+                line2: isOnlyClose ? "no trade today yet" : "change counts from here"
             )
         )
         for al in priceAlerts {
@@ -326,7 +327,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             eyebrowMuted: companyName,
             answerValue: KeelFormat.price(lastPx),
             answerTone: .plain,
-            answerWord: PeekStageBuilder.changeText(chg, decimals: dp),
+            answerWord: context.localizer.closeInPlaceOfChange(q) ?? PeekStageBuilder.changeText(chg, decimals: dp),
             answerWordTone: chgTone,
             pillText: chgPct.isFinite ? KeelFormat.percent(chgPct, decimals: 2) : nil,
             pillTone: PeekSemanticTone.directional(chgPct),
@@ -1596,11 +1597,12 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let sym = (try? Contract.normalizeUSSymbol(rawSymbol)) ?? rawSymbol.uppercased()
         let inst = context.instrument(sym)
         let q = context.quote(forSymbol: sym)
-        let dp = PeekStageBuilder.priceDecimals(forPrice: q.last)
-        let lastPx = q.last ?? .nan
+        let dp = PeekStageBuilder.priceDecimals(forPrice: q.shownPrice)
+        let lastPx = q.shownPrice ?? .nan
         let prevClose = q.previousClose ?? .nan
-        let chg = q.change ?? (lastPx - prevClose)
-        let chgPct = q.changePercent ?? (prevClose > 0 ? ((lastPx - prevClose) / prevClose) * 100.0 : .nan)
+        let chg = q.change ?? .nan
+        let chgPct = q.changePercent ?? .nan
+        let isOnlyClose = q.closeWithoutTrade != nil
         let openPx = q.open ?? .nan
         let indexName = inst?.name ?? sym
         let proxySymbol = inst?.proxyETFSymbol
@@ -1622,9 +1624,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 priceText: KeelFormat.price(prevClose),
                 tone: .plain,
                 label: "Prev. close",
-                line2: PeekStageBuilder.awayText(price: prevClose, from: lastPx)
+                line2: isOnlyClose ? "" : PeekStageBuilder.awayText(price: prevClose, from: lastPx)
             )
-        ]
+        ].filter { !isOnlyClose || $0.id != "last" }
 
         let range = context.selectedRange
         let series = context.series(for: sym, range: range)
@@ -1716,7 +1718,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 label: "Regular session",
                 valueText: inRegular ? leftFormatted : "Closed",
                 percent: donePct,
-                tooltip: "An index is calculated 9:30 AM to \(KeelFormat.timeOfDay(minute: regEnd)) ET only"
+                // VIX has longer hours of its own.
+                tooltip: Contract.risesWithFear(sym) ? "" : "An index is calculated 9:30 AM to \(KeelFormat.timeOfDay(minute: regEnd)) ET only"
             ),
             PeekStageBuilder.rangeFact(
                 id: "f-52",
@@ -1742,7 +1745,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             eyebrowMuted: indexName,
             answerValue: KeelFormat.price(lastPx),
             answerTone: .plain,
-            answerWord: PeekStageBuilder.changeText(chg, decimals: dp),
+            answerWord: context.localizer.closeInPlaceOfChange(q) ?? PeekStageBuilder.changeText(chg, decimals: dp),
             answerWordTone: wordTone,
             pillText: chgPct.isFinite ? KeelFormat.percent(chgPct, decimals: 2) : nil,
             pillTone: pillTone,

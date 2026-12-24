@@ -3,7 +3,50 @@ import KeelDomain
 
 // What IBKR sends beside the prices, in words (`PLAN.md` `A92`).
 
+extension Localizer {
+    /// What the broker says of a book: the exchanges without depth are joined with the mark of the language, the rest is `explained`.
+    func bookNote(_ note: String, explained: (String) -> String) -> String {
+        guard let match = note.firstMatch(of: #/Without the depth of ([^.]+)\./#) else { return explained(note) }
+        let missing = format("tradeDetail.fact.withoutDepth", list(match.1.components(separatedBy: ", ")))
+        let rest = note[match.range.upperBound...].trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? missing : "\(missing) \(explained(rest))"
+    }
+
+    /// From when to when the prints are missing. A break over a night names the day too (`A116`).
+    func tapeGap(from: Date, to: Date) -> String {
+        let start = EasternWallTime(date: from), end = EasternWallTime(date: to)
+        let day = start.calendarDate == end.calendarDate ? ""
+            : "\(WorkspaceDayNames(language: language).translated(start.calendarDate.shortLabel)), "
+        return format("tradeDetail.tapeGap", day + KeelStore.timeWithSeconds(start), KeelStore.timeWithSeconds(end))
+    }
+}
+
 extension KeelStore {
+    /// Why there is no row in a book yet: it was asked for and has not come, or nothing can come (`A116`).
+    public func bookWaitingText(of contract: Contract) -> String {
+        let why = whyNoRows(of: contract)
+        return why == KeelFormat.emDash ? localizer.string("detail.book.loading") : why
+    }
+
+    /// `9:41:07 AM`.
+    nonisolated static func timeWithSeconds(_ wall: EasternWallTime) -> String {
+        let label = wall.timeLabel, seconds = String(format: ":%02d", wall.second)
+        guard let space = label.firstIndex(of: " ") else { return label + seconds }
+        return label[..<space] + seconds + label[space...]
+    }
+
+    /// The line between two prints when those between them never came.
+    func tapeGapRow(from: Date, to: Date) -> TradeTapePrintRowViewModel {
+        TradeTapePrintRowViewModel(
+            id: "gap:\(from.timeIntervalSince1970)", timeText: "", price: 0, priceWithGlyphText: "", sideGlyph: "", sideWord: "",
+            tone: .neutral, colorRole: .neutral, size: 0, sizeText: "", venueName: "",
+            tooltip: localizer.string("tradeDetail.tapeGap.help"), gapText: localizer.tapeGap(from: from, to: to)
+        )
+    }
+
+    /// What the broker says of a book, with the exchanges joined as in the line above it (`A116`).
+    public func bookNote(_ note: String) -> String { localizer.bookNote(note, explained: explained) }
+
     /// "At bid: NASDAQ, ARCA · At ask: NYSE · Last: IEX", as far as IBKR has named them, and nothing when it has not.
     public func venuesLine(of contract: Contract) -> String? {
         guard !replayEngine.isReplaying, let venues = quote(for: contract)?.extras.venues, !venues.isEmpty else { return nil }

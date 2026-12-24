@@ -430,6 +430,8 @@ public struct PositionRow: Sendable, Hashable, Codable, Identifiable {
     public let workingOrderLegs: PositionOrderLegs
     /// What the shares really cost over every known trade (`TrueCost.perShare`). `nil` for options, and when the trades do not add up.
     public var dilutedCost: Double?
+    /// The price that value and P&L are made with: IBKR's own once it has sent one (`mark`). `lastPrice` is the last trade (`A116`).
+    public var valuationPrice: Double?
 
     public init(
         id: String,
@@ -886,6 +888,7 @@ public enum PortfolioCalculator: Sendable {
             let tableSymbolTitle: String
             let name: String
             let lastPrice: Double?
+            let valuationPrice: Double?
             let underlyingLastPrice: Double?
             let underlyingQuote: Quote?
             let optionQuote: Quote?
@@ -933,14 +936,14 @@ public enum PortfolioCalculator: Sendable {
                 && position.marketPrice != nil
                 && (position.dayPnL != nil || position.unrealizedPnL != nil)
 
-            let lastPrice: Double?
+            let valuationPrice: Double?
             if hasAuthoritativePositionPnL, let brokerPrice = position.marketPrice {
                 // A share also trades between two cents, whatever the step of its orders is.
                 let priceDecimals = isOpt ? 2 : max(4, OrderPriceGrid.decimalPlaces(of: contract.minTick))
-                lastPrice = cleanDecimal(brokerPrice, decimals: priceDecimals)
+                valuationPrice = cleanDecimal(brokerPrice, decimals: priceDecimals)
             } else if isOpt {
                 if let directOptPrice = optionQuote?.markPrice ?? optionQuote?.last ?? optionQuote?.midpoint {
-                    lastPrice = cleanDecimal(directOptPrice, decimals: 2)
+                    valuationPrice = cleanDecimal(directOptPrice, decimals: 2)
                 } else if let baseMark = position.marketPrice,
                           let spot = underlyingLast,
                           let baseSpot = position.greeks?.underlyingPrice,
@@ -949,15 +952,20 @@ public enum PortfolioCalculator: Sendable {
                     let gamma = activeGreeks?.gamma ?? 0.0
                     let minPriceFloor = baseMark > 0 ? min(baseMark, 0.01) : 0.0
                     let approx = max(minPriceFloor, cleanDecimal(baseMark + delta * dU + 0.5 * gamma * dU * dU, decimals: 2))
-                    lastPrice = approx
+                    valuationPrice = approx
                 } else {
-                    lastPrice = position.marketPrice.map { cleanDecimal($0, decimals: 2) }
+                    valuationPrice = position.marketPrice.map { cleanDecimal($0, decimals: 2) }
                 }
             } else {
                 let priceDecimals = max(4, OrderPriceGrid.decimalPlaces(of: contract.minTick))
-                lastPrice = (underlyingQuote?.last ?? underlyingQuote?.referencePrice ?? position.marketPrice)
+                valuationPrice = (underlyingQuote?.last ?? underlyingQuote?.referencePrice ?? position.marketPrice)
                     .map { cleanDecimal($0, decimals: priceDecimals) }
             }
+
+            // What the person reads as Last is the last trade; value and P&L stay with the price IBKR values the position at (`A116`).
+            let lastPrice = Self.lastTrade(of: isOpt ? optionQuote : underlyingQuote, isOption: isOpt, on: referenceTradeDate)
+                .map { cleanDecimal($0, decimals: isOpt ? 2 : max(4, OrderPriceGrid.decimalPlaces(of: contract.minTick))) }
+                ?? (isOpt ? optionQuote?.markPrice ?? position.marketPrice : nil).map { cleanDecimal($0, decimals: 2) } ?? valuationPrice
 
             let unitDecimal = position.quantity * Decimal(position.multiplier)
             let unitCount = Double(unitDecimal)
@@ -966,15 +974,15 @@ public enum PortfolioCalculator: Sendable {
             if hasAuthoritativePositionPnL, let explicitMV = position.marketValue {
                 marketValue = cleanDecimal(explicitMV, decimals: 2)
             } else {
-                marketValue = lastPrice.map { roundDecimalToDouble(unitDecimal * exactDecimal($0), decimals: 2) }
+                marketValue = valuationPrice.map { roundDecimalToDouble(unitDecimal * exactDecimal($0), decimals: 2) }
             }
 
             let unrealizedPnL: Double?
             if hasAuthoritativePositionPnL, let explicitUnrealized = position.unrealizedPnL {
                 unrealizedPnL = cleanDecimal(explicitUnrealized, decimals: 2)
-            } else if let lastPrice {
+            } else if let valuationPrice {
                 unrealizedPnL = roundDecimalToDouble(
-                    (exactDecimal(lastPrice) - exactDecimal(position.averagePrice)) * unitDecimal,
+                    (exactDecimal(valuationPrice) - exactDecimal(position.averagePrice)) * unitDecimal,
                     decimals: 2
                 )
             } else {
@@ -991,33 +999,33 @@ public enum PortfolioCalculator: Sendable {
             // Daily P&L resolution:
             // 1. If store-held position carries authoritative reqPnLSingle valuation (`usesStoredValuation`), use `position.dayPnL` directly.
             // 2. If today's fills and previousClose are supplied, use exact IB daily P&L formula (`KD-FIX.md` §2).
-            // 3. Else if `position.dayPnL` is present, tick-adjust from `position.marketPrice` when `lastPrice` moved.
-            // 4. Else if `previousClose` is available, compute `(lastPrice - prevClose) * qty * mult`.
+            // 3. Else if `position.dayPnL` is present, tick-adjust from `position.marketPrice` when `valuationPrice` moved.
+            // 4. Else if `previousClose` is available, compute `(valuationPrice - prevClose) * qty * mult`.
             let resolvedPrevClose = position.previousClose
                 ?? (isOpt ? optionQuote?.previousClose : underlyingQuote?.previousClose)
             let resolvedDayPnL: Double?
             if hasAuthoritativePositionPnL, let explicitDay = position.dayPnL {
                 resolvedDayPnL = cleanDecimal(explicitDay, decimals: 2)
-            } else if let fillsOnTradeDate, let lastPrice, let prevClose = resolvedPrevClose {
+            } else if let fillsOnTradeDate, let valuationPrice, let prevClose = resolvedPrevClose {
                 resolvedDayPnL = Self.dayPnL(
                     for: position,
-                    currentPrice: lastPrice,
+                    currentPrice: valuationPrice,
                     previousClose: prevClose,
                     todaysFills: fillsOnTradeDate,
                     referenceTradeDate: referenceTradeDate
                 )
             } else if let explicitDay = position.dayPnL {
-                if let lastPrice, let basePrice = position.marketPrice {
+                if let valuationPrice, let basePrice = position.marketPrice {
                     resolvedDayPnL = roundDecimalToDouble(
-                        exactDecimal(explicitDay) + unitDecimal * (exactDecimal(lastPrice) - exactDecimal(basePrice)),
+                        exactDecimal(explicitDay) + unitDecimal * (exactDecimal(valuationPrice) - exactDecimal(basePrice)),
                         decimals: 2
                     )
                 } else {
                     resolvedDayPnL = cleanDecimal(explicitDay, decimals: 2)
                 }
-            } else if let lastPrice, let prevClose = resolvedPrevClose {
+            } else if let valuationPrice, let prevClose = resolvedPrevClose {
                 resolvedDayPnL = roundDecimalToDouble(
-                    unitDecimal * (exactDecimal(lastPrice) - exactDecimal(prevClose)),
+                    unitDecimal * (exactDecimal(valuationPrice) - exactDecimal(prevClose)),
                     decimals: 2
                 )
             } else {
@@ -1036,6 +1044,9 @@ public enum PortfolioCalculator: Sendable {
                 }
             } else if let qChg = underlyingQuote?.changePercent {
                 changePercent = cleanDecimal(qChg, decimals: 2)
+            } else if underlyingQuote?.closeWithoutTrade != nil {
+                // Its close against its close is no change (`A116`).
+                changePercent = nil
             } else if let lastPrice, let prev = resolvedPrevClose, prev > 0 {
                 changePercent = cleanDecimal(((lastPrice - prev) / prev) * 100.0, decimals: 2)
             } else {
@@ -1147,6 +1158,7 @@ public enum PortfolioCalculator: Sendable {
                     tableSymbolTitle: tableSymbolTitle,
                     name: fullName,
                     lastPrice: lastPrice,
+                    valuationPrice: valuationPrice,
                     underlyingLastPrice: underlyingLast,
                     underlyingQuote: underlyingQuote,
                     optionQuote: optionQuote,
@@ -1179,11 +1191,11 @@ public enum PortfolioCalculator: Sendable {
             liveNetLiquidation = overrideNL
         } else if let account, account.netLiquidation.isFinite {
             let allHaveBaseMarkAndLast = !partials.isEmpty
-                && partials.allSatisfy { $0.position.marketPrice != nil && $0.lastPrice != nil }
+                && partials.allSatisfy { $0.position.marketPrice != nil && $0.valuationPrice != nil }
             let adjusted: Double
             if allHaveBaseMarkAndLast {
                 let tickDelta = partials.reduce(Decimal.zero) { acc, p in
-                    guard let last = p.lastPrice, let base = p.position.marketPrice else { return acc }
+                    guard let last = p.valuationPrice, let base = p.position.marketPrice else { return acc }
                     let units = p.position.quantity * Decimal(p.position.multiplier)
                     return acc + units * (exactDecimal(last) - exactDecimal(base))
                 }
@@ -1212,7 +1224,7 @@ public enum PortfolioCalculator: Sendable {
             let q = p.position.contract.kind == .option ? p.optionQuote : p.underlyingQuote
             let delayed = (p.underlyingQuote?.feedKind.isDelayed == true)
 
-            return PositionRow(
+            var row = PositionRow(
                 id: p.position.id,
                 position: p.position,
                 contract: p.position.contract,
@@ -1253,6 +1265,8 @@ public enum PortfolioCalculator: Sendable {
                 workingOrders: p.matchingOrders,
                 workingOrderLegs: p.orderLegs
             )
+            row.valuationPrice = p.valuationPrice
+            return row
         }
     }
 
@@ -1618,6 +1632,16 @@ public enum PortfolioCalculator: Sendable {
     internal static func cleanDecimal(_ value: Double, decimals: Int) -> Double {
         guard value.isFinite else { return 0.0 }
         return roundDecimalToDouble(exactDecimal(value), decimals: max(0, decimals))
+    }
+
+    /// The price of the last trade. An option whose last trade is of an earlier day has none: it is worth something else by now. A stock
+    /// that has not traded today stands at its close.
+    private static func lastTrade(of quote: Quote?, isOption: Bool, on day: TradeDate) -> Double? {
+        guard let quote else { return nil }
+        guard isOption else { return quote.shownPrice.flatMap { $0 > 0 ? $0 : nil } }
+        guard let last = quote.last, last > 0 else { return nil }
+        let isOfToday = quote.lastTradeTimestamp.map { SessionSchedule.usEquities.tradeDate(at: $0) == day } ?? ((quote.volume ?? 0) > 0)
+        return isOfToday ? last : nil
     }
 
     /// The trade date of a fill comes from its time: `tradeDayOffset` counts from the day on which it was written.

@@ -24,6 +24,19 @@ extension Localizer {
     }
 }
 
+// The words for a stock that has not traded today: its price is the close of the last trading day, and there is no change (`A116`).
+extension Localizer {
+    /// "Close —": what stands beside such a price in the place of the change; `nil` for a quote with a trade.
+    public func closeInPlaceOfChange(_ quote: Quote?) -> String? {
+        quote?.closeWithoutTrade.map { _ in "\(string("quote.close")) \(KeelFormat.emDash)" }
+    }
+
+    /// The same as a sentence, for the help tag.
+    public func closeHelp(_ quote: Quote?, symbol: String) -> String? {
+        quote?.closeWithoutTrade.map { format("quote.close.help", symbol, KeelFormat.price($0)) }
+    }
+}
+
 extension KeelStore {
     /// Why this price stands still, as a sentence; `nil` for a live one, for none, and while a past day is replayed.
     public func standingHelp(_ quote: Quote?) -> String? {

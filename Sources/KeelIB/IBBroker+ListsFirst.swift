@@ -9,8 +9,9 @@ extension IBBroker {
     /// How long a confirmed order waits for a list that has not come.
     private static let patienceWithLists: TimeInterval = 5
 
-    /// The positions and the open orders of this connection, or a refusal before anything has left.
-    func requireLists(symbol: String) async throws {
+    /// The positions and the open orders of this connection, or a refusal before anything has left. Who has ticked in the review that the
+    /// open orders are not known does not wait for them any more (`A116`).
+    func requireLists(symbol: String, acceptsUnknownOrders: Bool = false) async throws {
         if !hasReached(.positions) {
             await reach(.positions, within: Self.patienceWithLists)
             guard hasReached(.positions) else {
@@ -19,6 +20,10 @@ extension IBBroker {
             }
         }
         guard !hasReadOrders else { return }
+        if acceptsUnknownOrders {
+            log.write(.order, "without-the-list", ["symbol": symbol, "why": "the open orders have not come, and that was ticked"])
+            return
+        }
         // The question can be on its way for a minute; the order does not wait that long.
         let question = Task { await self.sweepOpenOrders() }
         let start = clock.now

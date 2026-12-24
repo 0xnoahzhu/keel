@@ -2959,7 +2959,8 @@ extension KeelStore {
                 pendingToText: nil,
                 extraLegCountBadge: nil,
                 tooltip: isQtyEditable ? localizer.string("portfolio.changeQuantityTip")
-                    : col == .dilutedCost && row.dilutedCost == nil ? dilutedCostViewModel(of: row.position)?.reason : col.isLive ? standing : nil
+                    : col == .dilutedCost && row.dilutedCost == nil ? dilutedCostViewModel(of: row.position)?.reason
+                    : (col == .last && !row.isOption ? localizer.closeHelp(quote(for: row.contract), symbol: row.underlyingSymbol) : nil) ?? (col.isLive ? standing : nil)
             )
         }
     }
@@ -4119,8 +4120,8 @@ extension KeelStore {
                         selectionTarget: .position(id: main.id),
                         underlyingSymbol: group.underlyingSymbol,
                         titleText: group.underlyingSymbol,
-                        headerRightText: q?.last.map { KeelFormat.price($0) } ?? (main.lastPrice.map { KeelFormat.price($0, isOption: main.isOption) } ?? KeelFormat.emDash),
-                        changeText: galleryChangeText(chgPct),
+                        headerRightText: q?.shownPrice.map { KeelFormat.price($0) } ?? (main.lastPrice.map { KeelFormat.price($0, isOption: main.isOption) } ?? KeelFormat.emDash),
+                        changeText: localizer.closeInPlaceOfChange(q) ?? galleryChangeText(chgPct),
                         changeTone: .forSignedNumber(chgPct),
                         sideBadgeText: nil,
                         sideTone: .neutral,
@@ -4186,8 +4187,8 @@ extension KeelStore {
                         selectionTarget: .order(id: ord.id),
                         underlyingSymbol: ord.contract.symbol,
                         titleText: ord.contract.symbol,
-                        headerRightText: q?.last.map { KeelFormat.price($0) } ?? KeelFormat.emDash,
-                        changeText: galleryChangeText(chgPct),
+                        headerRightText: q?.shownPrice.map { KeelFormat.price($0) } ?? KeelFormat.emDash,
+                        changeText: localizer.closeInPlaceOfChange(q) ?? galleryChangeText(chgPct),
                         changeTone: .forSignedNumber(chgPct),
                         sideBadgeText: sideBadge,
                         sideTone: ord.side == .buy ? .positive : .negative,

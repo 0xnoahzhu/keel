@@ -37,6 +37,21 @@ extension Quote {
     /// Whether the quote names a price at all.
     public var hasPrice: Bool { last != nil || bid != nil || ask != nil }
 
+    /// The close of the last trading day where nothing has traded since: it stands in the place of the last price, with its name (`A116`).
+    public var closeWithoutTrade: Double? { last == nil ? previousClose : nil }
+
+    /// The price a person reads for this quote: that of the last trade, or the close as long as there is none.
+    public var shownPrice: Double? { last ?? previousClose }
+
+    /// Whether the value of an index is still a fresh one. Outside regular hours that tells VIX, which is calculated from 3:15 AM to 4:15 PM ET,
+    /// from an index that stands still.
+    public func isFreshValue(at now: Date) -> Bool {
+        guard hasPrice, let time = lastTradeTimestamp else { return false }
+        let age = now.timeIntervalSince(time)
+        // A delayed value is about fifteen minutes old when it comes.
+        return age > -60 && age < (feedKind.isDelayed ? 25 : 10) * 60
+    }
+
     /// A line that has just been opened says its figures one by one. Until it names a price, the price of before stays on the screen.
     public func leavesPrice(of before: Quote?) -> Bool {
         awaitsPrices && !hasPrice && before?.hasPrice == true

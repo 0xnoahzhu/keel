@@ -165,7 +165,7 @@ struct PeekWording: Sendable {
     private func book(_ english: PeekBookTabViewModel) -> PeekBookTabViewModel {
         var book = english
         book.sourceCaption = text(book.sourceCaption)
-        book.note = book.note.map(text)
+        book.note = book.note.map { phrases.localizer.bookNote($0, explained: text) }
         book.spreadSummary = text(book.spreadSummary)
         book.prints = book.prints.map { print in
             var print = print

@@ -2475,13 +2475,14 @@ extension KeelStore {
                 extendedCloseLine = localizer.format("trade.extendedCloseLine", explained(closeTime), KeelFormat.price(closePx), phraseBook.sessionName(activeSession), KeelFormat.price(lastPx), KeelFormat.percent(extPct, decimals: 2, signed: true))
             }
         }
-        let sessionTag: String? = (activeSession != .regular && extendedCloseLine == nil)
-            ? phraseBook.sessionName(activeSession)
-            : nil
+        // The name of the close stands where the session has its own: the toolbar says the session (`A116`).
+        let closeHelp = localizer.closeHelp(quote, symbol: symbol)
+        let sessionTag: String? = closeHelp != nil ? localizer.string("quote.close")
+            : (activeSession != .regular && extendedCloseLine == nil) ? phraseBook.sessionName(activeSession) : nil
 
         let lastTradeWall = EasternWallTime(date: quote?.lastTradeTimestamp ?? clock.now)
         let lastTimeText: String
-        if !replayEngine.isReplaying && boxWidth >= 1320.0 {
+        if !replayEngine.isReplaying && boxWidth >= 1320.0 && closeHelp == nil {
             let wallNow = EasternWallTime(date: clock.now)
             lastTimeText = (activeSession == .closed)
                 ? localizer.format("trade.marketClosedLine", explained(KeelFormat.timeOfDay(minute: schedule.lastRegularCloseMinute(before: wallNow))))
@@ -2491,7 +2492,9 @@ extension KeelStore {
         }
 
         let lastTradeTip: String
-        if replayEngine.isReplaying {
+        if let closeHelp {
+            lastTradeTip = closeHelp
+        } else if replayEngine.isReplaying {
             let dayLbl = refMoment.tradeDate.label
             lastTradeTip = localizer.format("trade.lastTradeReplayedTip", explained(dayLbl), KeelFormat.timeOfDay(minute: refMoment.calendarMinuteET))
         } else {
@@ -2595,14 +2598,14 @@ extension KeelStore {
             symbol: symbol,
             name: name,
             assetKind: contract?.kind ?? .stock,
-            lastText: KeelFormat.price(lastVal),
+            lastText: KeelFormat.price(quote?.shownPrice),
             changeText: KeelFormat.signed(chgVal, decimals: KeelFormat.decimals(of: chgVal, upTo: dp)),
             changePercentText: KeelFormat.percent(chgPctVal, decimals: 2, signed: true),
             directionArrow: chgVal.map { $0 >= 0.0 ? "\u{25B2}" : "\u{25BC}" } ?? "",
             tone: tone,
             colorRole: colorRole,
             sessionTag: sessionTag,
-            sessionTooltip: sessionSummary,
+            sessionTooltip: closeHelp ?? sessionSummary,
             extendedCloseComparisonLine: extendedCloseLine,
             lastTradeTimestampText: lastTimeText,
             lastTradeTooltip: lastTradeTip,
@@ -3474,8 +3477,8 @@ extension KeelStore {
                 symbol: sym,
                 name: chartName(forSymbol: sym),
                 isReadOnlyIndex: isIdx,
-                lastText: KeelFormat.price(q?.last),
-                changePercentText: KeelFormat.percent(chgPct, decimals: 2, signed: true),
+                lastText: KeelFormat.price(q?.shownPrice),
+                changePercentText: localizer.closeInPlaceOfChange(q) ?? KeelFormat.percent(chgPct, decimals: 2, signed: true),
                 tone: tone,
                 colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
                 isFrozen: isFrozen || (q?.feedKind.isFrozen == true),

@@ -400,6 +400,7 @@ extension AlertWatching {
     mutating func leaveAccount() {
         (hasLiveAccount, hasLiveDayPnL, hasLivePositions, hasLiveOrders) = (false, false, false, false)
         (havePositionsCome, haveOrdersCome) = (false, false)
+        ordersAwaitedSince = nil
         positionsSeen = []
         // "No market data permissions" is said to a login: the next one is asked anew.
         withoutHistory = []

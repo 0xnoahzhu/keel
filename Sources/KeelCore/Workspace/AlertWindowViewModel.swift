@@ -672,17 +672,26 @@ public final class AlertWindowViewModel {
     /// Last price of the stock or of the contract, live, with its change today.
     public var lastPriceText: String? {
         // An option that has not traded today has a midpoint, and it is what these alerts look at.
-        (shownQuote?.last ?? (isOption ? shownQuote?.midpoint : nil)).map { subject.priceText($0) }
+        (shownQuote?.last ?? (isOption ? shownQuote?.midpoint : shownQuote?.previousClose)).map { subject.priceText($0) }
     }
 
     public var changeText: String? {
-        guard let quote = shownQuote, let change = quote.change, let percent = quote.changePercent else { return nil }
+        guard let quote = shownQuote else { return nil }
+        if !isOption, let close = store.localizer.closeInPlaceOfChange(quote) { return close }
+        guard let change = shownChange, let close = quote.previousClose, close > 0 else { return nil }
+        let percent = change / close * 100
         return "\(KeelFormat.priceChange(change, of: quote.last ?? quote.midpoint, isOption: isOption)) (\(KeelFormat.percent(percent)))"
+    }
+
+    /// An option without a trade today stands at its midpoint, and changes with it.
+    private var shownChange: Double? {
+        guard let quote = shownQuote else { return nil }
+        return quote.change ?? (isOption ? quote.midpoint.flatMap { price in quote.previousClose.map { price - $0 } } : nil)
     }
 
     public var isRising: Bool { (liveQuote?.change ?? 0) >= 0 }
 
-    public var changeTone: SemanticValueTone { .forSignedNumber(shownQuote?.change) }
+    public var changeTone: SemanticValueTone { .forSignedNumber(shownChange) }
 
     private var isOption: Bool { subject.category == .option }
 

@@ -533,7 +533,8 @@ public enum IBErrorClassifier: Sendable {
         var seen = Set<String>()
         return region.split(whereSeparator: { ";,:".contains($0) || $0.isWhitespace }).compactMap { raw in
             let name = raw.trimmingCharacters(in: .punctuationCharacters)
-            guard (2...12).contains(name.count), name.allSatisfy({ $0.isUppercase || $0.isNumber }) else { return nil }
+            // SMART is the way an order is sent, and no exchange that a person knows (`A116`).
+            guard (2...12).contains(name.count), name != "SMART", name.allSatisfy({ $0.isUppercase || $0.isNumber }) else { return nil }
             return seen.insert(name).inserted ? name : nil
         }
     }

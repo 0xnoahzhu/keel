@@ -58,6 +58,8 @@ struct AlertWatching {
     /// the ones of before the loss (A114).
     var havePositionsCome = false
     var haveOrdersCome = false
+    /// Since when the list of open orders of this connection is awaited (`A116`).
+    var ordersAwaitedSince: Date?
     /// The positions the account had at some moment of this run.
     var positionsSeen: Set<String> = []
     /// What has not been searched for missed alerts yet.
@@ -88,6 +90,7 @@ struct AlertWatching {
         contractsWithLiveQuote = []
         (hasLiveAccount, hasLiveDayPnL, hasLivePositions, hasLiveOrders) = (false, false, false, false)
         (havePositionsCome, haveOrdersCome) = (false, false)
+        ordersAwaitedSince = nil
     }
 }
 

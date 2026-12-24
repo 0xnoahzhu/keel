@@ -244,8 +244,9 @@ public struct Quote: Sendable, Hashable, Codable {
     }
 
     public var change: Double? {
-        guard let active = last ?? markPrice, let previousClose else { return nil }
-        return active - previousClose
+        // Without a trade there is no change, whatever IBKR values the stock at.
+        guard let last, let previousClose else { return nil }
+        return last - previousClose
     }
 
     public var changePercent: Double? {
@@ -502,6 +503,8 @@ public struct TradePrint: Sendable, Hashable, Codable {
     public let session: String?
     public let isPastLimit: Bool
     public let isUnreported: Bool
+    /// The time of the print before this one, where those between the two never came: nobody read the stock then (`A116`).
+    public var missingSince: Date?
 
     public init(
         timestamp: Date,

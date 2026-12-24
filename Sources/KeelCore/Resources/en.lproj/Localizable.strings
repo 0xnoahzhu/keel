@@ -542,7 +542,7 @@
 "notifications.text.rejected" = "Order rejected";
 "notifications.text.lostFor" = "IB Gateway connection lost for {span}";
 "notifications.text.lost" = "IB Gateway connection lost";
-"notifications.text.restarted" = "IB Gateway nightly restart completed";
+"notifications.text.restarted" = "IB Gateway daily restart completed";
 "notifications.text.noLine" = "Alerts not watched: no market data line";
 "notifications.text.lockedBody" = "Unlock Keel to read details.";
 "notifications.text.filledOn" = "Filled on {venue}.";
@@ -696,7 +696,7 @@
 "notifications.step.restoredKept" = "Connection restored (1102); data kept";
 "notifications.step.restoredAsked" = "Connection restored (1101); Keel asked for its data again";
 "notifications.step.restored" = "Connection restored";
-"notifications.step.restarted" = "IB Gateway restarted on its nightly schedule";
+"notifications.step.restarted" = "IB Gateway restarted on its daily schedule";
 "notifications.step.reconnected" = "Keel reconnected by itself";
 "notifications.step.alertSet" = "Alert set; Keel watches it while it is open";
 "notifications.step.soundedAt" = "Sounded at {v}";
@@ -1067,7 +1067,7 @@
 "settings.gateway.readOnly.off" = "Off";
 "settings.gateway.readOnly.on.help" = "View only: IB Gateway’s Read-Only API is on. Orders and cancels are refused.";
 "settings.gateway.readOnly.off.help" = "Keel can send orders and cancels after your review.";
-"settings.gateway.restart" = "Nightly restart";
+"settings.gateway.restart" = "Daily restart";
 "settings.gateway.restart.value" = "{t} ET";
 "settings.gateway.restart.help" = "Auto restart at {t} (from IB Gateway’s Lock and Exit settings).";
 "settings.gateway.reconnect" = "Reconnect automatically";
@@ -3314,7 +3314,7 @@
 "notifications.fact.sample.buyLimit" = "Buy limit %@ × %@ %@";
 "notifications.fact.sample.crossedAbove" = "%@ crossed above %@";
 "notifications.fact.sample.fellBelow" = "%@ fell below %@";
-"notifications.fact.sample.restart" = "IB Gateway nightly restart";
+"notifications.fact.sample.restart" = "IB Gateway daily restart";
 "notifications.fact.sample.outOfMoney" = "%@ is %@ out of the money";
 "ticket.fact.clause.limit" = "limit %@";
 "ticket.fact.clause.stop" = "stop %@";
@@ -3380,9 +3380,9 @@
 "notifications.fact.sample.buyWorking" = "A good-till-cancelled buy limit for %@ %@ at %@ is working at IBKR.";
 "notifications.fact.sample.positionNow" = "Position now %@ shares.";
 "notifications.fact.sample.autoReconnect" = "Reconnected automatically at %@.";
-"notifications.fact.sample.restartLead" = "IB Gateway restarted on its nightly schedule at %@ and Keel reconnected at %@.";
+"notifications.fact.sample.restartLead" = "IB Gateway restarted on its daily schedule at %@ and Keel reconnected at %@.";
 "notifications.fact.live.reduceSize" = "Reduce the size or free up margin, then send it again.";
-"notifications.fact.live.restartDone" = "IB Gateway nightly restart completed";
+"notifications.fact.live.restartDone" = "IB Gateway daily restart completed";
 "portfolio.fact.priorEvening" = "This fill at %@ ET belongs to the trade date %@: a trade date starts at 8:00 PM the evening before";
 "portfolio.fact.priorSunday" = "This fill at %@ ET belongs to the trade date %@: a trade date starts at 6:00 PM on Sunday";
 "a11y.group.assetFilter" = "Asset type";
@@ -3412,7 +3412,6 @@
 "watchlist.scanWaiting" = "The scan of IB is on its way.";
 "watchlist.scanEmpty" = "The scan of IB found nothing.";
 "account.stampWaiting" = "Waiting for the account from IB";
-"account.marginPostExpiryTitleNoDate" = "After expiration";
 "portfolio.fact.postExpirationHelpNoDate" = "What the margin and the excess would be if the next options expire as they stand (IB: Post-Expiration values).";
 /* A19 */
 "tradeDetail.refused.threeBooks" = "IB gives three order books at a time.";
@@ -5282,3 +5281,13 @@
 "strip.noPrices" = "No prices";
 "strip.noPrices.help" = "IB Gateway is connected and has sent no price for any symbol since %@.";
 "peek.adjusted.head" = "stands for %@ shares";
+
+/* A116: what the paper Gateway showed, the second list */
+"quote.close" = "Close";
+"quote.close.help" = "%@ has no price of today yet. %@ is the previous close.";
+"peek.fact.w.markWord" = "Mark";
+"peek.fact.w.noTradeToday" = "no trade today yet";
+"tradeDetail.tapeGap" = "Trades missing: %@ to %@";
+"tradeDetail.tapeGap.help" = "Keel was not reading these trades then, and IBKR does not send them later.";
+"notKnown.orders.silentClose" = "IB Gateway has not sent the open orders for ten seconds. Keel does not know whether another order for this position still works: if that one fills as well, it opens a position the other way.";
+"notKnown.orders.silentExercise" = "IB Gateway has not sent the open orders for ten seconds. Keel does not know whether an order that sells these contracts still works: if that one fills as well, you are short of them.";

@@ -271,8 +271,8 @@ public struct CommandPaletteViewModel: Sendable {
             name: contract.name ?? "",
             kindText: contract.kind == .stock ? nil : t("palette.kind.\(contract.kind)"),
             heldText: environment.heldSymbols.contains(contract.symbol) ? t("palette.symbol.held") : nil,
-            lastText: KeelFormat.price(quote?.last),
-            changeText: KeelFormat.percent(change),
+            lastText: KeelFormat.price(quote?.shownPrice),
+            changeText: environment.localizer.closeInPlaceOfChange(quote) ?? KeelFormat.percent(change),
             changeTone: change.map { $0 > 0 ? .up : $0 < 0 ? .down : .neutral } ?? .neutral
         )
     }

@@ -147,7 +147,8 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
             rect: tape
         ))
         let prints = book.isLiveOnlyReplayPlaceholder ? [] : book.prints.prefix(15).map {
-            ("\($0.timeText) \($0.priceText)", PeekSpokenPart.joined($0.sizeText, $0.venue, $0.sideAtText))
+            $0.gapText.map { ($0, localizer.string("tradeDetail.tapeGap.help")) }
+                ?? ("\($0.timeText) \($0.priceText)", PeekSpokenPart.joined($0.sizeText, $0.venue, $0.sideAtText))
         }
         parts += lines(prints, below: 40, height: 19, in: tape)
         return parts.compactMap { $0.element(in: self) }
@@ -409,6 +410,14 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         }
 
         for printRow in book.prints.prefix(15) {
+            if let gap = printRow.gapText {
+                // A break between two prints, on a ground of its own across all columns (`A116`).
+                let row = CGRect(x: minX, y: cursorY, width: width, height: 19.0)
+                KeelDrawing.fillRoundedRect(row.insetBy(dx: 0, dy: 1), radius: 5, color: theme.selectedRowOverlay)
+                KeelTypography.drawSingleLine(gap, in: row.insetBy(dx: 4, dy: 0), font: mutedPrintFont, color: theme.muted, alignment: .center)
+                cursorY += 19.0
+                continue
+            }
             KeelTypography.drawSingleLine(printRow.timeText, in: CGRect(x: xTime, y: cursorY, width: wTime, height: 19.0), font: mutedPrintFont, color: theme.muted)
             KeelTypography.drawSingleLine(printRow.priceText, in: CGRect(x: xPrice, y: cursorY, width: wPrice, height: 19.0), font: numFont, color: theme.text, alignment: .right)
             KeelTypography.drawSingleLine(printRow.sizeText, in: CGRect(x: xSize, y: cursorY, width: wSize, height: 19.0), font: numFont, color: theme.text, alignment: .right)

@@ -542,7 +542,7 @@
 "notifications.text.rejected" = "订单被拒";
 "notifications.text.lostFor" = "IB Gateway 连接中断了 {span}";
 "notifications.text.lost" = "IB Gateway 连接中断";
-"notifications.text.restarted" = "IB Gateway 夜间重启已完成";
+"notifications.text.restarted" = "IB Gateway 每日重启已完成";
 "notifications.text.noLine" = "提醒未监控：没有空闲的行情线路";
 "notifications.text.lockedBody" = "解锁 Keel 后查看详情。";
 "notifications.text.filledOn" = "在 {venue} 成交。";
@@ -696,7 +696,7 @@
 "notifications.step.restoredKept" = "连接已恢复（1102），数据保留";
 "notifications.step.restoredAsked" = "连接已恢复（1101），Keel 重新请求了数据";
 "notifications.step.restored" = "连接已恢复";
-"notifications.step.restarted" = "IB Gateway 按夜间计划重启";
+"notifications.step.restarted" = "IB Gateway 按每日计划重启";
 "notifications.step.reconnected" = "Keel 已自动重新连接";
 "notifications.step.alertSet" = "提醒已设置；Keel 打开时会监控";
 "notifications.step.soundedAt" = "响起（{v}）";
@@ -1067,7 +1067,7 @@
 "settings.gateway.readOnly.off" = "关";
 "settings.gateway.readOnly.on.help" = "仅查看：IB Gateway 的只读 API 已开启，下单和撤单会被拒绝。";
 "settings.gateway.readOnly.off.help" = "经你复核后，Keel 可以发送订单和撤单。";
-"settings.gateway.restart" = "夜间重启";
+"settings.gateway.restart" = "每日重启";
 "settings.gateway.restart.value" = "美东 {t}";
 "settings.gateway.restart.help" = "{t} 自动重启（来自 IB Gateway 的 Lock and Exit 设置）。";
 "settings.gateway.reconnect" = "自动重连";
@@ -3314,7 +3314,7 @@
 "notifications.fact.sample.buyLimit" = "买入限价 %@ × %@ %@";
 "notifications.fact.sample.crossedAbove" = "%@ 升破 %@";
 "notifications.fact.sample.fellBelow" = "%@ 跌破 %@";
-"notifications.fact.sample.restart" = "IB Gateway 夜间重启";
+"notifications.fact.sample.restart" = "IB Gateway 每日重启";
 "notifications.fact.sample.outOfMoney" = "%@ 虚值 %@";
 "ticket.fact.clause.limit" = "限价 %@";
 "ticket.fact.clause.stop" = "止损 %@";
@@ -3380,9 +3380,9 @@
 "notifications.fact.sample.buyWorking" = "%@ 股 %@ 的买入限价单（%@，撤销前有效）正在 IBKR 挂单。";
 "notifications.fact.sample.positionNow" = "当前持有 %@ 股。";
 "notifications.fact.sample.autoReconnect" = "已于 %@ 自动重新连接。";
-"notifications.fact.sample.restartLead" = "IB Gateway 按夜间计划于 %@ 重启，Keel 于 %@ 重新连接。";
+"notifications.fact.sample.restartLead" = "IB Gateway 按每日计划于 %@ 重启，Keel 于 %@ 重新连接。";
 "notifications.fact.live.reduceSize" = "请减少数量或释放保证金，然后重新发送。";
-"notifications.fact.live.restartDone" = "IB Gateway 夜间重启已完成";
+"notifications.fact.live.restartDone" = "IB Gateway 每日重启已完成";
 "portfolio.fact.priorEvening" = "此笔成交于美东%@，属于交易日 %@：交易日从前一晚 8:00 PM 开始";
 "portfolio.fact.priorSunday" = "此笔成交于美东%@，属于交易日 %@：周日 6:00 PM 开始该交易日";
 "a11y.group.assetFilter" = "资产类型";
@@ -3412,7 +3412,6 @@
 "watchlist.scanWaiting" = "正在等待 IB 的扫描结果。";
 "watchlist.scanEmpty" = "IB 的扫描没有结果。";
 "account.stampWaiting" = "正在等待 IB 发送账户数据";
-"account.marginPostExpiryTitleNoDate" = "到期后";
 "portfolio.fact.postExpirationHelpNoDate" = "若最近到期的期权按现状到期，届时的保证金与剩余流动性（IB：Post-Expiration 数值）。";
 /* A19 */
 "tradeDetail.refused.threeBooks" = "IB 同时只提供三个盘口。";
@@ -5282,3 +5281,13 @@
 "strip.noPrices" = "没有价格";
 "strip.noPrices.help" = "IB Gateway 已连接，但自 %@ 起没有发来任何代码的价格。";
 "peek.adjusted.head" = "调整后的合约，对应 %@ 股";
+
+/* A116: what the paper Gateway showed, the second list */
+"quote.close" = "昨收";
+"quote.close.help" = "%@ 今天还没有价格，%@ 为昨收。";
+"peek.fact.w.markWord" = "标记价";
+"peek.fact.w.noTradeToday" = "今天还没有成交";
+"tradeDetail.tapeGap" = "缺少 %@ 至 %@ 的成交";
+"tradeDetail.tapeGap.help" = "Keel 当时没有读取这些成交，IBKR 事后不再发送。";
+"notKnown.orders.silentClose" = "IB Gateway 已 10 秒没有发来挂单。Keel 不知道这个持仓是否还有其他订单在挂：如果它也成交，就会开出反向的持仓。";
+"notKnown.orders.silentExercise" = "IB Gateway 已 10 秒没有发来挂单。Keel 不知道是否还有卖出这些合约的订单在挂：如果它也成交，你就会变成空头。";

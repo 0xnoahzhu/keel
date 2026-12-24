@@ -168,7 +168,8 @@ extension MockGateway {
             let isOpen = market.calendar.isOpen(instrument.hours, at: clock.now, venue: line.venue.isEmpty ? "SMART" : line.venue)
             let isEarly = line.venue == "EARLY" || line.venue == "OVERNIGHT"
             // The hour of its own is closed: the last price, and no bid and no ask.
-            let isQuiet = isEarly && !isOpen
+            let isUntraded = untraded.contains(instrument.id)
+            let isQuiet = isEarly && !isOpen || isUntraded
             if parts.contains(.book) {
                 price(1, isQuiet ? nil : quote.bid, quote.bidSize)
                 price(2, isQuiet ? nil : quote.ask, quote.askSize)
@@ -179,7 +180,7 @@ extension MockGateway {
                     text(33, Self.letters(of: quote.askVenue))
                 }
             }
-            if parts.contains(.trade) {
+            if parts.contains(.trade), !isUntraded {
                 price(4, quote.last, quote.lastSize)
                 if instrument.kind != .index {
                     size(5, quote.lastSize)
@@ -197,6 +198,10 @@ extension MockGateway {
                 if instrument.kind != .index { size(8, quote.volume) }
                 price(9, quote.close)
                 price(14, quote.open)
+            }
+            if parts.contains(.day), isUntraded {
+                size(8, 0)
+                price(9, quote.close)
             }
             if parts.contains(.model), instrument.kind == .option { result += model(reqId, instrument, number) }
         }
@@ -404,6 +409,18 @@ extension MockGateway {
 
     // MARK: - Trade by trade
 
+    /// In as many messages as `partsOfEarlierPrints` says: usually one.
+    private func sendEarlierPrints(_ message: WireMessage, to id: Int) {
+        let rows = message.groups("historicalTicksLast")
+        guard partsOfEarlierPrints != 1, !rows.isEmpty else { return send(message, to: id) }
+        guard partsOfEarlierPrints > 1 else { return }
+        let size = (rows.count + partsOfEarlierPrints - 1) / partsOfEarlierPrints
+        for start in stride(from: 0, to: rows.count, by: size) {
+            let end = min(rows.count, start + size)
+            send(message.setting("historicalTicksLast", Array(rows[start..<end])).setting("isDone", end == rows.count), to: id)
+        }
+    }
+
     func openTape(_ request: WireMessage, on id: Int) {
         let reqId = request.integer("reqId") ?? 0
         guard let instrument = one(request.group("contract") ?? WireMessage("Contract"), reqId, on: id) else { return }
@@ -430,7 +447,7 @@ extension MockGateway {
                 "numberOfTicks": count, "whatToShow": show, "endDateTime": WireTime.utcStamp(clock.now)
             ])
             if case .success(let message) = WireHistory(market: market, now: clock.now).ticks(for: past, of: instrument) {
-                send(message.setting("reqId", reqId), to: id)
+                sendEarlierPrints(message.setting("reqId", reqId), to: id)
             }
         }
     }

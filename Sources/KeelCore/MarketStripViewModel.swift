@@ -24,6 +24,8 @@ public enum MarketStripColorRole: String, Sendable, Hashable, Codable, CaseItera
 public enum MarketStripCellTag: String, Sendable, Hashable, Codable, CaseIterable {
     case etf
     case closed
+    /// The price is the last close: the stock has not traded today.
+    case close
     case delayed
     /// No price of this moment comes, and the tag says why.
     case noPrice
@@ -194,10 +196,13 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             let quote = shown?.quote
             // Before the open IB Gateway says of an index no more than its close (NDX, `GATEWAY-FACTS.md`): it stands, as that of a
             // closed market, without a change.
-            let isOnlyClose = quote.map { !$0.hasPrice && $0.previousClose != nil } ?? false
+            let isOnlyClose = quote?.closeWithoutTrade != nil
             let last = quote?.last ?? (isOnlyClose ? quote?.previousClose : nil)
-            let chgPct = isOnlyClose ? nil : quote?.changePercent
-            let isClosed = isOnlyClose || isIndex && outsideRegular && (proxySym == nil || session == .closed)
+            let chgPct = quote?.changePercent
+            let isShownIndex = isIndex && proxySym == nil
+            // VIX has hours of its own: a value that moves now is no value of the close (`A116`).
+            let movesNow = isShownIndex && !isReplaying && quote?.isFreshValue(at: timestamp) == true
+            let isClosed = isOnlyClose || isIndex && outsideRegular && !movesNow && (proxySym == nil || session == .closed)
             let isDelayed = !isReplaying && quote?.feedKind.isDelayed == true
             let isInverse = Contract.risesWithFear(code)
             let isRising = (chgPct ?? 0) >= 0
@@ -207,6 +212,8 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             let tag: MarketStripCellTag?
             if why != nil, !isClosed {
                 tag = .noPrice
+            } else if isOnlyClose, !isShownIndex, session != .closed {
+                tag = .close
             } else if proxySym != nil, !isOnlyClose {
                 tag = .etf
             } else if isClosed {
@@ -231,7 +238,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             let displayName = shown?.contract?.name.flatMap { $0.isEmpty ? nil : $0 } ?? displaySym
             let isIndexDisplay = isIndex && proxySym == nil
             let standstill = isReplaying || quote?.hasPrice != true ? nil : quote?.standstill
-            let itself = shown?.refusal ?? buildTooltip(
+            let itself = shown?.refusal ?? (tag == .close ? localizer.closeHelp(quote, symbol: displaySym) : nil) ?? buildTooltip(
                 name: displayName,
                 proxyForSymbol: proxySym != nil ? code : nil,
                 isClosed: isClosed,
@@ -320,6 +327,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         switch tag {
         case .etf: return localizer.string("strip.etfTag")
         case .closed: return localizer.string("strip.closedTag")
+        case .close: return localizer.string("quote.close")
         case .delayed: return localizer.string("strip.delayedTag")
         case .noPrice: return nil
         }

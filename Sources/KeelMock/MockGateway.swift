@@ -239,6 +239,11 @@ public actor MockGateway {
     var isHistoryLost = false
     /// Whether no question for history gets any answer, as after a 1102 that names the farm as missing (`A110`).
     var isHistoryMute = false
+    /// Whether the lists of open orders do not come, and what has not traded today (`A116`).
+    var holdsBackOrders = false
+    /// In how many messages the prints of before come when a tape is opened; none of them with 0.
+    var partsOfEarlierPrints = 1
+    var untraded: Set<Int> = []
     /// A market that goes on by itself (`MockGateway+Living.swift`); `nil` in every test that says itself what is traded.
     var living: LivingMarket?
     /// When the message came in that is being answered, where it had to wait for others (`readerWithTimes`).
@@ -736,6 +741,23 @@ public actor MockGateway {
         holdsBackProfit = isHeld
         if !isHeld { tellProfits() }
         flush()
+    }
+
+    /// Who asks for the open orders hears nothing until this is taken back; then the list comes late (`A116`).
+    public func holdBackOrders(_ isHeld: Bool) {
+        holdsBackOrders = isHeld
+        if !isHeld { for id in sessions.keys.sorted() { sendAllOrders(to: id) } }
+        flush()
+    }
+
+    public func setPartsOfEarlierPrints(_ count: Int) { partsOfEarlierPrints = count }
+
+    /// The instrument has not traded today: no last price, bid and ask -1, no volume, only the close (`GATEWAY-FACTS.md`, `PINK`). It
+    /// holds for the next line that is opened.
+    public func leaveUntraded(_ symbol: String) -> Bool {
+        guard let instrument = market.instrument(symbol) else { return false }
+        untraded.insert(instrument.id)
+        return true
     }
 
     /// The real Gateway says 10197 also of one request alone, while every other line goes on: of a line whose contract has no prices, and

@@ -22,7 +22,8 @@ extension OrderTicketViewModel {
     public var header: TicketHeaderSection {
         let quote = environment.quote
         let change = quote?.change
-        var changeText = ""
+        // An option without a trade has its bid and ask; the close of a stock stands with its name (`A116`).
+        var changeText = isOption ? "" : environment.localizer.closeInPlaceOfChange(quote) ?? ""
         if let change {
             changeText = KeelFormat.priceChange(change, of: quote?.last, isOption: isOption)
             if let percent = quote?.changePercent {
@@ -32,7 +33,7 @@ extension OrderTicketViewModel {
         return TicketHeaderSection(
             title: headerTitle,
             companyName: draft.contract.name ?? "",
-            lastText: quote?.last.map(phrases.price) ?? KeelFormat.emDash,
+            lastText: (isOption ? quote?.last : quote?.shownPrice).map(phrases.price) ?? KeelFormat.emDash,
             changeText: changeText,
             changeTone: (change ?? 0) > 0 ? .up : (change ?? 0) < 0 ? .down : .neutral,
             bidAskText: "\(quote?.bid.map(phrases.price) ?? KeelFormat.emDash) \u{00D7} \(quote?.ask.map(phrases.price) ?? KeelFormat.emDash)",

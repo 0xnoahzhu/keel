@@ -433,8 +433,9 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         ).withDates(inLocale: localizer.language.localeIdentifier)
 
         // 3. Configure chart header & OHLC readout
-        let lastStr = lastPrice > 0 ? KeelFormat.price(lastPrice, upTo: dp) : KeelFormat.emDash
-        let pctStr = stockQuote?.changePercent.map { KeelFormat.percent($0, decimals: 2, signed: true) } ?? ""
+        let shownPrice = stockQuote?.closeWithoutTrade ?? lastPrice
+        let lastStr = shownPrice > 0 ? KeelFormat.price(shownPrice, upTo: dp) : KeelFormat.emDash
+        let pctStr = localizer.closeInPlaceOfChange(stockQuote) ?? stockQuote?.changePercent.map { KeelFormat.percent($0, decimals: 2, signed: true) } ?? ""
         let pctTone: TradingTone = ((stockQuote?.change ?? 0) > 0) ? .up : (((stockQuote?.change ?? 0) < 0) ? .down : .neutral)
         chartHeaderView.configureSymbolLine(
             symbol: underlyingSymbol,
@@ -471,8 +472,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             )
             orderBookView.configure(
                 book: book,
-                sourceNote: book.note.map(store.explained),
-                missingBookText: reading.error.map { store.refusalText(for: $0) } ?? (reading.isWaiting ? KeelFormat.emDash : nil),
+                sourceNote: book.note.map(store.bookNote),
+                missingBookText: reading.error.map { store.refusalText(for: $0) } ?? (reading.isWaiting ? store.bookWaitingText(of: stockContract) : nil),
                 venuesLine: store.venuesLine(of: stockContract),
                 decimals: dp,
                 isDelayed: stockQuote?.feedKind.isDelayed == true,
