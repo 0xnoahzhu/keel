@@ -60,6 +60,6 @@ extension KeelStore {
     public var shownPriceStanding: QuoteStanding? {
         guard !replayEngine.isReplaying else { return nil }
         if let quote = equityOrIndexQuote(forSymbol: navigation.activeSymbol), quote.hasPrice, let standing = quote.standstill { return standing }
-        return connectionState.isConnected ? nil : QuoteStanding(since: lastDisconnectedAt, reason: .connection)
+        return connectionState.isConnected ? nil : QuoteStanding(since: lastDisconnectedAt, reason: isOnlyIBKRAway ? .servers : .connection)
     }
 }

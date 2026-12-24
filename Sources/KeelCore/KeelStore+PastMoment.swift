@@ -24,6 +24,8 @@ extension KeelStore {
         if replayEngine.isReplaying, !isPortfolioKnown, set.id != WatchlistSet.automaticWithAlertsId {
             return localizer.string("portfolio.past.text")
         }
+        // The account is not known yet: nobody has said that it holds nothing (A117).
+        if !connectionState.isConnected, !isPortfolioKnown, set.id != WatchlistSet.automaticWithAlertsId { return noConnectionText }
         return localizer.format(set.id == WatchlistSet.automaticWithAlertsId ? "charts.emptyAlertSet" : "charts.emptyAutoSet", name)
     }
 }

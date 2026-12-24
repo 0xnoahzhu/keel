@@ -10,6 +10,8 @@ public struct QuoteStanding: Sendable, Hashable, Codable {
         case farm
         /// Keel is not connected.
         case connection
+        /// IB Gateway is there and has no connection to IBKR (A117).
+        case servers
         /// Another session on the same login takes the data (`10197`).
         case otherSession
         /// Nothing has come since Keel asks for it again.

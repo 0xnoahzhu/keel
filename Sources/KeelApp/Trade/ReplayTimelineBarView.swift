@@ -45,6 +45,8 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
     let pnlNameLabel = PageLabelView()
     private let eventsLabel = PageLabelView()
     private let liveTag: ReplayLiveTagView
+    /// There is a price that can be live or frozen, or no connection.
+    private var saysLive = true
     private let eventMenu: PageMenuOverlayView
     private var builtTrackWidth: CGFloat
     private var observerToken: UUID?
@@ -313,8 +315,11 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         // Without a connection nothing is live: the bar stands where the last price came in.
         let isConnected = store.connectionState.isConnected
         let shown = store.shownPriceStanding
+        // Beside a stock without a price nothing is live, and before the first price nothing is frozen (A117).
+        let hasPrice = store.equityOrIndexQuote(forSymbol: store.navigation.activeSymbol)?.hasPrice == true
+        saysLive = hasPrice || !isConnected
         liveTag.isStanding = shown != nil
-        liveTag.text = loc.string(shown == nil ? "replay.live" : "common.frozen")
+        liveTag.text = loc.string(shown == nil ? "replay.live" : hasPrice ? "common.frozen" : "toolbar.notConnected")
         liveTag.toolTip = isConnected
             ? shown.map { loc.standingHelp($0, now: store.clock.now) } ?? loc.string("replay.liveTooltip") : loc.string("replay.frozenTooltip")
 
@@ -409,7 +414,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         let pnlName = form.showsPnLName ? ceil(pnlNameLabel.measuredWidth) + 6 : 0
         let speed = form.foldsSpeeds ? speedButton.intrinsicContentSize.width : speedSegments.intrinsicContentSize.width
         // The way back to today stands in the toolbar.
-        let live = viewModel.moment.isLive ? liveTag.intrinsicContentSize.width + gap : 0
+        let live = viewModel.moment.isLive && saysLive ? liveTag.intrinsicContentSize.width + gap : 0
         let leading = 12 + 20 + gap + date + gap + 20 + form.trackInset
         let trailing = gap * 2 + 4 + time + gap * 2 + (form.showsPnL ? pnlName + pnl + gap : 0) + 20 + gap
             + (form.showsSpeed ? speed + gap : 0) + live + 20 + 12
@@ -467,7 +472,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         pnlLabel.isHidden = !viewModel.isDayPnLKnown || (!form.showsPnL && !isCollapsed)
         speedSegments.isHidden = isCollapsed || form.foldsSpeeds
         speedButton.isHidden = isCollapsed || !form.foldsSpeeds || !form.showsSpeed
-        liveTag.isHidden = !isLive
+        liveTag.isHidden = !isLive || !saysLive
 
         var x: CGFloat = 12
         place(previousDayButton, x: x, width: 20, height: 20)

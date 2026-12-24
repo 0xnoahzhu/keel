@@ -37,11 +37,18 @@ struct OutageDesk {
     var lastWasOnlyServers: Bool { series?.isOnlyServersNow == true }
     var sound: Task<Void, Never>?
     var leaving: Task<Void, Never>?
+    /// The connection is back, and the broker still collects what came meanwhile. Until it says so the line of the outage stays: without
+    /// it the page would jump up and down again (A117).
+    var isWaitingForWord = false
+    var waiting: Task<Void, Never>?
+    /// Longer than this nobody waits for that word.
+    static let secondsForWord: TimeInterval = 10
 
     mutating func endTasks() {
         sound?.cancel()
         leaving?.cancel()
-        (sound, leaving) = (nil, nil)
+        waiting?.cancel()
+        (sound, leaving, waiting, isWaitingForWord) = (nil, nil, nil, false)
     }
 
     mutating func forget() {
@@ -118,6 +125,30 @@ extension KeelStore {
         guard var series = outageDesk.series, series.endedAt == nil, !areServersAway else { return }
         (series.wasOnlyServers, series.isOnlyServersNow) = (false, false)
         outageDesk.series = series
+    }
+
+    /// Connected again after an outage that the person was told of.
+    func waitForWordOfRecovery() {
+        guard activeOutageNotificationId != nil else { return }
+        outageDesk.waiting?.cancel()
+        outageDesk.isWaitingForWord = true
+        outageDesk.waiting = Task { @MainActor [weak self, clock] in
+            guard (try? await clock.sleep(for: .seconds(OutageDesk.secondsForWord))) != nil, let self, !Task.isCancelled else { return }
+            outageDesk.isWaitingForWord = false
+            notifyT16StateChanged()
+        }
+    }
+
+    /// The line of an outage that is over, until `Reconnected` is ready to take its place.
+    var bannerBeforeWord: ConnectionBannerState? {
+        guard connectionState.isConnected, outageDesk.isWaitingForWord, lastOutageRecovery == nil, let lost = lastDisconnectedAt,
+              case .lost(let since, let attempt, let title, let body, _, _, let settings)? = phraseBook.connectionBanner(
+                  connectionState: .disconnected, lastRecovery: nil, fallbackLostTime: lost, isAfterReset: false
+              ) else { return nil }
+        return .lost(
+            sinceTimeText: since, attempt: attempt, title: outageDesk.lastWasOnlyServers ? localizer.format("outage.serversAway", since) : title,
+            body: body, attemptSubtitle: localizer.string("start.connecting"), reconnectButtonTitle: "", settingsButtonTitle: settings
+        )
     }
 
     /// The connection is back: the entry says how long it was, or how often, and the line above the pages leaves after a while.

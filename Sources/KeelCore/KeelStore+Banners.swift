@@ -15,7 +15,7 @@ extension KeelStore {
             isTryingOn: isLookingForConnection
         ))
         return [
-            accountBanner, foundOrdersBanner, firstConnectionBanner == nil ? restoredBanner : nil, firstConnectionBanner ?? endedConnectionBanner ?? ofConnection,
+            accountBanner, foundOrdersBanner, firstConnectionBanner == nil ? restoredBanner ?? bannerBeforeWord : nil, firstConnectionBanner ?? endedConnectionBanner ?? ofConnection,
             quotesPausedBanner, problemBanner ?? anotherMac.banner ?? simulatedAlertsBanner
         ].compactMap(\.self)
     }

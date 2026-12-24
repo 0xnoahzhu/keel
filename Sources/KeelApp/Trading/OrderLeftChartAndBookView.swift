@@ -577,7 +577,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             badge = localizer.string("trade.pinned")
         } else {
             idx = currentBars.count - 1
-            badge = !endsNow ? nil : localizer.string("trade.latest")
+            badge = !endsNow || chartCanvasView.model.isFrozen ? nil : localizer.string("trade.latest")
         }
 
         let bar = currentBars[idx]

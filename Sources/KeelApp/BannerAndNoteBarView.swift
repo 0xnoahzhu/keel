@@ -78,7 +78,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
     /// A note that is too long for one line gets as many as it needs: its last sentence can be the one that counts.
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         var total: CGFloat = 0
-        total += Self.connectionBannerHeight * CGFloat(bannerViews.count)
+        total += bannerViews.reduce(0) { $0 + $1.preferredHeight(forWidth: width) }
         if noteBarView != nil {
             total += Self.inlineNoteRowHeight - 26 + noteHeight(forWidth: width)
         }
@@ -268,8 +268,10 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
         super.layout()
         var y: CGFloat = 0
         for bannerView in bannerViews {
-            bannerView.frame = CGRect(x: 0, y: y, width: bounds.width, height: Self.connectionBannerHeight)
-            y += Self.connectionBannerHeight
+            // A sentence that does not fit takes a second line (A117).
+            let height = bannerView.preferredHeight(forWidth: bounds.width)
+            bannerView.frame = CGRect(x: 0, y: y, width: bounds.width, height: height)
+            y += height
         }
         if let noteBarView {
             noteBarView.frame = CGRect(

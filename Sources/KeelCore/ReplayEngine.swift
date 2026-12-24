@@ -631,6 +631,13 @@ public final class ReplayEngine {
         day == liveTradeDate ? liveNowRelativeMinuteET : (axis.closedFromMinute ?? axis.endMinute)
     }
 
+    /// The day P&L of the running trade date as the curve of the bar has it, oldest first; empty while it is not known.
+    func courseOfToday() -> [Double] {
+        let axis = axis(for: liveTradeDate)
+        let minutes = axis.sampleMinutes(until: lastKnownMinute(of: liveTradeDate, on: axis))
+        return (source?.replayDayPnLCurve(on: liveTradeDate, minutes: minutes) ?? []).compactMap(\.self)
+    }
+
     /// Builds the immutable presentation model for the 24-hour Day Replay bar (`timeline.js` `vals`).
     public func timelineViewModel(
         trackWidth: Double = 876.0,

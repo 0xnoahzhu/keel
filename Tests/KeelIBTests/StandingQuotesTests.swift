@@ -36,7 +36,8 @@ struct StandingQuotesTests {
         try await rig.until("the connection is lost") { !hub.connectionState.isConnected }
         let toldAt = try #require(hub.quote(Self.apple).asOf)
         #expect(toldAt <= lostAt, "The moment of the last price, not of the loss.")
-        #expect(hub.quote(Self.apple).value?.standstill == QuoteStanding(since: toldAt, reason: .connection))
+        // IB Gateway is there, and only IBKR is away (A117).
+        #expect(hub.quote(Self.apple).value?.standstill == QuoteStanding(since: toldAt, reason: .servers))
 
         await rig.gateway.restoreServer(keepingData: true)
         try await rig.until("it is back") { hub.connectionState.isConnected }

@@ -2078,7 +2078,8 @@ extension KeelStore {
             readoutIndex = max(0, computed.bars.count - 1)
             readoutSource = .latest
             // While the newest candles are missing, the last one there is not the latest (`A82`).
-            readoutTag = !computed.series.endsNow ? nil : localizer.string("trade.latest")
+            // Beside a price that stands still it is not said either (A117).
+            readoutTag = !computed.series.endsNow || shownPriceStanding != nil ? nil : localizer.string("trade.latest")
         }
 
         let readoutVM = chartReadout(

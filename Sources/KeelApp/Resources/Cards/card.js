@@ -162,7 +162,7 @@ const geo = (n, c, shy) => {
     let rt = ''; for (let i = 0; i < 46; i++) {const p = P[Math.floor(r() * P.length)], n = 14 + 44 * r(), k = (r() - .5) * 16; rt += 'M' + r1(p[0]) + ',' + r1(p[1] + 5 + 8 * r()) + 'q' + r1(k * .2) + ',' + r1(n * .5) + ' ' + r1(k) + ',' + r1(n);}
     return {rd: 'M' + P.map(p => r1(p[0]) + ',' + r1(p[1])).join('L') + 'L484,560L-4,560Z', rt};
   }
-  if (n === 17) {const y = on(226, 322); return {ln: c.path && c.path.wait ? NO : line(36, 438, y), ya: y(base), yb: y(end), w1: 'M36,' + y(base) + 'H444'};}
+  if (n === 17) {const y = on(226, 322); return {ln: c.wait || c.path && c.path.wait ? NO : line(36, 438, y), ya: y(base), yb: y(end), w1: 'M36,' + y(base) + 'H444'};}
   if (n === 18) {
     const y = on(134, 390), o = {}; let last = K[0][0];
     for (let i = 0; i < 5; i++) {
@@ -176,7 +176,7 @@ const geo = (n, c, shy) => {
   const gone = shy ? ';display:none' : '', ya = y(base), yb = y(end), xb = k ? r1(x(k - 1)) : 394, tb = Math.abs(yb - ya) < 22 ? ya + (end >= base ? -22 : 22) : yb, p10 = Math.pow(10, Math.floor(Math.log10(sp / 3))), step = [1, 2, 2.5, 5, 10].map(q => q * p10).find(q => q >= sp / 3 - 1e-9), ax = []; let grid = '';
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {const q = y(v); grid += 'M0,' + q + 'H398'; if (!shy && Math.abs(q - ya) > 19 && Math.abs(q - tb) > 19) ax.push({at: 'top:' + r1(q - 8) + 'px', x: price ? np(v) : few(v).replace('+', '')});}
   for (const q in d) d[q] = d[q] || NO;
-  return {...d, grid: grid || NO, ln: k || c.path && c.path.wait ? NO : line(30, 394, y), ya, yb, xb, hw: r1(560 - ya), w1: 'M0,' + ya + 'H480', w2: 'M0,' + r1(ya + 6) + 'H480', w3: 'M0,' + r1(ya + 15) + 'H480', va: 'M30,' + r1(ya + 5) + 'V548', vb: 'M' + xb + ',' + r1(yb + 5) + 'V548', ax, ta: 'top:' + r1(ya - 10) + 'px' + gone, tb: 'top:' + r1(tb - 10) + 'px' + gone, la: price ? np(base) : '0', lb: price ? np(end) : few(end)};
+  return {...d, grid: grid || NO, ln: k || c.wait || c.path && c.path.wait ? NO : line(30, 394, y), ya, yb, xb, hw: r1(560 - ya), w1: 'M0,' + ya + 'H480', w2: 'M0,' + r1(ya + 6) + 'H480', w3: 'M0,' + r1(ya + 15) + 'H480', va: 'M30,' + r1(ya + 5) + 'V548', vb: 'M' + xb + ',' + r1(yb + 5) + 'V548', ax, ta: 'top:' + r1(ya - 10) + 'px' + gone, tb: 'top:' + r1(tb - 10) + 'px' + gone, la: price ? np(base) : '0', lb: price ? np(end) : few(end)};
 };
 // a stretch of time within one year names the year once: 2025/01/01 → 12/31, Apr 8 → Dec 4, 2026
 const brief = s => s.replace(/^(\d{4})\/(\S+) → \1\//, '$1/$2 → ').replace(/^(\w+ \d+), (\d{4}) → (.*, \2)$/, '$1 → $3');
@@ -184,7 +184,9 @@ const brief = s => s.replace(/^(\d{4})\/(\S+) → \1\//, '$1/$2 → ').replace(/
 const draw = (S, c, o) => {
   const chip = c.tag ? Math.ceil(width(c.tag, 700, 'R') * 12 + 19) : 0, pl = S.n === 12 ? plate(c.title, c.num.join(''), chip) : '', E = {...(FIT[S.n] || FIT0), ...(FIT[S.n] || {})[pl]}, beside = chip && !E.chip ? chip + 9 : 0;
   const big = c.pct === null, v = big ? c.amt : c.pct, num = c.num, win = !((big ? c.amt : c.pct || c.amt) < 0), i = win ? 0 : 1;
-  const f = {title: c.title, sub: c.sub, pct: num.join(''), sg: num[0], num: num[1], amt: big ? '' : c.amtText, unit: c.unit, l1: c.l1, v1: c.v1, l2: c.l2, v2: c.v2, l3: c.l3, v3: c.v3, n3: c.n3, u3: c.u3, h3: c.h3, qty: c.qty, qk: c.qk, tag: c.tag, tagW: chip, paper: o.paper, from: S.n > 24 && !S.calm && !c.prices ? brief(c.span) : c.from, to: S.n > 24 && !S.calm && !c.prices ? '' : c.to, span: c.span, date: c.date,
+  const f = {title: c.title, sub: c.sub, pct: num.join(''), sg: num[0], num: num[1], amt: big ? '' : c.amtText, unit: c.unit, l1: c.l1, v1: c.v1, l2: c.l2, v2: c.v2, l3: c.l3, v3: c.v3, n3: c.n3, u3: c.u3, h3: c.h3, qty: c.qty, qk: c.qk, tag: c.tag, tagW: chip, paper: o.paper, from: S.calm || c.prices ? c.from : S.n > 24 ? brief(c.span) : '', to: S.calm || c.prices ? c.to : '', span: c.span,
+    // more than one trade: both days stand together at the foot and not under the trades and the commission (A117)
+    date: S.calm || c.prices || S.n > 24 || S.n < 3 || c.sub === c.span ? c.date : brief(c.span),
     p1: c.prices ? o.p1 : '', p2: c.prices ? o.p2 : '', p3: o.p3, res: c.res, qn: c.qty.split(' ')[0], d1: c.prices ? c.from : S.n === 17 || S.n === 20 ? '' : c.span, d2: c.prices ? c.to : '', foot3: '', foot: c.prices ? '' : c.span + (S.n === 17 && big ? ' · USD' : '')};
   if (S.calm && S.n !== 17 && S.n !== 20) f.foot = '';
   const h = {row: !big && o.amt, amt: big || o.amt, qty: !!c.qty && o.qty, tag: !!c.tag, paper: !!o.paper}, z = {tag: ''}, px = (k, s, p) => {if (s < p.s) z[k] = 'font-size:' + s + 'px';};

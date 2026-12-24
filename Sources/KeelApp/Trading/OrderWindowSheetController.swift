@@ -1092,6 +1092,11 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             standing: comboMarket.map(\.standing) ?? quote?.standstill,
             isDelayed: comboMarket?.isDelayed ?? (quote?.feedKind.isDelayed == true), of: contract
         )
+        // The options of a strategy have the hours, not their stock.
+        if let leg = comboMarket?.legs.first(where: { $0.contract.kind == .option })?.contract, let closed = store.closedOptionMark(of: leg),
+           !headerMarks.contains(closed) {
+            headerMarks.append(closed)
+        }
         modeTagText = review.modeTag
         isLiveAccount = review.isLive
         isDemoAccount = review.isDemo

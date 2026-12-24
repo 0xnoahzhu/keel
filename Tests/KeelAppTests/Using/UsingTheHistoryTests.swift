@@ -352,6 +352,8 @@ struct UsingTheHistoryTests {
             #expect(!user.notes("2 new trades.").isEmpty)
             #expect(await user.nowSees(.row("NVDA", in: HistoryTableView.self)))
             #expect(user.store.tradeHistory.content.trades.count == 2)
+            // The keyboard is back on the page, and the arrow keys go through the trades (chinese-27).
+            #expect(await user.waits { user.keyboardOwner.responder is HistoryTableView }, "\(String(describing: user.keyboardOwner.responder))")
         }
     }
 

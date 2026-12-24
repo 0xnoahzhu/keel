@@ -457,7 +457,7 @@ private final class ReviewWrappedTextView: ReviewSpokenView, KeelThemeable {
             emphasized: emphasized,
             lineBreakMode: .byWordWrapping
         )
-        let box = (text as NSString).boundingRect(
+        let box = (Localizer.nonBreakingClock(text) as NSString).boundingRect(
             with: CGSize(width: max(40, width), height: 400),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs
@@ -467,7 +467,7 @@ private final class ReviewWrappedTextView: ReviewSpokenView, KeelThemeable {
 
     override func draw(_ dirtyRect: NSRect) {
         KeelTypography.drawWrapped(
-            text,
+            Localizer.nonBreakingClock(text),
             in: bounds,
             style: style,
             color: color,
@@ -499,7 +499,7 @@ private final class ReviewTypeDetailsWellView: ReviewSpokenView, KeelThemeable {
         var total: CGFloat = 16
         for (idx, row) in rows.enumerated() {
             if idx > 0 { total += 4 }
-            let box = (row.value as NSString).boundingRect(
+            let box = (Localizer.nonBreakingClock(row.value) as NSString).boundingRect(
                 with: CGSize(width: valW, height: 200),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
                 attributes: attrs
@@ -526,7 +526,7 @@ private final class ReviewTypeDetailsWellView: ReviewSpokenView, KeelThemeable {
                 alignment: .left
             )
             let usedH = KeelTypography.drawWrapped(
-                row.value,
+                Localizer.nonBreakingClock(row.value),
                 in: CGRect(x: valX, y: y, width: valW, height: 120),
                 style: .body,
                 color: theme.text,
@@ -746,7 +746,7 @@ private final class ReviewExerciseWellView: ReviewSpokenView, KeelThemeable {
 
     private func height(of text: String, style: KeelTextStyle, width: CGFloat) -> CGFloat {
         let attributes = KeelTypography.attributes(style: style, color: theme.text, lineBreakMode: .byWordWrapping)
-        return ceil((text as NSString).boundingRect(
+        return ceil((Localizer.nonBreakingClock(text) as NSString).boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes
         ).height)
     }
@@ -774,7 +774,7 @@ private final class ReviewExerciseWellView: ReviewSpokenView, KeelThemeable {
             for line in texts(row) {
                 let h = height(of: line.text, style: line.style, width: inner.width)
                 KeelTypography.drawWrapped(
-                    line.text, in: CGRect(x: inner.minX, y: y + 3, width: inner.width, height: h),
+                    Localizer.nonBreakingClock(line.text), in: CGRect(x: inner.minX, y: y + 3, width: inner.width, height: h),
                     style: line.style, color: line.color, alignment: .left
                 )
                 y += 3 + h
@@ -1103,7 +1103,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
     func measuredHeight(forWidth width: CGFloat) -> CGFloat {
         let textW = max(60, width - 10 - textInset)
         let attrs = KeelTypography.attributes(style: .body, color: theme.text, lineBreakMode: .byWordWrapping)
-        let box = (row.text as NSString).boundingRect(
+        let box = (Localizer.nonBreakingClock(row.text) as NSString).boundingRect(
             with: CGSize(width: textW, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs
@@ -1164,7 +1164,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
         let textX = textInset
         let textW = max(40, bounds.width - 10 - textInset)
         KeelTypography.drawWrapped(
-            row.text,
+            Localizer.nonBreakingClock(row.text),
             in: CGRect(x: textX, y: 6, width: textW, height: max(16, bounds.height - 12)),
             style: .body,
             color: theme.text,

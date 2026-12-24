@@ -573,6 +573,15 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         return Set(texts).filter { $0.contains(".") }.map { KeelTypography.measureSingleLine($0, font: font).width + 12 }.max()?.rounded(.up) ?? 0
     }
 
+    /// What the longest amount of the unrealized profit takes without its percentage.
+    private func unrealizedAmountRoom(_ headers: [PortfolioPositionsHeaderCellViewModel]) -> CGFloat {
+        guard let index = headers.firstIndex(where: { $0.columnId == .unrealized }), index > 0 else { return 0 }
+        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        return portfolioViewModel.positionsTab.rows.compactMap { row in
+            row.cells.indices.contains(index - 1) ? row.cells[index - 1].text.components(separatedBy: " ").first : nil
+        }.map { KeelTypography.measureSingleLine($0, font: font).width + 12 }.max()?.rounded(.up) ?? 0
+    }
+
     // Prices of one column stand with their points under each other, also where one has four decimals and the others two (G05).
 
     /// The digits behind the point at the end of a figure: 4 of `0.4567`, 2 of `Mid \u{2264} 185.00`, none of a word.
@@ -667,11 +676,12 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var figureRooms = positionFigureRooms()
         if let quantityKey { figureRooms.widths[quantityKey] = positionsRoom }
         positionsDropPercent = false
+        var symbolWidth = KeelTypography.columnWidth(150 + contractNameRoom)
         if isDockedCompact && !allHeaders.isEmpty {
             let tableW = availW - 8
             let actionReserve: CGFloat = isTight ? 0 : positionsActionsWidth
             func width(_ h: PortfolioPositionsHeaderCellViewModel) -> CGFloat {
-                h.id == "pf-th-sym" ? KeelTypography.columnWidth(150 + contractNameRoom) : max(dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width)), figureRooms.widths[h.id] ?? 0)
+                h.id == "pf-th-sym" ? symbolWidth : max(dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width)), figureRooms.widths[h.id] ?? 0)
             }
             dockedWidths = [
                 .quantity: 54, .last: 54, .dayPnL: 76, .averageCost: 60, .marketValue: 86, .percentOfNetLiq: 58, .unrealized: 126
@@ -685,8 +695,18 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             if !isWhatIf, usedW > tableW, allHeaders.contains(where: { $0.columnId == .unrealized }) {
                 // Only the amount fits: the percentage goes first.
                 positionsDropPercent = true
-                dockedWidths[.unrealized] = KeelTypography.columnWidth(90)
-                usedW -= KeelTypography.columnWidth(36)
+                let before = dockedWidths[.unrealized] ?? 0, amounts = max(KeelTypography.columnWidth(90), unrealizedAmountRoom(allHeaders))
+                dockedWidths[.unrealized] = amounts
+                usedW -= before - amounts
+                // With large letters that is not enough: the name gives way, then the last price, and no figure is cut (A117).
+                if usedW > tableW {
+                    let given = min(usedW - tableW, symbolWidth - KeelTypography.columnWidth(96 + contractNameRoom))
+                    symbolWidth -= given
+                    usedW -= given
+                }
+                if usedW > tableW, let last = allHeaders.firstIndex(where: { $0.id == "pf-th-last" }), keep.remove(last) != nil {
+                    usedW -= width(allHeaders[last])
+                }
             } else if !isWhatIf, let day = allHeaders.firstIndex(where: { $0.columnId == .dayPnL }),
                       let free = Optional(tableW - actionReserve - width(allHeaders[day])), usedW > free, usedW - KeelTypography.columnWidth(36) <= free {
                 // Without the percentage the day's profit or loss has room as well.
@@ -717,7 +737,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         var pTracks: [ResolvedTrack] = []
         for idx in chosenIndices {
             let h = allHeaders[idx]
-            let usual = !isDockedCompact ? KeelTypography.columnWidth(CGFloat(h.width)) : (h.id == "pf-th-sym" ? KeelTypography.columnWidth(150 + contractNameRoom) : dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width)))
+            let usual = !isDockedCompact ? KeelTypography.columnWidth(CGFloat(h.width)) : (h.id == "pf-th-sym" ? symbolWidth : dockedWidths[h.columnId] ?? KeelTypography.columnWidth(CGFloat(h.width)))
             let w = max(usual, figureRooms.widths[h.id] ?? 0)
             pTracks.append(
                 ResolvedTrack(
@@ -1247,7 +1267,19 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             activeScrollView.tile()
             if activeScrollView.contentSize == free { break }
         }
+        keepSelectionInSight()
         syncInlineCellEditor()
+    }
+
+    private var heightOfSelection: (row: Int, height: CGFloat) = (-1, 0)
+
+    /// The selected row grows by its buttons, or beside the docked preview: one that was in sight stays there whole (A117).
+    private func keepSelectionInSight() {
+        guard let table = activeScrollView.documentView as? NSTableView, table.selectedRow >= 0 else { return heightOfSelection = (-1, 0) }
+        let row = table.selectedRow, rect = table.rect(ofRow: row), seen = heightOfSelection
+        heightOfSelection = (row, rect.height)
+        guard seen.row != row || seen.height < rect.height, table.visibleRect.intersects(rect) else { return }
+        table.scrollRowToVisible(row)
     }
 
     private var activeScrollView: NSScrollView {

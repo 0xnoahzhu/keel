@@ -193,34 +193,33 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
 
         let titleFont = Self.titleFont, subFont = Self.subFont
 
-        /// The words of a chip without its padding and gaps, with or without the days that are left.
-        func wordsWidth(_ chip: OptionExpiryChip, withDays: Bool) -> CGFloat {
+        /// What a chip needs with or without the days that are left, and with the room of the mark of the earnings.
+        func width(_ chip: OptionExpiryChip, in form: ChipForm, withBadge: Bool) -> CGFloat {
             let titleW = KeelTypography.measureSingleLine(chip.title, font: titleFont).width
-            let daysW = withDays ? KeelTypography.measureSingleLine(chip.daysText, font: subFont).width : 0
+            let daysW = form.showsDays ? KeelTypography.measureSingleLine(chip.daysText, font: subFont).width + form.gap : 0
             let moveW = KeelTypography.measureSingleLine(chip.moveText, font: subFont).width
-            let earnW: CGFloat = chip.hasEarnings
-                ? (badgeWidth + 5)
-                : 0
-            return titleW + daysW + moveW + earnW
+            return ceil(titleW + daysW + moveW + (withBadge ? badgeWidth + 5 : 0) + 2 * form.padding + form.gap)
         }
 
-        // Names in other languages are longer: first the gaps get smaller, then the days go to the help text.
+        // IBKR names the day of the earnings later: a chip has the place of their mark from the beginning, and none moves then (A117).
+        // Names in other languages are longer: what is left goes to the days, and where they do not fit they go to the help text.
         let room = availableW - Self.chipSpacing * CGFloat(max(0, count - 1))
+        let short = ChipForm(padding: 6, gap: 4, showsDays: false)
         let forms = [ChipForm(padding: 6, gap: 4, showsDays: true), ChipForm(padding: 5, gap: 3, showsDays: true)]
-        chipForm = forms.first { form in
-            strip.chips.map { wordsWidth($0, withDays: true) + 2 * form.padding + 2 * form.gap }.reduce(0, +) <= room
-        } ?? ChipForm(padding: 6, gap: 4, showsDays: false)
-        let neededWidths = strip.chips.map {
-            ceil(wordsWidth($0, withDays: chipForm.showsDays) + 2 * chipForm.padding + (chipForm.showsDays ? 2 : 1) * chipForm.gap)
-        }
-        var desiredWidths = neededWidths.map { max(Self.minimumChipWidth, $0) }
+        let whole = strip.chips.map { width($0, in: forms[0], withBadge: true) }, base = strip.chips.map { width($0, in: short, withBadge: true) }
+        let forDays = whole.reduce(0, +) - base.reduce(0, +), left = room - base.reduce(0, +)
+        let wanted = left >= forDays ? whole : left > 0 ? zip(base, whole).map { $0 + floor(($1 - $0) * left / forDays) } : base
+        let needed = left > 0 ? wanted : strip.chips.map { width($0, in: short, withBadge: $0.hasEarnings) }
+        var desiredWidths = wanted.map { max(Self.minimumChipWidth, $0) }
         let excess = desiredWidths.reduce(0, +) - room
         if excess > 0 {
             // The smallest width is only for the look: it gives way before a word is cut off.
-            let slack = zip(desiredWidths, neededWidths).map { $0 - $1 }
+            let slack = zip(desiredWidths, needed).map { $0 - $1 }
             let share = min(1, excess / max(1, slack.reduce(0, +)))
             desiredWidths = zip(desiredWidths, slack).map { $0 - ceil($1 * share) }
         }
+        func fits(_ form: ChipForm) -> [Bool] { zip(strip.chips, desiredWidths).map { width($0, in: form, withBadge: $0.hasEarnings) <= $1 } }
+        chipForm = forms.first { fits($0).allSatisfy(\.self) } ?? (fits(forms[1]).contains(true) ? forms[1] : short)
 
         let chipY = (rect.height - Self.chipHeight) * 0.5
         var frames: [(id: String, frame: CGRect, chip: OptionExpiryChip)] = []
@@ -343,7 +342,8 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
             )
             leftX += titleW + chipForm.gap
 
-            if chipForm.showsDays, rightX > leftX + 6 {
+            // Beside the mark of the earnings the days can be too much: then this chip alone goes without them.
+            if chipForm.showsDays, rightX - leftX >= KeelTypography.measureSingleLine(chip.daysText, font: subFont).width {
                 let daysRect = CGRect(x: leftX, y: r.minY, width: rightX - leftX, height: r.height)
                 KeelTypography.drawSingleLine(
                     chip.daysText,

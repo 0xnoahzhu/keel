@@ -316,6 +316,52 @@ public final class KeelBannerView: NSView, KeelThemeable {
         NSSize(width: 600, height: 36)
     }
 
+    /// 36, and more where the two sentences that matter take more than one line (A117).
+    public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 36 }
+        let room = roomForWords(inWidth: width)
+        guard case (let words, true) = shownWords(inWidth: room), room > 60 else { return 36 }
+        return max(36, height(of: words, width: room) + 18)
+    }
+
+    /// From the symbol to the first button.
+    private func roomForWords(inWidth width: CGFloat) -> CGFloat {
+        let buttons = [primaryButton, secondaryButton].compactMap(\.self).map(\.intrinsicContentSize.width)
+        return width - 38 - (buttons.isEmpty ? 2 : 10 + buttons.reduce(0, +) + 8 * CGFloat(buttons.count - 1)) - 8
+    }
+
+    private func height(of words: NSAttributedString, width: CGFloat) -> CGFloat {
+        ceil(words.boundingRect(with: CGSize(width: width, height: 200), options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
+    }
+
+    /// The title, what it means and, where one line has room for it, the rest: how many attempts there were is what gives way first.
+    private func shownWords(inWidth room: CGFloat) -> (text: NSAttributedString, takesMore: Bool) {
+        let regular = KeelTypography.font(.body), bold = KeelTypography.font(.body, emphasized: true)
+        let parts = parts
+        func line(_ parts: [(String, NSFont, NSColor)]) -> NSAttributedString {
+            let line = NSMutableAttributedString()
+            for (text, font, color) in parts where !text.isEmpty {
+                if line.length > 0 { line.append(NSAttributedString(string: " ", attributes: [.font: regular])) }
+                line.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
+            }
+            return line
+        }
+        let main = [(parts.title, bold, theme.text), (parts.body, regular, theme.text)]
+        let whole = line(main + [(parts.rest, regular, theme.muted)])
+        if ceil(whole.size().width) <= room { return (whole, false) }
+        let short = line(main)
+        return (short, ceil(short.size().width) > room)
+    }
+
+    /// The title in bold, what it means, and what stands behind it in a softer colour.
+    private var parts: (title: String, body: String, rest: String) {
+        switch state {
+        case .lost(_, _, let head, let text, let attempt, _, _): (head, text, attempt)
+        case .restored(_, _, let head, let text, _), .accountChanged(let head, let text, _), .anotherMac(let head, let text, _, _, _),
+             .viewOnly(let head, let text, _), .quotesPaused(let head, let text, _): (head, text, "")
+        }
+    }
+
     private func rebuildButtons() {
         primaryButton?.removeFromSuperview()
         secondaryButton?.removeFromSuperview()
@@ -406,44 +452,24 @@ public final class KeelBannerView: NSView, KeelThemeable {
             cursorX -= s.width
             primaryButton.frame = CGRect(x: cursorX, y: cy - s.height * 0.5, width: s.width, height: s.height)
         }
-        // In a narrow window the end of the sentence is cut: the tooltip has all of it (`A99`).
-        let texts = shownTexts
-        let whole = 38 + texts.enumerated().reduce(0) { sum, text in
-            sum + 4 + KeelTypography.measureSingleLine(text.element, font: KeelTypography.font(.body, emphasized: text.offset == 0)).width
-        }
-        let words = whole - 4 > (primaryButton?.frame.minX ?? (bounds.width - 2)) - 8 ? texts.joined(separator: " ") : nil
+        // What one line has no room for stands in the tooltip (`A99`).
+        let all = [parts.title, parts.body, parts.rest].filter { !$0.isEmpty }.joined(separator: " ")
+        let (shown, takesMore) = shownWords(inWidth: roomForWords(inWidth: bounds.width))
+        let words = takesMore || shown.string != all ? all : nil
         if toolTip != words { toolTip = words }
-    }
-
-    private var shownTexts: [String] {
-        let texts: [String] = switch state {
-        case .lost(_, _, let title, let body, let rest, _, _): [title, body, rest]
-        case .restored(_, _, let title, let body, _), .accountChanged(let title, let body, _), .anotherMac(let title, let body, _, _, _),
-             .viewOnly(let title, let body, _), .quotesPaused(let title, let body, _): [title, body]
-        }
-        return texts.filter { !$0.isEmpty }
     }
 
     override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         let isWarn: Bool
         let symbol: String
-        /// The title in bold, what it means, and what stands behind it in a softer colour.
-        let title: String, body: String
-        var rest = ""
         switch state {
-        case .lost(_, _, let head, let text, let attempt, _, _):
-            (isWarn, symbol, title, body, rest) = (true, "wifi.slash", head, text, attempt)
-        case .restored(_, _, let head, let text, _):
-            (isWarn, symbol, title, body) = (false, "checkmark", head, text)
-        case .accountChanged(let head, let text, _):
-            (isWarn, symbol, title, body) = (false, "info.circle", head, text)
-        case .anotherMac(let head, let text, let isProblem, _, _):
-            (isWarn, symbol, title, body) = (isProblem, isProblem ? "exclamationmark.triangle" : "checkmark", head, text)
-        case .viewOnly(let head, let text, _):
-            (isWarn, symbol, title, body) = (false, "lock.shield", head, text)
-        case .quotesPaused(let head, let text, _):
-            (isWarn, symbol, title, body) = (true, "pause.circle", head, text)
+        case .lost: (isWarn, symbol) = (true, "wifi.slash")
+        case .restored: (isWarn, symbol) = (false, "checkmark")
+        case .accountChanged: (isWarn, symbol) = (false, "info.circle")
+        case .anotherMac(_, _, let isProblem, _, _): (isWarn, symbol) = (isProblem, isProblem ? "exclamationmark.triangle" : "checkmark")
+        case .viewOnly: (isWarn, symbol) = (false, "lock.shield")
+        case .quotesPaused: (isWarn, symbol) = (true, "pause.circle")
         }
 
         (isWarn ? theme.warningSoft : theme.accentSoft).setFill()
@@ -456,15 +482,12 @@ public final class KeelBannerView: NSView, KeelThemeable {
             color: isWarn ? theme.warning : theme.accentInk
         )
 
-        let rightLimit = (primaryButton?.frame.minX ?? (rect.width - 2)) - 8
-        let regular = KeelTypography.font(.body), bold = KeelTypography.font(.body, emphasized: true)
-        var textX: CGFloat = 38
-        for (text, font, color) in [(title, bold, theme.text), (body, regular, theme.text), (rest, regular, theme.muted)] where !text.isEmpty {
-            let width = min(KeelTypography.measureSingleLine(text, font: font).width, max(0, rightLimit - textX))
-            KeelTypography.drawSingleLine(
-                text, in: CGRect(x: textX, y: 0, width: width, height: rect.height), font: font, color: color, alignment: .left
-            )
-            textX += width + 4
-        }
+        let room = max(0, roomForWords(inWidth: rect.width))
+        let words = shownWords(inWidth: room).text
+        let needed = height(of: words, width: room), top = max(2, ((rect.height - needed) * 0.5).rounded())
+        words.draw(
+            with: CGRect(x: 38, y: top, width: room, height: max(0, rect.height - top)),
+            options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine]
+        )
     }
 }

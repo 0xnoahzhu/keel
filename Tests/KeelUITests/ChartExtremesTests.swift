@@ -41,6 +41,35 @@ struct ChartExtremesTests {
         }
     }
 
+    @Test("A117: a line at the highest price, or at the lowest, does not go through its label, and no label lies on the tag of an order", arguments: Array(0..<40))
+    func besideLines(candle: Int) throws {
+        for offset in [-0.3, -0.1, 0, 0.1, 0.3] {
+            let view = canvas(highAt: candle, lowAt: 39 - candle, lines: [line(182.88 + offset, "high"), line(176.31 + offset, "low")])
+            let marks = view.placedTags.filter { $0.category == .extremeCallout }
+            let lines = view.currentOverlayPlan.plotLineEntries.filter(\.drawHorizontalLine)
+            #expect(lines.count == 2)
+            for mark in marks {
+                for line in lines { #expect(!(mark.frame.minY + 1 ..< mark.frame.maxY - 1).contains(line.lineY), "\(mark.text) under a line, \(offset)") }
+                for other in view.placedTags where other.id != mark.id { #expect(!mark.frame.intersects(other.frame), "\(mark.text) over \(other.text)") }
+            }
+        }
+    }
+
+    @Test("A117: the label of the lowest price goes to the side where no moving average runs through it")
+    func besideAnAverage() throws {
+        func label(_ values: [Double?]) throws -> CGRect {
+            let view = canvas(highAt: 5, lowAt: 20)
+            view.model.averages = [.custom(id: "a", values: values)]
+            view.layoutSubtreeIfNeeded()
+            return try #require(view.placedTags.first { $0.id == "extreme-low" }).frame
+        }
+        let free = try label(Array(repeating: nil, count: 40))
+        let candle = (0..<40).map { n -> Double? in n > 20 ? 176.1 : nil }
+        let before = (0..<40).map { n -> Double? in n < 20 ? 176.1 : nil }
+        let (one, other) = (try label(candle), try label(before))
+        #expect(one.minY == free.minY && other.minY == free.minY && one.maxX < other.minX, "\(one) \(other)")
+    }
+
     @Test("The alert made in the chart has the step of the price for a share under a dollar")
     func stepOfAnAlert() throws {
         var price: Double?

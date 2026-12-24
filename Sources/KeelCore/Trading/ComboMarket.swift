@@ -58,6 +58,14 @@ extension KeelStore {
         })
     }
 
+    /// `Closed`, as in the head of the chain, when this option is not traded at this hour; without a connection `Frozen` says enough.
+    public func closedOptionMark(of contract: Contract) -> TicketMark? {
+        guard contract.kind == .option, connectionState.isConnected, !replayEngine.isReplaying else { return nil }
+        let named = (trading.facts[contract.id] ?? market.facts(contract).value)?.schedule
+        let schedule = named ?? contract.sessionSchedule()
+        return OptionChainViewModel.areClosed(schedule, isNamed: named != nil, at: clock.now) ? localizer.closedOptionMark : nil
+    }
+
     /// The marks beside a price in the head of a window: `Frozen` with the time and the reason, and `Delayed`.
     public func priceMarks(standing: QuoteStanding?, isDelayed: Bool, of contract: Contract? = nil) -> [TicketMark] {
         guard !replayEngine.isReplaying else {
@@ -69,6 +77,7 @@ extension KeelStore {
         } else if !connectionState.isConnected {
             marks.append(TicketMark(title: localizer.string("phrase.frozen"), help: localizer.string("common.frozenHelp")))
         }
+        if let closed = contract.flatMap(closedOptionMark) { marks.append(closed) }
         if let halted = haltedMark(of: contract) { marks.append(halted) }
         if isDelayed { marks.append(TicketMark(title: localizer.string("phrase.delayed"), help: localizer.string("ticket.mark.delayedHelp"))) }
         return marks
@@ -89,4 +98,8 @@ extension KeelStore {
             )
         }
     }
+}
+
+extension Localizer {
+    var closedOptionMark: TicketMark { TicketMark(title: string("strip.closedTag"), help: string("options.closed.help")) }
 }

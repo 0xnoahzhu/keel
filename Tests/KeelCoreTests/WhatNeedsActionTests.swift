@@ -136,6 +136,9 @@ struct WhatNeedsActionTests {
         #expect(life.store.refusalText(for: BrokerError.notConnected) == "IB Gateway has no connection to IBKR. This comes when it is back.")
         #expect(life.store.refusalSentence(.notConnected) == "IB Gateway has no connection to IBKR.")
         #expect(life.store.noConnectionText == "IB Gateway has no connection to IBKR.")
+        // The price that stands still and the search say the same (A117).
+        #expect(life.store.shownPriceStanding?.reason == .servers)
+        #expect(life.store.paletteEnvironment()?.areServersAway == true)
         await life.send(.gatewayInfoUpdated(GatewayInfoSnapshot(accountId: Self.own)))
         #expect(life.store.refusalSentence(.notConnected) == "IB Gateway is not connected.")
         #expect(life.store.tradeGate.reason.hasPrefix("Not connected to IB Gateway"))

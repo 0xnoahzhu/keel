@@ -65,6 +65,7 @@ extension OrderTicketViewModel {
             let help = environment.quote?.standstill.map { environment.localizer.standingHelp($0, now: environment.now) }
             marks.append(TicketMark(title: t("phrase.frozen"), help: help ?? t("common.frozenHelp")))
         }
+        if environment.areOptionsClosed { marks.append(environment.localizer.closedOptionMark) }
         if environment.isHalted { marks.append(environment.localizer.haltedMark(environment.contract.symbol)) }
         if environment.quote?.feedKind.isDelayed == true {
             marks.append(TicketMark(title: t("phrase.delayed"), help: t("ticket.mark.delayedHelp")))

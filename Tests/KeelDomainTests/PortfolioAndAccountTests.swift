@@ -815,15 +815,15 @@ struct PortfolioAndAccountTests {
         #expect(nvdaConc.kind == .concentration)
         #expect(!nvdaConc.opensOptionChain)
         #expect(nvdaConc.title == "NVDA is 44% of net liquidation")
-        #expect(nvdaConc.text == "Above a quarter of the account. A 10% move is 11,061 USD.")
+        #expect(nvdaConc.text == "Above a quarter of the account. A 10% move is $11,061.")
 
         let aaplConc = try #require(alertsById["cc-AAPL"])
         #expect(aaplConc.title == "AAPL is 27% of net liquidation")
-        #expect(aaplConc.text == "Above a quarter of the account. A 10% move is 6,638 USD.")
+        #expect(aaplConc.text == "Above a quarter of the account. A 10% move is $6,638.")
 
         let spyConc = try #require(alertsById["cc-SPY"])
         #expect(spyConc.title == "SPY is 49% of net liquidation")
-        #expect(spyConc.text == "Above a quarter of the account. A 10% move is 12,266 USD.")
+        #expect(spyConc.text == "Above a quarter of the account. A 10% move is $12,266.")
 
         // Strictly ITM short call (3 DTE -> "expires within 5 days") + 0-DTE pinned option within 1.0% of strike.
         let itmShortCall = try Position(

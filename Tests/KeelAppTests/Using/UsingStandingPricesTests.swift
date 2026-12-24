@@ -149,6 +149,9 @@ struct UsingStandingPricesTests {
             #expect(await user.waits { chart.chartModelProvider?(800, 500).isStanding == false })
             await pricesStop(user)
             #expect(await user.waits { chart.chartModelProvider?(800, 500).isStanding == true })
+            // In a word too, and not only by a paler tag (A117).
+            #expect(chart.chartModelProvider?(800, 500).standingWord == "Frozen")
+            #expect(await user.waits { user.drawnTexts(in: chart).contains { $0.text == "Frozen" } })
             #expect(await user.waits { chart.toolTip?.contains(Self.reason) == true && user.describesWindow(Self.reason).contains("LockCandleChartView") })
         }
     }

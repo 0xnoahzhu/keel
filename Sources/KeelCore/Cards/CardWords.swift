@@ -32,6 +32,8 @@ public struct CardPage: Sendable, Hashable, Encodable {
         public var prices = false, live = false, short = false
         public var path: Path?
         public var cum: [Double]?
+        /// The course of the running day is on its way: no line until it is there.
+        public var wait = false
     }
 
     public struct Options: Sendable, Hashable, Encodable {
@@ -168,6 +170,7 @@ struct CardWords {
             let values = sums.map { NSDecimalNumber(decimal: $0).doubleValue }
             // Without the amount the curve keeps its shape and loses its size.
             let most = values.map(abs).max() ?? 0
+            card.wait = isWaiting
             card.cum = showsAmount || most == 0 ? values : values.map { $0 / most }
         }
 

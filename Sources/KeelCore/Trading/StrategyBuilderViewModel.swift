@@ -160,6 +160,8 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     public private(set) var pointerPrice: Double?
     /// IBKR's margin preview of these legs.
     public private(set) var preview: OrderWhatIfPreview?
+    /// What the options of that preview cost together when IBKR was asked.
+    private var debitAtPreview: Double = 0
     /// The strategy whose preview IBKR refused, and what it said: the same question is not asked again by itself.
     private var refusedPreview: RefusedPreview?
 
@@ -967,8 +969,10 @@ extension StrategyBuilderViewModel {
     }
 
     /// What the options of the strategy cost together, 0 when they bring money in: none of it can be borrowed.
-    private var optionDebit: Double {
-        max(0, tradedLegs.filter { $0.kind == .option }.reduce(0) { $0 + ($1.price ?? 0) * Double($1.quantity * $1.multiplier) })
+    private var optionDebit: Double { Self.debit(of: tradedLegs) }
+
+    private static func debit(of legs: [StrategyLeg]) -> Double {
+        max(0, legs.filter { $0.kind == .option }.reduce(0) { $0 + ($1.price ?? 0) * Double($1.quantity * $1.multiplier) })
     }
 
     /// The margin rises, or the equity that carries it falls: a bought option changes the second alone (A95).
@@ -982,7 +986,8 @@ extension StrategyBuilderViewModel {
             return abs(margin - equity) <= (preview.commissionMax ?? preview.commission ?? 0) ? 0 : margin - equity
         }
         // What a closed position sets free is not taken from the price.
-        return max(margin - equity, min(margin, 0) + optionDebit)
+        // IBKR answered at the price of then: what the options cost more or less since goes with it (A117).
+        return max(margin - equity + optionDebit - debitAtPreview, min(margin, 0) + optionDebit)
     }
 
     /// Keel's own figure. Shares that are bought or sold with the options are taken as the order window takes them, not at their full price.
@@ -1224,6 +1229,8 @@ extension StrategyBuilderViewModel {
 
     /// Takes IBKR's preview, unless the legs changed since it was asked for.
     public mutating func receive(preview: OrderWhatIfPreview, for subject: ComboReviewSubject) {
-        if Self.shape(subject.legs) == Self.shape(calculatedLegs) { self.preview = preview }
+        guard Self.shape(subject.legs) == Self.shape(calculatedLegs) else { return }
+        self.preview = preview
+        debitAtPreview = Self.debit(of: subject.legs.filter { !$0.isHeld })
     }
 }

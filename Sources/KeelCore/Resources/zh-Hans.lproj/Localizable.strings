@@ -622,7 +622,7 @@
 "notifications.risk.in" = "做空 {n} 张 · 实值 {p}";
 "notifications.risk.closeRoll" = "{day}到期。可平仓、展期或任其到期。";
 "notifications.risk.closeExercise" = "{day}到期。可平仓、行权或任其到期。";
-"notifications.risk.shareText" = "超过账户的四分之一。价格变动 {p} 即 {v} USD。";
+"notifications.risk.shareText" = "超过账户的四分之一。价格变动 {p} 即 ${v}。";
 
 /* Notifications: Bell, List, and Page */
 "notifications.bell.tip" = "显示通知";
@@ -5303,3 +5303,8 @@
 "strategy.working.buy" = "%1$@：连同你的挂单（%2$@），这笔订单比空头多买 %3$@。";
 "review.hours.notWorking" = "这笔订单没有生效。";
 "review.hours.unknown" = "目前还不知道这笔订单是否有效。";
+
+/* A117 */
+"cards.candles.noCourse" = "还不知道当天的走势，画不出曲线。";
+"options.adjusted.noLeg" = "调整后的合约只能单独交易。";
+"standing.reason.servers" = "IB Gateway 没有连接到 IBKR。";

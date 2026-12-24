@@ -326,7 +326,7 @@ public enum OptionRiskEvaluator: Sendable {
                     let sharePercent = shareFraction * 100.0
                     let tenPercentDollarMove = abs(mv) / 10.0
                     let title = "\(row.label) is \(KeelFormat.decimal(sharePercent, decimals: 0))% of net liquidation"
-                    let text = "Above a quarter of the account. A 10% move is \(KeelFormat.decimal(tenPercentDollarMove, decimals: 0)) USD."
+                    let text = "Above a quarter of the account. A 10% move is $\(KeelFormat.decimal(tenPercentDollarMove, decimals: 0))."
 
                     alerts.append(
                         RiskAlert(

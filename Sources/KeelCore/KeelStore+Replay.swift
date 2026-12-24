@@ -94,6 +94,21 @@ public final class ReplayHistorySource: ReplayDataSource {
         return needs
     }
 
+    /// What the line of today's P&L is made of, for a card about today (A117).
+    func needsOfTodaysCourse() -> Set<MarketNeed> {
+        guard let today = store?.replayEngine.liveTradeDate else { return [] }
+        return dayNeeds(on: today, today: today).union(accountContracts.map { .closes(of: $0, before: today, today: today) })
+    }
+
+    /// The prices of today are asked for, and those of one contract at least have not come yet.
+    var isTodaysCourseOnItsWay: Bool {
+        guard let store, store.connectionState.isConnected, knownDates.contains(store.replayEngine.liveTradeDate) else { return false }
+        return accountContracts.contains { contract in
+            let reading = store.market.bars(minutesKey(contract, on: store.replayEngine.liveTradeDate))
+            return reading.value == nil && reading.error == nil
+        }
+    }
+
     /// The whole window shows the replayed day: its lists, its strip and its positions. Without a replay nothing is needed.
     func updateReplayNeeds() {
         guard let store else { return }
@@ -558,7 +573,7 @@ extension KeelStore {
     /// The imported trade that a mark of the timeline stands for.
     func importedTrade(of event: ReplayTimelineEvent) -> RecordedTrade? { replayHistorySource?.trade(of: event) }
 
-    private var replayHistorySource: ReplayHistorySource? { replayEngine.source as? ReplayHistorySource }
+    var replayHistorySource: ReplayHistorySource? { replayEngine.source as? ReplayHistorySource }
 
     /// The lists, the strip and the chart ask for the prices of the replayed day of what they show now.
     internal func refreshReplayNeeds() {

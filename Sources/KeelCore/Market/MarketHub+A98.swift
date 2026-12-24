@@ -11,6 +11,8 @@ struct QuoteStandstills {
     var brokenFarms: [BrokerDataFarmStatus] = []
     /// Another session on the login has the data (`10197`).
     var isDataTaken = false
+    /// Without a connection: it is IBKR that is away, and not IB Gateway.
+    var areServersAway = false
 }
 
 extension MarketHub {
@@ -28,7 +30,7 @@ extension MarketHub {
 
     private func reasonOfStanding(_ contractId: String) -> QuoteStanding.Reason {
         let kind = kindOfContract(contractId)
-        return if !connectionState.isConnected { .connection }
+        return if !connectionState.isConnected { standstills.areServersAway ? .servers : .connection }
         else if standstills.isDataTaken { .otherSession }
         else if standstills.brokenFarms.contains(where: { $0.sendsPrices(of: kind) }) { .farm }
         else if contractIdsWithoutLine[.quote]?.contains(contractId) == true { .noLine }
@@ -41,7 +43,7 @@ extension MarketHub {
 
     /// The cause has changed: every leg of a chain that stands still names the one of now. One that is gone would be untrue.
     func renewReasonsInChains() {
-        let common: QuoteStanding.Reason = if !connectionState.isConnected { .connection }
+        let common: QuoteStanding.Reason = if !connectionState.isConnected { standstills.areServersAway ? .servers : .connection }
         else if standstills.isDataTaken { .otherSession }
         else if standstills.brokenFarms.contains(where: { $0.sendsPrices(of: .option) }) { .farm }
         else { .notYet }

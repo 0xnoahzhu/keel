@@ -45,6 +45,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     var areOrdersKnown = true
     /// It has not come in ten seconds (`A116`).
     var areOrdersSilent = false
+    /// The hours of this option are over: its prices are the last ones (A117).
+    var areOptionsClosed = false
     /// The last price that Keel knows when the quote has none, and why IBKR sends none.
     var lastKnownPrice: LastKnownPrice?
     var reasonForNoPrice: String?

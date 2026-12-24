@@ -76,8 +76,14 @@ final class ImportStatementSheet: KeelFlippedView, KeelThemeable {
 
     /// The window closes when the trades are in the list, where a line says what came. A wrong file keeps it open.
     private func read(_ file: URL) {
-        Task { @MainActor [store] in
-            if await store.tradeHistory.importFile(file) { store.closeSheet(Self.sheetId) }
+        Task { @MainActor [store, window] in
+            guard await store.tradeHistory.importFile(file) else { return }
+            store.closeSheet(Self.sheetId)
+            // What had the keyboard before was the button of an empty page and is gone with it: the page itself gets it (A117).
+            for _ in 0..<50 where superview != nil { try? await Task.sleep(for: .milliseconds(10)) }
+            guard let window, superview == nil, store.overlays.sheet == nil else { return }
+            let keyboard = KeelKeyboard.of(window)
+            if let home = keyboard.home?() { _ = keyboard.give(to: home) }
         }
     }
 

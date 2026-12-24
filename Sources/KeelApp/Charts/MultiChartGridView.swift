@@ -1008,7 +1008,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             }
         }
         // While the newest candles are missing, the last one there is not the latest (`A82`).
-        if hoveredBar == nil, pinnedBar != nil || (tile.messageText == nil && tile.endsNow) {
+        if hoveredBar == nil, pinnedBar != nil || (tile.messageText == nil && tile.endsNow && !tile.isFrozen) {
             let tag = pinnedBar == nil
                 ? KeelTagModel(text: localizer.string("trade.latest"), tone: .neutral)
                 : KeelTagModel(text: localizer.string("trade.pinned"), tone: .info)

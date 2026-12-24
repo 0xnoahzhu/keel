@@ -3353,6 +3353,7 @@ public final class KeelStore {
                 await runLiveAlertEvaluation()
             } else if !wasConnected && newState.isConnected {
                 alertWatchCameBack()
+                waitForWordOfRecovery()
                 await findKeptOrders()
             }
             await refreshNotificationsAndUndoState()

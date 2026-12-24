@@ -691,6 +691,19 @@ extension OptionChainViewModel {
         )
     }
 
+    /// What the figures that are still on their way will take: `IV 88.8%` and the others. Empty when all are there.
+    public var figuresToCome: [String] {
+        let known = header
+        guard environment.underlying.isTradable, chain != nil else { return [] }
+        return [
+            known.impliedVolatilityText == nil ? t("options.iv", "88.8%") : nil,
+            known.historicalVolatilityText == nil ? t("options.hv", "88.8%") : nil,
+            known.expectedMoveText == nil ? expiry.map {
+                t("options.expectedMove", "\u{00B1}$88.88", phrases.expiryDay($0.tradeDate, daysLeft: $0.dte))
+            } : nil
+        ].compactMap(\.self)
+    }
+
     private var volumeText: String? {
         guard environment.underlying.isTradable, let today = environment.optionVolumeToday else { return nil }
         guard let average = environment.optionVolumeAverage else { return t("options.volumeToday", Self.short(today)) }
@@ -915,8 +928,11 @@ extension OptionChainViewModel {
     private static let longestHours = SessionSchedule(profile: .extendedOptions, hasEarlySession: false)
 
     private var areOptionsClosed: Bool {
-        environment.schedule.session(at: environment.now) == .closed
-            && (environment.areHoursNamed || Self.longestHours.session(at: environment.now) == .closed)
+        Self.areClosed(environment.schedule, isNamed: environment.areHoursNamed, at: environment.now)
+    }
+
+    static func areClosed(_ schedule: SessionSchedule, isNamed: Bool, at now: Date) -> Bool {
+        schedule.session(at: now) == .closed && (isNamed || longestHours.session(at: now) == .closed)
     }
 
     /// A click on Ask buys one contract into the strategy, on Bid sells one: the same cell again stacks, the other one
@@ -950,6 +966,12 @@ extension OptionChainViewModel {
     /// `Buy 100 sh` and `Sell 100 sh` on the line of the current price.
     public mutating func addShares(_ side: OrderSide) {
         builder.addShares(side)
+    }
+
+    /// Why a click on this contract makes no leg: IBKR's adjusted contracts are traded by themselves. Nil for any other.
+    public func reasonNoLeg(strike: Double, right: OptionRight) -> String? {
+        guard let row = chain?.row(at: strike), !row.isBeingLookedUp, row.isAdjustedNonStandard, row.isListed(right) else { return nil }
+        return t("options.adjusted.noLeg")
     }
 
     private static func cell(right: OptionRight, side: OrderSide) -> OptionChainCursor.Cell {

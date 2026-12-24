@@ -58,6 +58,8 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
     static let paneSize = CGSize(width: 498, height: 740)
     /// What the picture shows: the card with a small ground around it.
     static let pictureSize = CGSize(width: 460, height: 644)
+    /// What the note below the card needs in a low window.
+    static let footRoom: CGFloat = 34
     static let picturePixels = CGSize(width: 920, height: 1288)
 
     enum PictureError: Error { case notDrawn, notWritten }
@@ -130,9 +132,24 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
 
     override func layout() {
         super.layout()
-        let place = CGRect(x: 0, y: ((bounds.height - Self.paneSize.height) / 2).rounded(), width: Self.paneSize.width, height: Self.paneSize.height)
-        web.frame = place
+        // The design has ground below the card, and the note of the sheet stands in it. In a low window the whole card is smaller and stands
+        // above the note (A117). The two points are the edge of the sheet.
+        let isLow = bounds.height < Self.paneSize.height - 2, height = bounds.height - (isLow ? Self.footRoom : 0)
+        let fit = isLow ? max(0.3, height / Self.paneSize.height) : 1
+        let size = CGSize(width: (Self.paneSize.width * fit).rounded(), height: (Self.paneSize.height * fit).rounded())
+        let place = CGRect(
+            x: ((Self.paneSize.width - size.width) / 2).rounded(), y: ((height - size.height) / 2).rounded(), width: size.width, height: size.height
+        )
         cover.frame = place
+        guard !isTaken else { return }
+        web.frame = place
+        if web.pageZoom != fit { web.pageZoom = fit }
+    }
+
+    /// The page as large as the design, for a picture of it.
+    private func takeFullSize() {
+        web.frame = CGRect(origin: web.frame.origin, size: Self.paneSize)
+        web.pageZoom = 1
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -245,7 +262,7 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
 
     /// What is seen now, as a still picture over the page, so that nobody sees the page change behind it.
     private func coverUp() async {
-        guard !web.isHidden, let image = try? await snapshot(CGRect(origin: .zero, size: Self.paneSize), scale: window?.backingScaleFactor ?? 2) else { return }
+        guard !web.isHidden, let image = try? await snapshot(web.bounds, scale: window?.backingScaleFactor ?? 2) else { return }
         cover.image = image
         cover.isHidden = false
     }
@@ -257,7 +274,8 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         // Only a page in a window is drawn to its end.
         let window = Self.hiddenWindow(Self.paneSize), home = web.superview
         window.contentView?.addSubview(web)
-        web.frame = CGRect(origin: .zero, size: Self.paneSize)
+        takeFullSize()
+        web.frame.origin = .zero
         defer {
             home?.addSubview(web, positioned: .below, relativeTo: cover)
             window.close()
@@ -297,9 +315,11 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         isTaken = true
         let scale = max(Self.picturePixels.width / Self.pictureSize.width, window?.backingScaleFactor ?? 2)
         await coverUp()
+        takeFullSize()
         defer {
             cover.isHidden = true
             isTaken = false
+            needsLayout = true
             if wanted != drawn { start() }
         }
         _ = try await web.callAsyncJavaScript("return await keel.still(true)", arguments: [:], in: nil, contentWorld: .page)

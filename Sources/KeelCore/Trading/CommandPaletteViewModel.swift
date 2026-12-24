@@ -33,6 +33,8 @@ public struct PaletteEnvironment: Sendable {
     public var recentSymbols: [String]
     /// IB Gateway has named an account since Keel was opened.
     public var isAccountKnown: Bool
+    /// IB Gateway is there, and only IBKR is away.
+    public var areServersAway = false
     public var now: Date
     public var localizer: Localizer
 
@@ -208,7 +210,7 @@ public struct CommandPaletteViewModel: Sendable {
         guard !trimmedQuery.isEmpty, rows.isEmpty else { return nil }
         if answer == .waiting { return t("watchlist.searchingIB") }
         if let refusal { return environment.localizer.refusalSentence(refusal, now: environment.now) }
-        return environment.isAccountKnown ? t("palette.empty", trimmedQuery) : t("market.notConnected")
+        return environment.isAccountKnown ? t("palette.empty", trimmedQuery) : t(environment.areServersAway ? "market.serversAway" : "market.notConnected")
     }
 
     /// Below the rows: that Keel is still searching while a Return waits for IB, or why IB did not answer.

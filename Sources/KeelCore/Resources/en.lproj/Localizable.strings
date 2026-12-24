@@ -622,7 +622,7 @@
 "notifications.risk.in" = "Short {n} · {p} in the money";
 "notifications.risk.closeRoll" = "Expiry {day}. Close, roll or let it expire.";
 "notifications.risk.closeExercise" = "Expiry {day}. Close, exercise or let it expire.";
-"notifications.risk.shareText" = "Above a quarter of the account. A {p} move is {v} USD.";
+"notifications.risk.shareText" = "Above a quarter of the account. A {p} move is ${v}.";
 
 /* Notifications: Bell, List, and Page */
 "notifications.bell.tip" = "Show notifications";
@@ -5303,3 +5303,8 @@
 "strategy.working.buy" = "%1$@: with your working orders (%2$@) this buys %3$@ more than you are short.";
 "review.hours.notWorking" = "This order is not working.";
 "review.hours.unknown" = "Nobody knows yet whether this order works.";
+
+/* A117 */
+"cards.candles.noCourse" = "The course of the day is not known, so it cannot be drawn.";
+"options.adjusted.noLeg" = "An adjusted contract trades only by itself.";
+"standing.reason.servers" = "IB Gateway has no connection to IBKR.";

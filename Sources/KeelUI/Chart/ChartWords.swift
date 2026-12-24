@@ -56,6 +56,17 @@ extension ChartOverlays {
         return ChartWord(text: caption, rect: free)
     }
 
+    static var cornerNoteFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .semibold) }
+
+    /// The note in the lower left corner, for example that option prices are not drawn here, with the plate that it stands on.
+    static func cornerNoteWord(model: ChartCanvasModel, layout: ChartResolvedLayout) -> ChartWord? {
+        guard let note = model.cornerNote, !note.isEmpty, !layout.isCompactSparkTile else { return nil }
+        let plot = layout.frame.plot
+        let width = min(max(0, ChartMath.cg(plot.width) - 16), KeelTypography.measureSingleLine(note, font: cornerNoteFont).width)
+        let y = max(ChartMath.cg(plot.minY) + 4, ChartMath.cg(layout.mainBox.maxY) - 24)
+        return ChartWord(text: note, rect: CGRect(x: ChartMath.cg(plot.minX) + 4, y: y - 2, width: width + 8, height: 18))
+    }
+
     /// Of the tag of an average cost, an order or an alert that had to move aside: from its edge to the line it speaks of.
     static func leader(of pill: CGRect, to lineY: CGFloat, isAtLeft: Bool) -> (from: CGPoint, to: CGPoint)? {
         guard abs(pill.midY - lineY) > pill.height * 0.5 + 1 else { return nil }

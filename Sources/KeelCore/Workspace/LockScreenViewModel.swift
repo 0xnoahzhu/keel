@@ -39,6 +39,8 @@ public struct LockChart: Sendable, Hashable {
     public let lastPrice: Mark?
     /// No line keeps the last price up to date: its tag is paler.
     public var isStanding = false
+    /// `Frozen`, under a price that stands still (A117). Without a quote the tag names the close of the last candle.
+    public var standingWord: String?
     /// Since when and why, for the help tag and for VoiceOver.
     public var standingHelp: String?
     /// The line at now and its tag on the time axis: the only clock of the screen.
@@ -411,6 +413,7 @@ public final class LockScreenViewModel {
         )
         // Without a quote the tag names the close of the last candle.
         chart.isStanding = live?.hasPrice != true || live?.feedKind.isFrozen == true
+        chart.standingWord = chart.isStanding && live?.hasPrice == true ? store.localizer.string("common.frozen") : nil
         chart.standingHelp = live?.hasPrice == true ? live?.standstill.map { store.localizer.standingHelp($0, now: store.clock.now) } : nil
         return chart
     }

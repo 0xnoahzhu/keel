@@ -527,6 +527,10 @@ public final class MarketHub {
             notifyChanged()
 
         case .gatewayInfoUpdated(let info):
+            if standstills.areServersAway != (info.problem == .serversAway) {
+                standstills.areServersAway.toggle()
+                if !connectionState.isConnected { renewReasonsInChains() }
+            }
             historyFarmChanged(info.farms)
             questionFarmsChanged(info.farms)
             ceilingIs(info.budget.marketDataLinesLimit)

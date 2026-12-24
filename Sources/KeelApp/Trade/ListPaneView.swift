@@ -668,11 +668,11 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
         syncTitleFields(list: list, listDisplayName: listDisplayName, isRenaming: isRenaming, isAdding: isAdding)
         syncInlineNote(for: list)
-        syncStateLine()
 
         // The rows first: the heads are as wide as what stands below them.
         let rows = buildDisplayRows(for: list)
         rowsView.rows = rows
+        syncStateLine()
         rowsView.lightUp(movedPrices)
         movedPrices = [:]
         let headers = buildEffectiveHeaderModels(for: list)
@@ -1402,8 +1402,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     }
 
     private var isShowingFrozenLine: Bool {
-        // Before the first connection there is nothing that could stand still.
-        !store.connectionState.isConnected && !store.isAwaitingFirstConnection && !store.replayEngine.isReplaying
+        // Before the first connection there is nothing that could stand still, and nothing in a list without a row (A117).
+        !rowsView.rows.isEmpty && !store.connectionState.isConnected && !store.isAwaitingFirstConnection && !store.replayEngine.isReplaying
     }
 
     private var isShowingReplayLine: Bool {

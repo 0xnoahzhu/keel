@@ -453,9 +453,15 @@ internal enum ChartOverlays {
         }
 
         // The days and the words of the volume by price are drawn with the candles; the two prices give way to them.
-        let words = (dayWords(model: model, layout: layout) + [profileWord(model: model, layout: layout)].compactMap(\.self)).map {
+        // So does the note in the lower left corner (A117), and no line of an order or an average cost runs through them.
+        let words = (dayWords(model: model, layout: layout)
+            + [profileWord(model: model, layout: layout), cornerNoteWord(model: model, layout: layout)].compactMap(\.self)).map {
             ChartPlacedTag(id: "word-\($0.text)", category: .sessionHeader, text: $0.text, frame: $0.rect)
         }
+        // The dotted one of the last price is drawn under the same conditions below.
+        let lastPrice = model.isPastSeries || layout.style == .alert ? nil : model.lastPrice ?? model.bars.last?.close
+        let lineYs = resolvedPlotLines.filter(\.drawHorizontalLine).map(\.lineY)
+            + [lastPrice].compactMap(\.self).filter(\.isFinite).map { ChartMath.cg(frame.y(forPrice: $0)) }
         var extremeCallouts: [ResolvedExtremeCallout] = []
         if showExtremes && frame.visibleCount > 0 {
             let hlFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
@@ -477,7 +483,10 @@ internal enum ChartOverlays {
                     height: 14.0
                 )
                 let anchor = CGPoint(x: anchorX, y: anchorY)
-                let place = extremePlace(of: textRect, anchor: anchor, isLow: entry.isLow, among: allTags + words, words: words, in: plotRect)
+                let place = extremePlace(
+                    of: textRect, anchor: anchor, isLow: entry.isLow, among: allTags + words, averages: averagePieces(layout: layout, near: anchorX),
+                    words: words, lines: lineYs, in: plotRect
+                )
                 let isLeft = (place?.midX ?? textRect.midX) < anchorX
                 // A line through a date would strike it out: then the price stands beside its candle without one (`A116`).
                 let end = CGPoint(x: isLeft ? anchorX - 22.0 : anchorX + 22.0, y: place.map { $0.minY == textRect.minY ? anchorY : $0.midY } ?? anchorY)
@@ -1321,24 +1330,14 @@ internal enum ChartOverlays {
         drawAxes(in: ctx, plan: plan, theme: theme)
 
         // 12. Bottom-left corner note (e.g. option/auction note in `.order`)
-        if let note = model.cornerNote, !note.isEmpty, !layout.isCompactSparkTile {
-            let nFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold)
-            let rect = CGRect(
-                x: plotRect.minX + 8.0,
-                y: max(plotRect.minY + 4.0, ChartMath.cg(layout.mainBox.maxY) - 24.0),
-                width: max(0, plotRect.width - 16.0),
-                height: 14.0
-            )
+        if let note = cornerNoteWord(model: model, layout: layout) {
             // On a plate of the ground's colour: candles and the bars of the volume would run through the words (A111).
-            let words = min(rect.width, KeelTypography.measureSingleLine(note, font: nFont).width)
             ctx.saveGState()
             ctx.setFillColor(theme.background.withAlphaComponent(0.88).cgColor)
-            ctx.addPath(CGPath(
-                roundedRect: CGRect(x: rect.minX - 4, y: rect.minY - 2, width: words + 8, height: 18), cornerWidth: 4, cornerHeight: 4, transform: nil
-            ))
+            ctx.addPath(CGPath(roundedRect: note.rect, cornerWidth: 4, cornerHeight: 4, transform: nil))
             ctx.fillPath()
             ctx.restoreGState()
-            KeelTypography.drawSingleLine(note, in: rect, font: nFont, color: theme.text)
+            KeelTypography.drawSingleLine(note.text, in: note.rect.insetBy(dx: 4, dy: 2), font: cornerNoteFont, color: theme.text)
         }
 
         // The result of measuring lies over the labels.
@@ -2483,9 +2482,10 @@ internal enum ChartOverlays {
     /// Where the price of the highest or the lowest candle stands: at `wanted`, on the other side of the candle, or past the tag
     /// that stands there, toward the middle of the chart (`DECISIONS-X2`).
     private static func extremePlace(
-        of wanted: CGRect, anchor: CGPoint, isLow: Bool, among tags: [ChartPlacedTag], words: [ChartPlacedTag], in plotRect: CGRect
+        of wanted: CGRect, anchor: CGPoint, isLow: Bool, among tags: [ChartPlacedTag], averages: [ChartPlacedTag], words: [ChartPlacedTag],
+        lines: [CGFloat], in plotRect: CGRect
     ) -> CGRect? {
-        func isFree(_ rect: CGRect) -> Bool { !intersectsAny(rect.insetBy(dx: -3, dy: -2), in: tags) }
+        func line(through rect: CGRect) -> CGFloat? { lines.first { $0 > rect.minY + 1 && $0 < rect.maxY - 1 } }
         /// Whether the line from the candle to this place strikes out no date.
         func isReached(_ rect: CGRect) -> Bool {
             let end = CGPoint(x: anchor.x + (rect.midX < anchor.x ? -22 : 22), y: rect.minY == wanted.minY ? anchor.y : rect.midY)
@@ -2493,18 +2493,27 @@ internal enum ChartOverlays {
         }
         let mirrored = CGRect(x: 2 * anchor.x - wanted.maxX, y: wanted.minY, width: wanted.width, height: wanted.height)
         let sides = [wanted, mirrored].filter { plotRect.minX <= $0.minX && $0.maxX <= plotRect.maxX }
-        var places = (sides.contains(wanted) ? [] : [wanted]) + sides
-        places = places.filter(isFree)
-        for side in sides {
-            var rect = side
-            // A few tags can stand one below the other.
-            for _ in 0..<4 {
-                guard let tag = tags.first(where: { $0.frame.intersects(rect.insetBy(dx: -3, dy: -2)) }) else { break }
-                rect.origin.y = isLow ? tag.frame.minY - rect.height - 3 : tag.frame.maxY + 3
+        func places(among tags: [ChartPlacedTag]) -> [CGRect] {
+            func isFree(_ rect: CGRect) -> Bool { !intersectsAny(rect.insetBy(dx: -3, dy: -2), in: tags) && line(through: rect) == nil }
+            let beside = ((sides.contains(wanted) ? [] : [wanted]) + sides).filter(isFree)
+            return beside + sides.compactMap { side in
+                var rect = side
+                // A few tags and lines can stand one below the other.
+                for _ in 0..<6 {
+                    if let tag = tags.first(where: { $0.frame.intersects(rect.insetBy(dx: -3, dy: -2)) }) {
+                        rect.origin.y = isLow ? tag.frame.minY - rect.height - 3 : tag.frame.maxY + 3
+                    } else if let y = line(through: rect) {
+                        rect.origin.y = isLow ? y - rect.height - 1 : y + 1
+                    } else {
+                        break
+                    }
+                }
+                return plotRect.minY <= rect.minY && rect.maxY <= plotRect.maxY && abs(rect.midY - side.midY) <= 70 && isFree(rect) ? rect : nil
             }
-            if plotRect.minY <= rect.minY, rect.maxY <= plotRect.maxY, abs(rect.midY - side.midY) <= 70, isFree(rect) { places.append(rect) }
         }
-        return places.first(where: isReached) ?? places.first
+        // Free of the moving averages too where such a place is there; one of them behind it is no reason to leave the price out (A117).
+        let free = places(among: tags + averages) + places(among: tags)
+        return free.first(where: isReached) ?? free.first
     }
 
     private static func leader(from start: CGPoint, to end: CGPoint, runsThrough words: [ChartPlacedTag]) -> Bool {
@@ -2512,6 +2521,23 @@ internal enum ChartOverlays {
             (0...22).contains { step in
                 let part = CGFloat(step) / 22
                 return word.frame.insetBy(dx: -1, dy: -1).contains(CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part))
+            }
+        }
+    }
+
+    /// The moving averages near a candle, from bar to bar.
+    private static func averagePieces(layout: ChartResolvedLayout, near x: CGFloat) -> [ChartPlacedTag] {
+        let frame = layout.frame
+        guard frame.fromIndex < frame.toIndex else { return [] }
+        return layout.averages.flatMap { curve in
+            (frame.fromIndex..<frame.toIndex).compactMap { n -> ChartPlacedTag? in
+                let left = ChartMath.cg(frame.x(forBarAt: n)), right = ChartMath.cg(frame.x(forBarAt: n + 1))
+                guard right > x - 100, left < x + 100, curve.values.indices.contains(n + 1), let from = curve.values[n], let to = curve.values[n + 1] else { return nil }
+                let start = ChartMath.cg(frame.y(forPrice: from)), end = ChartMath.cg(frame.y(forPrice: to))
+                return ChartPlacedTag(
+                    id: "average", category: .extremeCallout, text: "",
+                    frame: CGRect(x: left, y: min(start, end), width: max(1, right - left), height: max(1, abs(end - start)))
+                )
             }
         }
     }

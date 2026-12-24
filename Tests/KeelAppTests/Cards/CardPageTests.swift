@@ -108,6 +108,29 @@ struct CardPageTests {
         }
     }
 
+    @Test("A card about several trades names its days once; while the course of the day is on its way no line stands for it (A117)", .timeLimit(.minutes(2)))
+    func daysOnceAndNoFalseLine() async throws {
+        try await withPage { page in
+            for style in CardStyle.all where (3...14).contains(style.number) {
+                let card = try SampleCard.amountOnly.page(style, .english)
+                page.show(card)
+                try await page.whenDrawn()
+                let text: String = try await say(page, "return keel.text()")
+                #expect(!card.card.from.isEmpty && text.components(separatedBy: card.card.from).count <= 2, "\(style.number): \(text)")
+            }
+            let chart = try #require(CardStyle.all.first { $0.number == 15 })
+            var empty: [Int] = []
+            for waits in [false, true] {
+                var card = try SampleCard.live.page(chart, .english)
+                card.card.wait = waits
+                page.show(card)
+                try await page.whenDrawn()
+                empty.append(try await say(page, "return [...document.querySelectorAll('path')].filter(p => p.getAttribute('d') === 'M0 0').length"))
+            }
+            #expect(empty[1] > empty[0], "The line is empty while it waits: \(empty)")
+        }
+    }
+
     @Test("The figures are those of the approved drawings: as wide as they are, in the font that was seen", .timeLimit(.minutes(4)))
     func figuresAsSeen() async throws {
         try await withPage { page in

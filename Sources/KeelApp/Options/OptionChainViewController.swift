@@ -436,6 +436,7 @@ public final class OptionChainViewController: NSViewController {
         // A leg goes where it can be seen: the docked preview gives the builder its place back.
         if !isSplitVisible, store.overlays.isPeekOpen, !store.overlays.isPeekFloating { store.closePeek() }
         let ok = viewModel.clickCell(strike: strike, right: right, side: side)
+        if !ok { sayWhyNoLeg(strike: strike, right: right) }
         if ok {
             syncViews()
             scheduleComboPreviewIfNeeded()
@@ -611,6 +612,7 @@ public final class OptionChainViewController: NSViewController {
                 syncViews()
                 await ensureChainLoaded()
             } else {
+                if event.key == .return, let place = viewModel.cursor { sayWhyNoLeg(strike: place.strike, right: place.cell.right) }
                 syncViews()
                 if let cursorStrike = viewModel.cursor?.strike {
                     chainTableView.scrollStrikeIntoView(cursorStrike)
@@ -830,7 +832,7 @@ public final class OptionChainViewController: NSViewController {
         strategyBuilderView.onDismissNote = { [weak self] note in
             guard let self else { return }
             Task { @MainActor in
-                await self.store.dismissInlineNote(in: note.area)
+                if self.reasonNoLeg != nil { self.reasonNoLeg = nil } else { await self.store.dismissInlineNote(in: note.area) }
                 self.syncFromStore()
             }
         }
@@ -847,6 +849,25 @@ public final class OptionChainViewController: NSViewController {
     private var currentChainColumnWidth: CGFloat {
         let totalW = surfaceView.bounds.width > 0 ? surfaceView.bounds.width : 1176
         return isSplitVisible ? totalW - StrategyBuilderView.paneWidth : max(Self.narrowestChainWidth, totalW)
+    }
+
+    /// That an adjusted contract cannot be a leg, after a click on one.
+    private var reasonNoLeg: (note: InlineNote, place: String)?
+
+    private func sayWhyNoLeg(strike: Double, right: OptionRight) {
+        reasonNoLeg = viewModel.reasonNoLeg(strike: strike, right: right).map {
+            (InlineNote(area: KeelStore.strategyNotes(viewModel.environment.underlying.symbol), text: $0), placeInChain)
+        }
+    }
+
+    private var placeInChain: String {
+        "\(viewModel.environment.underlying.symbol) \(viewModel.expiryId ?? "") \(viewModel.cursor.map { "\($0.strike) \($0.cell)" } ?? "") \(shapeOfLegs)"
+    }
+
+    /// Until the cursor, the expiry or the legs are others.
+    private func noteAboutNoLeg() -> InlineNote? {
+        if reasonNoLeg?.place != placeInChain { reasonNoLeg = nil }
+        return reasonNoLeg?.note
     }
 
     /// The note whose Undo would bring other legs back, with the legs that stood there when it came.
@@ -908,6 +929,7 @@ public final class OptionChainViewController: NSViewController {
         let phase = viewModel.phase
 
         headerView.isWaitingForStrikes = viewModel.isWaitingForStrikes
+        headerView.figuresToCome = viewModel.figuresToCome
         headerView.configure(
             header: viewModel.header,
             isTradable: viewModel.environment.underlying.isTradable,
@@ -976,7 +998,8 @@ public final class OptionChainViewController: NSViewController {
 
         strategyBuilderView.undoButtonTitle = store.phraseBook.undo
         strategyBuilderView.dismissAccessibilityLabel = store.accessibilityLabels.dismissButtonLabel()
-        strategyBuilderView.inlineNote = noteBesideLegs()
+        // Why the last click made no leg stands there until the next step in the chain (A117).
+        strategyBuilderView.inlineNote = noteAboutNoLeg() ?? noteBesideLegs()
         strategyBuilderView.update(builder: viewModel.builder, localizer: loc)
         strategyBuilderView.isHidden = !isSplitVisible
 
@@ -1164,6 +1187,8 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
     var isLiveChain: Bool
     /// Another expiry is on its way: the head keeps its height, so that the expiries stay under the pointer.
     var isWaitingForStrikes = false
+    /// What the figures that have not come yet will look like: their line has its height from the beginning (A117).
+    var figuresToCome: [String] = []
     private var heightOfFigures: (width: CGFloat, height: CGFloat) = (0, 0)
 
     var theme: KeelTheme {
@@ -1296,7 +1321,8 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
     }
 
     private func figuresHeight(forWidth width: CGFloat) -> CGFloat {
-        let own = figureLayout(forWidth: width).height
+        let whole = figures + figuresToCome.map { Figure(text: $0, value: $0, rank: nil, help: nil) }
+        let own = figureLayout(of: whole, forWidth: width).height
         if isWaitingForStrikes, heightOfFigures.width == width { return max(own, heightOfFigures.height) }
         heightOfFigures = (width, own)
         return own
@@ -1373,13 +1399,13 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
 
     /// Where the figures stand, from the top of their first line. What does not fit goes to the next line, and so does the
     /// caption about the Greeks, which stands at the right end of a line that has room for it.
-    private func figureLayout(forWidth width: CGFloat) -> (origins: [CGPoint], greeks: CGRect, height: CGFloat) {
+    private func figureLayout(of list: [Figure]? = nil, forWidth width: CGFloat) -> (origins: [CGPoint], greeks: CGRect, height: CGFloat) {
         let left = Self.sideMargin, right = width - Self.sideMargin
         let gap: CGFloat = 14, line: CGFloat = 16, pitch: CGFloat = 18
         let greeksW = ceil(KeelTypography.measureSingleLine(caption.text, font: captionFont).width) + 1
         var at = CGPoint(x: left, y: 0)
         var origins: [CGPoint] = []
-        for figure in figures {
+        for figure in list ?? figures {
             let figureW = self.width(of: figure)
             if at.x + figureW > right, at.x > left { at = CGPoint(x: left, y: at.y + pitch) }
             origins.append(at)

@@ -292,8 +292,14 @@ public final class CardDesk {
         let words = words, account = account
         let groups = subjects(account)
         guard let subject = subject.flatMap({ wanted in groups.joined().contains(wanted) ? wanted : nil }) ?? groups.first?.first,
-              let facts = facts(subject, account) else { return nil }
-        let (candles, bars) = candles(facts, subject)
+              var facts = facts(subject, account) else { return nil }
+        // The course of the running day, as the time line draws it. Without one no style draws a straight line that looks like it (A117).
+        let course = subject == .today ? store.replayEngine.courseOfToday().compactMap(Self.decimal) : []
+        if course.count > 1 { facts.path = .results([0] + course + [facts.amount]) }
+        var (candles, bars) = candles(facts, subject)
+        if subject == .today, course.count < 2 {
+            candles = store.replayHistorySource?.isTodaysCourseOnItsWay == true ? .waiting : .none(store.localizer.string("cards.candles.noCourse"))
+        }
         let choices = store.settings.cardChoices
         var instead: String?
         if choices.style.drawsCandles, case .none(let reason) = candles { instead = reason }
@@ -322,7 +328,7 @@ public final class CardDesk {
     private func candles(_ facts: CardFacts, _ subject: CardSubject) -> (CardWindowModel.Candles, [Bar]?) {
         func none(_ key: String) -> (CardWindowModel.Candles, [Bar]?) { (.none(store.localizer.string("cards.candles.\(key)")), nil) }
         guard case .prices(_, let price) = facts.path else {
-            ask([])
+            ask(subject == .today ? store.replayHistorySource?.needsOfTodaysCourse() ?? [] : [])
             return (.notNeeded, nil)
         }
         let contract: Contract?

@@ -188,6 +188,7 @@ extension KeelStore {
         environment.areServersAway = areServersAway
         environment.arePositionsKnown = arePositionsKnown || !connectionState.isConnected || replayEngine.isReplaying
         environment.isHalted = isTradingHalted(contract)
+        environment.areOptionsClosed = closedOptionMark(of: contract) != nil
         environment.waitsForCancels = trading.closingsUnderWay.values.contains { $0.told?.contract.holdingKey == contract.holdingKey }
         environment.areOrdersKnown = areOrdersKnown || !connectionState.isConnected || replayEngine.isReplaying
         environment.areOrdersSilent = !environment.areOrdersKnown && areOrdersSilent
@@ -1184,7 +1185,7 @@ extension KeelStore {
     public func paletteEnvironment() -> PaletteEnvironment? {
         guard isStarted else { return nil }
         let known = knownContracts
-        return PaletteEnvironment(
+        var environment = PaletteEnvironment(
             contracts: known,
             quotes: quotes(for: known),
             heldSymbols: Set(effectivePositions.filter { $0.quantity != 0 }.map(\.contract.symbol)),
@@ -1193,6 +1194,8 @@ extension KeelStore {
             now: clock.now,
             localizer: localizer
         )
+        environment.areServersAway = isOnlyIBKRAway
+        return environment
     }
 
     public func commandPalette() -> CommandPaletteViewModel? {
