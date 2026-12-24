@@ -608,7 +608,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     /// The protection that went before a closing order, each named like its row: `Stop 172.00 × 300 NVDA`.
     static func cancelledBefore(_ orders: [Order], phrases: TradingPhrases) -> String {
-        phrases.localizer.format("review.fact.cancelledBefore", orders.map { name(of: $0, phrases: phrases) }.joined(separator: "; "))
+        phrases.localizer.format("review.fact.cancelledBefore", phrases.localizer.sentenceList(orders.map { name(of: $0, phrases: phrases) }))
     }
 
     static func name(of order: Order, phrases: TradingPhrases) -> String {
@@ -808,7 +808,7 @@ extension OrderReviewViewModel {
     }
 
     private func names(of orders: [Order]) -> String {
-        orders.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" }.joined(separator: ", ")
+        localizer.list(orders.map { "\(title(of: $0)) \u{00D7} \(KeelFormat.quantity($0.remainingQuantity))" })
     }
 
     /// The same warning in the user's words. A cancelled order is named from the order itself.
@@ -965,10 +965,10 @@ extension OrderReviewViewModel {
         }
         if kind == .place, let outcome = outcomeText { notes.append(outcome) }
         if !cancelledOrders.isEmpty {
-            notes.append(t("review.cancels", cancelledOrders.map { order in
+            notes.append(t("review.cancels", localizer.list(cancelledOrders.map { order in
                 let key = order.contract.kind == .option ? "review.cancelledContracts" : "review.cancelledShares"
                 return t(key, title(of: order), KeelFormat.quantity(order.remainingQuantity))
-            }.joined(separator: ", ")))
+            })))
         }
         if let realized = realizedPnL {
             notes.append(t("review.realized", KeelFormat.usd(realized, signed: true)))

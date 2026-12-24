@@ -124,8 +124,8 @@ struct AlertsNotLookedUpTests {
 
         await f.price(180)
         await f.price(180, of: Self.brmx)
-        #expect(f.store.alertStatusLines()["b"]?.hasPrefix("Not looked back yet") == true, "\(f.store.alertStatusLines())")
-        #expect(f.store.alertStatusLines()["a"]?.hasPrefix("Not looked back yet") == false)
+        #expect(f.store.alertStatusLines()["b"]?.hasPrefix("Missed alerts not checked yet") == true, "\(f.store.alertStatusLines())")
+        #expect(f.store.alertStatusLines()["a"]?.hasPrefix("Missed alerts not checked yet") == false)
 
         // Keel is quit and opened again before the history answers: it still knows what it has not looked up.
         await f.wait(120)
@@ -137,7 +137,7 @@ struct AlertsNotLookedUpTests {
         told = try await f.missed()
         #expect(told.count == 2 && told.contains { $0.contains("BRMX") && $0.contains("190.5") && !$0.contains("ZZTA") }, "\(told)")
         await f.price(180, of: Self.brmx)
-        #expect(f.store.alertStatusLines()["b"]?.hasPrefix("Not looked back yet") == false)
+        #expect(f.store.alertStatusLines()["b"]?.hasPrefix("Missed alerts not checked yet") == false)
 
         await f.wait(900)
         try await f.restart()
@@ -170,7 +170,7 @@ struct AlertsNotLookedUpTests {
         await f.broker.failBars(for: "ZZTA", interval: .minute1, with: Self.silence)
         try await f.start()
         await f.price(189)
-        #expect(f.store.alertStatusLines()["a"]?.hasPrefix("Not looked back yet") == true, "\(f.store.alertStatusLines())")
+        #expect(f.store.alertStatusLines()["a"]?.hasPrefix("Missed alerts not checked yet") == true, "\(f.store.alertStatusLines())")
         await f.price(191)
         #expect(try f.rule().sounds.count == 1)
         #expect(f.store.alertStatusLines()["a"]?.hasPrefix("Sounded") == true, "\(f.store.alertStatusLines())")
@@ -215,7 +215,7 @@ struct AlertsNotLookedUpTests {
         await f.price(180.01)
         await f.price(181.5)
         #expect(try f.rule().sounds.isEmpty)
-        #expect(f.store.alertStatusLines()["a"]?.hasPrefix("Not looked back yet") == true, "\(f.store.alertStatusLines())")
+        #expect(f.store.alertStatusLines()["a"]?.hasPrefix("Missed alerts not checked yet") == true, "\(f.store.alertStatusLines())")
 
         await f.broker.failBars(for: "ZZTA", interval: .minute1, with: nil)
         await f.wait(900)
@@ -278,7 +278,7 @@ struct AlertsNotLookedUpTests {
 
     @Test("Keel remembers for each account until when its alerts were watched")
     func accountLeaves() async throws {
-        try await TradingStoreFixture.run { store, clock in
+        try await TradingStoreFixture.run(login: [CanonicalMarket.accountId, CanonicalMarket.liveAccountId]) { store, clock in
             let paper = try #require(store.shownAccount)
             _ = try await store.saveAlert(
                 subject: .symbol(Contract.stock("NVDA")), condition: AlertCondition(kind: .risesAbove, parameters: [.value: .number(9_000)]),

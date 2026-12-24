@@ -94,7 +94,7 @@ struct LocalizationTests {
         #expect(enPhrases.todayFromIBKR == "Today (from IBKR)")
         #expect(enPhrases.cancelledTodayOnly == "Cancelled orders come from IBKR and cover today only.")
         #expect(enPhrases.watchesWhileOpen == "Keel watches this while it is open.")
-        #expect(enPhrases.outsideKeel == "Placed in another app. Keel can only cancel it with Cancel all.")
+        #expect(enPhrases.outsideKeel == "Placed in another app. Keel can only cancel it with Cancel All.")
         #expect(enPhrases.toolbarSessionStatus(at: TestClock.canonicalNow) == "Regular hours, closes 4:00 PM ET")
 
         // Outage recovery banner phrasing matches chrome.js line 207 word-for-word.

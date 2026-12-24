@@ -66,7 +66,7 @@ public struct HistoryWords: Sendable {
             id: trade.id,
             stock: stock,
             time: date,
-            wholeTime: day.year == today.year ? nil : "\(period(day...day)), \(time) ET",
+            wholeTime: day.year == today.year ? nil : localizer.format("portfolio.dayAndTimeET", period(day...day), time),
             instrument: instrument(trade),
             side: side(trade),
             sideTone: isEnd ? .neutral : trade.side == .buy ? .positive : .negative,

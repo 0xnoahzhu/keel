@@ -886,8 +886,8 @@ extension KeelStore {
         let noneWord = localizer.string("tradeDetail.venueNone")
         let venuesLine = localizer.format(
             "tradeDetail.venuesAtBidAsk",
-            atBidVenues.isEmpty ? noneWord : atBidVenues.joined(separator: ", "),
-            atAskVenues.isEmpty ? noneWord : atAskVenues.joined(separator: ", ")
+            atBidVenues.isEmpty ? noneWord : localizer.list(atBidVenues),
+            atAskVenues.isEmpty ? noneWord : localizer.list(atAskVenues)
         ) + lastVenueClause
 
         var allBookVenues: [String] = []
@@ -898,7 +898,7 @@ extension KeelStore {
         // Which exchanges give no depth is IB's own sentence (2152).
         let sourceLine = rawBook.note.map(explained)
             ?? (rawBook.isFullDepthSubscribed
-                ? localizer.format("tradeDetail.smartBookFrom", allBookVenues.joined(separator: ", "))
+                ? localizer.format("tradeDetail.smartBookFrom", localizer.list(allBookVenues))
                 : localizer.string("tradeDetail.topOfBookOnly"))
 
         let usedDepth = dataBudget.depthLinesUsed
@@ -1139,7 +1139,7 @@ extension KeelStore {
         let headlineRows: [TradeNewsHeadlineRowViewModel] = ordered.map { n in
             let cleanTitle = TradeDetailViewModel.stripIBHeadlineMetadata(n.headline)
             let wall = EasternWallTime(date: n.timestamp)
-            let dayPrefix = wall.calendarDate == today ? "" : "\(dayNames.translated(wall.calendarDate.shortLabel)), "
+            let dayPrefix = wall.calendarDate == today ? "" : dayNames.translated(wall.calendarDate.shortLabel) + localizer.string("ticket.sentence.separator")
             let meta = "\(dayPrefix)\(explained("\(n.timeLabel) ET")) \u{00B7} \(n.providerName)"
             let isRead = tradeDetailState.readArticleIds.contains(n.id)
                 || tradeDetailState.readArticleIds.contains(n.articleId)
@@ -1163,7 +1163,7 @@ extension KeelStore {
            let body = tradeDetailState.loadedArticle, body.id == openId, isKnownYet(body.timestamp) {
             let cleanHead = TradeDetailViewModel.stripIBHeadlineMetadata(body.headline)
             let wall = EasternWallTime(date: body.timestamp)
-            let dayPrefix = wall.calendarDate == today ? "" : "\(dayNames.translated(wall.calendarDate.shortLabel)), "
+            let dayPrefix = wall.calendarDate == today ? "" : dayNames.translated(wall.calendarDate.shortLabel) + localizer.string("ticket.sentence.separator")
             let meta = "\(body.providerName) \u{00B7} \(dayPrefix)\(explained("\(body.timeLabel) ET"))"
             readerVM = TradeNewsArticleReaderViewModel(
                 id: body.id,
@@ -1190,7 +1190,7 @@ extension KeelStore {
                 kind: b.kind,
                 title: TradeDetailViewModel.stripIBHeadlineMetadata(b.title),
                 body: TradeDetailViewModel.stripIBHeadlineMetadata(b.text),
-                timestampLabel: "\(dayPrefix), \(KeelFormat.timeOfDay(minute: wall.minuteOfDay)) ET"
+                timestampLabel: localizer.format("portfolio.dayAndTimeET", dayPrefix, KeelFormat.timeOfDay(minute: wall.minuteOfDay))
             )
         }
 

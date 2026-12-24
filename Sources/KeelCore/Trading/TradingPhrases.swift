@@ -326,7 +326,7 @@ public struct TradingPhrases: Sendable, Hashable {
         }
         if !notice.cancelledBefore.isEmpty {
             let names = notice.cancelledBefore.map { titleWithSize(of: $0, quantity: Decimal($0.quantity)) }
-            parts.append(t("review.fact.cancelledBefore", names.joined(separator: "; ")))
+            parts.append(t("review.fact.cancelledBefore", localizer.sentenceList(names)))
         }
         return together(parts, isFullWidth: localizer.language == .simplifiedChinese)
     }
@@ -696,11 +696,20 @@ public struct TradingPhrases: Sendable, Hashable {
             guard shown != plain else { return english }
             return shown.replacing(#/(\d) (AM|PM)/#) { "\($0.1)\u{00A0}\($0.2)" }
         }
-        if let whole = translation(of: english) { return whole }
+        if let whole = waiting(english) ?? translation(of: english) { return whole }
         let sentences = Self.sentences(of: english)
         guard sentences.count > 1 else { return english }
         let isFullWidth = localizer.language == .simplifiedChinese
         return together(sentences.map { translation(of: $0) ?? $0 }, isFullWidth: isFullWidth)
+    }
+
+    /// What a working order waits for, `"Waits for the entry to fill; Waits for its start time."`: each cause has its key, without the full stop.
+    private func waiting(_ english: String) -> String? {
+        // "Waits until 11:00 AM ET, then every trading day from ..." is one sentence with a key of its own.
+        guard english.hasSuffix("."), !english.contains(" ET, then "), ["Waits ", "Shares to borrow ", "Sending to IBKR", "Held at IBKR"].contains(where: english.hasPrefix) else { return nil }
+        let causes = english.dropLast().components(separatedBy: "; ")
+        let shown = causes.compactMap { translation(of: $0) }
+        return shown.count == causes.count ? t("notifications.order.sentence", localizer.sentenceList(shown)) : nil
     }
 
     /// A line that joins short parts with middle dots, each part explained on its own: `"9:35 AM · Rejected"`.
@@ -779,6 +788,10 @@ public struct TradingPhrases: Sendable, Hashable {
         if let match = english.wholeMatch(of: #/([A-Z][a-z]+day) (\d{1,2}:\d{2} [AP]M)/#) {
             return "\(weekdayName(String(match.1))) \(match.2)"
         }
+        // The moment of an order or of a notice of another day: "Dec 18 9:31 AM".
+        if let match = english.wholeMatch(of: #/([A-Z][a-z]{2} \d{1,2}) (\d{1,2}:\d{2} [AP]M)/#), parsedDay(String(match.1)) != nil {
+            return "\(dayText(String(match.1))) \(match.2)"
+        }
         // The state of an auction order names its day in brackets: "(Monday 9:30 AM ET)".
         if localizer.language == .simplifiedChinese, let match = english.wholeMatch(of: #/\((.+)\)/#), let clock = clock(String(match.1)) {
             return "\u{FF08}\(clock)\u{FF09}"
@@ -799,15 +812,18 @@ public struct TradingPhrases: Sendable, Hashable {
         return list.count > 1 ? joined(list.map { word($0, depth: depth) }) : english
     }
 
-    /// `"at 9:30 AM ET tomorrow"`, `"Monday 9:30 AM ET"`, `"9:00 PM"`.
+    /// `"at 9:30 AM ET tomorrow"`, `"Monday 9:30 AM ET"`, `"Mon 4:00 AM ET"`, `"Dec 18 9:31 AM ET"`, `"1:40:00 PM ET"`.
     private func clock(_ english: String) -> String? {
-        guard let match = english.wholeMatch(of: #/(at )?([A-Z][a-z]+day )?(\d{1,2}:\d{2} [AP]M) ET( tomorrow)?/#) else {
+        guard let match = english.wholeMatch(of: #/(at )?([A-Z][a-z]+day |[A-Z][a-z]{2} (?:\d{1,2} )?)?(\d{1,2}:\d{2}(?::\d{2})? [AP]M) ET( tomorrow)?/#) else {
             return nil
         }
         let time = String(match.3)
         let moment: String
         if let weekday = match.2 {
-            moment = t("ticket.when.weekday", weekdayName(weekday.trimmingCharacters(in: .whitespaces)), time)
+            let day = weekday.trimmingCharacters(in: .whitespaces)
+            let named = day.count == 3 ? shortWeekdayName(day) : parsedDay(day) == nil ? weekdayName(day) : dayText(day)
+            guard isEnglish || named != day else { return nil }
+            moment = t("ticket.when.weekday", named, time)
         } else {
             moment = t(match.4 == nil ? "ticket.when.time" : "ticket.when.tomorrow", time)
         }
@@ -882,7 +898,11 @@ public struct TradingPhrases: Sendable, Hashable {
     private static let sharedKeys = [
         "phrase.indexNotTradable", "phrase.heldAtIB", "phrase.outsideKeel", "phrase.cancelling", "phrase.arming",
         "phrase.gateLocked", "phrase.gateDisconnected", "phrase.gateViewOnly",
-        "phrase.cancelledTodayOnly", "phrase.watchesWhileOpen", "phrase.makeOrderCondition", "ticket.ui.topOfBookOnlyNote"
+        "phrase.cancelledTodayOnly", "phrase.watchesWhileOpen", "phrase.makeOrderCondition", "ticket.ui.topOfBookOnlyNote",
+        "start.question.unknown", "start.question.notKept", "ticket.hours.span",
+        "ticket.tif.words.IOC", "ticket.tif.words.FOK", "ticket.tif.words.GTD", "ticket.tif.words.OPG",
+        "ticket.what.limitOnOpen", "ticket.what.limitOnClose", "ticket.what.marketIfTouched", "ticket.what.trailingTouched",
+        "ticket.what.stopLimitShort", "ticket.condition.isAbove", "ticket.condition.isBelow"
     ]
 
     private static let book: Book = {
@@ -890,12 +910,12 @@ public struct TradingPhrases: Sendable, Hashable {
         let english = Localizer.english
         for key in Localizer.allKeys(for: .english).sorted() {
             let parts = key.split(separator: ".")
-            if sharedKeys.contains(key) { book.exact[english.string(key)] = key }
-            guard parts.count >= 3 else { continue }
+            let isShared = sharedKeys.contains(key)
+            guard parts.count >= 3 || isShared else { continue }
             let text = english.string(key)
             if parts[1] == "term" {
                 book.terms[text] = key
-            } else if parts[1] == "fact" || key.hasPrefix("session.toolbar.") {
+            } else if parts[1] == "fact" || isShared || key.hasPrefix("session.toolbar.") {
                 let pieces = text.components(separatedBy: "%@").map { $0.replacing("%%", with: "%") }
                 if pieces.count == 1 {
                     book.exact[pieces[0]] = key

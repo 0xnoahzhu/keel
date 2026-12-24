@@ -50,7 +50,7 @@ struct PeekWording: Sendable {
         panel.bookTab = panel.bookTab.map(book)
         panel.newsItems = panel.newsItems.map { item in
             var item = item
-            item.tagText = item.mentionsSymbol ? item.tagText : text(item.tagText)
+            item.tagText = item.mentionsSymbol ? item.tagText : phrases.localizer.string("peek.news.marketTag")
             item.metaText = text(item.metaText)
             return item
         }

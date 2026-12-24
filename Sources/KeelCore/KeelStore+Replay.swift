@@ -476,7 +476,7 @@ extension KeelStore {
         let event = pin.event
         // At a weekend the time needs its day.
         let isAtWeekend = marketSchedule.session(at: event.timestamp) == .weekend
-        let day = isAtWeekend ? WorkspaceDayNames(language: localizer.language).weekday(EasternWallTime(date: event.timestamp).calendarDate) + " " : ""
+        let day = isAtWeekend ? EasternWallTime(date: event.timestamp).calendarDate.weekday.shortName + " " : ""
         let clockText = "\(day)\(KeelFormat.timeOfDay(minute: event.minuteET)) ET"
         guard localizer.language != .english else { return (clockText, event.text) }
         let phrases = TradingPhrases(localizer: localizer, now: event.timestamp)

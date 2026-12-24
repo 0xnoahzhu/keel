@@ -119,9 +119,9 @@ struct UsingSecondReadingTests {
         try await AppUser.opensKeel { user in
             try await user.chooses("Trade", "Option Chain")
             // Worth a few cents, with quotes that are wider together.
-            try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
-            try await user.click(.named("Sell one NVDA Dec 11 190 Call"))
-            try await user.click(.named("Sell one NVDA Dec 11 192.5 Call"))
+            try await user.click(.named("Add to the strategy: buy one NVDA Dec 11 185 Call"))
+            try await user.click(.named("Add to the strategy: sell one NVDA Dec 11 190 Call"))
+            try await user.click(.named("Add to the strategy: sell one NVDA Dec 11 192.5 Call"))
             #expect(await user.waits { user.strategy?.legRows.count == 3 })
             let net = try #require(user.strategy).net
             #expect(net.buttons.map { $0.disabledReason == nil } == [false, true, true], "\(net.buttons.map(\.priceText))")

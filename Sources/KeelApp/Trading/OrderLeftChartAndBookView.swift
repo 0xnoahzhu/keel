@@ -470,14 +470,16 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                 isFrozen: isFrozen,
                 frozenSinceText: (!store.connectionState.isConnected && !isReplaying)
                     ? store.lastDisconnectedAt.map {
-                        localizer.format("phrase.frozenSince", "\(KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay)) ET")
+                        localizer.format("phrase.frozenSince", store.explained("\(KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay)) ET"))
                     }
                     : nil,
                 isReplaying: isReplaying,
                 replayAsOfText: isReplaying
                     ? localizer.format(
                         "phrase.asOf",
-                        "\(moment.calendarDate.label), \(KeelFormat.timeOfDay(minute: moment.calendarMinuteET)) ET"
+                        localizer.format(
+                            "portfolio.dayAndTimeET", store.explained(moment.calendarDate.label), KeelFormat.timeOfDay(minute: moment.calendarMinuteET)
+                        )
                     )
                     : nil,
                 depthUsed: store.dataBudget.depthLinesUsed,
@@ -966,8 +968,8 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
             let v = Self.displayVenueName(row.marketMaker)
             if !atAskVenues.contains(v) { atAskVenues.append(v) }
         }
-        let atBidStr = atBidVenues.isEmpty ? noneWord : atBidVenues.joined(separator: ", ")
-        let atAskStr = atAskVenues.isEmpty ? noneWord : atAskVenues.joined(separator: ", ")
+        let atBidStr = atBidVenues.isEmpty ? noneWord : localizer.list(atBidVenues)
+        let atAskStr = atAskVenues.isEmpty ? noneWord : localizer.list(atAskVenues)
         let line1: String
         if let lastVenue, !lastVenue.isEmpty {
             line1 = localizer.format("ticket.ui.atBidAskLast", atBidStr, atAskStr, Self.displayVenueName(lastVenue))
@@ -985,7 +987,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
                 let v = Self.displayVenueName(row.marketMaker)
                 if !allVenues.contains(v) { allVenues.append(v) }
             }
-            line2 = localizer.format("ticket.ui.smartBookFrom", allVenues.joined(separator: ", "))
+            line2 = localizer.format("ticket.ui.smartBookFrom", localizer.list(allVenues))
         } else {
             line2 = localizer.string("ticket.ui.topOfBookOnlyNote")
         }

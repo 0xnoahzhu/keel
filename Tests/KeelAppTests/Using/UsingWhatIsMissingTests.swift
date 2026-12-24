@@ -55,7 +55,7 @@ struct UsingWhatIsMissingTests {
             let scale = CGFloat(picture.pixelsWide) / view.bounds.width
             /// How bright the brightest point of the price is that one would buy at.
             @MainActor func brightness(_ strike: String) throws -> CGFloat {
-                let cell = try #require(user.sight.things().first { $0.name.contains("Buy one") && $0.name.contains(" \(strike) Call") }).frame.insetBy(dx: 3, dy: 5)
+                let cell = try #require(user.sight.things().first { $0.name.contains("buy one") && $0.name.contains(" \(strike) Call") }).frame.insetBy(dx: 3, dy: 5)
                 var most: CGFloat = 0
                 for x in stride(from: cell.minX * scale, to: cell.maxX * scale, by: 1) {
                     for y in stride(from: cell.minY * scale, to: cell.maxY * scale, by: 1) {

@@ -100,7 +100,7 @@ struct MomentsAndExpiriesTests {
         #expect(try warning("5:00 PM", tif: .day, hours: .regular)?.text.contains("choose GTC") == true)
         #expect(try warning("5:00 PM", tif: .day, hours: .extended) == nil)
         let over = try #require(try warning("1:00 PM", tif: .day))
-        #expect(over.mustTick && over.text.contains("is over today"))
+        #expect(over.mustTick && over.text.contains("has passed today"))
     }
 
     // MARK: Countdown

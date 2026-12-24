@@ -2537,10 +2537,10 @@ extension KeelStore {
                         chipTooltip = localizer.format("portfolio.showWorkingOrdersTip", row.underlyingSymbol, listWords)
                     } else {
                         chipTitle = phrases.title(of: OrderTicketViewModel.draft(for: firstWorking), quote: q)
-                        let listWords = row.workingOrders.map { ord in
+                        let listWords = localizer.list(row.workingOrders.map { ord in
                             let t = phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
                             return "\(t) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))"
-                        }.joined(separator: ", ")
+                        })
                         chipTooltip = localizer.format("portfolio.showWorkingOrdersTip", row.underlyingSymbol, listWords)
                     }
                 } else {
@@ -4207,7 +4207,8 @@ extension KeelStore {
                         isStopMarker: false,
                         tooltip: localizer.format(
                             ex.side == .buy ? "portfolio.gallery.tipBought" : "portfolio.gallery.tipSold",
-                            KeelFormat.quantity(ex.quantity), name, price, "\(phrases.shortDay(wall.calendarDate)), \(wall.timeLabel)"
+                            KeelFormat.quantity(ex.quantity), name, price, localizer.language == .english
+                                ? "\(phrases.shortDay(wall.calendarDate)), \(wall.timeLabel)" : phrases.term("\(wall.calendarDate.shortLabel) \(wall.timeLabel) ET")
                         ),
                         dayPlace: span?.place(of: ex.timestamp),
                         isSelected: selection == .fill(id: ex.id)

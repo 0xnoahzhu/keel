@@ -696,7 +696,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         stateLine.isHidden = !isShowingFrozenLine && !isShowingReplayLine
         if isShowingFrozenLine {
             let since = "\(EasternWallTime(date: store.lastDisconnectedAt ?? store.clock.now).timeLabel) ET"
-            stateLine.show(store.phraseBook.frozenSince(since), isWarning: true, tip: loc.string("watchlist.frozenTip"))
+            stateLine.show(store.phraseBook.frozenSince(store.explained(since)), isWarning: true, tip: loc.string("watchlist.frozenTip"))
         } else if isShowingReplayLine {
             let moment = store.replayEngine.moment
             let day = WorkspaceDayNames(language: loc.language).translated(moment.calendarDate.shortLabel)

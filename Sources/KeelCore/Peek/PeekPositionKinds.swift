@@ -861,7 +861,7 @@ public enum PeekPositionKinds: Sendable {
                     title: "Alert",
                     rows: [
                         PeekStageBuilder.textFact(id: "da-a", label: "Alert", value: "\(und) \(alert.operatorWord) \(KeelFormat.price(alert.price))", tone: .warn, riseAndFall: context.riseAndFall),
-                        PeekStageBuilder.textFact(id: "da-k", label: "Kept by", value: "Keel"),
+                        PeekStageBuilder.textFact(id: "da-k", label: "Watched by", value: "Keel"),
                         PeekStageBuilder.sentenceFact(id: "da-n", text: Self.alertProvenanceNote, tone: .muted)
                     ]
                 )

@@ -484,10 +484,10 @@ struct AnotherMacTests {
             let good = try Data(contentsOf: try await one.export()), before = try await two.files()
             let form = String(decoding: good, as: UTF8.self).replacingOccurrences(of: "\"form\":1", with: "\"form\":99")
             for (data, sentence) in [
-                (Data("Statement,Header".utf8), "This is no file of Keel."),
+                (Data("Statement,Header".utf8), "This is not a Keel file."),
                 (good.dropLast(40), "This file is damaged. Export it again on the other Mac."),
                 (Data(form.utf8), "This file was made by a newer Keel. Update Keel on this Mac first."),
-                (nil, "This file cannot be read. Look whether it is still there.")
+                (nil, "This file cannot be read. Check that it is still there.")
             ] as [(Data?, String)] {
                 let place = two.folder.appendingPathComponent("\(UUID().uuidString).keel")
                 try data?.write(to: place)

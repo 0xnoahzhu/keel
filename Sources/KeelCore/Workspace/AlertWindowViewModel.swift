@@ -262,9 +262,7 @@ public struct AlertTexts: Sendable, Hashable {
             return localizer.string("alerts.hours.\(hours.id)")
         }
         let phrases = PhraseBook(localizer: localizer)
-        return SessionKind.orderedTradingSessions.filter { sessions.contains($0) }
-            .map { phrases.sessionName($0) }
-            .joined(separator: ", ")
+        return localizer.list(SessionKind.orderedTradingSessions.filter { sessions.contains($0) }.map { phrases.sessionName($0) })
     }
 
     public func hoursSubtitle(_ hours: AlertHoursChoice) -> String {
@@ -1220,7 +1218,7 @@ public final class AlertWindowViewModel {
         guard !moments.isEmpty else {
             return localizer.string("alertwin.preview.silent")
         }
-        let shown = moments.prefix(Self.namedMoments).joined(separator: ", ")
+        let shown = localizer.list(Array(moments.prefix(Self.namedMoments)))
         guard moments.count > Self.namedMoments else {
             return localizer.slotted("alertwin.preview.sounded", ["list": shown])
         }

@@ -26,7 +26,7 @@ public struct RiskEvaluationThresholds: Sendable, Hashable, Codable {
     public let shortExpirationMaxDTE: Int
     /// Long options with `daysToExpiry <= longExpirationMaxDTE` (`7` days) emit an `.expiration` risk alert (`ALERT-CONDITIONS.md` line 50, `FEATURE-SPEC.md` §7).
     public let longExpirationMaxDTE: Int
-    /// Expiration phrasing threshold (`1...thisWeekMaxDTE` reads `"this week"`, `0` reads `"today"`, else `"in <dte> days"`).
+    /// Expiration phrasing threshold (`1...thisWeekMaxDTE` reads `"within <thisWeekMaxDTE> days"`, `0` reads `"today"`, else `"in <dte> days"`).
     public let thisWeekMaxDTE: Int
     /// Options with `daysToExpiry <= pinRiskMaxDTE` (`2` days) and strike distance `<= pinRiskMaxDistancePercent` (`1.0%`) emit a `.pinRisk` alert (`PLAN.md` T05).
     public let pinRiskMaxDTE: Int
@@ -289,7 +289,7 @@ public enum OptionRiskEvaluator: Sendable {
                             if dte == 0 {
                                 whenPhrase = "today"
                             } else if dte <= thresholds.thisWeekMaxDTE {
-                                whenPhrase = "this week"
+                                whenPhrase = "within \(thresholds.thisWeekMaxDTE) days"
                             } else {
                                 whenPhrase = "in \(dte) days"
                             }

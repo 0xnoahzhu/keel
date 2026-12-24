@@ -131,9 +131,9 @@ struct LongOptionChainModelTests {
         let header = OptionChainViewModel(environment: try OptionsFixture.environment()).header
         #expect(header.impliedVolatilityHelp == "Implied volatility of the at-the-money options (IB model)")
         #expect(header.rankHelp
-            == "IV rank: where today's IV sits in its 52-week range (0 to 100), computed by Keel from IB's daily IV history")
+            == "IV rank: where today’s IV sits in its 52-week range (0 to 100), computed by Keel from IB’s daily IV history")
         #expect(header.expectedMoveHelp == "Expected move by Dec 11 2026: \u{00B1}1 standard deviation from the IV (IB model)")
-        #expect(header.greeksHelp == "Greeks and implied volatility come from IB's option model")
+        #expect(header.greeksHelp == "Greeks and implied volatility come from IB’s option model")
         var environment = try OptionsFixture.environment(language: .simplifiedChinese)
         environment.optionVolumeToday = 1_000
         environment.optionVolumeAverage = 1_000

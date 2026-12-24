@@ -538,7 +538,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     priceText: "0.00",
                     tone: .plain,
                     label: "Zero",
-                    line2: isCall ? "above it the call gains" : "below it the put gains"
+                    line2: isCall ? "above it the call gains" : "above it the put gains"
                 ),
                 PeekStageLevelSpec(
                     id: "maxloss",
@@ -1357,7 +1357,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 let heldVal = stockPos.map { "\(KeelFormat.quantity($0.quantity)) @ \(KeelFormat.averagePrice($0.averagePrice))" } ?? "None"
                 candidates.append(("Held now", heldVal, nil))
             }
-            candidates.append(("\(chartSym) then", KeelFormat.price(pxAtMoment), "At \(whenText) ET, \(dayWord.lowercased())"))
+            candidates.append(("\(chartSym) then", KeelFormat.price(pxAtMoment), "At \(whenText) ET, \(dayWord == "Today" ? "today" : dayWord)"))
         } else {
             candidates.append(("Time", "\(dayWord), \(whenText)", nil))
         }

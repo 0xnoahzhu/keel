@@ -1294,7 +1294,7 @@ public enum OrderDescriber: Sendable {
         // `Good after` with a time that is over holds nothing back.
         if input.comboLegs.isEmpty, let now = context.now, let time = input.goodAfterTime {
             if isOver(goodAfterTime: time, at: now) {
-                out.append(ReviewWarning(id: "W11", text: "\(time) ET is over today: IBKR works this order at once.", mustTick: true))
+                out.append(ReviewWarning(id: "W11", text: "\(time) ET has passed today: IBKR works this order at once.", mustTick: true))
             } else if input.tif == .day, endsBefore(goodAfterTime: time, hours: input.tradingHours, of: input.contract, at: now) {
                 out.append(ReviewWarning(id: "W11", text: dayEndsText(time), mustTick: true))
             }
@@ -1381,10 +1381,12 @@ public enum OrderDescriber: Sendable {
                    (buy ? lmt < anchor : lmt > anchor) {
                     let anchorName = (entryId == .limitIfTouched) ? "trigger" : "stop"
                     let dir = buy ? "under" : "above"
+                    // A stop is met by a price that goes away from the limit, a touched trigger by one that comes nearer to it.
+                    let way = entryId == .stopLimit ? "comes back to" : buy ? "falls further, to" : "rises further, to"
                     out.append(
                         ReviewWarning(
                             id: "W5",
-                            text: "The limit \(KeelFormat.price(lmt, isOption: isOpt)) is \(dir) the \(anchorName) \(KeelFormat.price(anchor, isOption: isOpt)): after the trigger it fills only if the price comes back to \(KeelFormat.price(lmt, isOption: isOpt)).",
+                            text: "The limit \(KeelFormat.price(lmt, isOption: isOpt)) is \(dir) the \(anchorName) \(KeelFormat.price(anchor, isOption: isOpt)): after the trigger it fills only if the price \(way) \(KeelFormat.price(lmt, isOption: isOpt)).",
                             mustTick: false
                         )
                     )
@@ -1591,7 +1593,7 @@ public enum OrderDescriber: Sendable {
     /// Where the one-time move of a stop leads: IBKR makes a plain stop of every kind of stop.
     static func adjustmentWords(_ type: OrderMenuEntryId?, stop: String, trigger: String) -> String {
         switch type {
-        case .stopLimit: "it becomes a stop at \(stop), at market and without its limit, once the price reaches \(trigger)"
+        case .stopLimit: "it becomes a plain stop at \(stop), without its limit, once the price reaches \(trigger)"
         case .trailingStop, .trailingStopLimit: "it becomes a fixed stop at \(stop) and stops trailing once the price reaches \(trigger)"
         default: "the stop moves to \(stop) once the price reaches \(trigger)"
         }

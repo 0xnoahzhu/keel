@@ -121,7 +121,7 @@ struct AnotherMacWords {
             )
         }
         let news = incoming.news, wall = EasternWallTime(date: incoming.file.savedAt)
-        let saved = "\(days.weekdayAndDate(wall.calendarDate)), \(KeelFormat.timeOfDay(minute: wall.minuteOfDay))"
+        let saved = days.weekdayAndDate(wall.calendarDate) + localizer.string("ticket.sentence.separator") + KeelFormat.timeOfDay(minute: wall.minuteOfDay)
         let leftOut = incoming.file.leftOut.values.reduce(0, +)
         let remarks = [
             news.isNothingNew ? localizer.string(news.staying.isEmpty ? "mac.import.none" : "mac.import.older") : nil,

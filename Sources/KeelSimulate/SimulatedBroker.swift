@@ -1815,9 +1815,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             nextDisplaySize = existing.displaySize
         }
 
-        let nextAdjTrig = try patch.adjustableStop?.triggerPrice.map { try snapPositive($0, label: "adjustment trigger") }
+        let nextAdjTrig = try patch.adjustableStop?.triggerPrice.map { try snapPositive($0, label: "trigger price") }
             ?? existing.adjustedTriggerPrice
-        let nextAdjStop = try patch.adjustableStop?.adjustedStopPrice.map { try snapPositive($0, label: "adjusted stop") }
+        let nextAdjStop = try patch.adjustableStop?.adjustedStopPrice.map { try snapPositive($0, label: "new stop") }
             ?? existing.adjustedStopPrice
 
         let hasActualChange = resolvedQuantity != existing.totalQuantity

@@ -351,7 +351,7 @@ struct OptionChainTests {
         #expect(heads.calls.map(\.title) == ["Volume", "Open int.", "Delta", "IV", "Last", "Bid", "Ask"])
         #expect(heads.strike == "Strike")
         #expect(heads.puts.map(\.help) == [
-            "Click to sell one of this contract", "Click to buy one of this contract", "Last trade price",
+            "Click to add a sale of one contract to the strategy", "Click to add a purchase of one contract to the strategy", "Last trade price",
             "Implied volatility (IB model)", "Delta (IB model)", "Open interest (yesterday, from IB)", "Volume today"
         ])
         #expect(model.toggleColumn(.gamma) == true)
@@ -420,8 +420,8 @@ struct OptionChainTests {
         let missing = try cell(model, 170, .put, .delta)
         #expect(missing.text == KeelFormat.emDash)
         #expect(missing.help == "Not offered by IBKR for this contract")
-        #expect(try cell(model, 185, .call, .ask).help == "Buy one NVDA Dec 11 185 Call at 5.10")
-        #expect(try cell(model, 185, .put, .bid).help == "Sell one NVDA Dec 11 185 Put at 5.70")
+        #expect(try cell(model, 185, .call, .ask).help == "Add to the strategy: buy one NVDA Dec 11 185 Call at 5.10")
+        #expect(try cell(model, 185, .put, .bid).help == "Add to the strategy: sell one NVDA Dec 11 185 Put at 5.70")
     }
 
     @Test("A strike carries what the user holds, a working order and a non-standard contract")
@@ -497,7 +497,7 @@ struct OptionChainTests {
         let items = model.menu(strike: 185, right: .call)
         #expect(items.map(\.title) == [
             "Buy NVDA Dec 11 185 Call\u{2026}", "Sell NVDA Dec 11 185 Call\u{2026}",
-            "Buy 1 NVDA Dec 11 185 Call", "Sell 1 NVDA Dec 11 185 Call", "Remove From Strategy",
+            "Add to Strategy: Buy 1 NVDA Dec 11 185 Call", "Add to Strategy: Sell 1 NVDA Dec 11 185 Call", "Remove From Strategy",
             "Add Alert\u{2026}", "Exercise\u{2026}"
         ])
         #expect(items.filter(\.startsSection).map(\.id) == ["addLong", "alert"])
@@ -564,7 +564,7 @@ struct OptionChainTests {
         let spx = try Contract.index("SPX", name: "S&P 500 Index", proxyETFSymbol: "SPY")
         let index = try model(Fixture.environment(spx))
         #expect(index.phase == .index(
-            text: "SPX is an index: Keel has no option chain for it. Trade its ETF or its options.",
+            text: "SPX is an index: Keel has no option chain for it. Trade its ETF or that ETF’s options.",
             buttonTitle: "Open SPY Options",
             symbol: "SPY"
         ))
@@ -581,7 +581,7 @@ struct OptionChainTests {
         environment.frozenSince = TradingFixture.eastern(2026, 12, 4, 13, 40)
         environment.isReplaying = true
         #expect(try model(environment).header.notices.map(\.text) == [
-            "Frozen since 1:40:00 PM ET", "IB keeps no history of option chains. This is today's chain."
+            "Frozen since 1:40:00 PM ET", "IB keeps no history of option chains. This is today’s chain."
         ])
     }
 
@@ -869,7 +869,7 @@ struct StrategyBuilderTests {
     @Test("Margin is IBKR's figure when the Gateway previews combinations, Keel's estimate otherwise")
     func margin() throws {
         #expect(try builder(.bullCallSpread, serverVersion: 187).marginText
-            == "Margin: Keel estimate. IB preview for combinations needs IB Gateway 10.53. Older versions show Keel's estimate.")
+            == "Margin: Keel estimate. IB preview for combinations needs IB Gateway 10.53. Older versions show Keel’s estimate.")
         #expect(try builder(.bullCallSpread, serverVersion: 187).previewSubject == nil)
         var builder = try builder(.bullCallSpread)
         #expect(builder.marginText == "Margin: Keel estimate")

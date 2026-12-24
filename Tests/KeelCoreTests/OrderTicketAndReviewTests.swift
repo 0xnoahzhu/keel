@@ -123,7 +123,7 @@ enum EnglishLeftovers {
     static let allowed: Set<String> = [
         "AM", "PM", "ET", "IB", "IBKR", "IBEOS", "Keel", "Gateway", "API", "SMART", "ETF", "Nasdaq", "NASDAQ", "NYSE",
         "DAY", "GTC", "IOC", "GTD", "FOK", "OPG", "NVDA", "SPY", "AAPL", "USD", "Delta", "Read", "Only", "LIVE", "PAPER",
-        "bid", "ask", "mid", "last"
+        "bid", "ask", "mid", "last", "App"
     ]
 
     static func words(in text: String) -> Set<String> {

@@ -43,6 +43,10 @@ SEEN = [
     (';font-variant-numeric:tabular-nums lining-nums', ''), (';font-variant-numeric:tabular-nums', ''),
 ]
 
+# Words of the drawings that were corrected after the design was approved (PLAN.md, A81): what the design says, and what Keel says.
+# A Chinese word stands here with the \u escapes of its characters.
+CORRECTED = {"Ship's log": 'Ship\u2019s log'}
+
 
 def as_seen(text):
     for drawn, seen in SEEN: text = text.replace(drawn, seen)
@@ -129,7 +133,7 @@ def main(folder):
             shutil.copyfile(os.path.join(folder, 'thumbs', source), OUT + target)
 
     for place, code in ((1, 'en'), (2, 'zh-Hans')):
-        block = '\n'.join([FIRST] + ['"%s" = "%s";' % (w[0], quoted(w[place])) for w in words] + [LAST])
+        block = '\n'.join([FIRST] + ['"%s" = "%s";' % (w[0], quoted(CORRECTED.get(w[place], w[place]))) for w in words] + [LAST])
         path = STRINGS % code
         old = open(path, encoding='utf-8').read()
         if FIRST in old: new = old[:old.index(FIRST)] + block + old[old.index(LAST) + len(LAST):]

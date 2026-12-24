@@ -28,7 +28,7 @@ struct LanguageAndAccessibilityTests {
         "Keel", "macOS", "Mac", "IB", "IBKR", "TWS", "Gateway", "Mobile", "Interactive", "Brokers", "Touch", "Esc", "esc", "Tab",
         "Space", "Delta", "Gamma", "Theta", "Vega", "Rho", "Beta", "Flex", "Query", "Look", "Ahead", "Lock", "Exit", "Google",
         "Yahoo", "Finance", "Dow", "Jones", "Briefing", "com", "SMART", "buy", "sell", "close", "aapl", "nvda", "stp", "Adaptive",
-        "English", "Analyst", "Actions", "Return", "Delete", "Shift", "and"
+        "English", "Analyst", "Actions", "Return", "Delete", "Shift", "and", "App", "Command"
     ]
 
     /// Company names of the sample market: IB gives them in English.
@@ -69,6 +69,15 @@ struct LanguageAndAccessibilityTests {
 
         #expect(record.accessibility.checkedControlCount > 0)
         #expect(record.accessibility.isClean, "\(name): \(record.accessibility.issues)")
+    }
+
+    @Test("A81: in Chinese every line writes Eastern Time before the hour, and no comma of English stands after a Chinese word",
+          arguments: ["trade-replay", "timeline-weekend", "trade-news", "mac-import", "charts-replay", "portfolio-orders", "notifications-page-narrow"])
+    func easternTimeInChinese(_ name: String) async throws {
+        let shown = try await render(name, language: .simplifiedChinese).drawnTexts.map(\.text)
+        #expect(shown.contains { $0.contains("\u{7F8E}\u{4E1C}") }, "\(name)")
+        let english = shown.filter { $0.contains(#/\bET\b|[\u{4E00}-\u{9FFF}], /#) }
+        #expect(english.isEmpty, "\(name): \(english.joined(separator: " | "))")
     }
 
     @Test("Where text was cut off it is whole, in both languages (A21)",

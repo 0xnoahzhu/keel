@@ -15,7 +15,7 @@ struct SentAsSaidWordsTests {
     // MARK: The one-time move of a stop (ORD-3)
 
     @Test("The one-time move says what becomes of each kind of stop", arguments: [
-        (OrderMenuEntryId.stop, "the stop moves to 181.00 once"), (.stopLimit, "a stop at 181.00, at market and without its limit"),
+        (OrderMenuEntryId.stop, "the stop moves to 181.00 once"), (.stopLimit, "a plain stop at 181.00, without its limit"),
         (.trailingStop, "a fixed stop at 181.00 and stops trailing"), (.trailingStopLimit, "a fixed stop at 181.00 and stops trailing")
     ])
     func adjustedStop(_ type: OrderMenuEntryId, _ words: String) throws {

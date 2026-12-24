@@ -93,14 +93,14 @@ struct WordingAndSumsTests {
             let draft = try draft(.limit) { $0.goodAfterTime = "10:00 AM" }
             let ticket = OrderTicketViewModel(draft: draft, environment: environment)
             #expect(ticket.footer.sentence.hasPrefix(start))
-            let note = "10:00 AM ET is over today: IBKR works this order at once."
+            let note = "10:00 AM ET has passed today: IBKR works this order at once."
             #expect(ticket.footer.notices.contains { $0.text == note })
             let review = OrderReviewViewModel.order(in: ticket)
             #expect(review.sentence.hasPrefix(start) && review.arming.warnings.contains { $0.text == note && $0.mustTick })
 
             environment.localizer = Localizer(language: .simplifiedChinese)
             let chinese = OrderReviewViewModel.order(in: OrderTicketViewModel(draft: draft, environment: environment))
-            #expect(chinese.arming.warnings.contains { $0.text == "\u{4ECA}\u{5929}\u{7F8E}\u{4E1C} 10:00 AM \u{5DF2}\u{8FC7}\u{FF1A}IBKR \u{4F1A}\u{7ACB}\u{5373}\u{6267}\u{884C}\u{6B64}\u{8BA2}\u{5355}\u{3002}" })
+            #expect(chinese.arming.warnings.contains { $0.text == "\u{4ECA}\u{5929}\u{7F8E}\u{4E1C} 10:00 AM \u{5DF2}\u{8FC7}\u{FF1A}\u{6B64}\u{8BA2}\u{5355}\u{53D1}\u{9001}\u{540E}\u{7ACB}\u{5373}\u{751F}\u{6548}\u{3002}" })
         }
     }
 
@@ -113,7 +113,7 @@ struct WordingAndSumsTests {
             let text = try #require(review.arming.warnings.first { $0.id == "short" }?.text)
             #expect(text == (language == .english
                 ? "You are short 2 NVDA Dec 11 185 Call already: this adds to it, and IBKR may assign you."
-                : "\u{4F60}\u{5DF2}\u{6709} 2 \u{5F20} NVDA 12\u{6708}11\u{65E5} 185 \u{770B}\u{6DA8} \u{7A7A}\u{4ED3}\u{FF1A}\u{8FD9}\u{4F1A}\u{589E}\u{52A0}\u{7A7A}\u{4ED3}\u{FF0C}IBKR \u{53EF}\u{80FD}\u{5BF9}\u{4F60}\u{6307}\u{6D3E}\u{884C}\u{6743}\u{3002}"))
+                : "\u{4F60}\u{5DF2}\u{6709} 2 \u{5F20} NVDA 12\u{6708}11\u{65E5} 185 \u{770B}\u{6DA8} \u{7A7A}\u{5934}\u{FF1A}\u{8FD9}\u{4F1A}\u{589E}\u{52A0}\u{7A7A}\u{5934}\u{FF0C}\u{4F60}\u{53EF}\u{80FD}\u{88AB}\u{6307}\u{6D3E}\u{3002}"))
         }
     }
 
@@ -129,7 +129,7 @@ struct WordingAndSumsTests {
         var chinese = environment
         chinese.localizer = Localizer(language: .simplifiedChinese)
         let error = OrderTicketViewModel(draft: ticket.draft, environment: chinese).error(for: .limitPrice)
-        #expect(error == "\u{6700}\u{5C0F}\u{4EF7}\u{4F4D}\u{4E3A} 0.01\u{FF1A}\u{8BF7}\u{8F93}\u{5165} 184.00 \u{6216} 184.01\u{3002}")
+        #expect(error == "\u{6700}\u{5C0F}\u{53D8}\u{52A8}\u{4EF7}\u{4F4D}\u{4E3A} 0.01\u{FF1A}\u{8BF7}\u{8F93}\u{5165} 184.00 \u{6216} 184.01\u{3002}")
     }
 
     // MARK: Commission

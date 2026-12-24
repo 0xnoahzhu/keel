@@ -104,10 +104,10 @@ struct UsingTradeTests {
             try await user.chooses("View", "Trade")
             try await user.click("Options")
             #expect(await user.nowSees("Long call"))
-            try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
+            try await user.click(.named("Add to the strategy: buy one NVDA Dec 11 185 Call"))
             #expect(await user.nowSees(.named("Buy 1 Dec 11 185 Call")))
             let builder = try await user.frame(of: .kind(StrategyBuilderView.self))
-            let ask = try await user.frame(of: .named("Buy one NVDA Dec 11 185 Put"))
+            let ask = try await user.frame(of: .named("Add to the strategy: buy one NVDA Dec 11 185 Put"))
             #expect(builder.maxX <= 961)
             #expect(ask.maxX <= builder.minX + 1)
         }
@@ -118,14 +118,14 @@ struct UsingTradeTests {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
             try await user.click("Options")
-            try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
+            try await user.click(.named("Add to the strategy: buy one NVDA Dec 11 185 Call"))
             await user.press(.space)
             #expect(await user.waits { user.store.previewedChainContract?.longDisplayLabel == "NVDA Dec 11 2026 185 Call" && user.store.overlays.isPeekOpen })
             await user.press(.down)
             #expect(await user.waits { user.store.previewedChainContract?.option?.strike == 187.5 })
             #expect(user.optionChain.viewModel.cursor?.strike == 187.5)
             // A click on another price brings the panel along.
-            try await user.click(.named("Buy one NVDA Dec 11 190 Put"))
+            try await user.click(.named("Add to the strategy: buy one NVDA Dec 11 190 Put"))
             #expect(await user.waits { user.store.previewedChainContract?.longDisplayLabel == "NVDA Dec 11 2026 190 Put" })
         }
     }
@@ -135,9 +135,9 @@ struct UsingTradeTests {
         try await AppUser.opensKeel(width: height * 1.6, height: height) { user in
             try await user.chooses("View", "Trade")
             try await user.click("Options")
-            try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
+            try await user.click(.named("Add to the strategy: buy one NVDA Dec 11 185 Call"))
             await user.press(.right)
-            #expect(await user.nowSees(.named("Buy one NVDA Dec 18 185 Call")))
+            #expect(await user.nowSees(.named("Add to the strategy: buy one NVDA Dec 18 185 Call")))
             await user.press(.space)
             #expect(await user.waits { user.store.previewedChainContract?.longDisplayLabel == "NVDA Dec 18 2026 185 Call" })
             #expect(user.draft == nil, "Space on a button would open an order for shares")
@@ -226,7 +226,7 @@ struct UsingTradeTests {
             try await press("Dec 18")
             #expect(user.optionChain.viewModel.expiryId == "20261218")
             #expect(await user.nowSees("Strike 185"))
-            try await press("Sell one NVDA Dec 18 185 Put")
+            try await press("Add to the strategy: sell one NVDA Dec 18 185 Put")
             #expect(await user.nowSees("Sell 1 Dec 18 185 Put"))
             try await press("Add one more, Sell 1 Dec 18 185 Put")
             #expect(await user.nowSees("Sell 2 Dec 18 185 Put"))
@@ -555,7 +555,7 @@ struct UsingTradeTests {
             let store = user.store
             try await user.chooses("View", "Trade")
             try await user.click("Options")
-            try await user.click(.named("Buy one NVDA Dec 11 185 Call"))
+            try await user.click(.named("Add to the strategy: buy one NVDA Dec 11 185 Call"))
             let watched = try ["NVDA", "AAPL", "SPY", "TSLA", "SPX"].map { try #require(store.market.knownContract($0)) }
             @MainActor func frozen() -> [String] { watched.filter { store.quote(for: $0)?.feedKind != .live }.map(\.symbol) }
             for key in Array(repeating: Key.right, count: 12) + Array(repeating: Key.left, count: 8) {
@@ -622,7 +622,7 @@ struct UsingTradeTests {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
             try await user.click("Options")
-            try await user.rightClick(.named("Buy one NVDA Dec 11 185 Call"))
+            try await user.rightClick(.named("Add to the strategy: buy one NVDA Dec 11 185 Call"))
             try await user.click(.row("Buy NVDA Dec 11 185 Call\u{2026}"))
             try await user.click("Review\u{2026}")
             #expect(await user.nowSees(.kind(OrderReviewView.self)))

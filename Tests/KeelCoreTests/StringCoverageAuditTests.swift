@@ -20,7 +20,11 @@ struct StringCoverageAuditTests {
         "Enable", "ActiveX", "and", "Clients", "Precautions", "Bypass", "Order", "for", "Orders", "English", "sha", "Reuters",
         "Nasdaq", "OpenBook", "tick", "what",
         // A61: the name of the mascot, and the year in the pattern of a date
-        "Wick", "yyyy"
+        "Wick", "yyyy",
+        // A81: what macOS calls a program in Chinese too
+        "App",
+        // A81: the words that are typed for the trading hours of an order
+        "regular", "extended", "always"
     ]
 
     /// What the user types into a price field or into the palette; it is understood in English only.

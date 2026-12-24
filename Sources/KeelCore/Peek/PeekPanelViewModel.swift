@@ -701,7 +701,7 @@ internal struct PeekBuildContext: Sendable {
             )
         }
         let hasMore = !evaluatedMore.isEmpty
-        let moreTip = evaluatedMore.map(\.title).joined(separator: ", ")
+        let moreTip = localizer.list(evaluatedMore.map(\.title))
         return PeekCommandBarViewModel(
             buttons: cappedButtons,
             hasMoreButton: hasMore,

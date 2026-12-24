@@ -960,8 +960,10 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
                     // S2: A carried limit on the far side of the stop or trigger starts at the stop/trigger instead, and announces why once.
                     let anchorName = (target == .limitIfTouched) ? "trigger" : "stop"
                     let directionWord = (side == .buy) ? "under" : "above"
+                    // A stop is met by a price that goes away from the limit, a touched trigger by one that comes nearer to it.
+                    let way = target == .stopLimit ? "came back" : side == .buy ? "fell further" : "rose further"
                     notices.append(
-                        "Limit set to the \(anchorName) \(KeelFormat.price(anchor, isOption: contract.kind == .option)): your limit \(KeelFormat.price(carried, isOption: contract.kind == .option)) was \(directionWord) it and would fill only if the price came back."
+                        "Limit set to the \(anchorName) \(KeelFormat.price(anchor, isOption: contract.kind == .option)): your limit \(KeelFormat.price(carried, isOption: contract.kind == .option)) was \(directionWord) it and would fill only if the price \(way)."
                     )
                     next.limitPrice = anchor
                     next.proposedPrices.insert(.limit)

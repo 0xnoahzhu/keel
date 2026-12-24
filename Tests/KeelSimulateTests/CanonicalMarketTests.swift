@@ -341,7 +341,7 @@ struct CanonicalMarketTests {
         #expect(BrokerError.notConnected.description.contains("Not connected to IB Gateway"))
         #expect(BrokerError.readOnlyAPI().description.contains("Read-Only API is on in IB Gateway"))
         #expect(BrokerError.notTradedAroundTheClock().description == "IBKR does not trade this stock 24/7 (10378). Choose Extended hours.")
-        #expect(BrokerError.foreignClientOrderCannotModifyOrSingleCancel(orderId: "o9", clientId: 7).description == "Placed in another app. Keel can only cancel it with Cancel all.")
+        #expect(BrokerError.foreignClientOrderCannotModifyOrSingleCancel(orderId: "o9", clientId: 7).description == "Placed in another app. Keel can only cancel it with Cancel All.")
 
         // Outage recovery summary formatting (`0:42`) & Exercise wire codes (`1`, `2`).
         let lostAt = BarGenerator.easternTimestamp(dayOffset: 0, minuteET: 660, second: 0)

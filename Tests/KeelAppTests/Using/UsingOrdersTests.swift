@@ -514,7 +514,7 @@ struct UsingOrdersTests {
             try await user.click(user.button("Review…"))
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             #expect(user.store.openedReview()?.review.sentence == sentence)
-            #expect(user.sees(.named("10:00 AM ET is over today", in: OrderReviewView.self)))
+            #expect(user.sees(.named("10:00 AM ET has passed today", in: OrderReviewView.self)))
         }
     }
 
@@ -1065,7 +1065,7 @@ struct UsingOrdersTests {
             try await user.click(plus)
             let second = try #require(user.draft?.goodAfterTime)
             #expect(second > first, "\(first) \(second)")
-            #expect(!user.seesText("is over today"))
+            #expect(!user.seesText("has passed today"))
         }
     }
 

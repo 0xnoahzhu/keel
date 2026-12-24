@@ -95,7 +95,7 @@ struct AroundTheClockStoreTests {
 
     /// The English words of a Chinese sentence, without the ones that stay: names, order types, times of day.
     private nonisolated static func english(in sentence: String) -> [String] {
-        let kept: Set<String> = ["IBKR", "IB", "Gateway", "DAY", "GTC", "IOC", "GTD", "FOK", "OPG", "ET", "AM", "PM", "NVDA", "SMART", "MOC", "LOC"]
+        let kept: Set<String> = ["IBKR", "IB", "Gateway", "DAY", "GTC", "IOC", "GTD", "FOK", "OPG", "ET", "AM", "PM", "NVDA", "SMART", "MOC", "LOC", "App"]
         return sentence.matches(of: #/[A-Za-z]{2,}/#).map { String($0.output) }.filter { !kept.contains($0) }
     }
 

@@ -610,6 +610,7 @@ public final class ReplayEngine {
         let phraseBook = PhraseBook(localizer: localizer)
         let m = moment
         let day = m.tradeDate
+        let phrases = TradingPhrases(localizer: localizer, today: liveTradeDate)
         let isToday = day == liveTradeDate
         let axis = axis(for: day)
         let safeW = max(120.0, trackWidth)
@@ -631,7 +632,7 @@ public final class ReplayEngine {
                 x: x0,
                 width: bandW,
                 showInlineName: bandW > 64.0,
-                tooltip: "\(name) \u{00B7} \(ses.timeRangeText) ET"
+                tooltip: "\(name) \u{00B7} \(phrases.line("\(ses.timeRangeText) ET"))"
             )
         }
 
@@ -696,7 +697,7 @@ public final class ReplayEngine {
             isPositiveDayPnL: (knownDayPnL ?? 0) >= 0,
             isDayPnLKnown: knownDayPnL != nil,
             eventsCountText: evText,
-            timeLabelET: axis.isInWeekend(m.relativeMinuteET) ? "\(dayNames.weekday(m.calendarDate)) \(m.formattedTimeET)" : m.formattedTimeET,
+            timeLabelET: phrases.line(axis.isInWeekend(m.relativeMinuteET) ? "\(m.calendarDate.weekday.shortName) \(m.formattedTimeET)" : m.formattedTimeET),
             isPlaying: state.isPlaying,
             speed: state.speed,
             isCollapsed: state.isCollapsed,

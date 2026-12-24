@@ -144,7 +144,7 @@ struct DilutedCostTests {
             #expect(cost.lines[2].days == "10\u{6708}26\u{65e5}\u{8d77}")
             #expect(cost.lines[2].value == "\u{5171}\u{4ed8} 105,720.25")
             #expect(cost.lines[3].text.hasSuffix("\u{00F7} 600 \u{80a1}"))
-            #expect(desk.cost("SPY")?.reason == "\u{5bfc}\u{5165}\u{7684}\u{6210}\u{4ea4}\u{5408}\u{8ba1} 100 \u{80a1}\u{ff0c}"
+            #expect(desk.cost("SPY")?.reason == "\u{5bfc}\u{5165}\u{7684}\u{4ea4}\u{6613}\u{5408}\u{8ba1} 100 \u{80a1}\u{ff0c}"
                 + "\u{4e0d}\u{662f} 200 \u{80a1}\u{3002}12\u{6708}1\u{65e5}\u{81f3}12\u{6708}3\u{65e5}\u{5c1a}\u{672a}\u{5bfc}\u{5165}\u{3002}")
         }
     }

@@ -799,7 +799,7 @@ struct SimulatedBrokerTests {
             orderId: foreignOrder.id,
             clientId: 42
         )
-        #expect(expectedForeign.description == "Placed in another app. Keel can only cancel it with Cancel all.")
+        #expect(expectedForeign.description == "Placed in another app. Keel can only cancel it with Cancel All.")
         await #expect(throws: expectedForeign) {
             _ = try await broker.modifyOrder(id: foreignOrder.id, patch: BrokerOrderPatch(limitPrice: 176.00))
         }

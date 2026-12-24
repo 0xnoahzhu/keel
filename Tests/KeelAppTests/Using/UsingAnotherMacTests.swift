@@ -147,7 +147,7 @@ struct UsingAnotherMacTests {
             let place = FileManager.default.temporaryDirectory.appendingPathComponent("keel-a50-\(UUID().uuidString).keel")
             try Data("something else".utf8).write(to: place)
             user.store.anotherMac.open(place)
-            #expect(await user.nowSees("This is no file of Keel."))
+            #expect(await user.nowSees("This is not a Keel file."))
             let sheet = try #require(user.sight.views(of: AnotherMacSheet.self).first as? AnotherMacSheet)
             #expect(sheet.body.mainButton.isHidden && sheet.body.secondButton.isHidden)
             try await user.click(.named("Close", in: AnotherMacSheetView.self))

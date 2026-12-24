@@ -229,3 +229,13 @@ public struct Localizer: Sendable, Hashable {
         return [:]
     }
 }
+
+// MARK: - Lists Inside a Sentence
+
+extension Localizer {
+    /// Names one after the other, as the language writes them inside a sentence.
+    public func list(_ names: [String]) -> String { names.joined(separator: string("phrase.list.comma")) }
+
+    /// The same for orders and clauses that may hold a comma of their own.
+    public func sentenceList(_ clauses: [String]) -> String { clauses.joined(separator: string("phrase.list.semicolon")) }
+}

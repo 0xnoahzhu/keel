@@ -387,14 +387,18 @@ public struct EngineText: Sendable, Hashable {
         if let known = translated(item.body, from: Self.missedBodyKeys + Self.systemAlertBodyKeys) {
             return known
         }
-        // "<note> · Last 185.02 at 1:53 PM ET. Now off." The note is the person's own text.
+        // "<note> · 185.02 at 1:53 PM ET. Now off." The note is the person's own text.
         let notePrefix = item.lead.isEmpty ? "" : "\(item.lead) \u{00B7} "
         let hasNote = !notePrefix.isEmpty && item.body.hasPrefix(notePrefix)
-        let sentence = hasNote ? String(item.body.dropFirst(notePrefix.count)) : item.body
+        var sentence = hasNote ? String(item.body.dropFirst(notePrefix.count)) : item.body
+        // Notices from before A81 called every value a last price.
+        if sentence.hasPrefix("Last ") { sentence.removeFirst(5) }
         if let known = translated(sentence, from: Self.alertBodyKeys) {
             return hasNote ? notePrefix + known : known
         }
-        return item.body.components(separatedBy: ", ").map { alertSentence($0) }.joined(separator: ", ")
+        // What no key knows stays as it was written, with its own commas.
+        let parts = item.body.components(separatedBy: ", "), shown = parts.map { alertSentence($0) }
+        return shown == parts ? item.body : localizer.list(shown)
     }
 
     /// `"Keel · Fills"`: what macOS shows while Keel is locked.
@@ -471,15 +475,15 @@ public struct EngineText: Sendable, Hashable {
         case "clause":
             return translated(value, from: Self.missedClauseKeys) ?? value
         case "clauses":
-            return value.components(separatedBy: "; ")
-                .map { translated($0, from: Self.missedClauseKeys) ?? $0 }
-                .joined(separator: "; ")
+            return localizer.sentenceList(value.components(separatedBy: "; ").map { translated($0, from: Self.missedClauseKeys) ?? $0 })
         case "dip":
             return translated(value, from: Self.rearmKeys) ?? localizer.string("alerts.rearm.back")
         case "alert":
             return alertSentence(value)
         case "alerts":
-            return value.components(separatedBy: ", ").map { alertSentence($0) }.joined(separator: ", ")
+            return localizer.list(value.components(separatedBy: ", ").map { alertSentence($0) })
+        case "files":
+            return localizer.list(value.components(separatedBy: ", "))
         case "moment":
             return translated(value, from: Self.momentKeys) ?? value
         case "d", "iv", "w", "timing":
@@ -510,7 +514,9 @@ public struct EngineText: Sendable, Hashable {
 
     /// `"Mon 4:00 AM ET"` with the weekday in the user's language.
     private func whenText(_ value: String) -> String {
-        guard let space = value.firstIndex(of: " ") else { return value }
+        // A moment in Eastern Time is written as everywhere else; only a day with a time alone is left for the lines below.
+        let moment = explained(value)
+        guard moment == value, let space = value.firstIndex(of: " ") else { return moment }
         let first = String(value[..<space])
         let named = dayNames.translated(first)
         return named == first ? value : named + String(value[space...])

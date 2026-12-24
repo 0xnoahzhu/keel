@@ -103,7 +103,6 @@ public struct PhraseBook: Sendable, Hashable {
     public var delayed: String { localizer.string("phrase.delayed") }
     public var delayed15To20Min: String { localizer.string("phrase.delayed15To20Min") }
     public var frozen: String { localizer.string("phrase.frozen") }
-    public var closed: String { localizer.string("phrase.closed") }
     public var ordersStayLive: String { localizer.string("phrase.ordersStayLive") }
     public var viewOnlyTitle: String { localizer.string("phrase.viewOnlyTitle") }
     public var viewOnlyBody: String { localizer.string("phrase.viewOnlyBody") }
@@ -413,7 +412,7 @@ public struct PhraseBook: Sendable, Hashable {
             if localizer.language == .english {
                 return "\(info.toolbarText) ET"
             }
-            let nextPhrase = "\(sessionName(info.nextKind)) \(info.closesAtLabel) ET"
+            let nextPhrase = sessionName(info.nextKind) + TradingPhrases(localizer: localizer, now: date).term("\(info.closesAtLabel) ET")
             return localizer.format("session.toolbar.closedNext", nextPhrase)
         }
     }

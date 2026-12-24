@@ -512,7 +512,7 @@ struct AccountChangeTests {
             let told = store.notificationEntries.filter { $0.item.order?.news == .answerLost }
             #expect(told.map(\.owner) == [.account(Self.paper)] && told.first?.item.symbol == "AAPL")
             let body = told.first.map { store.engineText.body(of: $0.item) } ?? ""
-            #expect(body.hasSuffix("Keel went to another account before IBKR confirmed the cancel. Look in Orders whether it is still working."), "\(body)")
+            #expect(body.hasSuffix("Keel went to another account before IBKR confirmed the cancel. Look in Orders to see whether it is still working."), "\(body)")
             #expect(!store.notificationEntries.contains { $0.item.order?.news == .cancelRefused }, "Nobody knows it, so nobody says it.")
         }
     }

@@ -566,7 +566,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         )
     }
 
-    private static let placedElsewhere = "Placed in another app. Keel can only cancel it with Cancel all."
+    private static let placedElsewhere = "Placed in another app. Keel can only cancel it with Cancel All."
 
     /// Where fills and ended orders come from.
     private static let todaysSource = "IB Gateway"

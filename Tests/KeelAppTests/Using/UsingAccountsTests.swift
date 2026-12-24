@@ -70,7 +70,7 @@ struct UsingAccountsTests {
         let login = [Self.live, Self.third, AccountNumber("U0000077")]
         try await AppUser.opensKeel(likeGateway: true, login: login) { user in
             let title = user.title
-            #expect(title.isButton && title.accessibilityRole() == .popUpButton && title.toolTip == "Your 3 live accounts of this login")
+            #expect(title.isButton && title.accessibilityRole() == .popUpButton && title.toolTip == "The 3 live accounts of this login")
             try await user.click(.kind(AccountTitleView.self))
             #expect(await user.nowSees(.kind(KeelMenuView.self)))
             #expect(user.accountRows.map(\.title) == login.map(\.masked) && user.accountRows.map(\.isChecked) == [true, false, false])

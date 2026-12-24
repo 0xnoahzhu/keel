@@ -1968,7 +1968,7 @@ public enum AlertEvaluator: Sendable {
                 currentValue: cur,
                 formattedValue: AlertKindCatalog.formatBigReading(cur),
                 rearmMissingReason: "Silent: volume only grows during a trading day",
-                dipPhrase: "the next trading day",
+                dipPhrase: "the start of the next trading day",
                 barTimestamp: nil,
                 updatedCrossSide: nil,
                 updatedHigh: nil,
@@ -2025,7 +2025,7 @@ public enum AlertEvaluator: Sendable {
                 currentValue: turnover,
                 formattedValue: "$" + AlertKindCatalog.formatBigReading(turnover),
                 rearmMissingReason: "Silent: turnover only grows during a trading day",
-                dipPhrase: "the next trading day",
+                dipPhrase: "the start of the next trading day",
                 barTimestamp: nil,
                 updatedCrossSide: nil,
                 updatedHigh: nil,
@@ -2446,7 +2446,7 @@ public enum AlertEvaluator: Sendable {
                 currentValue: cur,
                 formattedValue: dte == 1 ? "1 day" : "\(dte) days",
                 rearmMissingReason: "Silent: expiry countdown only decreases",
-                dipPhrase: "never",
+                dipPhrase: "choosing another contract",
                 barTimestamp: nil,
                 updatedCrossSide: nil,
                 updatedHigh: nil,
@@ -2636,7 +2636,7 @@ public enum AlertEvaluator: Sendable {
                 currentValue: Double(wallNow.minuteOfDay),
                 formattedValue: wallNow.timeLabel,
                 rearmMissingReason: "Silent: reminder already sounded today",
-                dipPhrase: "the next trading day",
+                dipPhrase: "the start of the next trading day",
                 barTimestamp: nil,
                 updatedCrossSide: nil,
                 updatedHigh: nil,
@@ -2769,7 +2769,7 @@ public enum AlertEvaluator: Sendable {
         let delayedClause = isDelayed ? " (Delayed 15 min)" : ""
         let valHead = soundRecord.formattedValue.isEmpty
             ? "At \(soundRecord.timeLabelET) ET\(outageClause)\(delayedClause). "
-            : "Last \(soundRecord.formattedValue) at \(soundRecord.timeLabelET) ET\(outageClause)\(delayedClause). "
+            : "\(soundRecord.formattedValue) at \(soundRecord.timeLabelET) ET\(outageClause)\(delayedClause). "
 
         let tail: String
         if !rule.isEnabled {

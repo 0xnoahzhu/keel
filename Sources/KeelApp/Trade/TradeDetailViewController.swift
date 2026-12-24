@@ -367,7 +367,7 @@ public final class TradeDetailViewController: NSViewController {
         guard store.replayEngine.isReplaying else { return "" }
         // The day of the calendar: an evening and a weekend belong to a later trade date.
         let moment = store.replayEngine.moment
-        return loc.format("tradeDetail.asOf", WorkspaceDayNames(language: loc.language).translated(moment.calendarDate.label), moment.formattedTimeET)
+        return loc.format("tradeDetail.asOf", WorkspaceDayNames(language: loc.language).translated(moment.calendarDate.label), store.explained(moment.formattedTimeET))
     }
 
     // MARK: - Layout

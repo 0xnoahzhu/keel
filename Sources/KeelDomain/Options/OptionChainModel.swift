@@ -546,7 +546,7 @@ public struct OptionChainRow: Sendable, Hashable, Codable {
 /// Immutable option chain snapshot for one underlying stock/ETF and expiration date (`DATA-KIT.md`, `options.md`).
 public struct OptionChain: Sendable, Hashable, Codable {
     public static let indexUnsupportedSentence =
-        "An index has no options in Keel. Trade its ETF or its options."
+        "An index has no options in Keel. Trade its ETF or that ETF\u{2019}s options."
 
     public let symbol: String
     public let expiryId: String

@@ -2420,7 +2420,7 @@ extension KeelStore {
         let lastTradeTip: String
         if replayEngine.isReplaying {
             let dayLbl = refMoment.tradeDate.label
-            lastTradeTip = localizer.format("trade.lastTradeReplayedTip", dayLbl, KeelFormat.timeOfDay(minute: refMoment.calendarMinuteET))
+            lastTradeTip = localizer.format("trade.lastTradeReplayedTip", explained(dayLbl), KeelFormat.timeOfDay(minute: refMoment.calendarMinuteET))
         } else {
             lastTradeTip = localizer.format("trade.lastTradeTip", lastTradeWall.timeLabel)
         }
@@ -2906,7 +2906,7 @@ extension KeelStore {
                 let tip = explained(
                     (target == .draftTrailing)
                         ? "Drag to change the trail: its distance to the last price"
-                        : "Drag to change the \(tipFieldWord) price of the ticket"
+                        : "Drag to change the \(tipFieldWord) of the ticket"
                 )
                 items.append(
                     RawChartLineDescriptor(
@@ -2960,7 +2960,7 @@ extension KeelStore {
                 appendDraggableDraftLine(
                     target: .draftLimit,
                     fallbackPrice: draft.limitPrice ?? levels.limit,
-                    tipFieldWord: "limit"
+                    tipFieldWord: "limit price"
                 ) { px in
                     "\(sidePrefix)\(word)\(KeelFormat.price(px))\(qtySuffix)"
                 }
@@ -2979,15 +2979,15 @@ extension KeelStore {
                 }
 
             case .stop:
-                appendDraggableDraftLine(target: .draftStop, fallbackPrice: draft.stopPrice ?? levels.stop, tipFieldWord: "stop") { px in
+                appendDraggableDraftLine(target: .draftStop, fallbackPrice: draft.stopPrice ?? levels.stop, tipFieldWord: "stop price") { px in
                     "\(sidePrefix)stop \(KeelFormat.price(px))\(qtySuffix)"
                 }
 
             case .stopLimit:
-                appendDraggableDraftLine(target: .draftStop, fallbackPrice: draft.stopPrice ?? levels.stop, tipFieldWord: "stop") { px in
+                appendDraggableDraftLine(target: .draftStop, fallbackPrice: draft.stopPrice ?? levels.stop, tipFieldWord: "stop price") { px in
                     "\(sidePrefix)stop \(KeelFormat.price(px))\(qtySuffix)"
                 }
-                appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit") { px in
+                appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit price") { px in
                     "Limit \(KeelFormat.price(px))"
                 }
 
@@ -3011,15 +3011,15 @@ extension KeelStore {
                 }
 
             case .marketIfTouched:
-                appendDraggableDraftLine(target: .draftTrigger, fallbackPrice: draft.triggerPrice ?? levels.trigger, tipFieldWord: "trigger") { px in
+                appendDraggableDraftLine(target: .draftTrigger, fallbackPrice: draft.triggerPrice ?? levels.trigger, tipFieldWord: "trigger price") { px in
                     "\(sidePrefix)if touched \(KeelFormat.price(px))\(qtySuffix)"
                 }
 
             case .limitIfTouched:
-                appendDraggableDraftLine(target: .draftTrigger, fallbackPrice: draft.triggerPrice ?? levels.trigger, tipFieldWord: "trigger") { px in
+                appendDraggableDraftLine(target: .draftTrigger, fallbackPrice: draft.triggerPrice ?? levels.trigger, tipFieldWord: "trigger price") { px in
                     "\(sidePrefix)if touched \(KeelFormat.price(px))\(qtySuffix)"
                 }
-                appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit") { px in
+                appendDraggableDraftLine(target: .draftLimit, fallbackPrice: draft.limitPrice ?? levels.limit, tipFieldWord: "limit price") { px in
                     "Limit \(KeelFormat.price(px))"
                 }
 
@@ -3049,13 +3049,13 @@ extension KeelStore {
 
             // Attached bracket / risk-sizing protective Stop & profit Target
             if (draft.hasBracket || draft.sizeMode == .riskDollars), draft.bracketStopPrice != nil {
-                appendDraggableDraftLine(target: .draftBracketStop, fallbackPrice: draft.bracketStopPrice, tipFieldWord: "stop") { px in
+                appendDraggableDraftLine(target: .draftBracketStop, fallbackPrice: draft.bracketStopPrice, tipFieldWord: "stop price") { px in
                     let riskClause = metrics.riskDollars.map { " \u{00B7} \(KeelFormat.minusSign)$\(KeelFormat.integer(Int($0.rounded())))" } ?? ""
                     return "Stop \(KeelFormat.price(px))\(riskClause)"
                 }
             }
             if draft.hasBracket, draft.bracketTargetPrice != nil {
-                appendDraggableDraftLine(target: .draftBracketTarget, fallbackPrice: draft.bracketTargetPrice, tipFieldWord: "target") { px in
+                appendDraggableDraftLine(target: .draftBracketTarget, fallbackPrice: draft.bracketTargetPrice, tipFieldWord: "target price") { px in
                     let rClause = metrics.rMultiple.map { " \u{00B7} +\(KeelFormat.decimal($0, decimals: 1)) R" } ?? ""
                     return "Target \(KeelFormat.price(px))\(rClause)"
                 }

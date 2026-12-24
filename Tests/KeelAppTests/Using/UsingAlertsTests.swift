@@ -64,7 +64,7 @@ struct UsingAlertsTests {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
             try await user.click("Options")
-            try await user.rightClick(.named("Buy one NVDA Dec 11 180 Call"))
+            try await user.rightClick(.named("Add to the strategy: buy one NVDA Dec 11 180 Call"))
             try await user.click(.row("Add Alert\u{2026}"))
             let nvidia = try #require(user.store.market.knownContract("NVDA"))
             let last = try #require(user.store.quote(for: nvidia)?.last)
@@ -423,7 +423,7 @@ struct UsingAlertsTests {
             let chain = user.controller.tradePageViewController.optionChainViewController
             #expect(await user.waits { chain.viewModel.expiryId == "20261218" })
             #expect(chain.viewModel.contractUnderCursor?.displayLabel == "TSLA Dec 18 340 P")
-            #expect(await user.nowSees(.named("Buy one TSLA Dec 18 340 Put")))
+            #expect(await user.nowSees(.named("Add to the strategy: buy one TSLA Dec 18 340 Put")))
         }
     }
 

@@ -59,7 +59,7 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     /// An exercise that left Keel and may have arrived.
     public static let exerciseUnanswered = "The connection broke before IBKR answered. The position shows whether the exercise arrived."
     public static let defaultForeignClientOrderMessage =
-        "Placed in another app. Keel can only cancel it with Cancel all."
+        "Placed in another app. Keel can only cancel it with Cancel All."
 
     /// What a closing order had cancelled before it failed: gone, although the position is still there.
     public var cancelledByClosing: [Order] {
@@ -131,11 +131,11 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
             case .refused: return "IB Gateway refused the connection."
             case .noAnswer: return "IB Gateway did not answer in time."
             case .unknownName: return "No computer of this name was found."
-            case .localNetwork: return "There is no way to IB Gateway, or macOS does not let Keel use the local network."
+            case .localNetwork: return "IB Gateway cannot be reached, or macOS does not let Keel use the local network."
             case .endedAtOnce: return "IB Gateway ended the connection at once."
             case .namedNoAccount: return "IB Gateway named no account."
             case .clientNumberInUse: return "Another program is connected to IB Gateway under the same client number."
-            case .notPaper: return "This IB Gateway is not signed in to a paper account only. Keel has closed the connection."
+            case .notPaper: return "This IB Gateway is signed in to a live account. Keel has closed the connection."
             case .tooOld: return "This IB Gateway is too old for Keel."
             case .notInDollars: return "This account is not kept in US dollars. Keel works with accounts in US dollars only."
             }

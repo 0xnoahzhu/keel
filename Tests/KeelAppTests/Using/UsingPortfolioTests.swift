@@ -68,7 +68,7 @@ struct UsingPortfolioTests {
             #expect(await user.waits { chain.viewModel.expiryId == "20261218" })
             #expect(chain.viewModel.contractUnderCursor?.displayLabel == "TSLA Dec 18 340 P")
             // The row is in view and has the keyboard: Space previews it.
-            #expect(await user.nowSees(.named("Buy one TSLA Dec 18 340 Put")))
+            #expect(await user.nowSees(.named("Add to the strategy: buy one TSLA Dec 18 340 Put")))
             await user.press(.space)
             #expect(await user.waits { user.store.previewedChainContract?.displayLabel == "TSLA Dec 18 340 P" })
         }

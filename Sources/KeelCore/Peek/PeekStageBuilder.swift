@@ -1266,7 +1266,7 @@ public enum PeekStageBuilder: Sendable {
             return PeekNewsItemViewModel(
                 id: h.id,
                 headline: cleanedHeadline,
-                tagText: mentions ? norm : "Market",
+                tagText: mentions ? norm : Localizer.english.string("peek.news.marketTag"),
                 mentionsSymbol: mentions,
                 metaText: "\(h.providerName) \u{00B7} \(dayPrefix) \(timeStr)"
             )

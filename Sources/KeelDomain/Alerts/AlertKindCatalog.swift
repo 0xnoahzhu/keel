@@ -838,9 +838,9 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .downMoreThanPct:
             return "Down More Than \(Self.shortPercent(v.number(for: .value)))"
         case .breaksTodayHigh:
-            return "Breaks Today High \(KeelFormat.decimal(context.quote?.high, decimals: dp))"
+            return "Breaks Today\u{2019}s High \(KeelFormat.decimal(context.quote?.high, decimals: dp))"
         case .breaksTodayLow:
-            return "Breaks Today Low \(KeelFormat.decimal(context.quote?.low, decimals: dp))"
+            return "Breaks Today\u{2019}s Low \(KeelFormat.decimal(context.quote?.low, decimals: dp))"
         case .crossesPreviousClose:
             return "Crosses Previous Close \(KeelFormat.decimal(context.quote?.previousClose, decimals: dp))"
         case .fastRise:
@@ -1241,7 +1241,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let pnl = (last - pos.averagePrice) * scale
             let target = v.number(for: .value) ?? 0.0
             let atPx = pos.averagePrice + target / scale
-            return "now \(Self.formatUSD(pnl, signed: true)), at \(KeelFormat.decimal(atPx, decimals: dp))"
+            return "now \(Self.formatUSD(pnl, signed: true)), sounds at \(KeelFormat.decimal(atPx, decimals: dp))"
         case .nearMyStop:
             return context.workingStopPrice.map(bandText) ?? ""
         case .losesMoreThanToday:
@@ -1253,7 +1253,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             let todayPnL = (last - prev) * scale
             let loss = v.number(for: .value) ?? 1_000.0
             let atPx = prev - loss / scale
-            return "today now \(Self.formatUSD(todayPnL, signed: true)), at \(KeelFormat.decimal(atPx, decimals: dp))"
+            return "today \(Self.formatUSD(todayPnL, signed: true)), sounds at \(KeelFormat.decimal(atPx, decimals: dp))"
         case .stockNearStrike:
             return (context.subject.contract?.option?.strike).map(bandText) ?? ""
         case .stockCrossesBreakeven:
@@ -1752,7 +1752,7 @@ extension AlertKindCatalog {
             id: .breaksTodayHigh,
             group: .today,
             family: .dayExtreme,
-            baseTitle: "Breaks Today High",
+            baseTitle: "Breaks Today\u{2019}s High",
             twinId: .breaksTodayLow,
             supportsHistoricalPreview: true,
             ibStatus: .computedByKeel,
@@ -1762,7 +1762,7 @@ extension AlertKindCatalog {
             id: .breaksTodayLow,
             group: .today,
             family: .dayExtreme,
-            baseTitle: "Breaks Today Low",
+            baseTitle: "Breaks Today\u{2019}s Low",
             supportsHistoricalPreview: true,
             ibStatus: .computedByKeel,
             requiresLiveData: true
@@ -2115,7 +2115,7 @@ extension AlertKindCatalog {
             id: .accountDayPnLAbove,
             group: .account,
             family: .pnl,
-            baseTitle: "Today P&L Above",
+            baseTitle: "Today\u{2019}s P&L Above",
             twinId: .accountDayPnLBelow,
             fields: [.value: usdField(step: 500)],
             supportsHistoricalPreview: false,
@@ -2128,7 +2128,7 @@ extension AlertKindCatalog {
             id: .accountDayPnLBelow,
             group: .account,
             family: .pnl,
-            baseTitle: "Today P&L Below",
+            baseTitle: "Today\u{2019}s P&L Below",
             fields: [.value: usdField(step: 500)],
             supportsHistoricalPreview: false,
             noPreviewReason: "No count: the account has no intraday history.",

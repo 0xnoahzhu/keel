@@ -824,7 +824,7 @@ struct PortfolioAndAccountTests {
         #expect(spyConc.title == "SPY is 49% of net liquidation")
         #expect(spyConc.text == "Above a quarter of the account. A 10% move is 12,266 USD.")
 
-        // Strictly ITM short call (3 DTE -> "expires this week") + 0-DTE pinned option within 1.0% of strike.
+        // Strictly ITM short call (3 DTE -> "expires within 5 days") + 0-DTE pinned option within 1.0% of strike.
         let itmShortCall = try Position(
             id: "AAPL-C215",
             contract: try Contract.option(underlying: "AAPL", expiry: "20261207", strike: 215, right: .call),
@@ -864,7 +864,7 @@ struct PortfolioAndAccountTests {
         #expect(aaplItm.text == "Short 3 \u{00B7} 2.8% in the money \u{00B7} delta 0.78")
 
         let aaplThisWeek = try #require(edgeById["ex-AAPL-C215"])
-        #expect(aaplThisWeek.title == "AAPL Dec 7 215 C expires this week")
+        #expect(aaplThisWeek.title == "AAPL Dec 7 215 C expires within 5 days")
 
         let nvdaToday = try #require(edgeById["ex-NVDA-P185-0DTE"])
         #expect(nvdaToday.title == "NVDA Dec 4 185 P expires today")
@@ -877,7 +877,7 @@ struct PortfolioAndAccountTests {
         #expect(edgeById["as-NVDA-P185-0DTE"] == nil)
 
         let msftLongExp = try #require(edgeById["ex-MSFT-C460"])
-        #expect(msftLongExp.title == "MSFT Dec 9 460 C expires this week")
+        #expect(msftLongExp.title == "MSFT Dec 9 460 C expires within 5 days")
         #expect(msftLongExp.text == "Expiry Dec 9 2026. Close, exercise or let it expire.")
 
         let notif = nvdaPin.toNotificationItem(timestamp: SampleDay.now)

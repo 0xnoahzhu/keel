@@ -317,7 +317,7 @@ extension KeelStore {
     }
 
     static let notWatchedWhileClosedStatus = "Not watched while Keel was closed"
-    static let notLookedUpStatus = "Not looked back yet: the history of IBKR does not answer"
+    static let notLookedUpStatus = "Missed alerts not checked yet: IBKR\u{2019}s history does not answer"
 
     /// Whether the history still owes what happened to `rule`: in a stretch that nobody watched, or today before now.
     func isNotLookedUp(_ rule: AlertRule) -> Bool {

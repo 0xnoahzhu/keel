@@ -1171,7 +1171,7 @@ public final class SettingsViewModel {
         if !info.delayedSymbols.isEmpty {
             rows.append(SettingsRow(
                 id: "data.delayed",
-                label: info.delayedSymbols.joined(separator: ", "),
+                label: localizer.list(info.delayedSymbols),
                 help: text("data.delayed.help"),
                 control: .info(store.phraseBook.delayed15To20Min)
             ))
@@ -1183,7 +1183,7 @@ public final class SettingsViewModel {
         } else if broken.isEmpty {
             farms = text("data.farms.connected")
         } else {
-            farms = text("data.farms.brokenNamed", ["names": broken.joined(separator: ", ")])
+            farms = text("data.farms.brokenNamed", ["names": localizer.list(broken)])
         }
         let isPaused = store.dataBudget.isPausedByCompetingSession
         rows.append(row("data.farms", .info(farms), help: text(isPaused ? "data.farms.paused" : "data.farms.help")))
@@ -1280,7 +1280,7 @@ public final class SettingsViewModel {
                 meter("history", used: budget.historyRequestsLast10Min, limit: budget.historyRequestsPer10MinLimit)
             ]),
             section("subscriptions", [
-                row("budget.books", .info(held.isEmpty ? text("budget.books.none") : held.joined(separator: ", "))),
+                row("budget.books", .info(held.isEmpty ? text("budget.books.none") : localizer.list(held))),
                 row("budget.delayed", .info(store.phraseBook.delayed15To20Min))
             ]),
             section("onThisMac", [candlesRow, logRow])
@@ -1372,7 +1372,7 @@ public final class LockStocksViewModel {
     // MARK: List
 
     public var builtInTitle: String { text("builtIn") }
-    public var builtInText: String { builtIn.map(\.symbol).joined(separator: ", ") }
+    public var builtInText: String { localizer.list(builtIn.map(\.symbol)) }
     public var builtInTooltip: String { builtIn.map { "\($0.symbol) \($0.name)" }.joined(separator: " \u{00B7} ") }
     private var builtIn: [LockSymbolEntry] { store.lockSymbols?.builtInSymbols ?? LockSymbolList.builtInSymbols }
 

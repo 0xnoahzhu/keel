@@ -79,7 +79,7 @@ enum WorkspaceTestSupport {
         "nvda", "tsla", "aapl", "dec", "rsi", "macd", "kdj", "ema", "bollinger", "delta", "strike", "stop", "bid", "ask", "mid",
         "briefing", "com", "analyst", "actions", "dow", "jones", "keel", "ibkr", "gateway", "nasdaq", "arca", "spy", "usd",
         "spx", "ndx", "rut", "vix", "command", "macos", "mac", "tws", "mobile", "flex", "query", "xml", "csv", "api", "opra", "touch",
-        "pin", "early", "delete"
+        "pin", "early", "delete", "app"
     ]
 }
 
@@ -604,10 +604,10 @@ struct AlertAndNotificationsViewModelTests {
             items += AlertEvaluator.evaluate(state: two, snapshot: snapshot(of: store) { Self.quote($0, times: 1.2) })
                 .deliveries.map(\.inAppNotification)
             // A sound without a measured value.
-            items += items.filter { $0.body.hasPrefix("Last ") }.map { item in
+            items += items.filter { $0.kind == .priceAlert && $0.body.contains(#/^.+? at \d{1,2}:\d{2} [AP]M ET/#) }.map { item in
                 NotificationItem(
                     id: item.id, timestamp: item.timestamp, kind: item.kind, symbol: item.symbol, title: item.title,
-                    body: item.body.replacing(#/^Last .+? at /#, with: "At "), lead: item.lead
+                    body: item.body.replacing(#/^.+? at (?=\d{1,2}:\d{2} [AP]M ET)/#, with: "At "), lead: item.lead
                 )
             }
             // What was missed while Keel was closed, and while there was no connection.
