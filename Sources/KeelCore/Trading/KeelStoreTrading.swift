@@ -51,6 +51,8 @@ public struct TradingWorkspace: Sendable {
     var areSentExercisesRead = false
     /// The strategy that has just gone out, until the builder has taken note of it (A104).
     var sentStrategy: SentStrategy?
+    /// The strategy that the builder opens with, until the page of its chain has taken it.
+    var strategyAgain: StrategyAgain?
     /// What IBKR answered to cancels, and what it said about working orders (G01).
     var answers = OrderAnswers()
     /// The contract that the note about a draft is about, with the text of that note.

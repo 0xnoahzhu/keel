@@ -1245,15 +1245,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             isSentenceWorded: true
         )
 
-        let placeAgainAction = PeekCommandAction.placeCancelledAgain(
-            symbol: sym,
-            side: ord.side,
-            orderType: ord.orderType,
-            quantity: ord.totalQuantity.wholeShares,
-            limitPrice: ord.relevantLimitPrice,
-            stopPrice: ord.relevantStopPrice ?? ord.relevantTriggerPrice,
-            tif: ord.tif
-        )
+        let placeAgainAction = PeekCommandAction.placeCancelledAgain(orderId: ord.id, symbol: sym)
 
         let cmdBar = context.makeCommandBar(
             buttons: [
@@ -1261,9 +1253,13 @@ public enum PeekOrderAndFillKinds: Sendable {
                     id: "cmd-again",
                     title: "Place Again\u{2026}",
                     keyCap: nil,
-                    tooltip: "The order window opens with: \(String(sentence.dropLast()))",
+                    tooltip: ord.isCombo
+                        ? "The strategy builder opens with: \(String(sentence.dropLast()))"
+                        : "The order window opens with: \(String(sentence.dropLast()))",
                     tooltipAlignment: .leading,
-                    action: placeAgainAction
+                    action: placeAgainAction,
+                    isEnabled: !ord.isUnknownCombination,
+                    disabledReason: ord.isUnknownCombination ? context.localizer.string("portfolio.menu.legsUnknown") : nil
                 )
             ],
             moreItems: []
@@ -1293,7 +1289,9 @@ public enum PeekOrderAndFillKinds: Sendable {
             commandBar: cmdBar,
             footer: PeekFooterViewModel(
                 isVisible: true,
-                text: "Place Again\u{2026} opens the order window with these values; nothing is sent.",
+                text: ord.isCombo
+                    ? "Place Again\u{2026} opens the strategy builder with these legs; nothing is sent."
+                    : "Place Again\u{2026} opens the order window with these values; nothing is sent.",
                 iconName: "info"
             ),
             openReturnAction: .showCancelledInPortfolio(orderId: completed.id)

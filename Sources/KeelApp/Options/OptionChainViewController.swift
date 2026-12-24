@@ -279,6 +279,7 @@ public final class OptionChainViewController: NSViewController {
 
         receiveEnvironment()
         clearSentStrategy()
+        openStrategyAgain()
         if Self.canBeSeen(in: store), let place = store.takeRequestedChainCursor(of: viewModel.environment.underlying.symbol) {
             viewModel.open(at: place)
             viewModel.revealExpiry(width: Double(currentChainColumnWidth))
@@ -872,6 +873,16 @@ public final class OptionChainViewController: NSViewController {
     private func clearSentStrategy() {
         let symbol = viewModel.environment.underlying.symbol
         guard let sent = store.takeSentStrategy(of: symbol), let note = viewModel.builder.clear(after: sent) else { return }
+        Task { @MainActor [weak self] in await self?.record(note, symbol: symbol) }
+    }
+
+    /// `Place Again…` of a combination: its legs stand in the builder, and Undo brings back those that stood there.
+    private func openStrategyAgain() {
+        let symbol = viewModel.environment.underlying.symbol
+        guard Self.canBeSeen(in: store), let again = store.takeStrategyAgain(of: symbol) else { return }
+        let hadLegs = viewModel.builder.hasLegs
+        let note = viewModel.builder.open(again)
+        guard hadLegs else { return }
         Task { @MainActor [weak self] in await self?.record(note, symbol: symbol) }
     }
 

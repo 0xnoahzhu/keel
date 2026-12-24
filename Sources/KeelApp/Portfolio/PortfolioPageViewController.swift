@@ -735,7 +735,7 @@ public final class PortfolioPageViewController: NSViewController {
             return { [weak self] in
                 guard let store = self?.store,
                       let order = store.liveCompletedOrders.first(where: { $0.order.id == id })?.order else { return }
-                store.openOrderTicket(correcting: order)
+                Task { @MainActor in await store.openOrderTicket(correcting: order) }
             }
         case "clear": return { [weak self] in self?.store.clearRejectedOrder(id: id) }
         case "resume": return { [weak self] in _ = self?.store.resumeParkedDraft(key: id) }

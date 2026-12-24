@@ -1981,6 +1981,7 @@
 "portfolio.menu.clearRejectedOrder" = "Clear Rejected Order";
 "portfolio.menu.openSymbolOnTrade" = "Open %@ on Trade";
 "portfolio.menu.placeAgain" = "Place Again…";
+"portfolio.menu.legsUnknown" = "Keel can’t put this combination together again. Choose its legs in the option chain.";
 
 /* T17 */
 "peek.tab.overview" = "Overview";
@@ -3057,6 +3058,7 @@
 "peek.fact.t.replayOn" = "Replay %@ on Trade";
 "peek.fact.t.replayThis" = "Replay this moment on Trade";
 "peek.fact.t.opensWith" = "The order window opens with: %@";
+"peek.fact.t.builderOpensWith" = "The strategy builder opens with: %@";
 "peek.fact.t.chartsSide" = "Open %@ side by side on Charts";
 "peek.fact.t.openCharts" = "Open the %@ as Charts";
 "peek.fact.t.showFilled" = "Show it in Portfolio › Filled";
@@ -3152,6 +3154,7 @@
 "peek.fact.o.lowestThisDate" = "Lowest this trade date to %@";
 "peek.fact.o.fromEvening" = "From %@ the evening before; the order may have worked on earlier days too";
 "peek.fact.o.placeAgainNote" = "Place Again… opens the order window with these values; nothing is sent.";
+"peek.fact.o.placeAgainBuilderNote" = "Place Again… opens the strategy builder with these legs; nothing is sent.";
 "peek.fact.o.cancelledLower" = "cancelled";
 "peek.fact.o.cancelledAt" = "Cancelled %@";
 "peek.fact.o.cancelledByTrader" = "Cancelled by Trader";
@@ -5162,6 +5165,7 @@
 "portfolio.tag.lapseSent" = "Lapse sent";
 "portfolio.tag.lapseSentSome" = "Lapse of %@ sent";
 "options.note.sent" = "The order was sent, and its legs were cleared.";
+"options.note.again" = "%@ took the place of your legs.";
 "options.columns.noRoom" = "No room at this width for: %@.";
 "peek.fact.d.netMid" = "Mid of the legs";
 "peek.fact.d.netBidAsk" = "Bid × ask of the legs";

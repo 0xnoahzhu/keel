@@ -367,6 +367,7 @@ extension TradingWorkspace {
         goneOfFailedClose = []
         contractToClose = nil
         sentStrategy = nil
+        strategyAgain = nil
         sentOrderId = nil
         sentNote = nil
         unanswered = [:]

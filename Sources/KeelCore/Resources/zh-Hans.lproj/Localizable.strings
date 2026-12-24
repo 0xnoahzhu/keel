@@ -1981,6 +1981,7 @@
 "portfolio.menu.clearRejectedOrder" = "清除被拒订单";
 "portfolio.menu.openSymbolOnTrade" = "在交易页打开 %@";
 "portfolio.menu.placeAgain" = "重新下单…";
+"portfolio.menu.legsUnknown" = "Keel 无法重新组合这笔组合单，请在期权链里选择各条腿。";
 
 /* T17 */
 "peek.tab.overview" = "概览";
@@ -3057,6 +3058,7 @@
 "peek.fact.t.replayOn" = "在交易页回放 %@";
 "peek.fact.t.replayThis" = "在交易页回放这一刻";
 "peek.fact.t.opensWith" = "下单窗口将填入：%@";
+"peek.fact.t.builderOpensWith" = "策略构建器将填入：%@";
 "peek.fact.t.chartsSide" = "在多图页并排打开 %@";
 "peek.fact.t.openCharts" = "用多图打开这 %@ 个持仓";
 "peek.fact.t.showFilled" = "在“持仓与订单 › 已成交”中显示";
@@ -3152,6 +3154,7 @@
 "peek.fact.o.lowestThisDate" = "本交易日至 %@ 最低";
 "peek.fact.o.fromEvening" = "自前一晚 %@ 起；订单在更早的日期也可能有效";
 "peek.fact.o.placeAgainNote" = "“重新下单…”会在下单窗口填入这些数值；尚未发送任何内容。";
+"peek.fact.o.placeAgainBuilderNote" = "“重新下单…”会在策略构建器填入这些腿；尚未发送任何内容。";
 "peek.fact.o.cancelledLower" = "已撤单";
 "peek.fact.o.cancelledAt" = "%@ 撤单";
 "peek.fact.o.cancelledByTrader" = "由交易者撤单";
@@ -5162,6 +5165,7 @@
 "portfolio.tag.lapseSent" = "已提交放弃行权";
 "portfolio.tag.lapseSentSome" = "已提交 %@ 张放弃行权";
 "options.note.sent" = "订单已发送，腿已清空。";
+"options.note.again" = "%@已替换原来的腿。";
 "options.columns.noRoom" = "当前宽度放不下：%@。";
 "peek.fact.d.netMid" = "各腿合计中间价";
 "peek.fact.d.netBidAsk" = "各腿合计买价 × 卖价";

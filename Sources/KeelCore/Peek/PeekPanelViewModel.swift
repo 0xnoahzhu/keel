@@ -24,15 +24,7 @@ public enum PeekCommandAction: Sendable, Hashable, Codable {
     case buyOrSellFillAgain(symbol: String, side: OrderSide, quantity: Int, optionContract: Contract?)
     case showOrderInPortfolio(orderId: String?, symbol: String)
     case showCancelledInPortfolio(orderId: String)
-    case placeCancelledAgain(
-        symbol: String,
-        side: OrderSide,
-        orderType: String,
-        quantity: Int,
-        limitPrice: Double?,
-        stopPrice: Double?,
-        tif: TimeInForce
-    )
+    case placeCancelledAgain(orderId: String, symbol: String)
     case addOptionToStrategy(contract: Contract)
     case notificationPrimary(notificationId: String)
     case toggleNotificationRead(notificationId: String, markAsRead: Bool)
@@ -885,7 +877,7 @@ internal struct PeekBuildContext: Sendable {
              .addProtectiveStop(let sym, _, _, _),
              .buySymbol(let sym, _),
              .sellSymbol(let sym, _),
-             .placeCancelledAgain(let sym, _, _, _, _, _, _):
+             .placeCancelledAgain(_, let sym):
             if instrument(Self.normalized(sym))?.kind == .index {
                 return (false, "An index cannot be traded. Trade its ETF.")
             }
@@ -2329,22 +2321,10 @@ extension KeelStore {
             setSelection(.cancelledOrder(id: orderId))
             return true
 
-        case .placeCancelledAgain(let symbol, let side, let orderType, let quantity, let limitPrice, let stopPrice, let tif):
-            // Everything the old order had, its hours, conditions and trail too, and its own contract.
-            if case .cancelledOrder(let id)? = selection,
-               let order = liveCompletedOrders.first(where: { $0.order.id == id })?.order, order.contract.symbol == symbol {
-                return openOrderTicket(correcting: order)
-            }
-            return openCustomPeekOrderDraft(
-                contract: market.knownContract(symbol),
-                rawSymbol: symbol,
-                side: side,
-                orderType: orderType,
-                quantity: quantity,
-                limitPrice: limitPrice,
-                stopPrice: stopPrice,
-                tif: tif
-            )
+        case .placeCancelledAgain(let orderId, _):
+            // Everything the old order had, its hours, conditions and trail too, and its own contract or its own legs.
+            guard let order = endedOrder(id: orderId) else { return act.no("the order is gone") }
+            return await openOrderTicket(correcting: order)
 
         case .addOptionToStrategy(let contract):
             let gate = currentTradeGate(forSymbol: contract.symbol)

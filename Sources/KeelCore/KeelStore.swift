@@ -4911,10 +4911,15 @@ public final class KeelStore {
 
     // MARK: Tickets and Connection from a Notification
 
-    /// `Fix and Send Again…` on a rejected order: the ticket with that order's fields. Nothing is sent.
+    /// `Fix and Send Again…` on a rejected order and `Place Again…` on a cancelled one: the ticket with that order's fields, for a
+    /// combination the strategy builder with its legs. Nothing is sent.
     @discardableResult
-    public func openOrderTicket(correcting order: Order) -> Bool {
+    public func openOrderTicket(correcting order: Order) async -> Bool {
         let act = LoggedAct(log, "open-order-ticket", ["orderId": order.orderId]); defer { act.end() }
+        guard !order.isCombo else {
+            guard let again = StrategyAgain(order) else { return act.no("a leg the builder does not take") }
+            return act.said(await openStrategy(again))
+        }
         return act.said(openTicket(with: OrderDraft(correcting: order)))
     }
 

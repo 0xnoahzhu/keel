@@ -3246,7 +3246,8 @@ extension KeelStore {
 
     private func buildCancelledOrderContextMenu(_ completed: CompletedOrder) -> [ContextMenuItemSpec] {
         let id = completed.order.id
-        let noTrade = tradeGate.isAllowed ? nil : tradeGate.reason
+        let noTrade = !tradeGate.isAllowed ? tradeGate.reason
+            : completed.order.isUnknownCombination ? localizer.string("portfolio.menu.legsUnknown") : nil
         return buildRecordContextMenu(id: id, canReplay: completed.completedAt != nil) + [
             menuSeparator(2),
             menuItem("again", id, localizer.string("portfolio.menu.placeAgain"), unless: noTrade)

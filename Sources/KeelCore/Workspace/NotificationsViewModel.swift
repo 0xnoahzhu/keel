@@ -968,11 +968,11 @@ public final class NotificationsViewModel {
         let gate = store.currentTradeGate(forSymbol: item.symbol)
         let gateReason = gate.isAllowed ? nil : gate.reason
         let title = destinationTitle(destination, symbol: item.symbol)
-        if entry.activeNeedsAction, rejectedOrder(for: item) != nil {
+        if entry.activeNeedsAction, let rejected = rejectedOrder(for: item) {
             let fix = NotificationButton(
                 command: .primary,
                 title: localizer.string("notifications.go.ticketStop"),
-                offReason: gateReason
+                offReason: gateReason ?? (rejected.isUnknownCombination ? localizer.string("portfolio.menu.legsUnknown") : nil)
             )
             return [fix] + (title.map { [NotificationButton(command: .showDestination, title: $0)] } ?? [])
         }
@@ -1060,7 +1060,7 @@ public final class NotificationsViewModel {
                 await store.setNotificationRead(id: id, true)
                 await store.selectSymbol(order.contract.symbol, page: .trade)
                 store.setSelection(.notification(id: id))
-                store.openOrderTicket(correcting: order)
+                await store.openOrderTicket(correcting: order)
             } else {
                 return await openDestination(of: id)
             }
