@@ -1877,9 +1877,10 @@
 "options.figure.delta" = "Delta";
 "options.figure.theta" = "Theta";
 "options.figure.vega" = "Vega";
-"options.margin.ib" = "Margin: IB margin preview (IB Gateway 10.53+)";
+"options.margin.ib" = "Margin: IB preview";
 "options.margin.estimate" = "Margin: Keel estimate";
 "options.margin.needsGateway" = "Margin: Keel estimate. IB preview for combinations needs IB Gateway 10.53. Older versions show Keel’s estimate.";
+"options.margin.needsGateway" = "Margin: Keel estimate. This IB Gateway gives no preview for combinations.";
 "options.hours" = "Regular hours, until %@ ET";
 "options.hours.single" = "To trade one contract in extended hours too, open it in the order window.";
 "options.payoff.expiry" = "At expiry";
@@ -4477,6 +4478,7 @@
 "options.net.dayHelp" = "Works until today’s close";
 "options.net.gtcHelp" = "Works until filled or cancelled";
 "options.margin.help" = "IB preview for combinations needs IB Gateway 10.53. Older versions show Keel’s estimate.";
+"options.margin.help" = "Where IB Gateway previews the margin of a combination, its figure stands here, else Keel's estimate.";
 "options.leg.sharesHeld" = "shares (held)";
 /* A68: Charts, notifications and alerts like the prototype */
 "chartsPage.removeFromSet" = "Remove from Set";
@@ -4906,3 +4908,8 @@
 "sent.preview.askAgain" = "Ask Again";
 "sent.preview.nothingSent" = "Nothing was sent.";
 "sent.review.withoutWord" = "IBKR has not confirmed this order yet: %@. The one in this review would be a second order.";
+/* A93 */
+"options.help.thirtyDays" = "From the 30-day implied volatility of the stock: IB has given no figure of this expiry's own options yet.";
+"options.adjusted.notInStrategy" = "An adjusted contract cannot be part of a strategy. It can only be traded by itself.";
+"ticket.optionQuote.noteAdjusted" = "From IB. Prices are per share. This contract is adjusted: it stands for %@ shares.";
+"peek.chart.payoffAdjusted" = "No payoff: an adjusted contract delivers something else than 100 shares.";

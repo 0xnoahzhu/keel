@@ -754,7 +754,7 @@ extension OrderTicketViewModel {
 
     /// The left pane of an option ticket, in place of the order book.
     public var optionQuote: TicketOptionQuoteSection? {
-        isOption ? TicketOptionQuoteSection(of: environment.quote, phrases: phrases, localizer: localizer) : nil
+        isOption ? TicketOptionQuoteSection(of: environment.quote, contract: draft.contract, phrases: phrases, localizer: localizer) : nil
     }
 
     // MARK: - Chart
@@ -865,7 +865,7 @@ extension OrderTicketViewModel {
 }
 
 extension TicketOptionQuoteSection {
-    init(of quote: Quote?, phrases: TradingPhrases, localizer: Localizer) {
+    init(of quote: Quote?, contract: Contract?, phrases: TradingPhrases, localizer: Localizer) {
         func row(_ id: String, _ value: String?) -> TicketImpactCell {
             TicketImpactCell(
                 id: id, title: localizer.string("ticket.optionQuote.\(id)"), value: value ?? KeelFormat.emDash,
@@ -884,7 +884,9 @@ extension TicketOptionQuoteSection {
                 row("volatility", volatility.map { KeelFormat.percent($0 * 100, decimals: 1, signed: false) }),
                 row("delta", quote?.greeks?.delta.map { KeelFormat.decimal($0) })
             ],
-            note: localizer.string("ticket.optionQuote.note")
+            note: contract?.isAdjustedOption == true
+                ? localizer.format("ticket.optionQuote.noteAdjusted", KeelFormat.integer(contract?.multiplier ?? 100))
+                : localizer.string("ticket.optionQuote.note")
         )
     }
 }

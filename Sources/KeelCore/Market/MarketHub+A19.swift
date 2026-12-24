@@ -43,11 +43,9 @@ extension KeelStore {
         return equityOrIndexContract(forSymbol: symbol)
     }
 
-    /// The newest daily volatility IB gave, else the figure in the contract's facts.
+    /// The volatility of a stock or an ETF for 30 days (`MarketHub.newestVolatility`).
     func newestVolatility(of contract: Contract, kind: MarketVolatilityKind) -> Double? {
-        if let newest = market.volatility(contract, kind: kind).value?.last?.value { return newest }
-        let facts = market.facts(contract).value
-        return kind == .implied ? facts?.optionImpliedVolatility : facts?.historicalVolatility
+        market.newestVolatility(of: contract, kind: kind)
     }
 
     /// Why there is nothing to show, in one sentence and in the user's language.
@@ -256,10 +254,12 @@ extension KeelStore {
 
 extension OptionExpirationSpec {
     /// The same expiry with its days and its expected move at `now` and at the price of now. `standIn` is the volatility of the
-    /// underlying, for an expiry that came before the broker knew one (`A82`). Without any the move stays as it came.
-    func counted(at now: Date, spot: Double?, volatility standIn: Double? = nil) -> OptionExpirationSpec {
+    /// underlying, for an expiry that came before the broker knew one (`A82`). Without any the move stays as it came. `newest` is
+    /// what is known now, and goes before the figure the expiry came with (`A93`).
+    func counted(at now: Date, spot: Double?, volatility standIn: Double? = nil, newest: Double? = nil) -> OptionExpirationSpec {
         let days = OptionExpiryTime.daysLeft(until: tradeDate, at: now)
         var move = (dollars: expectedMove, percent: expectedMovePercent)
+        let volatility = newest.flatMap { $0 > 0 ? $0 : nil } ?? volatility
         if let volatility = volatility ?? standIn, let spot, spot > 0 {
             move = OptionExpiryTime.expectedMove(
                 spot: spot, volatility: volatility, years: OptionExpiryTime.yearsLeft(until: tradeDate, at: now)
@@ -286,13 +286,17 @@ extension OptionExpirationSpec {
 
 extension OptionChainSnapshot {
     /// The chain at the price of now, with the days left and the expected move at `now` and the rank from IB's history of the
-    /// volatility. `volatility` stands in where the options themselves gave none (`A82`).
-    func atThisMoment(spot: Double?, now: Date, rank: Int?, volatility: Double? = nil) -> OptionChainSnapshot {
+    /// volatility. `volatility` stands in where the options themselves gave none (`A82`). The volatility of the chain is that of its
+    /// options at the money, as it is now (`A93`).
+    func atThisMoment(
+        spot: Double?, now: Date, rank: Int?, volatility: Double? = nil, historicalVolatility realized: Double? = nil
+    ) -> OptionChainSnapshot {
         let old = chain
         let price = spot.flatMap { $0 > 0 ? $0 : nil } ?? old.spot
         let days = old.expiryDate.map { OptionExpiryTime.daysLeft(until: $0, at: now) } ?? old.dte
         let ranked = rank ?? old.ivRank
-        let implied = old.impliedVolatility > 0 ? old.impliedVolatility : volatility ?? 0
+        let implied = ownVolatility(spot: spot) ?? volatility ?? 0
+        let historicalVolatility = realized ?? historicalVolatility
         var move = old.expectedMove
         if let expiry = old.expiryDate, implied > 0, price > 0 {
             move = OptionExpiryTime.expectedMove(
@@ -300,16 +304,10 @@ extension OptionChainSnapshot {
             ).dollars
         }
         let isMoved = move != old.expectedMove
-        guard price != old.spot || days != old.dte || ranked != old.ivRank || implied != old.impliedVolatility || isMoved else { return self }
+        guard price != old.spot || days != old.dte || ranked != old.ivRank || implied != old.impliedVolatility || isMoved
+            || historicalVolatility != self.historicalVolatility else { return self }
         let rows = price == old.spot && !isMoved ? old.rows : old.rows.map { row in
-            OptionChainRow(
-                strike: row.strike,
-                call: row.call,
-                put: row.put,
-                spot: price,
-                expectedMove: move,
-                isAdjustedNonStandard: row.isAdjustedNonStandard
-            )
+            row.replacing(spot: price, expectedMove: move)
         }
         return OptionChainSnapshot(
             chain: OptionChain(
@@ -345,20 +343,29 @@ extension KeelStore {
     ) {
         guard let symbol, isStarted else {
             market.release(.optionChain)
+            market.release(.optionChainHead)
             return
         }
         var needs: Set<MarketNeed> = [.facts(symbol)]
+        var head: Set<MarketNeed> = []
         if let contract = brokerContract(forSymbol: symbol) {
-            needs.insert(.quote(contract))
+            head.insert(.quote(contract))
             if contract.isTradable {
                 needs.insert(.expirations(contract.symbol))
                 if contract.kind == .stock { needs.insert(.earnings(contract.symbol)) }
                 needs.insert(.volatility(contract, kind: .implied, lastDays: 252))
-                for id in expiryIds { needs.insert(.chain(contract.symbol, expiry: id)) }
+                // The same source as in the facts: IB's tick for it stops outside regular hours (`A93`).
+                needs.insert(.volatility(contract, kind: .realized, lastDays: 252))
+                for id in expiryIds {
+                    needs.insert(.chain(contract.symbol, expiry: id))
+                    // The header speaks of the options at the money, wherever the chain was scrolled to.
+                    if let option = optionAtTheMoney(of: contract, expiry: id) { head.insert(.quote(option)) }
+                }
                 for option in visibleContracts { needs.insert(.quote(option)) }
             }
         }
-        market.setNeeds(needs, for: .optionChain)
+        market.setNeeds(head, for: .optionChainHead)
+        market.setNeeds(needs.union(head), for: .optionChain)
     }
 }
 

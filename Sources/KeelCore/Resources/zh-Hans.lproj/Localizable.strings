@@ -1877,11 +1877,14 @@
 "options.figure.delta" = "Delta";
 "options.figure.theta" = "Theta";
 "options.figure.vega" = "Vega";
-"options.margin.ib" = "保证金：IB 保证金预览（IB Gateway 10.53 及以上）";
+"options.margin.ib" = "保证金：IB 预览";
 "options.margin.estimate" = "保证金：Keel 估算";
 "options.margin.needsGateway" = "保证金：Keel 估算。组合的 IB 预览需要 IB Gateway 10.53。较旧的版本显示 Keel 的估算。";
 "options.hours" = "常规时段，至美东 %@";
 "options.hours.single" = "单腿期权如需在延长时段也交易，请在下单窗口中打开。";
+"options.margin.needsGateway" = "保证金：Keel 估算。此 IB Gateway 不提供组合的预览。";
+"options.hours" = "常规时段，到美东 %@";
+"options.hours.single" = "如需在盘前盘后也交易单张合约，请在下单窗口中打开。";
 "options.payoff.expiry" = "到期时";
 "options.payoff.today" = "今天";
 "options.payoff.breakeven" = "盈亏平衡点 %@";
@@ -4476,7 +4479,7 @@
 "options.net.modelHelp" = "IB 的期权模型";
 "options.net.dayHelp" = "今日收盘前有效";
 "options.net.gtcHelp" = "成交或撤销前一直有效";
-"options.margin.help" = "组合的 IB 预览需要 IB Gateway 10.53。较旧的版本显示 Keel 的估算。";
+"options.margin.help" = "IB Gateway 能预览组合保证金时显示 IB 的数字，否则显示 Keel 的估算。";
 "options.leg.sharesHeld" = "股票（已持有）";
 /* A68: Charts, notifications and alerts like the prototype */
 "chartsPage.removeFromSet" = "从图表组中移除";
@@ -4906,3 +4909,8 @@
 "sent.preview.askAgain" = "重新查询";
 "sent.preview.nothingSent" = "没有发送任何订单。";
 "sent.review.withoutWord" = "IBKR 尚未确认这笔订单：%@。此处的订单将是第二笔。";
+/* A93 */
+"options.help.thirtyDays" = "按正股的 30 天隐含波动率计算：IB 还没有给出此到期日期权自身的数字。";
+"options.adjusted.notInStrategy" = "调整后的合约不能加入策略，只能单独交易。";
+"ticket.optionQuote.noteAdjusted" = "来自 IB。价格按每股计；这是调整后的合约，一张代表 %@ 股。";
+"peek.chart.payoffAdjusted" = "不画到期损益：调整后的合约交付的不是 100 股正股。";

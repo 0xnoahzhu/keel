@@ -97,3 +97,8 @@
 
 ## Added 2026-12-22, 23:50, the hours of an order
 - `design/docs/HOURS-SPEC.md` was written anew: three choices (Regular hours, Extended hours, 24/7) and a session for the weekend, as IBKR has them since 2026-12-17. The prototype in `design/mockup-src/` has them already, the app still has the four choices of before. `A51` changes them everywhere at once. A step before it leaves `TradingHoursChoice`, `SessionKind` and their sentences as they are, builds nothing new on Early and Early + Day, and does not take the difference between that page and the app for a fault.
+
+## Added 2026-12-23, options on a real connection (`A93`)
+- One volatility for an expiry: that of its own options at the money, as it is now; header, chip, band and payoff all take it. An expiry whose options have given none goes by the volatility of the stock for 30 days (tick 24, else IB's daily history), and its help tag says so. While neither is known, volatility and expected move are a dash and there is no band.
+- Adjusted option contracts: beside standard ones only those that the account holds or has an order for get a row, one of their own under the standard row of the same strike, with `Adj`. The others are left out. An expiry with nothing but adjusted contracts shows them all. An adjusted contract is no leg of a strategy; it is traded by itself.
+- The margin of a short option that Keel estimates: a long option of the same right that does not end before it, or whole lots of held shares, cover it; it then needs the width of the spread at most. A call and a put both sold without cover, and an adjusted contract, have a dash.

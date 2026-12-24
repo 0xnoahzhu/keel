@@ -61,6 +61,8 @@ public struct WireInstrument: Sendable, Hashable, Identifiable {
         public var strike: Double
         public var isCall: Bool
         public var volatility: Double
+        /// The shares behind one contract; not 100 for one that a split or a merger adjusted.
+        public var multiplier = 100.0
     }
 
     public var id: Int
@@ -85,6 +87,8 @@ public struct WireInstrument: Sendable, Hashable, Identifiable {
     public var averageVolume = 0.0
     public var impliedVolatility = 0.3
     public var historicalVolatility = 0.28
+    /// Whether IB has a volatility for its options: without it tick 24 and the figures of the option model do not come.
+    public var hasImpliedVolatility = true
     public var low52 = 0.0
     public var high52 = 0.0
     /// IB's level: above 2.5 at least 1,000 shares can be borrowed.
@@ -153,7 +157,7 @@ public struct WireInstrument: Sendable, Hashable, Identifiable {
             contract.set("lastTradeDateOrContractMonth", option.expiry)
             contract.set("strike", option.strike)
             contract.set("right", option.isCall ? "C" : "P")
-            contract.set("multiplier", 100.0)
+            contract.set("multiplier", option.multiplier)
         }
         return contract
     }
@@ -177,6 +181,8 @@ public struct WireChain: Sendable, Hashable {
     public var firstNumber: Int
     /// Contract numbers that do not follow the order, by local symbol.
     public var ownNumbers: [String: Int] = [:]
+    /// The volatility of a last trade date that has one of its own, as the week of the earnings has.
+    public var volatility: [String: Double] = [:]
 
     public var expirations: [String] { strikes.keys.sorted() }
 }
@@ -378,7 +384,7 @@ public struct WireScenario: Sendable {
     ) -> WireInstrument {
         // A smile: options away from the price cost a little more volatility.
         let away = log(strike / underlying.quote.last)
-        let volatility = WireNumber.rounded(underlying.impliedVolatility * (1 + 0.6 * away * away - 0.12 * away), 4)
+        let volatility = WireNumber.rounded((chain.volatility[expiry] ?? underlying.impliedVolatility) * (1 + 0.6 * away * away - 0.12 * away), 4)
         let terms = WireInstrument.Option(
             underlying: underlying.id, expiry: expiry, strike: strike, isCall: isCall, volatility: volatility
         )
@@ -462,8 +468,13 @@ public struct WireScenario: Sendable {
         let strike = contract.real("strike") ?? 0
         let right = contract.text("right").prefix(1)
         let wantedClass = contract.text("tradingClass")
-        guard wantedClass.isEmpty || wantedClass == chain.tradingClass else { return [] }
-        return chain.expirations.filter { $0.hasPrefix(wanted) }.flatMap { expiry in
+        let adjusted = instruments.values.filter { one in
+            guard let option = one.option, option.underlying == main.id, one.tradingClass != chain.tradingClass else { return false }
+            return option.expiry.hasPrefix(wanted) && (strike == 0 || option.strike == strike)
+                && (right.isEmpty || right == (option.isCall ? "C" : "P")) && (wantedClass.isEmpty || wantedClass == one.tradingClass)
+        }.sorted { $0.id < $1.id }
+        guard wantedClass.isEmpty || wantedClass == chain.tradingClass else { return adjusted }
+        return adjusted + chain.expirations.filter { $0.hasPrefix(wanted) }.flatMap { expiry in
             (chain.strikes[expiry] ?? []).filter { strike == 0 || $0 == strike }.flatMap { strike in
                 [true, false].filter { right.isEmpty || right == ($0 ? "C" : "P") }.compactMap {
                     option(main.symbol, expiry, strike, isCall: $0, at: now)

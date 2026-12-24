@@ -17,7 +17,7 @@ extension MockGateway {
     }
 
     private func worth(_ position: WirePosition, _ price: Double) -> Double {
-        let multiplier = market.instrument(position.conId)?.kind == .option ? 100.0 : 1.0
+        let multiplier = market.instrument(position.conId)?.option?.multiplier ?? 1.0
         return NSDecimalNumber(decimal: position.quantity).doubleValue * price * multiplier
     }
 
@@ -68,7 +68,7 @@ extension MockGateway {
     /// The day's profit in one instrument: what is held now and was traded today, against the close before.
     private func daily(_ conId: Int) -> Double {
         guard let instrument = market.instrument(conId, at: clock.now) else { return 0 }
-        let units = instrument.kind == .option ? 100.0 : 1.0
+        let units = instrument.option?.multiplier ?? 1.0
         let held = NSDecimalNumber(decimal: book.position(conId)?.quantity ?? 0).doubleValue
         var (traded, paid) = (0.0, 0.0)
         for fill in todaysFills where fill.conId == conId {

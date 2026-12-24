@@ -409,6 +409,9 @@ public final class OptionChainViewController: NSViewController {
         if ok {
             syncViews()
             scheduleComboPreviewIfNeeded()
+        } else {
+            // The cursor went there all the same: `B` and `S` trade the contract under it.
+            syncViews()
         }
         return ok
     }

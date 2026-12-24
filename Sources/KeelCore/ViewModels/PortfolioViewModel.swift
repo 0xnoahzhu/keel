@@ -2981,18 +2981,20 @@ extension KeelStore {
         case .costBasis:
             return (KeelFormat.decimal(row.costBasis, decimals: 2), .neutral)
         case .bid:
-            return (row.isOption ? dash : (row.bid.map { KeelFormat.price($0) } ?? dash), .neutral)
+            return (row.bid.map { KeelFormat.price($0, isOption: row.isOption) } ?? dash, .neutral)
         case .ask:
-            return (row.isOption ? dash : (row.ask.map { KeelFormat.price($0) } ?? dash), .neutral)
+            return (row.ask.map { KeelFormat.price($0, isOption: row.isOption) } ?? dash, .neutral)
         case .dayRange:
-            guard !row.isOption, let lo = row.dayLow, let hi = row.dayHigh else { return (dash, .neutral) }
-            let decimals = max(KeelFormat.priceDecimals(lo), KeelFormat.priceDecimals(hi))
+            guard let lo = row.dayLow, let hi = row.dayHigh else { return (dash, .neutral) }
+            let decimals = max(
+                KeelFormat.priceDecimals(lo, isOption: row.isOption), KeelFormat.priceDecimals(hi, isOption: row.isOption)
+            )
             return ("\(KeelFormat.decimal(lo, decimals: decimals)) \(dash) \(KeelFormat.decimal(hi, decimals: decimals))", .neutral)
         case .volume:
-            guard !row.isOption, let vol = row.volume else { return (dash, .neutral) }
+            guard let vol = row.volume else { return (dash, .neutral) }
             return (KeelFormat.volume(vol), .neutral)
         case .realizedToday:
-            guard !row.isOption, let real = row.realizedTodayPnL else { return (dash, .neutral) }
+            guard let real = row.realizedTodayPnL else { return (dash, .neutral) }
             return (KeelFormat.signed(real, decimals: 2), .forSignedNumber(real))
         case .betaWeightedDelta:
             return (row.betaWeightedDelta.map { "\(KeelFormat.decimal($0, decimals: 0)) SPY" } ?? dash, .neutral)
@@ -3344,8 +3346,8 @@ extension KeelStore {
                 isPartiallyFilled: isPartial,
                 fillProgressPercent: progressPct,
                 partialFillTooltip: isPartial ? localizer.format("portfolio.partialFillTip", KeelFormat.quantity(ord.filledQuantity), KeelFormat.quantity(ord.totalQuantity)) : nil,
-                priceCellText: formatOrderPriceCell(ord, quote: q),
-                distanceText: formatOrderDistanceCell(ord, quote: q),
+                priceCellText: formatOrderPriceCell(ord, quote: ownQuote(of: ord, underlying: q)),
+                distanceText: formatOrderDistanceCell(ord, quote: ownQuote(of: ord, underlying: q)),
                 distanceTooltip: desc.distanceText.isEmpty ? nil : phrases.text(desc.distanceText),
                 tifText: ord.tif.rawValue,
                 hoursBadgeText: desc.hoursMark.isEmpty ? nil : desc.hoursMark,
@@ -3604,10 +3606,15 @@ extension KeelStore {
         }
     }
 
+    /// The quote of what the order trades: that of the option itself, not of its stock (`A93`).
+    private func ownQuote(of order: Order, underlying: Quote?) -> Quote? {
+        order.contract.kind == .option && !order.isCombo ? quote(for: order.contract) : underlying
+    }
+
     private func formatOrderDistanceCell(_ order: Order, quote: Quote?) -> String {
         let dash = KeelFormat.emDash
-        // The price of an option or of a combination has nothing to do with the last price of the stock.
-        guard order.contract.kind != .option, !order.isCombo else { return dash }
+        // `quote` is that of the contract itself; the net price of a combination has none.
+        guard !order.isCombo else { return dash }
         let upper = order.orderType.uppercased()
         if ["MKT", "MTL", "MIDPRICE", "REL", "SNAP MID", "SNAP MKT", "MOC"].contains(upper) || (upper == "MKT" && order.tif == .opg) {
             return dash
@@ -4089,16 +4096,16 @@ extension KeelStore {
                 let spark = ChartGeometry.spark(
                     values: sparkPts, width: 202, height: 60, baseline: q?.previousClose, level: hasChart ? lvlPx : nil
                 )
-                let dist = formatOrderDistanceCell(ord, quote: q)
+                let dist = formatOrderDistanceCell(ord, quote: ownQuote(of: ord, underlying: q))
                 let sideBadge = localizer.string(ord.side == .buy ? "trade.buy" : "trade.sell")
                 let subDetail = phrases.tileDetail(of: ord, quote: q)
                 let stateTxt = phrases.text(desc.state)
                 let sentTip = orderSentence(ord, quote: q, now: nowRef)
                 let levelWord = (localizer.language == .english && !desc.tileFootLabel.isEmpty)
                     ? desc.tileFootLabel
-                    : formatOrderPriceCell(ord, quote: q)
+                    : formatOrderPriceCell(ord, quote: ownQuote(of: ord, underlying: q))
                 let levelTip = dist == KeelFormat.emDash ? levelWord
-                    : "\(levelWord): \(dist)\(q?.last.map { " (\(KeelFormat.price($0)))" } ?? "")"
+                    : "\(levelWord): \(dist)\(ownQuote(of: ord, underlying: q)?.last.map { " (\(KeelFormat.price($0, isOption: ord.contract.kind == .option)))" } ?? "")"
                 let workingRow = workingRows.first { $0.orderId == ord.id }
 
                 tiles.append(

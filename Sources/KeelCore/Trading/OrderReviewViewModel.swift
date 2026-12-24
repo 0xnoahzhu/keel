@@ -234,7 +234,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// Bid, ask and the rest below the chart of an option, as live as the head of the sheet.
     public var optionQuote: TicketOptionQuoteSection? {
         guard environment.contract.kind == .option else { return nil }
-        return TicketOptionQuoteSection(of: liveQuote, phrases: phrases, localizer: environment.localizer)
+        return TicketOptionQuoteSection(of: liveQuote, contract: environment.contract, phrases: phrases, localizer: environment.localizer)
     }
 
     // MARK: - Opening

@@ -306,7 +306,7 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
         return StrategyCalculator.evaluate(
             legs: legs,
             spot: spot,
-            iv: leadingChain?.impliedVolatility ?? averageVolatility ?? 0.3,
+            iv: workingVolatility ?? 0.3,
             dte: Double(leadingChain?.dte ?? 0),
             currentMinuteET: minuteNow,
             now: environment.now,
@@ -316,6 +316,11 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
 
     /// The minute of the day in New York, whose date the days of the chain are counted from.
     private var minuteNow: Int { EasternWallTime(date: environment.now).minuteOfDay }
+
+    /// The volatility of the expiry, else that of the legs. Nil while neither is known: then nothing is said about chances (`A93`).
+    private var workingVolatility: Double? {
+        leadingChain.flatMap { $0.impliedVolatility > 0 ? $0.impliedVolatility : nil } ?? averageVolatility
+    }
 
     /// The volatility of the legs, by their size. Nil when IBKR gives none.
     private var averageVolatility: Double? {
@@ -430,7 +435,8 @@ extension StrategyBuilderViewModel {
     /// one of the chain. Nil when the chain is too short to hold the legs apart.
     func legs(of template: StrategyTemplateId) -> [StrategyLeg]? {
         guard let chain, let expiryId else { return nil }
-        let strikes = chain.rows.map(\.strike)
+        let strikes = chain.rows.filter { !$0.isAdjustedNonStandard }.map(\.strike)
+        guard !strikes.isEmpty else { return nil }
         let found = StrategyCalculator.templates(
             symbol: environment.underlying.symbol,
             spot: chain.spot,
@@ -870,7 +876,10 @@ extension StrategyBuilderViewModel {
             figure(.largestProfit, isClosing ? KeelFormat.emDash : summary.unlimitedProfit ? unlimited : dollars(summary.maxProfit), .up),
             figure(.largestLoss, isClosing ? KeelFormat.emDash : summary.unlimitedLoss ? unlimited : dollars(summary.maxLoss), .down),
             figure(.breakevens, isClosing ? KeelFormat.emDash : points.isEmpty ? t("options.figure.noBreakeven") : points),
-            figure(.chance, isClosing ? KeelFormat.emDash : "\(KeelFormat.decimal(summary.probabilityOfProfit * 100, decimals: 0))%"),
+            figure(
+                .chance, isClosing || workingVolatility == nil
+                    ? KeelFormat.emDash : "\(KeelFormat.decimal(summary.probabilityOfProfit * 100, decimals: 0))%"
+            ),
             figure(.buyingPower, dollars(powerOfPreview ?? estimatedPower(summary))),
             figure(.delta, KeelFormat.signed(summary.delta, decimals: 1)),
             figure(.theta, KeelFormat.signed(summary.theta)),
@@ -963,7 +972,7 @@ extension StrategyBuilderViewModel {
     public func payoff(in box: ChartBox) -> StrategyPayoffSection? {
         guard let range = payoffRange, let summary, let spot, let chain = leadingChain else { return nil }
         let points = StrategyCalculator.payoff(
-            legs: calculatedLegs, spot: spot, iv: chain.impliedVolatility, dte: Double(chain.dte), currentMinuteET: minuteNow,
+            legs: calculatedLegs, spot: spot, iv: workingVolatility ?? 0.3, dte: Double(chain.dte), currentMinuteET: minuteNow,
             lowPrice: range.low, highPrice: range.high, sampleCount: 80, now: environment.now, schedule: environment.schedule
         )
         let geometry = ChartGeometry.payoff(points: points, box: box)

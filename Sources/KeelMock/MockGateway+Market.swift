@@ -201,7 +201,8 @@ extension MockGateway {
 
     /// The model ticks of an option: at its bid, its ask, its last price and at IB's own price.
     private func model(_ reqId: Int, _ instrument: WireInstrument, _ number: (Int) -> Int?) -> [WireMessage] {
-        guard let option = instrument.option, let underlying = market.instruments[option.underlying] else { return [] }
+        guard let option = instrument.option, let underlying = market.instruments[option.underlying],
+              underlying.hasImpliedVolatility else { return [] }
         let years = market.years(until: option.expiry, from: clock.now)
         let spot = underlying.quote.last
         return [(10, instrument.quote.bid), (11, instrument.quote.ask), (12, instrument.quote.last), (13, instrument.quote.last)].compactMap { tick, price in
@@ -266,7 +267,7 @@ extension MockGateway {
             size(30, Decimal(Int(volume / 130)))
         }
         if wants.contains(105) { size(87, Decimal(Int(instrument.averageVolume / 60))) }
-        if wants.contains(106) { generic(24, instrument.impliedVolatility) }
+        if wants.contains(106), instrument.hasImpliedVolatility { generic(24, instrument.impliedVolatility) }
         if wants.contains(165) {
             price(19, instrument.low52)
             price(20, instrument.high52)

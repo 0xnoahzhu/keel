@@ -611,7 +611,7 @@ public final class MarketHub {
         askingSurface = surface.rawValue
         defer { askingSurface = nil }
         reconcileAllNeeds(forceAfterReconnect: false)
-        claimLines(for: needs.subtracting(previous), isOrder: surface == .orderWindow)
+        claimLines(for: needs.subtracting(previous), isOrder: surface.keepsItsLines)
     }
 
     /// Releases all `MarketNeed`s held by `surface` (for example when `surface` is hidden or closed).
@@ -1255,7 +1255,7 @@ public final class MarketHub {
                 switch need {
                 case .quote(let c):
                     let best = symbolDirectory.knownContract(id: c.id) ?? c
-                    let isOrder = surface == .orderWindow || desiredByContractId[c.id]?.role == .order
+                    let isOrder = surface.keepsItsLines || desiredByContractId[c.id]?.role == .order
                     desiredByContractId[c.id] = (best, isOrder ? .order : .foreground)
                 case .alertQuote(let c):
                     let best = symbolDirectory.knownContract(id: c.id) ?? c
@@ -2881,7 +2881,10 @@ public final class MarketHub {
     private func registerOptionChainContracts(from snapshot: OptionChainSnapshot, asOf: Date) {
         let expiry = MarketNeed.cleanExpiry(snapshot.expiryId)
         guard expiry.count == 8 else { return }
-        for row in snapshot.rows where !row.isAdjustedNonStandard {
+        for contract in snapshot.rows.flatMap({ [$0.callContract, $0.putContract].compactMap { $0 } }) {
+            symbolDirectory.registerContract(contract, asOf: asOf)
+        }
+        for row in snapshot.rows where !row.isAdjustedNonStandard && row.callContract == nil && row.putContract == nil {
             if let call = try? Contract.option(
                 underlying: snapshot.symbol,
                 expiry: expiry,
@@ -2954,23 +2957,17 @@ public final class MarketHub {
     }
 
     private func updateCachedChainWithOptionQuote(contractId: String, quote: Quote, asOf: Date) {
-        guard let optContract = symbolDirectory.knownContract(id: contractId),
-              let spec = optContract.option,
-              spec.multiplier == 100 else {
-            return
-        }
+        guard let optContract = symbolDirectory.knownContract(id: contractId), let spec = optContract.option else { return }
         let key = OptionChainKey(symbol: optContract.symbol, expiry: spec.expiry)
         guard case .ready(let snap, _) = chainReadings[key] else { return }
         // One row changes. The chain of a busy expiry has hundreds of them.
-        guard let place = snap.rows.firstIndex(where: { !$0.isAdjustedNonStandard && abs($0.strike - spec.strike) < 1e-6 }) else { return }
+        guard let place = snap.chain.index(of: optContract) else { return }
         let row = snap.rows[place]
-        let updated = OptionChainRow(
-            strike: row.strike,
-            call: spec.right == .call ? Self.mergingQuote(quote, into: row.call, asOf: asOf) : row.call,
-            put: spec.right == .put ? Self.mergingQuote(quote, into: row.put, asOf: asOf) : row.put,
+        let updated = row.replacing(
+            call: spec.right == .call ? Self.mergingQuote(quote, into: row.call, asOf: asOf) : nil,
+            put: spec.right == .put ? Self.mergingQuote(quote, into: row.put, asOf: asOf) : nil,
             spot: snap.spot,
-            expectedMove: snap.expectedMove,
-            isAdjustedNonStandard: row.isAdjustedNonStandard
+            expectedMove: snap.expectedMove
         )
         guard updated != row else { return }
         var updatedRows = snap.rows
@@ -3001,19 +2998,17 @@ public final class MarketHub {
     }
 
     private func updateCachedChainWithOptionGreeks(contract: Contract, greeks: OptionGreeks, asOf: Date) {
-        guard let spec = contract.option, spec.multiplier == 100 else { return }
+        guard let spec = contract.option else { return }
         let key = OptionChainKey(symbol: contract.symbol, expiry: spec.expiry)
         guard case .ready(let snap, _) = chainReadings[key] else { return }
         // One row changes. The chain of a busy expiry has hundreds of them.
-        guard let place = snap.rows.firstIndex(where: { !$0.isAdjustedNonStandard && abs($0.strike - spec.strike) < 1e-6 }) else { return }
+        guard let place = snap.chain.index(of: contract) else { return }
         let row = snap.rows[place]
-        let updated = OptionChainRow(
-            strike: row.strike,
-            call: spec.right == .call ? Self.mergingGreeks(greeks, into: row.call) : row.call,
-            put: spec.right == .put ? Self.mergingGreeks(greeks, into: row.put) : row.put,
+        let updated = row.replacing(
+            call: spec.right == .call ? Self.mergingGreeks(greeks, into: row.call) : nil,
+            put: spec.right == .put ? Self.mergingGreeks(greeks, into: row.put) : nil,
             spot: snap.spot,
-            expectedMove: snap.expectedMove,
-            isAdjustedNonStandard: row.isAdjustedNonStandard
+            expectedMove: snap.expectedMove
         )
         guard updated != row else { return }
         var updatedRows = snap.rows
@@ -3050,7 +3045,7 @@ public final class MarketHub {
     }
 
     /// `asOf`: when the quote was the price of the moment.
-    private static func mergingQuote(_ quote: Quote, into leg: OptionChainQuote, asOf: Date) -> OptionChainQuote {
+    nonisolated static func mergingQuote(_ quote: Quote, into leg: OptionChainQuote, asOf: Date) -> OptionChainQuote {
         // Until its line has told bid and ask, the row keeps what it had. From then on a price that is gone is gone.
         let keeps = quote.awaitsPrices
         return OptionChainQuote(

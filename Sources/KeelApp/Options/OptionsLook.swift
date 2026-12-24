@@ -1,4 +1,5 @@
 import AppKit
+import KeelCore
 import KeelUI
 
 /// Colors and small controls of the option chain and of the strategy builder, which draw their buttons, tags and cards
@@ -116,5 +117,20 @@ enum OptionsLook {
                 isWrapped: true
             ))
         }
+    }
+}
+
+extension OptionsLook {
+    /// The strike stays whole: in a narrow column the tags give up their margins, then their place. `Adj` is the last to go: it
+    /// tells the row from the standard one of the same strike (`A93`).
+    static func tagsThatFit(_ all: [OptionStrikeTag], room: CGFloat) -> (tags: [(tag: OptionStrikeTag, width: CGFloat)], gap: CGFloat) {
+        func total(_ tags: [(tag: OptionStrikeTag, width: CGFloat)], _ gap: CGFloat) -> CGFloat { tags.reduce(0) { $0 + $1.width + gap } }
+        let whole = all.map { (tag: $0, width: tagWidth($0.text)) }
+        if total(whole, 4) <= room { return (whole, 4) }
+        var tight = all.map { (tag: $0, width: KeelTypography.measureSingleLine($0.text, font: tagFont).width + 2) }
+        while !tight.isEmpty, total(tight, 2) > room {
+            tight.remove(at: tight.lastIndex { $0.tag.id != .adjusted } ?? tight.count - 1)
+        }
+        return (tight, 2)
     }
 }

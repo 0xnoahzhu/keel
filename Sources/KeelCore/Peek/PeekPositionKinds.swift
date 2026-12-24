@@ -235,26 +235,7 @@ public enum PeekPositionKinds: Sendable {
         let regLow = q.low ?? .nan
         let regHigh = q.high ?? .nan
 
-        let orderFact: PeekFactRowViewModel
-        if let ord = firstOrder {
-            let extraSuffix = workingOrders.count > 1 ? " +\(workingOrders.count - 1)" : ""
-            let chipText = "\(orderTitle(ord)) \u{00D7} \(KeelFormat.quantity(ord.remainingQuantity))\(extraSuffix)"
-            orderFact = PeekStageBuilder.chipFact(
-                id: "f-ord",
-                label: workingOrders.count > 1 ? "Orders" : "Order",
-                text: chipText,
-                tone: .accent,
-                iconName: ord.side == .sell ? "arrow-down-right" : "arrow-up-right"
-            )
-        } else {
-            orderFact = PeekStageBuilder.textFact(
-                id: "f-ord",
-                label: "Order",
-                value: "None working",
-                tone: .muted,
-                riseAndFall: context.riseAndFall
-            )
-        }
+        let orderFact = PeekStageBuilder.orderFact(workingOrders, riseAndFall: context.riseAndFall)
 
         let overviewFacts = PeekStageBuilder.placeFactTooltips([
             PeekStageBuilder.textFact(
@@ -357,31 +338,7 @@ public enum PeekPositionKinds: Sendable {
             PeekDetailGroupViewModel(id: "g-pos", title: "Position", rows: posRows)
         ] + (context.dilutedCost.map { [PeekDetailGroupViewModel($0)] } ?? []) + [quoteGroup]
 
-        for (idx, ord) in workingOrders.enumerated() {
-            let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: context.clock.timestamp))
-            let placedDate = context.orderPlacedAtById[ord.id]
-            let placedText: String
-            if let placedDate {
-                let wall = EasternWallTime(date: placedDate)
-                let dayPrefix = wall.calendarDate == context.clock.calendarDate ? "Today" : wall.calendarDate.shortLabel
-                placedText = "\(dayPrefix) \(KeelFormat.timeOfDay(minute: wall.minuteOfDay)) \u{00B7} IB id \(ord.orderId)"
-            } else {
-                placedText = "IB id \(ord.orderId)"
-            }
-            let grpTitle = workingOrders.count > 1 ? "Order \(idx + 1) of \(workingOrders.count)" : "Order on this position"
-            detailGroups.append(
-                PeekDetailGroupViewModel(
-                    id: "g-ord-\(ord.id)",
-                    title: grpTitle,
-                    rows: [
-                        PeekStageBuilder.textFact(id: "do-s-\(ord.id)", label: "Order", value: PeekStageBuilder.nonBreakingClockAndParens(context.orderSentence(ord, quote: q, schedule: .schedule(for: ord.contract))), isWide: true, isTall: true),
-                        PeekStageBuilder.textFact(id: "do-st-\(ord.id)", label: "State", value: desc.state),
-                        PeekStageBuilder.textFact(id: "do-id-\(ord.id)", label: "Order id", value: placedText),
-                        PeekStageBuilder.textFact(id: "do-n-\(ord.id)", label: "Note", value: desc.stateNote, isWide: true, isTall: true)
-                    ]
-                )
-            )
-        }
+        detailGroups += context.orderGroups(workingOrders, quote: q)
 
         let yearRange = context.week52Range(sym, quote: q)
         let earnText: String
@@ -589,20 +546,22 @@ public enum PeekPositionKinds: Sendable {
         let row = context.positionRowsById[position.id]
         let mark = row?.lastPrice ?? position.marketPrice ?? .nan
         let chain = context.market.chain(und, expiry: expiryCode).value?.chain
-        let chainRow = chain?.rows.first { abs($0.strike - strike) < 1e-6 }
-        let chainQuote = isPut ? chainRow?.put : chainRow?.call
-        let optBid = chainQuote?.bid ?? .nan
-        let optAsk = chainQuote?.ask ?? .nan
-        let optLast = chainQuote?.last ?? .nan
-        let optIV = chainQuote?.impliedVolatility ?? position.greeks?.impliedVolatility
-        let undIV = chain.map(\.impliedVolatility).flatMap { $0 > 0 ? $0 : nil } ?? q.optionImpliedVolatility ?? inst?.impliedVolatility
-        let optVol = chainQuote?.volume
-        let optOI = chainQuote?.openInterest
+        // The option has a line of its own since Keel knows the position; the chain fills in what that one lacks (`A93`).
+        let own = context.market.optionQuote(position.contract).value
+        let chainQuote = chain?.quote(of: position.contract)
+        let optBid = own?.bid ?? chainQuote?.bid ?? .nan
+        let optAsk = own?.ask ?? chainQuote?.ask ?? .nan
+        let optLast = own?.last ?? chainQuote?.last ?? .nan
+        let optIV = own?.greeks?.impliedVolatility ?? chainQuote?.impliedVolatility ?? position.greeks?.impliedVolatility
+        let workingOrders = context.openOrders.filter { $0.status.isWorking && $0.contract.id == position.contract.id }
+        let undIV = context.market.chain(und, expiry: expiryCode).value?.ownVolatility(spot: q.last) ?? q.optionImpliedVolatility ?? inst?.impliedVolatility
+        let optVol = own?.volume ?? chainQuote?.volume
+        let optOI = own?.openInterest ?? chainQuote?.openInterest
 
-        let delta = position.greeks?.delta ?? chainQuote?.delta ?? .nan
-        let gamma = position.greeks?.gamma ?? chainQuote?.gamma ?? .nan
-        let theta = position.greeks?.theta ?? chainQuote?.theta ?? .nan
-        let vega = position.greeks?.vega ?? chainQuote?.vega ?? .nan
+        let delta = position.greeks?.delta ?? own?.greeks?.delta ?? chainQuote?.delta ?? .nan
+        let gamma = position.greeks?.gamma ?? own?.greeks?.gamma ?? chainQuote?.gamma ?? .nan
+        let theta = position.greeks?.theta ?? own?.greeks?.theta ?? chainQuote?.theta ?? .nan
+        let vega = position.greeks?.vega ?? own?.greeks?.vega ?? chainQuote?.vega ?? .nan
 
         let posDelta = delta * Double(position.quantity) * Double(mult)
         let posTheta = theta * Double(position.quantity) * Double(mult)
@@ -759,13 +718,16 @@ public enum PeekPositionKinds: Sendable {
                 decimals: 2,
                 riseAndFall: context.riseAndFall
             ),
-            PeekStageBuilder.textFact(
-                id: "f-delta",
-                label: "Delta",
-                value: "\(KeelFormat.signed(posDelta, decimals: 0)) shares",
-                note: "of \(und)",
-                tooltip: "Behaves like \(KeelFormat.decimal(posDelta, decimals: 0)) \(und) shares now: delta \(KeelFormat.decimal(delta, decimals: 2)) a contract, from IB"
-            ),
+            // The room is for four facts. The delta stands in the details, too, so it gives way to a working order (`A93`).
+            workingOrders.isEmpty
+                ? PeekStageBuilder.textFact(
+                    id: "f-delta",
+                    label: "Delta",
+                    value: "\(KeelFormat.signed(posDelta, decimals: 0)) shares",
+                    note: "of \(und)",
+                    tooltip: "Behaves like \(KeelFormat.decimal(posDelta, decimals: 0)) \(und) shares now: delta \(KeelFormat.decimal(delta, decimals: 2)) a contract, from IB"
+                )
+                : PeekStageBuilder.orderFact(workingOrders, riseAndFall: context.riseAndFall),
             closeCostFact
         ])
 
@@ -860,6 +822,7 @@ public enum PeekPositionKinds: Sendable {
             ),
             PeekDetailGroupViewModel(id: "g-expiry", title: "Expiry and assignment", rows: expiryRows)
         ]
+        detailGroups.insert(contentsOf: context.orderGroups(workingOrders, quote: q), at: 1)
 
         if let alert = matchingAlert {
             detailGroups.append(
@@ -926,7 +889,7 @@ public enum PeekPositionKinds: Sendable {
 
         let footText: String
         if let pinRisk {
-            footText = pinRisk.text
+            footText = EngineText(localizer: context.localizer, now: context.clock.timestamp).risk(pinRisk).text
         } else if isShort {
             footText = "\(isPut ? "Below " : "Above ")\(strikeText) at the \(expShort) close: assigned \(sharesText) \(und) for \(assignmentNotionalText)."
         } else {

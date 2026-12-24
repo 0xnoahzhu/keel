@@ -1138,8 +1138,7 @@ extension KeelStore {
         let listed = market.expirations(contract.symbol)
         // The broker does not wait for the history of the volatility: the figures that need it follow here (`A82`).
         let volatility = newestVolatility(of: contract, kind: .implied)
-        let expirations = (listed.value?.sorted { $0.tradeDate < $1.tradeDate } ?? trading.expirations[contract.symbol] ?? [])
-            .map { $0.counted(at: now, spot: spot, volatility: volatility) }
+        var expirations = listed.value?.sorted { $0.tradeDate < $1.tradeDate } ?? trading.expirations[contract.symbol] ?? []
         let sample = expirations.first.flatMap { expiry in
             try? Contract.option(
                 underlying: contract.symbol, expiry: expiry.id, strike: expiry.strikes.first ?? 100, right: .call,
@@ -1154,13 +1153,23 @@ extension KeelStore {
             if let error = reading.error, chains[expiry.id] == nil { refusals[expiry.id] = refusalText(for: error) }
         }
         let history = market.volatility(contract, kind: .implied).value?.map(\.value) ?? []
+        let realized = newestVolatility(of: contract, kind: .realized)
+        // An expiry whose options have a volatility of their own goes by it, everywhere; the others by that for 30 days (`A93`).
+        let own = Set(chains.filter { $0.value.ownVolatility(spot: spot) != nil }.keys)
         chains = chains.mapValues { snapshot in
             snapshot.atThisMoment(
                 spot: spot,
                 now: now,
                 rank: BarStatistics.ivRank(values: history),
-                volatility: volatility
+                volatility: volatility,
+                historicalVolatility: realized
             )
+        }
+        expirations = expirations.map { expiry in
+            guard let chain = chains[expiry.id], chain.impliedVolatility > 0 else {
+                return expiry.counted(at: now, spot: spot, newest: volatility)
+            }
+            return expiry.counted(at: now, spot: chain.spot, newest: chain.impliedVolatility)
         }
         var environment = OptionChainEnvironment(
             underlying: contract,
@@ -1185,6 +1194,7 @@ extension KeelStore {
         environment.expirationsRefusal = expirations.isEmpty ? listed.error.map { refusalText(for: $0) } : nil
         environment.chainRefusals = refusals
         environment.earnings = market.facts(contract.symbol).value?.earnings
+        environment.expiriesOnThirtyDays = Set(expirations.map(\.id)).subtracting(own)
         environment.isVolatilityRanked = BarStatistics.ivRank(values: history) != nil
         environment.priceRules = trading.facts.values.reduce(into: [:]) { rules, facts in
             if facts.contract.symbol == contract.symbol { rules[facts.contract.id] = facts.priceIncrementRule }
@@ -1227,7 +1237,8 @@ extension KeelStore {
                 expiryCode: option.expiry,
                 strike: option.strike,
                 right: option.right,
-                focusAskSide: held < 0
+                focusAskSide: held < 0,
+                tradingClass: option.tradingClass
             )
         }
         await selectSymbol(symbol, page: .trade, tradeSubView: .optionChain)

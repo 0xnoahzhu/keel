@@ -888,6 +888,7 @@ public enum PortfolioCalculator: Sendable {
             let lastPrice: Double?
             let underlyingLastPrice: Double?
             let underlyingQuote: Quote?
+            let optionQuote: Quote?
             let activeGreeks: OptionGreeks?
             let changePercent: Double?
             let costBasis: Double
@@ -909,6 +910,7 @@ public enum PortfolioCalculator: Sendable {
             let orderLegs: PositionOrderLegs
         }
 
+        let shortOptions = ShortOptionCover(positions: positions)
         var partials: [PartialRow] = []
         partials.reserveCapacity(positions.count)
 
@@ -1075,11 +1077,8 @@ public enum PortfolioCalculator: Sendable {
             let estMaintMargin: Double?
             if isOpt {
                 if position.quantity < 0 {
-                    if let spot = underlyingLast {
-                        estMaintMargin = cleanDecimal(abs(unitCount) * spot * 0.20, decimals: 2)
-                    } else {
-                        estMaintMargin = nil
-                    }
+                    estMaintMargin = shortOptions.needs[position.id]?.margin(spot: underlyingLast, nakedShare: 0.20)
+                        .map { cleanDecimal($0, decimals: 2) }
                 } else {
                     estMaintMargin = 0.0
                 }
@@ -1150,6 +1149,7 @@ public enum PortfolioCalculator: Sendable {
                     lastPrice: lastPrice,
                     underlyingLastPrice: underlyingLast,
                     underlyingQuote: underlyingQuote,
+                    optionQuote: optionQuote,
                     activeGreeks: activeGreeks,
                     changePercent: changePercent,
                     costBasis: costBasis,
@@ -1209,7 +1209,7 @@ public enum PortfolioCalculator: Sendable {
             } else {
                 pctNetLiq = nil
             }
-            let q = p.position.contract.kind == .option ? nil : p.underlyingQuote
+            let q = p.position.contract.kind == .option ? p.optionQuote : p.underlyingQuote
             let delayed = (p.underlyingQuote?.feedKind.isDelayed == true)
 
             return PositionRow(

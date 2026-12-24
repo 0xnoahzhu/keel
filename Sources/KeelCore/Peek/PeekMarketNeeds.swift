@@ -97,23 +97,28 @@ extension KeelStore {
             case .details:
                 needs.add(symbol, [.today, .daily])
                 needs.addEarnings(symbol)
+                needs.addVolatility(symbol)
             case .book: needs.addBook(symbol)
             case .news: needs.addNews(symbol, isOwnEmpty: hasNoOwnPeekHeadlines(symbol))
             }
 
         case .symbol(let symbol):
             switch peekState.preferredTab {
-            case .overview: needs.add(symbol, [rangeSeries(range), .daily])
+            case .overview:
+                needs.add(symbol, [rangeSeries(range), .daily])
+                needs.addVolatility(symbol)
             case .details:
                 needs.add(symbol, [.today, .daily])
                 needs.addEarnings(symbol)
+                needs.addVolatility(symbol)
             case .book: needs.addBook(symbol)
             case .news: needs.addNews(symbol, isOwnEmpty: hasNoOwnPeekHeadlines(symbol))
             }
 
         case .optionPosition(let id, let symbol):
             needs.add(symbol, peekState.preferredTab == .details ? [] : [rangeSeries(range)])
-            if let option = positions.first(where: { $0.id == id })?.contract.option {
+            if let contract = positions.first(where: { $0.id == id })?.contract, let option = contract.option {
+                needs.addOption(contract)
                 needs.addChain(symbol, expiry: option.expiry)
             }
 
@@ -121,6 +126,7 @@ extension KeelStore {
             let showsPrice = peekState.contractPictureMode == .price && peekState.preferredTab != .details
             needs.add(contract.symbol, showsPrice ? [.today] : [])
             if let option = contract.option {
+                needs.addOption(contract)
                 needs.addChain(contract.symbol, expiry: option.expiry)
             }
 
@@ -277,6 +283,19 @@ private struct PeekNeedBuilder {
         if isOwnEmpty {
             needs.insert(.headlines(symbol: nil, limit: PeekStageBuilder.newsLimit))
         }
+    }
+
+    /// The option's own line (`A93`). The past has no quotes of options.
+    mutating func addOption(_ contract: Contract) {
+        guard replayDate == nil else { return }
+        needs.insert(.quote(contract))
+    }
+
+    /// The volatility of 30 days, from the same history as the facts of Trade: IB's tick for the historical one stops outside
+    /// regular hours (`A93`).
+    mutating func addVolatility(_ rawSymbol: String) {
+        guard replayDate == nil, let contract = contract(PeekBuildContext.normalized(rawSymbol)), contract.isTradable else { return }
+        needs.insert(.volatility(contract, kind: .realized, lastDays: 252))
     }
 
     mutating func addChain(_ rawSymbol: String, expiry: String) {

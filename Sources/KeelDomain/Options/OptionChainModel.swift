@@ -521,6 +521,12 @@ public struct OptionChainRow: Sendable, Hashable, Codable {
     public let isPutInTheMoney: Bool
     public let isInsideExpectedMove: Bool
     public let isAdjustedNonStandard: Bool
+    /// Which contracts the two sides are, where the broker said so (`A93`). Quotes find their row by them.
+    public let callContract: Contract?
+    public let putContract: Contract?
+    /// What the row is called by in the table: its strike, and for an adjusted contract beside the standard ones the next number
+    /// above it (`beside`), so that two rows of one strike are two rows.
+    public let place: Double
 
     public init(
         strike: Double,
@@ -528,14 +534,21 @@ public struct OptionChainRow: Sendable, Hashable, Codable {
         put: OptionChainQuote,
         spot: Double,
         expectedMove: Double,
-        isAdjustedNonStandard: Bool = false
+        isAdjustedNonStandard: Bool = false,
+        callContract: Contract? = nil,
+        putContract: Contract? = nil,
+        place: Double? = nil
     ) {
+        self.callContract = callContract
+        self.putContract = putContract
+        self.place = place ?? strike
         self.strike = strike
         self.call = call
         self.put = put
         self.isCallInTheMoney = strike < spot
         self.isPutInTheMoney = strike > spot
-        self.isInsideExpectedMove = abs(strike - spot) <= expectedMove + 1e-9
+        // No known move has no band, not one around the price itself.
+        self.isInsideExpectedMove = expectedMove > 0 && abs(strike - spot) <= expectedMove + 1e-9
         self.isAdjustedNonStandard = isAdjustedNonStandard
     }
 
@@ -554,6 +567,7 @@ public struct OptionChain: Sendable, Hashable, Codable {
     public let expiryLabel: String
     public let dte: Int
     public let spot: Double
+    /// The volatility at the money, `0` as long as IBKR gave none; then the expected move is `0` too, and both are a dash.
     public let impliedVolatility: Double
     public let ivRank: Int
     public let ivRankBand: IVRankBand
@@ -595,8 +609,8 @@ public struct OptionChain: Sendable, Hashable, Codable {
         if let atmIndex, rows.indices.contains(atmIndex) {
             self.atmIndex = atmIndex
         } else if !rows.isEmpty {
-            var best = 0
-            for i in 1..<rows.count {
+            var best = rows.firstIndex { !$0.standsBeside } ?? 0
+            for i in 1..<rows.count where !rows[i].standsBeside {
                 if abs(rows[i].strike - spot) < abs(rows[best].strike - spot) {
                     best = i
                 }
@@ -649,7 +663,7 @@ public struct OptionChain: Sendable, Hashable, Codable {
 
     /// Looks up a single `(strike, right)` option quote on this chain.
     public func quote(strike: Double, right: OptionRight) -> OptionChainQuote? {
-        guard let row = rows.first(where: { abs($0.strike - strike) < 1e-6 }) else {
+        guard let row = rows.first(where: { !$0.standsBeside && abs($0.strike - strike) < 1e-6 }) else {
             return nil
         }
         return right == .call ? row.call : row.put
@@ -806,6 +820,9 @@ extension OptionChainRow {
         isPutInTheMoney = row.isPutInTheMoney
         isInsideExpectedMove = row.isInsideExpectedMove
         isAdjustedNonStandard = row.isAdjustedNonStandard
+        callContract = row.callContract
+        putContract = row.putContract
+        place = row.place
     }
 }
 

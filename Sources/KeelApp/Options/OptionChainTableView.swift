@@ -953,22 +953,12 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
         strikeFont: NSFont
     ) {
         let strikeTextW = KeelTypography.measureSingleLine(row.strikeText, font: strikeFont).width
-        let tagTextWidths = row.tags.map { KeelTypography.measureSingleLine($0.text, font: OptionsLook.tagFont).width }
-        // The strike stays whole: in a narrow column the tags give up their margins, then their place.
-        var tagWidths = row.tags.map { OptionsLook.tagWidth($0.text) }
-        var gap: CGFloat = 4
-        func tagsWidth() -> CGFloat { tagWidths.reduce(0, +) + CGFloat(tagWidths.count) * gap }
-        let tagRoom = strikeR.width - 9 - strikeTextW
-        if tagsWidth() > tagRoom {
-            tagWidths = tagTextWidths.map { $0 + 2 }
-            gap = 2
-            while !tagWidths.isEmpty, tagsWidth() > tagRoom { tagWidths.removeLast() }
-        }
-        let totalTagsW = tagsWidth()
+        let (tags, gap) = OptionsLook.tagsThatFit(row.tags, room: strikeR.width - 9 - strikeTextW)
+        let totalTagsW = tags.reduce(0) { $0 + $1.width + gap }
         let totalW = totalTagsW + strikeTextW
         var cursorX = max(strikeR.minX + 5, strikeR.midX - totalW * 0.5)
 
-        for (tag, tw) in zip(row.tags, tagWidths) {
+        for (tag, tw) in tags {
             let th = OptionsLook.tagHeight
             let tagR = CGRect(x: cursorX, y: strikeR.midY - th * 0.5, width: tw, height: th)
 
@@ -1000,7 +990,8 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
             row.strikeText,
             in: textR,
             font: strikeFont,
-            color: theme.text,
+            // Beside a preview the column has no room for `Adj`: the strike has its color then.
+            color: row.tags.last?.id == .adjusted && tags.last?.tag.id != .adjusted ? theme.warning : theme.text,
             alignment: .left
         )
     }

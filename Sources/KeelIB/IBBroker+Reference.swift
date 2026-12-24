@@ -339,23 +339,35 @@ extension IBBroker {
         let market = await marketLevel(of: listing)
 
         var pairs: [Double: (call: Contract?, put: Contract?)] = [:]
-        for contract in contracts {
+        let own = ownContractIds()
+        // Without a standard contract the adjusted ones are the chain.
+        let hasStandard = contracts.contains { !Self.isAdjusted($0) }
+        for contract in contracts where !hasStandard || !Self.isAdjusted(contract) {
             guard let option = contract.option else { continue }
             if option.right == .call { pairs[option.strike, default: (nil, nil)].call = contract }
             else { pairs[option.strike, default: (nil, nil)].put = contract }
         }
+        // Beside them only what is held or ordered gets a row, and it is one of its own (`A93`).
+        let adjusted = contracts.filter { contract in
+            guard let option = contract.option, Self.isAdjusted(contract), own.contains(contract.id) else { return false }
+            let pair = pairs[option.strike]
+            return (option.right == .call ? pair?.call : pair?.put)?.id != contract.id
+        }
         let strikes = pairs.keys.sorted()
         let center = strikes.indices.min { abs(strikes[$0] - market.spot) < abs(strikes[$1] - market.spot) } ?? 0
         let near = strikes[max(0, center - Self.quotedStrikesEachSide)...min(strikes.count - 1, center + Self.quotedStrikesEachSide)]
-        let own = ownContractIds()
+        let listed = strikes.flatMap { [pairs[$0]?.call, pairs[$0]?.put].compactMap { $0 } }
         let wanted = near.flatMap { [pairs[$0]?.call, pairs[$0]?.put].compactMap { $0 } }
-            + contracts.filter { own.contains($0.id) && !near.contains($0.option?.strike ?? 0) }
+            + listed.filter { own.contains($0.id) && !near.contains($0.option?.strike ?? 0) } + adjusted
         let quotes = await oneTimeQuotes(of: wanted)
 
         let schedule = await self.schedule(for: listing)
         let now = clock.now
         let atmQuote = pairs[strikes[center]]?.call.flatMap { quotes[$0.id] }
-        let volatility = atmQuote?.greeks?.impliedVolatility ?? market.volatility
+        // The volatility of this expiry and no other: where its options give none the chain says so with 0, and the app takes the
+        // figure for 30 days, as it stands then (`A93`).
+        let volatility = atmQuote?.greeks?.impliedVolatility
+            ?? pairs[strikes[center]]?.put.flatMap { quotes[$0.id]?.greeks?.impliedVolatility } ?? 0
         let summary = summary(
             of: day, now: now, market: (market.spot, volatility), schedule: schedule
         )
@@ -372,12 +384,24 @@ extension IBBroker {
                 isAdjustedNonStandard: contract.map { Self.isAdjusted($0) } ?? false
             )
         }
-        let rows = strikes.map { strike in
+        func row(_ strike: Double, _ call: Contract?, _ put: Contract?, at place: Double) -> OptionChainRow {
             OptionChainRow(
-                strike: strike, call: side(pairs[strike]?.call), put: side(pairs[strike]?.put), spot: market.spot,
-                expectedMove: summary.expectedMove, isAdjustedNonStandard: pairs[strike]?.call.map(Self.isAdjusted) ?? false
+                strike: strike, call: side(call), put: side(put), spot: market.spot, expectedMove: summary.expectedMove,
+                isAdjustedNonStandard: (call ?? put).map(Self.isAdjusted) ?? false, callContract: call, putContract: put, place: place
             )
         }
+        var rows = strikes.map { row($0, pairs[$0]?.call, pairs[$0]?.put, at: $0) }
+        var lastPlace: [Double: Double] = [:]
+        for (_, contracts) in Dictionary(grouping: adjusted, by: { "\($0.option?.strike ?? 0) \($0.option?.tradingClass ?? "")" })
+            .sorted(by: { $0.key < $1.key }) {
+            guard let strike = contracts.first?.option?.strike else { continue }
+            let place = (lastPlace[strike] ?? strike).nextUp
+            lastPlace[strike] = place
+            rows.append(row(
+                strike, contracts.first { $0.option?.right == .call }, contracts.first { $0.option?.right == .put }, at: place
+            ))
+        }
+        rows.sort { $0.place < $1.place }
         // Far from the price an expiration has wider steps: those around it are the ones people speak of.
         let step = zip(near.dropFirst(), near).map { $0 - $1 }.min() ?? 1
         return OptionChainSnapshot(
@@ -430,11 +454,10 @@ extension IBBroker {
     }
 
     private static func isAdjusted(_ contract: Contract) -> Bool {
-        guard let option = contract.option else { return false }
-        return option.multiplier != 100 || option.tradingClass.map { $0 != contract.symbol.filter { $0 != " " } } ?? false
+        contract.isAdjustedOption
     }
 
-    /// Every option of one expiration.
+    /// Every option of one expiration, the adjusted ones too.
     private func contracts(of listing: Contract, expiring day: TradeDate) async throws -> [Contract] {
         let key = "\(listing.symbol)-\(day.yyyymmdd)"
         if let known = chains[key] { return known }
@@ -455,11 +478,8 @@ extension IBBroker {
             book.learn(contract, details: answer.contractDetails)
             contracts.append(contract)
         }
-        // An adjusted class with the same strikes would hide the standard one.
-        let standard = contracts.filter { !Self.isAdjusted($0) }
-        let result = standard.isEmpty ? contracts : standard
-        chains[key] = result
-        return result
+        chains[key] = contracts
+        return contracts
     }
 
     /// A one-time quote.

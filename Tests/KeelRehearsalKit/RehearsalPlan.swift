@@ -24,6 +24,8 @@ package struct RehearsalPlan: Sendable {
         case old
         /// Nobody listens.
         case shut
+        /// The account holds two adjusted calls of AAPL, at a strike that has a standard one too (`A93`).
+        case adjusted
     }
 
     package struct Mistake: Error, Equatable {
@@ -84,10 +86,23 @@ package struct RehearsalPlan: Sendable {
         if words.contains(.noprices) || words.contains(.delayed) {
             for id in scenario.instruments.keys { scenario.instruments[id]?.access = words.contains(.noprices) ? .none : .delayed }
         }
+        if words.contains(.adjusted) { Self.holdAdjusted(in: &scenario) }
         let gateway = MockGateway(scenario, serverVersion: words.contains(.old) ? 176 : 228, clock: clock, timing: .recorded)
         if words.contains(.readonly) { await gateway.setReadOnly(true) }
         if words.contains(.noprofit) { await gateway.holdBackProfit(true) }
         await gateway.startLiving()
         return gateway
+    }
+
+    private static func holdAdjusted(in scenario: inout WireScenario) {
+        let today = TradeDate(easternCalendarDateOf: scenario.moment).yyyymmdd
+        guard let apple = scenario.instrument("AAPL"), let chain = scenario.chains.first(where: { $0.underlying == apple.id }),
+              let expiry = chain.expirations.first(where: { $0 > today }),
+              let strike = chain.strikes[expiry]?.min(by: { abs($0 - apple.quote.last) < abs($1 - apple.quote.last) }) else { return }
+        let id = 990_000_001
+        scenario.listAdjusted(
+            id, of: "AAPL", tradingClass: "AAPL1", expiry: expiry, strike: strike, isCall: true, multiplier: 150, price: 14
+        )
+        scenario.positions.append(WirePosition(conId: id, quantity: 2, averageCost: 1_800))
     }
 }

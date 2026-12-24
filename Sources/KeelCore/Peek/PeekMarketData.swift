@@ -15,8 +15,8 @@ internal struct PeekInstrument: Sendable {
     let dividend: DividendInfo?
     let earnings: EarningsEstimate?
     let averageVolume: Int?
-    let impliedVolatility: Double?
-    let historicalVolatility: Double?
+    var impliedVolatility: Double?
+    var historicalVolatility: Double?
     let shortableShares: Int?
     let week52: Week52Range?
     let proxyETFSymbol: String?
@@ -122,6 +122,9 @@ internal struct PeekMarketData: Sendable {
     private var contracts: [String: Contract] = [:]
     private var factsBySymbol: [String: MarketReading<ContractMetadata>] = [:]
     private var quotesBySymbol: [String: MarketReading<Quote>] = [:]
+    private var optionQuotesById: [String: MarketReading<Quote>] = [:]
+    /// The volatility of 30 days, implied and historical (`MarketHub.newestVolatility`).
+    private var volatilityBySymbol: [String: (implied: Double?, realized: Double?)] = [:]
     private var barsByKey: [MarketBarSeriesKey: MarketReading<[Bar]>] = [:]
     private var keptBarsByKey: [MarketBarSeriesKey: [Bar]] = [:]
     private var booksBySymbol: [String: MarketReading<OrderBookSnapshot>] = [:]
@@ -158,6 +161,14 @@ internal struct PeekMarketData: Sendable {
                 note(reading)
             case .quote(let contract):
                 let reading = current(hub.quote(contract), of: need)
+                guard contract.kind != .option else {
+                    optionQuotesById[contract.id] = reading
+                    note(reading)
+                    continue
+                }
+                volatilityBySymbol[contract.symbol] = (
+                    hub.newestVolatility(of: contract, kind: .implied), hub.newestVolatility(of: contract, kind: .realized)
+                )
                 quotesBySymbol[contract.symbol] = reading
                 contracts[contract.symbol] = contracts[contract.symbol] ?? contract
                 note(reading)
@@ -213,7 +224,10 @@ internal struct PeekMarketData: Sendable {
     func instrument(_ symbol: String) -> PeekInstrument? {
         let facts = factsBySymbol[symbol]?.value
         guard facts != nil || contracts[symbol] != nil else { return nil }
-        return PeekInstrument(symbol: symbol, contract: contracts[symbol], facts: facts, today: today)
+        var instrument = PeekInstrument(symbol: symbol, contract: contracts[symbol], facts: facts, today: today)
+        instrument.impliedVolatility = volatilityBySymbol[symbol]?.implied ?? instrument.impliedVolatility
+        instrument.historicalVolatility = volatilityBySymbol[symbol]?.realized ?? instrument.historicalVolatility
+        return instrument
     }
 
     func schedule(_ symbol: String) -> SessionSchedule {
@@ -234,6 +248,9 @@ internal struct PeekMarketData: Sendable {
     func closes(of contract: Contract) -> MarketReading<[Bar]> { barsByKey[.closes(of: contract)] ?? .waiting }
 
     func quote(_ symbol: String) -> MarketReading<Quote> { quotesBySymbol[symbol] ?? .waiting }
+
+    /// The quote of an option from its own line.
+    func optionQuote(_ contract: Contract) -> MarketReading<Quote> { optionQuotesById[contract.id] ?? .waiting }
 
     func bars(_ series: PeekBarSeries, _ symbol: String) -> MarketReading<[Bar]> {
         guard let contract = contracts[symbol] else {

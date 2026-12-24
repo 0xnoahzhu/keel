@@ -80,6 +80,10 @@ public struct OptionChainEnvironment: Sendable, Hashable {
         self.localizer = localizer
     }
 
+    /// The expiries whose expected move comes from the volatility for 30 days, because their own options have not given one:
+    /// those nobody has opened yet, and those IBKR has no figure for (`A93`).
+    public var expiriesOnThirtyDays: Set<String> = []
+
     var phrases: TradingPhrases { TradingPhrases(localizer: localizer, now: now) }
 
     /// Shares of the underlying in the account.
@@ -206,7 +210,7 @@ public struct OptionStrikeTag: Sendable, Hashable, Identifiable {
 }
 
 public struct OptionStrikeRow: Sendable, Hashable, Identifiable {
-    /// The strike price.
+    /// The strike price; for an adjusted contract beside the standard ones its `place` (`OptionChainRow`).
     public let id: Double
     public let strikeText: String
     public let tags: [OptionStrikeTag]
@@ -296,6 +300,8 @@ public struct OptionChainViewModel: Sendable, Hashable {
     private var requested: PeekOptionChainCursorFocus?
     /// The contract the preview adds to the strategy, until its chain has arrived.
     private var legToAdd: PeekOptionChainCursorFocus?
+    /// The adjusted contract the cursor goes to as soon as its row is there: its strike alone names the standard one.
+    private var adjustedToFind: PeekOptionChainCursorFocus?
     /// Every symbol keeps its expiry and its strategy while the page shows another one.
     private var kept: [String: Kept] = [:]
     /// The strategy beside the chain. Its legs are marked in the chain.
@@ -339,6 +345,7 @@ public struct OptionChainViewModel: Sendable, Hashable {
             expiryId = (newEnvironment.expirations.first { $0.dte >= 5 } ?? newEnvironment.expirations.first)?.id
         }
         builder.receive(newEnvironment, expiryId: expiryId)
+        findAdjusted()
         addRequestedLeg()
     }
 
@@ -398,6 +405,7 @@ extension OptionChainViewModel {
     public mutating func open(at place: PeekOptionChainCursorFocus) {
         requested = place
         openRequested()
+        findAdjusted()
         addRequestedLeg()
     }
 
@@ -407,6 +415,18 @@ extension OptionChainViewModel {
         guard place.expiryCode == expiryId || chooseExpiry(place.expiryCode) else { return }
         cursor = OptionChainCursor(strike: place.strike, cell: Self.cell(right: place.right, side: place.focusAskSide ? .buy : .sell))
         legToAdd = place.addsLeg ? place : nil
+        adjustedToFind = Contract.isAdjustedClass(place.tradingClass, of: place.underlyingSymbol) ? place : nil
+    }
+
+    private mutating func findAdjusted() {
+        guard let place = adjustedToFind, let chain else { return }
+        adjustedToFind = nil
+        // An adjusted contract is never added, and least of all the standard one of its strike in its place.
+        if legToAdd == place { legToAdd = nil }
+        guard place.expiryCode == expiryId, let row = chain.rows.first(where: {
+            abs($0.strike - place.strike) < 1e-6 && $0.contract(place.right)?.option?.tradingClass == place.tradingClass
+        }) else { return }
+        cursor?.strike = row.place
     }
 
     /// `Add to Strategy` of the preview: one contract, long, as after a click on its ask. Another expiry chosen meanwhile gives it up.
@@ -463,7 +483,7 @@ extension OptionChainViewModel {
                     isKnown ? "\u{00B1}$\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash,
                     isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%" : KeelFormat.emDash,
                     KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
-                ),
+                ) + (isKnown && environment.expiriesOnThirtyDays.contains(spec.id) ? "\n" + t("options.help.thirtyDays") : ""),
                 earningsHelp: hasEarnings ? t("options.expiry.earnings") : nil
             )
         }
@@ -568,6 +588,7 @@ extension OptionChainViewModel {
         let historical = snapshot?.historicalVolatility.map { "\(KeelFormat.decimal($0 * 100, decimals: 1))%" }
         let moving = expiry.flatMap { $0.expectedMove > 0 ? $0 : nil }
         let move = moving.map { "\u{00B1}$\(KeelFormat.decimal($0.expectedMove))" }
+        let isOnThirtyDays = expiry.map { environment.expiriesOnThirtyDays.contains($0.id) } ?? false
         return OptionChainHeader(
             symbol: underlying.symbol,
             name: underlying.name ?? underlying.symbol,
@@ -587,9 +608,11 @@ extension OptionChainViewModel {
             tradeDisabledReason: isTradable
                 ? (environment.gate.isAllowed ? nil : environment.gate.reason)
                 : t("phrase.indexNotTradable"),
-            impliedVolatilityHelp: t("options.help.iv"),
+            impliedVolatilityHelp: t(isOnThirtyDays ? "options.help.thirtyDays" : "options.help.iv"),
             rankHelp: t("options.help.rank"),
-            expectedMoveHelp: expiry.map { t("options.help.expectedMove", phrases.longDay($0.tradeDate)) },
+            expectedMoveHelp: expiry.map {
+                t("options.help.expectedMove", phrases.longDay($0.tradeDate)) + (isOnThirtyDays ? "\n" + t("options.help.thirtyDays") : "")
+            },
             volumeHelp: volumeText.map { _ in
                 t(environment.optionVolumeAverage == nil ? "options.help.volumeToday" : "options.help.volume", underlying.symbol)
             },
@@ -612,9 +635,11 @@ extension OptionChainViewModel {
         header.tradeDisabledReason == nil ? .openTicket(environment.underlying, side: side) : nil
     }
 
-    /// One contract of the chain on screen.
+    /// One contract of the chain on screen: the one the broker named for the row called `strike` (`OptionChainRow.place`), else the
+    /// standard one.
     public func contract(strike: Double, right: OptionRight) -> Contract? {
         guard let expiry else { return nil }
+        if let row = chain?.row(at: strike), row.callContract != nil || row.putContract != nil { return row.contract(right) }
         return try? Contract.option(
             underlying: environment.underlying.symbol,
             expiry: expiry.id,
@@ -645,7 +670,7 @@ extension OptionChainViewModel {
             day: phrases.shortDay(expiry.tradeDate)
         )
         return OptionChainRows(
-            strikes: chain.rows.map(\.strike),
+            strikes: chain.rows.map(\.place),
             spotPlace: chain.rows.firstIndex { $0.strike > chain.spot } ?? chain.rows.count,
             spot: spotRow(chain)
         ) { strikeRow($0, context) }
@@ -670,10 +695,10 @@ extension OptionChainViewModel {
         let row = context.chain.rows[index]
         func side(_ right: OptionRight) -> (cells: [OptionCell], contractId: String, name: String) {
             let quote = right == .call ? row.call : row.put
-            let contract = contract(strike: row.strike, right: right)
+            let contract = contract(strike: row.place, right: right)
             let name = contract.map { phrases.contractName($0) } ?? ""
             let leg = StrategyLeg.option(right: right, strike: row.strike, quantity: 1, expiryId: context.expiry.id)
-            let inStrategy = context.legs[leg.mergeKey] ?? 0
+            let inStrategy = row.isAdjustedNonStandard ? 0 : context.legs[leg.mergeKey] ?? 0
             let cells = (right == .call ? Self.callOrder(context.columns) : context.columns).map { column in
                 cell(
                     column,
@@ -681,7 +706,7 @@ extension OptionChainViewModel {
                     name: name,
                     legQuantity: inStrategy,
                     isInTheMoney: right == .call ? row.isCallInTheMoney : row.isPutInTheMoney,
-                    isCursor: context.cursor.map { $0.strike == row.strike && $0.cell.right == right && ($0.cell.side == .buy ? .ask : .bid) == column } ?? false
+                    isCursor: context.cursor.map { $0.strike == row.place && $0.cell.right == right && ($0.cell.side == .buy ? .ask : .bid) == column } ?? false
                 )
             }
             return (cells, contract?.id ?? "", name)
@@ -703,7 +728,7 @@ extension OptionChainViewModel {
             tags.append(OptionStrikeTag(id: .adjusted, text: t("options.tag.adjusted"), help: t("options.tag.adjustedHelp")))
         }
         return OptionStrikeRow(
-            id: row.strike,
+            id: row.place,
             strikeText: KeelFormat.decimal(row.strike, decimals: context.decimals),
             tags: tags,
             isAtTheMoney: index == context.chain.atmIndex,
@@ -750,8 +775,9 @@ extension OptionChainViewModel {
         case .bid, .ask:
             let price = column == .bid ? quote.bid : quote.ask
             text = KeelFormat.decimal(price)
-            help = price == nil
-                ? t("options.net.noQuote", name)
+            help = name.isEmpty ? nil
+                : price == nil ? t("options.net.noQuote", name)
+                : quote.isAdjustedNonStandard ? t("options.adjusted.notInStrategy")
                 : t(column == .ask ? "options.cell.buy" : "options.cell.sell", name, text)
         case .last: text = KeelFormat.decimal(quote.last)
         case .mark: text = KeelFormat.decimal(quote.mark)
@@ -803,8 +829,11 @@ extension OptionChainViewModel {
     /// nets, and at zero the leg is gone.
     @discardableResult
     public mutating func clickCell(strike: Double, right: OptionRight, side: OrderSide) -> Bool {
-        guard let chain, let expiry, let quote = chain.quote(strike: strike, right: right) else { return false }
+        guard let chain, let expiry, let row = chain.row(at: strike) else { return false }
         cursor = OptionChainCursor(strike: strike, cell: Self.cell(right: right, side: side))
+        // An adjusted contract delivers something else than 100 shares: no payoff can be drawn with the others (`A93`).
+        guard !row.isAdjustedNonStandard, row.isListed(right) else { return false }
+        let quote = row.quote(right)
         builder.add(
             StrategyLeg.option(
                 right: right,
@@ -844,7 +873,9 @@ extension OptionChainViewModel {
         let name = phrases.contractName(contract)
         let gate = environment.gate.isAllowed ? nil : environment.gate.reason
         let probe = StrategyLeg.option(right: right, strike: strike, quantity: 1, expiryId: contract.option?.expiry)
-        let isLeg = builder.legs.contains { $0.mergeKey == probe.mergeKey }
+        let isAdjusted = chain?.row(at: strike)?.isAdjustedNonStandard ?? false
+        let adjustedReason = isAdjusted ? t("options.adjusted.notInStrategy") : nil
+        let isLeg = !isAdjusted && builder.legs.contains { $0.mergeKey == probe.mergeKey }
         func item(
             _ id: String,
             _ title: String,
@@ -857,8 +888,8 @@ extension OptionChainViewModel {
         return [
             item("buy", t("options.menu.buy", name), .perform(.openTicket(contract, side: .buy)), gate),
             item("sell", t("options.menu.sell", name), .perform(.openTicket(contract, side: .sell)), gate),
-            item("addLong", t("options.menu.addLong", name), .addLeg(.buy), startsSection: true),
-            item("addShort", t("options.menu.addShort", name), .addLeg(.sell)),
+            item("addLong", t("options.menu.addLong", name), .addLeg(.buy), adjustedReason, startsSection: true),
+            item("addShort", t("options.menu.addShort", name), .addLeg(.sell), adjustedReason),
             item("remove", t("options.menu.remove"), .removeLeg, isLeg ? nil : t("options.menu.notInStrategy")),
             item("alert", t("options.menu.alert"), .perform(.addAlert(contract)), startsSection: true),
             item(
@@ -903,14 +934,15 @@ extension OptionChainViewModel {
     /// Moves the cursor to `contract` of the expiry on show.
     public mutating func moveCursor(to contract: Contract) {
         guard let option = contract.option, option.expiry == expiryId else { return }
-        cursor = OptionChainCursor(strike: option.strike, cell: Self.cell(right: option.right, side: currentCursor?.cell.side ?? .buy))
+        let place = chain.flatMap { chain in chain.index(of: contract).map { chain.rows[$0].place } } ?? option.strike
+        cursor = OptionChainCursor(strike: place, cell: Self.cell(right: option.right, side: currentCursor?.cell.side ?? .buy))
     }
 
     /// The cursor, or the Ask of the call at the money before it was moved.
     var currentCursor: OptionChainCursor? {
         guard let chain, !chain.rows.isEmpty else { return nil }
-        if let cursor, chain.rows.contains(where: { $0.strike == cursor.strike }) { return cursor }
-        return OptionChainCursor(strike: chain.rows[chain.atmIndex].strike, cell: cursor?.cell ?? .callAsk)
+        if let cursor, chain.row(at: cursor.strike) != nil { return cursor }
+        return OptionChainCursor(strike: chain.rows[chain.atmIndex].place, cell: cursor?.cell ?? .callAsk)
     }
 
     public enum KeyOutcome: Sendable, Hashable {
@@ -934,8 +966,8 @@ extension OptionChainViewModel {
             stepExpiry(by: event.key == .arrowRight ? 1 : -1)
             return .handled
         case .arrowUp, .arrowDown:
-            let index = chain.rows.firstIndex { $0.strike == next.strike } ?? chain.atmIndex
-            next.strike = chain.rows[min(max(index + (event.key == .arrowDown ? 1 : -1), 0), chain.rows.count - 1)].strike
+            let index = chain.rows.firstIndex { $0.place == next.strike } ?? chain.atmIndex
+            next.strike = chain.rows[min(max(index + (event.key == .arrowDown ? 1 : -1), 0), chain.rows.count - 1)].place
             cursor = next
             return .handled
         case .return:

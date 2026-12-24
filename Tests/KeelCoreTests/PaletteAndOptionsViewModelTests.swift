@@ -627,8 +627,9 @@ struct StrategyBuilderTests {
         (.coveredCall, "Covered call", ["Buy 100 shares", "Sell 1 Dec 11 195 Call"]),
         (.protectivePut, "Protective put", ["Buy 100 shares", "Buy 1 Dec 11 175 Put"]),
         (.bullCallSpread, "Bull call spread", ["Buy 1 Dec 11 185 Call", "Sell 1 Dec 11 195 Call"]),
+        // The put at 170 is an adjusted contract, which is no leg of a strategy (`A93`): the next standard one is sold.
         (.ironCondor, "Iron condor", [
-            "Buy 1 Dec 11 160 Put", "Sell 1 Dec 11 170 Put", "Sell 1 Dec 11 195 Call", "Buy 1 Dec 11 205 Call"
+            "Buy 1 Dec 11 160 Put", "Sell 1 Dec 11 175 Put", "Sell 1 Dec 11 195 Call", "Buy 1 Dec 11 205 Call"
         ]),
         (.straddle, "Straddle", ["Buy 1 Dec 11 185 Call", "Buy 1 Dec 11 185 Put"])
     ])
@@ -801,11 +802,11 @@ struct StrategyBuilderTests {
         let builder = try builder(.ironCondor)
         #expect(builder.isCredit)
         #expect(builder.net.label == "Net credit")
-        #expect(builder.net.buttons.map(\.priceText) == ["1.45", "1.70", "1.95"])
-        #expect(figure(builder, .net) == "$170")
-        #expect(figure(builder, .largestProfit) == "$170")
-        #expect(figure(builder, .largestLoss) == "\u{2212}$830")
-        #expect(figure(builder, .breakevens) == "168.30 \u{00B7} 196.70")
+        #expect(builder.net.buttons.map(\.priceText) == ["2.20", "2.50", "2.80"])
+        #expect(figure(builder, .net) == "$250")
+        #expect(figure(builder, .largestProfit) == "$250")
+        #expect(figure(builder, .largestLoss) == "\u{2212}$1,250")
+        #expect(figure(builder, .breakevens) == "172.50 \u{00B7} 197.50")
     }
 
     @Test("A typed price is translated into the volatility it stands for")
@@ -869,13 +870,13 @@ struct StrategyBuilderTests {
     @Test("Margin is IBKR's figure when the Gateway previews combinations, Keel's estimate otherwise")
     func margin() throws {
         #expect(try builder(.bullCallSpread, serverVersion: 187).marginText
-            == "Margin: Keel estimate. IB preview for combinations needs IB Gateway 10.53. Older versions show Keel’s estimate.")
+            == "Margin: Keel estimate. This IB Gateway gives no preview for combinations.")
         #expect(try builder(.bullCallSpread, serverVersion: 187).previewSubject == nil)
         var builder = try builder(.bullCallSpread)
         #expect(builder.marginText == "Margin: Keel estimate")
         let asked = try #require(builder.previewSubject)
         builder.receive(preview: OrderWhatIfPreview(initMarginChange: 412), for: asked)
-        #expect(builder.marginText == "Margin: IB margin preview (IB Gateway 10.53+)")
+        #expect(builder.marginText == "Margin: IB preview")
         #expect(figure(builder, .buyingPower) == "$412")
         #expect(builder.previewSubject == nil)
         // A95: a bought option lowers the equity that carries the margin, and none of its price can be borrowed.
@@ -944,7 +945,7 @@ struct StrategyBuilderTests {
         #expect(debit.comboLegs.compactMap { $0.contract?.option?.strike } == [185, 195])
         let credit = try #require(builder(.ironCondor).reviewSubject).draft
         #expect(credit.side == .sell)
-        #expect(credit.limitPrice == 1.7)
+        #expect(credit.limitPrice == 2.5)
         #expect(credit.quantity == 1)
         #expect(credit.comboLegs.map(\.side) == [.buy, .sell, .sell, .buy])
         let buyWrite = try #require(builder(.coveredCall).reviewSubject).draft

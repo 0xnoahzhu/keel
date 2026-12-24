@@ -53,9 +53,10 @@ public struct OptionChainRows: RandomAccessCollection, Sendable {
         index == spotIndex ? nil : strikes[place(of: index)]
     }
 
-    /// The row of a strike, nil when the expiry does not have it.
+    /// The row of a strike, nil when the expiry does not have it. An adjusted contract stands right beside the standard one, under a
+    /// name of its own (`OptionChainRow.place`): the exact name goes first.
     public func index(ofStrike strike: Double) -> Int? {
-        guard let place = strikes.firstIndex(where: { abs($0 - strike) < 1e-6 }) else { return nil }
+        guard let place = strikes.firstIndex(of: strike) ?? strikes.firstIndex(where: { abs($0 - strike) < 1e-6 }) else { return nil }
         return place >= (spotIndex ?? .max) ? place + 1 : place
     }
 }

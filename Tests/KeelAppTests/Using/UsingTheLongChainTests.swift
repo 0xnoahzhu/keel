@@ -16,6 +16,11 @@ struct UsingTheLongChainTests {
         })
     }
 
+    /// The option at the money keeps its line wherever the chain is scrolled to: the header speaks of it (`A93`).
+    private func atTheMoney(_ page: OptionChainViewController) -> Double {
+        page.viewModel.chain.map { $0.rows[$0.atmIndex].strike } ?? 0
+    }
+
     private func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { views($0) } }
 
     private func opensChain(_ user: AppUser) async throws -> OptionChainViewController {
@@ -45,7 +50,7 @@ struct UsingTheLongChainTests {
             #expect((table.visibleStrikes.first ?? 0) > 200)
             await user.waits(.milliseconds(400))
             let far = Set(table.visibleStrikes)
-            #expect(quoted(user) == far)
+            #expect(quoted(user) == far.union([atTheMoney(page)]))
             #expect(await user.waits {
                 far.allSatisfy { page.viewModel.chain?.quote(strike: $0, right: .call)?.ask != nil }
             }, "The rows in sight have figures.")
@@ -70,7 +75,7 @@ struct UsingTheLongChainTests {
             #expect(page.viewModel.contractUnderCursor?.option?.strike == 230)
             #expect(await user.waits { page.chainTableView.visibleStrikes.contains(230) })
             #expect(!page.chainTableView.visibleStrikes.contains(184))
-            #expect(await user.waits { quoted(user) == Set(page.chainTableView.visibleStrikes) })
+            #expect(await user.waits { quoted(user) == Set(page.chainTableView.visibleStrikes).union([atTheMoney(page)]) })
             // It does not jump back when prices come.
             await user.marketMovesOnce()
             #expect(page.chainTableView.visibleStrikes.contains(230))

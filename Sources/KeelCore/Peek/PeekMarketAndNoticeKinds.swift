@@ -425,8 +425,12 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let companyName = context.instrument(und)?.name ?? und
 
         let chainReading = context.market.chain(und, expiry: expiryCode)
-        let chainRow = chainReading.value?.rows.first { abs($0.strike - strike) < 1e-6 }
-        let chainQuote = isCall ? chainRow?.call : chainRow?.put
+        // The contract's own line is there before the chain, which fills in what that one lacks (`A93`).
+        let listed = chainReading.value?.chain.quote(of: contract)
+        let chainQuote = context.market.optionQuote(contract).value.map {
+            MarketHub.mergingQuote($0, into: listed ?? OptionChainQuote(bid: nil, ask: nil), asOf: context.clock.timestamp)
+        } ?? listed
+        let isAdjusted = contract.isAdjustedOption || listed?.isAdjustedNonStandard == true
 
         let optBid = chainQuote?.bid ?? .nan
         let optAsk = chainQuote?.ask ?? .nan
@@ -489,7 +493,9 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 status = context.localizer.refusalSentence(error, now: context.present.now)
             } else if !context.clock.isLive {
                 status = context.localizer.string("peek.chart.payoffLiveOnly")
-            } else if chainReading.isReady, chainRow == nil {
+            } else if isAdjusted {
+                status = context.localizer.string("peek.chart.payoffAdjusted")
+            } else if chainReading.isReady, listed == nil {
                 status = context.localizer.string("peek.chart.noContract")
             } else {
                 status = context.localizer.string("peek.chart.waitingChain")
@@ -707,9 +713,11 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     id: "cmd-addstrategy",
                     title: "Add to Strategy",
                     keyCap: nil,
-                    tooltip: "Add \(contractTitle) to the Strategy Builder",
+                    tooltip: isAdjusted
+                        ? context.localizer.string("options.adjusted.notInStrategy") : "Add \(contractTitle) to the Strategy Builder",
                     tooltipAlignment: .center,
-                    action: .addOptionToStrategy(contract: contract)
+                    action: .addOptionToStrategy(contract: contract),
+                    isEnabled: !isAdjusted
                 ),
                 PeekCommandButtonViewModel(
                     id: "cmd-chain",

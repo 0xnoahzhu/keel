@@ -882,6 +882,8 @@ public struct PeekOptionChainCursorFocus: Sendable, Hashable, Codable {
     public let focusAskSide: Bool
     /// The chain also puts the contract into the strategy beside it.
     public let addsLeg: Bool
+    /// Tells an adjusted contract from the standard one at the same strike (`A93`).
+    public let tradingClass: String?
 
     public init(
         underlyingSymbol: String,
@@ -889,8 +891,10 @@ public struct PeekOptionChainCursorFocus: Sendable, Hashable, Codable {
         strike: Double,
         right: OptionRight,
         focusAskSide: Bool,
-        addsLeg: Bool = false
+        addsLeg: Bool = false,
+        tradingClass: String? = nil
     ) {
+        self.tradingClass = tradingClass
         self.underlyingSymbol = underlyingSymbol
         self.expiryCode = expiryCode
         self.strike = strike
@@ -2100,7 +2104,8 @@ extension KeelStore {
                     expiryCode: opt.expiry,
                     strike: opt.strike,
                     right: opt.right,
-                    focusAskSide: focusAsk
+                    focusAskSide: focusAsk,
+                    tradingClass: opt.tradingClass
                 )
             }
             await selectSymbol(symbol, page: .trade, tradeSubView: .optionChain)
@@ -2198,7 +2203,8 @@ extension KeelStore {
                         expiryCode: opt.expiry,
                         strike: opt.strike,
                         right: opt.right,
-                        focusAskSide: side == .buy
+                        focusAskSide: side == .buy,
+                        tradingClass: opt.tradingClass
                     )
                 }
                 await selectSymbol(symbol, page: .trade, tradeSubView: .optionChain)
@@ -2266,7 +2272,8 @@ extension KeelStore {
                     strike: opt.strike,
                     right: opt.right,
                     focusAskSide: true,
-                    addsLeg: true
+                    addsLeg: true,
+                    tradingClass: opt.tradingClass
                 )
             }
             await selectSymbol(contract.symbol, page: .trade, tradeSubView: .optionChain)
@@ -2771,7 +2778,8 @@ extension KeelStore {
         // As long as the chain has not arrived there is no next strike; the panel stays on this contract.
         let rows = market.chain(contract.symbol, expiry: option.expiry).value?.chain.rows ?? []
         guard !rows.isEmpty else { return true }
-        let curRowIdx = rows.firstIndex(where: { abs($0.strike - option.strike) < 1e-6 }) ?? 0
+        let curRowIdx = market.chain(contract.symbol, expiry: option.expiry).value?.chain.index(of: contract)
+            ?? rows.firstIndex(where: { abs($0.strike - option.strike) < 1e-6 }) ?? 0
         var nextRowIdx = curRowIdx
         var nextRight = option.right
         switch key {
@@ -2784,7 +2792,13 @@ extension KeelStore {
         case .right:
             nextRight = .put
         }
-        let nextStrike = rows[nextRowIdx].strike
+        let nextRow = rows[nextRowIdx]
+        // The broker named the contracts of the row: an adjusted one is not made up from its strike.
+        if nextRow.callContract != nil || nextRow.putContract != nil {
+            if let next = nextRow.contract(nextRight), next.id != contract.id { previewOptionContract(next) }
+            return true
+        }
+        let nextStrike = nextRow.strike
         guard nextStrike != option.strike || nextRight != option.right else {
             return true
         }
@@ -2807,11 +2821,9 @@ extension KeelStore {
 
     private func defaultOptionDraftLimit(for contract: Contract, side: OrderSide) -> Double? {
         guard let opt = contract.option,
-              let chain = market.chain(contract.symbol, expiry: opt.expiry).value?.chain,
-              let row = chain.rows.first(where: { abs($0.strike - opt.strike) < 1e-6 }) else {
+              let cell = market.chain(contract.symbol, expiry: opt.expiry).value?.chain.quote(of: contract) else {
             return nil
         }
-        let cell = (opt.right == .call) ? row.call : row.put
         return (side == .buy) ? cell.ask : cell.bid
     }
 
