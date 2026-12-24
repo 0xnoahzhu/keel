@@ -268,7 +268,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         // Before the store connects, so that nothing of the first moments is missing.
         if let logWriter {
             let records = ProblemRecords(writer: logWriter, minutes: minutes)
-            records.follow(market.broker)
+            // `IBClient` keeps its own messages: its events beside them would be the same minutes a second time.
+            if market.simulationControl != nil { records.follow(market.broker) }
             problemRecords = records
         }
         return (try KeelStore(

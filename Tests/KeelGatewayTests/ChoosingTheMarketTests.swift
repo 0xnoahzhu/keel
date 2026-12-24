@@ -588,4 +588,18 @@ struct ChoosingTheMarketTests {
             #expect(!all.contains("example"), "\(all.split(separator: "\n").filter { $0.contains("example") }.prefix(3))")
         }
     }
+
+    @Test("The client of a Gateway keeps the last minutes itself: the app does not write down its events beside them")
+    func lastMinutesOnce() async throws {
+        try await rig { rig in
+            rig.log = LogWriter(rootDirectory: rig.root)
+            try await rig.write(AppOverMockGateway.choice())
+            try await rig.opens { app, store in
+                await comes("prices") { store.connectionState.isConnected && !store.effectivePositions.isEmpty }
+                let kept = try #require(app.mainWindowController?.problemDesk.records?.minutes)
+                let folder = try #require(await kept.putAsideNow([:]))
+                #expect(try LastMinutesRecord.readFolder(folder).filter { $0.direction == .event }.isEmpty)
+            }
+        }
+    }
 }
