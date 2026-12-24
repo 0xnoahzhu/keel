@@ -82,7 +82,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
         self.theme = theme
-        search = KeelSearchField(theme: theme)
+        search = KeelSearchField(surfaceStyle: .flat, theme: theme)
         periodButton = KeelPopUpButton(options: [], size: .small, theme: theme)
         markChip = HistoryMarkChip(theme: theme)
         statementsButton = KeelPullDownButton(title: "", style: .plain, size: .small, theme: theme)
@@ -353,7 +353,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             part.frame = CGRect(x: x, y: y + (barHeight - height) / 2, width: width, height: height)
             x += width + gap
         }
-        place(search, width: KeelTypography.columnWidth(112), height: 22)
+        place(search, width: KeelTypography.columnWidth(112), height: search.intrinsicContentSize.height)
         let period = periodButton.intrinsicContentSize
         place(periodButton, width: period.width, height: period.height)
         if !firstDay.isHidden {

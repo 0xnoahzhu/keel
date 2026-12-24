@@ -611,7 +611,7 @@ private final class WatchlistPickerCardView: KeelFlippedView, KeelThemeable {
 
             if i == 1 {
                 let chevRect = CGRect(x: fRect.maxX - 21, y: fRect.midY - 6.5, width: 13, height: 13)
-                KeelDrawing.drawChevron(direction: .right, in: chevRect, lineWidth: 1.3, color: theme.glassInk)
+                KeelDrawing.drawDisclosure(.right, in: chevRect, color: theme.glassInk)
             }
         }
     }
@@ -709,7 +709,7 @@ private final class WatchlistPickerRowsCanvasView: KeelFlippedView, KeelThemeabl
                 let rBox = CGRect(x: 6, y: y, width: max(0, bounds.width - 12), height: WatchlistPickerPopover.rowHeight)
 
                 if isLifted {
-                    PageLift.draw(rBox, radius: 8, drop: 6, blur: 16, dark: 0.36, light: 0.18, theme: theme)
+                    KeelDrawing.drawLifted(rBox, radius: 8, theme: theme)
                 } else if !anyRowLifted && (row.isHighlighted || row.isCurrent) {
                     KeelDrawing.fillRoundedRect(
                         rBox,

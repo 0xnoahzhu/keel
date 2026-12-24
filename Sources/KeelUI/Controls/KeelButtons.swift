@@ -51,6 +51,22 @@ public final class KeelButton: NSView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
+    /// The size of the title where it is not that of the control: 12 in the questions of the lock screen.
+    public var titleSize: CGFloat? {
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    /// In a group of the toolbar the title lies near the ends of the capsule and is a little stronger (`.tb-btn.txt`).
+    public var isInToolbarGroup = false {
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
     /// Off for a button that only fills in a value of a form: there Return goes on with the form, as it does in a field, and Space presses.
     public var isPressedByReturn = true
 
@@ -149,11 +165,11 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     private var horizontalPadding: CGFloat {
-        role == .plain ? min(7, controlSize.horizontalPadding) : controlSize.horizontalPadding
+        isInToolbarGroup ? 3 : role == .plain ? min(7, controlSize.horizontalPadding) : controlSize.horizontalPadding
     }
 
     private var buttonFont: NSFont {
-        KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: controlSize == .extraLargeCapsule ? .medium : .regular)
+        KeelTypography.systemFont(ofSize: titleSize ?? controlSize.fontSize, weight: isInToolbarGroup || controlSize == .extraLargeCapsule ? .medium : .regular)
     }
 
     override public func updateTrackingAreas() {
@@ -263,7 +279,7 @@ public final class KeelButton: NSView, KeelThemeable {
                 KeelTypography.drawSingleLine(title, in: textRect, font: buttonFont, color: tintedFg, alignment: .center)
             }
         } else {
-            let textRect = rect.insetBy(dx: max(4, pad - 2), dy: 0)
+            let textRect = rect.insetBy(dx: min(pad, max(4, pad - 2)), dy: 0)
             KeelTypography.drawSingleLine(title, in: textRect, font: buttonFont, color: tintedFg, alignment: .center)
         }
     }
@@ -274,7 +290,9 @@ public final class KeelButton: NSView, KeelThemeable {
     /// The line is a thin one inside the edge; a button without Show Borders or more contrast has none.
     private func resolvedColors() -> (fill: NSColor, border: NSColor?, foreground: NSColor) {
         if !isEnabled {
-            return (theme.controlSubtleFill.faded(by: Self.disabledStrength), nil, theme.faint.faded(by: Self.disabledStrength))
+            // The red line stays, so that one sees what the button will be.
+            let line = role == .destructive ? theme.dangerFill.withAlphaComponent(0.4 * Self.disabledStrength) : nil
+            return (theme.controlSubtleFill.faded(by: Self.disabledStrength), line, theme.faint.faded(by: Self.disabledStrength))
         }
 
         switch role {
@@ -323,6 +341,15 @@ public final class KeelIconButton: NSView, KeelThemeable {
             case .compact20: return 11.5
             case .regular24: return 13
             case .toolbar28: return 17
+            }
+        }
+
+        /// The box of the design's icon in such a button (`.ic.s`, `.ic`, `.tb-btn .ic`).
+        var iconBox: CGFloat {
+            switch self {
+            case .compact20: return 13
+            case .regular24: return 16
+            case .toolbar28: return 22
             }
         }
     }
@@ -486,22 +513,17 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
     }
 
-    /// The cross and the plus of Apple fill their box to the edges; in the design they stand as small as the other icons weigh.
-    private static func share(of symbolName: String) -> CGFloat {
-        switch symbolName {
-        case "xmark": 0.74
-        case "plus": 0.8
-        default: 1
-        }
-    }
-
     override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = sizeStyle.cornerRadius
 
-        if isToggled {
-            let pillColor = sizeStyle == .toolbar28 ? theme.glassSelectedPill : theme.selectionSoft
+        if !isEnabled, sizeStyle != .toolbar28 {
+            // Also a button without a ground has one while it cannot be used: it says that something stands here.
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlSubtleFill.faded(by: 0.6))
+        } else if isToggled {
+            // Only the icon is blue; the ground is that of a button that is pointed at.
+            let pillColor = sizeStyle == .toolbar28 ? theme.glassSelectedPill : theme.hoverOverlay
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: pillColor)
         } else if isBordered {
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill)
@@ -511,7 +533,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
             let isOnGlass = sizeStyle == .toolbar28
             if isPressed {
                 KeelDrawing.fillRoundedRect(rect, radius: radius, color: isOnGlass ? theme.glassPress : theme.pressOverlay)
-            } else if isHovered {
+            } else if isHovered, isOnGlass || !isToggled {
                 KeelDrawing.fillRoundedRect(rect, radius: radius, color: isOnGlass ? theme.glassHover : theme.hoverOverlay)
             }
         }
@@ -535,7 +557,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         KeelDrawing.drawSymbol(
             named: symbolName,
             in: iconBox,
-            pointSize: sizeStyle.symbolPointSize * Self.share(of: symbolName),
+            pointSize: KeelDrawing.symbolPointSize(for: symbolName, box: sizeStyle.iconBox) ?? sizeStyle.symbolPointSize,
             color: iconColor
         )
 
@@ -694,14 +716,10 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
             return NSSize(width: KeelMetrics.toolbarGroupHeight, height: KeelMetrics.toolbarGroupHeight)
         }
         var totalWidth = inset * 2
-        for (idx, item) in items.enumerated() {
+        for idx in items.indices {
             if idx > 0 { totalWidth += gap }
             let viewWidth = idx < itemViews.count ? itemViews[idx].intrinsicContentSize.width : KeelMetrics.toolbarButtonSize
-            if let title = item.title, !title.isEmpty {
-                totalWidth += max(56, viewWidth)
-            } else {
-                totalWidth += max(KeelMetrics.toolbarButtonSize, viewWidth)
-            }
+            totalWidth += max(KeelMetrics.toolbarButtonSize, viewWidth)
         }
         return NSSize(width: ceil(totalWidth), height: KeelMetrics.toolbarGroupHeight)
     }
@@ -714,14 +732,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         var x = inset
         let cy = bounds.height * 0.5
         for (idx, view) in itemViews.enumerated() where idx < items.count {
-            let item = items[idx]
-            let viewWidth = view.intrinsicContentSize.width
-            let w: CGFloat
-            if let title = item.title, !title.isEmpty {
-                w = max(56, viewWidth)
-            } else {
-                w = max(KeelMetrics.toolbarButtonSize, viewWidth)
-            }
+            let w = max(KeelMetrics.toolbarButtonSize, view.intrinsicContentSize.width)
             let h = KeelMetrics.toolbarButtonSize
             view.frame = CGRect(x: x, y: cy - h * 0.5, width: w, height: h)
             x += w + gap
@@ -760,6 +771,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
                         self?.onSelect?(itemId)
                     }
                 )
+                btn.isInToolbarGroup = true
                 btn.customToolTip = item.toolTip ?? item.accessibilityLabel
                 addSubview(btn)
                 itemViews.append(btn)

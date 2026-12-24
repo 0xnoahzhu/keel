@@ -282,7 +282,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
                 let listId = row.id
                 if renameButtonsByListId[listId] == nil {
                     let rBtn = KeelIconButton(
-                        symbolName: "pencil",
+                        symbolName: KeelDrawing.pencilSymbolName,
                         accessibilityTitle: loc.string("watchlist.renameListTip"),
                         sizeStyle: .compact20,
                         theme: theme,
@@ -652,7 +652,7 @@ private final class ManageListsRowsCanvasView: KeelFlippedView, KeelThemeable {
 
     private func drawManageRow(_ row: ManageListsRowDisplayItem, in rowRect: CGRect, isLifted: Bool) {
         if isLifted {
-            PageLift.draw(rowRect, radius: 6, drop: 6, blur: 16, dark: 0.36, light: 0.18, theme: theme)
+            KeelDrawing.drawLifted(rowRect, radius: 6, theme: theme)
         } else if row.isFocused {
             KeelDrawing.fillRoundedRect(rowRect, radius: 6, color: theme.selectedRowOverlay)
         }

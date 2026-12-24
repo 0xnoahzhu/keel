@@ -265,11 +265,16 @@ public enum KeelTypography {
         return [whole.substring(to: first), whole.substring(from: first)].map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
+    /// The same font in another size. `NSFont.withSize` drops the figures of equal width, and a price would jump with every tick.
+    public static func resized(_ font: NSFont, to size: CGFloat) -> NSFont {
+        NSFont(descriptor: font.fontDescriptor, size: size) ?? font
+    }
+
     /// Whether `drawSingleLine` shows all of `text` in a place of this width.
     public static func fits(_ text: String, font: NSFont, width: CGFloat) -> Bool {
         let step = max(0, textStep)
         return measureSingleLine(text, font: font).width <= width
-            || step > 0 && measureSingleLine(text, font: font.withSize(font.pointSize - step)).width <= width
+            || step > 0 && measureSingleLine(text, font: resized(font, to: font.pointSize - step)).width <= width
     }
 
     private static let tightest: CGFloat = 0.45
@@ -293,7 +298,8 @@ public enum KeelTypography {
         font: NSFont,
         color: NSColor,
         alignment: NSTextAlignment = .left,
-        lineBreakMode: NSLineBreakMode = .byTruncatingTail
+        lineBreakMode: NSLineBreakMode = .byTruncatingTail,
+        letterSpacing: CGFloat = 0
     ) {
         guard !text.isEmpty, rect.width > 0, rect.height > 0 else { return }
         let text = withoutHidden(text)
@@ -306,9 +312,13 @@ public enum KeelTypography {
             .paragraphStyle: paragraph
         ]
         var measured = lineSize(text, font: font)
+        if letterSpacing != 0 {
+            attrs[.kern] = letterSpacing
+            measured.width += letterSpacing * CGFloat(text.count)
+        }
         let step = textStep
         if step > 0, measured.width > rect.width {
-            attrs[.font] = font.withSize(font.pointSize - step)
+            attrs[.font] = resized(font, to: font.pointSize - step)
             measured = (text as NSString).size(withAttributes: attrs)
         }
         let excess = measured.width - rect.width
@@ -342,20 +352,29 @@ public enum KeelTypography {
         style: KeelTextStyle,
         color: NSColor,
         emphasized: Bool = false,
-        alignment: NSTextAlignment = .left
+        alignment: NSTextAlignment = .left,
+        lineHeight: CGFloat? = nil
     ) -> CGFloat {
         guard !text.isEmpty, rect.width > 0, rect.height > 0 else { return 0 }
         let text = withoutHidden(text)
-        let attrs = attributes(
+        var attrs = attributes(
             style: style,
             color: color,
             emphasized: emphasized,
             alignment: alignment,
             lineBreakMode: .byWordWrapping
         )
+        if let lineHeight, let lines = (attrs[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
+            (lines.minimumLineHeight, lines.maximumLineHeight) = (self.lineHeight(lineHeight), self.lineHeight(lineHeight))
+            attrs[.paragraphStyle] = lines
+            // The room of a higher line lies above the letters; half of it belongs below.
+            let letters = font(style, emphasized: emphasized)
+            attrs[.baselineOffset] = max(0, ((lines.minimumLineHeight - letters.ascender + letters.descender) / 2).rounded(.down))
+        }
+        // Without the leading of the font: together with an offset it would draw the lines closer than their height.
         let bounds = (text as NSString).boundingRect(
             with: CGSize(width: rect.width, height: rect.height),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            options: .usesLineFragmentOrigin,
             attributes: attrs
         )
         DrawnTextRecorder.note(
@@ -364,7 +383,7 @@ public enum KeelTypography {
                 availableSize: rect.size,
                 neededSize: (text as NSString).boundingRect(
                     with: CGSize(width: rect.width, height: .greatestFiniteMagnitude),
-                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    options: .usesLineFragmentOrigin,
                     attributes: attrs
                 ).size,
                 isWrapped: true
@@ -372,7 +391,7 @@ public enum KeelTypography {
         )
         (text as NSString).draw(
             with: rect,
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            options: .usesLineFragmentOrigin,
             attributes: attrs
         )
         return ceil(bounds.height)

@@ -1051,10 +1051,10 @@ struct ControlsTests {
         #expect(NSApplication.shared.windows.filter(\.isVisible).isEmpty)
     }
 
-    @Test("A14 — KeelGlassCapsuleGroup gives largeCapsule buttons their full requested width and KeelMenuView opens submenus on hover, click, and Right Arrow")
+    @Test("A14 — KeelGlassCapsuleGroup shows the whole title of its button, 7 from each end, and KeelMenuView opens submenus on hover, click, and Right Arrow")
     func glassCapsuleButtonWidthAndMenuSubmenus() throws {
-        // 1. KeelGlassCapsuleGroup takes the full width its `.largeCapsule` button asks for (`Back to Today`)
-        let rawButton = KeelButton(title: "Back to Today", role: .primary, size: .largeCapsule)
+        // 1. A title in a group of the toolbar has 4 of the group and 3 of the button beside it (`Back to Today`, A78).
+        let title = KeelTypography.measureSingleLine("Back to Today", font: KeelTypography.systemFont(ofSize: 13, weight: .medium)).width
         let group = KeelGlassCapsuleGroup(
             items: [
                 KeelGlassCapsuleItem(
@@ -1067,7 +1067,7 @@ struct ControlsTests {
         )
         group.frame = CGRect(origin: .zero, size: group.intrinsicContentSize)
         group.layoutSubtreeIfNeeded()
-        #expect(group.intrinsicContentSize.width >= rawButton.intrinsicContentSize.width + KeelMetrics.toolbarGroupInset * 2)
+        #expect(abs(group.intrinsicContentSize.width - (title + 14)) <= 1)
 
         // 2. KeelMenuView opens submenus on hover, click, and Right Arrow, closes on Left Arrow, and forwards selection
         let host = GalleryCanvasView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))

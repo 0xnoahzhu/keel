@@ -252,6 +252,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         self.cancelledTableView = PortfolioCanvasNSTableView(tabKind: .cancelled)
 
         self.tabBar = KeelTabBar(tabs: [], style: .content, theme: theme)
+        self.tabBar.keepsRoomForCounts = true
         self.assetFilterSegment = KeelSegmentedControl(segments: [], visualStyle: .content, size: .small, fitsTitles: true, theme: theme)
         self.symbolFilterChip = KeelChip(title: "", isSelected: true, showsRemoveButton: true, theme: theme)
         self.replayTagView = KeelTagView(text: "", tone: .warning, theme: theme)

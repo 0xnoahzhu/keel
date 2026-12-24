@@ -163,7 +163,7 @@ final class ImportStatementView: KeelFlippedView {
         for (place, part) in localizer.string("import.step\(step)").components(separatedBy: "**").enumerated() {
             whole.append(NSAttributedString(string: part, attributes: [
                 .font: place.isMultiple(of: 2) ? stepFont : KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false),
-                .foregroundColor: theme.text, .paragraphStyle: style
+                .foregroundColor: theme.text, .paragraphStyle: style, .baselineOffset: 1
             ]))
         }
         return whole
@@ -174,7 +174,7 @@ final class ImportStatementView: KeelFlippedView {
     }
 
     private func height(of text: NSAttributedString, width: CGFloat) -> CGFloat {
-        ceil(text.boundingRect(with: CGSize(width: width, height: 400), options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
+        ceil(text.boundingRect(with: CGSize(width: width, height: 400), options: .usesLineFragmentOrigin).height)
     }
 
     private func problemText(_ text: String) -> NSAttributedString {
@@ -182,7 +182,7 @@ final class ImportStatementView: KeelFlippedView {
         style.lineBreakMode = .byWordWrapping
         (style.minimumLineHeight, style.maximumLineHeight) = (KeelTypography.lineHeight(17), KeelTypography.lineHeight(17))
         return NSAttributedString(string: text, attributes: [
-            .font: KeelTypography.font(.callout, tabularDigits: false), .foregroundColor: theme.danger, .paragraphStyle: style
+            .font: KeelTypography.font(.callout, tabularDigits: false), .foregroundColor: theme.danger, .paragraphStyle: style, .baselineOffset: 1
         ])
     }
 
@@ -243,8 +243,8 @@ final class ImportStatementView: KeelFlippedView {
             )
             let text = text(ofStep: step), width = textWidth(ofStep: step, in: bounds.width), height = height(of: text, width: width)
             text.draw(
-                with: CGRect(x: Self.edge + 30, y: rect.midY - height / 2 - PanelLook.lift, width: width, height: height),
-                options: [.usesLineFragmentOrigin, .usesFontLeading]
+                with: CGRect(x: Self.edge + 30, y: rect.midY - height / 2, width: width, height: height),
+                options: .usesLineFragmentOrigin
             )
         }
 
@@ -270,8 +270,8 @@ final class ImportStatementView: KeelFlippedView {
                 pointSize: 12, color: theme.danger
             )
             problemText(problem).draw(
-                with: CGRect(x: places.problem.minX + 20, y: places.problem.minY - PanelLook.lift, width: places.problem.width - 20, height: places.problem.height),
-                options: [.usesLineFragmentOrigin, .usesFontLeading]
+                with: CGRect(x: places.problem.minX + 20, y: places.problem.minY, width: places.problem.width - 20, height: places.problem.height),
+                options: .usesLineFragmentOrigin
             )
         }
         KeelTypography.drawSingleLine(

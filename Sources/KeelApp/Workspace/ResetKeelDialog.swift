@@ -55,6 +55,8 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
+        confirmationField.textSize = 12
+        (cancelButton.titleSize, resetButton.titleSize) = (12, 12)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)

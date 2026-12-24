@@ -876,7 +876,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
                     trailReserved = 16 + keyW + 8
                 } else if item.hasSubmenu {
                     let chevRect = CGRect(x: rect.width - 27.5, y: r.midY - 6.5, width: 13, height: 13)
-                    KeelDrawing.drawChevron(direction: .right, in: chevRect, lineWidth: 1.5, color: isHi ? theme.onTint : item.isEnabled ? theme.menuShortcut : theme.menuDisabled)
+                    KeelDrawing.drawDisclosure(.right, in: chevRect, color: isHi ? theme.onTint : item.isEnabled ? theme.menuShortcut : theme.menuDisabled)
                     trailReserved = 28
                 }
 

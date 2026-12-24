@@ -384,7 +384,7 @@ final class AlertListRowView: AlertsTabRowView {
         noteLabel = AlertsTextView(size: 12, lineHeight: 15, ink: .onGlass, theme: theme)
         noteLabel.strength = 0.85
         stateLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .mutedOnGlass, wraps: true, theme: theme)
-        editButton = KeelIconButton(symbolName: "pencil", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        editButton = KeelIconButton(symbolName: KeelDrawing.pencilSymbolName, accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
         onSwitch = KeelSwitch(theme: theme)
         deleteButton = KeelIconButton(symbolName: "trash", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
         levelField = KeelTextField(size: .small, alignment: .right, theme: theme)
@@ -536,7 +536,7 @@ final class AlertListRowView: AlertsTabRowView {
         let isRed = row?.freeLine != nil
         KeelDrawing.fillRoundedRect(circle, radius: Self.bellSize * 0.5, color: isRed ? theme.dangerSoft : theme.warningFill.withAlphaComponent(0.16))
         KeelDrawing.drawSymbol(
-            named: "bell", in: circle.insetBy(dx: 5, dy: 5), pointSize: 10, color: isRed ? theme.danger : theme.warningFill
+            named: "bell", in: circle.insetBy(dx: 5, dy: 5), pointSize: 10, color: isRed ? theme.dangerFill : theme.warningFill
         )
     }
 }

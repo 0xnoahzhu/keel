@@ -98,7 +98,7 @@ enum OptionsLook {
     static func height(of text: String, _ kind: Paragraph, width: CGFloat) -> CGFloat {
         ceil((text as NSString).boundingRect(
             with: CGSize(width: max(40, width), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin], attributes: attributes(kind, color: .black)
+            options: .usesLineFragmentOrigin, attributes: attributes(kind, color: .black)
         ).height)
     }
 
@@ -109,7 +109,7 @@ enum OptionsLook {
         case .value: KeelTypography.drawWrapped(text, in: rect, style: .body, color: color, emphasized: true)
         case .name, .sentence:
             let attributes = attributes(kind, color: color)
-            (text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin], attributes: attributes)
+            (text as NSString).draw(with: rect, options: .usesLineFragmentOrigin, attributes: attributes)
             DrawnTextRecorder.note(DrawnText(
                 text: text, availableSize: rect.size,
                 neededSize: CGSize(width: rect.width, height: PanelLook.height(of: text, attributes: attributes, width: rect.width)),

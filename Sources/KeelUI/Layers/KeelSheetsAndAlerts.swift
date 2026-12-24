@@ -246,7 +246,7 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
 /// - `Return` activates ONLY a button whose `AlertButtonRole` is `.default`.
 /// - Irreversible order-cancel alerts carry no `.default` button, so pressing `Return` cancels nothing!
 /// - `Escape` (or `⌘.`) triggers the `.cancel` button.
-public final class KeelConfirmationAlertView: NSView, KeelThemeable {
+public final class KeelConfirmationAlertView: NSView, KeelThemeable, KeelGlassGround {
     public var overlay: ConfirmationAlertOverlay {
         didSet {
             guard overlay != oldValue else { return }
@@ -265,8 +265,8 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
-            suppressionCheckbox?.theme = theme
-            for btn in buttonViews { btn.theme = theme }
+            suppressionCheckbox?.theme = theme.onGlass
+            for btn in buttonViews { btn.theme = theme.onGlass }
             needsLayout = true
             needsDisplay = true
             words.needsDisplay = true
@@ -369,7 +369,7 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable {
                 title: spec.title,
                 role: role,
                 size: .largeCapsule,
-                theme: theme,
+                theme: theme.onGlass,
                 onAction: { [weak self] in
                     guard let self else { return }
                     self.onSelectButton?(buttonId, self.overlay.isSuppressionChecked)

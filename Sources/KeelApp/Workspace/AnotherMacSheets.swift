@@ -243,7 +243,6 @@ final class AnotherMacSheetView: KeelFlippedView {
     private struct Block {
         let text: NSAttributedString
         let rect: CGRect
-        var lift: CGFloat = 0
     }
 
     private struct Places {
@@ -266,7 +265,7 @@ final class AnotherMacSheetView: KeelFlippedView {
     }
 
     private func block(_ text: NSAttributedString, x: CGFloat, y: CGFloat, width: CGFloat) -> Block {
-        let size = text.boundingRect(with: CGSize(width: width, height: 2_000), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let size = text.boundingRect(with: CGSize(width: width, height: 2_000), options: .usesLineFragmentOrigin)
         return Block(text: text, rect: CGRect(x: x, y: y, width: width, height: ceil(size.height)))
     }
 
@@ -304,8 +303,7 @@ final class AnotherMacSheetView: KeelFlippedView {
         }
         for paragraph in content.paragraphs {
             // In the import it is the answer itself, in the export an explanation.
-            var text = block(PanelLook.sentence(paragraph, color: content.file == nil ? theme.text : theme.muted), x: Self.edge, y: y + 10, width: inner)
-            text.lift = PanelLook.lift
+            let text = block(PanelLook.sentence(paragraph, color: content.file == nil ? theme.text : theme.muted), x: Self.edge, y: y + 10, width: inner)
             places.blocks.append(text)
             y = text.rect.maxY
         }
@@ -371,7 +369,7 @@ final class AnotherMacSheetView: KeelFlippedView {
                 named: "exclamationmark.triangle", in: CGRect(x: Self.edge, y: problem.minY + 1, width: 13, height: 13), pointSize: 12, color: theme.danger
             )
         }
-        for block in places.blocks { block.text.draw(with: block.rect.offsetBy(dx: 0, dy: -block.lift), options: [.usesLineFragmentOrigin, .usesFontLeading]) }
+        for block in places.blocks { block.text.draw(with: block.rect, options: .usesLineFragmentOrigin) }
     }
 
     private func draw(_ file: AnotherMacSheetContent.File, in box: CGRect) {

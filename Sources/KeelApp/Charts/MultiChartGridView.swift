@@ -73,7 +73,7 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
         self.theme = theme
-        self.emptyView = KeelEmptyStateView(title: "", subtitle: "", theme: theme)
+        self.emptyView = KeelEmptyStateView(title: "", subtitle: "", titleStyle: .large, theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         setAccessibilityElement(true)
@@ -640,6 +640,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     /// The symbol, the price and the change at the head of a tile, whole: smaller where the tile has no room for them, and without
     /// the change where even that is too wide. Half a figure is a wrong figure.
     private struct HeadTexts {
+        static let gap: CGFloat = 6
         private(set) var symbolFont: NSFont
         private(set) var priceFont: NSFont
         private(set) var changeFont: NSFont
@@ -668,7 +669,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
         @MainActor
         private static func width(_ parts: [(String, NSFont)]) -> CGFloat {
-            parts.reduce(0) { $0 + ceil(KeelTypography.measureSingleLine($1.0, font: $1.1).width) + 6 }
+            parts.reduce(0) { $0 + ceil(KeelTypography.measureSingleLine($1.0, font: $1.1).width) + gap }
         }
     }
 
@@ -677,8 +678,9 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     }
 
     private var lineHead: HeadTexts {
-        let taken = intervalButton.isHidden ? 0 : intervalButton.frame.width + 6
-        return HeadTexts(tile: tile, isOverCandles: false, room: lineHeadBox.width - taken)
+        // The gap behind the last of the texts needs no room.
+        let taken = intervalButton.isHidden ? 0 : intervalButton.frame.width + HeadTexts.gap
+        return HeadTexts(tile: tile, isOverCandles: false, room: lineHeadBox.width - taken + HeadTexts.gap)
     }
 
     private var frozenTag: KeelTagModel { KeelTagModel(text: localizer.string("phrase.frozen"), tone: .warning) }

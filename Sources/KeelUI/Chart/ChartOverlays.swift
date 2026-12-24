@@ -2529,11 +2529,11 @@ internal enum ChartOverlays {
         case .last:
             return theme.accent
         case .up:
-            return theme.rise
+            return theme.riseFill
         case .down:
-            return theme.fall
+            return theme.fallFill
         case .warn:
-            return theme.warning
+            return theme.warningFill
         case .avg, .plain:
             return theme.muted
         }

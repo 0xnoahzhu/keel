@@ -89,7 +89,7 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
     public func place(at anchorRect: CGRect, within windowBounds: CGRect) {
         frame = windowBounds
         _ = popoverView.place(
-            at: anchorRect.besideTopOfPopover,
+            at: anchorRect,
             bodySize: preferredBodySize,
             preferredSide: .left,
             alignment: .start,
@@ -147,6 +147,7 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         self.kindSegmented = KeelSegmentedControl(segments: [], size: .small, fitsTitles: false, theme: theme)
         self.symbolField = KeelTextField(size: .medium, alignment: .left, theme: theme)
         self.operatorSegmented = KeelSegmentedControl(segments: [], size: .small, theme: theme)
+        self.operatorSegmented.titleSize = 12
         self.priceField = KeelTextField(size: .medium, alignment: .right, theme: theme)
         self.cancelButton = KeelButton(
             title: localizer.string("settings.cancel"),
@@ -416,7 +417,7 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
     public func place(at anchorRect: CGRect, within windowBounds: CGRect) {
         frame = windowBounds
         _ = popoverView.place(
-            at: anchorRect.besideTopOfPopover,
+            at: anchorRect,
             bodySize: bodySize,
             preferredSide: .left,
             alignment: .start,
@@ -589,7 +590,3 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
     }
 }
 
-extension CGRect {
-    /// The arrow stands in the middle of the button and as near to the top of the popover as its corner allows.
-    fileprivate var besideTopOfPopover: CGRect { CGRect(x: minX, y: midY - 13.5, width: width, height: 27) }
-}

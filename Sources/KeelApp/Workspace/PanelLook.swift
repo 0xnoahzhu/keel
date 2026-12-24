@@ -37,7 +37,7 @@ enum PanelLook {
         guard !text.isEmpty else { return 0 }
         return ceil((text as NSString).boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            options: .usesLineFragmentOrigin,
             attributes: attributes
         ).height)
     }
@@ -50,11 +50,8 @@ extension PanelLook {
         style.lineBreakMode = .byWordWrapping
         (style.minimumLineHeight, style.maximumLineHeight) = (KeelTypography.lineHeight(18), KeelTypography.lineHeight(18))
         return NSAttributedString(string: text, attributes: [
-            .font: KeelTypography.font(.body, tabularDigits: false), .foregroundColor: color, .paragraphStyle: style
+            .font: KeelTypography.font(.body, tabularDigits: false), .foregroundColor: color, .paragraphStyle: style,
+            .baselineOffset: 1 // The room of a higher line lies above the letters; half of it belongs below.
         ])
     }
-
-    /// In a line of a fixed height the spare room lies above the letters; half of it belongs below, so such a text is drawn this much higher.
-    /// (`baselineOffset` would make every line lower by the same amount.)
-    static let lift: CGFloat = 1
 }

@@ -529,8 +529,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     private func placeSearchPopover(at stocksView: LockScreenStocksView) {
         guard let content = searchPopoverContent, let pop = searchPopoverView else { return }
         searchPopoverHost?.frame = bounds
-        // Six points below the button.
-        let anchor = stocksView.plusButtonAnchor(in: self).insetBy(dx: 0, dy: 5)
+        let anchor = stocksView.plusButtonAnchor(in: self)
         if let searchPopoverWindow {
             searchPopoverWindow.place(at: anchor, bodySize: content.preferredBodySize, in: self)
         } else {

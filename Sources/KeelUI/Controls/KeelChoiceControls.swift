@@ -83,6 +83,14 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     /// Every segment is as wide as its own title needs. Off where the design stretches them to equal widths.
     public let fitsTitles: Bool
 
+    /// The size of the titles where it is not that of the control: 12 in the choices of the order window.
+    public var titleSize: CGFloat? {
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
     private var hoveredIndex: Int?
     private var pressedIndex: Int? {
         didSet { needsDisplay = true }
@@ -137,7 +145,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
 
     private var inset: CGFloat { visualStyle == .toolbarGlass ? 4 : 0 }
 
-    private var titleFont: NSFont { KeelTypography.systemFont(ofSize: controlSize.fontSize) }
+    private var titleFont: NSFont { KeelTypography.systemFont(ofSize: titleSize ?? controlSize.fontSize) }
 
     private func neededWidths() -> [CGFloat] {
         let (padding, least): (CGFloat, CGFloat) = switch controlSize {
@@ -274,10 +282,15 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = visualStyle == .toolbarGlass ? rect.height * 0.5 : controlSize.cornerRadius
 
-        let strength: CGFloat = isEnabled ? 1 : 0.4
+        KeelDrawing.drawFaded(by: isEnabled ? 1 : 0.4) { drawFace(in: rect, radius: radius) }
+        if window?.firstResponder === self && isEnabled {
+            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
+        }
+    }
+
+    private func drawFace(in rect: CGRect, radius: CGFloat) {
         KeelDrawing.fillRoundedRect(
-            rect, radius: radius,
-            color: (visualStyle == .toolbarGlass ? theme.glassFill(for: .capsule, isOffscreen: false) : theme.controlFill).faded(by: strength)
+            rect, radius: radius, color: visualStyle == .toolbarGlass ? theme.glassFill(for: .capsule, isOffscreen: false) : theme.controlFill
         )
 
         guard !segments.isEmpty else { return }
@@ -302,7 +315,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
 
             if isSelected {
                 let pillColor = visualStyle == .toolbarGlass ? theme.glassSelectedPill : theme.tint
-                KeelDrawing.fillRoundedRect(segRect, radius: innerRadius, color: pillColor.faded(by: strength))
+                KeelDrawing.fillRoundedRect(segRect, radius: innerRadius, color: pillColor)
             }
             if isEnabled, seg.isEnabled {
                 if pressedIndex == logicalIdx {
@@ -315,7 +328,8 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
             let font = visualStyle == .toolbarGlass && isSelected
                 ? KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: .semibold) : titleFont
             let ink = visualStyle == .toolbarGlass ? theme.glassInk : isSelected ? theme.onTint : theme.text
-            let fg = ink.faded(by: isEnabled && seg.isEnabled ? 1 : 0.4)
+            // In a control that is dimmed as a whole a part is not dimmed once more.
+            let fg = ink.faded(by: seg.isEnabled || !isEnabled ? 1 : 0.4)
 
             if let symbol = seg.symbolName, seg.title.isEmpty {
                 KeelDrawing.drawSymbol(
@@ -329,13 +343,8 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
             }
         }
 
-        // The wells of the toolbar have no edge in any contrast.
-        if visualStyle != .toolbarGlass, let edge = theme.controlEdge {
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge.faded(by: strength))
-        }
-        if window?.firstResponder === self && isEnabled {
-            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
-        }
+        // With more contrast every control has an edge, a well of the toolbar too (`LIQUID-GLASS-RULES.md` 14).
+        if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge) }
     }
 }
 
@@ -390,6 +399,14 @@ public final class KeelTabBar: NSView, KeelThemeable {
     }
 
     public var equalWidths: Bool {
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    /// A tab without a number keeps the 6 points before it, so that the bar does not get shorter while there is nothing to count.
+    public var keepsRoomForCounts = false {
         didSet {
             invalidateIntrinsicContentSize()
             needsDisplay = true
@@ -474,6 +491,8 @@ public final class KeelTabBar: NSView, KeelThemeable {
             var w = KeelTypography.measureSingleLine(item.title, font: Self.titleFont).width + 20
             if let count = item.countText, !count.isEmpty {
                 w += 6 + KeelTypography.measureSingleLine(count, font: countFont).width
+            } else if keepsRoomForCounts {
+                w += 6
             }
             return ceil(w)
         }
@@ -672,7 +691,9 @@ public final class KeelTabBar: NSView, KeelThemeable {
                 KeelTypography.drawSingleLine(item.title, in: titleRect, font: titleFont, color: titleColor, alignment: .left)
                 KeelTypography.drawSingleLine(count, in: countRect, font: countFont, color: theme.muted, alignment: .left)
             } else {
-                KeelTypography.drawSingleLine(item.title, in: tabRect.insetBy(dx: 6, dy: 0), font: titleFont, color: titleColor, alignment: .center)
+                var box = tabRect.insetBy(dx: 6, dy: 0)
+                if keepsRoomForCounts { box.size.width -= 6 }
+                KeelTypography.drawSingleLine(item.title, in: box, font: titleFont, color: titleColor, alignment: .center)
             }
         }
     }
@@ -987,9 +1008,9 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
         if isInForm {
             let disc = CGRect(x: rect.maxX - 23.5, y: rect.midY - 10, width: 20, height: 20)
             KeelDrawing.fillRoundedRect(disc, radius: 10, color: theme.controlFill.faded(by: strength))
-            KeelDrawing.drawChevron(direction: .upDown, in: disc, lineWidth: 1.5, color: fg)
+            KeelDrawing.drawChevron(direction: .upDown, in: disc.insetBy(dx: 2, dy: 2), lineWidth: 1.6, color: fg)
         } else {
-            KeelDrawing.drawChevron(direction: .upDown, in: controlSize.chevronBox(in: rect), lineWidth: 1.5, color: fg)
+            KeelDrawing.drawChevron(direction: .upDown, in: controlSize.chevronBox(in: rect), lineWidth: controlSize.chevronWidth, color: fg)
         }
     }
 }
@@ -1009,6 +1030,9 @@ extension KeelControlSize {
         guard bounds.height > height else { return bounds }
         return CGRect(x: bounds.minX, y: bounds.minY + ((bounds.height - height) * 0.5).rounded(.down), width: bounds.width, height: height)
     }
+
+    /// The line of the chevron: 1.6 in its box of 16.
+    var chevronWidth: CGFloat { self == .mini ? 1.3 : 1.6 }
 
     func chevronBox(in rect: CGRect) -> CGRect {
         self == .mini
@@ -1107,6 +1131,18 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         }
     }
 
+    /// The chevron 4 nearer to the title, in the narrow row above the charts of a set (`.gr-pull`).
+    public var isTight = false {
+        didSet { titleLookChanged() }
+    }
+
+    private var padding: (left: CGFloat, right: CGFloat) {
+        // Without a ground the chevron is an icon behind the title: 5 between them, and 7 at both ends.
+        guard style == .bordered else { return style == .plain ? (7, 25) : (8, 16) }
+        let usual = controlSize.menuPadding
+        return isTight ? (usual.left, usual.right - 4) : usual
+    }
+
     /// Where the choice is part of a sentence or a heading, it is written like the words around it.
     public var titleSize: CGFloat? {
         didSet { titleLookChanged() }
@@ -1123,7 +1159,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
     override public var intrinsicContentSize: NSSize {
         let textW = KeelTypography.measureSingleLine(title, font: titleFont).width
         let h = style == .prominentHeader ? 26 : controlSize.height
-        let around = style == .bordered ? controlSize.menuPadding.left + controlSize.menuPadding.right : 26
+        let around = style == .prominentHeader ? 26 : padding.left + padding.right
         return NSSize(width: ceil(textW + around), height: h)
     }
 
@@ -1200,13 +1236,16 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         }
 
         let fg = (style == .prominentHeader ? theme.glassInk : theme.text).faded(by: strength)
-        let left = style == .bordered ? controlSize.menuPadding.left : 8
-        let right = style == .bordered ? controlSize.menuPadding.right : 16
+        let (left, right) = padding
         let textRect = CGRect(x: rect.minX + left, y: rect.minY, width: max(0, rect.width - left - right), height: rect.height)
         KeelTypography.drawSingleLine(title, in: textRect, font: titleFont, color: fg, alignment: .left)
 
-        let box = style == .bordered ? controlSize.chevronBox(in: rect) : CGRect(x: rect.maxX - 17, y: rect.midY - 6, width: 12, height: 12)
-        KeelDrawing.drawChevron(direction: .down, in: box, lineWidth: style == .bordered ? 1.5 : 1.2, color: fg.faded(by: 0.7))
+        if style == .bordered {
+            KeelDrawing.drawChevron(direction: .down, in: controlSize.chevronBox(in: rect), lineWidth: controlSize.chevronWidth, color: fg.faded(by: 0.7))
+        } else {
+            let box = CGRect(x: rect.maxX - (style == .plain ? 20 : 17.5), y: rect.midY - 6.5, width: 13, height: 13)
+            KeelDrawing.drawChevron(direction: .down, in: box, lineWidth: 1, color: style == .plain ? fg : fg.faded(by: 0.7))
+        }
     }
 }
 
@@ -1305,10 +1344,13 @@ public final class KeelSwitch: NSView, KeelThemeable {
         guard let labelText, !labelText.isEmpty else {
             return NSSize(width: base.width, height: max(20, base.height))
         }
-        let font = KeelTypography.font(.body)
-        let textW = KeelTypography.measureSingleLine(labelText, font: font).width
-        return NSSize(width: ceil(base.width + 8 + textW), height: max(22, base.height))
+        let textW = KeelTypography.measureSingleLine(labelText, font: Self.labelFont).width
+        return NSSize(width: ceil(base.width + Self.labelGap + textW), height: max(22, base.height))
     }
+
+    /// The word beside a switch, and the room before it.
+    private static var labelFont: NSFont { KeelTypography.systemFont(ofSize: 12) }
+    public static let labelGap: CGFloat = 6
 
     @discardableResult
     public func toggle() -> Bool {
@@ -1351,26 +1393,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
         )
         let trackRadius = swSize.height * 0.5
 
-        let strength: CGFloat = isEnabled ? 1 : 0.4
-        let trackFill = !isOn ? theme.text.withAlphaComponent(0.16) : isInvalidWhenOn ? theme.dangerFill : theme.tint
-        KeelDrawing.fillRoundedRect(trackRect, radius: trackRadius, color: trackFill.faded(by: strength))
-        if let edge = theme.controlEdge {
-            KeelDrawing.strokeRoundedRect(trackRect, radius: trackRadius, color: edge.faded(by: strength))
-        }
-
-        let knob = CGSize(width: 21, height: 13)
-        let inset = (swSize.height - knob.height) * 0.5
-        let place = OffscreenRenderer.isRenderingOffscreen ? (isOn ? 1 : 0) : knobPlace
-        let way = (swSize.width - inset * 2 - knob.width) * (theme.layoutDirection == .rightToLeft ? 1 - place : place)
-        let knobRect = CGRect(x: trackRect.minX + inset + way, y: trackRect.minY + inset, width: knob.width, height: knob.height)
-        NSGraphicsContext.current?.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = .black.withAlphaComponent(0.3 * strength)
-        shadow.shadowBlurRadius = 2
-        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
-        shadow.set()
-        KeelDrawing.fillRoundedRect(knobRect, radius: knob.height * 0.5, color: .white.withAlphaComponent(strength))
-        NSGraphicsContext.current?.restoreGraphicsState()
+        KeelDrawing.drawFaded(by: isEnabled ? 1 : 0.4) { drawTrackAndKnob(in: trackRect) }
         if isPressed {
             KeelDrawing.fillRoundedRect(trackRect, radius: trackRadius, color: .black.withAlphaComponent(0.12))
         }
@@ -1380,21 +1403,35 @@ public final class KeelSwitch: NSView, KeelThemeable {
         }
 
         if let labelText, !labelText.isEmpty {
-            let fg = theme.text.faded(by: strength)
-            let textRect: CGRect
-            if theme.layoutDirection == .rightToLeft {
-                textRect = CGRect(x: rect.minX, y: rect.minY, width: max(0, trackRect.minX - 8), height: rect.height)
-            } else {
-                textRect = CGRect(x: trackRect.maxX + 8, y: rect.minY, width: max(0, rect.maxX - (trackRect.maxX + 8)), height: rect.height)
-            }
+            // The word stays readable while the switch cannot be used.
+            let isRTL = theme.layoutDirection == .rightToLeft, x = isRTL ? rect.minX : trackRect.maxX + Self.labelGap
+            let width = isRTL ? trackRect.minX - Self.labelGap : rect.maxX - x
             KeelTypography.drawSingleLine(
-                labelText,
-                in: textRect,
-                font: KeelTypography.font(.body),
-                color: fg,
-                alignment: theme.layoutDirection == .rightToLeft ? .right : .left
+                labelText, in: CGRect(x: x, y: rect.minY, width: max(0, width), height: rect.height), font: Self.labelFont,
+                color: theme.text, alignment: isRTL ? .right : .left
             )
         }
+    }
+
+    private func drawTrackAndKnob(in trackRect: CGRect) {
+        let swSize = trackRect.size, trackRadius = swSize.height * 0.5
+        let trackFill = !isOn ? theme.text.withAlphaComponent(0.16) : isInvalidWhenOn ? theme.dangerFill : theme.tint
+        KeelDrawing.fillRoundedRect(trackRect, radius: trackRadius, color: trackFill)
+        if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(trackRect, radius: trackRadius, color: edge) }
+
+        let knob = CGSize(width: 21, height: 13)
+        let inset = (swSize.height - knob.height) * 0.5
+        let place = OffscreenRenderer.isRenderingOffscreen ? (isOn ? 1 : 0) : knobPlace
+        let way = (swSize.width - inset * 2 - knob.width) * (theme.layoutDirection == .rightToLeft ? 1 - place : place)
+        let knobRect = CGRect(x: trackRect.minX + inset + way, y: trackRect.minY + inset, width: knob.width, height: knob.height)
+        NSGraphicsContext.current?.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = .black.withAlphaComponent(0.3)
+        shadow.shadowBlurRadius = 2
+        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
+        shadow.set()
+        KeelDrawing.fillRoundedRect(knobRect, radius: knob.height * 0.5, color: .white)
+        NSGraphicsContext.current?.restoreGraphicsState()
     }
 }
 

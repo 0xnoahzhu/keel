@@ -104,7 +104,8 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
                 tone: .neutral,
                 leadingSymbolName: "eye",
                 dismissAccessibilityLabel: hideHintAccessibilityLabel,
-                showsDismissButton: true
+                showsDismissButton: true,
+                isHint: true
             ),
             theme: theme
         )
@@ -137,7 +138,8 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             tone: .neutral,
             leadingSymbolName: "eye",
             dismissAccessibilityLabel: hideHintAccessibilityLabel,
-            showsDismissButton: true
+            showsDismissButton: true,
+            isHint: true
         )
     }
 

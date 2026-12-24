@@ -362,6 +362,7 @@ struct UsingChartsTests {
             #expect(await user.waits { footer.text.contains("15 of 16. Return adds") }, "\(footer.text)")
             await user.type("TSM")
             #expect(await user.nowSees(.named("Taiwan Semi", in: ChartsAddSymbolPopover.self)))
+            #expect((try await user.finds(popover).view as? ChartsAddSymbolPopover)?.searchField.showsCross == false, "Esc empties it")
             await user.press(.return)
             #expect(await user.waits { footer.text == "A set holds up to 16 symbols. Remove one first." }, "\(footer.text)")
             #expect(!drawnTexts(of: footer).contains { $0.isCutOff })

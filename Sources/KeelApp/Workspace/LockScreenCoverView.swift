@@ -844,14 +844,14 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
             let symRect = CGRect(x: rect.maxX - 13 - symW, y: 0, width: symW, height: rect.height)
             KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .right)
             let chevRect = CGRect(x: 9, y: rect.midY - 6, width: 10, height: 12)
-            KeelDrawing.drawChevron(direction: .upDown, in: chevRect, lineWidth: 1.35, color: theme.glassSecondaryInk)
+            KeelDrawing.drawChevron(direction: .upDown, in: chevRect.insetBy(dx: -2.5, dy: -1.5), lineWidth: 1.5, color: theme.glassSecondaryInk)
             let nameRect = CGRect(x: chevRect.maxX + 6, y: 0, width: max(0, symRect.minX - 7 - (chevRect.maxX + 6)), height: rect.height)
             KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .right)
         } else {
             let symRect = CGRect(x: 16, y: 0, width: symW, height: rect.height)
             KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .left)
             let chevRect = CGRect(x: rect.maxX - 22, y: rect.midY - 6, width: 10, height: 12)
-            KeelDrawing.drawChevron(direction: .upDown, in: chevRect, lineWidth: 1.35, color: theme.glassSecondaryInk)
+            KeelDrawing.drawChevron(direction: .upDown, in: chevRect.insetBy(dx: -2.5, dy: -1.5), lineWidth: 1.35, color: theme.glassSecondaryInk)
             let nameRect = CGRect(x: symRect.maxX + 7, y: 0, width: max(0, chevRect.minX - 6 - (symRect.maxX + 7)), height: rect.height)
             KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .left)
         }

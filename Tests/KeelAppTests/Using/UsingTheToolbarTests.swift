@@ -105,6 +105,25 @@ struct UsingTheToolbarTests {
         }
     }
 
+    /// A78: the line under the title gives way to its shorter half, not the field.
+    @Test("In the usual window the field stays where it is and as wide as it is when a replay begins and ends")
+    func fieldStaysDuringReplay() async throws {
+        try await AppUser.opensKeel(width: 1_440, height: 900) { user in
+            try await user.chooses("View", "Trade")
+            let before = user.place(of: user.bar.searchField)
+            #expect(before.width == 440)
+            try await user.chooses("Trade", "Previous Day")
+            #expect(await user.waits { !user.bar.backToTodayGroup.isHidden })
+            await user.settle()
+            #expect(user.place(of: user.bar.searchField) == before)
+            #expect(user.drawnTexts().filter { $0.text.hasPrefix("Replaying") && $0.isCutOff }.isEmpty)
+            try await user.click(.view(user.bar.backToTodayGroup))
+            #expect(await user.waits { user.bar.backToTodayGroup.isHidden })
+            await user.settle()
+            #expect(user.place(of: user.bar.searchField) == before)
+        }
+    }
+
     @Test("The field: 440 wide in the middle, then narrower there, then over where the title leaves room, never under 140")
     func fieldGivesWay() {
         func frame(_ width: CGFloat, titleEnd: CGFloat) -> CGRect {
@@ -291,6 +310,20 @@ struct UsingTheToolbarTests {
     }
 
     // MARK: - The line of the connection
+
+    @Test("A78: while the connection is lost the sidebar does not say how many orders work; it does again when the connection is back")
+    func numberOfOrders() async throws {
+        try await AppUser.opensKeel { user in
+            let working = user.store.liveOpenOrders.filter(\.status.isWorking).count
+            #expect(working > 1)
+            let row = Spot.named(user.store.accessibilityLabels.sidebarDestinationLabel(page: .portfolio, badgeCount: working))
+            #expect(user.sees(row))
+            await user.store.setSimulatedConnection(up: false)
+            #expect(await user.waits { !user.sees(row) })
+            await user.store.setSimulatedConnection(up: true)
+            #expect(await user.waits { user.sees(row) })
+        }
+    }
 
     @Test("The line above the pages and the toolbar do not hide each other in a narrow window")
     func connectionLine() async throws {

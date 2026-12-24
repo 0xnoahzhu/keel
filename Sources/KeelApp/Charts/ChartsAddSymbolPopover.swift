@@ -68,6 +68,7 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
         searchField.onTextChanged = { [weak self] text in self?.onQuery?(text) }
         searchField.onSubmit = { [weak self] _ in self?.onAdd?(nil) }
         searchField.cancelsAtOnce = true
+        searchField.offersToClear = false
         searchField.onCancel = { [weak self] in self?.onClose?() }
         searchField.onMoveInResults = { [weak self] step in
             self?.onMoveHighlight?(step)

@@ -87,7 +87,8 @@ public final class SidebarViewController: NSViewController {
 
     private func reloadDestinationsFromStore(force: Bool) {
         let loc = store.localizer
-        let workingOrders = store.isPortfolioKnown ? store.liveOpenOrders.filter { $0.status.isWorking }.count : 0
+        // While the connection is lost nobody knows how many still work.
+        let workingOrders = store.isPortfolioKnown && store.connectionState.isConnected ? store.liveOpenOrders.filter { $0.status.isWorking }.count : 0
         let unreadNotifs = store.shownNotificationBadge.unreadCount
         let key = DestinationsKey(
             page: store.navigation.page,
@@ -149,12 +150,19 @@ struct SidebarDestinationItem: Sendable, Hashable {
     let page: WorkspacePageId
     let title: String
     let symbolName: String
-    /// The signs of Apple fill their box differently: these are all 15 points wide.
-    var symbolPointSize: CGFloat { page == .charts ? 15.5 : page == .history ? 15 : 13.5 }
     let isSelected: Bool
     let badgeCount: Int
     let badgeToolTip: String?
     let accessibilityLabel: String
+
+    /// The symbols fill their square differently: with these sizes all four are about 15 high.
+    var symbolPointSize: CGFloat {
+        switch symbolName {
+        case "square.grid.2x2": 16
+        case "clock": 15
+        default: 13.5
+        }
+    }
 }
 
 @MainActor
@@ -203,8 +211,8 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
             drawsRimAndBorder: false,
             theme: theme
         )
-        self.navBottomDivider = SidebarHairlineView(theme: theme)
-        self.trailingEdgeDivider = SidebarHairlineView(theme: theme)
+        self.navBottomDivider = SidebarHairlineView(isTrailingEdge: false, theme: theme)
+        self.trailingEdgeDivider = SidebarHairlineView(isTrailingEdge: true, theme: theme)
         super.init(frame: .zero)
         userInterfaceLayoutDirection = theme.appKitLayoutDirection
         addSubview(glassSurface)
@@ -279,7 +287,10 @@ private final class SidebarHairlineView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
-    init(theme: KeelTheme) {
+    private let isTrailingEdge: Bool
+
+    init(isTrailingEdge: Bool, theme: KeelTheme) {
+        self.isTrailingEdge = isTrailingEdge
         self.theme = theme
         super.init(frame: .zero)
     }
@@ -290,7 +301,8 @@ private final class SidebarHairlineView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        theme.separator.setFill()
+        // With more contrast the pane has the ring of the glass at its edge, as a popover has.
+        (isTrailingEdge && theme.increaseContrast ? theme.glassBorderRing : theme.glassDivider).setFill()
         bounds.fill()
     }
 }

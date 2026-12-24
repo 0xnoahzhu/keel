@@ -106,6 +106,11 @@ final class EmbeddedTextInputField: NSTextField {
     }
 }
 
+extension KeelControlSize {
+    /// Where the field of AppKit begins in its box, so that the text stands 6 (small) or 7 from the edge: the cell adds 2 of its own.
+    var fieldInset: CGFloat { self == .mini || self == .small ? 4 : 5 }
+}
+
 extension KeelTextField {
     /// Paints over what stands in the private fields of `view`, on a picture that was just taken of it. macOS draws the text of a field, and
     /// the text that is being typed, by itself: there it cannot be left out.
@@ -192,6 +197,14 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
             updateFieldStyling()
             needsDisplay = true
+        }
+    }
+
+    /// The size of the text where it is not that of the control: 12 in the questions of the lock screen.
+    public var textSize: CGFloat? {
+        didSet {
+            updateFieldStyling()
+            needsLayout = true
         }
     }
 
@@ -294,7 +307,7 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     }
 
     private func updateFieldStyling() {
-        let font = KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: .regular)
+        let font = KeelTypography.systemFont(ofSize: textSize ?? controlSize.fontSize, weight: .regular)
         inputField.keepsEditing {
             inputField.applyLook(
                 font: font,
@@ -332,11 +345,11 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     override public func layout() {
         super.layout()
         let box = fieldBoxRect
-        let textHeight = ceil(controlSize.fontSize + 4)
+        let textHeight = ceil((textSize ?? controlSize.fontSize) + 4)
         inputField.frame = CGRect(
-            x: box.minX + (isBare ? 0 : 7),
+            x: box.minX + (isBare ? 0 : controlSize.fieldInset),
             y: box.minY + (box.height - textHeight) * 0.5,
-            width: max(0, box.width - (isBare ? 0 : 14)),
+            width: max(0, box.width - (isBare ? 0 : controlSize.fieldInset * 2)),
             height: textHeight
         )
     }
@@ -681,9 +694,9 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         let box = inputBoxRect
         let textHeight = ceil(controlSize.fontSize + 4)
         inputField.frame = CGRect(
-            x: box.minX + 6,
+            x: box.minX + controlSize.fieldInset,
             y: box.minY + (box.height - textHeight) * 0.5,
-            width: max(0, box.width - 12),
+            width: max(0, box.width - controlSize.fieldInset * 2),
             height: textHeight
         )
     }
@@ -776,6 +789,25 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         case toolbar
         /// The same field without a ground of its own: the first line of the panel that opens on it.
         case panel
+        /// A small flat field like the others of a page (`.field.sm`), as the search of History is.
+        case flat
+    }
+
+    /// In a sheet with small controls the words are small too; the capsule keeps its height.
+    public var hasSmallText = false {
+        didSet {
+            updateStyling()
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    /// Off where the field stands alone in a small popover: Esc closes that.
+    public var offersToClear = true {
+        didSet {
+            needsLayout = true
+            needsDisplay = true
+        }
     }
 
     public var text: String {
@@ -890,11 +922,23 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         switch surfaceStyle {
         case .toolbar, .panel: return KeelMetrics.toolbarGroupHeight
         case .sidebar, .content: return KeelMetrics.searchFieldSidebarHeight
+        case .flat: return KeelMetrics.controlHeightSmall
         }
     }
 
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: isInToolbar ? 440 : 180, height: fieldHeight)
+        NSSize(width: isInToolbar ? 440 : surfaceStyle == .flat ? 112 : 180, height: fieldHeight)
+    }
+
+    private var textSize: CGFloat { surfaceStyle == .flat || hasSmallText ? 11 : 13 }
+
+    /// The icon in its box, and where the words begin.
+    private var iconLook: (x: CGFloat, box: CGFloat, textX: CGFloat) {
+        switch surfaceStyle {
+        case .toolbar, .panel: (9, 17, 31.5)
+        case .sidebar, .content: (9, 16, 31)
+        case .flat: (6, 13, 24)
+        }
     }
 
     /// VoiceOver lands in the editable field inside, so the name belongs there.
@@ -940,17 +984,30 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     }
 
     private func updateStyling() {
-        let font = isInToolbar ? KeelTypography.systemFont(ofSize: 13, weight: .medium) : KeelTypography.font(.body)
+        let font = KeelTypography.systemFont(ofSize: textSize, weight: isInToolbar ? .medium : .regular)
+        inputField.setAccessibilityPlaceholderValue(placeholder)
+        needsDisplay = true
         inputField.keepsEditing {
             inputField.applyLook(
                 font: font,
                 color: isInToolbar ? theme.glassInk : theme.text,
                 alignment: theme.layoutDirection == .rightToLeft ? .right : .left,
-                placeholder: placeholder,
-                placeholderColor: theme.glassSecondaryInk,
-                placeholderFont: KeelTypography.systemFont(ofSize: 13, weight: .medium)
+                placeholder: "",
+                placeholderColor: theme.glassSecondaryInk
             )
         }
+    }
+
+    /// The field draws its placeholder itself: AppKit draws the text of its fields heavier than all other text of a window, and beside
+    /// the words around it the placeholder looked bold.
+    private func drawPlaceholder() {
+        guard inputField.stringValue.isEmpty, (inputField.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
+        let isRTL = theme.layoutDirection == .rightToLeft
+        KeelTypography.drawSingleLine(
+            placeholder, in: inputField.frame.insetBy(dx: 2, dy: 0),
+            font: KeelTypography.systemFont(ofSize: textSize, weight: surfaceStyle == .flat ? .regular : .medium),
+            color: theme.glassSecondaryInk, alignment: isRTL ? .right : .left
+        )
     }
 
     override public func updateTrackingAreas() {
@@ -999,13 +1056,15 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     private var hintFont: NSFont { KeelTypography.systemFont(ofSize: 12) }
 
     /// The panel keeps its `esc` while something is typed, where other fields have the cross that empties them.
-    private var showsCross: Bool { surfaceStyle != .panel && !inputField.stringValue.isEmpty }
+    var showsCross: Bool { surfaceStyle != .panel && offersToClear && !inputField.stringValue.isEmpty }
 
     override public func layout() {
         super.layout()
-        let leadPad: CGFloat = isInToolbar ? 29.5 : 26
+        let leadPad = iconLook.textX - 2
         let trailPad: CGFloat = showsCross ? 34 : shortcutHintWidth.map { $0 + 14 } ?? 12
-        let textH: CGFloat = 18
+        // As high as a line of its text: the cell of AppKit writes at the top of a field that is higher.
+        let font = KeelTypography.systemFont(ofSize: textSize)
+        let textH = ceil(font.ascender - font.descender + font.leading)
         let x = theme.layoutDirection == .rightToLeft ? trailPad : leadPad
         inputField.frame = CGRect(
             x: x,
@@ -1082,18 +1141,21 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius = rect.height * 0.5
+        let radius = surfaceStyle == .flat ? KeelMetrics.controlRadiusSmall : rect.height * 0.5
 
         switch surfaceStyle {
+        case .flat:
+            KeelDrawing.drawField(rect, radius: radius, isEnabled: isEnabled, theme: theme)
         case .toolbar:
             KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered)
         case .panel:
             break
         case .sidebar, .content:
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: surfaceStyle == .sidebar ? theme.sidebarSearchFill : theme.controlSubtleFill)
+            // On a page or a sheet the field is lighter than the other controls, on a popover it is one of them.
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.isOnGlass ? theme.controlSubtleFill : theme.sidebarSearchFill)
             KeelLayerCard.drawRims(rect, radius: radius, color: theme.fieldRim)
         }
-        if !isInToolbar, let edge = theme.controlEdge {
+        if !isInToolbar, surfaceStyle != .flat, let edge = theme.controlEdge {
             KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge)
         }
 
@@ -1101,11 +1163,13 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 
-        let iconSize: CGFloat = isInToolbar ? 17 : 13
-        let iconX = theme.layoutDirection == .rightToLeft ? (rect.maxX - 9 - iconSize) : 9
+        drawPlaceholder()
+
+        let look = iconLook, iconSize = look.box
+        let iconX = theme.layoutDirection == .rightToLeft ? (rect.maxX - look.x - iconSize) : look.x
         let iconRect = CGRect(x: iconX, y: rect.midY - iconSize * 0.5, width: iconSize, height: iconSize)
         let iconColor = theme.glassSecondaryInk
-        KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: isInToolbar ? 14.5 : 12, color: iconColor)
+        KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: iconSize * 0.85, color: iconColor)
 
         if showsCross {
             let clr = clearButtonRect

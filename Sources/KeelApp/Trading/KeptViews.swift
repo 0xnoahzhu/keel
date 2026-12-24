@@ -78,6 +78,7 @@ extension KeptViews {
         size: KeelControlSize,
         isEnabled: Bool = true,
         fitsTitles: Bool = false,
+        titleSize: CGFloat? = nil,
         accessibilityLabel: String,
         theme: KeelTheme,
         onSelect: @escaping (String) -> Void
@@ -90,6 +91,7 @@ extension KeptViews {
         }
         control.set(\.segments, segments)
         control.set(\.selectedId, selectedId)
+        control.set(\.titleSize, titleSize)
         control.set(\.isEnabled, isEnabled)
         control.setAccessibilityLabel(accessibilityLabel)
         control.onSelect = onSelect

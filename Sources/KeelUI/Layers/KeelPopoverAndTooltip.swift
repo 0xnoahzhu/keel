@@ -117,7 +117,8 @@ public enum KeelPlacement {
         crossCoord = fit(crossCoord, lo: bc, length: qS, room: bQ)
 
         let rawArrowOffset = (c0 + cS * 0.5) - crossCoord
-        let pad = min(22, qS * 0.5)
+        // Beside a button of 20 the tip stands near the upper corner, or it would point past the button.
+        let pad = min(isVertical ? 20 : 13.5, qS * 0.5)
         let clampedArrow = min(max(pad, rawArrowOffset), max(pad, qS - pad))
 
         let resolvedSide: KeelPopoverSide
@@ -140,7 +141,7 @@ public enum KeelPlacement {
 // MARK: - Glass Popover View (`pop` + `pop-arrow`)
 
 /// Anchored Liquid Glass popover with directional triangular arrow hosting standard content controls (`GLASS-KIT.md` R3, `LIQUID-GLASS-RULES.md` §8, `A13` item 5).
-public final class KeelPopoverView: NSView, KeelThemeable {
+public final class KeelPopoverView: NSView, KeelThemeable, KeelGlassGround {
     public let contentView: NSView
 
     public var arrowDirection: KeelPopoverSide {
@@ -169,7 +170,7 @@ public final class KeelPopoverView: NSView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             userInterfaceLayoutDirection = theme.appKitLayoutDirection
-            contentView.applyKeelTheme(theme)
+            contentView.applyKeelTheme(theme.onGlass)
             needsLayout = true
         }
     }
@@ -213,15 +214,17 @@ public final class KeelPopoverView: NSView, KeelThemeable {
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { true }
 
+    /// The distance between a button and the card of its popover; the tip of the arrow lies over the edge of the button.
+    public static let usualGap: CGFloat = 6
+
     /// Positions this popover relative to `anchor` inside `bounds` (including its `9 pt` arrow protrusion).
-    /// `gap` is the distance between the button and the card; without it the arrow has 2 pt of air.
     @discardableResult
     public func place(
         at anchor: CGRect,
         bodySize: CGSize,
         preferredSide: KeelPopoverSide = .bottom,
         alignment: KeelPopoverAlignment = .center,
-        gap: CGFloat? = nil,
+        gap: CGFloat = usualGap,
         bounds: CGRect
     ) -> KeelPlacedGeometry {
         let arrowH = arrowHeight
@@ -230,7 +233,7 @@ public final class KeelPopoverView: NSView, KeelThemeable {
             size: bodySize,
             preferredSide: preferredSide,
             alignment: alignment,
-            gap: gap ?? (showsArrow ? arrowH + 2 : 6),
+            gap: gap,
             bounds: bounds
         )
         arrowDirection = placed.side.arrowDirection
@@ -268,8 +271,15 @@ public final class KeelPopoverView: NSView, KeelThemeable {
         }
     }
 
+    /// Whether a part of the content was built with the theme of the page, or was given it again by who holds the popover.
+    private static func hasPageTheme(_ view: NSView) -> Bool {
+        if let themeable = view as? any KeelThemeable, !themeable.theme.isOnGlass { return true }
+        return view.subviews.contains(where: hasPageTheme)
+    }
+
     override public func layout() {
         super.layout()
+        if Self.hasPageTheme(contentView) { contentView.applyKeelTheme(theme.onGlass) }
         let body = cardBodyRect
         contentView.frame = CGRect(
             x: body.minX + contentInsets.left,

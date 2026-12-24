@@ -32,7 +32,7 @@ struct UsingThePanelsTests {
     @Test("A sentence of a sheet takes 18 points for each of its lines")
     func linesOfASentence() {
         let text = PanelLook.sentence("One\nTwo\nThree\nFour", color: .black)
-        let size = text.boundingRect(with: CGSize(width: 300, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let size = text.boundingRect(with: CGSize(width: 300, height: 1000), options: .usesLineFragmentOrigin)
         #expect(size.height == 4 * KeelTypography.lineHeight(18))
     }
 

@@ -152,7 +152,7 @@ internal enum PeekThemePalette {
             ctx.setLineWidth(2.0)
             ctx.setLineDash(phase: 0, lengths: [1.5, 3.0])
         case .rejectedStopGapBracket:
-            ctx.setStrokeColor(theme.warning.cgColor)
+            ctx.setStrokeColor(theme.warningFill.cgColor)
             ctx.setLineWidth(1.5)
         }
         ctx.move(to: CGPoint(x: rect.minX + 1.0, y: midY))

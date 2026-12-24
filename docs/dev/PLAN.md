@@ -1460,6 +1460,10 @@ After the steps `A64` to `A71` were joined, sessions with fresh eyes put every s
 the order window and its review, What If, Settings and the other windows, the lock screen, the menus, a start without a connection, the page History, and
 the result cards, which show the font and the figures of the approved drawings (`docs/dev/cards/build.py`, `SEEN`). `docs/dev/reports/A80.md` says what stays different.
 
+### A78 — The Second Look: What All Pages Share (`ui`, after `A70`)
+After the parts were joined, somebody with fresh eyes put every screen beside the prototype again. This step repairs what all pages share: buttons, segments, switches, tabs, fields, search fields, icons and chevrons, popovers with their gap and arrow, note bars, tags, empty pages, and the frame of the window (toolbar, side bar). It also takes the ink colours, which are for words, away from signs, lines, bars and dots in the whole app.
+- **Done when:** each value is measured in the prototype and stands in one place in `Sources/KeelUI`, `SecondLookTests` hold the ones that had come apart, and what stays different is in `docs/dev/reports/A78.md` with its reason.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications

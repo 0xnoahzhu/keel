@@ -873,7 +873,7 @@ private final class TableHeaderSurfaceView: NSView {
                 KeelDrawing.drawChevron(
                     direction: dir == .ascending ? .up : .down,
                     in: arrowRect,
-                    lineWidth: 1.4,
+                    lineWidth: 1.2,
                     color: theme.glassSecondaryInk
                 )
             }
@@ -1143,12 +1143,7 @@ private final class TableBodyDocumentView: NSView {
         var x = bannerRect.minX + 10
         if group.isCollapsible {
             let chevBox = CGRect(x: x - 2, y: bannerRect.midY - 6, width: 12, height: 12)
-            KeelDrawing.drawChevron(
-                direction: group.isExpanded ? .down : .right,
-                in: chevBox,
-                lineWidth: 1.4,
-                color: theme.muted
-            )
+            KeelDrawing.drawDisclosure(group.isExpanded ? .down : .right, in: chevBox, color: theme.muted)
             x += 14
         }
 

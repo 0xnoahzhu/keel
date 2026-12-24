@@ -231,9 +231,37 @@ public enum KeelDrawing {
         fillRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: (isEnabled ? theme.controlFill : theme.controlSubtleFill).faded(by: strength))
         if isPressed { fillRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: theme.pressOverlay) }
         if let edge = theme.controlEdge { strokeRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: edge.faded(by: strength)) }
-        (isEnabled ? theme.text : theme.faint.faded(by: strength)).setFill()
-        CGRect(x: rect.midX - 4.5, y: rect.midY - 0.6, width: 9, height: 1.2).fill(using: .sourceOver)
-        if isPlus { CGRect(x: rect.midX - 0.6, y: rect.midY - 4.5, width: 1.2, height: 9).fill(using: .sourceOver) }
+        drawStepSign(in: rect, isPlus: isPlus, color: isEnabled ? theme.text : theme.faint.faded(by: strength))
+    }
+
+    /// The minus or the plus of a step button, in its middle.
+    public static func drawStepSign(in rect: CGRect, isPlus: Bool, color: NSColor) {
+        let path = NSBezierPath(), arm: CGFloat = 3.75
+        path.lineWidth = 0.975
+        path.lineCapStyle = .round
+        path.move(to: CGPoint(x: rect.midX - arm, y: rect.midY))
+        path.line(to: CGPoint(x: rect.midX + arm, y: rect.midY))
+        if isPlus {
+            path.move(to: CGPoint(x: rect.midX, y: rect.midY - arm))
+            path.line(to: CGPoint(x: rect.midX, y: rect.midY + arm))
+        }
+        color.setStroke()
+        path.stroke()
+    }
+
+    /// Draws something as a whole and lays it down `strength` as strong as it is, as a control that cannot be used is drawn: its parts
+    /// cover each other as always, and the white word on a chosen part or the white knob of a switch can still be seen.
+    public static func drawFaded(by strength: CGFloat, _ draw: () -> Void) {
+        guard strength < 1, let context = NSGraphicsContext.current?.cgContext else {
+            draw()
+            return
+        }
+        context.saveGState()
+        context.setAlpha(strength)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        draw()
+        context.endTransparencyLayer()
+        context.restoreGState()
     }
 
     /// The surface of something that is carried with the pointer: above its neighbours, with a shadow and a thin line around it.
@@ -265,6 +293,55 @@ public enum KeelDrawing {
 
     /// Name for `drawSymbol` of the one icon that Apple's symbols do not have: three candles, the icon of the Trade page.
     public static let candlesSymbolName = "keel.candles"
+
+    /// Name for `drawSymbol` of a pencil in outline; the one of Apple is a single slanted stroke at the size of a small button.
+    public static let pencilSymbolName = "keel.pencil"
+
+    /// The point size at which a symbol of Apple is as large as the icon of the design in a box of `box` points: 13 in a small button,
+    /// 16 in a usual one, 22 in the toolbar. Apple's symbols fill their size very differently, so each has its own share.
+    public static func symbolPointSize(for symbolName: String, box: CGFloat) -> CGFloat? {
+        let onGrid: CGFloat? = switch symbolName {
+        case "xmark": 14.1
+        case "plus", "minus": 16
+        case "chevron.left", "chevron.right": 14.3
+        case "chevron.down", "chevron.up": 14
+        case "trash": 14.2
+        case "eye": 11.6
+        // Only in the bell's popover, where it stands larger in its small button.
+        case "gearshape": 17.6
+        case "sidebar.left": 13.4
+        case "checkmark": 14.6
+        case "arrow.up.right": 14.4
+        case "square.grid.2x2": 16.5
+        case "macwindow.on.rectangle": 12.2
+        case "play.fill": 15
+        case pencilSymbolName: 20
+        default: nil
+        }
+        return onGrid.map { $0 * box / 20 }
+    }
+
+    /// The pencil on a 20-point grid; `pointSize` is the side of the grid as it is drawn.
+    private static func drawPencil(in rect: CGRect, pointSize: CGFloat, color: NSColor) {
+        let scale = pointSize / 20, isFlipped = NSGraphicsContext.current?.isFlipped ?? true
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.midX + (x - 10) * scale, y: rect.midY + (y - 10) * scale * (isFlipped ? 1 : -1))
+        }
+        let path = NSBezierPath()
+        path.lineWidth = 1.5 * scale
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        path.move(to: at(13.75, 3.5))
+        path.curve(to: at(16.5, 6.25), controlPoint1: at(15.35, 1.95), controlPoint2: at(18.05, 4.65))
+        path.line(to: at(6.9, 15.85))
+        path.line(to: at(3.25, 16.75))
+        path.line(to: at(4.15, 13.1))
+        path.close()
+        path.move(to: at(12, 5.25))
+        path.line(to: at(14.75, 8))
+        color.setStroke()
+        path.stroke()
+    }
 
     /// Three candles on a 20-point grid, scaled so that they look as large as a symbol of `pointSize`.
     private static func drawCandles(in rect: CGRect, pointSize: CGFloat, color: NSColor) {
@@ -304,6 +381,10 @@ public enum KeelDrawing {
             drawCandles(in: rect, pointSize: pointSize, color: color)
             return
         }
+        if symbolName == pencilSymbolName {
+            drawPencil(in: rect, pointSize: pointSize, color: color)
+            return
+        }
         let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
         if let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil),
            let configured = base.withSymbolConfiguration(config) {
@@ -334,7 +415,8 @@ public enum KeelDrawing {
         drawFallbackGlyph(named: symbolName, in: rect, color: color)
     }
 
-    /// Draws a crisp vector chevron (`up`, `down`, `left`, `right`, or `upDown`).
+    /// Draws a chevron (`up`, `down`, `left`, `right`, or `upDown`) that is as large as its box asks for: in the box of 16 of a pop-up
+    /// button it is 8 wide and 4 high, in a box of 13 it is 6.5 wide, in one of 10 it is 5.
     public static func drawChevron(
         direction: ChevronDirection,
         in rect: CGRect,
@@ -347,34 +429,42 @@ public enum KeelDrawing {
         path.lineJoinStyle = .round
         let cx = rect.midX
         let cy = rect.midY
+        let side = min(rect.width, rect.height)
+        let arm = side / 4, tip = side / 8
 
         switch direction {
         case .down:
-            path.move(to: CGPoint(x: cx - 3.5, y: cy - 1.5))
-            path.line(to: CGPoint(x: cx, y: cy + 2.0))
-            path.line(to: CGPoint(x: cx + 3.5, y: cy - 1.5))
+            path.move(to: CGPoint(x: cx - arm, y: cy - tip))
+            path.line(to: CGPoint(x: cx, y: cy + tip))
+            path.line(to: CGPoint(x: cx + arm, y: cy - tip))
         case .up:
-            path.move(to: CGPoint(x: cx - 3.5, y: cy + 1.5))
-            path.line(to: CGPoint(x: cx, y: cy - 2.0))
-            path.line(to: CGPoint(x: cx + 3.5, y: cy + 1.5))
+            path.move(to: CGPoint(x: cx - arm, y: cy + tip))
+            path.line(to: CGPoint(x: cx, y: cy - tip))
+            path.line(to: CGPoint(x: cx + arm, y: cy + tip))
         case .left:
-            path.move(to: CGPoint(x: cx + 1.5, y: cy - 3.5))
-            path.line(to: CGPoint(x: cx - 2.0, y: cy))
-            path.line(to: CGPoint(x: cx + 1.5, y: cy + 3.5))
+            path.move(to: CGPoint(x: cx + tip, y: cy - arm))
+            path.line(to: CGPoint(x: cx - tip, y: cy))
+            path.line(to: CGPoint(x: cx + tip, y: cy + arm))
         case .right:
-            path.move(to: CGPoint(x: cx - 1.5, y: cy - 3.5))
-            path.line(to: CGPoint(x: cx + 2.0, y: cy))
-            path.line(to: CGPoint(x: cx - 1.5, y: cy + 3.5))
+            path.move(to: CGPoint(x: cx - tip, y: cy - arm))
+            path.line(to: CGPoint(x: cx + tip, y: cy))
+            path.line(to: CGPoint(x: cx - tip, y: cy + arm))
         case .upDown:
-            path.move(to: CGPoint(x: cx - 2.8, y: cy - 1.6))
-            path.line(to: CGPoint(x: cx, y: cy - 4.4))
-            path.line(to: CGPoint(x: cx + 2.8, y: cy - 1.6))
-            path.move(to: CGPoint(x: cx - 2.8, y: cy + 1.6))
-            path.line(to: CGPoint(x: cx, y: cy + 4.4))
-            path.line(to: CGPoint(x: cx + 2.8, y: cy + 1.6))
+            let half = side * 3 / 16, near = side * 1.5 / 16, far = side * 4.5 / 16
+            path.move(to: CGPoint(x: cx - half, y: cy - near))
+            path.line(to: CGPoint(x: cx, y: cy - far))
+            path.line(to: CGPoint(x: cx + half, y: cy - near))
+            path.move(to: CGPoint(x: cx - half, y: cy + near))
+            path.line(to: CGPoint(x: cx, y: cy + far))
+            path.line(to: CGPoint(x: cx + half, y: cy + near))
         }
         color.setStroke()
         path.stroke()
+    }
+
+    /// The larger arrow that opens a group or stands at an entry with a submenu (`--i-rt`): it fills more than two thirds of its box.
+    public static func drawDisclosure(_ direction: ChevronDirection, in box: CGRect, color: NSColor) {
+        drawChevron(direction: direction, in: box.insetBy(dx: -box.width * 0.19, dy: -box.height * 0.19), lineWidth: box.width * 0.1125, color: color)
     }
 
     public enum ChevronDirection: Sendable {

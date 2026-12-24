@@ -19,6 +19,9 @@ public struct KeelNoteBarModel: Sendable, Hashable {
     public let actionTitle: String?
     public let dismissAccessibilityLabel: String
     public let showsDismissButton: Bool
+    /// A hint that stands there by itself: its icon and its cross stay in the background. In a note that answers something the
+    /// person did they have the colour of the words.
+    public let isHint: Bool
 
     public init(
         text: String,
@@ -27,8 +30,10 @@ public struct KeelNoteBarModel: Sendable, Hashable {
         undoTitle: String? = nil,
         actionTitle: String? = nil,
         dismissAccessibilityLabel: String,
-        showsDismissButton: Bool = true
+        showsDismissButton: Bool = true,
+        isHint: Bool = false
     ) {
+        self.isHint = isHint
         self.text = text
         self.tone = tone
         self.leadingSymbolName = leadingSymbolName
@@ -121,7 +126,7 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
     }
 
     private func textWidth(forWidth width: CGFloat) -> CGFloat {
-        max(0, trailingControlsStartX(forWidth: width) - 4 - textStartX)
+        max(0, trailingControlsStartX(forWidth: width) - textStartX)
     }
 
     private func rebuildControls() {
@@ -161,7 +166,7 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
                 symbolName: "xmark",
                 accessibilityTitle: model.dismissAccessibilityLabel,
                 sizeStyle: .compact20,
-                isQuiet: true,
+                isQuiet: model.isHint,
                 theme: theme,
                 onAction: { [weak self] in self?.onDismiss?() }
             )
@@ -174,18 +179,12 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
         needsDisplay = true
     }
 
+    private static let gap: CGFloat = 8
+
+    /// Where the room for the text ends: 8 before the first button.
     private func trailingControlsStartX(forWidth width: CGFloat) -> CGFloat {
-        var cursorX = width - 6
-        if let dismissButton {
-            cursorX -= dismissButton.intrinsicContentSize.width + 4
-        }
-        if let undoButton {
-            cursorX -= undoButton.intrinsicContentSize.width + 4
-        }
-        if let actionButton {
-            cursorX -= actionButton.intrinsicContentSize.width + 4
-        }
-        return cursorX
+        let buttons = [dismissButton, undoButton, actionButton].compactMap { $0 as NSView? }
+        return buttons.reduce(width - 6) { $0 - $1.intrinsicContentSize.width - Self.gap }
     }
 
     override public func layout() {
@@ -197,13 +196,13 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
             let s = dismissButton.intrinsicContentSize
             cursorX -= s.width
             dismissButton.frame = CGRect(x: cursorX, y: cy - s.height * 0.5, width: s.width, height: s.height)
-            cursorX -= 4
+            cursorX -= Self.gap
         }
         if let undoButton {
             let s = undoButton.intrinsicContentSize
             cursorX -= s.width
             undoButton.frame = CGRect(x: cursorX, y: cy - s.height * 0.5, width: s.width, height: s.height)
-            cursorX -= 4
+            cursorX -= Self.gap
         }
         if let actionButton {
             let s = actionButton.intrinsicContentSize
@@ -216,17 +215,18 @@ public final class KeelNoteBarView: NSView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        // The tone is in the ground and in the icon; the words keep the colour of the page.
-        let (fill, iconFg) = switch model.tone {
-        case .neutral: (theme.sunk, theme.muted)
-        case .warning: (theme.warningSoft, theme.warning)
-        case .error: (theme.dangerSoft, theme.danger)
+        // The tone is in the ground; the words and the icon keep the colour of the page.
+        let fill = switch model.tone {
+        case .neutral: theme.sunk
+        case .warning: theme.warningSoft
+        case .error: theme.dangerSoft
         }
         KeelDrawing.fillRoundedRect(rect, radius: 7, color: fill)
 
         if let sym = model.leadingSymbolName, !sym.isEmpty {
             KeelDrawing.drawSymbol(
-                named: sym, in: CGRect(x: 10, y: rect.midY - 6.5, width: 13, height: 13), pointSize: 9.5, color: iconFg
+                named: sym, in: CGRect(x: 10, y: rect.midY - 6.5, width: 13, height: 13),
+                pointSize: KeelDrawing.symbolPointSize(for: sym, box: 13) ?? 9.5, color: model.isHint ? theme.muted : theme.text
             )
         }
 
@@ -434,7 +434,7 @@ public final class KeelBannerView: NSView, KeelThemeable {
         CGRect(x: 0, y: rect.maxY - 1, width: rect.width, height: 1).fill(using: .sourceOver)
 
         KeelDrawing.drawSymbol(
-            named: symbol, in: CGRect(x: 14, y: rect.midY - 8, width: 16, height: 16), pointSize: 13,
+            named: symbol, in: CGRect(x: 14, y: rect.midY - 8, width: 16, height: 16), pointSize: symbol == "wifi.slash" ? 11.2 : 12, weight: symbol == "wifi.slash" ? .light : .regular,
             color: isWarn ? theme.warning : theme.accentInk
         )
 

@@ -122,6 +122,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
             surfaceStyle: .content,
             theme: theme
         )
+        self.searchField.hasSmallText = true
         self.columnsDocumentView = ShortcutsColumnsDocumentView(theme: theme)
         super.init(frame: CGRect(origin: .zero, size: ShortcutsWindowController.preferredWindowSize))
         userInterfaceLayoutDirection = theme.appKitLayoutDirection

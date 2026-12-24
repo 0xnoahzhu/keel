@@ -28,25 +28,34 @@ public enum KeelLayerCard {
         let half = KeelMetrics.popoverArrowWidth * 0.5, high = KeelMetrics.popoverArrowHeight
         let r = min(radius, min(box.width, box.height) * 0.5)
         let start = isUpright ? card.minX : card.minY
-        let tip = min(box.maxX - r - half, max(box.minX + r + half, start + arrow.center))
+        let least = min(half + 2.5, box.width * 0.5)
+        let tip = min(box.maxX - least, max(box.minX + least, start + arrow.center))
+        // An arrow near a corner grows out of its curve: there the curve ends early, `leaves` degrees before it is level.
+        func leaves(at room: CGFloat) -> CGFloat {
+            r > 0 && room < r ? 90 - acos(min(1, (r - max(room, r * 0.3)) / r)) * 180 / .pi : 0
+        }
+        let leaveLeft = leaves(at: tip - half - box.minX), leaveRight = leaves(at: box.maxX - tip - half)
         let path = NSBezierPath()
-        path.move(to: CGPoint(x: box.minX + r, y: box.minY))
-        path.line(to: CGPoint(x: tip - half, y: box.minY))
+        path.appendArc(withCenter: CGPoint(x: box.minX + r, y: box.minY + r), radius: r, startAngle: 180, endAngle: 270 - leaveLeft)
+        if leaveLeft == 0 { path.line(to: CGPoint(x: tip - half, y: box.minY)) }
+        let (left, slope) = (path.currentPoint, leaveLeft * .pi / 180)
         path.curve(
             to: CGPoint(x: tip, y: box.minY - high),
-            controlPoint1: CGPoint(x: tip - 6, y: box.minY), controlPoint2: CGPoint(x: tip - 3.5, y: box.minY - high)
+            controlPoint1: leaveLeft == 0 ? CGPoint(x: tip - 6, y: box.minY) : CGPoint(x: left.x + 5 * cos(slope), y: left.y - 5 * sin(slope)),
+            controlPoint2: CGPoint(x: tip - 3.5, y: box.minY - high)
         )
+        let turn = leaveRight * .pi / 180
+        let right = leaveRight == 0
+            ? CGPoint(x: tip + half, y: box.minY)
+            : CGPoint(x: box.maxX - r + r * sin(turn), y: box.minY + r - r * cos(turn))
         path.curve(
-            to: CGPoint(x: tip + half, y: box.minY),
-            controlPoint1: CGPoint(x: tip + 3.5, y: box.minY - high), controlPoint2: CGPoint(x: tip + 6, y: box.minY)
+            to: right,
+            controlPoint1: CGPoint(x: tip + 3.5, y: box.minY - high),
+            controlPoint2: leaveRight == 0 ? CGPoint(x: tip + 6, y: box.minY) : CGPoint(x: right.x - 5 * cos(turn), y: right.y - 5 * sin(turn))
         )
-        let corners = [
-            CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.maxX, y: box.maxY),
-            CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.minX, y: box.minY),
-        ]
-        for index in corners.indices {
-            path.appendArc(from: corners[index], to: corners[(index + 1) % corners.count], radius: r)
-        }
+        path.appendArc(withCenter: CGPoint(x: box.maxX - r, y: box.minY + r), radius: r, startAngle: 270 + leaveRight, endAngle: 360)
+        path.appendArc(withCenter: CGPoint(x: box.maxX - r, y: box.maxY - r), radius: r, startAngle: 0, endAngle: 90)
+        path.appendArc(withCenter: CGPoint(x: box.minX + r, y: box.maxY - r), radius: r, startAngle: 90, endAngle: 180)
         path.close()
         switch arrow.side {
         case .top:

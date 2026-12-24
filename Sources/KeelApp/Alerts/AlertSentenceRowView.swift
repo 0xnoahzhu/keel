@@ -369,7 +369,7 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     override func draw(_ dirtyRect: NSRect) {
         KeelDrawing.fillRoundedRect(box, radius: 6, color: theme.controlSubtleFill)
         if token?.isValid == false {
-            KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 2, color: theme.fall)
+            KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 2, color: theme.fallFill)
         } else if input.currentEditor() != nil {
             KeelDrawing.drawFocusRing(box, radius: 6, color: theme.focusRing)
         } else {

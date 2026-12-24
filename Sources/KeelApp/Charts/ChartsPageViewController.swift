@@ -102,9 +102,11 @@ public final class ChartsPageViewController: NSViewController {
             theme: theme
         )
         self.syncButton = KeelPullDownButton(title: loc.string("charts.sync"), size: .small, theme: theme)
+        self.syncButton.isTight = true
         self.lensSwitch = KeelSwitch(isOn: false, labelText: loc.string("charts.lens"), theme: theme)
         self.unpinButton = KeelButton(title: loc.string("chartsPage.unpin"), role: .plain, size: .small, theme: theme)
         self.arrangeButton = KeelPullDownButton(title: startModel.arrangeButtonLabel, size: .small, theme: theme)
+        self.arrangeButton.isTight = true
         self.addButton = ChartsAddSymbolButton(title: loc.string("chartsPage.addSymbol"), theme: theme)
         self.popOutButton = ChartsPopOutButton(title: loc.string("charts.popOut"), theme: theme)
         self.replayTag = KeelTagView(text: "", tone: .warning, theme: theme)
@@ -817,8 +819,8 @@ public final class ChartsPageViewController: NSViewController {
 
     /// The tools that `form` shows, from the end of the row to its middle.
     private func toolsFromEnd(_ form: ToolsForm) -> [(view: NSView, size: NSSize)] {
-        let lensWord = KeelTypography.measureSingleLine(store.localizer.string("charts.lens"), font: KeelTypography.font(.body)).width
-        let lensWidth = KeelMetrics.switchSize.width + (form.showsLensWord ? ceil(8 + lensWord) : 0)
+        let lensWord = KeelTypography.measureSingleLine(store.localizer.string("charts.lens"), font: KeelTypography.font(.callout)).width
+        let lensWidth = KeelMetrics.switchSize.width + (form.showsLensWord ? ceil(KeelSwitch.labelGap + lensWord) : 0)
         var tools: [(view: NSView, size: NSSize)] = [
             (popOutButton, popOutButton.intrinsicContentSize),
             (addButton, addButton.size(isCompact: form.isAddCompact)),

@@ -360,7 +360,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let sideVisible = store.isSidebarVisible
 
         // 1. The sidebar button and the title with the account and the hours
-        let sideToggleX: CGFloat = sideVisible ? max(96, sidebarWidth - 46) : 96
+        let sideToggleX: CGFloat = sideVisible ? max(96, sidebarWidth - 48) : 96
         sidebarToggleGroup.frame = CGRect(x: sideToggleX, y: y, width: 36, height: h)
         let titleStartX: CGFloat = sideVisible ? sidebarWidth + 21 : 165
 
@@ -378,7 +378,9 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         // 3. The search field in the middle of the content
         let accountSize = accountButton.intrinsicContentSize
         let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-        let subtitleW = KeelTypography.measureSingleLine(currentStatus.subtitleText, font: subFont).width + 2
+        // The line under the title gives way to the field, down to its shorter half: the field must not jump when a replay begins.
+        let least = Self.shorterSubtitle(of: currentStatus) ?? currentStatus.subtitleText
+        let subtitleW = KeelTypography.measureSingleLine(least, font: subFont).width + 2
         let titleW = KeelTypography.measureSingleLine(
             currentStatus.pageTitle, font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
         ).width + 2
@@ -412,11 +414,15 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
     static func subtitle(of status: ToolbarStatusSnapshot, font: NSFont, width: CGFloat) -> String {
         func fits(_ text: String) -> Bool { KeelTypography.fits(text, font: font, width: width) }
         guard !fits(status.subtitleText) else { return status.subtitleText }
+        guard let shorter = shorterSubtitle(of: status), fits(shorter) else { return status.subtitleText }
+        return shorter
+    }
+
+    private static func shorterSubtitle(of status: ToolbarStatusSnapshot) -> String? {
         let session = status.sessionStatusText
         let shorter = status.replayStatusText
             ?? session.firstIndex { ",\u{FF0C}".contains($0) }.map { session[session.index(after: $0)...].trimmingCharacters(in: .whitespaces) }
-        guard let shorter, fits("\u{00B7} \(shorter)") else { return status.subtitleText }
-        return "\u{00B7} \(shorter)"
+        return shorter.map { "\u{00B7} \($0)" }
     }
 
     override public func draw(_ dirtyRect: NSRect) {

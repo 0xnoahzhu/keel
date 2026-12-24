@@ -48,6 +48,15 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var layoutDirection: LayoutDirection
     /// Points added to every text (`KeelTypography.textStep`). Part of the theme so that a change measures and draws everything again.
     public var textStep: CGFloat = 0
+    /// What stands on a popover, a menu or a question is written in the ink of the glass (`--ink`), white in dark.
+    public private(set) var isOnGlass = false
+
+    /// The same look for the words and buttons on a card of glass.
+    public var onGlass: KeelTheme {
+        var theme = self
+        theme.isOnGlass = true
+        return theme
+    }
 
     public init(
         riseAndFallSwapped: Bool = false,
@@ -280,7 +289,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     /// Primary content text (`--text`: `#E6E6EA` dark, `#1D1D1F` light; never dimmed when window is inactive).
     public var text: NSColor {
         dynamicColor(
-            dark: srgb(0xE6, 0xE6, 0xEA),
+            dark: isOnGlass ? srgb(0xFF, 0xFF, 0xFF) : srgb(0xE6, 0xE6, 0xEA),
             light: srgb(0x1D, 0x1D, 0x1F),
             highContrastDark: srgb(0xFF, 0xFF, 0xFF),
             highContrastLight: srgb(0x00, 0x00, 0x00)
@@ -678,12 +687,14 @@ public struct KeelTheme: Sendable, Hashable, Codable {
                 highContrastLight: srgb(0xFA, 0xFA, 0xFC, alpha: 1.0)
             )
         case .menu, .popover, .alert:
-            // Over the blurred page the glass is thin. A picture has no blur: there it is the tone that comes out over the page.
+            // Over the blurred page the glass is thin. A picture has no blur: there it is the tone that comes out over the page,
+            // and below a question the page is dimmed.
             let opaque = isOffscreen || reduceTransparency || increaseContrast
             if opaque {
+                let isDimmed = kind == .alert && !reduceTransparency
                 return dynamicColor(
-                    dark: reduceTransparency ? srgb(0x35, 0x35, 0x38) : srgb(0x3A, 0x3A, 0x3D),
-                    light: srgb(0xF6, 0xF6, 0xF8),
+                    dark: reduceTransparency || isDimmed ? srgb(0x35, 0x35, 0x38) : srgb(0x3A, 0x3A, 0x3D),
+                    light: isDimmed ? srgb(0xEB, 0xEB, 0xED) : srgb(0xF6, 0xF6, 0xF8),
                     highContrastDark: srgb(0x0A, 0x0A, 0x0C),
                     highContrastLight: srgb(0xFF, 0xFF, 0xFF)
                 )
@@ -887,6 +898,10 @@ public protocol KeelThemeable: AnyObject {
     var theme: KeelTheme { get set }
 }
 
+/// A popover or an alert: the words on it are white in dark, brighter than those of a page.
+@MainActor
+protocol KeelGlassGround: NSView {}
+
 extension NSView {
     /// Recursively applies `theme` and its `NSUserInterfaceLayoutDirection` across a view subtree.
     @MainActor
@@ -896,8 +911,9 @@ extension NSView {
             themeable.theme = theme
         }
         needsDisplay = true
+        let inside = self is any KeelGlassGround ? theme.onGlass : theme
         for child in subviews {
-            child.applyKeelTheme(theme)
+            child.applyKeelTheme(inside)
         }
     }
 

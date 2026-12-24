@@ -1435,8 +1435,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
     override public func layout() {
         super.layout()
-        plusButton.frame = CGRect(x: bounds.width - 28, y: 10, width: 20, height: 20)
-        tilesButton.frame = CGRect(x: bounds.width - 50, y: 10, width: 20, height: 20)
+        plusButton.frame = CGRect(x: bounds.width - 27, y: 10, width: 20, height: 20)
+        tilesButton.frame = CGRect(x: bounds.width - 49, y: 10, width: 20, height: 20)
         heldOrderPill.isHidden = !isHoldingOrderOverlayVisible
         heldOrderPill.text = store.localizer.string("watchlist.orderHeldOverlay")
         heldOrderPill.frame = CGRect(x: 10, y: max(60, bounds.height - 27), width: max(0, bounds.width - 20), height: 21)
@@ -1632,7 +1632,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             let nameRect = CGRect(x: titleBtn.minX + 7, y: titleBtn.minY, width: titleBtn.width - 30, height: titleBtn.height)
             KeelTypography.drawSingleLine(listDisplayName, in: nameRect, font: titleFont, color: primaryInk, alignment: .left)
             let chevRect = CGRect(x: nameRect.maxX + 3, y: titleBtn.midY - 6.5, width: 13, height: 13)
-            KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.3, color: secondaryInk)
+            KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1, color: secondaryInk)
 
             if list.isScanner { KeelTagView.draw(model: Self.ibTag, in: ibTagRect, theme: theme) }
         }
@@ -2319,7 +2319,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                 let showStrongSelection = isStrong(row)
 
                 if row.isLiftedForDrag {
-                    PageLift.draw(rowBox, radius: 7.5, drop: 6, blur: 16, dark: 0.36, light: 0.18, theme: theme)
+                    KeelDrawing.drawLifted(rowBox, radius: 7.5, theme: theme)
                 } else if showStrongSelection {
                     KeelDrawing.fillRoundedRect(rowBox, radius: 7.5, color: theme.selectedRowFocused)
                 } else if row.isSelected {
@@ -2349,9 +2349,9 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                             case .alert:
                                 KeelDrawing.drawSymbol(named: "bell", in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
                             case .draft:
-                                KeelDrawing.drawSymbol(named: "pencil", in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
+                                KeelDrawing.drawSymbol(named: KeelDrawing.pencilSymbolName, in: rect, pointSize: 10.5, weight: .regular, color: rowSecondary)
                             case .delayed:
-                                KeelTagView.draw(model: Self.delayedTag, in: rect, theme: theme)
+                                KeelTagView.draw(model: Self.delayedTag, in: rect, theme: theme, isOnFocusedSelectedRow: showStrongSelection)
                             }
                         }
 

@@ -402,6 +402,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             selectedId: sideSec.options.first(where: \.isSelected)?.id,
             size: .small,
             isEnabled: !isLocked,
+            titleSize: 12,
             accessibilityLabel: localizer.string("ticket.ui.side"),
             theme: theme,
             onSelect: { [weak self] raw in
@@ -457,6 +458,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 size: .small,
                 isEnabled: !isLocked,
                 fitsTitles: true,
+                titleSize: 12,
                 accessibilityLabel: localizer.string("ticket.ui.sizeIn"),
                 theme: theme,
                 onSelect: { [weak self] raw in
@@ -611,6 +613,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     },
                     selectedId: field.units.first(where: \.isSelected)?.id,
                     size: .small,
+                    titleSize: 12,
                     accessibilityLabel: localizer.string(unitTitleKey),
                     theme: theme,
                     onSelect: { [weak self] raw in
@@ -815,6 +818,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 },
                 selectedId: tifSec.options.first(where: \.isSelected)?.id,
                 size: .small,
+                titleSize: 12,
                 accessibilityLabel: localizer.string("ticket.change.tif"),
                 theme: theme,
                 onSelect: { [weak self] raw in
@@ -1663,18 +1667,7 @@ private final class OrderStepButton: KeelFlippedView, KeelThemeable {
         if isEnabled, isPressed || isHovered {
             KeelDrawing.fillRoundedRect(bounds, radius: 5, color: isPressed ? theme.pressOverlay : theme.hoverOverlay)
         }
-        // The two signs are lines of the design's icons, 9 long.
-        let sign = NSBezierPath()
-        sign.lineWidth = 1.2
-        sign.lineCapStyle = .round
-        sign.move(to: CGPoint(x: bounds.midX - 4.5, y: bounds.midY))
-        sign.line(to: CGPoint(x: bounds.midX + 4.5, y: bounds.midY))
-        if glyph == KeelFormat.plusSign {
-            sign.move(to: CGPoint(x: bounds.midX, y: bounds.midY - 4.5))
-            sign.line(to: CGPoint(x: bounds.midX, y: bounds.midY + 4.5))
-        }
-        (isEnabled ? theme.text : theme.faint).setStroke()
-        sign.stroke()
+        KeelDrawing.drawStepSign(in: bounds, isPlus: glyph == KeelFormat.plusSign, color: isEnabled ? theme.text : theme.faint)
     }
 }
 
@@ -1854,10 +1847,10 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     override func draw(_ dirtyRect: NSRect) {
         let box = boxRect
         KeelDrawing.fillRoundedRect(box, radius: 6, color: theme.controlSubtleFill)
-        if hasError { KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 1, color: theme.danger) }
+        if hasError { KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 1, color: theme.dangerFill) }
 
         if let editor = input.currentEditor(), window?.firstResponder === editor {
-            KeelDrawing.drawFocusRing(box, radius: 6, color: hasError ? theme.danger : theme.focusRing)
+            KeelDrawing.drawFocusRing(box, radius: 6, color: hasError ? theme.dangerFill : theme.focusRing)
         }
     }
 }
@@ -2008,7 +2001,7 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
         KeelDrawing.drawChevron(
             direction: .upDown,
             in: CGRect(x: isRTL ? 4 : (rect.width - 20), y: rect.midY - 8, width: 16, height: 16),
-            lineWidth: 1.5,
+            lineWidth: 1.6,
             color: theme.text
         )
     }
@@ -2299,10 +2292,9 @@ private final class FormDisclosureHeaderView: FormPressableRowView, KeelThemeabl
         if let context = NSGraphicsContext.current?.cgContext {
             context.translateBy(x: middle.x, y: middle.y)
             context.rotate(by: (isRTL ? -1 : 1) * turned * .pi / 2)
-            KeelDrawing.drawChevron(
-                direction: isRTL ? .left : .right,
+            KeelDrawing.drawDisclosure(
+                isRTL ? .left : .right,
                 in: CGRect(x: -size / 2, y: -size / 2, width: size, height: size),
-                lineWidth: 1.4,
                 color: theme.muted
             )
         }

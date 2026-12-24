@@ -726,7 +726,7 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
         }
         KeelDrawing.fillRoundedRect(field, radius: 6, color: theme.controlSubtleFill)
         if hasError {
-            KeelDrawing.strokeRoundedRect(field, radius: 6, lineWidth: 1, color: theme.danger)
+            KeelDrawing.strokeRoundedRect(field, radius: 6, lineWidth: 1, color: theme.dangerFill)
         } else {
             OptionsLook.drawEdge(of: field, radius: 6, theme: theme)
         }
@@ -1151,7 +1151,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         for warn in snap.warningBoxes {
             KeelDrawing.fillRoundedRect(warn.boxRect, radius: 6, color: theme.warningSoft)
             if theme.showBorders || theme.increaseContrast {
-                KeelDrawing.strokeRoundedRect(warn.boxRect, radius: 6, lineWidth: 0.75, color: theme.warning.withAlphaComponent(0.5))
+                KeelDrawing.strokeRoundedRect(warn.boxRect, radius: 6, lineWidth: 0.75, color: theme.warningFill.withAlphaComponent(0.5))
             }
             let iconR = CGRect(x: warn.boxRect.minX + 8, y: warn.boxRect.minY + 6, width: 13, height: 13)
             KeelDrawing.drawSymbol(named: "exclamationmark.triangle", in: iconR, pointSize: 11, color: theme.warning)

@@ -187,11 +187,11 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
         style.alignment = .center
         (style.minimumLineHeight, style.maximumLineHeight) = (KeelTypography.lineHeight(16), KeelTypography.lineHeight(16))
         let words: [NSAttributedString.Key: Any] = [
-            .font: KeelTypography.font(.callout, tabularDigits: false), .foregroundColor: theme.text, .paragraphStyle: style
+            .font: KeelTypography.font(.callout, tabularDigits: false), .foregroundColor: theme.text, .paragraphStyle: style, .baselineOffset: 1
         ]
         let descH = PanelLook.height(of: viewModel.text, attributes: words, width: innerW)
         (viewModel.text as NSString).draw(
-            with: CGRect(x: innerX, y: 177 - PanelLook.lift, width: innerW, height: descH), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: words
+            with: CGRect(x: innerX, y: 177, width: innerW, height: descH), options: .usesLineFragmentOrigin, attributes: words
         )
 
         if let accountText = viewModel.accountText, !accountText.isEmpty {
