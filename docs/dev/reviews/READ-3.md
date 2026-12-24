@@ -267,6 +267,141 @@ Six steps that all touch orders (`A81`, `A83`, `A84`, `A85`, `A87`, `A90`) were 
 - **Proof:** connectionChanged calls settleAccount (KeelStore.swift:3269) before alertWatchCameBack (3293). In between, readAccount sets connectionState itself (3157), so alertsOfAccountCame passes its guard and starts the search while no rule has an outageStart. arrive() then waits for rememberAccounts, findKeptOrders and tradeHistory.load. A search that is done by then has emptied gap, so the later one has nothing to correct. Normally the history is slower than the disk, and the later call cancels the early search.
 - **Repair:** arrive() does not start the search when the connection has just come back, or connectionCameBack(at:) runs at the beginning of alertsOfAccountCame in that case. Test: change of account over a reconnect, immediate bars, slow load of the history: told once.
 
+## One Thing Named by Two Steps
+
+### JN3-W1 (2) The preview of a notice says in large type 'Order placed' for an order that never arrived, was cancelled, expired or was not changed, and 'Keel restart' for the notice about the margin
+
+- **Where:** Sources/KeelCore/Peek/PeekMarketAndNoticeKinds.swift:1490
+- **What happens:** The connection breaks while an order is leaving. Select the unread notice 'An order did not reach IBKR' (27 characters; beside the word Unread only 26 fit) and press Space: the large answer and the title bar say 'Order placed'; the true title stands only in the small line below. Whoever looks at the large words believes that the order, perhaps a stop, is at IBKR. 'No answer about an order' (24) is called the same once it has been read and still needs action (then 20 fit). Read or unread, every longer title of that kind too: 'Buy limit 184.00 × 100 NVDA cancelled' (37, at most 32 fit), '... expired' (35), '... not changed', '... not cancelled', 'Not confirmed: the exercise of NVDA Dec 18 185 C', 'Stop or target of another size: ...'. In Chinese the titles of orders are shorter and mostly fit; the exercise and the system notices are wrong there as well. A closing order that was never sent (kind reject) is called 'Rejected'. 'Excess liquidity is below zero' (30), 'Alerts not watched: no market data line' (39) and 'Keel could not read all of its files' (36) are called 'Keel restart'. Should: the short answer says what the notice says, and never that something was placed or restarted that was not.
+- **The second reader:** PeekMarketAndNoticeKinds.swift:821-830 answers from three fixed words by kind; 1487-1490 puts them into the head, 1604 into the title bar, 1286-1295 the verb on the mark. KeelStoreTrading.swift:893-975 sends lost, cancelled, expired and unchanged orders with kind .order, KeelStore+MarginWatch.swift:47 the margin notice with kind .system. The words come from the design samples (design/mockup-src/inc/r13/kinds/notification.js), not from a decision. The true title stands only in the small sentence below. Also: a notice with kind .reject and news .notArrived says 'Rejected'.
+- **Repair:** PeekMarketAndNoticeKinds.swift (resolvedAnswer and the marker verb): take the short answer and the verb from notice.order?.news; for a .system notice from which notice it is; otherwise the title itself, cut with an ellipsis. .reject with news .notArrived must not say 'Rejected'. Test (KeelCoreTests): for every OrderNotice.News and every .system notice, both languages, head, title bar and mark hold 'Order placed', 'Keel restart' or 'Rejected' only when that is what happened.
+
+### JN3-W2 (2) The preview of a notice draws the premium of a filled option, a percentage or a volume as a price on the chart of the stock
+
+- **Where:** Sources/KeelCore/Peek/PeekMarketAndNoticeKinds.swift:1241
+- **What happens:** Buy two NVDA Dec 18 185 C at 4.20 while NVDA stands at 184; Space on the notice of the fill: the chart of NVDA gets the line 'Bought at 4.20 · 97.7% below' and the mark of the fill at 4.20, the scale runs from 4 to 185 and the candles of the day are a flat line at the top. The same with alerts, where the level is the first number with a point in the sentence: 'NVDA is up more than 5.0% today' gives 'Alert at 5.00', 'NVDA within 2.0% of my stop 172.00' gives 2.00, 'volume today passes 1.5M shares' gives 1.50, '2.0× its usual 5-minute volume' gives 2.00, an option's 'mid above 4.20' gives 4.20. Should: a level only where the notice tells of a price of this stock.
+- **The second reader:** extractedLevelPrice (1241-1266) reads the number after '@' of a fill and the first number with a point of an alert; KeelStore.swift:3456-3510 writes the premium after '@' with the underlying as symbol. PeekStageBuilder.buildPriceStage takes every level and mark into the scale and filters none. alertedLevel, which knows better, is read only by NotificationsViewModel.swift:844 and 879.
+- **Repair:** One function for page and preview: alerts take n.alertedLevel when its optionContract is nil, otherwise no level; a fill has a level only when the stock itself was traded, for an option the mark stands at the stock's price of that moment. Test: previews of an option fill, a percent alert, a volume alert and an option price alert hold no level 'note-lv' and the scale stays around the stock; 'rises above 190.00' keeps its line.
+
+### JN3-W3 (2) In Chinese the preview of every notice that is not about an order is written from the stored English: a fill reads 'ARCA ex-dividend, filled' in Chinese words
+
+- **Where:** Sources/KeelCore/Peek/PeekMarketAndNoticeKinds.swift:929
+- **What happens:** App in Chinese, a buy is filled, Space on its notice, Details, What happened: 'Filled on ARCA.' stands there in Chinese words that mean 'ARCA ex-dividend, filled'. The title of the margin notice keeps its English words around the Chinese word for 'below', its text is English with one Chinese comma. 'Alerts not watched: ...', 'Keel could not read all of its files', 'Reconnected after 35s.' and 'Exercise refused · ...' stay English, 'New headline on NVDA' becomes 'New headline' behind the Chinese words for 'NVDA ex-dividend'. The bell and the page show the right Chinese for all of them.
+- **The second reader:** 928-930 use n.title and n.body whenever n.order is nil; PeekWording.payload then sends the English through TradingPhrases.line, where the four-letter template peek.fact.w.dividendOn ('%@ on %@') catches 'Filled on ARCA.'. The bell and the page go through EngineText and are right. Chinese only; the number and the symbol stay right.
+- **Repair:** Not only engine.title(of:) and engine.body(of:): the preview also uses raw n.lead, n.actionGuidance and n.facts (about 1094-1105, 1345, 1426-1450), so take engine.lead(of:), engine.guidance(of:) and engine.fact(_:) there. What is already Chinese has to pass PeekWording unchanged. n.title stays only for what is read out of it. Test: Chinese previews of a fill, the margin notice, an alert with a lead and a connection notice equal the sentences of EngineText and hold no word for ex-dividend.
+
+### JN3-W4 (2) The text of the notice that the margin is not met is English in the Chinese app
+
+- **Where:** Sources/KeelCore/Workspace/EngineText.swift:342
+- **What happens:** App in Chinese, excess liquidity falls below zero. In the bell, on the page Notifications and in the notice of macOS the title is Chinese and the text reads 'Excess liquidity is −1,200.00. The account does not meet the margin that IBKR requires, and IBKR may close positions without asking first.' (with a Chinese comma) Should: the Chinese sentence that stands in the table. It is the most urgent notice that Keel has.
+- **The second reader:** KeelStore+MarginWatch.swift:49 formats notifications.text.belowZeroBody, whose texts (line 4747 in both tables) hold %@; EngineText.swift:342 lists the key among those it reads back by {slot} templates, which can never match %@. The bell, the page and the macOS notice then keep the English body. Tests/KeelCoreTests/SmallThingsOfTheSecondListTests.swift:92 looks past it. It is the only such key in those lists.
+- **Repair:** {v} in both tables and english.slotted("notifications.text.belowZeroBody", ["v": ...]) in KeelStore+MarginWatch.swift. Notices already stored keep their English. Test: the exact Chinese body, and one test that no key read by EngineText through slots holds a '%'.
+
+### JN3-W5 (2) In a replay of today Portfolio says 'Positions 0' and 'No positions yet', and its head shows the figures of now, as long as the price of one single holding is missing
+
+- **Where:** Sources/KeelCore/KeelStore+Gateway.swift:111
+- **What happens:** 600 NVDA are held and a call that has not traded for two weeks (IBKR then has neither minutes nor hours of it). Replay of today, 10:00 AM, page Portfolio: 'Positions 0' and 'No positions yet. Positions appear here when an order fills.' under the tag 'Positions as of Thu, Dec 24, 10:00 AM ET', and the head shows net liquidation and Day P&L of now, with the clock of now. It stays so for the whole replay. Without such an option the same stands there at the start of a replay until the last candles have come, and for as long as IBKR's history does not answer. Should: the positions with their quantities, which Keel knows without any price, and a dash for what hangs on the missing price; at least a sentence that prices of that minute are missing, never 'no positions'.
+- **The second reader:** PastAccount.swift:246-252 and 344-368 answer .missingPrices for the whole account when one contract has no price; ReplayEngine.swift:574-577 turns that into no positions; KeelStore+Gateway.swift:110-113 and the counts (PortfolioViewModel.swift:2041, 2054) do not ask isKnown, and 1810 returns the figures of now. Option bars are asked as TRADES (IBBroker+History.swift:130, 374), so an option that did not trade has none: ordinary with options. AUDIT/REHEARSAL and A101 point 5 are about something else.
+- **Repair:** At least: noPositionsText, both counts and the head ask replayedAccount().isKnown; unknown means a sentence that a price is missing, and dashes instead of `base`. Better: PastAccount keeps the positions, leaves out the one price and marks the sums that need it as missing. Test: replay of today with shares and one held option without bars: the shares stand there, no 'No positions yet', net liquidation is a dash.
+
+### JN3-W6 (1) An alert on the breakeven of an option without a price is set at the strike
+
+- **Where:** Sources/KeelDomain/Alerts/AlertCondition.swift:543
+- **What happens:** A working order on an option that is not held, and no bid, ask, mark or last for it yet (just after opening, at night, at the weekend). Add Alert..., Stock Crosses Breakeven: the window says 'NVDA crosses the breakeven 185.00', which is the strike. It can be added, keeps 185.00 for good and sounds there instead of at strike plus premium. Should: a dash, and no Add (or the kind dimmed with its reason) until there is a price.
+- **The second reader:** AlertCondition.swift:538-546 ends in premium ?? 0.0, so the breakeven is the strike; AlertKindCatalog.swift:525-541 has no reason for this case and AlertWindowViewModel.swift:906 lets it be saved. Reached from the alert of an option order or contract without position, bid, ask, mark or last. Rare in ordinary hours, and the level is visible before saving.
+- **Repair:** optionBreakevenPrice is nil without a premium, and disabledReason says that IBKR has sent no price of the option yet. Test: a context without position and quote gives nil and cannot be saved; with a midpoint of 4.20 it is the strike with 4.20 added or taken off.
+
+### JN3-W7 (1) In Chinese IBKR's own words and the note a person typed for an alert are rewritten: ' at ' becomes 'price', ' on ' becomes 'ex-dividend', commas change
+
+- **Where:** Sources/KeelCore/Workspace/EngineText.swift:324
+- **What happens:** App in Chinese, a bulletin such as 'The IB servers will be reset on Friday, December 25, 2026 at 23:45 ET.': bell, page and macOS notice show the same words with Chinese commas and with the word for 'price' in place of 'at' (price 23:45 ET). 'Trading halted on NYSE.' becomes 'NYSE ex-dividend, Trading halted'. Of the 533 messages in IBKR's table of codes 26 come out changed, most in their commas, 148, 306, 370 and 10254 as nonsense. The reason of a refusal in the row of Orders goes the same way (PortfolioViewModel.swift:3473). The person's own note stands among the facts of its notice in the same way: 'Earnings on Friday' reads 'ex-dividend Friday, earnings' in Chinese words, 'sell half at 200' reads 'sell half, price 200'. Should: words that are not Keel's stay letter for letter, as the comments and ANSWERS.md say.
+- **The second reader:** EngineText.swift:318-328 and 362-382 send bulletins (id 'bul-…', KeelStore.swift:3645-3657) and the fact 'Note' through TradingPhrases.line, whose short templates ('%@ at %@', '%@ on %@') and list splitting rewrite foreign text. The prose brake stops many sentences, not those with one-word or capitalised parts such as 'Earnings on Friday'. A103 point 5 changes the name and the doubling, not this. Chinese only.
+- **Repair:** Mark the text of a bulletin as IBKR's own and leave title, body and preview letter for letter; the fact 'Note' and a lead that is the note stay as typed. Test: in Chinese a bulletin with a comma, ' at ' and ' on ', and the note 'Earnings on Friday', are unchanged in bell, page and preview.
+
+### JN3-W8 (1) The preview of a refused stop says 'with no stop at IB' while another stop works, and ends in 'IBKR' without words
+
+- **Where:** Sources/KeelCore/Peek/PeekMarketAndNoticeKinds.swift:1196
+- **What happens:** 600 NVDA are held with a working stop at 172.00; a second stop is refused. Space on the notice: the foot says 'Held 600 NVDA with no stop at IB.' while the fact 'Stop at IB' of the same panel shows 172.00. The sentence ends in '... · 3:45 PM · IBKR ', the help tag of the order is ' · never went live'. Should: the foot speaks of the stop that works, and parts that nobody knows are left out.
+- **The second reader:** 977-979: the first part of the body is empty for a notice made by .orderRejected, so the error text is '' and the sentence ends in 'IBKR '; 1196 writes 'with no stop at IB' without looking at workingStops, which the same function has. The page itself is right.
+- **Repair:** PeekMarketAndNoticeKinds.swift:977-1196: IBKR's words from the notice (notice.order's detail or the body), empty parts left out, the foot from workingStops. Test: a notice made by .orderRejected while another stop works: the foot does not say 'no stop', no text ends in 'IBKR ' or begins with ' ·'.
+
+### JN3-W9 (1) In a replay 'Stock value' and 'Option value' are the figures of now
+
+- **Where:** Sources/KeelCore/ViewModels/PortfolioViewModel.swift:1826
+- **What happens:** Replay of an earlier minute, account details: every other figure of IBKR is a dash, these two show the value of now under the stamp 'As of ... IB keeps no other figures for past days.', also for positions that were bought later. If IBKR has not sent them, the replay says 0.00, where the live page says a dash. Should: the values of the moment, which Keel knows from the replayed rows, or a dash as design/kit/app/guide/account.md says.
+- **The second reader:** PortfolioViewModel.swift:1804-1846 takes stockMarketValue and optionMarketValue from `base`; AccountProjection.swift:744 defines lacks as false in a replay, and these two entries use lacks alone, while the others show a dash. design/kit/app/guide/account.md:38 wants no figure of now in a replay.
+- **Repair:** Repair in the store, not in the projection: currentEffectiveAccountFigures sums marketValue of the replayed rows, stocks and options apart, and marks the figure missing (shown also in a replay) when a row has none. PortfolioAndAccountTests.swift:1318 and BrokerBoundaryReviewTests.swift:657 expect the projection to show the snapshot's value and stay green. Test: a replay before a purchase of today: Stock value is the sum of the rows of that minute.
+
+### JN3-W10 (1) The review of an exercise names a buying power that IBKR has not sent, and asks for a tick because of it
+
+- **Where:** Sources/KeelCore/Trading/ExerciseOfSome.swift:48
+- **What happens:** The figures of the account have come without BuyingPower. Exercise a call that costs more than the available funds: 'This takes $18,500.00, and your buying power is $9,000.00: IBKR may refuse the exercise ...' with a box to tick. The second number is Keel's stand-in, the available funds; the head of the page, the order window and What If show a dash for the same figure.
+- **The second reader:** ExerciseOfSome.swift:44-55 compares with account.buyingPower without asking `missing`; AccountProjection.swift:507 fills it with the available funds. The other readers ask first (OrderEstimates 99, TicketCalculator 457, OrderTicketViewModel 996). Theoretical: IBKR normally sends BuyingPower, and the effect is one warning too many, on the careful side. The least of the list.
+- **Repair:** guard !environment.account.missing.contains(.buyingPower) before the warning, or a warning that names no figure. Test: account marked(missing: [.buyingPower]) gives no sum; with the figure the warning is there.
+
+### JN3-W11 (1) 'Show in Positions' leads nowhere
+
+- **Where:** Sources/KeelCore/Trading/OrderAnswers.swift:436
+- **What happens:** An exercise is refused, or the account changes before IBKR has confirmed it. The notice needs action, but the bell and the page Notifications show no button; in the preview the button 'Show in Positions' leads to the page Notifications. Should: Portfolio, Positions, with the contract selected.
+- **The second reader:** OrderAnswers.swift:416-480 writes the destination 'positions'; NotificationsViewModel.swift:124-133 has no such case, 925 and 1050 fall to .none, and PeekPanelViewModel.swift about 2939 goes to the notifications page. Comes only with notices of an exercise.
+- **Repair:** A case `positions` in NotificationDestination, handled in both switches (page and preview) by opening Portfolio, Positions. Test: every destination written in Sources has a case, and the button of such a notice opens Positions.
+
+### JN3-W12 (1) New Alert says 'usual 0' while the usual volume has not come
+
+- **Where:** Sources/KeelDomain/Alerts/AlertKindCatalog.swift:1185
+- **What happens:** Volume Above for a stock whose average volume IBKR has not sent (yet): 'now 1.2M, usual 0'. The field beside it stays empty since A90, because the average is unknown: two answers about the same number in one window. In the same way Day P&L Above proposes its amount from a day's result of 0 while that result is missing.
+- **The second reader:** AlertKindCatalog.swift:1183-1186 writes the average volume without asking whether it came, although 590-592 leaves the field empty in the same case; 721-726 proposes from the day's result without asking `missing`, 1279 asks. Seen only for the first moments or for a symbol without an average.
+- **Repair:** Leave ', usual …' out without an average; no proposal from a day's result that is missing. Test: a context without average volume, and an account marked(missing: [.dayPnL]).
+
+### JN3-W13 (1) Four texts of the table Positions are English in the Chinese app
+
+- **Where:** Sources/KeelCore/ViewModels/PortfolioViewModel.swift:2596
+- **What happens:** App in Chinese: with orders as sentences the row reads 'Sell 600 at 172.00 stop, GTC · 6.0% below'; the chip of a working order without a position reads 'Sell stop 172.00', the chip of a parked draft 'pending', the help tag of a cell in edit mode 'Sell stop 172.00 × 600'. The same chip on a position is Chinese.
+- **The second reader:** PortfolioViewModel.swift:2435 ('pending'), 2596 with formatShortOrderSentence (3243-3262), 2713 (desc.title on every lone working order) and 2878 (tip) hand on English; PortfolioTableView draws the chip as it comes. The chip of a position (2495-2512) does it right through phrases.title(of:). 2713 is common in the Chinese app.
+- **Repair:** phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q) in the three places, a key for 'pending' in both tables. Test: a Chinese table with a sentence row, a lone working order, a draft and edit mode holds no lower-case English word.
+
+### JN3-W14 (1) The Chinese preview calls an auction order 'close ex-dividend, limit'
+
+- **Where:** Sources/KeelCore/Peek/PeekOrderAndFillKinds.swift:458
+- **What happens:** App in Chinese, a working or cancelled Limit on Close, Market on Close, Limit on Open or Market on Open order, Space: beside the large answer stand the Chinese words for 'close ex-dividend, limit' or 'open ex-dividend, market', in the details of a cancelled one also under Type. Should: the Chinese names that the order window has for them.
+- **The second reader:** PeekPositionKinds.swift:14-42 writes 'limit on close'; translatePeekTerm has no case for it. The template 'limit %@' is stopped by the prose brake ('on close'), then '%@ on %@' (peek.fact.w.dividendOn) takes it. PeekOrderAndFillKinds.swift:458, 1108 and 1176 show it. Chinese only, auction orders only.
+- **Repair:** PeekStageBuilder.dividendText fills its key itself and dividendOn leaves the free templates (this also removes one cause of JN3-W3 and JN3-W7); bare order types are looked up before the templates, with keys of their own (ticket.what.limitOnClose holds a price and does not fit). Test: every orderTypeWord in Chinese holds no Latin letter and no word for ex-dividend.
+
+### JN3-W15 (1) The timeline of a notice says 'Sent to IB Gateway' for a closing order that never left
+
+- **Where:** Sources/KeelCore/Workspace/NotificationsViewModel.swift:697
+- **What happens:** A closing order is stopped before it is sent, because a cancel was not confirmed, and its review is gone with the account. The notice is called 'An order did not reach IBKR', its timeline begins with 'Sent to IB Gateway'.
+- **The second reader:** NotificationsViewModel.swift:691-705 begins the timeline of every .reject notice with the step 'sent'; notifyLost (KeelStoreTrading.swift) also makes .reject notices with news .notArrived for an order that was never sent. Title and body of the same notice are right.
+- **Repair:** The step 'sent' only when the notice has no order or its news is .rejected; for .notArrived a step that says it was not sent, or none. Test: closeStopped told in another account has no step 'sent'; a refusal of IBKR keeps it.
+
+### JN3-W-X1 (1, found by the second reader) Margin outlook shows a dash for day trades when IBKR says 'unlimited'
+
+- **Where:** Sources/KeelDomain/Portfolio/AccountProjection.swift:525
+- **What happens:** An account for which IBKR sends DayTradesRemaining = -1 (any number of day trades). The margin outlook shows 'Day trades left today —' and four dashes for the next days, as if nothing were known.
+- **Proof:** IB's account summary page: '-1' means that the user can put on unlimited day trades. AccountProjection: `intValue("DayTradesRemaining") ?? -1` gives the same number to 'not sent' and to 'unlimited'; dayTradesText is nil below 0; AccountHeaderViewModel.swift:591 and 622 write a dash; MarginOutlookPopover.swift:255 draws it. The entry that says 'Unlimited' (line 958 on) is in allFigures, which nothing in Sources reads. No document names the dash as wanted. The paper Gateway left the tag out of the summary (GATEWAY-FACTS.md:58), then the dash is right. AUDIT PORTFOLIO-5 is about the missing explanation only.
+- **Repair:** Mark a tag that did not come with .dayTradesLeft in `missing`; dayTradesText is nil only then, and 'Unlimited' (one key in both tables) for -1, also for the four days. Test: tags with DayTradesRemaining -1 give 'Unlimited' in both languages, without the tag a dash.
+
+### JN3-W-X2 (1, found by the second reader) A closing fill whose result has not come is refused a card with 'This trade closed nothing'
+
+- **Where:** Sources/KeelCore/Cards/CardDesk.swift:155
+- **What happens:** A sell order closes a position; the commission report is late or does not come. Two seconds later the fill stands in Filled without a result; its menu item for a card is grey and says 'This trade closed nothing, so it has no result yet.'
+- **Proof:** `(fill.realizedPnL ?? 0) == 0 ? "cards.refused.opensOnly" : nil`: unknown counts as zero. IBBroker+Orders.swift:111 publishes a fill after commissionSeconds (2, IBBroker.swift:19) without a report, realizedPnL nil. Shown through PortfolioViewModel.swift:3210. It mends itself when the report comes.
+- **Repair:** nil gets a sentence of its own ('IBKR has not sent the result of this trade yet.', both tables); opensOnly only for a result that is known to be zero. Test: a fill with realizedPnL nil, 0 and 120: two different refusals and none.
+
+### JN3-W-X3 (1, found by the second reader) Excess liquidity and parts of the margin outlook that IBKR did not send are replaced by other figures without a mark
+
+- **Where:** Sources/KeelDomain/Portfolio/AccountProjection.swift:503
+- **What happens:** IBKR leaves ExcessLiquidity out (theoretical; it normally sends it): the head shows net liquidation minus maintenance margin, or the whole net liquidation when that is missing too, with 'comfortable' beside it. When only some LookAhead or PostExpiration tags come, the outlook shows the figure of now as the coming one.
+- **Proof:** excessLiq = ... ?? (netLiq - maintMargin); maintMargin = ... ?? 0.0; the list of `missing.insert` has no .excessLiquidity, so the guard `!account.missing.contains(.excessLiquidity)` in KeelStore+MarginWatch.swift:21 can never hold and heroExcess (838-843) never shows a dash. laInit ?? initMargin, laExcess ?? excessLiq, peMargin ?? maintMargin, peExcess ?? excessLiq in the same function. The first reader named the first half as open.
+- **Repair:** Insert .excessLiquidity when the tag did not come; dash and no band or bar in the head and the cushion then; the parts of MarginLookAhead and PostExpirationOutlook become optional and show a dash. Test: tags without ExcessLiquidity: dash, no band, no margin notice; only LookAheadInitMarginReq sent: the other three lines are dashes.
+
+### JN3-W-X4 (1, found by the second reader) In Chinese the preview rewrites a company name: 'Bank of America Corp' becomes 'Bank / America Corp'
+
+- **Where:** Sources/KeelCore/Peek/PeekWording.swift:67
+- **What happens:** Demo market, Chinese, Space on BAC: the grey line beside the symbol reads 'Bank / America Corp'. With IB Gateway only when IBKR sends the name in mixed case; its names are probably upper case (not checked on a real answer), and those are not touched.
+- **Proof:** PeekWording.head sends eyebrowMuted through TradingPhrases.line; PeekMarketAndNoticeKinds.swift:325, 730 and 1200 put the company name there. The name (CanonicalMarket.swift:569) fits only the free template peek.fact.o.filledOf '%@ of %@' → '%@ / %@'; the brake does not hold because isProse counts words in small letters and 'Bank' and 'America Corp' have none. Traced by reading and with the two string tables, not run.
+- **Repair:** Names of companies are not sentences: leave eyebrowMuted alone when it is the name (a flag, or the name put in after the wording), and take filledOf out of the free templates as dividendOn in JN3-W14. Test: the Chinese preview of every name in CanonicalMarket holds the name letter for letter.
+
 ## Turned Down
 
 - JN3-S5 (on purpose): The notification about a closing order that IBKR refuses at once does not say that the stop is gone. The facts are right (replacedOrders is filled only after placeOrder has returned, KeelStoreTrading.swift:621; an earlier rejection finds it empty, KeelStore.swift:3456). But the open review itself names the cancelled stop in that case, and the report of A83 decided that what a review has said is not said again; the comment at failedClose and the test accountLeft in SecondReadingTests expect it. The hole that is not covered by that decision, an end or a late answer after the review is gone, is JN3-C6 of the area CLOSE.

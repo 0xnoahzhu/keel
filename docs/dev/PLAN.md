@@ -1893,6 +1893,22 @@ From `reviews/READ-3.md`; look at each in the code first.
 
 - **Tests:** one for each point.
 
+### A108 What a Preview Says, and What a Replay Knows (`core`, after `A89`, `A92`)
+From `reviews/READ-3.md`, "One Thing Named by Two Steps"; each entry there has the way it happens, the place and the smallest repair. Look at each in the code first.
+
+1. **The preview of a notice says what the notice says** (`JN3-W1`, `JN3-W3`): its large words, its title bar and its texts come from the same source as the bell and the page, in both languages. An order that never arrived, was cancelled or expired is never called placed.
+2. **A level on its chart only where the notice tells of a price of this stock** (`JN3-W2`): never the premium of an option, a percentage or a volume.
+3. **The notice that the margin is not met is Chinese in the Chinese app** (`JN3-W4`). A test goes over every text that `EngineText` reads back, so that a template that can never match is found.
+4. **Words that are not Keel's stay letter for letter** (`JN3-W7`, `JN3-W-X4`): bulletins, reasons of IBKR, a note that a person typed, the name of a company.
+5. **A replay of today knows the positions** (`JN3-W5`, `JN3-W9`): their quantities stand there without any price, what hangs on a missing price is a dash, and no figure of now stands under the clock of the replay.
+6. A refused stop beside a working one (`JN3-W8`), the names of auction orders (`JN3-W14`), the first step of an order that never left (`JN3-W15`) in the preview of a notice and of an order.
+7. **Alerts**: no breakeven without a premium (`JN3-W6`), no `usual 0` and no proposal from a result that is missing (`JN3-W12`).
+8. **Exercise**: a buying power that IBKR has not sent is not named (`JN3-W10`), and `Show in Positions` leads there (`JN3-W11`).
+9. The four texts of the table of positions that are English in the Chinese app (`JN3-W13`).
+10. **Figures**: `unlimited` instead of a dash for day trades, a dash for an excess liquidity that did not come and for the parts of the margin outlook that did not come (`JN3-W-X1`, `JN3-W-X3`); a card says that the result has not come yet, not that the trade closed nothing (`JN3-W-X2`).
+
+- **Tests:** one for each point; the real window for 1, 2 and 5, in both languages.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 - **Added while the step was being built** (from the walk of the second session of `A77` through the opened app; its report has the places in the code). Whoever builds or checks this step does these too, the first one before all others:
   - **Connected again means connected.** After a lost connection, while the questions for history are used up, Keel stays on "Not connected, prices are frozen" with Buy and Sell disabled although the session stands again: `replayAllActiveSubscriptions` in `IBClient.swift` waits for the turn of a history question, so `reconnect()` does not return, by the code for up to ten minutes. The return of the connection waits for nothing of the market: account, positions, orders and quotes go first, everything for history follows in the background. A test with the ten minutes used up, and by hand with `gateway.sh NAME drop` and `restart`.
