@@ -16,16 +16,16 @@ const FIT0 = {title: '700 30 R 230', sub: '500 14 P 230', pct: '800 104 R 400 -.
 const FIT = {
 1: {row: 316, gap: 10, title: '700 22 R 205', sub: '400 14 P 316', pct: '700 84 R 322 -3px', l: '400 12 P 135', v: '600 19 R 135', words: {beside: ['span', '400 13 P', 416, 14], s: 24, min: 13, n: 2, lh: 1.25, f: 'R', wt: 700, ls: .5}},
 2: {chip: 'below', title: '800 31 R 148', sub: ['600 14 P 126', '600 14 P 124'], pct: '800 94 R 392 -1px', l: '500 12.5 P 130', v: '700 21 R 128', words: {w: 122, s: 25, min: 12, n: 3, lh: 1.44, f: 'R', wt: 700}},
-3: {chip: 'below', title: '800 32 R 158', sub: '500 14 P 146', pct: '800 78 R 256 -1.5px', l: '500 12.5 P 118', v: '700 29 R 118', h3: '600 14 P 170', qk: '500 12.5 P 88', qty: '700 22 R 80', words: {w: 180, off: 112, s: 20, min: 11, n: 2, lh: 1.25, f: 'R', wt: 600}},
+3: {chip: 'below', title: '800 32 R 158', sub: '500 14 P 146', pct: '800 78 R 256 -1.5px', l: '500 12.5 P 118', v: '700 29 R 118', d: '400 12.5 P 180', h3: '600 14 P 170', qk: '500 12.5 P 88', qty: '700 22 R 80', words: {w: 180, off: 112, s: 20, min: 11, n: 2, lh: 1.25, f: 'R', wt: 600}},
 4: {row: 416, gap: 9, title: '700 28 R 260 .01em', sub: '400 15 P 400', pct: ['800 127 R 412 -.045em', '800 135 R 412 -.045em'], lh: [127, 135], l: '500 12.5 P 110', v: '700 20 R 110', h3: '500 13 P 148', words: {w: [128, 165], s: 34, min: 14, n: 3, lh: 1.28, f: 'R', wt: 700, ls: .7}},
-5: {title: '800 32 R 262 .01em', sub: ['600 13 P 113', '600 13 P 230'], h3: '600 14 R 122', l: '400 12 P 130', v: '700 20 R 130', words: {w: [120, 134], s: 17, min: 11, n: 2, lh: 1.25, f: 'P', wt: 600}},
+5: {title: '800 32 R 262 .01em', sub: ['600 13 P 113', '600 13 P 230'], h3: '600 14 R 122', l: '400 12 P 130', v: '700 20 R 130', d: '500 12 R 126', words: {w: [120, 134], s: 17, min: 11, n: 2, lh: 1.25, f: 'P', wt: 600}},
 6: {title: '900 30 S 330', sub: '700 14 S 330', pct: '900 106 S 338 -.03em', l: '700 12 S 138', v: '900 20 S 138', words: {w: [150, 190], s: 22, min: 12, n: 2, lh: [24, 1.15], f: 'S', wt: 900, ls: .9}},
 7: {title: '800 30 R 210 .01em', sub: '600 14 R 124', pct: '800 106 R 408 -.035em', l: '500 12.5 R 130', v: '700 21 R 138', words: {w: [146, 184], s: 21, min: 12, n: 2, lh: [40, 1.25], f: 'P', wt: 700, ls: 1.7}},
 8: {row: 440, gap: 8, title: '900 20 C 300', sub: '700 14 S 440', pct: '900 122 C 436 -.03em', l: '700 12 S 98', v: '900 17 C 98', wide: 134, words: {beside: ['amt', '900 17 C', 398, 14], s: 22, min: 12, n: 1, lh: [28, 1.2], f: 'S', wt: 900}},
 9: {title: '800 29 R 236', sub: '400 14 P 236', pct: '800 116 R 416 -.045em', l: '400 12 P 130', v: '700 20 R 132', words: {w: [160, 178], s: [23, 25], min: 13, n: [3, 2], lh: 1.3, f: 'R', wt: 800}},
 10: {title: '700 20 N 246', sub: '400 13 N 380', pct: '700 114 N 410 -.04em', l: '400 13.5 N 82', v: '400 16 N 112', words: {w: 372, s: 18, min: 13, n: 1, lh: [28, 1.3], f: 'N', wt: 600}},
 11: {title: '700 31 R 186', sub: '500 14 P 190', pct: '800 104 R 404 -.02em', l: '500 12.5 P 122', v: '700 20 R 122', mid: '700 24 R 118', words: {w: 112, s: 20, min: 12, n: 3, lh: 1.4, f: 'R', wt: 700}},
-12: {chip: 'own', title: '800 33 R 220 .2px', sub: ['700 15 R 246', '700 15 R 205'], pct: '900 84 R 400 -3.5px', l: '600 14 R 128', v: '800 18 R 128', words: {w: 340, s: 14, min: 11, n: 1, lh: 1.36, f: 'R', wt: 600},
+12: {chip: 'own', title: '800 33 R 220 .2px', sub: ['700 15 R 246', '700 15 R 178'], pct: '900 84 R 400 -3.5px', l: '600 14 R 128', v: '800 18 R 128', words: {w: 340, s: 14, min: 11, n: 1, lh: 1.36, f: 'R', wt: 600},
   'is-mid': {title: '800 26 R 160 .2px', pct: '900 71 R 400 -3px'}, 'is-long': {title: '800 19 R 270', pct: '900 52 R 392 -2.4px'}},
 13: {chip: 'own', title: '700 30 R 290', sub: '400 15 P 400', pct: '800 116 R 420 -.035em', l: '600 12 O 124', v: '700 19 O 124', words: {w: 386, s: 18, min: 12, n: 1, lh: 1.28, f: 'O', wt: 700, ls: .36}},
 14: {chip: 'own', title: '800 31 R 290 .2px', sub: '600 14 R 400', pct: '900 94 R 384 4px', l: '600 12.5 R 132', v: '800 20 R 132', words: {w: 280, s: [18, 16.5], min: 11, n: 1, lh: 1.4, f: 'R', wt: 700}},
@@ -183,11 +183,13 @@ const brief = s => s.replace(/^(\d{4})\/(\S+) → \1\//, '$1/$2 → ').replace(/
 // draw(style, c, o): the holes of one card. o = {amt, qty: shown or not, words, zh, paper}
 const draw = (S, c, o) => {
   const chip = c.tag ? Math.ceil(width(c.tag, 700, 'R') * 12 + 19) : 0, pl = S.n === 12 ? plate(c.title, c.num.join(''), chip) : '', E = {...(FIT[S.n] || FIT0), ...(FIT[S.n] || {})[pl]}, beside = chip && !E.chip ? chip + 9 : 0;
+  // the line under the title is the stretch of time already
+  const said = c.sub === c.span;
   const big = c.pct === null, v = big ? c.amt : c.pct, num = c.num, win = !((big ? c.amt : c.pct || c.amt) < 0), i = win ? 0 : 1;
-  const f = {title: c.title, sub: c.sub, pct: num.join(''), sg: num[0], num: num[1], amt: big ? '' : c.amtText, unit: c.unit, l1: c.l1, v1: c.v1, l2: c.l2, v2: c.v2, l3: c.l3, v3: c.v3, n3: c.n3, u3: c.u3, h3: c.h3, qty: c.qty, qk: c.qk, tag: c.tag, tagW: chip, paper: o.paper, from: S.calm || c.prices ? c.from : S.n > 24 ? brief(c.span) : '', to: S.calm || c.prices ? c.to : '', span: c.span,
-    // more than one trade: both days stand together at the foot and not under the trades and the commission (A117)
-    date: S.calm || c.prices || S.n > 24 || S.n < 3 || c.sub === c.span ? c.date : brief(c.span),
-    p1: c.prices ? o.p1 : '', p2: c.prices ? o.p2 : '', p3: o.p3, res: c.res, qn: c.qty.split(' ')[0], d1: c.prices ? c.from : S.n === 17 || S.n === 20 ? '' : c.span, d2: c.prices ? c.to : '', foot3: '', foot: c.prices ? '' : c.span + (S.n === 17 && big ? ' · USD' : '')};
+  const f = {title: c.title, sub: c.sub, pct: num.join(''), sg: num[0], num: num[1], amt: big ? '' : c.amtText, unit: c.unit, l1: c.l1, v1: c.v1, l2: c.l2, v2: c.v2, l3: c.l3, v3: c.v3, n3: c.n3, u3: c.u3, h3: c.h3, qty: c.qty, qk: c.qk, tag: c.tag, tagW: chip, paper: o.paper, span: said ? '' : c.span, date: c.date,
+    // more than one trade: both days stand together on one line, once; only the chart of the sea has them at the ends of its course
+    from: S.calm || S.n === 4 || c.prices ? c.from : said ? '' : brief(c.span), to: S.calm || S.n === 4 || c.prices ? c.to : '',
+    p1: c.prices ? o.p1 : '', p2: c.prices ? o.p2 : '', p3: o.p3, res: c.res, qn: c.qty.split(' ')[0], d1: c.prices ? c.from : said || S.n === 17 || S.n === 20 ? '' : c.span, d2: c.prices ? c.to : '', foot3: '', foot: c.prices ? '' : [said ? '' : c.span, S.n === 17 && big ? 'USD' : ''].filter(Boolean).join(' · ')};
   if (S.calm && S.n !== 17 && S.n !== 20) f.foot = '';
   const h = {row: !big && o.amt, amt: big || o.amt, qty: !!c.qty && o.qty, tag: !!c.tag, paper: !!o.paper}, z = {tag: ''}, px = (k, s, p) => {if (s < p.s) z[k] = 'font-size:' + s + 'px';};
   ['title', 'sub', 'pct', 'h3', 'qk', 'qty', 'from', 'to', 'span', 'date', 'amt', 'unit', 'l1', 'l2', 'l3', 'v1', 'v2', 'v3', 'words'].forEach(k => {z[k] = '';});

@@ -10,7 +10,7 @@ import WebKit
 /// Cards of invented trades, as the window Make Card would show them.
 @MainActor
 enum SampleCard: CaseIterable {
-    case gain, longNumbers, shortLoss, brokenShare, amountOnly, live
+    case gain, longNumbers, shortLoss, brokenShare, amountOnly, wholeStock, live
 
     private static let today = TradeDate(year: 2026, month: 12, day: 4)
     private static func day(_ month: Int, _ day: Int) -> TradeDate { TradeDate(year: 2026, month: month, day: day) }
@@ -42,6 +42,9 @@ enum SampleCard: CaseIterable {
         case .amountOnly:
             trades = [Self.trade("NVDA", Self.day(9, 1), "100", "100"), Self.trade("NVDA", Self.day(9, 21), "-100", "80", realized: "-2001.75")]
             subject = .allTime
+        case .wholeStock:
+            trades = [Self.trade("NVDA", Self.day(9, 1), "100", "100"), Self.trade("NVDA", Self.day(9, 21), "-100", "80", realized: "-2001.75")]
+            subject = .stock("NVDA")
         case .live:
             trades = []
             subject = .today
@@ -111,12 +114,16 @@ struct CardPageTests {
     @Test("A card about several trades names its days once; while the course of the day is on its way no line stands for it (A117)", .timeLimit(.minutes(2)))
     func daysOnceAndNoFalseLine() async throws {
         try await withPage { page in
-            for style in CardStyle.all where (3...14).contains(style.number) {
-                let card = try SampleCard.amountOnly.page(style, .english)
-                page.show(card)
-                try await page.whenDrawn()
-                let text: String = try await say(page, "return keel.text()")
-                #expect(!card.card.from.isEmpty && text.components(separatedBy: card.card.from).count <= 2, "\(style.number): \(text)")
+            for style in CardStyle.all where !style.isQuiet {
+                for (sample, span) in [(SampleCard.amountOnly, "Dec 4, 2026"), (.wholeStock, "Sep 21, 2026")] {
+                    page.show(try sample.page(style, .english))
+                    try await page.whenDrawn()
+                    let text: String = try await say(page, "return keel.text()")
+                    // On one line; the chart of the sea has the first day at the beginning of its course as well.
+                    let once = text.components(separatedBy: "Sep 1 \u{2192} \(span)").count + text.components(separatedBy: "Sep 1, 2026 \u{2192} \(span)").count - 2
+                    #expect(once == (style.number == 4 && sample == .wholeStock ? 0 : 1), "\(style.number) \(sample): \(text)")
+                    #expect(text.components(separatedBy: "Sep 1").count - 1 == (style.number == 4 && sample == .amountOnly ? 2 : 1), "\(style.number) \(sample): \(text)")
+                }
             }
             let chart = try #require(CardStyle.all.first { $0.number == 15 })
             var empty: [Int] = []
