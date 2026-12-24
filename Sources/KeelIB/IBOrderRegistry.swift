@@ -196,13 +196,17 @@ struct IBOrderRegistry {
 
     /// Orders without an answer count from now on as missing when the lists do not have them. With `orderIds` only these: another one
     /// can be on its way at the same moment.
-    mutating func doubtUnanswered(_ orderIds: [Int32]? = nil) {
+    mutating func doubtUnanswered(_ orderIds: [Int32]? = nil, book: IBContractBook) {
         for (id, entry) in entries where !entry.isAcknowledged {
             if let orderIds, !orderIds.contains(where: { $0 == entry.orderId }) { continue }
             cause = "no answer"
             say(entry, "doubted")
             entries[id]?.isAcknowledged = true
             entries[id]?.isUnanswered = true
+            // A part of a bracket says already what it waits for.
+            guard entry.whyHeld == nil, entry.finished == nil else { continue }
+            entries[id]?.whyHeld = OrderWaitingReason.unconfirmedToken
+            if let order = entries[id].flatMap({ understood($0, book: book) }) { entries[id]?.order = order }
         }
     }
 
@@ -275,6 +279,7 @@ struct IBOrderRegistry {
         entry.isAcknowledged = true
         entry.isKnownToIB = true
         entry.timesMissing = 0
+        if entry.whyHeld == OrderWaitingReason.unconfirmedToken { entry.whyHeld = nil }
         if let status = event.orderState.status.flatMap(IBOrderStatus.init(rawValue:)) { entry.status = status }
         if let reason = event.orderState.rejectReason, !reason.isEmpty { entry.rejectReason = reason }
         // Still in the list of open orders, whatever was thought of it before. With its end goes the mark that the end was told: the
@@ -453,7 +458,7 @@ struct IBOrderRegistry {
         case .inactive: return entry.rejectReason ?? entry.lastNotice ?? "Rejected"
         default:
             let isLost = entry.isUnanswered && !entry.isKnownToIB
-            return entry.cancelReason ?? (isLost ? "IBKR does not know this order. It may never have arrived." : "Cancelled")
+            return entry.cancelReason ?? (isLost ? CompletedOrder.neverArrivedText : "Cancelled")
         }
     }
 

@@ -1898,6 +1898,9 @@ extension KeelStore {
         if OrderWaitingReason.hasChildHold(order.whyHeld) {
             return (false, phraseBook.heldAtIB)
         }
+        if order.isUnconfirmed {
+            return (false, localizer.string("sent.fact.notModifiable"))
+        }
         if order.isCombo {
             return (false, localizer.string("portfolio.comboNotModifiable"))
         }
@@ -3437,8 +3440,8 @@ extension KeelStore {
                 : phrases.title(of: OrderTicketViewModel.draft(for: ord), quote: q)
             let compInst = localizer.language == .english ? ord.contract.displayLabel : phrases.contractLabel(ord.contract)
             let compState = localizer.language == .english
-                ? comp.outcome.label
-                : (comp.outcome == .expired ? localizer.string("tradeDetail.activity.expired") : localizer.string("tradeDetail.activity.cancelled"))
+                ? comp.endLabel
+                : comp.neverArrived ? localizer.string("sent.fact.didNotArrive") : (comp.outcome == .expired ? localizer.string("tradeDetail.activity.expired") : localizer.string("tradeDetail.activity.cancelled"))
             doneItems.append(
                 SortableDoneItem(
                     sortKey: (comp.completedAt ?? nowRef).timeIntervalSince1970,

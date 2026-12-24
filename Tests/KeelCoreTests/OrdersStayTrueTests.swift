@@ -47,7 +47,7 @@ struct OrdersStayTrueTests {
             #expect(store.parkedOrderDraftsByKey.values.map(\.limitPrice) == (arrives ? [] : [170]))
             let news = orderNews(store)
             #expect(news.contains { $0.hasSuffix("NVDA placed") } == arrives)
-            #expect(news.contains("An order did not reach IBKR") == !arrives)
+            #expect(news.contains { $0.hasSuffix("did not reach IBKR") } == !arrives)
             #expect(store.trading.unanswered.isEmpty)
         }
     }

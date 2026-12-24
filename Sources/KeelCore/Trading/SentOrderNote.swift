@@ -11,12 +11,16 @@ public struct SentOrderNote: Sendable, Hashable {
         case cancelled
         case expired
         case rejected(reason: String?)
+        /// IBKR never knew it (A95).
+        case notArrived
     }
 
     public let orderId: String
     /// `Buy 100 NVDA, limit 184.36, day order, …`, as the review said it.
     public let sentence: String
     public private(set) var fate: Fate = .working
+    /// IBKR has not said a word about it yet: the note does not say that it was sent.
+    public internal(set) var isUnconfirmed = false
     /// The words the note began with, when they are not `Sent to IBKR: …`: a change is told as a change.
     private var opening: String?
     /// The stops that were cancelled for this closing order: until it fills the position has none (A87).
@@ -48,6 +52,8 @@ public struct SentOrderNote: Sendable, Hashable {
         if let ended = completed.first(where: { $0.order.id == orderId }) {
             isOption = ended.order.contract.kind == .option
             let words = [reasonSoFar, ended.order.rejectReason, ended.statusText].compactMap(\.self).first { !$0.isEmpty }
+            isUnconfirmed = false
+            guard !ended.neverArrived else { return fate = .notArrived }
             switch ended.outcome {
             case .filled: fate = .filled(price: ended.order.averageFillPrice)
             case .cancelled: fate = .cancelled
@@ -58,6 +64,7 @@ public struct SentOrderNote: Sendable, Hashable {
         }
         guard let order = update?.id == orderId ? update : open.first(where: { $0.id == orderId }) else { return }
         isOption = order.contract.kind == .option
+        isUnconfirmed = order.isUnconfirmed
         switch order.status {
         case .filled: fate = .filled(price: order.averageFillPrice)
         case .cancelled, .apiCancelled: fate = .cancelled
@@ -82,10 +89,11 @@ public struct SentOrderNote: Sendable, Hashable {
         switch fate {
         case .working:
             let gone = stopsGone.map { localizer.format("review.sent.noStop", $0) }
+            guard !isUnconfirmed else { return phrases.together([textOfEnd(localizer), gone].compactMap(\.self), isFullWidth: isFullWidth) }
             return phrases.together(
                 [opening ?? localizer.format("review.sent", sentence), gone, waiting].compactMap(\.self), isFullWidth: isFullWidth
             )
-        case .cancelled, .expired, .rejected:
+        case .cancelled, .expired, .rejected, .notArrived:
             // The closing order ended and its stop is gone: the position is still held, without one.
             let gone = stopsGone.map { localizer.format("review.sent.stillNoStop", $0) }
             return phrases.together([textOfEnd(localizer), gone].compactMap(\.self), isFullWidth: isFullWidth)
@@ -95,7 +103,8 @@ public struct SentOrderNote: Sendable, Hashable {
 
     private func textOfEnd(_ localizer: Localizer) -> String {
         switch fate {
-        case .working: return localizer.format("review.sent", sentence)
+        case .working: return localizer.format(isUnconfirmed ? "sent.note.unconfirmed" : "review.sent", sentence)
+        case .notArrived: return localizer.format("sent.note.notArrived", sentence)
         case .filled(let price?): return localizer.format("review.sent.filledAt", KeelFormat.price(price, isOption: isOption), sentence)
         case .filled(nil): return localizer.format("review.sent.filled", sentence)
         case .cancelled: return localizer.format("review.sent.cancelled", sentence)
@@ -108,9 +117,9 @@ public struct SentOrderNote: Sendable, Hashable {
 
     public var kind: InlineNoteKind {
         switch fate {
-        case .rejected: return .warning
+        case .rejected, .notArrived: return .warning
         case .cancelled, .expired: return stopsGone == nil ? .info : .warning
-        case .working: return waiting == nil ? .info : .warning
+        case .working: return waiting == nil && !isUnconfirmed ? .info : .warning
         case .filled: return .info
         }
     }
@@ -119,7 +128,11 @@ public struct SentOrderNote: Sendable, Hashable {
 extension KeelStore {
     /// Remembers which order the note of a moment ago is about, and takes what happened to it while the note was made.
     func startFollowingSentOrder(id: String?, sentence: String) async {
-        trading.sentNote = id.map { SentOrderNote(orderId: $0, sentence: sentence) }
+        trading.sentNote = id.map { id in
+            var note = SentOrderNote(orderId: id, sentence: sentence)
+            note.isUnconfirmed = trading.withoutWord[id] != nil
+            return note
+        }
         if let id { await followClosing(id: id, sentence: sentence) }
         await followSentOrder()
     }
@@ -131,10 +144,10 @@ extension KeelStore {
             trading.sentNote = nil
             return
         }
-        let before = note.fate
+        let before = (note.fate, note.isUnconfirmed)
         note.follow(open: liveOpenOrders, completed: liveCompletedOrders, update: update)
         if let rejection, rejection.orderId == note.orderId { note.reject(reason: rejection.reason) }
-        guard note.fate != before else { return }
+        guard (note.fate, note.isUnconfirmed) != before else { return }
         trading.sentNote = note
         await undoStack.postNote(in: Self.orderNotes, text: note.text(localizer), kind: note.kind)
         await refreshTradingNotes()

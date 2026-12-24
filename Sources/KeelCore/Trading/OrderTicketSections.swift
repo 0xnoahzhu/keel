@@ -50,6 +50,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     public var localizer: Localizer
     /// How many of these contracts Keel has asked IBKR to exercise or to let lapse, and IBKR has not worked on yet.
     public var exercisesSentToday = 0
+    /// The orders of this contract that IBKR has not confirmed, or whose answer was lost, by their names (A95).
+    var ordersWithoutWord: [String] = []
     /// Whether all of that was today: it can also have been yesterday evening.
     var areExercisesOfToday = true
     /// When the price in `quote` came. Only a review asks for it (A87).

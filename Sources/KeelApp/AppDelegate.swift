@@ -56,6 +56,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sleepNotificationToken: (any NSObjectProtocol)?
     private var wakeNotificationToken: (any NSObjectProtocol)?
     private var isTerminating = false
+    /// The person was told that an order is on its way, and quits all the same.
+    private var quitsWithOrderOnItsWay = false
     /// Opened in the Finder before Keel was ready.
     private var fileToOpen: URL?
     private var hasCompletedTermination = false
@@ -349,6 +351,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if isTerminating {
             return .terminateLater
+        }
+        if !quitsWithOrderOnItsWay, store?.asksBeforeQuitting() == true {
+            store?.quitsAnyway = { [weak self] in
+                self?.quitsWithOrderOnItsWay = true
+                Self.outsideOfTasks { NSApplication.shared.terminate(nil) }
+            }
+            // The question stands in the main window, which may be closed.
+            if !isHeadless { comeForward() }
+            return .terminateCancel
         }
         isTerminating = true
         Task { @MainActor [weak self] in

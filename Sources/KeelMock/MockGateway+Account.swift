@@ -299,6 +299,21 @@ extension MockGateway {
         for id in listeners(of: fill.clientId) { send(commissionMessage(fill), to: id) }
     }
 
+    /// What Keel is not told of an order whose answer is lost. The lists have it all the same.
+    private func isKeptQuiet(_ effect: WireOrderBookEngine.Effect) -> Bool {
+        guard !quietOrders.isEmpty else { return false }
+        func isQuiet(_ clientId: Int?, _ orderId: Int?) -> Bool {
+            guard let clientId, let orderId else { return false }
+            return quietOrders.contains(QuietOrder(clientId: clientId, orderId: orderId))
+        }
+        return switch effect {
+        case .order(let booked), .status(let booked): isQuiet(booked.clientId, booked.orderId)
+        case .execution(let fill), .commission(let fill): isQuiet(fill.clientId, fill.orderId)
+        case .error(let clientId, let orderId, _, _): isQuiet(clientId, orderId)
+        case .preview, .position, .later: false
+        }
+    }
+
     /// Sessions that hear about an order: the client that placed it, and the master client when the settings name one.
     private func listeners(of clientId: Int?) -> [Int] {
         let master = market.settings.group("api")?.group("settings")?.integer("masterClientId")
@@ -307,7 +322,7 @@ extension MockGateway {
 
     /// Says what the order book decided.
     func carryOut(_ effects: [WireOrderBookEngine.Effect]) {
-        for effect in effects {
+        for effect in effects where !isKeptQuiet(effect) {
             switch effect {
             case .order(let booked):
                 for id in listeners(of: booked.clientId) {
@@ -364,6 +379,10 @@ extension MockGateway {
         guard let contract = request.group("contract"), let order = request.group("order"), let session = sessions[id] else {
             wireFaults.append("PlaceOrderRequest without contract or order")
             return
+        }
+        if losesNextAnswer, !order.flag("whatIf") {
+            losesNextAnswer = order.has("transmit") && !order.flag("transmit")
+            quietOrders.insert(QuietOrder(clientId: session.clientId ?? 0, orderId: orderId))
         }
         if request.has("attachedOrders") { wireFaults.append("The mock gateway does not know attached orders") }
         // The margins of a preview start from the figures of this moment, and from those of the account the order names (`A92`).

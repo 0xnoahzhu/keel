@@ -2804,6 +2804,7 @@ extension KeelStore {
             let phrases = TradingPhrases(localizer: localizer, now: replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now)
             var lineLabel = phrases.chartLabel(of: order, price: KeelFormat.price(mainPrice), quantity: remainingQty, quote: quote)
             lineLabel += phrases.hoursSuffix(of: order)
+            if let way = wayWords(of: order) { lineLabel += " \u{00B7} " + way }
 
             let isOwnOrder = order.isPlacedByKeel(clientId: ownClientId)
             let canModifyOrder = gate.isAllowed
@@ -2811,6 +2812,7 @@ extension KeelStore {
                 && order.status != .pendingCancel
                 && order.status != .preCancelled
                 && !OrderWaitingReason.hasChildHold(order.whyHeld)
+                && !order.isUnconfirmed
                 && !isTrailing
 
             let pendingChip: String?

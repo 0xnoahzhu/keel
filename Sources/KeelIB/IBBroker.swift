@@ -387,7 +387,7 @@ public actor IBBroker: KeelBroker {
         let former = account?.accountId
         let isAnother = former != nil && former != accountId
         // What was sent when the connection broke may never have arrived: the lists of orders decide.
-        registry.doubtUnanswered()
+        registry.doubtUnanswered(book: book)
         cancelsAsked = []
         // A new connection can know a contract that the one before did not.
         unknownConIds = []

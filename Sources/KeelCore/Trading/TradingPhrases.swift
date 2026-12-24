@@ -292,8 +292,10 @@ public struct TradingPhrases: Sendable, Hashable {
             let words = draft.isCombo ? comboPrice(draft) : shortWhat(draft, quote: notice.quote)
             let order = t(draft.side == .buy ? "ticket.short.buy" : "ticket.short.sell", count, name, words)
             return localizer.slotted("notifications.text.rejectedFor", ["sym": order])
-        case .notArrived: return t("notifications.fact.orderNotArrived")
-        case .answerLost: return t("notifications.fact.answerLost")
+        case .notArrived: key = "notArrived"
+        case .answerLost: key = "answerLost"
+        case .unconfirmed: key = "unconfirmed"
+        case .notWrittenDown: key = "notWrittenDown"
         case .placed: key = "placed"
         case .changed: key = "changed"
         case .cancelled: key = "cancelled"
@@ -307,7 +309,7 @@ public struct TradingPhrases: Sendable, Hashable {
     }
 
     /// `"Buy limit 184.00 \u{00D7} 100 NVDA"`. The title of a combination names the underlying already.
-    private func titleWithSize(of draft: OrderDraft, quantity: Decimal, quote: Quote? = nil) -> String {
+    func titleWithSize(of draft: OrderDraft, quantity: Decimal, quote: Quote? = nil) -> String {
         let label = draft.isCombo ? "" : " \(contractLabel(draft.contract))"
         return "\(title(of: draft, quote: quote)) \u{00D7} \(KeelFormat.quantity(quantity))\(label)"
     }

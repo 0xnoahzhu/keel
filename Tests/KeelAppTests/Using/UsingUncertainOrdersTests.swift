@@ -1,8 +1,11 @@
 import AppKit
+import KeelTestSupport
 import Testing
 @testable import KeelApp
 @testable import KeelCore
 @testable import KeelDomain
+@testable import KeelSimulate
+@testable import KeelStorage
 @testable import KeelUI
 
 /// A33: what a person reads when IBKR refuses a change, and when the connection breaks under an order.
@@ -51,7 +54,59 @@ struct UsingUncertainOrdersTests {
             #expect(user.draft == nil && user.store.parkedOrderDraftsByKey.isEmpty)
             await user.broker.setConnectionUp(true)
             #expect(await user.waits { user.store.parkedOrderDraftsByKey.values.first?.quantity == 7 }, "It never arrived: offered again.")
-            #expect(user.store.notificationEntries.contains { $0.item.title == "An order did not reach IBKR" })
+            #expect(user.store.notificationEntries.contains { $0.item.title.hasSuffix("did not reach IBKR") })
+        }
+    }
+
+    @Test("A95: no word from IBKR: the note says so, quitting asks first, and the word ends both")
+    func onItsWay() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(.row("QQQ", in: PortfolioTableView.self))
+            await user.press("b")
+            try await user.click(.named("Quantity", in: OrderFormView.self))
+            await user.type("7")
+            await user.press(.return)
+            await user.press(.return, .command)
+            if !user.sees(.kind(OrderReviewView.self)) { try await user.click(user.button("Review…")) }
+            #expect(await user.nowSees(.kind(OrderReviewView.self)))
+            await user.broker.meetNextOrder(with: .noWord)
+            try await user.confirms()
+            #expect(await user.waits { user.store.liveOpenOrders.contains(where: \.isUnconfirmed) })
+            var hasQuit = false
+            user.store.quitsAnyway = { hasQuit = true }
+            #expect(user.store.asksBeforeQuitting())
+            #expect(await user.nowSees("Quit Anyway"))
+            try await user.click("Keep Keel Open")
+            #expect(await user.nowMisses("Quit Anyway"))
+            #expect(!hasQuit)
+            #expect(user.store.asksBeforeQuitting())
+            #expect(await user.nowSees("Quit Anyway"))
+            try await user.click("Quit Anyway")
+            #expect(await user.waits { hasQuit })
+            try await user.broker.endSilence(arrives: true)
+            #expect(await user.waits { !user.store.asksBeforeQuitting() })
+        }
+    }
+
+    @Test("A95: Keel was ended before the answer: the banner names the order, and one click takes it away")
+    func banner() async throws {
+        let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a95-window")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let contract = try Contract.stock("QQQ")
+        let account = CanonicalMarket.accountId
+        let clock = TestClock()
+        try await DiskStore(rootDirectory: folder).keepOrderQuestion(OrderQuestion(
+            id: "k90001", account: account, sentAt: clock.now,
+            message: .order(BrokerOrderRequest(accountId: account, contract: contract, side: .buy, orderType: "LMT", quantity: 7, limitPrice: 400)),
+            draft: nil, told: OrderDraft(contract: contract, side: .buy, orderType: "LMT", quantity: 7, limitPrice: 400)
+        ))
+        try await AppUser.opensKeel(folder: folder) { user in
+            #expect(await user.waits { !user.store.trading.found.isEmpty })
+            guard case .anotherMac(let title, _, _, _, _)? = user.store.connectionBanner else { Issue.record("no banner"); return }
+            #expect(title.hasPrefix("Did not reach IBKR:") && title.contains("QQQ"), "\(title)")
+            #expect(await user.nowSees("Dismiss"))
+            try await user.click("Dismiss")
+            #expect(await user.waits { user.store.connectionBanner == nil })
         }
     }
 }

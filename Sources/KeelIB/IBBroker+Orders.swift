@@ -462,6 +462,7 @@ extension IBBroker {
             return question.finding(about: named?.order)
         case .order(let request):
             guard let orderId = question.id.split(separator: "-").last.flatMap({ Int32($0) }) else { return .unknown }
+            let clientId = question.clientId.map { Int32(clamping: $0) } ?? clientId
             if let entry = registry.entry(clientId: clientId, orderId: orderId), entry.isKnownToIB {
                 return question.finding(about: entry.order)
             }
@@ -469,7 +470,14 @@ extension IBBroker {
                   let wire = try? IBOrderMapper.wireOrder(for: request, account: request.accountId, now: question.sentAt) else { return .unknown }
             if contract.conId == nil, contract.comboLegs.isEmpty { contract.conId = book.conId(of: request.contract).map(Int32.init) }
             let sent = IBOrderRegistry.Entry(id: question.id, contract: contract, wire: wire, status: .pendingSubmit)
-            return registry.namelessTwin(of: sent, since: question.sentAt).map { .arrived($0) } ?? .notArrived(nil)
+            // Its fills name the client and the number, and with them the permanent number under which it stands among the finished orders.
+            if let permId = fills.values.first(where: {
+                Int32(clamping: $0.execution.clientId) == clientId && Int32(clamping: $0.execution.orderId) == orderId && $0.execution.timestamp >= question.sentAt.addingTimeInterval(-60)
+            })?.execution.permId {
+                return registry.entry(named: String(permId), clientId: clientId).map { question.finding(about: $0.order) } ?? .unknown
+            }
+            // One that ended without a fill has lost its number. An equal order may be another one of the same person: nothing is claimed.
+            return registry.namelessTwin(of: sent, since: question.sentAt) == nil ? .notArrived(nil) : .unknown
         }
     }
 
@@ -869,6 +877,8 @@ extension IBBroker {
             let children: [IBWireOrder]
             do {
                 ids = try await client.allocateOrderIds(count: 1 + childCount)
+                // On the disk before the first byte leaves (A95).
+                await OrderDeparture.isAboutToLeave("order-\(ids[0])")
                 // The account may have changed while IB answered.
                 guard account?.accountId == request.accountId else { throw ofAnotherAccount(request.accountId) }
                 var parts = IBOrderMapper.wireChildren(of: request, account: request.accountId, parentId: ids[0])
@@ -919,7 +929,7 @@ extension IBBroker {
                 throw error
             }
             await catchUp()
-            registry.doubtUnanswered(ids)
+            registry.doubtUnanswered(ids, book: book)
             let words = doubts[ids[0]]?.error
             if words != nil {
                 // IB said something that can be a refusal or a warning. An order that it has not shown by now is looked for once.
@@ -1019,6 +1029,14 @@ extension IBBroker {
     }
 
     public func modifyOrder(id: String, patch: BrokerOrderPatch, in number: AccountNumber) async throws -> Order {
+        try requireTrading(in: number)
+        // On the disk before the change leaves (A95). What was true before is asked again behind it.
+        let known = try ownWorkingOrder(id)
+        // The change of an order that never arrived would be a new order.
+        guard !known.order.isUnconfirmed else {
+            throw BrokerError.orderNotModifiable(id: known.order.id, reason: "IBKR has not confirmed this order yet.")
+        }
+        await OrderDeparture.isAboutToLeave(known.entry.id)
         try requireTrading(in: number)
         let (entry, order, orderId) = try ownWorkingOrder(id)
         guard order.status != .pendingCancel else {

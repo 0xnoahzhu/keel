@@ -3,7 +3,7 @@ import KeelDomain
 import KeelGateway
 import KeelMock
 
-/// What the program of a rehearsal was asked for: `--port-file FILE --for PID|FILE [--ask FILE --answer FILE] [--at MOMENT]
+/// What the program of a rehearsal was asked for: `--port-file FILE --for PID|FILE [--stay FILE] [--ask FILE --answer FILE] [--at MOMENT]
 /// [--client NUMBER] [--listen HOST:PORT] [word ...]`.
 package struct RehearsalPlan: Sendable {
     /// What is different with this Gateway.
@@ -34,6 +34,8 @@ package struct RehearsalPlan: Sendable {
     package var portFile = ""
     /// The process that the program lives for: its number, or the file that will hold it.
     package var process = ""
+    /// While this file is there the gateway outlives the program, with its orders, and waits for the next one.
+    package var stayFile: String?
     package var askFile: String?
     package var answerFile: String?
     package var host = Rehearsal.host
@@ -53,6 +55,7 @@ package struct RehearsalPlan: Sendable {
             switch first {
             case "--port-file": portFile = value
             case "--for": process = value
+            case "--stay": stayFile = value
             case "--ask": askFile = value
             case "--answer": answerFile = value
             case "--client":

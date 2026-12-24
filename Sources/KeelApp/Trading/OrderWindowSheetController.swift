@@ -669,6 +669,10 @@ public final class OrderWindowSheetController: NSViewController {
             self?.store.useHoursInReview(choice)
             self?.reloadFromStore()
         }
+        reviewView.onAskPreviewAgain = { [weak self] in
+            self?.store.askPreviewAgain()
+            self?.reloadFromStore()
+        }
         reviewView.onUseSuggestedSize = { [weak self] in
             self?.store.useSuggestedSizeInReview()
             self?.reloadFromStore()

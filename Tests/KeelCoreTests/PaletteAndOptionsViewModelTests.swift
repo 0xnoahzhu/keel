@@ -878,6 +878,14 @@ struct StrategyBuilderTests {
         #expect(builder.marginText == "Margin: IB margin preview (IB Gateway 10.53+)")
         #expect(figure(builder, .buyingPower) == "$412")
         #expect(builder.previewSubject == nil)
+        // A95: a bought option lowers the equity that carries the margin, and none of its price can be borrowed.
+        builder.receive(preview: OrderWhatIfPreview(initMarginChange: 0, equityWithLoanChange: -650), for: asked)
+        #expect(figure(builder, .buyingPower) == "$650")
+        builder.receive(preview: OrderWhatIfPreview(initMarginChange: 0, equityWithLoanChange: 0), for: asked)
+        #expect(figure(builder, .buyingPower) != "$0")
+        // It closes something: what is set free counts against the price.
+        builder.receive(preview: OrderWhatIfPreview(initMarginChange: -2_000, equityWithLoanChange: -650), for: asked)
+        #expect(figure(builder, .buyingPower)?.contains("1,350") == true, "\(figure(builder, .buyingPower) ?? "")")
         // Another leg: the old answer no longer counts, and a late one is dropped.
         builder.addShares(.buy)
         #expect(builder.marginText == "Margin: Keel estimate")

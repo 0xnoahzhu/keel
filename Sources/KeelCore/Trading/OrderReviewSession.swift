@@ -33,6 +33,9 @@ public final class OrderReviewSession {
     /// Called after every change of `review`, and when the review ended.
     public var onChange: (@MainActor () -> Void)?
 
+    /// Keel asks again once by itself; after that only the person does.
+    var hasAskedByItself = false
+
     private let clock: any KeelClock
     private let actions: Actions
     private var round = 0
@@ -106,6 +109,12 @@ public final class OrderReviewSession {
 
     func changeContracts(_ change: (inout OrderReviewViewModel) -> Bool) {
         guard outcome == nil, change(&review) else { return }
+        start()
+    }
+
+    /// Puts the question again that got no answer.
+    func askPreviewAgain() {
+        guard outcome == nil, review.askAgain() else { return }
         start()
     }
 

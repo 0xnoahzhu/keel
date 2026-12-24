@@ -43,6 +43,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private var isReadOnly: Bool = false
 
     private var orderMishap: OrderMishap?
+    /// The order nobody has said a word about.
+    private var silentOrder: Order?
     private var previewRefusal: BrokerError?
     public private(set) var previewsAsked = 0
     private var partsKeepTheirSize = false
@@ -989,6 +991,8 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         case answerLost(arrives: Bool)
         /// The answer to an order comes with `answerLateOrder()`, or never, when the connection breaks before.
         case late
+        /// It left, the connection holds, and IBKR says nothing about it until `endSilence(arrives:)` (A95).
+        case noWord
     }
 
     public func answerLateOrder() { endWait(isAnswered: true) }
@@ -1136,7 +1140,38 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
     }
 
+    /// The same order, before IBKR's first word (`permId` is `nil`) and after it.
+    private static func silent(_ request: BrokerOrderRequest, id: String, orderId: Int, permId: Int? = nil, status: IBOrderStatus = .pendingSubmit) throws -> Order {
+        try Order(
+            id: id, orderId: orderId, permId: permId, clientId: request.clientId, accountId: request.accountId, contract: request.contract,
+            side: request.side, orderType: request.orderType, totalQuantity: Decimal(request.quantity), limitPrice: request.limitPrice,
+            auxPrice: request.auxPrice, tif: request.tif, orderRef: request.orderRef, status: status,
+            whyHeld: permId == nil ? OrderWaitingReason.unconfirmedToken : nil
+        )
+    }
+
+    /// IBKR shows the order at last, or its lists turn out not to have it.
+    public func endSilence(arrives: Bool) throws {
+        guard let order = silentOrder else { return }
+        silentOrder = nil
+        let request = BrokerOrderRequest(
+            accountId: order.accountId, contract: order.contract, side: order.side, orderType: order.orderType, quantity: order.totalQuantity.wholeShares,
+            limitPrice: order.limitPrice, auxPrice: order.auxPrice, tif: order.tif, orderRef: order.orderRef
+        )
+        let now = currentSimulationTimestamp(forTick: currentTick)
+        if arrives {
+            let shown = try Self.silent(request, id: order.id, orderId: order.orderId, permId: 100_000 + order.orderId, status: .submitted)
+            workingEntries.append(SimulatedWorkingOrderEntry(order: shown, placedTick: currentTick, placedAt: now, isHeldForParent: false))
+            eventHub.publish(.orderUpdated(shown))
+        } else {
+            let gone = try Self.silent(request, id: order.id, orderId: order.orderId, status: .cancelled)
+            completedOrderRecords.append(CompletedOrder(order: gone, completedAt: now, outcome: .cancelled, statusText: CompletedOrder.neverArrivedText))
+            eventHub.publish(.orderCancelled(accountId: accountId, orderId: order.id, reason: CompletedOrder.neverArrivedText, timestamp: now))
+        }
+    }
+
     public func placeOrder(_ request: BrokerOrderRequest) async throws -> Order {
+        await OrderDeparture.isAboutToLeave("k\(nextSequenceNumber)")
         guard let mishap = orderMishap else { return try place(request) }
         orderMishap = nil
         catchUpAutomaticClockIfDue()
@@ -1158,11 +1193,16 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 throw BrokerError.answerUnknown(id: id, isChange: false)
             }
             return try place(request)
+        case .noWord:
+            let order = try Self.silent(request, id: allocateRecordId(prefix: "k"), orderId: allocateIBOrderId())
+            silentOrder = order
+            return order
         }
     }
 
     public func modifyOrder(id: String, patch: BrokerOrderPatch, in account: AccountNumber) async throws -> Order {
         try requireTradingAllowed(in: account)
+        await OrderDeparture.isAboutToLeave(id)
         guard let mishap = orderMishap else { return try change(id: id, patch: patch) }
         orderMishap = nil
         switch mishap {
@@ -1171,7 +1211,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         case .answerLost(let arrives):
             if arrives { _ = try change(id: id, patch: patch) }
             throw await loseAnswer(id, isChange: true, arrives: arrives)
-        case .late:
+        case .late, .noWord:
             return try change(id: id, patch: patch)
         }
     }
@@ -4751,7 +4791,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     private func currentOpenOrdersList() -> [Order] {
         workingEntries
             .map(\.order)
-            .filter { $0.status.isWorking }
+            .filter { $0.status.isWorking } + (silentOrder.map { [$0] } ?? [])
     }
 
     private func findWorkingEntryIndex(matchingId id: String) -> Int? {

@@ -359,6 +359,9 @@ extension TradingWorkspace {
         sentOrderId = nil
         sentNote = nil
         unanswered = [:]
+        withoutWord = [:]
+        writtenDownNow = []
+        found = []
         answers.forget()
         replacedOrders = [:]
         draftNoteOwner = nil

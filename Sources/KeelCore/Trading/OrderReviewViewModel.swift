@@ -64,6 +64,9 @@ public struct OrderReviewPreviewSection: Sendable, Hashable, Codable {
     public let outsideHoursText: String?
     public let refusalText: String?
     public let fixes: [OrderReviewFix]
+    /// The button beside a preview that got no answer.
+    public let askAgainTitle: String?
+    public let askAgainText: String?
     /// A refusal without a way out.
     public let cannotSendText: String?
     public let suggestionText: String?
@@ -171,6 +174,8 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     public private(set) var isAnswerUnknown = false
     /// The orders that were cancelled for a closing order whose answer was lost.
     private var cancelledBeforeAnswer: [Order] = []
+    /// The preview got no answer, or could not be asked for: the same question can be put again (A95).
+    public private(set) var canAskAgain = false
     /// The refusal says itself what became of the order: `This order cannot be sent.` below it would not be true.
     private var isRefusalComplete = false
 
@@ -426,6 +431,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private mutating func restart() {
         isRefusalComplete = false
         wasRefusedAsSent = false
+        canAskAgain = false
         let ticked = Set(arming.warnings.filter { arming.tickedWarningIds.contains($0.id) })
         let warnings = makeWarnings()
         answer = kind == .exercise ? .notNeeded : .asking
@@ -641,6 +647,14 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             choices = kind == .modify ? [] : suggested
         }
         refuse(OrderPreviewRefusal(code: code, text: Self.message(for: error, phrases: phrases), suggestedHoursChoices: choices))
+        canAskAgain = (error as? BrokerError)?.isWithoutAnswer ?? (error is KeelStoreOrderGateError)
+    }
+
+    /// The same question once more. False when there was an answer, or the order has left.
+    mutating func askAgain() -> Bool {
+        guard canAskAgain, !arming.isSending, !isAnswerUnknown else { return false }
+        restart()
+        return true
     }
 
     private mutating func refuse(_ refusal: OrderPreviewRefusal) {
@@ -775,6 +789,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// The order was not taken: the sheet stays open and says why.
     public mutating func sendingFailed(_ error: any Error) {
         arming.isSending = false
+        canAskAgain = false
         switch error as? BrokerError {
         case .answerUnknown(_, _, let cancelled):
             isAnswerUnknown = true
@@ -824,7 +839,16 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 // MARK: - Warnings
 
 extension OrderReviewViewModel {
-    private func makeWarnings() -> [ReviewWarning] {
+    private func makeWarnings() -> [ReviewWarning] { withoutWordWarning + warningsOfKind() }
+
+    /// An order of this contract is out and nobody knows yet whether it arrived: this one could be the second of the same.
+    private var withoutWordWarning: [ReviewWarning] {
+        let names = environment.ordersWithoutWord
+        guard !names.isEmpty, kind == .place || kind == .close || kind == .combo else { return [] }
+        return [ReviewWarning(id: "withoutWord", text: t("sent.review.withoutWord", names.joined(separator: "; ")), mustTick: true)]
+    }
+
+    private func warningsOfKind() -> [ReviewWarning] {
         switch kind {
         case .place, .modify, .close:
             guard let draft = remainingDraft else { return [] }
@@ -1292,7 +1316,9 @@ extension OrderReviewViewModel {
             fixes: (refusal?.suggestedHoursChoices ?? []).map {
                 OrderReviewFix(id: $0, title: t("review.fix.\($0.rawValue)"))
             },
-            cannotSendText: !isRefusalComplete && refusal.map { $0.suggestedHoursChoices.isEmpty } == true && suggestedQuantity == nil
+            askAgainTitle: refusal != nil && canAskAgain ? t("sent.preview.askAgain") : nil,
+            askAgainText: refusal != nil && canAskAgain ? t("sent.preview.nothingSent") : nil,
+            cannotSendText: !isRefusalComplete && !canAskAgain && refusal.map { $0.suggestedHoursChoices.isEmpty } == true && suggestedQuantity == nil
                 ? t("review.preview.cannotSend") : nil,
             suggestionText: suggestedQuantity.map { t("review.preview.suggested", KeelFormat.integer($0)) },
             useSuggestionTitle: suggestedQuantity == nil ? nil : t("review.preview.useSuggested"),

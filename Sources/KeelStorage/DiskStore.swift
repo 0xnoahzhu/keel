@@ -600,6 +600,19 @@ public actor DiskStore {
         configDirectory.appendingPathComponent("sent-exercises.json", isDirectory: false)
     }
 
+    // MARK: - When Orders Were Sent (`config/sent-orders.json`)
+
+    /// Those of every account, by IBKR's permanent number (A95).
+    public func sentOrderTimes() throws(StorageError) -> [SentOrderTime] {
+        try readKept([SentOrderTime].self, at: sentTimesFileURL, defaults: []) ?? []
+    }
+
+    public func saveSentOrderTimes(_ times: [SentOrderTime]) throws(StorageError) { try writeJSON(times, to: sentTimesFileURL) }
+
+    private nonisolated var sentTimesFileURL: URL {
+        configDirectory.appendingPathComponent("sent-orders.json", isDirectory: false)
+    }
+
     // MARK: - The Folder Itself
 
     /// Whether Keel can keep anything at all: makes its folder when it is not there, and writes, reads and deletes a file in it. The error has

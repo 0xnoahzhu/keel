@@ -169,7 +169,7 @@ struct SecondReadingOrdersTests {
         }
         _ = registry.apply(echo(5, "LMT"), ownClientId: 0, at: now, book: book)
         // The entry and its stop were sent together; the third order is on its way at the same moment.
-        registry.doubtUnanswered([5, 6])
+        registry.doubtUnanswered([5, 6], book: book)
         #expect(registry["order-7"]?.isAcknowledged == false)
         if isShown {
             _ = registry.apply(echo(6, "STP"), ownClientId: 0, at: now, book: book)

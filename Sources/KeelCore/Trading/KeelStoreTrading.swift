@@ -59,6 +59,15 @@ public struct TradingWorkspace: Sendable {
     var conditionSymbol: String?
     var askedConditionSymbol: String?
     var conditionSymbolPause: Task<Void, Never>?
+    /// The orders that left, were not refused, and of which IBKR has not said a word, by order id (A95).
+    var withoutWord: [String: OrderWithoutWord] = [:]
+    /// What this run has written down and not struck out yet: no question of an earlier run, although it stands on the same disk.
+    var writtenDownNow: Set<String> = []
+    /// What the first lists said about the orders without an answer of the run before.
+    var found: [FoundOrder] = []
+    /// When Keel sent its orders, those of every account.
+    var sentTimes: [SentOrderTime] = []
+    var areSentTimesRead = false
 }
 
 struct FailedClose: Sendable {
@@ -90,7 +99,7 @@ extension KeelStore {
     public static let orderNotes = UndoArea("orders")
     public static func strategyNotes(_ symbol: String) -> UndoArea { UndoArea("options.\(symbol)") }
 
-    private var tradingPhrases: TradingPhrases { TradingPhrases(localizer: localizer, now: clock.now) }
+    var tradingPhrases: TradingPhrases { TradingPhrases(localizer: localizer, now: clock.now) }
 
     var currentTradeDate: TradeDate { SessionSchedule.usEquities.tradeDate(at: clock.now) }
 
@@ -143,6 +152,7 @@ extension KeelStore {
         environment.conditionLookup = conditionLookup
         let held = environment.position?.quantity ?? 0
         let sent = openExercises(of: shownAccount) { $0.id == contract.id ? held : nil }.filter { $0.request.contract.id == contract.id }
+        environment.ordersWithoutWord = ordersWithoutWord(for: contract)
         environment.exercisesSentToday = sent.reduce(0) { $0 + $1.request.quantity }
         environment.areExercisesOfToday = sent.allSatisfy { EasternWallTime(date: $0.sentAt).calendarDate == EasternWallTime(date: clock.now).calendarDate }
         return environment
@@ -651,6 +661,7 @@ extension KeelStore {
                 defer {
                     let left = (self.trading.onTheirWay[contractId] ?? 1) - 1
                     self.trading.onTheirWay[contractId] = left > 0 ? left : nil
+                    self.endQuitQuestionIfAnswered()
                 }
                 do {
                     switch submission {
@@ -661,7 +672,7 @@ extension KeelStore {
                             self.trading.sentOrderId = order.id
                             if !replaced.isEmpty { self.trading.replacedOrders[order.id] = replaced }
                         }
-                        await self.notify(.placed, order)
+                        await self.tellSent(order)
                     case .modify(let id, let patch):
                         let order = try await self.modifyOrder(id: id, patch: patch, in: account, told: review.reviewedDraft)
                         if account == self.shownAccount {
@@ -827,7 +838,10 @@ extension KeelStore {
             }
             if isOnScreen { closeOrderWindowParkingDraft() }
             let sentId = trading.sentOrderId
-            await postTradingNote(text, in: Self.orderNotes)
+            let hasWord = sentId.map { trading.withoutWord[$0] == nil } ?? true
+            await postTradingNote(
+                hasWord ? text : localizer.format("sent.note.unconfirmed", session.review.sentence), in: Self.orderNotes, kind: hasWord ? .info : .warning
+            )
             await startFollowingSentOrder(id: sentId, sentence: session.review.sentence)
         } else if isCurrent, !isReviewOnScreen {
             let reason = session.review.preview.refusalText
@@ -881,7 +895,16 @@ extension KeelStore {
         } else if let draft = lost.draft {
             forgetSentDraft(draft)
         }
-        await notify(isChange ? .changed : .placed, order, isUnread: true)
+        if !isChange { await noteSentTime(of: order, at: lost.sentAt) }
+        // One of an earlier run can have ended while Keel was closed: the bell says how, as the banner does. An end in this run is told by
+        // a message of its own.
+        switch order.status {
+        case _ where !lost.isOfEarlierRun: await notify(isChange ? .changed : .placed, order, isUnread: true)
+        case .inactive:
+            await notify(.rejected, order, tellsOrder: false, detail: order.rejectReason.map { "IBKR: \($0)." } ?? "", isUnread: true)
+        case .cancelled, .apiCancelled: await notify(.cancelled, order, isUnread: true)
+        default: await notify(isChange ? .changed : .placed, order, isUnread: true)
+        }
     }
 
     /// The lists of IBKR cannot tell any more what became of it: a notice says where to look, and nothing is offered again.
@@ -1040,6 +1063,7 @@ extension KeelStore {
     func notifyEndOfOrder(id: String) async {
         guard let ended = liveCompletedOrders.first(where: { $0.order.id == id }),
               ended.outcome == .cancelled || ended.outcome == .expired else { return }
+        guard !ended.neverArrived else { return await tellNeverArrived(ended.order) }
         // Order ids can start again on another day.
         let day = Int((ended.completedAt ?? clock.now).timeIntervalSince1970 / 86_400)
         let entryId = "ord-end-\(id)-\(day)"

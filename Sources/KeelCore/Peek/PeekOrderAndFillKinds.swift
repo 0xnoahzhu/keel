@@ -218,9 +218,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let placedTone: PeekSemanticTone
         let placedTip: String
         if let placedDate = knownPlacedAt {
-            let pw = EasternWallTime(date: placedDate)
-            let prefix = (pw.calendarDate == context.clock.calendarDate) ? "Today" : pw.calendarDate.shortLabel
-            placedDisplayValue = "\(prefix) \(KeelFormat.timeOfDay(minute: pw.minuteOfDay))"
+            placedDisplayValue = placedWords(placedDate, today: context.clock.calendarDate)
             placedTone = .plain
             placedTip = "IB order id \(order.orderId)"
         } else {
@@ -532,6 +530,12 @@ public enum PeekOrderAndFillKinds: Sendable {
     private static let todaysSource = "IB Gateway"
 
     // MARK: - Kind 5 (`QK5`): Execution Fill (`PANEL.md` §3.2 row 5, `fill.js`)
+
+    /// `Today 10:56 AM`, `Dec 21 3:59 PM`.
+    private static func placedWords(_ date: Date, today: TradeDate) -> String {
+        let moment = EasternWallTime(date: date)
+        return "\(moment.calendarDate == today ? "Today" : moment.calendarDate.shortLabel) \(KeelFormat.timeOfDay(minute: moment.minuteOfDay))"
+    }
 
     internal static func buildFill(
         execution: OrderExecution,
@@ -1019,7 +1023,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                     priceText: KeelFormat.price(px, isOption: ord.contract.kind == .option),
                     tone: isSell ? .down : .up,
                     label: "\(sideWord) \(typeWord) \u{00D7} \(KeelFormat.quantity(ord.totalQuantity))",
-                    line2: "\(PeekStageBuilder.awayText(price: px, from: lastPx)) \u{00B7} \(completed.outcome.label.lowercased())",
+                    line2: "\(PeekStageBuilder.awayText(price: px, from: lastPx)) \u{00B7} \(completed.endLabel.lowercased())",
                     span: isRejected ? nil : PeekLevelTimeSpan(from: spanFrom, to: cancelMoment)
                 )
             )
@@ -1032,8 +1036,8 @@ public enum PeekOrderAndFillKinds: Sendable {
                 moment: cancelMoment,
                 price: pxAtCancel,
                 tone: .plain,
-                label: "\(completed.outcome.label) \(whenText)",
-                dayLabel: "\(completed.outcome.label) \(dayTag)"
+                label: "\(completed.endLabel) \(whenText)",
+                dayLabel: "\(completed.endLabel) \(dayTag)"
             )
         ]
 
@@ -1134,6 +1138,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             )
         ])
 
+        let placedAt = context.orderPlacedAtById[ord.id]
         var orderGroupRows: [PeekFactRowViewModel] = [
             PeekStageBuilder.sentenceFact(id: "do-sent", text: sentence),
             PeekStageBuilder.textFact(id: "do-type", label: "Type", value: String(typeTitle)),
@@ -1149,9 +1154,9 @@ public enum PeekOrderAndFillKinds: Sendable {
             PeekStageBuilder.textFact(
                 id: "do-placed",
                 label: "Placed",
-                value: "Not in the record",
-                tone: .muted,
-                tooltip: "The record holds the cancel, not the time the order was placed",
+                value: placedAt.map { placedWords($0, today: context.clock.calendarDate) } ?? "Not in the record",
+                tone: placedAt == nil ? .muted : .plain,
+                tooltip: placedAt == nil ? "The record holds the cancel, not the time the order was placed" : "IB order id \(ord.orderId)",
                 isWide: true
             )
         )
@@ -1205,7 +1210,7 @@ public enum PeekOrderAndFillKinds: Sendable {
             answerValue: "\(sideWord) \(KeelFormat.quantity(ord.totalQuantity))\(ansPxSuffix)",
             answerTone: .plain,
             answerWord: typeWord,
-            pillText: completed.outcome.label,
+            pillText: completed.endLabel,
             pillTone: .plain,
             sentence: sayLine,
             rightColumnMode: .quote,

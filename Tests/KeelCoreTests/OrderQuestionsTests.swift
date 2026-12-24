@@ -76,13 +76,13 @@ struct OrderQuestionsTests {
 
             store = try await days.start(connects: false)
             #expect(try await days.kept().count == 1 && store.parkedOrderDraftsByKey.isEmpty, "Without lists nobody knows.")
-            #expect(!titles(store).contains("An order did not reach IBKR"))
+            #expect(!titles(store).contains { $0.hasSuffix("did not reach IBKR") })
             await store.connect()
             try await isAnswered(store, days)
             #expect(store.liveOpenOrders.count == before + (arrives ? 1 : 0))
             #expect(store.parkedOrderDraftsByKey.values.map(\.limitPrice) == (arrives ? [] : [170]))
             #expect(titles(store).filter { $0.hasSuffix("NVDA placed") }.count == (arrives ? 1 : 0))
-            #expect(titles(store).filter { $0 == "An order did not reach IBKR" }.count == (arrives ? 0 : 1))
+            #expect(titles(store).filter { $0.hasSuffix("did not reach IBKR") }.count == (arrives ? 0 : 1))
             #expect(try await days.kept().isEmpty)
             await store.shutdown()
         }
@@ -141,7 +141,7 @@ struct OrderQuestionsTests {
             store = try await days.start()
             try await isAnswered(store, days)
             #expect(store.parkedOrderDraftsByKey.isEmpty)
-            #expect(!titles(store).contains("An order did not reach IBKR"))
+            #expect(!titles(store).contains { $0.hasSuffix("did not reach IBKR") })
             let told = store.notificationEntries.map(\.item).first { $0.order?.news == .answerLost }
             #expect(told?.needsAction == true && told?.body.contains("do not tell what became of the order") == true, "\(titles(store))")
             #expect(try await days.kept().isEmpty)
@@ -166,7 +166,7 @@ struct OrderQuestionsTests {
             try await isAnswered(store, days)
             #expect(try await days.kept().isEmpty)
             #expect(store.parkedOrderDraftsByKey.values.map(\.limitPrice) == [170])
-            #expect(titles(store).filter { $0 == "An order did not reach IBKR" }.count == 1)
+            #expect(titles(store).filter { $0.hasSuffix("did not reach IBKR") }.count == 1)
             await store.shutdown()
         }
     }

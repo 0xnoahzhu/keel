@@ -231,7 +231,7 @@ struct IBMapperTests {
         #expect(first.isMissing && first.gone.isEmpty && registry.open.count == 2)
         let second = registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book)
         #expect(second.gone.map(\.outcome) == [.cancelled] && registry.open.count == 1)
-        registry.doubtUnanswered()
+        registry.doubtUnanswered(book: book)
         _ = registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book)
         #expect(registry.sweep(listed: [], ownClientId: 0, at: Self.now, book: book).gone.first?.statusText.contains("does not know") == true)
     }

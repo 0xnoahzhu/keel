@@ -38,10 +38,15 @@ if (( real )); then
 fi
 if (( rehearse )); then
   [[ -x $D/KeelRehearsal ]] || { print "no mock gateway yet: run prepare.sh"; exit 1 }
-  rm -f $F/gateway.port $F/gateway.ask $F/gateway.answer
+  stays=0   # after quit.sh NAME stay the mock gateway of before is still there, with its orders
+  [[ -f $F/gateway.stay && -f $F/gateway.pid && " $* " != *" new "* ]] && [[ "$(ps -o command= -p $(<$F/gateway.pid))" == *"/_app/KeelRehearsal --port-file $F/"* ]] && stays=1
+  rm -f $F/gateway.ask $F/gateway.answer
+  (( stays )) || rm -f $F/gateway.port $F/gateway.stay
   T=(); [[ -n $at ]] && T=(--at $at)
-  $D/KeelRehearsal --port-file $F/gateway.port --for $F/pid --ask $F/gateway.ask --answer $F/gateway.answer $T $W > $F/gateway.log 2>&1 < /dev/null &!
-  G=$!; print $G > $F/gateway.pid
+  if (( stays )); then G=$(<$F/gateway.pid); else
+    $D/KeelRehearsal --port-file $F/gateway.port --for $F/pid --stay $F/gateway.stay --ask $F/gateway.ask --answer $F/gateway.answer $T $W > $F/gateway.log 2>&1 < /dev/null &!
+    G=$!; print $G > $F/gateway.pid
+  fi
   for i in {1..240}; do [[ -f $F/gateway.port ]] && break; kill -0 $G 2>/dev/null || break; sleep 0.25; done
   [[ -f $F/gateway.port ]] || { print "the mock gateway did not start"; head -5 $F/gateway.log; exit 1 }
   P=("${(@f)$(<$F/gateway.port)}"); may=read; [[ " $* " == *" orders "* ]] && may=orders
@@ -50,7 +55,7 @@ elif [[ $n == mock-* ]]; then python3 -I ${0:A:h}/rehearse.py simulated $F/home 
 M=(); (( real )) && M=(--env KEEL_READ_ONLY=1 --env KEEL_HAND_REAL=1); [[ " $* " == *" long "* ]] && M+=(--env KEEL_TEST_MARKET=long-expiry)
 if (( rehearse )); then
   if [[ $may == orders ]]; then M+=(--env "KEEL_TEST_REHEARSAL=$P[1] orders"); else M+=(--env KEEL_TEST_REHEARSAL=$P[1] --env KEEL_READ_ONLY=1); fi
-  [[ -n $at ]] && M+=(--env KEEL_TEST_CLOCK=$P[2])
+  (( $#P > 1 )) && [[ -n $P[2] ]] && M+=(--env KEEL_TEST_CLOCK=$P[2])
 fi
 for g in away slow silent euro servers; do [[ " $* " == *" $g "* ]] && M+=(--env KEEL_TEST_GATEWAY=$g); done   # how the IB Gateway takes the start
 [[ " $* " == *" trouble "* ]] && { (( $#A )) || A=(--args); A+=(--trouble) }   # IBKR refuses cancels and sends warnings
@@ -61,4 +66,5 @@ for i in {1..80}; do
     ps -E -o command= -p $p 2>/dev/null | grep -q "KEEL_HAND=$F " && print $p > $F/pid && break 2
   done
 done
+rm -f $F/gateway.stay
 [[ -f $F/pid ]] && print "$n is open (process $(<$F/pid))" || { print "it did not open"; if (( real )); then head -5 $F/err.log | python3 -I ${0:A:h}/real.py clean $F/home; else head -5 $F/err.log; fi; exit 1 }

@@ -25,6 +25,7 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     public var onToggleWarning: ((String) -> Void)?
     public var onSelectHoursFix: ((TradingHoursChoice) -> Void)?
     public var onUseSuggestedSize: (() -> Void)?
+    public var onAskPreviewAgain: (() -> Void)?
     var onTypeContracts: ((String) -> Void)?
     var onStepContracts: ((_ direction: Int, _ isLarge: Bool) -> Void)?
 
@@ -313,6 +314,16 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
             }
             refusalCard = refCard
             y += rh
+        }
+
+        if let title = pv.askAgainTitle {
+            let card = rows.view("ask again") {
+                ReviewSuggestedSizeView(text: pv.askAgainText ?? "", buttonTitle: title, theme: theme, onUseSize: { [weak self] in self?.onAskPreviewAgain?() })
+            }
+            y += Self.previewGap
+            let height = KeelControlSize.small.height + 12
+            card.frame = CGRect(x: padX, y: y, width: contentW, height: height)
+            y += height
         }
 
         // 9. Suggested size card

@@ -739,6 +739,8 @@ public enum OrderWaitingCause: Sendable, Hashable, Codable {
     case auction(OrderAuctionKind, EasternWallTime)
     /// `PendingSubmit` or `ApiPending`: order is being transmitted to IBKR.
     case sending
+    /// `whyHeld` is `unconfirmed`, a word of Keel's own: the order left some seconds ago and IBKR has not said anything about it (A95).
+    case unconfirmed
     /// Fallback for any other `whyHeld` token or uncategorized `PreSubmitted` hold.
     case other(String)
 }
@@ -849,6 +851,8 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
                     if !causes.contains(.shortLocate) {
                         causes.append(.shortLocate)
                     }
+                case unconfirmedToken:
+                    causes.append(.unconfirmed)
                 case "condition":
                     let cause: OrderWaitingCause = order.hasUnshownCondition ? .unshownCondition : .condition
                     if !causes.contains(cause) {
@@ -1002,7 +1006,9 @@ public struct OrderWaitingReason: Sendable, Hashable, Codable {
                 let name = (kind == .opening) ? "opening" : "closing"
                 return "Waits for the \(name) auction (\(openPhrase(wall)))"
             case .sending:
-                return "Sending to IBKR"
+                return "On its way to IBKR"
+            case .unconfirmed:
+                return "IBKR has not confirmed it yet"
             case .other:
                 return "Held at IBKR"
             }

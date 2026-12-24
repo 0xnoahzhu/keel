@@ -164,6 +164,8 @@ extension KeelStore {
             await followCancels(listsAreNew: true)
         default: return
         }
+        await followOrdersWithoutWord()
+        await placeSentTimes()
         await followPartsOfAnotherSize()
         if !trading.answers.notices.isEmpty {
             let working = Set(liveOpenOrders.filter(\.status.isWorking).map(\.id))
@@ -385,9 +387,19 @@ extension KeelStore {
     }
 
     /// `held`: how many contracts the account had when it was sent.
-    func noteSentExercise(_ request: OptionExerciseRequest, held: Decimal?) async {
-        trading.sentExercises.append(SentExercise(request: request, sentAt: clock.now, held: held))
+    @discardableResult
+    func noteSentExercise(_ request: OptionExerciseRequest, held: Decimal?) async -> SentExercise {
+        let sent = SentExercise(request: request, sentAt: clock.now, held: held)
+        trading.sentExercises.append(sent)
         await readSentExercises()
+        await saveSentExercises()
+        return sent
+    }
+
+    /// It was refused, or did not leave.
+    func forgetSentExercise(_ sent: SentExercise) async {
+        guard let place = trading.sentExercises.lastIndex(of: sent) else { return }
+        trading.sentExercises.remove(at: place)
         await saveSentExercises()
     }
 

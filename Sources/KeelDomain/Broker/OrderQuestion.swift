@@ -20,9 +20,12 @@ public struct OrderQuestion: Sendable, Hashable, Codable, Identifiable {
     public let told: OrderDraft?
     /// The working orders that were cancelled for this one before it left. A file of before `A84` does not have them.
     public let cancelled: [Order]?
+    /// The client that sent it: IBKR counts the numbers of orders for each client. A file of before `A95` does not have it.
+    public let clientId: Int?
 
     public init(
-        id: String, account: AccountNumber, sentAt: Date, message: Message, draft: OrderDraft?, told: OrderDraft?, cancelled: [Order]? = nil
+        id: String, account: AccountNumber, sentAt: Date, message: Message, draft: OrderDraft?, told: OrderDraft?, cancelled: [Order]? = nil,
+        clientId: Int? = nil
     ) {
         self.id = id
         self.account = account
@@ -31,6 +34,7 @@ public struct OrderQuestion: Sendable, Hashable, Codable, Identifiable {
         self.draft = draft
         self.told = told
         self.cancelled = cancelled
+        self.clientId = clientId
     }
 
     public var isChange: Bool {

@@ -129,6 +129,58 @@ struct RehearsalAppTests {
         }
     }
 
+    /// The most dangerous case of all: the order is at IBKR, its answer is lost, and Keel ends hard between Confirm and the answer.
+    @Test("A95: the order arrived, its answer is lost, Keel ends and is opened again: it is found by its number, and nothing is sent twice", arguments: [true, false])
+    func foundAfterARestart(_ arrives: Bool) async throws {
+        let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a95-app")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let start = try #require(Rehearsal.start(from: "2026-12-22T10:30"))
+        let gateway = MockGateway(WireScenarioBuilder.rehearsalDay(at: start.shown, clientId: 41), clock: Rehearsal.clock(from: start), timing: .recorded)
+        await gateway.startLiving()
+        let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
+        let life = Task { while (try? await Task.sleep(for: .milliseconds(100))) != nil { await gateway.live() } }
+        let disk = try DiskStore(rootDirectory: root)
+        try await disk.saveGatewayChoice(GatewayChoice(market: .gateway, host: SocketListener.host, port: listener.port, isReadOnly: false))
+        let words = ["KEEL_HAND": "/hand", "KEEL_TEST_REHEARSAL": "\(listener.port) orders", "KEEL_TEST_CLOCK": Rehearsal.word(for: start)]
+
+        let first = app(root: root, words: words)
+        await first.bootstrapWorkspace()
+        let store = try #require(first.store)
+        await comes("may send") { store.tradeGate.isAllowed }
+        let account = try #require(store.shownAccount)
+        let order = BrokerOrderRequest(accountId: account, contract: try .stock("AAPL"), side: .buy, orderType: "LMT", quantity: 1, limitPrice: 100)
+        let told = OrderDraft(contract: try .stock("AAPL"), side: .buy, orderType: "LMT", quantity: 1, limitPrice: 100)
+        let sent = { await gateway.requests(named: "PlaceOrderRequest").count }
+        let ofBefore = await sent()
+        if arrives { await gateway.loseNextAnswer() } else { await gateway.interruptNext("PlaceOrderRequest", .silence) }
+        let sending = Task { try? await store.placeOrder(order, draft: told, told: told) }
+        await comes("the order has left") { await sent() == ofBefore + 1 }
+        // What the disk holds at this moment is all that the next run has: the first one gets no further word of the market.
+        let kept = try await disk.orderQuestions(of: account)
+        #expect(kept.count == 1 && kept.first?.told?.contract.symbol == "AAPL" && kept.first?.clientId == 41)
+        let file = root.appendingPathComponent("config/unanswered-orders.json")
+        let asItWas = try Data(contentsOf: file)
+        await gateway.dropConnections()
+        await store.shutdown()
+        _ = await sending.result
+        try asItWas.write(to: file)
+
+        let second = app(root: root, words: words)
+        await second.bootstrapWorkspace()
+        let next = try #require(second.store)
+        await comes("the banner names the order") { !next.trading.found.isEmpty }
+        guard case .anotherMac(let title, _, _, _, _)? = next.connectionBanner else { Issue.record("\(String(describing: next.connectionBanner))"); return }
+        #expect(title.hasPrefix(arrives ? "Working at IBKR:" : "Did not reach IBKR:") && title.contains("AAPL"), "\(title)")
+        #expect(next.liveOpenOrders.contains { $0.contract.symbol == "AAPL" && $0.limitPrice == 100 } == arrives)
+        await comes("it is struck out") { ((try? await disk.orderQuestions(of: account)) ?? kept).isEmpty }
+        #expect(await sent() == ofBefore + 1, "Nothing goes twice.")
+        #expect(second.applicationShouldTerminate(NSApplication.shared) != .terminateCancel, "Nothing is on its way.")
+        await second.performGracefulQuit()
+        life.cancel()
+        await listener.end()
+        await gateway.shutDown()
+    }
+
     @Test("The word for the clock alone does nothing")
     func clockAlone() async throws {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a77-clock")

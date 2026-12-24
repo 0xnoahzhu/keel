@@ -160,6 +160,7 @@ public enum ConfirmationAlertKind: Sendable, Hashable, Codable {
     case cancelAllOrders
     case tradeGateDenied
     case informational
+    case quitWithOrderOnItsWay
 }
 
 /// Modal confirmation alert (`Cancel Order`, `Cancel All`, or trade-gate refusal; `GLASS-KIT.md` R5).
@@ -391,6 +392,8 @@ public final class KeelStore {
     private(set) var selectionPlace: SelectionPlace?
     public private(set) var multiSelectedPositionIds: [String] = []
     public private(set) var overlays: WorkspaceOverlayState = WorkspaceOverlayState()
+    /// What `Quit Anyway` does.
+    public var quitsAnyway: (@MainActor () -> Void)?
     /// What the open menu does with a line of its own (`presentContextMenu`).
     public typealias ContextMenuHandler = @MainActor (ContextMenuItemSpec) -> Bool
     public private(set) var contextMenuHandler: ContextMenuHandler?
@@ -1189,7 +1192,7 @@ public final class KeelStore {
 
     /// Persistent connection banner (`nil` when connected & writable with no unacknowledged outage recovery).
     public var connectionBanner: ConnectionBannerState? {
-        problemBanner ?? anotherMac.banner ?? accountBanner ?? firstConnectionBanner ?? endedConnectionBanner ?? phraseBook.connectionBanner(
+        problemBanner ?? anotherMac.banner ?? accountBanner ?? foundOrdersBanner ?? firstConnectionBanner ?? endedConnectionBanner ?? phraseBook.connectionBanner(
             connectionState: connectionState,
             lastRecovery: lastOutageRecovery,
             fallbackLostTime: lastDisconnectedAt ?? clock.now,
@@ -2157,6 +2160,7 @@ public final class KeelStore {
         guard anotherMac.banner == nil else { return anotherMac.dismissDone() }
         accountDesk.note = nil
         accountDesk.tellsOfSimulatedAlerts = false
+        trading.found = []
         lastOutageRecovery = nil
         bumpVersion()
     }
@@ -2655,6 +2659,8 @@ public final class KeelStore {
             await cancelAllAndTell()
         case .tradeGateDenied, .informational:
             break
+        case .quitWithOrderOnItsWay:
+            quitsAnyway?()
         }
         bumpVersion()
     }
@@ -2689,16 +2695,22 @@ public final class KeelStore {
         }
         registerContract(request.contract)
         let sentAt = clock.now
+        let clientId = gatewayInfo?.clientId
+        let replaced = liveOpenOrders.filter { request.cancelsWorkingOrderIds.contains($0.id) }
+        let slip = DepartureSlip(account: request.accountId) { id in OrderQuestion(
+            id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told,
+            cancelled: replaced.isEmpty ? nil : replaced, clientId: clientId
+        ) }
         let (number, start) = (orderThreads.placing(request), ContinuousClock.now)
         defer { orderThreads.answered(number) }
         let placed = try await logged(number, "place") {
             try await sending(in: request.accountId) {
                 do {
-                    return try await broker.placeOrder(request)
+                    return try await writingDown(slip) { try await broker.placeOrder(request) }
                 } catch BrokerError.answerUnknown(let id, let isChange, let cancelled) {
                     await keepQuestion(OrderQuestion(
                         id: id, account: request.accountId, sentAt: sentAt, message: .order(request), draft: draft, told: told,
-                        cancelled: cancelled.isEmpty ? nil : cancelled
+                        cancelled: cancelled.isEmpty ? nil : cancelled, clientId: clientId
                     ))
                     throw BrokerError.answerUnknown(id: id, isChange: isChange, cancelled: cancelled)
                 }
@@ -2706,6 +2718,7 @@ public final class KeelStore {
         }
         orderThreads.sent(placed, number: number, tookSince: start)
         if placed.accountId == shownAccount { upsertOpenOrder(placed) }
+        await orderWasAnswered(placed, slip)
         bumpVersion()
         return placed
     }
@@ -2723,16 +2736,21 @@ public final class KeelStore {
         }
         let sentAt = clock.now
         let before = liveOpenOrders.first { $0.id == id }
+        let clientId = gatewayInfo?.clientId
+        let slip = before.map { before in DepartureSlip(account: account) { id in OrderQuestion(
+            id: id, account: account, sentAt: sentAt, message: .change(before: before, patch), draft: nil, told: told, clientId: clientId
+        ) } }
         let number = orderThreads.sending("changing", contract: before?.contract, id: id, LogFields(patch: patch))
         let start = ContinuousClock.now
         let modified = try await logged(number, "change") {
             try await sending(in: account) {
                 do {
-                    return try await broker.modifyOrder(id: id, patch: patch, in: account)
+                    guard let slip else { return try await broker.modifyOrder(id: id, patch: patch, in: account) }
+                    return try await writingDown(slip) { try await broker.modifyOrder(id: id, patch: patch, in: account) }
                 } catch BrokerError.answerUnknown(let name, let isChange, _) {
                     if let before {
                         await keepQuestion(OrderQuestion(
-                            id: name, account: account, sentAt: sentAt, message: .change(before: before, patch), draft: nil, told: told
+                            id: name, account: account, sentAt: sentAt, message: .change(before: before, patch), draft: nil, told: told, clientId: clientId
                         ))
                     } else {
                         await tellOfLostAnswer(told, in: account, detail: "start.question.notKept", cancelled: [])
@@ -2743,6 +2761,7 @@ public final class KeelStore {
         }
         orderThreads.sent(modified, number: number, tookSince: start)
         if modified.accountId == shownAccount { upsertOpenOrder(modified) }
+        if let slip { await strikeOut(slip) }
         if patch.quantity != nil { compareParts(of: modified) }
         bumpVersion()
         return modified
@@ -2789,14 +2808,17 @@ public final class KeelStore {
         ])
         // What it changes is seen by this: the simulated market does it at once.
         let held = livePositions.first { $0.contract.id == request.contract.id && $0.accountId == request.accountId }?.quantity
+        // On the disk before it leaves (A95): when Keel ends in between, the next review still says that it may have arrived.
+        let sent = await noteSentExercise(request, held: held)
         do {
             try await logged(number, "exercise") { try await sending(in: request.accountId) { try await broker.exerciseOption(request) } }
         } catch BrokerError.exerciseNotAllowed(let reason) where reason == BrokerError.exerciseUnanswered {
             // It may have arrived: the next review has to say so.
-            await noteSentExercise(request, held: held)
             throw BrokerError.exerciseNotAllowed(reason: reason)
+        } catch {
+            await forgetSentExercise(sent)
+            throw error
         }
-        await noteSentExercise(request, held: held)
         bumpVersion()
     }
 
@@ -3265,6 +3287,7 @@ public final class KeelStore {
             accountMessageCount &+= 1
         }
         forwardT27BrokerEvent(event)
+        askPreviewAgain(after: event)
 
         switch event {
         case .connectionChanged(let newState):
@@ -4066,6 +4089,18 @@ public final class KeelStore {
     func raiseTradeGateDeniedAlert(reason: String) {
         log.write(.do, "trade-gate", ["result": "refused", "why": reason])
         raiseAlert(.tradeGateDenied, title: localizer.string("review.blocked.title"), message: reason)
+    }
+
+    /// The question before Keel is quit with an order on its way; `nil` takes it away (A95).
+    func showQuitQuestion(_ question: ConfirmationAlertOverlay?) {
+        if question != nil {
+            overlays.openMenuId = nil
+            overlays.contextMenu = nil
+            overlays.popover = nil
+            overlays.tooltip = nil
+        }
+        overlays.confirmationAlert = question
+        bumpVersion()
     }
 
     /// Something to read, with one button.

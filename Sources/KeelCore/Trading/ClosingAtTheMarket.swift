@@ -129,7 +129,10 @@ extension KeelStore {
     /// The note about an order that has just gone out: what it began with, and for a closing order which stops went for it. When the
     /// order has not filled after ten seconds, the note says so.
     func followClosing(id: String, sentence: String) async {
-        guard let opening = undoSnapshot.note(for: Self.orderNotes)?.text else { return }
+        guard var opening = undoSnapshot.note(for: Self.orderNotes)?.text else { return }
+        let isUnconfirmed = trading.withoutWord[id] != nil
+        // As soon as IBKR has shown the order the note says that it was sent.
+        if isUnconfirmed { opening = localizer.format("review.sent", sentence) }
         let order = (liveOpenOrders + liveCompletedOrders.map(\.order)).first { $0.id == id }
         let replaced = trading.replacedOrders[id] ?? []
         let isClosing = !replaced.isEmpty || order?.orderRef == OrderReviewViewModel.closingReference
@@ -137,6 +140,7 @@ extension KeelStore {
             orderId: id, sentence: sentence, opening: opening,
             stopsGone: isClosing ? order.flatMap { stopsGone(for: $0, among: replaced) } : nil
         )
+        trading.sentNote?.isUnconfirmed = isUnconfirmed
         guard isClosing, let note = trading.sentNote else { return }
         await post(note)
         let clock = clock

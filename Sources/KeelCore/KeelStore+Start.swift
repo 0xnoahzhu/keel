@@ -190,6 +190,7 @@ extension KeelStore {
     }
 
     func forgetQuestion(_ id: String, of account: AccountNumber) async {
+        defer { trading.writtenDownNow.remove(id) }
         await log.attempt("forget a question about an order") { try await accountsDisk.forgetOrderQuestion(id, of: account) }
     }
 
@@ -199,9 +200,11 @@ extension KeelStore {
         // One whose answer was lost this moment is on its way to the disk.
         await ordersAnswered()
         await readSentExercises()
+        await readSentTimes()
+        await placeSentTimes()
         guard let account = shownAccount, connectionState.accountId == account,
               let kept = (await log.attempt("read the questions about orders") { try await accountsDisk.orderQuestions(of: account) }), account == shownAccount else { return }
-        let questions = kept.filter { trading.unanswered[$0.id] == nil }
+        let questions = kept.filter { trading.unanswered[$0.id] == nil && trading.withoutWord[$0.id] == nil && !trading.writtenDownNow.contains($0.id) }
         guard !questions.isEmpty else { return }
         for question in questions { trading.unanswered[question.id] = UnansweredOrder(question) }
         Task { [weak self] in await self?.find(questions, in: account) }
@@ -219,6 +222,8 @@ extension KeelStore {
                     guard account == shownAccount else { return logLateAnswer("findOrders", account: account) }
                     // The broker knew it too, and was faster.
                     guard trading.unanswered[question.id] != nil else { continue }
+                    let isTooOld = finding == .notArrived(nil) && !question.isChange && isBeyondLists(question.sentAt)
+                    trading.found.append(FoundOrder(question, isTooOld ? .unknown : finding))
                     switch finding {
                     case .arrived(let order):
                         orderThreads.told("answer-came", orderId: question.id, ["isChange": question.isChange, "hasArrived": true])
@@ -248,6 +253,8 @@ extension UnansweredOrder {
     init(_ question: OrderQuestion) {
         self.init(draft: question.draft, sentence: "", order: question.told, sentAt: question.sentAt, cancelled: question.cancelled ?? [])
     }
+
+    var isOfEarlierRun: Bool { sentence.isEmpty }
 }
 
 extension KeelStore {

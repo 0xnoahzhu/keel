@@ -871,11 +871,36 @@ extension StrategyBuilderViewModel {
             figure(.largestLoss, isClosing ? KeelFormat.emDash : summary.unlimitedLoss ? unlimited : dollars(summary.maxLoss), .down),
             figure(.breakevens, isClosing ? KeelFormat.emDash : points.isEmpty ? t("options.figure.noBreakeven") : points),
             figure(.chance, isClosing ? KeelFormat.emDash : "\(KeelFormat.decimal(summary.probabilityOfProfit * 100, decimals: 0))%"),
-            figure(.buyingPower, dollars(preview?.initMarginChange ?? summary.buyingPower)),
+            figure(.buyingPower, dollars(powerOfPreview ?? estimatedPower(summary))),
             figure(.delta, KeelFormat.signed(summary.delta, decimals: 1)),
             figure(.theta, KeelFormat.signed(summary.theta)),
             figure(.vega, KeelFormat.signed(summary.vega))
         ]
+    }
+
+    /// What the options of the strategy cost together, 0 when they bring money in: none of it can be borrowed.
+    private var optionDebit: Double {
+        max(0, tradedLegs.filter { $0.kind == .option }.reduce(0) { $0 + ($1.price ?? 0) * Double($1.quantity * $1.multiplier) })
+    }
+
+    /// The margin rises, or the equity that carries it falls: a bought option changes the second alone (A95).
+    private var powerOfPreview: Double? {
+        guard let preview, let margin = preview.initMarginChange else { return nil }
+        // What a closed position sets free is not taken from the price.
+        return max(margin - (preview.equityWithLoanChange ?? 0), min(margin, 0) + optionDebit)
+    }
+
+    /// Keel's own figure. Shares that are bought or sold with the options are taken as the order window takes them, not at their full price.
+    private func estimatedPower(_ summary: StrategySummary) -> Double {
+        let shares = tradedLegs.filter { $0.kind == .stock }
+        let count = shares.reduce(0) { $0 + $1.quantity * $1.multiplier }
+        guard count != 0, let price = shares.first?.price, let account = environment.account else { return summary.buyingPower }
+        let margin = OrderEstimates.stockMarginChange(
+            contract: environment.underlying, side: count > 0 ? .buy : .sell, held: Decimal(environment.heldShares), quantity: abs(count), price: price,
+            account: account
+        )
+        guard tradedLegs.count > shares.count else { return margin }
+        return count > 0 ? max(summary.buyingPower - Double(count) * price + margin, optionDebit) : summary.buyingPower
     }
 
     private func figureHelp(_ id: StrategyFigureId) -> String {

@@ -17,6 +17,8 @@ package enum RehearsalCommands {
         price SYMBOL PRICE                  the stock jumps there and goes on from there
         foreign BUY|SELL SHARES SYMBOL LIMIT|MKT      an order of TWS
         refuse CODE TEXT                    the next order or preview is refused
+        lose | tell                         the next order arrives and its answer is lost (a list that is asked for has it); it is told now
+        refusecancel CODE TEXT              the next cancel is refused: 135, 161, 10147 or 10148; 202 says it is gone and leaves it at work
         compete on | off                    10197
         halt SYMBOL [off]                   trading stops, and goes on
         news SYMBOL HEADLINE
@@ -80,6 +82,11 @@ package enum RehearsalCommands {
         case "refuse":
             guard let code = rest.first.flatMap({ Int($0) }), !text.isEmpty else { throw Misunderstood() }
             await gateway.refuseNextOrder(code: code, text: text)
+        case "lose": await gateway.loseNextAnswer()
+        case "tell": await gateway.tellLostAnswers()
+        case "refusecancel":
+            guard let code = rest.first.flatMap({ Int($0) }), !text.isEmpty else { throw Misunderstood() }
+            await gateway.refuseNextCancel(code: code, text: text)
         case "compete": await gateway.compete(try isOn(rest))
         case "halt":
             guard let symbol = rest.first?.uppercased() else { throw Misunderstood() }

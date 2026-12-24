@@ -247,6 +247,10 @@ public actor MockGateway {
     var holdsBackProfit = false
     var hasCompetitor = false
     var scripted: [(name: String, code: Int, text: String)] = []
+    struct QuietOrder: Hashable { let clientId: Int, orderId: Int }
+    /// The orders of which nobody is told, except by a list that he asks for.
+    var quietOrders: Set<QuietOrder> = []
+    var losesNextAnswer = false
     var takenClientIds: Set<Int> = []
     /// The list of accounts as a test wrote it, with its commas.
     var rawAccountsList: String?
@@ -724,6 +728,25 @@ public actor MockGateway {
     public func refuseNext(_ name: String, code: Int, text: String) {
         scripted.append((name, code, text))
     }
+
+    /// The next new order arrives and works, and its client is not told: neither now nor when it fills. A list that he asks for has it.
+    public func loseNextAnswer() { losesNextAnswer = true }
+
+    /// What was kept quiet is told now: the orders as they stand.
+    public func tellLostAnswers() {
+        let quiet = quietOrders
+        (quietOrders, losesNextAnswer) = ([], false)
+        for booked in book.working + book.finished {
+            guard let clientId = booked.clientId, let orderId = booked.orderId,
+                  quiet.contains(QuietOrder(clientId: clientId, orderId: orderId)) else { continue }
+            carryOut([.order(booked)])
+        }
+        flush()
+    }
+
+    /// The next cancel is refused with this code: 135 and 10147 (IBKR does not know the order), 10148 (it has ended), 161, or 202, which
+    /// is no refusal but IBKR's word for a cancelled order, here with the order still at work.
+    public func refuseNextCancel(code: Int, text: String) { refuseNext("CancelOrderRequest", code: code, text: text) }
 
     /// The next request with this name meets this instead of an answer.
     public func interruptNext(_ name: String, _ kind: Interruption) {
