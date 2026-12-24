@@ -368,6 +368,10 @@ extension KeelStore {
                 }
                 needs += market.fromTheMoney(visibleContracts, spot: liveQuote(for: contract)?.last).map { .quote($0) }
                 hasLegs = !legs.isEmpty
+                // Where IBKR refuses the price, the chain opens at the last close (`A98`).
+                if quote(for: contract)?.last == nil, market.quoteRefusal(contractId: contract.id) != nil {
+                    needs.append(.bars(Self.dailyKey(contract)))
+                }
             }
         }
         // The legs first: what a new strategy takes goes to it at once.
@@ -409,6 +413,9 @@ extension KeelStore {
                 if let watched = brokerContract(forSymbol: symbol) { needs.insert(.quote(watched)) }
             }
             for leg in draft.comboLegs { if let option = leg.contract { needs.insert(.quote(option)) } }
+        }
+        for leg in trading.review?.review.combo?.draft.comboLegs ?? [] {
+            if let option = leg.contract { needs.insert(.quote(option)) }
         }
         let bars = orderChartSeries(of: underlying)
         needs.insert(.bars(bars.key, count: bars.count))
@@ -486,5 +493,15 @@ extension KeelStore {
     public func orderChartCloseBefore(_ shown: [Bar], of underlying: Contract) -> Double? {
         guard let first = shown.first else { return nil }
         return market.bars(orderChartSeries(of: underlying).key).value?.last { $0.timestamp < first.timestamp }?.close
+    }
+}
+
+extension KeelStore {
+    private static func dailyKey(_ contract: Contract) -> MarketBarSeriesKey { MarketBarSeriesKey(contract: contract, interval: .day1) }
+
+    /// The last close that is known, from the quote or from the candles of the days.
+    func lastDailyClose(of contract: Contract) -> Double? {
+        let quote = liveQuote(for: contract)
+        return [quote?.regularClose, quote?.previousClose, market.bars(Self.dailyKey(contract)).value?.last?.close].compactMap(\.self).first { $0 > 0 }
     }
 }

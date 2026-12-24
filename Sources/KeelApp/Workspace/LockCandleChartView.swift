@@ -56,6 +56,15 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    /// The chart is decoration, but a price that stands still says so to everybody.
+    private func tellStanding(_ help: String?) {
+        guard toolTip != help else { return }
+        toolTip = help
+        setAccessibilityElement(help != nil)
+        setAccessibilityRole(.staticText)
+        setAccessibilityValue(help)
+    }
+
     public var plotRect: CGRect {
         CGRect(
             x: 0,
@@ -72,6 +81,7 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
         let chart = chartModelProvider?(Double(plot.width), Double(plot.height))
             ?? LockChart(bars: [], lastPrice: nil, now: nowDate, width: Double(plot.width), height: Double(plot.height))
         lastRenderedChart = chart
+        tellStanding(chart.standingHelp)
 
         // 1. Grid lines & plot frame hairlines
         let gridPath = NSBezierPath()
@@ -203,7 +213,8 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
                 width: min(Self.priceGutterWidth - 1, tagW),
                 height: 20
             )
-            KeelDrawing.fillRoundedRect(tagRect, radius: 5, color: theme.text)
+            // A price that stands still is paler, as in the chain.
+            KeelDrawing.fillRoundedRect(tagRect, radius: 5, color: chart.isStanding ? theme.muted : theme.text)
             KeelTypography.drawSingleLine(
                 lastMark.text,
                 in: tagRect.insetBy(dx: 4, dy: 0),

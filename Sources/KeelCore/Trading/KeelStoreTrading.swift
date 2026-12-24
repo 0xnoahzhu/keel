@@ -1196,6 +1196,10 @@ extension KeelStore {
         environment.earnings = market.facts(contract.symbol).value?.earnings
         environment.expiriesOnThirtyDays = Set(expirations.map(\.id)).subtracting(own)
         environment.strikeLines = connectionState.isConnected ? market.strikeLines : nil
+        if (spot ?? 0) <= 0 {
+            environment.priceRefusal = market.quoteRefusal(contractId: contract.id).map(refusalText(for:))
+            environment.lastClose = lastDailyClose(of: contract)
+        }
         environment.isVolatilityRanked = BarStatistics.ivRank(values: history) != nil
         environment.volatilityRefusal = market.volatilityRefusal(contract, kind: .implied).map { refusalText(for: $0) }
         environment.priceRules = trading.facts.values.reduce(into: [:]) { rules, facts in

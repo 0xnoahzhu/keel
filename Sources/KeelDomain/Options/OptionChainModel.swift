@@ -429,7 +429,11 @@ public struct OptionChainQuote: Sendable, Hashable, Codable {
     public let hasWorkingOrder: Bool
     public let isAdjustedNonStandard: Bool
     /// Since when nothing keeps these figures up to date. `nil`: they come over an open line.
-    public private(set) var standingSince: Date?
+    public var standingSince: Date? { standstill?.since }
+    /// The same with the reason.
+    public private(set) var standstill: QuoteStanding?
+    /// IBKR sends these prices 15 minutes late.
+    public private(set) var isDelayed = false
 
     public init(
         bid: Double?,
@@ -546,7 +550,8 @@ public struct OptionChainRow: Sendable, Hashable, Codable {
         self.call = call
         self.put = put
         self.isCallInTheMoney = strike < spot
-        self.isPutInTheMoney = strike > spot
+        // Without a price of the stock nothing is known to be in the money.
+        self.isPutInTheMoney = spot > 0 && strike > spot
         // No known move has no band, not one around the price itself.
         self.isInsideExpectedMove = expectedMove > 0 && abs(strike - spot) <= expectedMove + 1e-9
         self.isAdjustedNonStandard = isAdjustedNonStandard
@@ -800,16 +805,26 @@ public struct OptionChain: Sendable, Hashable, Codable {
 
 extension OptionChainQuote {
     /// The same figures, saying since when they stand still; `nil` when a line keeps them up to date.
-    public func standing(since moment: Date?) -> OptionChainQuote {
+    public func standing(since moment: Date?, because reason: QuoteStanding.Reason = .notYet) -> OptionChainQuote {
         var copy = self
-        copy.standingSince = moment
+        copy.standstill = moment.map { QuoteStanding(since: $0, reason: reason) }
+        return copy
+    }
+
+    public func delayed(_ isDelayed: Bool) -> OptionChainQuote {
+        var copy = self
+        copy.isDelayed = isDelayed
         return copy
     }
 }
 
 extension OptionChainRow {
     func standing(since moment: Date) -> OptionChainRow {
-        OptionChainRow(copying: self, call: call.standing(since: call.standingSince ?? moment), put: put.standing(since: put.standingSince ?? moment))
+        mapLegs { $0.standing(since: $0.standingSince ?? moment, because: $0.standstill?.reason ?? .notYet) }
+    }
+
+    func mapLegs(_ change: (OptionChainQuote) -> OptionChainQuote) -> OptionChainRow {
+        OptionChainRow(copying: self, call: change(call), put: change(put))
     }
 
     fileprivate init(copying row: OptionChainRow, call: OptionChainQuote, put: OptionChainQuote) {
@@ -829,11 +844,28 @@ extension OptionChainRow {
 extension OptionChainSnapshot {
     /// The chain as it was asked for at `moment`: no line keeps any of its figures up to date.
     public func standing(since moment: Date) -> OptionChainSnapshot {
+        mapRows { $0.standing(since: moment) }
+    }
+
+    /// The same chain with every leg changed.
+    public func mapLegs(_ change: (OptionChainQuote) -> OptionChainQuote) -> OptionChainSnapshot {
+        mapRows { $0.mapLegs(change) }
+    }
+
+    /// The same chain with one leg changed.
+    public func mapLegs(strike: Double, right: OptionRight, _ change: (OptionChainQuote) -> OptionChainQuote) -> OptionChainSnapshot {
+        mapRows { row in
+            guard !row.isAdjustedNonStandard, abs(row.strike - strike) < 1e-6 else { return row }
+            return OptionChainRow(copying: row, call: right == .call ? change(row.call) : row.call, put: right == .put ? change(row.put) : row.put)
+        }
+    }
+
+    private func mapRows(_ change: (OptionChainRow) -> OptionChainRow) -> OptionChainSnapshot {
         OptionChainSnapshot(
             chain: OptionChain(
                 symbol: chain.symbol, expiryId: chain.expiryId, expiryDate: chain.expiryDate, expiryLabel: chain.expiryLabel, dte: chain.dte,
                 spot: chain.spot, impliedVolatility: chain.impliedVolatility, ivRank: chain.ivRank, expectedMove: chain.expectedMove,
-                strikeStep: chain.strikeStep, rows: chain.rows.map { $0.standing(since: moment) }, atmIndex: chain.atmIndex
+                strikeStep: chain.strikeStep, rows: chain.rows.map(change), atmIndex: chain.atmIndex
             ),
             historicalVolatility: historicalVolatility, feedKind: feedKind, asOfTimestamp: asOfTimestamp
         )

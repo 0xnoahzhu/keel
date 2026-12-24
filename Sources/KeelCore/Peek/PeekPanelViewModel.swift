@@ -161,6 +161,8 @@ public struct PeekHeadViewModel: Sendable, Hashable, Codable {
     public internal(set) var sentence: String
     public let rightColumnMode: PeekHeadRightColumnMode
     public internal(set) var quoteColumn: PeekHeadQuoteColumnViewModel?
+    /// The big figure is reckoned from a price that stands still: it is drawn pale, as that price.
+    public internal(set) var isAnswerStanding = false
     /// After the sentence, for a position in a stock: a click opens Details.
     public internal(set) var dilutedCost: DilutedCostViewModel?
     public let answerPixelBudget: Double
@@ -396,10 +398,21 @@ internal struct PeekBuildContext: Sendable {
     var dilutedCost: DilutedCostViewModel?
     /// Why a symbol has no price of this moment (`A94`); empty in a replay and without a connection.
     var priceReasons: [String: PriceReason] = [:]
+    /// The prices of the positions in the preview stand still, and so does what is reckoned from them.
+    var isPositionStanding = false
 
     /// `Frozen since 1:53:48 PM`, for the kinds whose head has no price beside it.
     var frozenText: String? {
         isDisconnected ? lostText.map(phraseBook.frozenSince) ?? localizer.string("common.frozen") : nil
+    }
+
+    /// The line under a last price: the session and the time of now, or since when the price stands still.
+    func timeOfLast(_ quote: Quote?) -> String {
+        guard clock.isLive, let standing = quote?.standstill, standing.since != nil else {
+            return "\(clock.sessionLabel) \u{00B7} \(clock.formattedTime)"
+        }
+        // Without a connection the time is that of its loss, as in the head.
+        return frozenText ?? localizer.standingMark(standing, now: clock.timestamp)
     }
 
     /// Says in the head's price column that its prices stand still, as the header of Trade does.
@@ -411,7 +424,17 @@ internal struct PeekBuildContext: Sendable {
         column.isFrozen = true
         column.sessionLabel = localizer.string("common.frozen")
         column.sessionTooltip = localizer.string(isDisconnected && lostText != nil ? "trade.frozenTip" : "common.frozenHelp")
-        if isDisconnected, let lostText { column.timeText = lostText }
+        if !isDisconnected || lostText == nil, let standing = quote.standstill {
+            column.sessionTooltip = localizer.standingHelp(standing, now: clock.timestamp)
+        }
+        // The time of the price and not of now: it has stood still since then.
+        if isDisconnected, let lostText {
+            column.timeText = lostText
+        } else if let since = quote.standstill?.since {
+            column.timeText = KeelFormat.timeOfDay(minute: EasternWallTime(date: since).minuteOfDay)
+        } else if !isDisconnected {
+            column.timeText = ""
+        }
         return column
     }
 
@@ -1400,6 +1423,11 @@ extension KeelStore {
         }
 
         let previewed: Position? = if case .stockPosition(let id, _) = resolved { positions.first { $0.id == id } } else { nil }
+        let shownPositionIds: Set<String> = switch resolved {
+        case .stockPosition(let id, _), .optionPosition(let id, _): [id]
+        case .severalPositions(let ids, _): Set(ids)
+        default: []
+        }
         let context = PeekBuildContext(
             clock: peekClock,
             account: acct,
@@ -1439,7 +1467,8 @@ extension KeelStore {
             isDisconnected: moment.isLive && !connectionState.isConnected,
             lostText: connectionState.isConnected ? nil : currentLostConnectionClockLabel(),
             dilutedCost: previewed.flatMap(dilutedCostViewModel),
-            priceReasons: peekPriceReasons(of: marketData)
+            priceReasons: peekPriceReasons(of: marketData),
+            isPositionStanding: standingOfAll(posRows.filter { shownPositionIds.contains($0.id) }) != nil
         )
 
         let payload: PeekKindPayload

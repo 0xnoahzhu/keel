@@ -312,9 +312,11 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
 
         // Without a connection nothing is live: the bar stands where the last price came in.
         let isConnected = store.connectionState.isConnected
-        liveTag.isFrozen = !isConnected
-        liveTag.text = loc.string(isConnected ? "replay.live" : "common.frozen")
-        liveTag.toolTip = loc.string(isConnected ? "replay.liveTooltip" : "replay.frozenTooltip")
+        let shown = store.shownPriceStanding
+        liveTag.isStanding = shown != nil
+        liveTag.text = loc.string(shown == nil ? "replay.live" : "common.frozen")
+        liveTag.toolTip = isConnected
+            ? shown.map { loc.standingHelp($0, now: store.clock.now) } ?? loc.string("replay.liveTooltip") : loc.string("replay.frozenTooltip")
 
         let detailsSymbol = vm.areTradeDetailsVisible ? "chevron.down" : "chevron.up"
         if detailsButton.symbolName != detailsSymbol {
@@ -936,9 +938,9 @@ final class ReplayLiveTagView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
-    /// Without a connection the word has the colour of every other "Frozen", not green.
-    var isFrozen = false {
-        didSet { needsDisplay = true }
+    /// The prices of the day stand still: nothing here is live.
+    var isStanding = false {
+        didSet { if oldValue != isStanding { needsDisplay = true } }
     }
 
     private static var font: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false) }
@@ -960,7 +962,7 @@ final class ReplayLiveTagView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.fillRoundedRect(bounds, radius: 5, color: isFrozen ? theme.warningSoft : theme.baseGreenSoft)
-        KeelTypography.drawSingleLine(text, in: bounds, font: Self.font, color: isFrozen ? theme.warning : theme.baseGreen, alignment: .center)
+        KeelDrawing.fillRoundedRect(bounds, radius: 5, color: isStanding ? theme.warningSoft : theme.baseGreenSoft)
+        KeelTypography.drawSingleLine(text, in: bounds, font: Self.font, color: isStanding ? theme.warning : theme.baseGreen, alignment: .center)
     }
 }

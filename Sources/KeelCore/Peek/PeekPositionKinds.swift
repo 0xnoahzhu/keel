@@ -170,7 +170,7 @@ public enum PeekPositionKinds: Sendable {
                 priceText: KeelFormat.price(lastPx),
                 tone: .last,
                 label: "Last",
-                line2: "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
+                line2: context.timeOfLast(q)
             )
         )
         levels.append(
@@ -486,6 +486,7 @@ public enum PeekPositionKinds: Sendable {
             quotedSymbol: sym
         )
         head.dilutedCost = context.dilutedCost
+        head.isAnswerStanding = context.isPositionStanding
 
         return PeekKindPayload(
             kind: .stockPosition,
@@ -592,7 +593,7 @@ public enum PeekPositionKinds: Sendable {
                 priceText: KeelFormat.price(undLast),
                 tone: .last,
                 label: "Last",
-                line2: "\(und) \u{00B7} \(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
+                line2: "\(und) \u{00B7} \(context.timeOfLast(q))"
             ),
             PeekStageLevelSpec(
                 id: "strike",
@@ -896,7 +897,7 @@ public enum PeekPositionKinds: Sendable {
             footText = "\(isPut ? "Below " : "Above ")\(strikeText) at the \(expShort) close: exercised, \(sharesText) \(und) for \(assignmentNotionalText)."
         }
 
-        let head = context.makeHead(
+        var head = context.makeHead(
             eyebrowBold: contractTitle,
             eyebrowMuted: companyName,
             answerValue: KeelFormat.signed(unrealized, decimals: 2),
@@ -908,6 +909,7 @@ public enum PeekPositionKinds: Sendable {
             rightColumnMode: .quote,
             quotedSymbol: und
         )
+        head.isAnswerStanding = context.isPositionStanding
 
         return PeekKindPayload(
             kind: .optionPosition,
@@ -1155,7 +1157,7 @@ public enum PeekPositionKinds: Sendable {
             moreItems: []
         )
 
-        let head = context.makeHead(
+        var head = context.makeHead(
             eyebrowBold: eyebrowSymbols,
             eyebrowMuted: context.frozenText ?? "selected in Positions",
             answerValue: KeelFormat.signed(totalDayPnL, decimals: 2),
@@ -1167,6 +1169,7 @@ public enum PeekPositionKinds: Sendable {
             rightColumnMode: .none,
             quotedSymbol: nil
         )
+        head.isAnswerStanding = context.isPositionStanding
 
         return PeekKindPayload(
             kind: .severalPositions,

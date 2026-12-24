@@ -125,7 +125,7 @@ public enum PeekOrderAndFillKinds: Sendable {
                 priceText: KeelFormat.price(lastPx),
                 tone: .last,
                 label: "Last",
-                line2: "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
+                line2: context.timeOfLast(q)
             )
         ]
 
@@ -621,7 +621,7 @@ public enum PeekOrderAndFillKinds: Sendable {
         let lastLine2Prefix = isOption ? "\(sym) \u{00B7} " : ""
         let lastLine2Time = (isPastTradeDate && range == .oneDay)
             ? "today \(context.clock.formattedTime)"
-            : "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
+            : context.timeOfLast(q)
         levels.append(
             PeekStageLevelSpec(
                 id: "last",
@@ -1004,7 +1004,7 @@ public enum PeekOrderAndFillKinds: Sendable {
 
         let lastL2Time = (isPast && range == .oneDay)
             ? "today \(context.clock.formattedTime)"
-            : "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
+            : context.timeOfLast(q)
         var levels: [PeekStageLevelSpec] = [
             PeekStageLevelSpec(
                 id: "last",

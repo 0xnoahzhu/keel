@@ -73,6 +73,8 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         editButton.title = viewModel.editButtonTitle
         editButton.accessibilityTitle = store.accessibilityLabels.marketStripEditLabel()
         setAccessibilityLabel(viewModel.accessibilityLabel)
+        // The cells are drawn: VoiceOver hears from the strip itself which prices stand still.
+        setAccessibilityValue(viewModel.isFrozen ? viewModel.frozenTooltip : viewModel.items.filter(\.isFrozen).map(\.accessibilityLabel).joined(separator: "\n"))
         isHidden = !viewModel.isVisible
         needsLayout = true
         needsDisplay = true
@@ -228,6 +230,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
                 KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.hoverOverlay)
             }
 
+            let isFrozen = isFrozen || item.isFrozen
             let mainFg: NSColor = isFrozen ? theme.muted : theme.text
             let baseChangeColor: NSColor
             switch item.colorRole {

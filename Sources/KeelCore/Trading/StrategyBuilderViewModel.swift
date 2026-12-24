@@ -24,6 +24,9 @@ public struct StrategyLegRow: Sendable, Hashable, Identifiable {
     public let increaseDisabledReason: String?
     public let nameText: String
     public let priceText: String
+    /// Since when and why its price stands still; `nil` for a live one.
+    public var standingHelp: String?
+    public var isDelayed = false
 }
 
 public enum StrategyFigureId: String, Sendable, Hashable, CaseIterable {
@@ -37,6 +40,8 @@ public struct StrategyFigure: Sendable, Hashable, Identifiable {
     public let tone: TradingTone
     /// What the figure means.
     public let help: String
+    /// Worked out from a price that stands still.
+    public var isStanding = false
 }
 
 public enum StrategyPricePick: String, Sendable, Hashable, CaseIterable {
@@ -66,6 +71,9 @@ public struct StrategyNetSection: Sendable, Hashable {
     public let modelText: String
     /// The volatility a typed price stands for.
     public let impliedText: String?
+    /// `Frozen since 10:48 AM ET` or `Delayed`, for the prices of the legs, and what it means.
+    public var mark: String?
+    public var markHelp: String?
 }
 
 public struct StrategyBreakeven: Sendable, Hashable {
@@ -203,7 +211,7 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
         return expiries.min().flatMap { environment.chains[$0]?.chain } ?? chain
     }
 
-    private var spot: Double? { leadingChain?.spot ?? environment.quote?.last }
+    private var spot: Double? { [leadingChain?.spot, environment.quote?.last].compactMap(\.self).first { $0 > 0 } }
 
     private mutating func refresh() {
         draft.legs = draft.legs.map(priced)
@@ -700,7 +708,9 @@ extension StrategyBuilderViewModel {
                 TicketOption(id: $0.rawValue, title: $0.rawValue, isSelected: draft.tif == $0)
             },
             modelText: modelText,
-            impliedText: typed.flatMap(impliedText(atPrice:))
+            impliedText: typed.flatMap(impliedText(atPrice:)),
+            mark: marketMark,
+            markHelp: marketMarkHelp
         )
     }
 
@@ -808,7 +818,9 @@ extension StrategyBuilderViewModel {
                     usesShares ? "options.template.helpHeld" : "options.template.help",
                     t("options.template.one.\(id.rawValue)")
                 ),
-                disabledReason: chain == nil ? t("options.loading") : legs(of: id) == nil ? t("options.template.tooShort") : nil
+                disabledReason: chain == nil ? t("options.loading")
+                    : (chain?.spot ?? 0) <= 0 ? environment.priceRefusal ?? t("options.template.noPrice", environment.underlying.symbol)
+                    : legs(of: id) == nil ? t("options.template.tooShort") : nil
             )
         }
     }
@@ -826,7 +838,9 @@ extension StrategyBuilderViewModel {
                 nameText: leg.isHeld ? t("options.leg.sharesHeld") : legWords(leg),
                 priceText: leg.price.map { price in
                     phrases.offset(OrderPriceGrid.snap(price, contract: contract(of: leg) ?? environment.underlying))
-                } ?? KeelFormat.emDash
+                } ?? KeelFormat.emDash,
+                standingHelp: standing(of: leg).map { environment.localizer.standingHelp($0, now: environment.now) },
+                isDelayed: isDelayed(leg)
             )
         }
     }
@@ -861,6 +875,7 @@ extension StrategyBuilderViewModel {
                 )
             } : []
         }
+        let standingHelp = standing.map { environment.localizer.standingHelp($0, now: environment.now) }
         func dollars(_ value: Double?) -> String { KeelFormat.usd(value, decimals: 0) }
         let unlimited = t("review.combo.unlimited")
         // What is sold here was bought before: nothing here knows what was won or lost on it.
@@ -868,7 +883,8 @@ extension StrategyBuilderViewModel {
         let points = summary.breakevens.map { KeelFormat.decimal($0) }.joined(separator: " \u{00B7} ")
         func figure(_ id: StrategyFigureId, _ value: String, _ tone: TradingTone = .neutral, label: String? = nil) -> StrategyFigure {
             StrategyFigure(
-                id: id, label: label ?? t("options.figure.\(id.rawValue)"), value: value, tone: tone, help: figureHelp(id)
+                id: id, label: label ?? t("options.figure.\(id.rawValue)"), value: value, tone: tone, help: [figureHelp(id), standingHelp].compactMap(\.self).joined(separator: "\n"),
+                isStanding: standingHelp != nil
             )
         }
         return [
@@ -1021,7 +1037,9 @@ extension StrategyBuilderViewModel {
     public var reviewDisabledReason: String? {
         if tradedLegs.isEmpty { return t("options.review.noLegs") }
         if !environment.gate.isAllowed { return environment.gate.reason }
-        return netPrice == nil ? noPriceText ?? t("options.review.noPrice") : nil
+        guard netPrice != nil else { return noPriceText ?? t("options.review.noPrice") }
+        // The middle of an old market is no limit. A price that the user typed is his own.
+        return standing != nil && draft.netText.isEmpty ? t("standing.legs") : nil
     }
 
     /// The order for the combo review. One leg alone goes to IBKR as an order for that contract: a combination needs two.

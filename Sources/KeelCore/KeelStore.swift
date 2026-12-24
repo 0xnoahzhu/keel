@@ -1223,7 +1223,7 @@ public final class KeelStore {
             return pastQuote(for: contract)
         }
         guard let q = liveQuotesByContractId[contract.id] else { return nil }
-        return connectionState.isConnected ? q : Self.frozenCopy(of: q)
+        return market.marked(connectionState.isConnected ? q : Self.frozenCopy(of: q), contractId: contract.id)
     }
 
     /// Convenience lookup resolving a US stock, ETF, or index symbol to its canonical non-option `Contract.id` first.
@@ -3565,6 +3565,11 @@ public final class KeelStore {
             await notifyEndOfOrder(id: orderId)
 
         case .quoteUpdated(let contractId, let quote):
+            if quote.leavesPrice(of: liveQuotesByContractId[contractId]) {
+                // The line has only just been opened: the price of before stays, and says so.
+                recordCollectedNumberChange()
+                return
+            }
             liveQuotesByContractId[contractId] = quote
             alertWatch.contractsWithLiveQuote.insert(contractId)
             if activeOrderDraft?.contract.id == contractId, !isOrderReviewOpen {
@@ -4480,7 +4485,7 @@ public final class KeelStore {
     public func liveQuote(for contract: Contract) -> Quote? {
         guard replayEngine.isReplaying else { return quote(for: contract) }
         let quote = liveQuotesByContractId[contract.id]
-        return connectionState.isConnected ? quote : quote.map(Self.frozenCopy(of:))
+        return quote.map { market.marked(connectionState.isConnected ? $0 : Self.frozenCopy(of: $0), contractId: contract.id) }
     }
 
     /// Warnings from the positions held now: assignment, expiration, pin risk, and a position above a quarter of the account.

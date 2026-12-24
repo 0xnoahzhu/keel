@@ -164,6 +164,8 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
     private let scrollView = KeelScrollView()
     private let documentView: OptionChainRowsDocumentView
     private var lastAutoScrolledKey: String = ""
+    /// What the page was opened at: 2 the price, 1 the last close, 0 the middle of the strikes; and where that was.
+    private var openedAt: (rank: Int, y: CGFloat) = (0, 0)
 
     public init(
         columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) = ([], Localizer.english.string("options.column.strike"), []),
@@ -232,12 +234,17 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
 
     /// Scrolls the chain once per `(symbol, expiryId)` so the spot/ATM row sits centered when rows exceed viewport height (`options.js` `scrollAtm`).
     public func autoScrollToSpotIfNeeded(key: String) {
-        guard !key.isEmpty, key != lastAutoScrolledKey, !rows.isEmpty else { return }
+        guard !key.isEmpty, !rows.isEmpty else { return }
+        let rank = rows.spotIndex != nil ? 2 : rows.openingIndex != nil ? 1 : 0
+        // A better place that becomes known later counts as long as nobody has scrolled.
+        let isBetter = rank > openedAt.rank && abs(scrollView.contentView.bounds.minY - openedAt.y) < 1
+        guard key != lastAutoScrolledKey || isBetter else { return }
         let viewportH = scrollView.contentView.bounds.height
         guard viewportH > 0 else { return }
         lastAutoScrolledKey = key
 
-        scrollToMiddle(rowAt: rows.spotIndex ?? (rows.count / 2))
+        scrollToMiddle(rowAt: rows.spotIndex ?? rows.openingIndex ?? (rows.count / 2))
+        openedAt = (rank, scrollView.contentView.bounds.minY)
     }
 
     /// Brings the row of `strike` to the middle; false while it is not there yet.
@@ -633,7 +640,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
             switch item {
             case .spot(let spot):
                 let layout = spotLayout(in: row, strikeRect: geom.strikeRect, spot: spot)
-                element("\(spotHelpText) \(spot.priceText)", layout.pillRect, value: spot.legText)
+                element("\(spotHelpText) \(spot.priceText)" + (spot.standingHelp.map { ", \($0)" } ?? ""), layout.pillRect, value: spot.legText)
                 element(addBuySharesHelpText, layout.buyButton) { [weak self] in self?.onAddStockLeg?(.buy) }
                 element(addSellSharesHelpText, layout.sellButton) { [weak self] in self?.onAddStockLeg?(.sell) }
             case .strike(let strike):
@@ -680,7 +687,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                 return (.spotSell, addSellSharesHelpText, nil, { [weak self] in self?.onAddStockLeg?(.sell) })
             }
             if layout.pillRect.contains(pt) {
-                return (nil, spotHelpText, nil, nil)
+                return (nil, [spotHelpText, spot.standingHelp].compactMap(\.self).joined(separator: "\n"), nil, nil)
             }
             return (nil, nil, nil, nil)
 
@@ -810,7 +817,7 @@ private final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable 
                 OptionsLook.drawButton(spot.buyTitle, in: layout.buyButton, isHovered: hoverTarget == .spotBuy, theme: theme)
 
                 // Center spot price capsule
-                KeelDrawing.fillRoundedRect(layout.pillRect, radius: 11, color: theme.accent)
+                KeelDrawing.fillRoundedRect(layout.pillRect, radius: 11, color: theme.accent.withAlphaComponent(spot.standingHelp == nil ? 1 : OptionsLook.frozenAlpha))
                 KeelTypography.drawSingleLine(
                     spot.priceText,
                     in: layout.pillRect,

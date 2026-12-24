@@ -983,6 +983,7 @@ extension KeelStore {
             isMarginPopoverOpen: overlays.popover?.id == AccountHeroTileViewModel.marginOutlookPopoverId,
             isConnected: connectionState.isConnected,
             lostConnectionAtLabel: lostLabel,
+            standing: connectionState.isConnected ? standingOfAll(rows) : nil,
             replayDayLabel: replayLabel,
             riseAndFall: settings.riseAndFall,
             layout: layout,
@@ -2061,8 +2062,10 @@ extension KeelStore {
             )
         }
 
-        let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
-        let frozenText = isFrozen ? frozenLine() : nil
+        let isDisconnected = !connectionState.isConnected && !replayEngine.isReplaying
+        let standing = isDisconnected ? nil : standingOfAll(posRows)
+        let isFrozen = isDisconnected || standing != nil
+        let frozenText = isDisconnected ? frozenLine() : standing.map { localizer.standingMark($0, now: clock.now) }
         let replayBanner: String?
         if replayEngine.isReplaying {
             let m = replayEngine.moment
@@ -2487,6 +2490,7 @@ extension KeelStore {
                     isScenarioMode: scenario != nil,
                     isEditMode: editMode,
                     isFrozen: isFrozen,
+                    standing: standingHelp(of: row),
                     tickNow: tickNow,
                     nowRef: nowRef
                 )
@@ -2629,7 +2633,7 @@ extension KeelStore {
                         scenarioPnL: groupScenPnL,
                         scenarioNote: scenarioNote(group.rows),
                         headers: Array(headers.dropFirst()),
-                        isFrozen: isFrozen
+                        isFrozen: isFrozen || standingOfAll(group.rows) != nil
                     )
                 )
             }
@@ -2812,6 +2816,7 @@ extension KeelStore {
         isScenarioMode: Bool,
         isEditMode: Bool,
         isFrozen: Bool,
+        standing: String?,
         tickNow: Int,
         nowRef: Date
     ) -> [PortfolioPositionCellViewModel] {
@@ -2924,7 +2929,7 @@ extension KeelStore {
                 text: text,
                 tone: tone,
                 colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
-                isFrozen: col.isLive && isFrozen,
+                isFrozen: col.isLive && (isFrozen || standing != nil),
                 flashDirection: flash,
                 isEditable: isQtyEditable,
                 isCellSelected: isQtySelected,
@@ -2935,7 +2940,7 @@ extension KeelStore {
                 pendingToText: nil,
                 extraLegCountBadge: nil,
                 tooltip: isQtyEditable ? localizer.string("portfolio.changeQuantityTip")
-                    : col == .dilutedCost && row.dilutedCost == nil ? dilutedCostViewModel(of: row.position)?.reason : nil
+                    : col == .dilutedCost && row.dilutedCost == nil ? dilutedCostViewModel(of: row.position)?.reason : col.isLive ? standing : nil
             )
         }
     }
@@ -4064,7 +4069,7 @@ extension KeelStore {
                         lines: lines,
                         footerLeftText: nil,
                         footerRightText: nil,
-                        isFrozen: isFrozen,
+                        isFrozen: isFrozen || standingOfAll(group.rows) != nil,
                         isSelected: isSelected,
                         happenedAt: nil,
                         contextMenuItems: buildPositionContextMenu(row: main, gate: currentTradeGate(forSymbol: group.underlyingSymbol)),
@@ -4142,7 +4147,7 @@ extension KeelStore {
                         ],
                         footerLeftText: "\(phrases.timeInForceText(of: ord, schedule: ord.contract.sessionSchedule())) \u{00B7} \(phrases.text(desc.hoursText))",
                         footerRightText: nil,
-                        isFrozen: isFrozen,
+                        isFrozen: isFrozen || !replayEngine.isReplaying && q?.standstill != nil,
                         isSelected: selection == .order(id: ord.id),
                         happenedAt: nil,
                         contextMenuItems: buildWorkingOrderContextMenu(ord),

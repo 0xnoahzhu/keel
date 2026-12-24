@@ -738,6 +738,8 @@ public struct TradeGalleryTileViewModel: Sendable, Hashable, Codable, Identifiab
     public let isSelected: Bool
     /// Why there is no curve yet.
     public var chartMessage: String?
+    /// Since when and why its price stands still.
+    public var frozenHelp: String?
 }
 
 /// Gallery presentation for the `Trade` page showing the selected watchlist's symbols as sparkline tiles (`Q-Peek.src.html` line 1007).
@@ -2118,7 +2120,7 @@ extension KeelStore {
                 if isFrozen {
                     let lost = connectionState.isConnected ? nil : currentLostConnectionClockLabel()
                     tip = lost.map { localizer.format("trade.tag.frozenSince", $0) }
-                        ?? localizer.string("common.frozenHelp")
+                        ?? standingHelp(quote) ?? localizer.string("common.frozenHelp")
                 } else if computed.spec.barInterval.isIntraday {
                     tip = localizer.string("trade.tag.timeLeftBar")
                 } else {
@@ -2269,7 +2271,9 @@ extension KeelStore {
         }
 
         // Trade Gallery (selected watchlist symbols as sparkline tiles)
-        let gallery = buildTradeGallery(watchlistSnapshot: watchlistSnapshot, isFrozen: isFrozen)
+        let gallery = buildTradeGallery(
+            watchlistSnapshot: watchlistSnapshot, isFrozen: !connectionState.isConnected && !replayEngine.isReplaying
+        )
 
         var model = TradeChartViewModel(
             instanceId: instanceId,
@@ -2491,13 +2495,21 @@ extension KeelStore {
         let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
         let lostLabel = connectionState.isConnected ? nil : currentLostConnectionClockLabel(withSeconds: false)
         // A price can stand still while the connection is up: its line was needed elsewhere.
-        // Beside a dash nothing is frozen; there it says why no price comes.
+        // Beside a dash nothing is frozen; there it says why no price comes (`A94`). A price that stands says since when, and its help
+        // since when and why (`A98`).
         let why = priceReason(for: contract)
-        let hasStoodStill = isFrozen && quote?.hasPrice == true
-        let frozenText = why.map(localizer.words)
-            ?? (hasStoodStill ? lostLabel.map(phraseBook.frozenSince) ?? localizer.string("common.frozen") : nil)
-        let frozenTip = why.map { localizer.sentence($0, now: clock.now) }
-            ?? (hasStoodStill ? localizer.string(lostLabel == nil ? "common.frozenHelp" : "trade.frozenTip") : nil)
+        let frozenText: String?
+        let frozenTip: String?
+        if isFrozen, quote?.hasPrice == true {
+            let mark = replayEngine.isReplaying ? nil : quote?.standstill.map { localizer.standingMark($0, now: clock.now) }
+            frozenText = why.flatMap { $0 == .standsStill ? nil : localizer.words($0) } ?? lostLabel.map(phraseBook.frozenSince) ?? mark
+                ?? localizer.string("common.frozen")
+            frozenTip = lostLabel.map { _ in localizer.string("trade.frozenTip") } ?? standingHelp(quote)
+                ?? localizer.sentence(why ?? .standsStill, now: clock.now)
+        } else {
+            frozenText = why.map(localizer.words)
+            frozenTip = why.map { localizer.sentence($0, now: clock.now) }
+        }
 
         let gate = currentTradeGate(forSymbol: symbol)
         let buyBtn: TradeHeaderActionButtonViewModel?
@@ -3432,7 +3444,8 @@ extension KeelStore {
                 heldPositionBadge: posBadge,
                 activeAlertCount: alertCount,
                 isSelected: isTileSelected,
-                chartMessage: galleryMessage(symbol: sym)
+                chartMessage: galleryMessage(symbol: sym),
+                frozenHelp: standingHelp(q)
             )
         }
 

@@ -185,16 +185,18 @@ public final class MarketHub {
 
     // MARK: - Cached Synchronous Readings
 
-    private var quotesByContractId: [String: MarketReading<Quote>] = [:]
+    var quotesByContractId: [String: MarketReading<Quote>] = [:]
+    /// Which of them stand still (`MarketHub+A98.swift`).
+    var standstills = QuoteStandstills()
     private var greeksByContractId: [String: MarketReading<OptionGreeks>] = [:]
     /// Greeks of a line that was left or lost: they stay readable with their time, and say nothing about a new quote (`A96`).
     private var greeksOfBefore: Set<String> = []
-    private var booksByContractId: [String: MarketReading<OrderBookSnapshot>] = [:]
+    var booksByContractId: [String: MarketReading<OrderBookSnapshot>] = [:]
     private var volumeByPriceReadings: [VolumeByPriceKey: MarketReading<[VolumePriceBucket]>] = [:]
     private var pastSessionsReadings: [String: MarketReading<[HistoricalDaySchedule]>] = [:]
     private var volatilityReadings: [VolatilityKey: MarketReading<[MarketVolatilitySample]>] = [:]
     private var expirationsReadings: [String: MarketReading<[OptionExpirationSpec]>] = [:]
-    private(set) var chainReadings: [OptionChainKey: MarketReading<OptionChainSnapshot>] = [:]
+    var chainReadings: [OptionChainKey: MarketReading<OptionChainSnapshot>] = [:]
     private var headlinesReadings: [String?: MarketReading<[NewsHeadline]>] = [:]
     private var scanReadings: [String: MarketReading<[ScannerRow]>] = [:]
     private var scannerDescriptorsReading: MarketReading<[ScannerDescriptor]> = .waiting
@@ -392,10 +394,11 @@ public final class MarketHub {
 
         case .quoteUpdated(let contractId, let incomingQuote):
             let mergedQuote = mergeExistingGreeksIfNeeded(into: incomingQuote, contractId: contractId)
-            if mergedQuote.feedKind.isFrozen, case .ready(_, let asOf)? = quotesByContractId[contractId] {
+            if !isNewPrice(mergedQuote, contractId: contractId), case .ready(let before, let asOf)? = quotesByContractId[contractId] {
                 // The price stands: it is as old as it was.
-                quotesByContractId[contractId] = .ready(mergedQuote, asOf: asOf)
-                updateCachedChainWithOptionQuote(contractId: contractId, quote: mergedQuote, asOf: asOf)
+                let quote = mergedQuote.leavesPrice(of: before) ? before : mergedQuote
+                quotesByContractId[contractId] = .ready(quote, asOf: asOf)
+                updateCachedChainWithOptionQuote(contractId: contractId, quote: quote, asOf: asOf)
                 notifyChanged()
                 return
             }
@@ -478,7 +481,7 @@ public final class MarketHub {
             greeksOfBefore.remove(contract.id)
             if case .ready(let existingQuote, _) = quotesByContractId[contract.id] {
                 let updatedQuote = Self.replacingGreeks(on: existingQuote, with: greeks)
-                quotesByContractId[contract.id] = .ready(updatedQuote, asOf: now)
+                quotesByContractId[contract.id] = .ready(updatedQuote, asOf: quotesByContractId[contract.id]?.asOf ?? now)
             }
             updateCachedChainWithOptionGreeks(contract: contract, greeks: greeks, asOf: now)
             notifyChanged()
@@ -491,6 +494,7 @@ public final class MarketHub {
             historyFarmChanged(info.farms)
             questionFarmsChanged(info.farms)
             ceilingIs(info.budget.marketDataLinesLimit)
+            priceSourcesChanged(info)
 
         case .dataBudgetUpdated(let budget):
             ceilingIs(budget.marketDataLinesLimit)
@@ -547,7 +551,8 @@ public final class MarketHub {
         }
         switch line {
         case .quote:
-            break
+            quotesStandStill([contractId])
+            renewReasonOfLeg(contractId)
         case .book:
             guard let slot = bookSlotsByContractId[contractId], slot.isSubscribedOnWire else { return }
             if !hasLine, slot.pendingUnsubscribeOnFirstRows {
@@ -712,9 +717,7 @@ public final class MarketHub {
             if let refusal = quoteRefusals[contractId] { return .refused(refusal) }
             return isWithoutLine(.quote, contractId) ? .refused(.gatewayError(code: Self.quoteLimitErrorCode, message: "No market data line is free.")) : .waiting
         }
-        if !connectionState.isConnected, case .ready(let q, let asOf) = reading {
-            return .ready(q.standing, asOf: asOf)
-        }
+        if case .ready(let q, let asOf) = reading { return .ready(marked(q, contractId: contractId), asOf: asOf) }
         return reading
     }
 
@@ -730,9 +733,7 @@ public final class MarketHub {
             for prefix in ["stock", "etf", "index"] {
                 let candidateId = "\(prefix):\(norm)"
                 if let found = quotesByContractId[candidateId] {
-                    if !connectionState.isConnected, case .ready(let q, let asOf) = found {
-                        return .ready(q.standing, asOf: asOf)
-                    }
+                    if case .ready(let q, let asOf) = found { return .ready(marked(q, contractId: candidateId), asOf: asOf) }
                     return found
                 }
             }
@@ -1158,6 +1159,8 @@ public final class MarketHub {
         inFlightArticleKeys.removeAll()
         inFlightOptionModelKeys.removeAll()
         inFlightSearchQueryKey = nil
+        quotesStandStill(quotesByContractId.keys)
+        renewReasonsInChains()
 
         for (key, var lease) in barLeasesByKey {
             // The broker counts the readers of a running series, and the one after the outage counts anew.
@@ -1192,6 +1195,8 @@ public final class MarketHub {
 
     private func handleConnectionRestored() {
         endHistorySilence()
+        forgetBooksOfBefore()
+        renewReasonsInChains()
         reconcileAllNeeds(forceAfterReconnect: true)
     }
 
@@ -1401,7 +1406,7 @@ public final class MarketHub {
         quoteWasReleased?(cid)
         quoteRefusals[cid] = nil
         greeksOfBefore.insert(cid)
-        legStandsStill(contractId: cid)
+        quotesStandStill([cid])
         guard let role = expiring.subscribedRole else { return }
         contractIdsWithoutLine[.quote]?.remove(cid)
         launchLineOperation(.quote, of: cid) { [broker] in
@@ -2363,7 +2368,8 @@ public final class MarketHub {
                     let new = snap.standing(since: now)
                     self.chainReadings[key] = .ready(self.chainReadings[key]?.value.map(new.keepingFigures) ?? new, asOf: now)
                     self.chainsCameAt[key] = now
-                    self.fillChainFromOpenLines(key, asOf: now)
+                    self.fillChainFromOpenLines(key)
+                    self.renewReasonsInChains()
                     self.takeTurns()
                     self.notifyChanged()
                 } catch {
@@ -3062,15 +3068,15 @@ public final class MarketHub {
     }
 
     /// A chain comes with figures around the price only. What the app follows further out keeps the figures it has.
-    private func fillChainFromOpenLines(_ key: OptionChainKey, asOf: Date) {
+    private func fillChainFromOpenLines(_ key: OptionChainKey) {
         var followed: Set<Contract> = []
         for case .quote(let contract) in needsBySurface.values.joined()
         where contract.symbol == key.symbol && contract.option?.expiry == key.expiry {
             followed.insert(contract)
         }
         for contract in followed {
-            guard case .ready(let quote, _)? = quotesByContractId[contract.id] else { continue }
-            updateCachedChainWithOptionQuote(contractId: contract.id, quote: quote, asOf: asOf)
+            guard case .ready(let quote, let toldAt)? = quotesByContractId[contract.id] else { continue }
+            updateCachedChainWithOptionQuote(contractId: contract.id, quote: marked(quote, contractId: contract.id), asOf: toldAt)
         }
     }
 
@@ -3082,7 +3088,7 @@ public final class MarketHub {
     private func updateCachedChainWithOptionQuote(contractId: String, quote: Quote, asOf: Date, isAskedOnce: Bool = false) {
         guard let optContract = symbolDirectory.knownContract(id: contractId), let spec = optContract.option else { return }
         let key = OptionChainKey(symbol: optContract.symbol, expiry: spec.expiry)
-        guard case .ready(let snap, _) = chainReadings[key] else { return }
+        guard case .ready(let snap, let toldAt) = chainReadings[key] else { return }
         // One row changes. The chain of a busy expiry has hundreds of them.
         guard let place = snap.chain.index(of: optContract) else { return }
         let row = snap.rows[place]
@@ -3119,7 +3125,7 @@ public final class MarketHub {
                 feedKind: snap.feedKind,
                 asOfTimestamp: asOf
             ),
-            asOf: asOf
+            asOf: max(asOf, toldAt)
         )
     }
 
@@ -3165,15 +3171,19 @@ public final class MarketHub {
     }
 
     /// The line of an option that nobody reads any more is gone: its row stands as it was at the last price.
-    private func legStandsStill(contractId: String) {
-        guard case .ready(let quote, let asOf)? = quotesByContractId[contractId], !quote.feedKind.isFrozen else { return }
-        updateCachedChainWithOptionQuote(contractId: contractId, quote: quote.standing, asOf: asOf)
+    func legStandsStill(contractId: String) {
+        guard case .ready(let quote, let asOf)? = quotesByContractId[contractId] else { return }
+        updateCachedChainWithOptionQuote(contractId: contractId, quote: marked(quote, contractId: contractId), asOf: asOf)
     }
 
     /// `asOf`: when the quote was the price of the moment.
     nonisolated static func mergingQuote(_ quote: Quote, into leg: OptionChainQuote, asOf: Date) -> OptionChainQuote {
         // Until its line has told bid and ask, the row keeps what it had. From then on a price that is gone is gone.
         let keeps = quote.awaitsPrices
+        let isFrozen = quote.feedKind.isFrozen
+        // What the chain was asked for since then is newer than a price of an earlier visit.
+        if isFrozen, let legSince = leg.standingSince, legSince > asOf, leg.mid ?? leg.last != nil { return leg }
+        let since = isFrozen && quote.hasPrice ? asOf : isFrozen || keeps ? leg.standingSince ?? (isFrozen ? asOf : nil) : nil
         return OptionChainQuote(
             bid: keeps ? quote.bid ?? leg.bid : quote.bid,
             ask: keeps ? quote.ask ?? leg.ask : quote.ask,
@@ -3190,7 +3200,9 @@ public final class MarketHub {
             heldQuantity: leg.heldQuantity,
             hasWorkingOrder: leg.hasWorkingOrder,
             isAdjustedNonStandard: leg.isAdjustedNonStandard
-        ).standing(since: keeps ? leg.standingSince : quote.feedKind.isFrozen ? leg.standingSince ?? asOf : nil)
+        )
+        .standing(since: since, because: quote.standstill?.reason ?? leg.standstill?.reason ?? .notYet)
+        .delayed(quote.feedKind.isDelayed)
     }
 
     private static func mergingGreeks(_ greeks: OptionGreeks, into leg: OptionChainQuote) -> OptionChainQuote {
@@ -3210,7 +3222,7 @@ public final class MarketHub {
             heldQuantity: leg.heldQuantity,
             hasWorkingOrder: leg.hasWorkingOrder,
             isAdjustedNonStandard: leg.isAdjustedNonStandard
-        ).standing(since: leg.standingSince)
+        ).standing(since: leg.standingSince, because: leg.standstill?.reason ?? .notYet).delayed(leg.isDelayed)
     }
 
     /// `keepsMark`: the greeks are older than the quote, and its own mark is the newer one.

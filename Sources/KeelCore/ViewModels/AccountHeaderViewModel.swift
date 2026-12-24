@@ -390,6 +390,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         isMarginPopoverOpen: Bool = false,
         isConnected: Bool = true,
         lostConnectionAtLabel: String? = nil,
+        standing: QuoteStanding? = nil,
         replayDayLabel: String? = nil,
         riseAndFall: RiseAndFallColorChoice = .greenUp,
         layout: AccountHeaderLayout = .row,
@@ -397,7 +398,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         now: Date
     ) -> AccountHeaderViewModel {
         let isReplay = (replayDayLabel != nil)
-        let isFrozen = !isConnected && !isReplay
+        let isFrozen = (!isConnected || standing != nil) && !isReplay
         let focusSymbol: String?
         if let selectedPositionId {
             focusSymbol = positionRows.first(where: { $0.id == selectedPositionId })?.underlyingSymbol
@@ -443,7 +444,7 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         } else if let replayDayLabel {
             localizedStamp = localizer.format("account.stampReplay", asOf, dayNames.translated(replayDayLabel))
         } else if isFrozen {
-            localizedStamp = phraseBook.frozenSince(lostConnectionAtLabel ?? asOf)
+            localizedStamp = standing.map { localizer.standingMark($0, now: now) } ?? phraseBook.frozenSince(lostConnectionAtLabel ?? asOf)
         } else if !projected.isAccountReady {
             localizedStamp = localizer.format("account.stampResetting", asOf)
         } else {

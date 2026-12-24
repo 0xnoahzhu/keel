@@ -116,7 +116,8 @@ public struct AccessibilityLabels: Sendable, Hashable {
         tagText: String?,
         formattedLast: String,
         formattedChangePercent: String,
-        isFrozen: Bool
+        isFrozen: Bool,
+        standingHelp: String? = nil
     ) -> String {
         var components: [String] = [displaySymbol]
         if let tagText, !tagText.isEmpty {
@@ -125,7 +126,7 @@ public struct AccessibilityLabels: Sendable, Hashable {
         components.append(formattedLast)
         components.append(formattedChangePercent)
         if isFrozen {
-            components.append(localizer.string("phrase.frozen"))
+            components.append(standingHelp ?? localizer.string("phrase.frozen"))
         }
         return components.joined(separator: ", ")
     }

@@ -338,7 +338,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             (row.hasParkedDraft, "watchlist.a11y.draft"), (row.isDelayed, "watchlist.a11y.delayed")
         ]
         parts += marks.filter(\.0).map { store.localizer.string($0.1) }
-        if let refusal = row.refusal { parts.append(refusal) }
+        if let refusal = row.refusal { parts.append(refusal) } else if let standing = row.standing { parts.append(standing) }
         return parts.joined(separator: ", ")
     }
 
@@ -1235,6 +1235,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 hasActiveAlert: alertSymbols.contains(sym),
                 hasParkedDraft: hasParked,
                 isDelayed: quote?.feedKind.isDelayed == true,
+                standing: store.standingHelp(quote),
                 refusal: store.refusal(ofSymbol: sym),
                 isSelected: selectedSym == sym,
                 isLiftedForDrag: false,
@@ -2008,6 +2009,8 @@ struct ListRowDisplayItem: Sendable, Hashable {
     let hasActiveAlert: Bool
     let hasParkedDraft: Bool
     let isDelayed: Bool
+    /// Since when and why the price stands still; `nil` for a live one.
+    var standing: String?
     /// One sentence when IB Gateway refuses the symbol or its quotes.
     let refusal: String?
     let isSelected: Bool
@@ -2197,6 +2200,10 @@ private final class ListRowsContentView: NSView, KeelThemeable {
             } else if let symbolFrame {
                 let cell = CGRect(x: 6 + symbolFrame.minX, y: y, width: symbolFrame.width, height: 28)
                 tips += marks(of: row, in: cell).map { Tip(rect: $0.rect.insetBy(dx: -1, dy: -4), symbol: row.symbol, mark: $0.mark, refusal: nil) }
+                if let standing = row.standing {
+                    // Over the figures it is about; the marks beside the symbol keep their own.
+                    tips.append(Tip(rect: CGRect(x: cell.maxX, y: y, width: 10_000, height: 28), symbol: row.symbol, mark: nil, refusal: standing))
+                }
             }
         }
         guard tips != self.tips else { return }
@@ -2312,7 +2319,6 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         let symFont = Self.symbolFont
         let lastFont = Self.lastFont
         let chgFont = Self.changeFont
-        let numAlpha: CGFloat = isFrozen ? 0.55 : 1.0
 
         // Pass 0 draws stationary/shifted rows; Pass 1 draws any lifted dragged row on top with card elevation.
         for pass in 0...1 {
@@ -2320,6 +2326,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                 if (pass == 0 && row.isLiftedForDrag) || (pass == 1 && !row.isLiftedForDrag) {
                     continue
                 }
+                let numAlpha: CGFloat = isFrozen || row.standing != nil ? 0.55 : 1.0
                 let y = CGFloat(idx) * 28.0 + row.dragTranslationY
                 let rowBox = CGRect(x: 6, y: y, width: max(0, bounds.width - 12), height: 28)
 

@@ -10,18 +10,22 @@ public struct OptionChainRows: RandomAccessCollection, Sendable {
     /// Where the line of the current price stands. Nil without a chain.
     public let spotIndex: Int?
     private let spot: OptionSpotRow?
+    /// The row the page opens at where there is no line of the current price.
+    public let openingIndex: Int?
     private let strikeRow: @Sendable (Int) -> OptionStrikeRow
 
     /// `spotPlace` is the number of strikes below the line of the current price.
     init(
         strikes: [Double],
-        spotPlace: Int,
-        spot: OptionSpotRow,
+        spotPlace: Int?,
+        spot: OptionSpotRow?,
+        openingPlace: Int? = nil,
         strikeRow: @escaping @Sendable (Int) -> OptionStrikeRow
     ) {
         self.strikes = strikes
         self.spotIndex = spotPlace
         self.spot = spot
+        self.openingIndex = openingPlace
         self.strikeRow = strikeRow
     }
 
@@ -30,6 +34,7 @@ public struct OptionChainRows: RandomAccessCollection, Sendable {
         strikes = []
         spotIndex = nil
         spot = nil
+        openingIndex = nil
         strikeRow = { _ in
             OptionStrikeRow(
                 id: 0, strikeText: "", tags: [], isAtTheMoney: false, isInsideExpectedMove: false, isFirstInside: false,

@@ -288,13 +288,19 @@ extension KeelStore {
     /// Why the candles end in the past: the rest is on its way, or the history of IBKR has not answered.
     func silentHistoryNote(lastBar: Bar?) -> String? {
         guard let lastBar else { return nil }
-        let day = BarStatistics.barTradeDate(of: lastBar, schedule: .usEquities)
-        // Candles of today that stop are named by their time.
-        let end = lastBar.interval.isIntraday && day == marketSchedule.tradeDate(at: clock.now)
-            ? TradingPhrases(localizer: localizer, now: clock.now).line("\(KeelFormat.timeOfDay(minute: EasternWallTime(date: lastBar.timestamp).minuteOfDay)) ET")
-            : chartDayLabel(day)
         // Without a silence the question waits for its turn or for its answer (`A82`).
-        return localizer.format(market.isHistorySilent ? "chart.note.historySilent" : "chart.note.historyWaiting", end)
+        return localizer.format(market.isHistorySilent ? "chart.note.historySilent" : "chart.note.historyWaiting", endOfCandles(lastBar))
+    }
+
+    /// Until when there are candles: the day, and the time on it when it is the running trade date.
+    private func endOfCandles(_ last: Bar) -> String {
+        let schedule = SessionSchedule.usEquities
+        let day = BarStatistics.barTradeDate(of: last, schedule: schedule)
+        guard last.interval.isIntraday, day == schedule.tradeDate(at: clock.now) else { return chartDayLabel(day) }
+        let end = EasternWallTime(date: min(clock.now, last.timestamp.addingTimeInterval(TimeInterval(last.interval.durationSeconds ?? 0))))
+        let time = localizer.format("ticket.when.time", end.timeLabel)
+        // A trade date begins on the evening before, that of a Monday on Friday.
+        return end.calendarDate == TradeDate(easternCalendarDateOf: clock.now) ? time : "\(chartDayLabel(end.calendarDate)), \(time)"
     }
 
     /// `Fri, Dec 4` in the words of the language.

@@ -21,6 +21,8 @@ public enum OptionsSnapshots {
         SnapshotCase(name: "options-ticket-review") { ctx in
             let oc = await openOptionsChain(for: "NVDA", in: ctx)
             _ = await oc.applyStrategyTemplate(.coveredCall)
+            // Review waits until the legs have prices of now (`A98`).
+            await ctx.settle()
             _ = await oc.openComboReviewFromBuilder()
             await Task.yield()
             ctx.clock.advance(by: .milliseconds(700))

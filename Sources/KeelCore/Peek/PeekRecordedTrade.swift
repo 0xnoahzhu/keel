@@ -48,7 +48,7 @@ extension PeekOrderAndFillKinds {
             tone: .last,
             label: "Last",
             line2: (option == nil ? "" : "\(symbol) \u{00B7} ")
-                + (isPast && range == .oneDay ? "today " : "\(context.clock.sessionLabel) \u{00B7} ") + context.clock.formattedTime
+                + (isPast && range == .oneDay ? "today \(context.clock.formattedTime)" : context.timeOfLast(context.quote(forSymbol: symbol)))
         ))
         let shownDay = wall.calendarDate == context.clock.calendarDate ? "today" : wall.calendarDate.shortLabel
         let marker = PeekStageMarkerSpec(

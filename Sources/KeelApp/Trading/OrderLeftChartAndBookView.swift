@@ -479,7 +479,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                     ? store.lastDisconnectedAt.map {
                         localizer.format("phrase.frozenSince", store.explained("\(KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay)) ET"))
                     }
-                    : nil,
+                    : isReplaying ? nil : stockQuote?.standstill.map { localizer.standingMark($0, now: store.clock.now) },
                 isReplaying: isReplaying,
                 replayAsOfText: isReplaying
                     ? localizer.format(

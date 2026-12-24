@@ -4939,3 +4939,13 @@
 /* A97 */
 "options.lines" = "%@/%@ 个合约实时";
 "options.lines.help" = "Keel 同时最多让 %@ 个价格保持实时，这样 IBKR 不会拒绝任何一个。最接近现价的行权价优先；其余的轮流刷新，显示为淡色，并标出价格的时间。";
+/* A98: prices that stand still */
+"standing.help" = "自 %1$@ 起已冻结：%2$@";
+"standing.helpNoTime" = "已冻结：%@";
+"standing.reason.noLine" = "IBKR 没有多余的行情线路给这个价格。";
+"standing.reason.farm" = "IBKR 目前没有发送行情。";
+"standing.reason.connection" = "Keel 未连接到 IB Gateway。";
+"standing.reason.otherSession" = "此账号的另一个会话正在接收行情。";
+"standing.reason.notYet" = "此后还没有新的价格。";
+"standing.legs" = "部分腿的价格是旧的。请等待 IBKR 发来新价格，或自己输入净价。";
+"options.template.noPrice" = "IBKR 没有发送 %@ 的价格，Keel 无法选择行权价。";

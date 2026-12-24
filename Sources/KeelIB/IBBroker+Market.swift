@@ -838,10 +838,21 @@ extension IBBroker {
     }
 
     /// IB has lost a farm that sends prices (`2103`): the lines stay, and each price is live again with the next one that comes over it.
-    /// Which farm carries which line is not known, so all of them stand still.
+    /// The options have a farm of their own; which other farm carries which stock is not known, so all of those stand still.
     func farmChanged(_ status: BrokerDataFarmStatus, from before: BrokerFarmConnectivity?) {
         guard status.connectivity == .broken, before != .broken, status.sendsPrices else { return }
-        quotesPaused()
+        for (id, line) in quoteLines where status.sendsPrices(of: line.contract.kind) { standStill(id) }
+    }
+
+    /// The connection is lost: each price stands until its line has sent a new one, also when IB kept the line (`1102`). Nothing is
+    /// published: the change of the connection says it.
+    func quotesOutlivedTheConnection() {
+        for (id, line) in quoteLines {
+            guard let published = line.published else { continue }
+            if line.isCurrent || line.before == nil { quoteLines[id]?.before = published }
+            quoteLines[id]?.isCurrent = false
+            quoteLines[id]?.published = published.standing
+        }
     }
 
     /// A lost line leaves an order book that nothing keeps up to date.
@@ -867,14 +878,6 @@ private extension IBTickType {
         case .bid, .ask, .delayedBid, .delayedAsk: true
         default: false
         }
-    }
-}
-
-extension BrokerDataFarmStatus {
-    /// A farm of live prices, and none of candles (`ushmds`) or of the descriptions of contracts (`secdefil`).
-    var sendsPrices: Bool {
-        let name = name.lowercased()
-        return !name.contains("hmds") && !name.contains("secdef")
     }
 }
 

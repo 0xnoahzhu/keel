@@ -1778,7 +1778,7 @@ extension KeelStore {
                 alertBellTooltip: hasAlert ? localizer.format("watchlist.alertSetTip", sym) : nil,
                 hasParkedDraft: hasParked,
                 isDelayed: q?.feedKind.isDelayed == true,
-                isFrozen: isFrozen || (q?.feedKind == .frozen || q?.feedKind == .delayedFrozen),
+                isFrozen: isFrozen || q?.feedKind.isFrozen == true,
                 isLiftedForDrag: symDrag?.hasExceededThreshold == true && symDrag?.fromIndex == idx,
                 dragTranslationY: symDrag?.translationY(forRowAt: idx) ?? 0.0,
                 cells: cells,

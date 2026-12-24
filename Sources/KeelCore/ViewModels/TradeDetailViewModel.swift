@@ -637,8 +637,10 @@ extension KeelStore {
         let dp = (contract?.minTick ?? 0.01) < 0.009 ? 4 : 2
         let quote = underlying.flatMap { self.quote(for: $0) }
 
-        let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
-        let frozenText = isFrozen ? frozenLine() : nil
+        let isDisconnected = !connectionState.isConnected && !replayEngine.isReplaying
+        let shownStanding = replayEngine.isReplaying ? nil : contract.flatMap { self.quote(for: $0) }?.standstill
+        let isFrozen = isDisconnected || shownStanding != nil
+        let frozenText = isDisconnected ? frozenLine() : shownStanding.map { localizer.standingMark($0, now: clock.now) }
         let bannerNotes: [String]
         if let frozenText {
             bannerNotes = [frozenText]

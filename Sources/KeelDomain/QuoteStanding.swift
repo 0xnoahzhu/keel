@@ -1,0 +1,57 @@
+import Foundation
+
+/// A price that no longer moves: since when, and why. A quote without it is live. `MarketHub` alone decides it, and every place that
+/// shows a price reads it from the quote (`Quote.standstill`, `OptionChainQuote.standstill`).
+public struct QuoteStanding: Sendable, Hashable, Codable {
+    public enum Reason: String, Sendable, Hashable, Codable, CaseIterable {
+        /// IBKR allows no more lines: this one went to another price.
+        case noLine
+        /// IBKR says that the farm which sends these prices is broken (`2103`).
+        case farm
+        /// Keel is not connected.
+        case connection
+        /// Another session on the same login takes the data (`10197`).
+        case otherSession
+        /// Nothing has come since Keel asks for it again.
+        case notYet
+    }
+
+    /// The time of the last price; `nil` when it is not known.
+    public let since: Date?
+    public let reason: Reason
+
+    public init(since: Date?, reason: Reason) {
+        self.since = since
+        self.reason = reason
+    }
+}
+
+extension Quote {
+    /// The same prices, marked as standing still, with the time and the reason.
+    public func standing(_ standstill: QuoteStanding) -> Quote {
+        var copy = standing
+        copy.standstill = standstill
+        return copy
+    }
+
+    /// Whether the quote names a price at all.
+    public var hasPrice: Bool { last != nil || bid != nil || ask != nil }
+
+    /// A line that has just been opened says its figures one by one. Until it names a price, the price of before stays on the screen.
+    public func leavesPrice(of before: Quote?) -> Bool {
+        awaitsPrices && !hasPrice && before?.hasPrice == true
+    }
+}
+
+extension BrokerDataFarmStatus {
+    /// A farm of live prices, and none of candles (`ushmds`) or of the descriptions of contracts (`secdefil`).
+    public var sendsPrices: Bool {
+        let name = name.lowercased()
+        return !name.contains("hmds") && !name.contains("secdef")
+    }
+
+    /// The prices of options have a farm of their own (`usopt`).
+    public func sendsPrices(of kind: AssetKind) -> Bool {
+        sendsPrices && name.lowercased().contains("opt") == (kind == .option)
+    }
+}

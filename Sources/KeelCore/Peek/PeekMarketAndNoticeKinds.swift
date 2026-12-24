@@ -91,7 +91,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 priceText: KeelFormat.price(lastPx),
                 tone: .last,
                 label: "Last",
-                line2: "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
+                line2: context.timeOfLast(q)
             )
         )
         levels.append(
@@ -234,7 +234,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             PeekDetailGroupViewModel(
                 id: "g-quote",
                 title: "Quote",
-                trailingNote: "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)",
+                trailingNote: context.timeOfLast(q),
                 rows: [
                     PeekStageBuilder.textFact(id: "dq-ba", label: "Bid \u{00D7} ask", value: "\(KeelFormat.price(q.bid)) \u{00D7} \(KeelFormat.price(q.ask))"),
                     PeekStageBuilder.textFact(id: "dq-sz", label: "Sizes", value: "\(KeelFormat.integer(q.bidSize)) \u{00D7} \(KeelFormat.integer(q.askSize))"),
@@ -578,7 +578,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     priceText: KeelFormat.price(spot),
                     tone: .last,
                     label: "Last",
-                    line2: "\(und) \u{00B7} \(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
+                    line2: "\(und) \u{00B7} \(context.timeOfLast(q))"
                 ),
                 PeekStageLevelSpec(
                     id: "strike",
@@ -945,7 +945,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         let lastL2Prefix = hasOwnSymbol ? "" : "\(chartSym) \u{00B7} "
         let lastL2Time = (isPast && is1D)
             ? "today \(context.clock.formattedTime)"
-            : "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
+            : context.timeOfLast(q)
         let lastLevel = PeekStageLevelSpec(
             id: "last",
             price: lastPx,
@@ -1659,7 +1659,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 priceText: KeelFormat.price(lastPx),
                 tone: .last,
                 label: "Last",
-                line2: "\(context.clock.sessionLabel) \u{00B7} \(context.clock.formattedTime)"
+                line2: context.timeOfLast(q)
             ),
             PeekStageLevelSpec(
                 id: "prev",

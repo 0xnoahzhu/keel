@@ -586,6 +586,7 @@ public actor IBBroker: KeelBroker {
         loseOrderAnswers()
         abandonWaits()
         clearBooks()
+        quotesOutlivedTheConnection()
         expectBarHistories()
         // The next login may see something else.
         if isTransport { dataSeen = IBDataSeen() }

@@ -309,13 +309,16 @@ public final class OrderWindowSheetController: NSViewController {
             let review = session.review
             let contract = review.environment.contract
             let reviewTicket = review.ticket
+            let comboMarket = store.comboMarket(of: review.combo?.draft)
             leftColumnView.configure(
                 store: store,
                 contract: contract,
                 ticketChart: review.chart,
                 fallbackCornerNote: contract.kind == .option ? localizer.string("ticket.chart.optionNote") : nil,
                 optionQuote: review.optionQuote,
-                optionDisplayTitle: review.environment.phrases.contractNameWithYear(contract),
+                // The book of the stock is not the market of its combination.
+                standaloneOptionRows: comboMarket.map(store.rows(of:))?.map { OrderLeftChartAndBookView.OptionQuoteRow(title: $0.title, value: $0.value, help: $0.help) },
+                optionDisplayTitle: comboMarket == nil ? review.environment.phrases.contractNameWithYear(contract) : review.combo?.draft.comboName ?? contract.symbol,
                 excludedOrderId: reviewTicket?.modifiedOrder?.id,
                 changedOrder: reviewTicket.flatMap(Self.changedOrder),
                 allowsInteraction: false
@@ -1043,8 +1046,13 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
         // The order was reviewed at the prices of its opening; the head shows the market of now.
         let quote = store.quote(for: contract) ?? env.quote
-        lastPriceText = quote?.last.map(phrases.price) ?? KeelFormat.emDash
-        if contract.kind == .option {
+        let comboMarket = store.comboMarket(of: review.combo?.draft)
+        lastPriceText = comboMarket.map { "\(localizer.string("ticket.word.mid")) \(KeelFormat.decimal($0.mid, decimals: 2))" }
+            ?? quote?.last.map(phrases.price) ?? KeelFormat.emDash
+        if comboMarket != nil {
+            changeOrSpotText = "\(contract.symbol) \(KeelFormat.decimal(quote?.last, decimals: 2))"
+            changeTone = .neutral
+        } else if contract.kind == .option {
             let sym = contract.symbol
             let stockPrice = store.equityOrIndexContract(forSymbol: sym).flatMap { store.quote(for: $0)?.last }
             changeOrSpotText = "\(sym) \(KeelFormat.decimal(stockPrice, decimals: 2))"
@@ -1064,8 +1072,15 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
         bidTimesAskLabel = localizer.string("ticket.ui.bidTimesAsk")
         bidAskValueText = "\(quote?.bid.map(phrases.price) ?? KeelFormat.emDash) \u{00D7} \(quote?.ask.map(phrases.price) ?? KeelFormat.emDash)"
-        tellQuoteHelp(quote, localizer: localizer)
-        headerMarks = review.ticket?.header.marks ?? []
+        if let comboMarket {
+            bidAskValueText = "\(KeelFormat.decimal(comboMarket.bid, decimals: 2)) \u{00D7} \(KeelFormat.decimal(comboMarket.ask, decimals: 2))"
+        }
+        tellQuoteHelp(comboMarket == nil ? quote : nil, localizer: localizer)
+        // Of now, as the prices beside them, and not of the moment the review was opened.
+        headerMarks = store.priceMarks(
+            standing: comboMarket.map(\.standing) ?? quote?.standstill,
+            isDelayed: comboMarket?.isDelayed ?? (quote?.feedKind.isDelayed == true)
+        )
         modeTagText = review.modeTag
         isLiveAccount = review.isLive
         isDemoAccount = review.isDemo
@@ -1121,7 +1136,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
     /// The head and the sentence at the foot are drawn, so VoiceOver reads them as the value of the window.
     private func speakHead(and foot: String, lines: [String] = []) {
-        let head = [headerSubtitle, lastPriceText, changeOrSpotText, "\(bidTimesAskLabel) \(bidAskValueText)", modeTagText, accountText]
+        let head = [headerSubtitle, lastPriceText, changeOrSpotText, "\(bidTimesAskLabel) \(bidAskValueText)"] + headerMarks.map(\.help) + [modeTagText, accountText]
         setAccessibilityValue((head + lines + [foot]).filter { !$0.isEmpty }.joined(separator: ", "))
     }
 

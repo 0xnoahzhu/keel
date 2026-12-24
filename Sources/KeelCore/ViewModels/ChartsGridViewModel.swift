@@ -1661,7 +1661,7 @@ extension KeelStore {
             isDelayed: quote?.feedKind.isDelayed == true,
             isFrozen: tileFrozen,
             frozenStatusText: tileFrozen ? localizer.string("common.frozen") : nil,
-            frozenTooltip: localizer.string(isFrozen ? "chartsPage.frozenTip" : "common.frozenHelp"),
+            frozenTooltip: isFrozen ? localizer.string("chartsPage.frozenTip") : standingHelp(quote) ?? localizer.string("common.frozenHelp"),
             cell: cell,
             renderMode: renderMode,
             isSelected: isTileSelected,

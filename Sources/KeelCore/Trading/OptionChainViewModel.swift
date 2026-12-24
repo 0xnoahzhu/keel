@@ -22,6 +22,10 @@ public struct OptionChainEnvironment: Sendable, Hashable {
     public var isReplaying: Bool
     /// The connection is lost: quotes and the chain stand still since then.
     public var frozenSince: Date?
+    /// Why IBKR gives no price of the underlying, in the user's language.
+    public var priceRefusal: String?
+    /// The last daily close: without a price of now the chain opens there.
+    public var lastClose: Double?
     /// Options traded today and on an average day (generic ticks 100 and 105).
     public var optionVolumeToday: Int?
     public var optionVolumeAverage: Int?
@@ -236,6 +240,8 @@ public struct OptionSpotRow: Sendable, Hashable {
     public let sellTitle: String
     /// `+100 sh` while shares are a leg.
     public let legText: String?
+    /// Since when and why the price stands still; `nil` for a live one.
+    public var standingHelp: String?
 }
 
 public enum OptionChainRowItem: Sendable, Hashable {
@@ -593,8 +599,13 @@ extension OptionChainViewModel {
             let text = t("phrase.frozenSince", t("ticket.when.time", time))
             notices.append(TicketNotice(text, isRefusal: false))
             noticeHelps[text] = t("options.help.frozen", time)
+        } else if let standing = environment.standing {
+            let text = environment.localizer.standingMark(standing, now: environment.now)
+            notices.append(TicketNotice(text, isRefusal: false))
+            noticeHelps[text] = environment.localizer.standingHelp(standing, now: environment.now)
         }
-        if quote?.feedKind.isDelayed == true || snapshot?.feedKind.isDelayed == true {
+        let hasDelayedRows = chain?.rows.contains { $0.call.isDelayed || $0.put.isDelayed } == true
+        if quote?.feedKind.isDelayed == true || snapshot?.feedKind.isDelayed == true || hasDelayedRows {
             notices.append(TicketNotice(t("phrase.delayed"), isRefusal: false))
             noticeHelps[t("phrase.delayed")] = t("options.help.delayed")
         }
@@ -695,8 +706,10 @@ extension OptionChainViewModel {
         )
         return OptionChainRows(
             strikes: chain.rows.map(\.place),
-            spotPlace: chain.rows.firstIndex { $0.strike > chain.spot } ?? chain.rows.count,
-            spot: spotRow(chain)
+            // Without a price there is no line of the price, and the chain opens at the last close.
+            spotPlace: chain.spot > 0 ? chain.rows.firstIndex { $0.strike > chain.spot } ?? chain.rows.count : nil,
+            spot: chain.spot > 0 ? spotRow(chain) : nil,
+            openingPlace: environment.lastClose.flatMap { close in chain.rows.firstIndex { $0.strike >= close } }
         ) { strikeRow($0, context) }
     }
 
@@ -780,7 +793,8 @@ extension OptionChainViewModel {
             legText: shares == 0 ? nil : t(
                 "options.spot.shares",
                 "\(shares > 0 ? "+" : KeelFormat.minusSign)\(KeelFormat.integer(abs(shares)))"
-            )
+            ),
+            standingHelp: environment.standing.map { environment.localizer.standingHelp($0, now: environment.now) }
         )
     }
 
@@ -818,9 +832,11 @@ extension OptionChainViewModel {
         }
         let standing = text == KeelFormat.emDash ? nil : quote.standingSince
         if let standing {
-            let since = t("options.cell.standing", KeelFormat.timeOfDay(minute: EasternWallTime(date: standing).minuteOfDay))
+            let isExplained = [.farm, .connection, .otherSession].contains(quote.standstill?.reason)
+            let since = isExplained ? environment.localizer.standingHelp(quote.standstill ?? QuoteStanding(since: standing, reason: .notYet), now: environment.now) : t("options.cell.standing", KeelFormat.timeOfDay(minute: EasternWallTime(date: standing).minuteOfDay))
             help = help.map { "\($0)\n\(since)" } ?? since
         }
+        if quote.isDelayed, text != KeelFormat.emDash { help = [help, t("options.help.delayed")].compactMap(\.self).joined(separator: "\n") }
         let isLeg = side.map { ($0 == .buy) == (legQuantity > 0) && legQuantity != 0 } ?? false
         let legCount = KeelFormat.integer(abs(legQuantity))
         return OptionCell(
@@ -1009,4 +1025,9 @@ extension OptionChainViewModel {
             return .ignored
         }
     }
+}
+
+extension OptionChainEnvironment {
+    /// Since when and why the price of the underlying stands still; `nil` for a live one and while a past day is replayed.
+    public var standing: QuoteStanding? { isReplaying ? nil : quote?.standstill }
 }

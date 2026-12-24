@@ -111,6 +111,8 @@ public struct Quote: Sendable, Hashable, Codable {
     public private(set) var awaitsPrices = false
     /// Venues, auction and dividends (`A92`).
     public internal(set) var extras = QuoteExtras()
+    /// Since when and why this price stands still (`QuoteStanding`). `nil`: a line keeps it up to date.
+    public internal(set) var standstill: QuoteStanding?
 
     public init(
         symbol: String,

@@ -37,6 +37,10 @@ public struct LockChart: Sendable, Hashable {
     public let hours: [Mark]
     /// The dashed line and its tag, in a neutral color.
     public let lastPrice: Mark?
+    /// No line keeps the last price up to date: its tag is paler.
+    public var isStanding = false
+    /// Since when and why, for the help tag and for VoiceOver.
+    public var standingHelp: String?
     /// The line at now and its tag on the time axis: the only clock of the screen.
     public let now: Mark
 
@@ -396,15 +400,19 @@ public final class LockScreenViewModel {
     // MARK: Candles
 
     public func chart(width: Double, height: Double) -> LockChart {
-        let quote = series?.contract.flatMap { store.liveQuote(for: $0) }
-        return LockChart(
+        let live = series?.contract.flatMap { store.liveQuote(for: $0) }
+        var chart = LockChart(
             bars: bars,
-            lastPrice: quote?.last.flatMap { $0 > 0 ? $0 : nil },
+            lastPrice: live?.last.flatMap { $0 > 0 ? $0 : nil },
             closesLastCandle: fetchedBars != nil && lastCandle?.holdsPrice != false,
             now: store.clock.now,
             width: width,
             height: height
         )
+        // Without a quote the tag names the close of the last candle.
+        chart.isStanding = live?.hasPrice != true || live?.feedKind.isFrozen == true
+        chart.standingHelp = live?.hasPrice == true ? live?.standstill.map { store.localizer.standingHelp($0, now: store.clock.now) } : nil
+        return chart
     }
 
     /// Why the chart is empty or ends in the past (`A82`). `nil` when the candles are there.

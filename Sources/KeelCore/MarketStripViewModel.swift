@@ -52,6 +52,8 @@ public struct MarketStripItemViewModel: Sendable, Hashable, Codable, Identifiabl
     public let proxyForSymbol: String?
     public let isClosed: Bool
     public let isDelayed: Bool
+    /// The price of this cell stands still; the tooltip says since when and why.
+    public var isFrozen = false
     public let isReadOnlyIndex: Bool
     public let isSelectedInPeek: Bool
     /// Optional `36 × 14` pt intraday sparkline (`nil` when `Settings › Market Strip › Mini chart` is off or when `isClosed` is true, `strip.js` line 13).
@@ -155,9 +157,14 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
         }
 
         let isReplaying = replayMoment != nil
-        let isFrozen = !isConnected && !isReplaying
+        // One mark for the whole strip when nothing in it moves; otherwise each cell has its own.
+        let shownQuotes = isReplaying ? [] : settings.marketStripSymbols.compactMap { instruments[SymbolDirectory.normalizeSymbol($0)]?.quote }.filter(\.hasPrice)
+        let standing = shownQuotes.compactMap(\.standstill)
+        let isFrozen = !isReplaying && (!isConnected || !standing.isEmpty && standing.count == shownQuotes.count)
         let frozenTip: String?
-        if isFrozen {
+        if isConnected, isFrozen, let first = standing.max(by: { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }) {
+            frozenTip = localizer.standingHelp(first, now: timestamp)
+        } else if isFrozen {
             // Without a time no connection has stood yet.
             frozenTip = lostConnectionTimeText.map { localizer.format("strip.frozenTooltip", $0) } ?? localizer.string("toolbar.notConnected")
         } else {
@@ -222,7 +229,8 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
 
             let displayName = shown?.contract?.name.flatMap { $0.isEmpty ? nil : $0 } ?? displaySym
             let isIndexDisplay = isIndex && proxySym == nil
-            let tip = shown?.refusal ?? buildTooltip(
+            let standstill = isReplaying || quote?.hasPrice != true ? nil : quote?.standstill
+            let itself = shown?.refusal ?? buildTooltip(
                 name: displayName,
                 proxyForSymbol: proxySym != nil ? code : nil,
                 isClosed: isClosed,
@@ -232,6 +240,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
                 isReadOnlyIndex: isIndexDisplay,
                 localizer: localizer
             )
+            let tip = standstill.map { "\(itself)\n\(localizer.standingHelp($0, now: timestamp))" } ?? itself
             let fmtLast = KeelFormat.decimal(last, decimals: 2)
             let fmtPct = KeelFormat.percent(chgPct, decimals: 2)
 
@@ -255,6 +264,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
                     proxyForSymbol: proxySym != nil ? code : nil,
                     isClosed: isClosed,
                     isDelayed: isDelayed,
+                    isFrozen: isFrozen || standstill != nil,
                     isReadOnlyIndex: isIndexDisplay,
                     isSelectedInPeek: isPeekOpen && isIndexDisplay && (peekSelectedIndexSymbol == displaySym),
                     miniChart: mini,
@@ -264,7 +274,8 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
                         tagText: tagText,
                         formattedLast: fmtLast,
                         formattedChangePercent: fmtPct,
-                        isFrozen: isFrozen
+                        isFrozen: isFrozen || standstill != nil,
+                        standingHelp: isConnected ? standstill.map { localizer.standingHelp($0, now: timestamp) } : nil
                     )
                 )
             )

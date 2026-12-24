@@ -349,10 +349,13 @@ struct LinesAndFiguresTests {
             #expect(hub.quote(Self.apple).value?.feedKind == .frozen)
             moveOn()
         case .farm:
+            // The options have a farm of their own (`A98`).
             await rig.gateway.notify(2103, "Market data farm connection is broken:usfarm")
+            await rig.gateway.notify(2103, "Market data farm connection is broken:usopt")
             try await rig.until("the prices stand") { [Self.apple, Self.nvidia, option].allSatisfy { hub.quote($0).value?.feedKind == .frozen } }
             #expect(hub.chain("AAPL", expiry: expiry).value?.chain.quote(strike: 221, right: .call)?.standingSince != nil)
             await rig.gateway.notify(2104, "Market data farm connection is OK:usfarm")
+            await rig.gateway.notify(2104, "Market data farm connection is OK:usopt")
         }
         try await rig.until("it is back") { hub.connectionState.isConnected }
         await rig.gateway.trade("AAPL", price: 221.31)

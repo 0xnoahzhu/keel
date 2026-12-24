@@ -61,7 +61,8 @@ extension OrderTicketViewModel {
         if let since = environment.frozenSince {
             marks.append(TicketMark(title: t("phrase.frozen"), help: t("ticket.mark.frozenHelp", since)))
         } else if environment.quote?.feedKind.isFrozen == true {
-            marks.append(TicketMark(title: t("phrase.frozen"), help: t("common.frozenHelp")))
+            let help = environment.quote?.standstill.map { environment.localizer.standingHelp($0, now: environment.now) }
+            marks.append(TicketMark(title: t("phrase.frozen"), help: help ?? t("common.frozenHelp")))
         }
         if environment.quote?.feedKind.isDelayed == true {
             marks.append(TicketMark(title: t("phrase.delayed"), help: t("ticket.mark.delayedHelp")))

@@ -83,7 +83,7 @@ public final class OptionChainViewController: NSViewController {
         self.headerView = OptionUnderlyingHeaderView(
             header: initialVM.header,
             isTradable: initialEnv.underlying.isTradable,
-            isFrozen: initialEnv.frozenSince != nil,
+            isFrozen: initialEnv.frozenSince != nil || initialEnv.standing != nil,
             isLiveChain: initialVM.phase == .chain,
             buySharesHelp: loc.format("options.ui.buySharesHelp", initialEnv.underlying.symbol),
             sellSharesHelp: loc.format("options.ui.sellSharesHelp", initialEnv.underlying.symbol),
@@ -862,7 +862,7 @@ public final class OptionChainViewController: NSViewController {
         headerView.configure(
             header: viewModel.header,
             isTradable: viewModel.environment.underlying.isTradable,
-            isFrozen: viewModel.environment.frozenSince != nil,
+            isFrozen: viewModel.environment.frozenSince != nil || viewModel.environment.standing != nil,
             isLiveChain: phase == .chain || viewModel.isWaitingForStrikes,
             buySharesHelp: loc.format("options.ui.buySharesHelp", sym),
             sellSharesHelp: loc.format("options.ui.sellSharesHelp", sym)

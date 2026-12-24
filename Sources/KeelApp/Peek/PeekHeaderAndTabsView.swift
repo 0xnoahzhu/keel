@@ -862,7 +862,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
 
         // Beside the side column the answer is the price itself.
-        let isFrozen = head.rightColumnMode == .side && head.quoteColumn?.isFrozen == true
+        let isFrozen = head.isAnswerStanding || head.rightColumnMode == .side && head.quoteColumn?.isFrozen == true
         let valColor = PeekThemePalette.foreground(
             for: head.answerTone,
             colorRole: head.answerColorRole,
@@ -921,7 +921,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
                     pillText,
                     in: pillRect,
                     font: pillFont,
-                    color: colors.foreground,
+                    color: head.isAnswerStanding ? colors.foreground.withAlphaComponent(Self.frozenAlpha) : colors.foreground,
                     alignment: .center
                 )
             }

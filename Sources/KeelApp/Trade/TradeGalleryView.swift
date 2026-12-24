@@ -408,7 +408,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
             parts.append(localizer.string("tradeGallery.alertSet"))
         }
         if model.isFrozen {
-            parts.append(localizer.string("phrase.frozen"))
+            parts.append(model.frozenHelp ?? localizer.string("phrase.frozen"))
         }
         if let message = model.chartMessage { parts.append(message) }
         return parts.joined(separator: ", ")

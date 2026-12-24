@@ -433,7 +433,8 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             let priceW = max(34, ceil(KeelTypography.measureSingleLine(leg.priceText, font: legFont).width + 1))
             let priceR = CGRect(x: removeR.minX - 5 - priceW, y: rowR.minY, width: priceW, height: rowR.height)
             let nameX = plusR.maxX + 5
-            let nameR = CGRect(x: nameX, y: rowR.minY, width: max(20, priceR.minX - 5 - nameX), height: rowR.height)
+            let tagW = leg.isDelayed ? OptionsLook.tagWidth(StrategyDocumentView.delayedTag) + 4 : 0
+            let nameR = CGRect(x: nameX, y: rowR.minY, width: max(20, priceR.minX - 5 - tagW - nameX), height: rowR.height)
 
             legLayouts.append(
                 StrategyDocumentView.LegRowLayout(
@@ -531,6 +532,11 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         }
         if netSec.problem != nil { ny += 4 }
         let problemRect = line(netSec.problem, height: 14)
+        let markRect = netSec.mark.map { text in
+            let rect = CGRect(x: innerX, y: ny, width: min(innerW, OptionsLook.tagWidth(text)), height: OptionsLook.tagHeight)
+            ny = rect.maxY + lineGap
+            return rect
+        }
         let unitsRect = line(netSec.unitsText)
         let modelRect = line(netSec.modelText) ?? .zero
         let impliedRect = line(netSec.impliedText)
@@ -580,6 +586,9 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
                     netLabelRect: netLabelRect,
                     problemText: netSec.problem,
                     problemRect: problemRect,
+                    mark: netSec.mark,
+                    markHelp: netSec.markHelp,
+                    markRect: markRect,
                     unitsText: netSec.unitsText,
                     unitsRect: unitsRect,
                     modelText: netSec.modelText,
@@ -761,11 +770,17 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         let removeButtonRect: CGRect
     }
 
+    /// The short tag that the lists have for a delayed price.
+    static let delayedTag = "D"
+
     struct NetCardLayout {
         let netLabel: String
         let netLabelRect: CGRect
         let problemText: String?
         let problemRect: CGRect?
+        let mark: String?
+        let markHelp: String?
+        let markRect: CGRect?
         let unitsText: String?
         let unitsRect: CGRect?
         let modelText: String
@@ -908,12 +923,15 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
                     { [weak self] in self?.onRemoveLeg?(leg.id) }
                 )
             }
+            let marks = [leg.standingHelp, leg.isDelayed ? localizer.string("options.help.delayed") : nil].compactMap(\.self)
+            if !marks.isEmpty { return (nil, marks.joined(separator: "\n"), nil) }
         }
 
         for tile in snap.figureTiles where tile.labelRect.union(tile.valueRect).contains(pt) {
             return (nil, tile.figure.help, nil)
         }
         if let netL = snap.netLayout, let builder {
+            if netL.markRect?.contains(pt) == true { return (nil, netL.markHelp, nil) }
             if netL.hoursRect.contains(pt) { return (nil, netL.hoursHelp, nil) }
             if netL.modelRect.contains(pt) { return (nil, builder.modelHelp, nil) }
             if netL.marginRect.contains(pt) { return (nil, builder.marginHelp, nil) }
@@ -947,7 +965,8 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         }
         for row in snap.legRowLayouts {
             let name = "\(row.leg.sideTitle) \(row.leg.quantityText) \(row.leg.nameText)"
-            element("\(name), \(row.leg.priceText)", row.nameRect)
+            let marks = [row.leg.isDelayed ? localizer.string("phrase.delayed") : nil, row.leg.standingHelp].compactMap(\.self)
+            element(([name, row.leg.priceText] + marks).joined(separator: ", "), row.nameRect)
             for rect in [row.sideButtonRect, row.minusButtonRect, row.plusButtonRect, row.removeButtonRect] {
                 element("\(help(at: rect)), \(name)", rect)
             }
@@ -960,6 +979,9 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         }
         if let net = snap.netLayout {
             element(net.problemText ?? "", net.problemRect ?? .zero)
+            // The sentence begins with the mark, except for `Delayed`.
+            let isSaid = net.mark.map { net.markHelp?.hasPrefix($0) == true } ?? true
+            element([isSaid ? nil : net.mark, net.markHelp].compactMap(\.self).joined(separator: ", "), net.markRect ?? .zero)
             element(net.modelText, net.modelRect)
             element(net.impliedText ?? "", net.impliedRect ?? .zero)
             element(net.hoursText, net.hoursRect)
@@ -1113,7 +1135,16 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
 
                 // Name & Price
                 KeelTypography.drawSingleLine(leg.nameText, in: row.nameRect, font: legFont, color: theme.text, alignment: .left)
-                KeelTypography.drawSingleLine(leg.priceText, in: row.priceRect, font: legFont, color: theme.text, alignment: .right)
+                KeelTypography.drawSingleLine(leg.priceText, in: row.priceRect, font: legFont, color: leg.standingHelp == nil ? theme.text : theme.muted, alignment: .right)
+
+                if leg.isDelayed {
+                    let width = OptionsLook.tagWidth(Self.delayedTag)
+                    OptionsLook.drawTag(
+                        Self.delayedTag,
+                        in: CGRect(x: row.priceRect.minX - 4 - width, y: row.rowRect.midY - OptionsLook.tagHeight * 0.5, width: width, height: OptionsLook.tagHeight),
+                        fill: theme.warningSoft, ink: theme.warning
+                    )
+                }
 
                 // Remove × button
                 if hoverTarget == .legRemove(leg.id) {
@@ -1143,7 +1174,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
             OptionsLook.drawCard(figsCard, theme: theme)
             for tile in snap.figureTiles {
                 OptionsLook.draw(tile.figure.label, .name, in: tile.labelRect, color: theme.muted)
-                OptionsLook.draw(tile.figure.value, .value, in: tile.valueRect, color: theme.text)
+                OptionsLook.draw(tile.figure.value, .value, in: tile.valueRect, color: tile.figure.isStanding ? theme.muted : theme.text)
             }
         }
 
@@ -1169,6 +1200,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
                     problem, in: rect, font: KeelTypography.font(.subheadline), color: theme.danger, alignment: .left
                 )
             }
+            if let rect = netL.markRect, let mark = netL.mark { OptionsLook.drawTag(mark, in: rect, fill: theme.warningSoft, ink: theme.warning) }
             if let rect = netL.unitsRect, let units = netL.unitsText { OptionsLook.draw(units, .note, in: rect, color: theme.muted) }
             OptionsLook.draw(netL.modelText, .note, in: netL.modelRect, color: theme.muted)
             if let rect = netL.impliedRect, let implied = netL.impliedText {

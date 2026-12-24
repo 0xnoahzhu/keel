@@ -342,6 +342,9 @@ struct OptionChainAndStrategyTests {
 
         // 4. Handoff to Order Window Combo Review, 0.6 s arming gate, and confirm placement
         let openCountBefore = store.liveOpenOrders.count
+        // Review waits until every leg has a price of now (`A98`).
+        await SnapshotHarness.settle(winCtrl, store: store)
+        #expect(oc.viewModel.builder.reviewDisabledReason == nil)
         #expect(await oc.openComboReviewFromBuilder())
         winCtrl.syncFromStore()
         #expect(!winCtrl.orderWindowSheetController.view.isHidden)

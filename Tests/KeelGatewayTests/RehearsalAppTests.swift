@@ -40,14 +40,16 @@ struct RehearsalAppTests {
     }
 
     private func opens(
-        orders: Bool, _ work: (AppDelegate, KeelStore, MockGateway) async throws -> Void
+        orders: Bool, hasPrices: Bool = true, _ work: (AppDelegate, KeelStore, MockGateway) async throws -> Void
     ) async throws {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a77-app")
         defer { try? FileManager.default.removeItem(at: root) }
         let start = try #require(Rehearsal.start(from: "2026-12-22T10:30"))
         // The whole day and IB's limits, as in the program.
+        var day = WireScenarioBuilder.rehearsalDay(at: start.shown, clientId: 41)
+        if !hasPrices { for id in day.instruments.keys { day.instruments[id]?.access = .none } }
         let gateway = MockGateway(
-            WireScenarioBuilder.rehearsalDay(at: start.shown, clientId: 41), clock: Rehearsal.clock(from: start), timing: .recorded
+            day, clock: Rehearsal.clock(from: start), timing: .recorded
         )
         await gateway.startLiving()
         let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
@@ -111,6 +113,37 @@ struct RehearsalAppTests {
             controller.window?.close()
             #expect(await gateway.brokenRules == [])
             #expect(await gateway.mostMessagesInASecond <= 45)
+        }
+    }
+
+    @Test("REH-V13: without any price the chain opens at the last close, which comes from the daily candles")
+    func chainWithoutPrices() async throws {
+        try await opens(orders: false, hasPrices: false) { _, store, _ in
+            await comes("connected") { store.connectionState.isConnected }
+            await store.selectSymbol("NVDA", page: .trade, tradeSubView: .optionChain)
+            let controller = MainWindowController(store: store, createLiveWindow: true)
+            let content = try #require(controller.window?.contentView)
+            let page = controller.tradePageViewController.optionChainViewController
+            @MainActor func lays() {
+                controller.syncFromStore()
+                content.layoutSubtreeIfNeeded()
+            }
+            await comes("a chain and the last close") {
+                lays()
+                return page.viewModel.chain != nil && page.viewModel.environment.lastClose != nil
+            }
+            let close = try #require(page.viewModel.environment.lastClose)
+            let rows = page.viewModel.rows(width: 900)
+            #expect(rows.spotIndex == nil && rows.openingIndex != nil)
+            await comes("the strikes at the last close in the middle") {
+                lays()
+                let shown = page.chainTableView.visibleStrikes
+                return shown.min().map { $0 < close } == true && shown.max().map { $0 > close } == true
+                    && shown.min() != rows.strikes.first
+            }
+            let reasons = Set(page.viewModel.builder.templates.map(\.disabledReason))
+            #expect(reasons.count == 1 && reasons.first??.contains("strikes shown") == false, "\(reasons)")
+            controller.window?.close()
         }
     }
 

@@ -4937,3 +4937,13 @@
 /* A97 */
 "options.lines" = "%@ of %@ contracts live";
 "options.lines.help" = "Keel keeps at most %@ prices moving at a time, so that IBKR refuses none. The strikes nearest the money come first; the others are asked for again in turn, are dimmed and say from when they are.";
+/* A98: prices that stand still */
+"standing.help" = "Frozen since %1$@: %2$@";
+"standing.helpNoTime" = "Frozen: %@";
+"standing.reason.noLine" = "IBKR has no market data line left for this price.";
+"standing.reason.farm" = "IBKR is not sending prices at the moment.";
+"standing.reason.connection" = "Keel is not connected to IB Gateway.";
+"standing.reason.otherSession" = "another session on this login receives the prices.";
+"standing.reason.notYet" = "no new price has come since then.";
+"standing.legs" = "Some legs have old prices. Wait for new ones from IBKR, or type the net price yourself.";
+"options.template.noPrice" = "IBKR sends no price of %@, so Keel cannot choose the strikes.";

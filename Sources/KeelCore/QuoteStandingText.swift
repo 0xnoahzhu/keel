@@ -1,0 +1,52 @@
+import Foundation
+import KeelDomain
+
+// The words for a price that stands still, the same in every place that shows one (`PLAN.md` `A98`).
+
+extension Localizer {
+    /// "10:48 AM ET", and with its day when that is not today.
+    func standingTime(_ since: Date, now: Date) -> String {
+        let then = EasternWallTime(date: since)
+        let time = "\(KeelFormat.timeOfDay(minute: then.minuteOfDay)) ET"
+        guard then.calendarDate != EasternWallTime(date: now).calendarDate else { return time }
+        return "\(WorkspaceDayNames(language: language).translated(then.calendarDate.shortLabel)), \(time)"
+    }
+
+    /// The whole sentence, for the help tag and for VoiceOver: since when, and why.
+    public func standingHelp(_ standing: QuoteStanding, now: Date) -> String {
+        let reason = string("standing.reason.\(standing.reason.rawValue)")
+        return standing.since.map { format("standing.help", standingTime($0, now: now), reason) } ?? format("standing.helpNoTime", reason)
+    }
+
+    /// The few words of a mark: "Frozen since 10:48 AM ET", or "Frozen" where no time is known.
+    public func standingMark(_ standing: QuoteStanding, now: Date) -> String {
+        standing.since.map { format("phrase.frozenSince", standingTime($0, now: now)) } ?? string("phrase.frozen")
+    }
+}
+
+extension KeelStore {
+    /// Why this price stands still, as a sentence; `nil` for a live one, for none, and while a past day is replayed.
+    public func standingHelp(_ quote: Quote?) -> String? {
+        guard !replayEngine.isReplaying, let standing = quote?.standstill else { return nil }
+        return localizer.standingHelp(standing, now: clock.now)
+    }
+
+    /// The same of a position's own price.
+    func standingHelp(of row: PositionRow) -> String? { standingHelp(quote(for: row.contract)) }
+
+    /// What is reckoned from the prices of these positions stands still when all of them do: since the last one stopped.
+    func standingOfAll(_ rows: [PositionRow]) -> QuoteStanding? {
+        guard !replayEngine.isReplaying else { return nil }
+        let quotes = rows.compactMap { quote(for: $0.contract) }.filter(\.hasPrice)
+        let standing = quotes.compactMap(\.standstill)
+        guard !standing.isEmpty, standing.count == quotes.count else { return nil }
+        return standing.max { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }
+    }
+
+    /// Of the symbol on show: without a connection nothing is live, whatever is known of its price.
+    public var shownPriceStanding: QuoteStanding? {
+        guard !replayEngine.isReplaying else { return nil }
+        if let quote = equityOrIndexQuote(forSymbol: navigation.activeSymbol), quote.hasPrice, let standing = quote.standstill { return standing }
+        return connectionState.isConnected ? nil : QuoteStanding(since: lastDisconnectedAt, reason: .connection)
+    }
+}
