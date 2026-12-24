@@ -1,12 +1,14 @@
 import Foundation
+import KeelGateway
 import KeelMock
 import KeelWire
 import Network
 import Synchronization
 
-/// The other end of a socket, on this Mac only and at a port that macOS picks. The one helper of the tests that listens (rule 13).
-actor SocketListener {
-    enum Manner: Sendable {
+/// The other end of a socket, on this Mac only and at a port that macOS picks. The one helper of the tests and of the rehearsal that
+/// listens (rule 13).
+package actor SocketListener {
+    package enum Manner: Sendable {
         /// Carries the bytes to and from a mock gateway, no more than so many at once.
         case gateway(MockGateway, atMost: Int)
         /// Takes the connection and says nothing.
@@ -19,9 +21,15 @@ actor SocketListener {
         case echoes
     }
 
-    static let host = "127.0.0.1"
+    package static let host = Rehearsal.host
 
-    let port: Int
+    /// Why nobody may listen there, or `nil`. It is asked before there is a socket. Port 0 lets macOS pick one.
+    package static func refusal(host: String, port: Int) -> String? {
+        guard host == Self.host else { return "it listens on \(Self.host) and nowhere else" }
+        return port == 0 || Rehearsal.isUsable(port) ? nil : "port \(port) is not one to listen at"
+    }
+
+    package nonisolated let port: Int
     private let listener: NWListener
     private let connections = Connections()
     /// Ends when nobody listens any more.
@@ -40,10 +48,11 @@ actor SocketListener {
         }
     }
 
-    init(_ manner: Manner) async throws {
+    package init(_ manner: Manner, host: String = SocketListener.host, port wanted: Int = 0) async throws {
+        if let reason = Self.refusal(host: host, port: wanted) { throw IBTransportError.ioFailure(reason) }
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: UInt16(wanted)) ?? .any)
         listener = try NWListener(using: parameters)
         let queue = DispatchQueue(label: "keel.tests.listener")
         let connections = self.connections
@@ -75,7 +84,7 @@ actor SocketListener {
     }
 
     /// A port of this Mac at which nobody listens: one that was given back.
-    static func freePort() async throws -> Int {
+    package static func freePort() async throws -> Int {
         let listener = try await SocketListener(.silent)
         let port = listener.port
         await listener.end()
@@ -84,9 +93,9 @@ actor SocketListener {
         return port
     }
 
-    func dropConnections() { connections.end() }
+    package func dropConnections() { connections.end() }
 
-    func end() {
+    package func end() {
         listener.cancel()
         connections.end()
     }

@@ -1,5 +1,6 @@
 import Foundation
 import KeelDomain
+import Synchronization
 
 /// Which hours an instrument has, in the groups a real Gateway showed (`GATEWAY-FACTS.md`, "Hours").
 public enum WireHours: String, Sendable, Hashable, CaseIterable {
@@ -256,13 +257,21 @@ public enum WireTime {
         text(date, "yyyyMMdd-HH:mm:ss", "GMT")
     }
 
+    /// One formatter for each format and zone: an answer with five thousand bars must not make five thousand of them.
+    private static let formatters = Mutex<[String: DateFormatter]>([:])
+
     static func text(_ date: Date, _ format: String, _ zone: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(identifier: zone) ?? .gmt
-        formatter.dateFormat = format
-        return formatter.string(from: date)
+        formatters.withLock { all in
+            let key = "\(format) \(zone)"
+            if let known = all[key] { return known.string(from: date) }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.timeZone = TimeZone(identifier: zone) ?? .gmt
+            formatter.dateFormat = format
+            all[key] = formatter
+            return formatter.string(from: date)
+        }
     }
 
     /// Reads the two forms a request may use: with the name of a zone, or with a dash in UTC. `nil` when neither fits;

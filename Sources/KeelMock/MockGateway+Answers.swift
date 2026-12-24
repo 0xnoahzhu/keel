@@ -259,8 +259,11 @@ extension MockGateway {
 
     /// A search finds what begins with the text or has it in the name. `BRK.B` therefore finds only names with BRKB in them.
     private func search(_ pattern: String, _ reqId: Int, on id: Int) {
-        let now = clock.now
-        if let last = sessions[id]?.lastSearch, now.timeIntervalSince(last) < limits.secondsBetweenSearches { return }
+        let now = heardAt
+        if let last = sessions[id]?.lastSearch, now.timeIntervalSince(last) < limits.secondsBetweenSearches {
+            living?.note(LivingMarket.searchTooSoon, "A search within a second after another one is never answered.", of: reqId, at: now)
+            return
+        }
         sessions[id]?.lastSearch = now
         let wanted = pattern.uppercased().filter { !"./-".contains($0) }
         let own = market.instruments.values.filter { $0.kind != .option }.map { instrument in
@@ -333,7 +336,7 @@ extension MockGateway {
 
     /// Counts a request for history and says whether it is allowed.
     func isHistoryAllowed(key: String, target: String, weight: Int) -> Bool {
-        let now = clock.now
+        let now = heardAt
         historyTimes.removeAll { now.timeIntervalSince($0.at) >= 600 }
         let isRepeated = historyTimes.contains { $0.key == key && now.timeIntervalSince($0.at) < limits.sameHistorySeconds }
         let burst = historyTimes.count { $0.target == target && now.timeIntervalSince($0.at) < 2 }
@@ -349,12 +352,14 @@ extension MockGateway {
         let show = request.text("whatToShow")
         let venue = contract.text("exchange")
         let target = "\(instrument.id) \(venue) \(show)"
-        let key = target + " " + ["endDateTime", "barSizeSetting", "duration", "useRTH", "formatDate", "keepUpToDate"].map(request.text).joined(separator: "|")
+        // A flag has no text: the regular hours and all hours are two questions.
+        let key = target + " " + (["endDateTime", "barSizeSetting", "duration", "formatDate"].map(request.text)
+            + ["useRTH", "keepUpToDate"].map { String(request.flag($0)) }).joined(separator: "|")
         guard isHistoryAllowed(key: key, target: target, weight: show == "BID_ASK" ? 2 : 1) else {
             refuse(id, reqId, 162, "Historical Market Data Service error message:Historical data request pacing violation")
             return
         }
-        if venue == "EARLY", !answersEarlyHistory {
+        if isHistoryLost || venue == "EARLY" && !answersEarlyHistory {
             refuse(id, reqId, 162, "Historical Market Data Service error message:HMDS server disconnect occurred. Attempting reconnection...")
             return
         }

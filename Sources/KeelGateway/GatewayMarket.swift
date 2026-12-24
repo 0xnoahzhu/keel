@@ -13,20 +13,27 @@ public enum GatewayMarket {
     /// - Parameters:
     ///   - isReadOnly: Keel's own switch as it stands now.
     ///   - isForced: whether this run was opened for reading only. Nothing undoes that.
+    ///   - rehearsal: a run of the hidden hand on the mock gateway of this Mac. It gets no transport to any other place.
     public static func broker(
         place: GatewayPlace, isReadOnly: Bool, isForced: Bool, autoReconnect: Bool, clock: any KeelClock, log: KeelLog,
-        lastMinutes: (any LastMinutesKeeper)? = nil
+        lastMinutes: (any LastMinutesKeeper)? = nil, rehearsal: Rehearsal? = nil
     ) -> any KeelBroker & BrokerGatewayControl {
         var session = IBClientConfiguration()
         session.isReadOnly = isReadOnly
         session.isForcedReadOnly = isForced
+        if rehearsal?.maySend == true { session.onlyAccount = Rehearsal.account }
         session.budget.softMarketDataLinesLimit = linesAtFirst
         var configuration = IBBrokerConfiguration(host: place.host, port: place.port)
         configuration.autoReconnect = autoReconnect
         configuration.quotesAtOnce = quotesAtOnceAtFirst
         let client = IBClient(
-            place: place, transportTo: { SocketTransport(host: $0.host, port: $0.port, clock: clock) }, configuration: session,
-            clock: clock, log: log, lastMinutes: lastMinutes
+            place: place,
+            transportTo: { place in
+                // No socket is made: it ends as a login does that is not a paper one.
+                if let rehearsal, !rehearsal.admits(place) { throw IBClientError.notPaper }
+                return SocketTransport(host: place.host, port: place.port, clock: clock)
+            },
+            configuration: session, clock: clock, log: log, lastMinutes: lastMinutes
         )
         return IBBroker(client: client, configuration: configuration)
     }

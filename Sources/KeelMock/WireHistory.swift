@@ -223,7 +223,7 @@ struct WireHistory {
         _ bars: [WireBar], of instrument: WireInstrument, size: Size, venue: String, isRegular: Bool, end: Date
     ) -> [WireBar] {
         var result = bars
-        for trade in instrument.prints where trade.at < end {
+        for trade in prints(of: instrument) where trade.at < end {
             guard market.calendar.isOpen(instrument.hours, at: trade.at, venue: venue, regularOnly: isRegular) else { continue }
             let start = Self.start(of: size, at: trade.at, in: market.calendar)
             let piece = WireBar(
@@ -235,6 +235,20 @@ struct WireHistory {
             } else {
                 result.append(piece)
             }
+        }
+        return result
+    }
+
+    /// The trades since the scenario's moment. An option of a rehearsal was traded with its stock, once in five seconds at most.
+    private func prints(of instrument: WireInstrument) -> [WirePrint] {
+        guard market.optionsTradeWithTheirStock, instrument.prints.isEmpty, let option = instrument.option,
+              let stock = market.instruments[option.underlying], let pricing = pricing(of: instrument) else { return instrument.prints }
+        var result: [WirePrint] = []
+        for print in stock.prints where print.countsAsLast && print.at.timeIntervalSince(result.last?.at ?? .distantPast) >= 5 {
+            var own = print
+            own.price = max(0.01, WireNumber.rounded(pricing(print.price, print.at), 2))
+            own.size = 1
+            result.append(own)
         }
         return result
     }

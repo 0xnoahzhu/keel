@@ -661,6 +661,24 @@ struct MockGatewayMarketTests {
         await rig.end()
     }
 
+    @Test("The same question for history twice within 15 seconds is refused; regular hours and all hours are two questions")
+    func sameHistoryTwice() async throws {
+        var limits = MockGateway.Limits.none
+        limits.sameHistorySeconds = 15
+        let rig = try await connected(limits: limits)
+        func ask(_ reqId: Int32, regular: Bool) async throws -> [Int32] {
+            let request = IBHistoricalDataRequest(
+                reqId: reqId, contract: Self.apple, endDateTime: "", barSizeSetting: "1 day", duration: "35 D", useRTH: regular,
+                whatToShow: "SCHEDULE", formatDate: 1, keepUpToDate: false
+            )
+            return try await rig.heard { try await rig.client.send(.reqHistoricalData(request)) }.errors.map(\.errorCode)
+        }
+        #expect(try await ask(9_001, regular: true) == [])
+        #expect(try await ask(9_002, regular: false) == [])
+        #expect(try await ask(9_003, regular: false) == [162])
+        await rig.end()
+    }
+
     @Test("Search: BRK.B finds only funds, BRK B finds Berkshire, and two at once leave the second without an answer")
     func search() async throws {
         let rig = try await connected()

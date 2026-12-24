@@ -13,6 +13,8 @@ public struct IBClientConfiguration: Sendable, Equatable {
     public var isForcedReadOnly = false
     /// Only a test may say so (`accept.sh`): Keel leaves a Gateway with any account that is not a paper account.
     package var admitsLiveAccounts = false
+    /// A rehearsal that may send orders (`A77`) stays only where the Gateway names this account and no other.
+    package var onlyAccount: String?
     public var optionalCapabilities: String?
     public var connectOptions: String?
     public var minServerVersion: IBServerVersion
@@ -2494,7 +2496,8 @@ public actor IBClient {
     /// Paper accounts only (`H01`): every name, as IBKR wrote it, is a D, perhaps more capital letters, and digits. Whatever looks
     /// different is not let in; an empty piece of the list is no such name either, but for the one after the last comma.
     private func mayStay(with names: [Substring]) -> Bool {
-        configuration.admitsLiveAccounts || names.allSatisfy { name in
+        if let only = configuration.onlyAccount { return names == [only[...]] }
+        return configuration.admitsLiveAccounts || names.allSatisfy { name in
             name.wholeMatch(of: /D[A-Z]*[0-9]+/) != nil && (try? AccountNumber(String(name)))?.mode == .paper
         }
     }

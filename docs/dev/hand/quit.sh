@@ -9,6 +9,11 @@ for n in $@; do
     p=$(<$F/pid); [[ "$(ps -o command= -p $p)" == *"${$(readlink $H/run):-$H}/_app/Keel.app/"* ]] && kill $p && print "ended $n ($p)"
     rm -f $F/pid
   else print "$n is not open"; fi
+  if [[ -f $F/gateway.pid ]]; then   # the mock gateway of a rehearsal ends by itself with the app; this is for one that did not
+    g=$(<$F/gateway.pid); for i in {1..20}; do kill -0 $g 2>/dev/null || break; sleep 0.1; done
+    [[ "$(ps -o command= -p $g)" == *"/_app/KeelRehearsal --port-file $F/"* ]] && kill $g && print "ended its mock gateway ($g)"
+    rm -f $F/gateway.pid
+  fi
   if (( forget )); then
     [[ $n =~ '^[A-Za-z0-9][A-Za-z0-9-]*$' && -d $F ]] || { print "no copy is called $n"; exit 1 }
     for i in {1..50}; do (( p )) && kill -0 $p 2>/dev/null || break; sleep 0.1; done

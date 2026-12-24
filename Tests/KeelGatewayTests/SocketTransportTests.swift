@@ -4,6 +4,7 @@ import KeelDomain
 @testable import KeelGateway
 import KeelIB
 import KeelMock
+import KeelRehearsalKit
 import KeelStorage
 import KeelTestSupport
 import KeelWire

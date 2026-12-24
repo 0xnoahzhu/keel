@@ -34,10 +34,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let customGatewayBroker: MakeGatewayBroker?
     /// This run may only read, whatever stands in the files and whatever is pressed (`PLAN.md` H02). Asked once, and a constant from then on.
     private let isForcedToRead: Bool
+    /// A run of the hidden hand on the mock gateway of this Mac (`PLAN.md` A77); `nil` in every other run.
+    private let rehearsal: Rehearsal?
 
-    /// `KEEL_READ_ONLY=1`, and every copy that the hidden hand has opened, also when the word was forgotten.
+    /// `KEEL_READ_ONLY=1`, and every copy that the hidden hand has opened, also when the word was forgotten. The one exception is a
+    /// rehearsal with orders: it reaches the mock gateway of this Mac and nothing else (`Rehearsal`).
     static func isForcedToRead(by environment: [String: String]) -> Bool {
-        environment["KEEL_READ_ONLY"] == "1" || environment["KEEL_HAND"] != nil
+        environment["KEEL_READ_ONLY"] == "1" || environment["KEEL_HAND"] != nil && Rehearsal(environment: environment)?.maySend != true
     }
 
     /// Says that the folder of Keel cannot be used, and why. Keel ends when it returns.
@@ -80,6 +83,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         customGateway = gateway
         customGatewayBroker = gatewayBroker
         isForcedToRead = Self.isForcedToRead(by: environment)
+        rehearsal = Rehearsal(environment: environment)
         self.tellOfFolder = tellOfFolder
         super.init()
     }
@@ -112,7 +116,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let readsChoice = !isHeadless || customGatewayBroker != nil
         let choice = readsChoice ? await disk.loadGatewayChoice() : GatewayChoice()
         guard let place = choice.gatewayAtStart else { return simulatedMarket(choice) }
-        let clock = customClock ?? SystemClock()
+        let clock = customClock ?? rehearsal?.clock ?? SystemClock()
         let log = logWriter?.log ?? .silent
         log.learn(.gateway(place.host))
         log.setBroker(.paper)
@@ -120,9 +124,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         log.write(.gateway, "market", ["market": "gateway", "viewOnly": choice.isReadOnly, "forced": isForcedToRead])
         // The file of the settings is read by the store; of it, only this has to be known now.
         let autoReconnect = (try? await disk.readJSON(KeelSettings.self, at: disk.settingsFileURL))??.autoReconnect ?? true
-        let make = customGatewayBroker ?? { place, isReadOnly, isForced, autoReconnect, clock, log in
+        let make = customGatewayBroker ?? { [rehearsal] place, isReadOnly, isForced, autoReconnect, clock, log in
             GatewayMarket.broker(
-                place: place, isReadOnly: isReadOnly, isForced: isForced, autoReconnect: autoReconnect, clock: clock, log: log, lastMinutes: minutes
+                place: place, isReadOnly: isReadOnly, isForced: isForced, autoReconnect: autoReconnect, clock: clock, log: log, lastMinutes: minutes,
+                rehearsal: rehearsal
             )
         }
         let broker = make(place, choice.isReadOnly, isForcedToRead, autoReconnect, clock, log)

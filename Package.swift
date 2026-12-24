@@ -200,7 +200,7 @@ let package = Package(
             name: "KeelGatewayTests",
             dependencies: [
                 "KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI", "KeelApp", "KeelWire", "KeelIB", "KeelMock", "KeelGateway",
-                "KeelTestSupport"
+                "KeelTestSupport", "KeelRehearsalKit", "KeelRehearsal"
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -211,6 +211,23 @@ let package = Package(
             name: "KeelLogProbe",
             dependencies: ["KeelDomain", "KeelStorage"],
             path: "Tests/KeelLogProbe",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        // A77 — the mock gateway behind a real socket: what listens, for the tests and for the program of a rehearsal; no part of the app
+        .target(
+            name: "KeelRehearsalKit",
+            dependencies: ["KeelDomain", "KeelWire", "KeelMock", "KeelGateway"],
+            path: "Tests/KeelRehearsalKit",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .executableTarget(
+            name: "KeelRehearsal",
+            dependencies: ["KeelRehearsalKit"],
+            path: "Tests/KeelRehearsal",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

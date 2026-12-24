@@ -296,6 +296,8 @@ public struct WireScenario: Sendable {
     public var answers = OrderAnswers()
     /// Code and text of the farm messages of a handshake, in order.
     public var farmMessages: [(code: Int, text: String)] = []
+    /// Whether an option was traded whenever its stock was: then its bars go on behind `moment` like those of the stock (A77).
+    public var optionsTradeWithTheirStock = false
 
     public init(moment: Date, calendar: WireCalendar, account: WireAccount) {
         self.moment = moment

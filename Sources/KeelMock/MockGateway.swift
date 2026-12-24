@@ -215,6 +215,13 @@ public actor MockGateway {
     /// Whether the exchange EARLY has a history; 162 when not.
     var answersEarlyHistory = true
     var lostCandles: DateInterval?
+    /// Whether every question for history fails, as after 2105.
+    var isHistoryLost = false
+    /// A market that goes on by itself (`MockGateway+Living.swift`); `nil` in every test that says itself what is traded.
+    var living: LivingMarket?
+    /// When the message came in that is being answered, where it had to wait for others (`readerWithTimes`).
+    var arrival: Date?
+    var heardAt: Date { arrival ?? clock.now }
     public var welcome = Welcome.usual
 
     /// The market and the account as they are now.
@@ -290,6 +297,10 @@ public actor MockGateway {
         nextSession += 1
         sessions[id] = Session(id: id, transport: pair.server, peer: pair.client)
         let server = pair.server
+        if living != nil {
+            readers[id] = readerWithTimes(server, of: id)
+            return pair.client
+        }
         readers[id] = Task { [weak self] in
             while let chunk = try? await server.receive() {
                 guard let self else { return }
@@ -319,7 +330,7 @@ public actor MockGateway {
     /// How many clients are connected and have said who they are.
     public var connectedClients: [Int] { sessions.values.compactMap(\.clientId).sorted() }
 
-    private func clientLeft(_ id: Int) {
+    func clientLeft(_ id: Int) {
         sessions[id] = nil
         readers[id] = nil
     }
@@ -345,7 +356,9 @@ public actor MockGateway {
 
     // MARK: - Reading
 
-    private func received(_ chunk: Data, from id: Int) {
+    func received(_ chunk: Data, from id: Int, at arrival: Date? = nil) {
+        self.arrival = arrival
+        defer { self.arrival = nil }
         performDue()
         sessions[id]?.inbox.append(chunk)
         while let item = sessions[id]?.inbox.next() {
@@ -366,7 +379,7 @@ public actor MockGateway {
     }
 
     private func take(_ message: WireMessage, from id: Int) {
-        let now = clock.now
+        let now = heardAt
         requests.append(Received(session: id, clientId: sessions[id]?.clientId, at: now, message: message))
         if isHung {
             unanswered.append((id, message))
@@ -442,6 +455,7 @@ public actor MockGateway {
     }
 
     func refuse(_ id: Int, _ reqId: Int, _ code: Int, _ text: String) {
+        living?.note(code, text, of: reqId, at: clock.now)
         send(WireMessage("ErrorMessage", [
             "id": reqId, "errorTime": Int(clock.now.timeIntervalSince1970 * 1_000), "errorCode": code, "errorMsg": text
         ]), to: id)

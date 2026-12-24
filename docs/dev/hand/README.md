@@ -23,6 +23,15 @@ Wait about 4 s after opening. At the end quit every copy you opened.
 
 After a start with `away`, `silent`, `servers` or `euro` the item for the connection in the menu Simulate opens the IB Gateway of the simulated market (it takes every connection from then on) and connects; `Connect` in the banner tries again as things are. Without it Keel stays without a connection, and what it keeps can be used: lists, settings, the import of a statement, the lock, quitting.
 
+## The rehearsal: the app over a mock gateway behind a real socket (A77)
+    zsh docs/dev/hand/open.sh mock-1 new rehearse at 2026-12-22T10:30     window, store, `IBBroker`, socket, wire, mock gateway and back, on this Mac only
+
+- The name begins with `mock-`. Reading only; with `orders` Keel may send (previews, orders, cancels, exercises), and only to this mock. `at` is New York time and the clock of both runs on from there; without it, it is now. Also `chinese`, and one of `noprices`, `delayed`, `readonly` (the Gateway's own switch), `live`, `two`, `euro`, `old`, `shut` (nobody listens). Without `rehearse` the same copy opens on the simulated market with the same data.
+- `zsh docs/dev/hand/gateway.sh mock-1 WORDS` lets something happen: `quiet`, `lively`, `drop`, `server off|on|on lost`, `data off|on`, `history off|on`, `restart`, `sleep`, `wake`, `fill SYMBOL PRICE [SHARES]`, `price SYMBOL PRICE`, `foreign BUY|SELL SHARES SYMBOL LIMIT|MKT`, `refuse CODE TEXT`, `compete on|off`, `halt SYMBOL [off]`, `news SYMBOL HEADLINE`, `bulletin TEXT`, `account KEY VALUE`; `help` explains them.
+- Look at the other side after every page: `messages` (what came in; "changing: 0" while reading only), `orders`, `faults` (what the mock could not read, the rules of IB that Keel broke, what was refused otherwise). The first two lists of `faults` stay empty.
+- The market is the same every time. It has 19 stocks and funds with options and 4 indexes; everything else does not exist there. A day does not end in it: what crosses 8:00 PM keeps the figures of the day before.
+- `quit.sh` ends both. The program is `KeelRehearsal` (`Tests/KeelRehearsal`), copied by `prepare.sh`; it listens on 127.0.0.1 at a port that macOS picks and ends with the app.
+
 ## A copy on a real IB Gateway
 For the coordinator alone and for the trial of `docs/dev/HOOKUP.md`; the sessions that build the steps never open one.
 

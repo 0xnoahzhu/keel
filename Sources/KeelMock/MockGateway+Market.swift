@@ -413,7 +413,7 @@ extension MockGateway {
         }
     }
 
-    private func sendTape(_ reqId: Int, _ line: TapeLine, to id: Int, _ instrument: WireInstrument, trade: WirePrint?) {
+    func sendTape(_ reqId: Int, _ line: TapeLine, to id: Int, _ instrument: WireInstrument, trade: WirePrint?) {
         let time = Int((trade?.at ?? clock.now).timeIntervalSince1970)
         var message = WireMessage("TickByTickData", ["reqId": reqId])
         switch (line.kind, trade) {
@@ -458,7 +458,7 @@ extension MockGateway {
                     } else {
                         sendQuote(reqId, line, to: id, parts: trade == nil ? [.book] : [.trade, .day])
                     }
-                } else if ([line.conId] + line.legs.map(\.conId)).contains(where: { market.instrument($0)?.option?.underlying == conId }) {
+                } else if living == nil, ([line.conId] + line.legs.map(\.conId)).contains(where: { market.instrument($0)?.option?.underlying == conId }) {
                     // An option has no trade when its underlying has one, but its quote and its greeks move.
                     sendQuote(reqId, line, to: id, parts: [.book, .model])
                 }
@@ -471,7 +471,8 @@ extension MockGateway {
             guard let trade, trade.countsAsLast else { continue }
             for (reqId, line) in session.bars.sorted(by: { $0.key < $1.key }) where line.conId == conId { extend(reqId, line, with: trade, on: id) }
         }
-        tellProfits()
+        // A living market tells them once a second, as a real one does.
+        if living == nil { tellProfits() }
     }
 
     // MARK: - Live bars
@@ -488,7 +489,7 @@ extension MockGateway {
     }
 
     /// Adds a trade to the running bar of a chart that is kept up to date, and sends that bar whole.
-    private func extend(_ reqId: Int, _ line: BarLine, with trade: WirePrint, on id: Int) {
+    func extend(_ reqId: Int, _ line: BarLine, with trade: WirePrint, on id: Int) {
         let start = WireHistory.start(of: line.size, at: trade.at, in: market.calendar)
         let piece = WireBar(start: start, price: trade.price, volume: NSDecimalNumber(decimal: trade.size).doubleValue, trades: 1)
         var running = line.running
