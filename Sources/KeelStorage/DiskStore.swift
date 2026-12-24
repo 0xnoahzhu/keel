@@ -276,6 +276,7 @@ public actor DiskStore {
     }
 
     /// Creates a fresh, unique temporary root directory inside the system temporary folder for isolated tests or headless snapshots.
+    /// It is removed when the process ends (`TemporaryPlaces`).
     public static func makeTemporaryRootDirectory(prefix: String = "keel-storage") throws(StorageError) -> URL {
         let cleanPrefix = prefix
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -286,6 +287,7 @@ public actor DiskStore {
             .standardizedFileURL
         do {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            TemporaryPlaces.removeAtTheEnd(url)
             return url
         } catch {
             throw .ioFailure(path: url.path(percentEncoded: false), detail: error.localizedDescription)

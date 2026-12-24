@@ -19,7 +19,7 @@ struct UsingAnotherMacTests {
         data.lists[mine].symbols.append("AVGO")
         let mac = MacNumber(0xA50)
         let file = MacFile(keelVersion: "1.0", macName: "MacBook Air", mac: mac, savedAt: now, state: own.changed(to: data, at: now, on: mac))
-        let place = FileManager.default.temporaryDirectory.appendingPathComponent("keel-a50-\(UUID().uuidString).keel")
+        let place = TemporaryPlaces.place("keel-a50", ending: ".keel")
         try file.encoded().write(to: place)
         return place
     }
@@ -29,7 +29,7 @@ struct UsingAnotherMacTests {
     @Test("File menu: Save writes the file, and a line above the page says where")
     func exportFromTheMenu() async throws {
         try await AppUser.opensKeel { user in
-            let place = FileManager.default.temporaryDirectory.appendingPathComponent("keel-a50-\(UUID().uuidString).keel")
+            let place = TemporaryPlaces.place("keel-a50", ending: ".keel")
             try await user.chooses("File", "Export for Another Mac\u{2026}")
             #expect(await user.nowSees("Export for Another Mac"))
             let sheet = try #require(user.sight.views(of: AnotherMacSheet.self).first as? AnotherMacSheet)
@@ -48,7 +48,7 @@ struct UsingAnotherMacTests {
     @Test("Return is the blue button of both windows, and Close when nothing is new")
     func returnKey() async throws {
         try await AppUser.opensKeel { user in
-            let place = FileManager.default.temporaryDirectory.appendingPathComponent("keel-a50-\(UUID().uuidString).keel")
+            let place = TemporaryPlaces.place("keel-a50", ending: ".keel")
             try await user.chooses("File", "Export for Another Mac\u{2026}")
             let sheet = try #require(user.sight.views(of: AnotherMacSheet.self).first as? AnotherMacSheet)
             sheet.chooseSavePlace = { _, _ in place }
@@ -144,7 +144,7 @@ struct UsingAnotherMacTests {
     @Test("A file that is none of Keel: one sentence, and only Close")
     func refused() async throws {
         try await AppUser.opensKeel { user in
-            let place = FileManager.default.temporaryDirectory.appendingPathComponent("keel-a50-\(UUID().uuidString).keel")
+            let place = TemporaryPlaces.place("keel-a50", ending: ".keel")
             try Data("something else".utf8).write(to: place)
             user.store.anotherMac.open(place)
             #expect(await user.nowSees("This is not a Keel file."))

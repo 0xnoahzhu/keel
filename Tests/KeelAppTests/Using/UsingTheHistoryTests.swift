@@ -19,7 +19,7 @@ struct UsingTheHistoryTests {
     ]
 
     private static func file(_ text: Data, _ name: String = "statement.csv") throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-history-\(UUID().uuidString)")
+        let folder = TemporaryPlaces.place("keel-history")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent(name)
         try text.write(to: file)
@@ -323,7 +323,7 @@ struct UsingTheHistoryTests {
 
     @Test("Keel opens again on this page; a restart from Portfolio opens Positions")
     func restart() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-history-\(UUID().uuidString)")
+        let folder = TemporaryPlaces.place("keel-history")
         defer { try? FileManager.default.removeItem(at: folder) }
         try await AppUser.opensKeel(settings: KeelSettings(launchPage: .lastPage), folder: folder) { user in
             await user.press("4", .command)
