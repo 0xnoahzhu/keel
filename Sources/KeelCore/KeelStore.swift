@@ -518,6 +518,8 @@ public final class KeelStore {
     internal var alertWatch = AlertWatching()
     /// Which risks of held options were told (`KeelStore+OptionRisk.swift`).
     internal let optionRiskWatch = OptionRiskWatch()
+    /// The note about an alert, and when it ends (`KeelStore+NotesOfAlerts.swift`).
+    var alertNoteDesk = AlertNoteDesk()
     public private(set) var notificationEntries: [StoredNotificationEntry] = []
     /// The category that the Notifications page lists.
     public internal(set) var notificationsCategory: NotificationPageCategory = .needsAction
@@ -1878,6 +1880,7 @@ public final class KeelStore {
         navigation.forwardStack.removeAll()
         navigation.page = page
         settlePreviewSelection()
+        await leaveAlertNote()
         await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(page) }
         bumpVersion()
     }
@@ -2958,7 +2961,8 @@ public final class KeelStore {
         // An alert on a position of an account that Keel has left meanwhile.
         if rule.belongsToAccount, account != shownAccount { return }
 
-        let snapshot = makeCurrentAlertMarketSnapshot()
+        // A new alert takes its side from the price that the person saw, also where IBKR has kept the line and not said it again.
+        let snapshot = makeCurrentAlertMarketSnapshot(alsoSeen: alertWatch.keptLinesCountFrom == nil ? [] : alertWatch.contractsBeforeOutage)
         let replaced = alertEngineState.rules.first { $0.id == rule.id }
         if let old = replaced, let idx = alertEngineState.rules.firstIndex(where: { $0.id == rule.id }) {
             alertEngineState.rules[idx] = rule
@@ -3626,6 +3630,7 @@ public final class KeelStore {
             liveQuotesByContractId[contractId] = quote
             if quote.hasPrice { priceCame() }
             alertWatch.contractsWithLiveQuote.insert(contractId)
+            alertWatch.contractsBeforeOutage.remove(contractId)
             if activeOrderDraft?.contract.id == contractId, !isOrderReviewOpen {
                 orderThreads.isFollowingMarket = true
                 activeOrderDraft = openDraftAtTheMarket()
@@ -3757,9 +3762,11 @@ public final class KeelStore {
     internal func makeCurrentAlertMarketSnapshot(
         onlySymbol: String? = nil,
         onlyAccount: Bool = false,
-        incomingHeadlines: [AlertHeadlineEvent] = []
+        incomingHeadlines: [AlertHeadlineEvent] = [],
+        bars: [AlertBarSeriesKey: [Bar]]? = nil,
+        alsoSeen: Set<String> = []
     ) -> AlertMarketSnapshot {
-        let liveQuotes = liveQuotesByContractId.filter { alertWatch.contractsWithLiveQuote.contains($0.key) }
+        let liveQuotes = liveQuotesByContractId.filter { alertWatch.contractsWithLiveQuote.contains($0.key) || alsoSeen.contains($0.key) }
         var quotesBySym: [String: Quote] = [:]
         if !onlyAccount {
             if let onlySymbol {
@@ -3798,7 +3805,7 @@ public final class KeelStore {
             positionsById: positionsById,
             workingOrders: onlyAccount ? [] : liveOpenOrders,
             account: accountForAlerts,
-            barsBySeries: onlyAccount ? [:] : liveBarsBySeries.filter { alertBarFeeds[$0.key] != nil },
+            barsBySeries: onlyAccount ? [:] : bars ?? liveBarsBySeries.filter { alertBarFeeds[$0.key] != nil },
             usualSlotVolumeBySymbolAndMinute: onlyAccount ? [:] : usualSlotVolumes,
             headlines: incomingHeadlines,
             unwatchedAlertIdsNoLine: alertIdsWithoutLine,
@@ -4094,6 +4101,7 @@ public final class KeelStore {
 
     func refreshUndoSnapshot() async {
         undoSnapshot = await undoStack.snapshot()
+        alertNoteMayHaveChanged()
     }
 
     private func registerContract(_ contract: Contract) {
@@ -4712,7 +4720,7 @@ public final class KeelStore {
                 // Only until there is a price: then the distance stands here, and the remark in the help (`alertRemark`).
                 if line == "Watching" || line == "Waiting for live data", hasNoHistory(rule) { return (rule.id, Self.noHistoryStatus) }
                 // The price of an option has no distance to show: the remark stands beside the word that the alert is watched again.
-                if line == "Watching", let remark = optionNotCheckedStatus(rule) { return (rule.id, remark) }
+                if line == "Watching", let remark = notCheckedStatus(rule) { return (rule.id, remark) }
                 // The engine says "Watching" also while the bars it measures on are missing.
                 return (rule.id, line == "Watching" && !hasBars(for: rule) ? "Waiting for live data" : line)
             },
@@ -5593,8 +5601,9 @@ public final class KeelStore {
         case .notification(let id):
             if let entry = notificationEntries.first(where: { $0.id == id }) {
                 let engine = engineText
-                let title = engine.title(of: entry.item)
-                let body = engine.body(of: entry.item)
+                let item = asItIsNow(entry.item)
+                let title = engine.title(of: item)
+                let body = engine.body(of: item)
                 return body.isEmpty ? title : "\(title)\n\(body)"
             }
             return id

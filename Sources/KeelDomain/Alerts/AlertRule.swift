@@ -303,6 +303,8 @@ public struct AlertSoundRecord: Sendable, Hashable, Codable {
     public let formattedValue: String
     public let occurredDuringOutageGap: Bool
     public let outageGapLabel: String?
+    /// `Do Not Disturb` was on: it was noted, and nothing sounded.
+    public let wasSilenced: Bool?
 
     public init(
         timestamp: Date,
@@ -311,7 +313,8 @@ public struct AlertSoundRecord: Sendable, Hashable, Codable {
         value: Double?,
         formattedValue: String,
         occurredDuringOutageGap: Bool = false,
-        outageGapLabel: String? = nil
+        outageGapLabel: String? = nil,
+        wasSilenced: Bool? = nil
     ) {
         self.timestamp = timestamp
         self.tradeDate = tradeDate
@@ -320,6 +323,7 @@ public struct AlertSoundRecord: Sendable, Hashable, Codable {
         self.formattedValue = formattedValue
         self.occurredDuringOutageGap = occurredDuringOutageGap
         self.outageGapLabel = outageGapLabel
+        self.wasSilenced = wasSilenced
     }
 
     public var timeLabelET: String {

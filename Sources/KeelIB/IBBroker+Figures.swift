@@ -22,7 +22,8 @@ extension IBBroker {
 
     /// The first word of a line that is open: its smallest price step and the code of its exchanges.
     func noteVenueCode(_ target: IBSubscriptionTarget, _ code: String) {
-        guard !code.isEmpty else { return }
+        // The map of an option is refused: its bid and its ask come without letters.
+        guard !code.isEmpty, target.wireContract.secType != "OPT" else { return }
         for id in quoteIds(of: target) { quoteLines[id]?.venueCode = code }
         askForLetters(code)
     }

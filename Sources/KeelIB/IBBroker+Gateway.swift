@@ -121,7 +121,7 @@ extension IBBroker: BrokerGatewayControl {
                 case .timedOut: .noAnswer
                 case .unknownName: .unknownName
                 case .noWay: .localNetwork
-                case .connectionClosed, .notConnected, .ioFailure: .endedAtOnce
+                case .connectionClosed, .notConnected, .ioFailure, .ended: .endedAtOnce
                 case .alreadyConnected: nil
                 }
             case .notConnected, .alreadyConnected, .missingTransportFactory, .readOnly, .unusablePlace, .placeInUse: nil

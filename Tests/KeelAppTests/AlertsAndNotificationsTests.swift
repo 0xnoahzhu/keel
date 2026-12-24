@@ -608,6 +608,29 @@ struct AlertsAndNotificationsTests {
         }
     }
 
+    @Test("PRF-alerts-14: the line with Undo is in sight when the last alert of a long list is deleted")
+    func undoInALongList() async throws {
+        try await withApp { app in
+            for index in 0..<30 {
+                try await app.store.addOrReplaceAlertRule(try AlertRule(
+                    id: "long-\(index)", subject: .symbol(try Contract.stock("NVDA")), condition: .priceAbove(300 + Double(index)), createdAt: app.store.clock.now
+                ))
+            }
+            app.openBell(.alerts)
+            app.show()
+            let (popover, tab) = (app.popover, app.popover.alertsTab)
+            #expect(popover.alertsScroll.documentView.map { $0.bounds.height > popover.alertsScroll.bounds.height } == true, "The list is longer than its place.")
+            let last = try #require(tab.alertRows.last { !$0.isHidden && $0.row != nil })
+            last.scrollToVisible(last.bounds)
+            last.deleteButton.onAction?()
+            #expect(await app.wait { tab.note.bar != nil })
+            app.show()
+            let bar = try #require(tab.note.bar)
+            #expect(bar.visibleRect.height >= bar.bounds.height - 0.5 && !bar.isHiddenOrHasHiddenAncestor, "\(bar.visibleRect)")
+            #expect(tab.note.frame.maxY <= popover.alertsScroll.frame.minY + 0.5 || tab.note.frame.minY >= popover.alertsScroll.frame.maxY - 0.5)
+        }
+    }
+
     @Test("The New Alert window gives the keyboard back to the page it was opened from, and the page to the app")
     func keyboardOfWindowAndPage() async throws {
         try await withApp { app in

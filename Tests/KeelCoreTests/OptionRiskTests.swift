@@ -73,6 +73,27 @@ struct OptionRiskTests {
         await store.shutdown()
     }
 
+    @Test("PRF-alerts-9: a risk is told again with the bell of the next trading day, and not at midnight nor at a weekend")
+    func notAtMidnight() async throws {
+        try await withDesk { desk in
+            desk.store.isAppInForeground = false
+            await desk.hold([try desk.call()])
+            try await desk.nvda(at: 187)
+            #expect(desk.risks.count == 1 && desk.riskSounds == 1)
+            let day = EasternWallTime(date: desk.clock.now).calendarDate, next = SessionSchedule.usEquities.nextTradingDay(after: day)
+            func goes(to moment: Date) async throws {
+                desk.clock.advance(by: .seconds(moment.timeIntervalSince(desk.clock.now)))
+                try await desk.nvda(at: 187.1)
+            }
+            try await goes(to: day.addingCalendarDays(1).easternDate(hour: 0, minute: 1))
+            #expect(desk.risks.count == 1 && desk.riskSounds == 1, "midnight")
+            try await goes(to: next.easternDate(hour: 9, minute: 20))
+            #expect(desk.risks.count == 1 && desk.riskSounds == 1, "before the bell")
+            try await goes(to: next.easternDate(hour: 9, minute: 31))
+            #expect(desk.riskSounds == 2, "the next trading day has begun")
+        }
+    }
+
     @Test("A short call that comes near the money is told once, and once more when it is urgent")
     func toldOnceAndOnceMore() async throws {
         try await withDesk { desk in

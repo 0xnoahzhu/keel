@@ -853,10 +853,10 @@ public enum PeekMarketAndNoticeKinds: Sendable {
 
     internal static func buildNotification(
         entry: StoredNotificationEntry,
+        item n: NotificationItem,
         context: PeekBuildContext
     ) -> PeekKindPayload {
-        // INVARIANT R4: Pure read of `entry.item`; never mutates `isUnread` or `NotificationStore`.
-        let n = entry.item
+        // INVARIANT R4: Pure read of the entry; never mutates `isUnread` or `NotificationStore`.
         func factValue(_ key: String) -> String {
             n.facts.first(where: { $0.label == key })?.value ?? ""
         }
@@ -1238,7 +1238,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
         case .fill: levelPrice
         // The premium of an option is no price of the stock; of an alert that sounded several times the last one counts.
         case .priceAlert where levelPrice != nil:
-            n.facts.last { $0.label == "Triggered" || $0.label.hasPrefix("Sound ") }.flatMap { soundedPrice(in: $0.value) }
+            n.facts.last { $0.label == "Triggered" || $0.label.hasPrefix("Sound ") || $0.label.hasPrefix("Silent ") }.flatMap { soundedPrice(in: $0.value) }
         default: nil
         }
         let pxAtMoment = priceTold ?? context.price(chartSym, at: n.timestamp) ?? .nan

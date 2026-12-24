@@ -1021,7 +1021,10 @@ struct AlertEngineTests {
             timestamp: openedAt,
             quotesBySymbol: ["NVDA": Quote(symbol: "NVDA", last: 188.40, previousClose: 178.39, feedKind: .live)]
         )
-        #expect(AlertEvaluator.statusLine(for: gapScan.rules[0], snapshot: postOpenSnap) == "Crossed while Keel was closed")
+        // … as long as nobody knows on which side it stands. Back below its level it says how far it is (`A121`).
+        let opened = AlertEngineState(rules: gapScan.rules).forgettingSides().rules[0]
+        #expect(AlertEvaluator.statusLine(for: opened, snapshot: postOpenSnap) == "Crossed while Keel was closed")
+        #expect(!AlertEvaluator.statusLine(for: gapScan.rules[0], snapshot: postOpenSnap).contains("closed"))
 
         // JSON Codable round-trip of full AlertEngineState:
         let encoded = try JSONEncoder().encode(dndRes.state)

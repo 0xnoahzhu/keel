@@ -5,6 +5,13 @@ import KeelDomain
 // comes back after having been away.
 
 extension MarketHub {
+    // MARK: - Candles That Come Late
+
+    /// IBKR gives this contract's candles without the newest minutes (`2188`): a chart of them says Delayed, as one of a delayed quote does.
+    public func hasLateCandles(_ contract: Contract?) -> Bool { contract.map { lateCandles[$0.id] != nil } ?? false }
+
+    func noteLateCandles(of contract: Contract, _ areLate: Bool) { lateCandles[contract.id] = areLate ? contract.symbol : nil }
+
     // MARK: - The History That Stays Away
 
     /// IBKR says that the farm of its history is not there, and nothing has answered since then: nothing but the trial is asked.

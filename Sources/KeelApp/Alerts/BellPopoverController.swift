@@ -181,7 +181,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         alertsScroll = AlertsScrollColumn(documentView: alertsTab)
         super.init(theme: theme)
         keyboard = coordinator.menus.keyboard
-        [tabs, settingsButton, seeAllButton, markAllButton, note, listScroll, alertsScroll].forEach(addSubview)
+        [tabs, settingsButton, seeAllButton, markAllButton, note, listScroll, alertsScroll, alertsTab.note].forEach(addSubview)
         connect()
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -247,6 +247,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         markAllButton.isHidden = showsAlerts
         note.isHidden = showsAlerts
         alertsScroll.isHidden = !showsAlerts
+        alertsTab.note.isHidden = !showsAlerts
         showChips(model.filterChips, isHidden: showsAlerts)
         if showsAlerts {
             if alertsTab.refresh() {
@@ -265,7 +266,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
             )
         }
         layoutIfChanged([
-            model.tab, tabs.tabs.map(\.title), seeAllButton.title, model.filterChips, markAllButton.title, note.note,
+            model.tab, tabs.tabs.map(\.title), seeAllButton.title, model.filterChips, markAllButton.title, note.note, alertsTab.note.note,
             list.groups, list.emptyLabel.text
         ])
     }
@@ -304,7 +305,9 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
 
         var top = Self.topPadding + 28 + 8
         let bottom = bounds.height - Self.bottomPadding
-        place(alertsScroll, x: 0, y: top, width: width, height: bottom - top)
+        let alertNoteHeight = alertsTab.note.height(forWidth: width)
+        place(alertsTab.note, x: 0, y: top, width: width, height: alertNoteHeight)
+        place(alertsScroll, x: 0, y: top + alertNoteHeight, width: width, height: bottom - top - alertNoteHeight)
         alertsScroll.fit { alertsTab.height(forWidth: $0) }
 
         x = 12

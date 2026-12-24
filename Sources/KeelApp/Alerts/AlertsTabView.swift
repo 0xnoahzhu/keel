@@ -11,6 +11,7 @@ final class AlertsTabView: AlertsSurfaceView {
     private let coordinator: AlertsCoordinator
     private var model: NotificationsViewModel { coordinator.notifications }
 
+    /// The popover shows it above this column: what scrolls would take the only way back out of sight (`A121`).
     let note: AlertsNoteStripView
     let statusLabel: AlertsTextView
     private let alertsTitle: AlertsTextView
@@ -45,7 +46,7 @@ final class AlertsTabView: AlertsSurfaceView {
         quietButton = KeelPullDownButton(title: "", size: .small, theme: theme)
         footerLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .mutedOnGlass, wraps: true, theme: theme)
         super.init(theme: theme)
-        [note, statusLabel, alertsTitle, alertsBadge, symbolChip, addButton, alertsEmptyLabel, risksTitle, risksBadge,
+        [statusLabel, alertsTitle, alertsBadge, symbolChip, addButton, alertsEmptyLabel, risksTitle, risksBadge,
          risksEmptyLabel, quietTitle, quietButton, footerLabel].forEach(addSubview)
 
         addButton.onAction = { [weak self] in
@@ -103,7 +104,8 @@ final class AlertsTabView: AlertsSurfaceView {
 
         let risks = model.riskRows
         risksTitle.text = model.risksTitle
-        risksBadge.style = .neutralCount(KeelFormat.integer(risks.count))
+        risksBadge.isHidden = model.riskCountText == nil
+        risksBadge.style = .neutralCount(model.riskCountText ?? "")
         reuse(&riskRows, count: risks.count) { PositionRiskRowView(theme: self.theme) }
         for (view, risk) in zip(riskRows, risks) {
             connect(view, to: risk)
@@ -117,7 +119,7 @@ final class AlertsTabView: AlertsSurfaceView {
         quietButton.setAccessibilityLabel("\(model.quietTitle): \(quietButton.title)")
         footerLabel.text = model.alertsFooter
         return layoutIfChanged([
-            rows, risks, model.levelEditor, note.note, statusLabel.text, alertsTitle.text, model.alertCountText,
+            rows, risks, model.levelEditor, model.riskCountText, statusLabel.text, alertsTitle.text, model.alertCountText,
             model.alertSymbolChip, addButton.title, alertsEmptyLabel.text, risksTitle.text, risksEmptyLabel.text,
             quietTitle.text, quietButton.title, footerLabel.text
         ])
@@ -224,10 +226,6 @@ final class AlertsTabView: AlertsSurfaceView {
 
     private func arrange(width: CGFloat, place: (NSView, CGRect) -> Void) -> CGFloat {
         var top: CGFloat = 0
-        let noteHeight = note.height(forWidth: width)
-        place(note, CGRect(x: 0, y: top, width: width, height: noteHeight))
-        top += noteHeight
-
         func text(_ label: AlertsTextView, above: CGFloat, below: CGFloat) {
             let height = label.height(forWidth: width - 32)
             guard height > 0 else {

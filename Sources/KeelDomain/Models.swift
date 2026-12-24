@@ -221,10 +221,13 @@ public struct AlertedLevel: Sendable, Hashable, Codable {
     public let price: Double
     /// The option whose own price the alert watched; `nil` for a price of the stock.
     public let optionContract: Contract?
+    /// The trade date on which the price was there; `nil` when it is the one of the notice.
+    public let tradeDate: TradeDate?
 
-    public init(price: Double, optionContract: Contract? = nil) {
+    public init(price: Double, optionContract: Contract? = nil, tradeDate: TradeDate? = nil) {
         self.price = price
         self.optionContract = optionContract
+        self.tradeDate = tradeDate
     }
 }
 
@@ -388,6 +391,15 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
             order: try? container.decodeIfPresent(OrderNotice.self, forKey: .order),
             brokerWrote: try? container.decodeIfPresent(BrokerPart.self, forKey: .brokerWrote),
             interruptions: (try? container.decodeIfPresent([DateInterval].self, forKey: .interruptions)) ?? []
+        )
+    }
+
+    /// The same entry with another text.
+    public func saying(_ newBody: String) -> NotificationItem {
+        NotificationItem(
+            id: id, timestamp: timestamp, kind: kind, symbol: symbol, title: title, body: newBody, lead: lead, actionGuidance: actionGuidance,
+            destination: destination, actionLabel: actionLabel, facts: facts, needsAction: needsAction, isUnread: isUnread,
+            alertedLevel: alertedLevel, order: order, brokerWrote: brokerWrote, interruptions: interruptions
         )
     }
 

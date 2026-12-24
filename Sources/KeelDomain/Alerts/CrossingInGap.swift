@@ -73,7 +73,9 @@ extension MissedAlertScanner {
             actionLabel: isOne ? "Show \(first.symbol) Chart" : "",
             facts: [NotificationFact(label: "Gap", value: windowText)] + crossings.map { NotificationFact(label: $0.symbol, value: $0.descriptionClause) },
             needsAction: false,
-            isUnread: true
+            isUnread: true,
+            // The little curve is of the day of the crossing, not of the one it was told on (`A121`).
+            alertedLevel: isOne && first.crossingPrice > 0 ? AlertedLevel(price: first.crossingPrice, tradeDate: first.tradeDate) : nil
         )
     }
 

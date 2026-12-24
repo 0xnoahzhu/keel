@@ -68,6 +68,10 @@ public final class OptionChainViewController: NSViewController {
     /// The contract that the chain and the preview panel both stand on.
     private var sharedContractId: String?
     private var comboPreviewTask: Task<Void, Never>?
+    private var isPreviewResting = false
+    /// A template was chosen and nothing was asked for it yet: its legs still wait for a price.
+    private var isPreviewDueAtOnce = false
+    private static let secondsClicksRest: TimeInterval = 0.3
     private var activeContractMenuState: (strike: Double, right: OptionRight, items: [OptionContractMenuItem])?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
@@ -358,20 +362,32 @@ public final class OptionChainViewController: NSViewController {
 
     /// The question of this strategy that is on its way already, or a new one.
     private func askForComboPreview() async {
-        scheduleComboPreviewIfNeeded()
+        scheduleComboPreviewIfNeeded(atOnce: true)
         await comboPreviewTask?.value
     }
 
-    private func scheduleComboPreviewIfNeeded() {
+    /// The strategy is the person's own from now on, and no template that waits for its prices.
+    private func legsWereClicked() {
+        isPreviewDueAtOnce = false
+        scheduleComboPreviewIfNeeded()
+    }
+
+    /// Every click changes the strategy, and only where the clicks rest is it one that somebody wants to see: until then none asks.
+    /// - Parameter atOnce: for a template, which is a whole strategy with one click.
+    private func scheduleComboPreviewIfNeeded(atOnce: Bool = false) {
         guard store.isStarted, let subject = viewModel.builder.previewSubject else { return }
+        let atOnce = atOnce || isPreviewDueAtOnce
         let key = "\(subject.draft.contract.symbol):\(subject.legs.map { "\($0.mergeKey)=\($0.quantity)" }.joined(separator: ","))"
-        guard activePreviewKey != key else { return }
+        guard activePreviewKey != key || (atOnce && isPreviewResting) else { return }
         if let refusedPreview, refusedPreview.key == key,
            store.clock.now.timeIntervalSince(refusedPreview.at) < Self.secondsUntilPreviewIsAskedAgain { return }
         comboPreviewTask?.cancel()
         activePreviewKey = key
-        comboPreviewTask = Task { @MainActor [weak self] in
+        (isPreviewResting, isPreviewDueAtOnce) = (!atOnce, false)
+        comboPreviewTask = Task { @MainActor [weak self, clock = store.clock] in
+            if !atOnce { guard (try? await clock.sleep(seconds: Self.secondsClicksRest)) != nil else { return } }
             guard let self, !Task.isCancelled, self.store.isStarted else { return }
+            self.isPreviewResting = false
             defer {
                 if self.activePreviewKey == key {
                     self.activePreviewKey = nil
@@ -439,7 +455,7 @@ public final class OptionChainViewController: NSViewController {
         if !ok { sayWhyNoLeg(strike: strike, right: right) }
         if ok {
             syncViews()
-            scheduleComboPreviewIfNeeded()
+            legsWereClicked()
         } else {
             // The cursor went there all the same: `B` and `S` trade the contract under it.
             syncViews()
@@ -450,12 +466,13 @@ public final class OptionChainViewController: NSViewController {
     public func addStockLeg(_ side: OrderSide) {
         viewModel.addShares(side)
         syncViews()
-        scheduleComboPreviewIfNeeded()
+        legsWereClicked()
     }
 
     @discardableResult
     public func applyStrategyTemplate(_ templateId: StrategyTemplateId) async -> Bool {
         guard let note = viewModel.builder.apply(templateId) else { return false }
+        isPreviewDueAtOnce = true
         let sym = viewModel.environment.underlying.symbol
         await store.record(note, symbol: sym) { [weak self] previousDraft in
             guard let self else { return }
@@ -745,28 +762,28 @@ public final class OptionChainViewController: NSViewController {
             guard let self else { return }
             if self.viewModel.builder.flip(legId) {
                 self.syncViews()
-                self.scheduleComboPreviewIfNeeded()
+                self.legsWereClicked()
             }
         }
         strategyBuilderView.onIncreaseLeg = { [weak self] legId in
             guard let self else { return }
             if self.viewModel.builder.increase(legId) {
                 self.syncViews()
-                self.scheduleComboPreviewIfNeeded()
+                self.legsWereClicked()
             }
         }
         strategyBuilderView.onDecreaseLeg = { [weak self] legId in
             guard let self else { return }
             if self.viewModel.builder.decrease(legId) {
                 self.syncViews()
-                self.scheduleComboPreviewIfNeeded()
+                self.legsWereClicked()
             }
         }
         strategyBuilderView.onRemoveLeg = { [weak self] legId in
             guard let self else { return }
             if self.viewModel.builder.remove(legId) {
                 self.syncViews()
-                self.scheduleComboPreviewIfNeeded()
+                self.legsWereClicked()
             }
         }
         strategyBuilderView.onHoverPayoffX = { [weak self] x, box in

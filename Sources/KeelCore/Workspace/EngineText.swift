@@ -380,7 +380,7 @@ public struct EngineText: Sendable, Hashable {
         // Also what was written down before: the number of the account is masked everywhere outside of Settings.
         let fact = NotificationFact(label: written.label, value: AccountNumber.masked(in: written.value))
         guard localizer.language != .english else { return fact }
-        let label = translated(fact.label, from: ["notifications.fact.sound"] + Self.factLabelKeys) ?? fact.label
+        let label = translated(fact.label, from: ["notifications.fact.sound", "notifications.fact.silent"] + Self.factLabelKeys) ?? fact.label
         let value: String
         switch fact.label {
         case "Alert":
@@ -397,7 +397,7 @@ public struct EngineText: Sendable, Hashable {
             value = parts.enumerated().map { $0.offset == 0 && parts.count > 1 ? phrases.line($0.element) : phrases.reason($0.element) }
                 .joined(separator: " \u{00B7} ")
         default:
-            let isSound = fact.label == "Triggered" || fact.label.hasPrefix("Sound ")
+            let isSound = fact.label == "Triggered" || fact.label.hasPrefix("Sound ") || fact.label.hasPrefix("Silent ")
             value = translated(fact.value, from: Self.factValueKeys + (isSound ? ["notifications.fact.eventAt"] : []) + Self.missedClauseKeys)
                 ?? TradingPhrases(localizer: localizer, today: today).line(fact.value)
         }
@@ -560,6 +560,11 @@ public struct EngineText: Sendable, Hashable {
         let moment = explained(value)
         guard moment == value, let space = value.firstIndex(of: " ") else { return moment }
         let first = String(value[..<space])
+        // "Dec 22 2:04 PM", an end of a stretch that was longer than a week.
+        let words = value.split(separator: " ")
+        if words.count == 4, words[1].allSatisfy(\.isNumber) {
+            return "\(dayNames.translated(words.prefix(2).joined(separator: " "))) \(words.suffix(2).joined(separator: " "))"
+        }
         let named = dayNames.translated(first)
         return named == first ? value : named + String(value[space...])
     }
@@ -599,9 +604,9 @@ public struct EngineText: Sendable, Hashable {
         "optionsRegularOnly", "outsideHours", "waitingForLive", "startsIn",
         "timesAgainAfter", "timesQuietUntil", "timesWatching",
         "soundedAgainFrom", "soundedAgainAfter", "soundedQuietUntil", "soundedWatching",
-        "crossedWhileClosed", "aboveNow", "belowNow",
+        "crossedWhileClosed", "crossedSoundsAfter", "aboveNow", "belowNow", "trueAlready",
         "aboveMarketDelayed", "belowMarketDelayed", "aboveMarket", "belowMarket",
-        "watchingDelayed", "watching", "notLookedUp", "noHistory", "keelWaits", "optionNotChecked"
+        "watchingDelayed", "watching", "notLookedUp", "noHistory", "keelWaits", "optionNotChecked", "notChecked"
     ].map { "alerts.status.\($0)" }
 
     static let rearmKeys: [String] = [
@@ -634,6 +639,8 @@ public struct EngineText: Sendable, Hashable {
     static let missedBodyKeys: [String] = ["closed", "down", "away"].map { "notifications.missed.\($0).body" }
 
     static let missedClauseKeys: [String] = [
+        "pnlRose", "pnlFell", "lost", "cost", "stop", "headlines", "headline",
+        "pnlRoseOn", "pnlFellOn", "lostOn", "costOn", "stopOn",
         "rose", "fell", "crossed", "entered", "wasUp", "wasDown", "reminder",
         "roseOn", "fellOn", "crossedOn", "enteredOn", "wasUpOn", "wasDownOn"
     ]

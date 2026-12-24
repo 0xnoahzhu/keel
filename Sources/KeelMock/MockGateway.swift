@@ -656,13 +656,16 @@ public actor MockGateway {
     ///
     /// `withoutHistory`: the text names the farm of the history as missing, as the real Gateway did on 2026-12-24. Until `setHistoryFarm`
     /// brings it back no question for history is answered, and nothing comes over a running series.
-    public func restoreServer(keepingData: Bool, withoutHistory: Bool = false) {
+    ///
+    /// `tellsLines`: whether a line that was kept says once where it stands. Without it, it is silent until something moves.
+    public func restoreServer(keepingData: Bool, withoutHistory: Bool = false, tellsLines: Bool = true) {
         isServerLost = false
         if withoutHistory { losesHistory() }
         let farms = Self.namesOfFarms(withoutHistory: withoutHistory)
         for id in sessions.keys.sorted() {
             if keepingData {
                 refuse(id, -1, 1102, "Connectivity between IBKR and Trader Workstation has been restored - data maintained.\(farms)")
+                if tellsLines { tellWhatStands(to: id) }
             } else {
                 sessions[id]?.quotes = [:]
                 sessions[id]?.depths = [:]
@@ -678,6 +681,14 @@ public actor MockGateway {
         carryOut(untold)
         untold = []
         timePassed()
+    }
+
+    /// A line that was kept says once where its instrument stands now, a pause of its trading included: nobody asks for it again.
+    private func tellWhatStands(to id: Int) {
+        guard !hasCompetitor, !isPriceFarmLost else { return }
+        for (reqId, line) in (sessions[id]?.quotes ?? [:]).sorted(by: { $0.key < $1.key }) {
+            sendQuote(reqId, line, to: id, parts: [.book, .trade])
+        }
     }
 
     /// The nightly restart: every connection closes, new ones are refused until `timing.restart` is over, and finished orders have

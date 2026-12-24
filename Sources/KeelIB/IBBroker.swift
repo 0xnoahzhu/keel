@@ -257,6 +257,8 @@ public actor IBBroker: KeelBroker {
     var borrowFees: [String: (day: TradeDate, percent: Double?)] = [:]
     /// The letters of the exchanges, by the code of their map (`A92`).
     var venueLetters: [String: VenueLetters] = [:]
+    /// The numbers of the contracts whose newest candles IBKR holds back (`2188`).
+    var lateCandles: Set<Int32> = []
     /// The listings whose facts are open: their lines carry more.
     var symbolsWithOpenFacts: Set<String> = []
     /// This Gateway does not know a tick of an auction or of a fund's value. Nobody asks for them again.

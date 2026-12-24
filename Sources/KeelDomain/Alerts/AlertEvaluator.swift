@@ -561,6 +561,10 @@ public enum AlertEvaluator: Sendable {
         var level: [Double] = []
         /// When the bar that was measured closed.
         var barEnd: Date?
+        /// Whether the present value is past its level, for the kinds whose `isMet` is the crossing itself (`A121`).
+        var isPast: Bool?
+
+        var isPastNow: Bool { isPast ?? isMet }
     }
 
     /// How long after the end of a bar its hours still count as now: a bar that closes at 4:00 PM is one of the regular session.
@@ -901,7 +905,8 @@ public enum AlertEvaluator: Sendable {
                         value: probe.currentValue,
                         formattedValue: probe.formattedValue,
                         occurredDuringOutageGap: outageGapLabel != nil,
-                        outageGapLabel: outageGapLabel
+                        outageGapLabel: outageGapLabel,
+                        wasSilenced: dndActive ? true : nil
                     )
                     var nextSounds = rule.sounds
                     nextSounds.append(soundRec)
@@ -1447,8 +1452,10 @@ public enum AlertEvaluator: Sendable {
             }
         }
 
+        // Only as long as it has to go back first: an alert that watches again says how far it is (`A121`).
         if let missed = rule.missedWhileClosedSummary, !missed.isEmpty {
-            return "Crossed while Keel was closed"
+            if !rule.isArmed, hasState(rule.condition.kind) { return "Crossed while Keel was closed. Sounds after \(probe.dipPhrase)." }
+            if !rule.watch.knowsSide || !hasState(rule.condition.kind) { return "Crossed while Keel was closed" }
         }
 
         if let level = effectiveChartLevelPrice(for: rule, snapshot: snapshot),
@@ -1469,6 +1476,11 @@ public enum AlertEvaluator: Sendable {
             return distStr
         }
 
+        // It cannot sound before it has gone back, and nothing else in the row says so (`A121`).
+        if hasState(rule.condition.kind), probe.isEvaluatable, probe.isPast ?? (!rule.isArmed && probe.isMet) {
+            return "On \u{00B7} True already. Sounds after \(probe.dipPhrase)."
+        }
+
         if probe.isDelayedFeed {
             return "Watching \u{00B7} Delayed 15 min"
         }
@@ -1481,7 +1493,7 @@ public enum AlertEvaluator: Sendable {
         for rule: AlertRule, snapshot: AlertMarketSnapshot, fastMoveWindows: [String: FastMoveWindow] = [:], catalog: AlertKindCatalog = .shared
     ) -> String? {
         let kind = rule.condition.kind
-        guard hasSide(kind), kind != .haltedOrResumed, !measuresDayExtreme(kind) || kind == .pullbackFromHigh || kind == .bounceFromLow else { return nil }
+        guard hasState(kind) else { return nil }
         let schedule = scheduleForRule(rule, fallback: snapshot.schedule)
         let wall = EasternWallTime(date: snapshot.timestamp)
         let probe = probeCondition(
@@ -1489,7 +1501,7 @@ public enum AlertEvaluator: Sendable {
             currentSession: schedule.session(wallTime: wall), wallNow: wall, ruleSchedule: schedule, snapshot: snapshot,
             fastMoveWindows: fastMoveWindows, catalog: catalog
         )
-        guard probe.isEvaluatable, probe.isMet else { return nil }
+        guard probe.isEvaluatable, probe.isPastNow else { return nil }
         if [.risesAbove, .fallsBelow, .bidRisesAbove, .askFallsBelow].contains(kind), let level = rule.condition.parameters.number(for: .value) {
             return AlertSentences.beyondNow(
                 rule.subject.underlyingSymbol ?? "", level: level,
@@ -2162,7 +2174,8 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineCount: 0,
                 isDelayedFeed: false,
                 indicatorRearmedSinceLastTrigger: rearmedInPriorBars,
-                barEnd: barEnd
+                barEnd: barEnd,
+                isPast: up ? curr > threshold : curr < threshold
             )
 
         case .macd:
@@ -2200,7 +2213,8 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineCount: 0,
                 isDelayedFeed: false,
                 indicatorRearmedSinceLastTrigger: rearmedInPriorBars,
-                barEnd: barEnd
+                barEnd: barEnd,
+                isPast: up ? curr.dif > curr.dea : curr.dif < curr.dea
             )
 
         case .bollinger:
@@ -2247,7 +2261,8 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineCount: 0,
                 isDelayedFeed: false,
                 indicatorRearmedSinceLastTrigger: rearmedInPriorBars,
-                barEnd: barEnd
+                barEnd: barEnd,
+                isPast: met
             )
 
         case .kdj:
@@ -2285,7 +2300,8 @@ public enum AlertEvaluator: Sendable {
                 matchedHeadlineCount: 0,
                 isDelayedFeed: false,
                 indicatorRearmedSinceLastTrigger: rearmedInPriorBars,
-                barEnd: barEnd
+                barEnd: barEnd,
+                isPast: up ? curr.k > curr.d : curr.k < curr.d
             )
 
         case .backToMyCost:
@@ -2838,7 +2854,7 @@ public enum AlertEvaluator: Sendable {
 
         let soundHistoryFacts: [NotificationFact] = todaySounds.enumerated().map { index, rec in
             NotificationFact(
-                label: todaySounds.count == 1 ? "Triggered" : "Sound \(index + 1)",
+                label: todaySounds.count == 1 ? "Triggered" : "\(rec.wasSilenced == true ? "Silent" : "Sound") \(index + 1)",
                 value: AlertSentences.fact(of: rec, kind: rule.condition.kind)
             )
         }

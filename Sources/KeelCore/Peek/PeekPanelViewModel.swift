@@ -403,6 +403,8 @@ internal struct PeekBuildContext: Sendable {
     var dilutedCost: DilutedCostViewModel?
     /// Why a symbol has no price of this moment (`A94`); empty in a replay and without a connection.
     var priceReasons: [String: PriceReason] = [:]
+    /// The symbols whose candles come late: their chart is as old as one of a delayed quote.
+    var lateCandles: Set<String> = []
     /// The prices of the positions in the preview stand still, and so does what is reckoned from them.
     var isPositionStanding = false
 
@@ -432,7 +434,7 @@ internal struct PeekBuildContext: Sendable {
             halted.sessionTooltip = localizer.haltedHelp(symbol)
             return halted
         }
-        if clock.isLive, !isDisconnected, quote.hasPrice, quote.feedKind.isDelayed, !quote.feedKind.isFrozen {
+        if clock.isLive, !isDisconnected, quote.hasPrice, quote.feedKind.isDelayed || lateCandles.contains(symbol), !quote.feedKind.isFrozen {
             var delayed = column
             delayed.isFrozen = true
             delayed.sessionLabel = localizer.string("phrase.delayed")
@@ -1500,6 +1502,7 @@ extension KeelStore {
             arePositionsKnown: arePositionsKnown || !connectionState.isConnected || replayEngine.isReplaying,
             dilutedCost: previewed.flatMap(dilutedCostViewModel),
             priceReasons: peekPriceReasons(of: marketData),
+            lateCandles: Set(market.lateCandles.values),
             isPositionStanding: standingOfAll(posRows.filter { shownPositionIds.contains($0.id) }) != nil
         )
 
@@ -1550,7 +1553,7 @@ extension KeelStore {
             payload = PeekMarketAndNoticeKinds.buildOptionContract(contract: contract, context: context)
         case .notification(let id, let fallbackSym):
             if let entry = notificationEntries.first(where: { $0.id == id }) {
-                payload = PeekMarketAndNoticeKinds.buildNotification(entry: entry, context: context)
+                payload = PeekMarketAndNoticeKinds.buildNotification(entry: entry, item: asItIsNow(entry.item), context: context)
             } else {
                 payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym, context: context)
             }

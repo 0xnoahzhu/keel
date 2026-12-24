@@ -4,7 +4,7 @@ A picture shows how a page looks, a test of a view model shows that a value is r
 
 It opens a copy of the app built in this folder: the real app with its real event loop, on the simulated market. Keel itself opens with IB Gateway and nothing else (A112); `open.sh` gives such a copy `KEEL_TEST_SIMULATED=1`, which counts only beside `KEEL_HAND`. Its windows are transparent, it never becomes active, and the clipboard, the sounds, the notifications, the picture in the Dock, Touch ID and file panels are stand-ins that print what the app asked for. Its data lies in `.build/hand/run/NAME/`. Several copies with different names can run at once. This is the one exception from Rule 15 (nothing shows up on the owner's screen).
 
-    zsh docs/dev/hand/prepare.sh            after every build you want to try (two seconds; it takes the debug build of this folder)
+    zsh docs/dev/hand/prepare.sh            after every build you want to try (two seconds; it takes the debug build of this folder, and builds the mock gateway from the same source)
     zsh docs/dev/hand/open.sh NAME new      opens a hidden copy with an empty data folder (without "new" it keeps the data of its last run)
     zsh docs/dev/hand/open.sh NAME new chinese     the same, macOS set to Simplified Chinese
     zsh docs/dev/hand/open.sh NAME new long        the same on a test market: NVDA Jan 15 with 165 strikes, one held and one ordered far away
@@ -31,7 +31,7 @@ After a start with `away`, `silent`, `servers` or `euro` the item for the connec
 - Look at the other side after every page: `messages` (what came in; "changing: 0" while reading only), `orders`, `faults` (what the mock could not read, the rules of IB that Keel broke, what was refused otherwise). The first two lists of `faults` stay empty.
 - The market is the same every time. It has 19 stocks and funds with options and 4 indexes; everything else does not exist there. A day does not end in it: what crosses 8:00 PM keeps the figures of the day before.
 - `quit.sh mock-1 stay` leaves the mock gateway there for a quarter of an hour: `open.sh mock-1 rehearse orders` without `new` opens Keel again on the same orders, at the time that has gone on meanwhile (A95). `quit.sh mock-1` ends it.
-- `quit.sh` ends both. The program is `KeelRehearsal` (`Tests/KeelRehearsal`), copied by `prepare.sh`; it listens on 127.0.0.1 at a port that macOS picks and ends with the app.
+- `quit.sh` ends both. The program is `KeelRehearsal` (`Tests/KeelRehearsal`), built from the source of this folder and copied by `prepare.sh` (`rehearsal.sh`), which says so when it could not build it, or when the app is older than the source; it listens on 127.0.0.1 at a port that macOS picks and ends with the app.
 
 ## A copy on a real IB Gateway
 For the coordinator alone and for the trial of `docs/dev/HOOKUP.md`; the sessions that build the steps never open one.

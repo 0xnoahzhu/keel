@@ -67,9 +67,13 @@ struct OutageFindings: Equatable {
     var alerts: Alerts
     /// Alerts that came true while nobody watched.
     var alertsCameTrue: Int
+    /// Alerts on something that no history tells, so that nobody knows what they missed (`A121`).
+    var alertsNotChecked = 0
 
     /// Everything has been looked through, and nothing was found.
-    var isNothing: Bool { bars == 0 && fills == 0 && fillsWereRead && alerts == .lookedUp && alertsCameTrue == 0 }
+    var isNothing: Bool {
+        bars == 0 && fills == 0 && fillsWereRead && alerts == .lookedUp && alertsCameTrue == 0 && alertsNotChecked == 0
+    }
 }
 
 extension KeelStore {
@@ -249,7 +253,8 @@ extension KeelStore {
         return OutageFindings(
             bars: recovery.backfilledBarsCount, fills: recovery.missedFillsCount, fillsWereRead: recovery.fillsWereRead,
             alerts: alertWatch.gap != nil || alertWatch.search != nil ? .beingLookedUp : owed ? .notLookedUp : .lookedUp,
-            alertsCameTrue: alertWatch.cameTrueInOutage.union(sounded.map(\.id)).count
+            alertsCameTrue: alertWatch.cameTrueInOutage.union(sounded.map(\.id)).count,
+            alertsNotChecked: alertsNotChecked(since: recovery.lostAt)
         )
     }
 
@@ -281,6 +286,9 @@ extension KeelStore {
         if !found.fillsWereRead { parts.append(localizer.string("outage.fillsNotRead")) }
         if found.alertsCameTrue > 0 {
             parts.append(localizer.counted(found.alertsCameTrue, one: "outage.alert", many: "outage.alerts"))
+        }
+        if found.alertsNotChecked > 0 {
+            parts.append(localizer.counted(found.alertsNotChecked, one: "outage.alertNotChecked", many: "outage.alertsNotChecked"))
         }
         switch found.alerts {
         case .beingLookedUp: parts.append(localizer.string("outage.lookingUp"))

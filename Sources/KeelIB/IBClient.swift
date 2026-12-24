@@ -2471,6 +2471,7 @@ public actor IBClient {
             return
         } catch {
             if generation == connectionGeneration {
+                if case IBTransportError.ended(let code) = error { logbook.systemError = code }
                 await handleUnexpectedTransportEnd(
                     reason: .transportFailed(String(describing: error))
                 )
@@ -2838,12 +2839,12 @@ public actor IBClient {
 
     private func handleErrorMessage(_ event: IBErrorMessageEvent, generation: UInt64) async {
         let classified = IBErrorClassifier.classify(event)
-        log.write(.error, String(classified.code), ([
+        if !logbook.isEmptyEarlyHour(classified) { log.write(.error, String(classified.code), ([
             "code": classified.code, "text": classified.message, "about": event.id == IBWireSentinels.noValidId ? nil : event.id,
             "question": logbook.questions.open(.request(event.id)) ?? logbook.questions.open(.order(event.id)),
             "madeOfIt": String(describing: classified.category), "severity": String(describing: classified.severity),
             "isNotice": classified.isNonFailingNotice, "reject": classified.advancedOrderRejectJson, "connection": logbook.connection
-        ] as LogFields).with(logbook.questions.subject(of: event.id)), atMostPerMinute: 60, per: "\(classified.code)")
+        ] as LogFields).with(logbook.questions.subject(of: event.id)), atMostPerMinute: 60, per: "\(classified.code)") }
         logbook.refused(classified, now: clock.now)
         emit(.classifiedError(classified))
         if classified.category == .maxMessageRateExceeded { return await tooManyMessages(classified) }

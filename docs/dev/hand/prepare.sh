@@ -14,9 +14,7 @@ D=$(readlink $H/run)/_app; mkdir -p $D
 for f in $H/run/*/pid(N); do kill -0 $(<$f) 2>/dev/null && { print "${f:h:t} is still open: quit.sh ${f:h:t}" >&2; exit 1 }; done
 if (( $# )); then rm -rf $D/Keel.app; ditto $1 $D/Keel.app
 else zsh $R/scripts/make-app.sh --output $D/Keel.app --bin-dir ${KEEL_BIN_DIR:-$R/.build/debug} > $H/make-app.log 2>&1 || { tail -5 $H/make-app.log >&2; exit 1 }; fi
-if [[ -x ${KEEL_BIN_DIR:-$R/.build/debug}/KeelRehearsal ]]; then   # the mock gateway of a rehearsal, a program beside the app
-  rm -f $D/KeelRehearsal; ditto ${KEEL_BIN_DIR:-$R/.build/debug}/KeelRehearsal $D/KeelRehearsal
-fi
+zsh ${0:A:h}/rehearsal.sh "${1:-}" $D
 P=$D/Keel.app/Contents/Info.plist
 /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" $P 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier app.nevorix.keel.probe" $P

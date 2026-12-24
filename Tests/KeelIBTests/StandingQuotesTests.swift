@@ -39,7 +39,7 @@ struct StandingQuotesTests {
         // IB Gateway is there, and only IBKR is away (A117).
         #expect(hub.quote(Self.apple).value?.standstill == QuoteStanding(since: toldAt, reason: .servers))
 
-        await rig.gateway.restoreServer(keepingData: true)
+        await rig.gateway.restoreServer(keepingData: true, tellsLines: false)
         try await rig.until("it is back") { hub.connectionState.isConnected }
         await hub.linesAnswered()
         #expect(hub.quote(Self.apple).value?.standstill == QuoteStanding(since: toldAt, reason: .notYet), "Nothing new has come.")

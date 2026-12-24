@@ -105,23 +105,84 @@ extension KeelStore {
 
     // MARK: - What Nobody Can Look Up
 
-    /// IBKR has no candles of the price of an option: what happened to it in a stretch without a connection is not known.
-    func noteOptionsNotChecked(_ rules: [AlertRule], in stretch: AlertWatching.Stretch) {
+    /// No history tells the price of an option, a halt, a bid or the profit of a position: what happened to it in a stretch without a
+    /// connection is not known. IBKR has the headlines, when it answers (`A121`).
+    func noteNotChecked(_ stretch: AlertWatching.Stretch) {
         guard stretch.why != .closed else { return }
-        for rule in rules where [.optionPriceAbove, .optionPriceBelow].contains(rule.condition.kind) {
-            alertWatch.optionsNotChecked[rule.id] = stretch
-        }
+        // The headlines can be asked for: `tellMissedHeadlines`.
+        for rule in stretch.rules where rule.isEnabled && rule.condition.kind != .newHeadline
+            && MissedAlertScanner.leavesOpen(rule, from: stretch.start, to: stretch.end) { alertWatch.notChecked[rule.id] = stretch }
     }
 
-    /// `Watching. Not checked 1:40 to 1:52 PM: IBKR has no history of an option\u{2019}s price`, on the trade date of that stretch.
-    func optionNotCheckedStatus(_ rule: AlertRule) -> String? {
-        guard rule.isEnabled, let stretch = alertWatch.optionsNotChecked[rule.id],
+    /// The alerts of which nobody knows what they missed in the outage that ended last. That stays so when one of them has sounded since,
+    /// was changed or is off.
+    func alertsNotChecked(since lostAt: Date) -> Int {
+        alertWatch.notChecked.values.count { $0.why == .outage && $0.end >= lostAt }
+    }
+
+    private func notCheckedStretch(of rule: AlertRule) -> AlertWatching.Stretch? {
+        guard rule.isEnabled, let stretch = alertWatch.notChecked[rule.id],
+              stretch.rules.contains(where: { $0.id == rule.id && Self.isSame($0, rule) }) else { return nil }
+        return stretch
+    }
+
+    /// `Watching. Not checked 1:40 to 1:52 PM: IBKR has no history of an option\u{2019}s price`, on the trade date of that stretch. Of
+    /// everything else the first two sentences.
+    func notCheckedStatus(_ rule: AlertRule) -> String? {
+        guard let stretch = notCheckedStretch(of: rule),
               SessionSchedule.usEquities.tradeDate(at: stretch.end) == SessionSchedule.usEquities.tradeDate(at: clock.now),
               rule.lastSound.map({ $0.timestamp < stretch.end }) ?? true else { return nil }
         let (first, last) = (EasternWallTime(date: stretch.start).timeLabel, EasternWallTime(date: stretch.end).timeLabel)
         // Less than a minute has one time, not two that are the same.
         let isMoment = first == last && stretch.end.timeIntervalSince(stretch.start) < 60
-        return Self.optionNotCheckedStatus(isMoment ? last : MissedAlertScanner.formatGapWindow(from: stretch.start, to: stretch.end))
+        let window = isMoment ? last : MissedAlertScanner.formatGapWindow(from: stretch.start, to: stretch.end)
+        return [.optionPriceAbove, .optionPriceBelow].contains(rule.condition.kind) ? Self.optionNotCheckedStatus(window)
+            : "Watching. Not checked \(window)"
+    }
+
+    // MARK: - Headlines of an Outage
+
+    /// Asks for the headlines that came while the line was away, and tells the alerts that waited for one in an entry of their own.
+    func tellMissedHeadlines(of stretch: AlertWatching.Stretch) async {
+        guard stretch.why != .closed else { return }
+        let rules = stretch.rules.filter { rule in
+            rule.isEnabled && rule.condition.kind == .newHeadline
+                && alertEngineState.rules.contains { $0.id == rule.id && $0.isEnabled && Self.isSame($0, rule) }
+        }
+        guard !rules.isEmpty else { return }
+        let found = await headlines(for: rules)
+        for rule in rules where rule.subject.underlyingSymbol.map({ found[$0] == nil }) ?? true
+            && MissedAlertScanner.leavesOpen(rule, from: stretch.start, to: stretch.end) { alertWatch.notChecked[rule.id] = stretch }
+        let missed = missedHeadlines(found, of: rules, in: stretch)
+        guard !missed.isEmpty else { return tradingDidChange() }
+        if stretch.why == .outage { alertWatch.cameTrueInOutage.formUnion(missed.map(\.alertId)) }
+        await keepMissedEntry(missed, in: stretch, account: nil, isLater: false, suffix: "-headlines")
+    }
+
+    /// The newest headlines of the symbols whose alerts wait for one.
+    private func headlines(for rules: [AlertRule]) async -> [String: [NewsHeadline]] {
+        var found: [String: [NewsHeadline]] = [:]
+        let symbols = rules.filter { $0.isEnabled && $0.condition.kind == .newHeadline }.compactMap(\.subject.underlyingSymbol)
+        for symbol in Set(symbols).sorted() {
+            found[symbol] = await log.attempt("headlines for an alert") { try await broker.headlines(symbol: symbol, limit: 50) }
+        }
+        return found
+    }
+
+    /// The first headline of each alert that came while nobody listened. They are not told once more when the line brings them late.
+    private func missedHeadlines(
+        _ headlines: [String: [NewsHeadline]], of rules: [AlertRule], in stretch: AlertWatching.Stretch
+    ) -> [MissedAlertCrossing] {
+        rules.compactMap { rule in
+            guard let symbol = rule.subject.underlyingSymbol, let known = headlines[symbol],
+                  let present = alertEngineState.rules.first(where: { $0.id == rule.id }) else { return nil }
+            let fresh = known.map {
+                AlertHeadlineEvent(id: $0.id, symbol: symbol, provider: $0.providerCode, headline: $0.headline, timestamp: $0.timestamp)
+            }
+            guard let missed = MissedAlertScanner.missedHeadlines(fresh, of: present, from: stretch.start, to: stretch.end) else { return nil }
+            changeAlertEngine { $0 = $0.headlinesWereTold(missed.ids, of: rule.id) }
+            return missed.crossing
+        }
     }
 
     static func optionNotCheckedStatus(_ window: String) -> String {
@@ -131,7 +192,7 @@ extension KeelStore {
     /// What the state line of an alert leaves out once it shows the distance to the market: it goes into the help of the row.
     func alertRemark(_ rule: AlertRule) -> String? {
         if hasNoHistory(rule) { return Self.noHistoryStatus }
-        return optionNotCheckedStatus(rule)
+        return notCheckedStatus(rule)
     }
 
     // MARK: - What Keel Knows

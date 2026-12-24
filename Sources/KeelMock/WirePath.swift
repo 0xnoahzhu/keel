@@ -150,7 +150,8 @@ struct WirePath: Sendable {
     private func parts(of day: Day) -> [Stretch] {
         let regular = calendar.sessions(of: hours, on: day.date, regularOnly: true)
         let bells = regular.flatMap { [$0.start, $0.end] }
-        var spans = calendar.sessions(of: hours, on: day.date, venue: "EARLY")
+        // Of everything else the calendar gives the same hours for this venue as for SMART: each would be there twice.
+        var spans = hours == .stock ? calendar.sessions(of: hours, on: day.date, venue: "EARLY") : []
         for span in calendar.sessions(of: hours, on: day.date) {
             var from = span.start
             for cut in bells.filter({ span.start < $0 && $0 < span.end }) + [span.end] {

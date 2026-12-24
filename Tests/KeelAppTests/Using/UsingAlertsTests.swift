@@ -644,6 +644,38 @@ struct UsingAlertsTests {
         }
     }
 
+    @Test("PRF-alerts-15: Portfolio says that an alert was added, for a minute or until the person goes to another page, and Undo works there")
+    func noteOnPortfolio() async throws {
+        try await AppUser.opensKeel { user in
+            @MainActor func adds() async throws {
+                try await user.chooses("View", "Portfolio")
+                let before = user.store.alertEngineState.rules.count
+                await user.press("a", [.command, .option])
+                #expect(await user.nowSees(.kind(AlertFormView.self)))
+                await user.press(.return)
+                #expect(await user.waits { user.store.alertEngineState.rules.count == before + 1 })
+            }
+            let note = Spot.named("Alert added: ", in: BannerAndNoteBarView.self)
+            let before = user.store.alertEngineState.rules.count
+            try await adds()
+            #expect(await user.nowSees(note))
+            try await user.click(.named("Undo", in: BannerAndNoteBarView.self))
+            #expect(await user.waits { user.store.alertEngineState.rules.count == before })
+
+            try await adds()
+            #expect(await user.nowSees(note))
+            await user.waits(.seconds(61))
+            #expect(await user.nowMisses(note))
+
+            try await adds()
+            #expect(await user.nowSees(note))
+            try await user.chooses("View", "Notifications")
+            #expect(await user.waits { user.store.undoSnapshot.note(for: .alerts) == nil })
+            try await user.chooses("View", "Portfolio")
+            #expect(await user.nowMisses(note))
+        }
+    }
+
     @Test("N76: Esc closes the menu of a notification and of an alert")
     func escapeInMenusOfNotifications() async throws {
         try await AppUser.opensKeel { user in

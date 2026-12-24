@@ -223,7 +223,7 @@ public final class BannerAndNoteBarView: KeelFlippedView, KeelThemeable {
         let candidateAreas: [UndoArea]
         switch store.navigation.page {
         case .portfolio:
-            candidateAreas = [.orders, .columns]
+            candidateAreas = [.orders, .alerts, .columns]
         case .trade:
             candidateAreas = [.orders, .alerts, .columns]
         case .charts:

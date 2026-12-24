@@ -266,6 +266,18 @@ struct LinesOfTheAppTests {
             await comes("the margin of the next one") { drawn(); return chain.viewModel.builder.preview != nil }
             previews = await gateway.requests(named: "PlaceOrderRequest").count
             #expect(previews == 3, "\(previews)")
+
+            // Six clicks into the chain make one strategy, and one question when they have come to rest (`A121`).
+            let rows = try #require(chain.viewModel.snapshot?.chain)
+            let strike = rows.rows[rows.atmIndex].strike
+            for _ in 0..<6 {
+                #expect(chain.clickOptionCell(strike: strike, right: .put, side: .buy))
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            await comes("one more question") { drawn(); return await gateway.requests(named: "PlaceOrderRequest").count > 3 }
+            try? await Task.sleep(for: .seconds(1))
+            previews = await gateway.requests(named: "PlaceOrderRequest").count
+            #expect(previews == 4, "\(previews)")
         }
     }
 }

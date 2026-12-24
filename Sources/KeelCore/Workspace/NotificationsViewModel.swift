@@ -575,7 +575,7 @@ public final class NotificationsViewModel {
     /// The notification shown in the reading column, laid out for a column of `width`.
     public func reader(width: Double) -> NotificationReader? {
         guard let entry = shownId.flatMap(entry) else { return nil }
-        let item = entry.item
+        let item = store.asItIsNow(entry.item)
         let text = engine.lead(of: item)
         let body = engine.body(of: item)
         let actions = primaryButtons(for: entry)
@@ -774,6 +774,10 @@ public final class NotificationsViewModel {
                 let text = localizer.counted(found.alertsCameTrue, one: "outage.alert", many: "outage.alerts")
                 caughtUp.append(NotificationTimelineStep(timeText: "", text: text))
             }
+            if found.alertsNotChecked > 0 {
+                let text = localizer.counted(found.alertsNotChecked, one: "outage.alertNotChecked", many: "outage.alertsNotChecked")
+                caughtUp.append(NotificationTimelineStep(timeText: "", text: text))
+            }
             if found.alerts != .lookedUp { say(found.alerts == .beingLookedUp ? "outage.lookingUp" : "outage.notLookedUp") }
             let series = store.outageDesk.series
             let isOnlyServers = store.outageDesk.lastWasOnlyServers
@@ -841,11 +845,13 @@ public final class NotificationsViewModel {
     }
 
     private func alertTimeline(of item: NotificationItem, time: String, title: String) -> [NotificationTimelineStep] {
+        // The entry about a stretch that nobody watched is of no one alert.
+        if item.id.hasPrefix("missed-") { return [NotificationTimelineStep(timeText: time, text: title)] }
         let created = alertRule(of: item).map { EasternWallTime(date: $0.createdAt) }
         let createdToday = created?.calendarDate == EasternWallTime(date: item.timestamp).calendarDate
         var steps = [step(createdToday ? created?.timeLabel ?? "" : "", "alertSet")]
         let template = EngineText.englishTemplate("notifications.fact.soundAt"), ofEvent = EngineText.englishTemplate("notifications.fact.eventAt")
-        let sounds = item.facts.filter { $0.label.hasPrefix("Sound ") }
+        let sounds = item.facts.filter { $0.label.hasPrefix("Sound ") || $0.label.hasPrefix("Silent ") }
         guard sounds.count > 1 else {
             let triggered = item.facts.first { $0.label == "Triggered" }?.value
             let moment = triggered.flatMap { $0.components(separatedBy: " ET").first }
@@ -853,6 +859,10 @@ public final class NotificationsViewModel {
             return steps
         }
         for sound in sounds {
+            if sound.label.hasPrefix("Silent ") {
+                steps.append(step(sound.value.components(separatedBy: " ET").first ?? "", "silenced"))
+                continue
+            }
             // Of a headline or a halt what happened follows its time.
             if let slots = ofEvent.slots(in: sound.value), slots["t"]?.contains(" at ") == false {
                 steps.append(NotificationTimelineStep(timeText: slots["t"] ?? "", text: slots["event"].map(engine.value) ?? ""))
@@ -888,7 +898,7 @@ public final class NotificationsViewModel {
             contract: contract,
             interval: .minute5,
             extendedHours: true,
-            tradeDate: SessionSchedule.usEquities.tradeDate(at: item.timestamp)
+            tradeDate: item.alertedLevel?.tradeDate ?? SessionSchedule.usEquities.tradeDate(at: item.timestamp)
         )
     }
 
@@ -1428,7 +1438,19 @@ public final class NotificationsViewModel {
     }
 
     public var risksTitle: String { localizer.string("notifications.risks") }
+    /// Nothing in the positions needs a look: that can be said only of positions that IB Gateway has named.
     public var risksEmptyText: String {
+        if store.replayEngine.isReplaying == false, !store.arePositionsKnown { return localizer.string("portfolio.positionsAwaited") }
+        return noRisksText
+    }
+
+    /// How many there are, or nothing while nobody knows.
+    public var riskCountText: String? {
+        let count = riskRows.count
+        return count > 0 || store.replayEngine.isReplaying || store.arePositionsKnown ? KeelFormat.integer(count) : nil
+    }
+
+    private var noRisksText: String {
         alertSymbol.map { localizer.slotted("notifications.risks.noneSymbol", ["sym": $0]) } ?? localizer.string("notifications.risks.none")
     }
     public var showInPortfolioTitle: String { localizer.string("notifications.risks.portfolio") }

@@ -2530,7 +2530,7 @@ extension KeelStore {
             rangeText = "\(KeelFormat.emDash) \u{2013} \(KeelFormat.emDash)"
         }
 
-        let isDelayed = quote?.feedKind.isDelayed == true
+        let isDelayed = quote?.feedKind.isDelayed == true || (!replayEngine.isReplaying && market.hasLateCandles(chartContract(forSymbol: symbol)))
         let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
         let lostLabel = connectionState.isConnected ? nil : currentLostConnectionClockLabel(withSeconds: false)
         // A price can stand still while the connection is up: its line was needed elsewhere.

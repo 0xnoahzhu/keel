@@ -1672,7 +1672,7 @@ extension KeelStore {
             symbol: symbol,
             name: chartName(forSymbol: symbol),
             isReadOnlyIndex: isIdx,
-            isDelayed: quote?.feedKind.isDelayed == true,
+            isDelayed: quote?.feedKind.isDelayed == true || (!replayEngine.isReplaying && market.hasLateCandles(chartContract(forSymbol: symbol))),
             isFrozen: tileFrozen,
             frozenStatusText: tileFrozen ? localizer.string("common.frozen") : nil,
             frozenTooltip: isFrozen ? localizer.string("chartsPage.frozenTip") : standingHelp(quote) ?? localizer.string("common.frozenHelp"),

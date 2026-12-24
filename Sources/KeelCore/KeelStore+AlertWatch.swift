@@ -24,8 +24,8 @@ struct AlertWatching {
 
     /// What the history shows and the first price after the stretch may still tell by a sound (`KeelStore+AlertsToldOnce.swift`).
     var awaited: [AwaitedCrossing] = []
-    /// The alerts on the price of an option itself, with the last stretch that no history tells of it.
-    var optionsNotChecked: [String: Stretch] = [:]
+    /// The alerts on something that no history tells, such as the price of an option or a halt, with the last stretch that nobody watched.
+    var notChecked: [String: Stretch] = [:]
     /// What the history did not answer for. It stands in the file too, until it is looked up.
     var notLookedUp: [Stretch] = []
     /// The symbols for which IBKR said that it has no history. They are not asked for again before the next start (`A84`).
@@ -49,6 +49,8 @@ struct AlertWatching {
     var contractsWithLiveQuote: Set<String> = []
     /// Those of before the outage: IB keeps the lines when only its own servers were away, and then repeats no number.
     var contractsBeforeOutage: Set<String> = []
+    /// From then on a kept line that has said nothing counts again: nothing has changed on it (`A121`).
+    var keptLinesCountFrom: Date?
     var hasLiveAccount = false
     var hasLiveDayPnL = false
     var hasLivePositions = false
@@ -88,6 +90,7 @@ struct AlertWatching {
     mutating func lineWasLost() {
         contractsBeforeOutage.formUnion(contractsWithLiveQuote)
         contractsWithLiveQuote = []
+        keptLinesCountFrom = nil
         (hasLiveAccount, hasLiveDayPnL, hasLivePositions, hasLiveOrders) = (false, false, false, false)
         (havePositionsCome, haveOrdersCome) = (false, false)
         ordersAwaitedSince = nil
@@ -110,7 +113,7 @@ extension KeelStore {
     /// The alerts of the last run have no side: nobody watched since.
     func resumeAlertWatch() async {
         rememberWhatAlertsSaw()
-        changeAlertEngine { $0 = $0.forgettingSides() }
+        changeAlertEngine { $0 = $0.forgettingSides().forgettingMissed() }
         let watched = await log.attempt("read a file") { try await marketDisk.alerts.readJSON(WatchedUntil.self, at: watchedFileURL) }
         if let date = watched?.date, date < clock.now {
             alertWatch.gap = AlertWatching.Gap(start: date, isOutage: false)
@@ -144,10 +147,27 @@ extension KeelStore {
         alertWatch.contractsBeforeOutage.remove(contractId)
     }
 
-    /// The end of an outage: what IB has not said again is as it was, if the lines were kept.
+    /// The end of an outage. A price of before it is none of now, also on a line that IB has kept: measured before the first new one it
+    /// would use up the word of the outage, and the alert be told twice (`A121`). A line that stays quiet counts again after a while.
     func alertLinesAreOpen(kept: Bool) {
-        if kept { alertWatch.contractsWithLiveQuote.formUnion(alertWatch.contractsBeforeOutage) }
+        if !kept { alertWatch.contractsBeforeOutage = [] }
+        alertWatch.keptLinesCountFrom = kept ? clock.now.addingTimeInterval(AwaitedCrossing.patience) : nil
+    }
+
+    /// What IB has not said again is as it was. Not so where the candles have shown a crossing, or have not come yet: there the price on
+    /// screen is known to be an old one, or may be.
+    private func keptLinesCountAgain() async -> Bool {
+        guard let from = alertWatch.keptLinesCountFrom, clock.now >= from, alertWatch.gap == nil, alertWatch.search == nil else { return false }
+        alertWatch.keptLinesCountFrom = nil
+        let owed = Set(alertWatch.notLookedUp.filter { $0.why == .outage }.flatMap(\.rules).map(\.id))
+        let moved = Set(alertEngineState.rules.filter { alertWatch.cameTrueInOutage.contains($0.id) || owed.contains($0.id) }.flatMap { rule in
+            [rule.subject.contract?.id, rule.subject.underlyingSymbol.flatMap { equityOrIndexContract(forSymbol: $0)?.id }].compactMap(\.self)
+        })
+        let quiet = alertWatch.contractsBeforeOutage.subtracting(moved)
         alertWatch.contractsBeforeOutage = []
+        guard !quiet.isEmpty else { return false }
+        alertWatch.contractsWithLiveQuote.formUnion(quiet)
+        return await runLiveAlertEvaluation()
     }
 
     /// Nothing is measured here: the numbers in the store are still those from before the outage.
@@ -175,7 +195,7 @@ extension KeelStore {
         alertWatch.gap = AlertWatching.Gap(start: start, isOutage: false)
         alertWatch.contractsWithLiveQuote = []
         rememberWhatAlertsSaw()
-        changeAlertEngine { $0 = $0.forgettingSides() }
+        changeAlertEngine { $0 = $0.forgettingSides().forgettingMissed() }
         if connectionState.isConnected { searchForMissedAlerts() }
     }
 
@@ -272,10 +292,11 @@ extension KeelStore {
            await runLiveAlertEvaluation() {
             tradingDidChange()
         }
-        if optionRiskWatch.hasDayChanged(to: newYorkDay) || optionRiskWatch.isDue, await lookAtOptionRisks() { tradingDidChange() }
+        if optionRiskWatch.hasDayChanged(to: optionRiskDay) || optionRiskWatch.isDue, await lookAtOptionRisks() { tradingDidChange() }
         if areRunningAlertValuesDue { await saveRunningAlertValues() }
         lookAgainWhenDue()
         await settleAwaitedCrossings()
+        if await keptLinesCountAgain() { tradingDidChange() }
         if alertWatch.lastSaved.map({ now.timeIntervalSince($0) >= 60 }) ?? true {
             await saveWatchedUntil()
         }
@@ -362,12 +383,15 @@ extension KeelStore {
         let missing = found.flatMap(\.missing)
         remember(missing)
         alertWatch.seenBeforeClosing = [:]
+        for looked in found { noteNotChecked(looked.stretch) }
         for looked in found { await tellMissedAlerts(looked, again: false) }
         await saveWatchedUntil()
         // The line above the pages waited for this.
         tradingDidChange()
         // The connection is back and nothing of this stretch is missing: what an earlier one still owes is looked up now (`REH-X7`).
         if missing.isEmpty { historyIsBack() }
+        // Last of all: a question about headlines that gets no answer holds back nothing of the prices.
+        for looked in found { await tellMissedHeadlines(of: looked.stretch) }
     }
 
     /// The connection or the history is back: what could not be looked up does not wait for the end of its pause.
@@ -590,7 +614,6 @@ extension KeelStore {
         }
         guard !rules.isEmpty else { return }
         let result = scan(looked, rules)
-        noteOptionsNotChecked(rules, in: stretch)
         // After an outage or in another account Keel was open: the words are of a closed one.
         if stretch.why == .closed, !again {
             let unwatched = Set(result.unwatchedAlertNotesById.keys)

@@ -15,6 +15,8 @@ final class IBLogbook {
     /// The number of the connection in this run, and what went through it.
     private(set) var connection = 0
     private(set) var messagesIn = 0
+    /// What the system called the end of the connection that is ending now.
+    var systemError: String?
     private(set) var messagesOut = 0
     private(set) var skipped = 0
     private var serverVersion = 0
@@ -81,7 +83,10 @@ final class IBLogbook {
         endQuestions(why: "the connection is gone", now: now)
         writeTraffic(traffic)
         let isWanted = reason == .clientRequested
-        log.write(.gateway, isWanted ? "closed" : "lost", ["connection": connection, "why": String(describing: reason)])
+        log.write(.gateway, isWanted ? "closed" : "lost", [
+            "connection": connection, "why": String(describing: reason), "systemError": isWanted ? nil : systemError
+        ])
+        systemError = nil
         if !isWanted { keeper?.putAside(why: "connection-lost", ["why": String(describing: reason), "connection": connection]) }
     }
 
@@ -404,8 +409,19 @@ final class IBLogbook {
         questions.answered(key, isPart: isPart, isWorking: isWorking, now: now, log: log)
     }
 
+    /// `162`, "HMDS query returned no data", for candles of the exchange `EARLY`: hardly anybody trades there, so a short stretch without
+    /// a trade is the usual answer to a question about it, and no trouble that somebody has to read of.
+    func isEmptyEarlyHour(_ error: IBClassifiedError) -> Bool {
+        guard error.category == .historicalNoData, error.id != IBWireSentinels.noValidId else { return false }
+        return questions.subject(of: error.id).all.contains { $0.key == "exchange" && $0.value == IBBroker.earlyVenue.logValue }
+    }
+
     func refused(_ error: IBClassifiedError, now: Date) {
         guard !error.isNonFailingNotice, error.id != IBWireSentinels.noValidId else { return }
+        if isEmptyEarlyHour(error) {
+            if let id = questions.open(.request(error.id)) { questions.end(id, "answered", why: "no trades in this time", now: now, log: log) }
+            return
+        }
         for key in [IBQuestion.Key.request(error.id), .order(error.id)] {
             if let id = questions.open(key) { questions.end(id, "refused", why: "\(error.code) \(error.message)", now: now, log: log) }
         }

@@ -5334,3 +5334,24 @@
 "cards.saving" = "正在保存…";
 "cards.savedIn" = "已存到“{folder}”。";
 "cards.notSavedIn" = "Keel 无法写入“{folder}”。请再次保存，并选择别的文件夹。";
+
+/* A121: what the testers found about alerts */
+"alerts.status.crossedSoundsAfter" = "Keel 关闭期间已穿过。{dip}后才会再响。";
+"alerts.status.trueAlready" = "已开启 · 条件现在已经满足。{dip}后才会响。";
+"alerts.status.notChecked" = "监控中。{window} 未检查";
+"notifications.missed.pnlRose" = "你的 {sym} 盈亏约 {t} 升破 {m}（价格 {v}）";
+"notifications.missed.pnlFell" = "你的 {sym} 盈亏约 {t} 跌破 {m}（价格 {v}）";
+"notifications.missed.lost" = "你的 {sym} 持仓约 {t} 当日亏损超过 {m}（价格 {v}）";
+"notifications.missed.cost" = "{sym} 约 {t} 回到你的成本价 {v}";
+"notifications.missed.stop" = "{sym} 约 {t} 距你的止损价不到 {p}（价格 {v}）";
+"notifications.missed.pnlRoseOn" = "你的 {sym} 盈亏于 {day}升破 {m}（价格 {v}）";
+"notifications.missed.pnlFellOn" = "你的 {sym} 盈亏于 {day}跌破 {m}（价格 {v}）";
+"notifications.missed.lostOn" = "你的 {sym} 持仓于 {day}当日亏损超过 {m}（价格 {v}）";
+"notifications.missed.costOn" = "{sym} 于 {day}回到你的成本价 {v}";
+"notifications.missed.stopOn" = "{sym} 于 {day}距你的止损价不到 {p}（价格 {v}）";
+"notifications.missed.headline" = "{sym} 约 {t} 有一条新闻";
+"notifications.missed.headlines" = "{sym} 有 {n} 条新闻，第一条约在 {t}";
+"notifications.fact.silent" = "第 {n} 次（未响）";
+"notifications.step.silenced" = "未响：勿扰模式已开启";
+"outage.alertNotChecked" = "有 {n} 个提醒在这段时间无法检查。";
+"outage.alertsNotChecked" = "有 {n} 个提醒在这段时间无法检查。";

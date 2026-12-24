@@ -31,8 +31,13 @@ extension KeelStore {
         guard let rule = try? AlertRule(
             id: "new", subject: subject, condition: condition, summaryText: "", repeatRule: .onlyOnce, hours: hours, createdAt: clock.now
         ) else { return nil }
+        // The candles that the window has read: those of the alerts are asked for when there is one (`A121`).
+        let symbol = subject.underlyingSymbol ?? ""
+        var bars = [AlertBarSeriesKey(symbol: symbol, interval: .day1): context.dailyBars]
+        let isByHour = context.fiveMinuteBars.first?.interval == .hour1
+        bars[AlertBarSeriesKey(symbol: symbol, interval: isByHour ? .hour1 : .minute5)] = context.fiveMinuteBars
         return AlertEvaluator.alreadyTrueText(
-            for: rule, snapshot: makeCurrentAlertMarketSnapshot(), fastMoveWindows: alertEngineState.fastMoveWindows
+            for: rule, snapshot: makeCurrentAlertMarketSnapshot(bars: bars), fastMoveWindows: alertEngineState.fastMoveWindows
         )
     }
 }

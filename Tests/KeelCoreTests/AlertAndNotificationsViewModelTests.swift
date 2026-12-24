@@ -516,7 +516,7 @@ struct AlertAndNotificationsViewModelTests {
                 snapshot(of: store) { Self.quote($0, times: 1.2) }, snapshot(of: store) { Self.quote($0, times: 0.8) }
             ]
             // The last three are written by the store (`AlertsNotLookedUpTests`, `AlertsNotWatchedTests`).
-            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus, KeelStore.notWatchedWhileClosedStatus, KeelStore.noHistoryStatus, KeelStore.optionNotCheckedStatus("1:40 to 1:52 PM")]
+            var lines: Set<String> = ["Sounded 1:51 PM \u{00B7} again after trading halts", KeelStore.notLookedUpStatus, KeelStore.notWatchedWhileClosedStatus, KeelStore.noHistoryStatus, KeelStore.optionNotCheckedStatus("1:40 to 1:52 PM"), "Watching. Not checked 1:40 to 1:52 PM"]
             // And one more, while Keel itself holds the question back (`A100`).
             lines.insert("Missed alerts not checked yet: Keel asks IBKR for the candles again at about 1:51 PM")
             for rule in rules {
@@ -664,6 +664,18 @@ struct AlertAndNotificationsViewModelTests {
             items += [MissedAlertScanner.scanClosedGap(
                 rules: [reminder], closedAt: now, openedAt: now.addingTimeInterval(7 * 3_600), oneMinuteBarsBySymbol: [:]
             )].compactMap(\.silentSummaryNotification)
+            // The headlines of an outage (A121).
+            let news = try AlertRule(
+                id: "news", subject: .symbol(try Contract.stock("NVDA")), condition: AlertCondition(kind: .newHeadline, parameters: [:]),
+                hours: .allSessions, createdAt: now.addingTimeInterval(-86_400)
+            )
+            for count in 1...2 {
+                let headlines = (1...count).map {
+                    AlertHeadlineEvent(id: "\($0)", symbol: "NVDA", provider: "BRFG", headline: "NVDA", timestamp: now.addingTimeInterval(Double($0) * 60))
+                }
+                let missed = try #require(MissedAlertScanner.missedHeadlines(headlines, of: news, from: now, to: now.addingTimeInterval(600)))
+                items += [MissedAlertScanner.summary(of: [missed.crossing], from: now, to: now.addingTimeInterval(600), why: .outage)].compactMap(\.self)
+            }
             let texts = Set(items.map(NotificationTexts.init))
             #expect(texts.count > 200)
 

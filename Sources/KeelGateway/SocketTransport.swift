@@ -180,10 +180,18 @@ public actor SocketTransport: IBTransport {
         throw Self.failure(error)
     }
 
-    private static func failure(_ error: NWError) -> IBTransportError {
-        switch verdict(on: error, isLocalName: false, isFinal: true) {
-        case .ends(let why), .waits(let why): why
+    /// The kind of the error and its number: enough to look it up, and nothing of the address.
+    static func code(of error: NWError) -> String {
+        switch error {
+        case .posix(let code): "posix \(code.rawValue)"
+        case .dns(let code): "dns \(code)"
+        case .tls(let status): "tls \(status)"
+        default: "network"
         }
+    }
+
+    private static func failure(_ error: NWError) -> IBTransportError {
+        .ended(system: code(of: error))
     }
 
     public func close() {

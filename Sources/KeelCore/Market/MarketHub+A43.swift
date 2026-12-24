@@ -186,6 +186,7 @@ extension MarketHub {
             throw error
         }
         if historySilence != nil { historyCameBack(asked: key) }
+        noteLateCandles(of: key.contract, answer.isDelayed)
         return answer
     }
 

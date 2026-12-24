@@ -32,6 +32,8 @@ extension IBBroker {
         var cutOffAt: Date?
         /// Then its last question found no trade at all: the next one asks again (`A110`).
         var foundNothingAt: Date?
+        /// IBKR has said with this answer that the newest candles are missing (`2188`).
+        var isLate = false
     }
 
     /// Running bars of one second. IB keeps none up to date under five seconds, so they are built from the trades of the tape.
@@ -111,7 +113,10 @@ extension IBBroker {
         let early = await earlyAnswer
         bars = Self.joined(early ?? [], bars)
         let misses = early == nil
-        return BarAnswer(bars: Self.keep(plan, of: bars, schedule: schedule, now: clock.now), misses: misses)
+        return BarAnswer(
+            bars: Self.keep(plan, of: bars, schedule: schedule, now: clock.now), misses: misses,
+            isDelayed: known.conId.map { lateCandles.contains(Int32($0)) } ?? false
+        )
     }
 
     public func stopLiveBars(contract: Contract, interval: BarInterval, extendedHours: Bool) async {
@@ -278,7 +283,10 @@ extension IBBroker {
         line.isComplete = true
         let history = line.history
         line.history = []
-        if error == nil { (line.isReplaying, line.stoodStillAt, line.waitsToAsk) = (false, nil, false) }
+        if error == nil {
+            (line.isReplaying, line.stoodStillAt, line.waitsToAsk) = (false, nil, false)
+            noteCandlesComeLate(key.target.wireContract.conId, line.isLate, reachesNow: Self.isOfMinutes(key.barSizeSetting))
+        }
         barLines[key] = line
         if let error { waiter?.resume(throwing: error) } else { waiter?.resume(returning: history) }
     }
@@ -310,6 +318,7 @@ extension IBBroker {
         case .errorMessage(let message):
             let error = IBErrorClassifier.classify(message)
             guard !error.isNonFailingNotice else {
+                if error.code == Self.candlesComeLate { barLines[key]?.isLate = true }
                 if Self.saysHistoryIsCutOff(error), line.cutOffAt == nil { barsCutOff(key, line: line.id, at: now) }
                 return
             }
@@ -500,6 +509,19 @@ extension IBBroker {
         return bars
     }
 
+    /// "Up-to-the-second historical data requires additional subscription for the API." The candles come all the same, without the
+    /// newest minutes. IBKR says it with the answer that it is true of.
+    static let candlesComeLate = 2_188
+
+    /// - Parameter reachesNow: whether the answer would have brought the newest minutes. An answer without the note says nothing about them
+    ///   when it is of an earlier time, of whole days or of a volatility.
+    private func noteCandlesComeLate(_ conId: Int32?, _ isLate: Bool, reachesNow: Bool) {
+        guard let conId, conId > 0 else { return }
+        if isLate { lateCandles.insert(conId) } else if reachesNow { lateCandles.remove(conId) }
+    }
+
+    private static func isOfMinutes(_ size: String) -> Bool { ["sec", "min", "hour"].contains { size.contains($0) } }
+
     /// One history request. No data is an empty list.
     private func rawBars(
         _ wire: IBWireContract, end: Date?, duration: String, size: String, show: String, useRTH: Bool
@@ -515,6 +537,7 @@ extension IBBroker {
                 switch $0 {
                 case .historicalData(let data) where data.reqId == reqId: .take
                 case .historicalDataEnd(let end) where end.reqId == reqId: .end
+                case .errorMessage(let note) where note.id == reqId && note.errorCode == Self.candlesComeLate: .take
                 default: .pass
                 }
             }
@@ -525,6 +548,10 @@ extension IBBroker {
             throw Self.brokerError(error)
         }
         historyAnswered()
+        let isOfNow = end == nil && Self.isOfMinutes(size) && show == "TRADES" && wire.exchange != Self.earlyVenue
+        noteCandlesComeLate(
+            wire.conId, answer.contains { if case .errorMessage = $0 { true } else { false } }, reachesNow: isOfNow
+        )
         return answer.flatMap { event -> [IBHistoricalDataBar] in if case .historicalData(let data) = event { data.bars } else { [] } }
     }
 

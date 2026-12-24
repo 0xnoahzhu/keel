@@ -130,10 +130,13 @@ public struct BarAnswer: Sendable, Hashable {
     public var bars: [Bar]
     /// The hour from 8:00 to 9:00 PM comes from another exchange, which did not answer: trade dates without it are not whole.
     public var misses: Bool
+    /// The account has no subscription for the newest candles of this contract: they come late (`2188`).
+    public var isDelayed: Bool
 
-    public init(bars: [Bar], misses: Bool = false) {
+    public init(bars: [Bar], misses: Bool = false, isDelayed: Bool = false) {
         self.bars = bars
         self.misses = misses
+        self.isDelayed = isDelayed
     }
 }
 

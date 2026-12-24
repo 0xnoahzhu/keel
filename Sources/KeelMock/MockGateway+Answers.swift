@@ -91,7 +91,13 @@ extension MockGateway {
         case "MatchingSymbolsRequest": search(request.text("pattern"), reqId, on: id)
         case "MarketRuleRequest": priceSteps(request.integer("marketRuleId") ?? 0, on: id)
         case "MarketDepthExchangesRequest": depthExchanges(on: id)
-        case "SmartComponentsRequest": smartComponents(reqId, on: id)
+        case "SmartComponentsRequest":
+            // The map of an option's exchanges is refused. The words of the real Gateway were not written down.
+            guard request.text("bboExchange") != Self.exchangesOfOptions else {
+                refuse(id, reqId, 321, "Error validating request.-'bZ' : cause - Invalid BBO exchange")
+                return
+            }
+            smartComponents(reqId, on: id)
         case "CalculateImpliedVolatilityRequest", "CalculateOptionPriceRequest": calculate(request, reqId, on: id)
 
         case "HistoricalDataRequest": history(request, reqId, on: id)
@@ -366,6 +372,8 @@ extension MockGateway {
         venues.split(separator: ",").compactMap { venue in venueLetters.first { $0.0 == venue }?.1 }.joined()
     }
 
+    static let exchangesOfOptions = "c70003"
+
     private func smartComponents(_ reqId: Int, on id: Int) {
         send(WireMessage("SmartComponents", ["reqId": reqId, "smartComponents": Self.venueLetters.enumerated().map { index, venue in
             WireMessage("SmartComponent", ["bitNumber": index, "exchange": venue.0, "exchangeLetter": venue.1])
@@ -453,6 +461,9 @@ extension MockGateway {
         case .success(let all):
             guard let size = WireHistory.Size(request.text("barSizeSetting")) else { return }
             let bars = lostCandles.map { lost in all.filter { !lost.contains($0.start) } } ?? all
+            if instrument.kind == .index, instrument.access != .live {
+                refuse(id, reqId, 2188, "Up-to-the-second historical data requires additional subscription for the API.")
+            }
             let formatDate = request.integer("formatDate") ?? 1
             let zone = instrument.hours.zone
             send(WireMessage("HistoricalData", ["reqId": reqId, "historicalDataBars": bars.map {

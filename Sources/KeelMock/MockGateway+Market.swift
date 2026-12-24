@@ -99,7 +99,8 @@ extension MockGateway {
             return
         }
         if !line.isDelayed {
-            send(WireMessage("TickReqParams", ["reqId": reqId, "minTick": "0.01", "bboExchange": "9c0001", "snapshotPermissions": 3]), to: id)
+            let code = instrument(of: line)?.kind == .option ? Self.exchangesOfOptions : "9c0001"
+            send(WireMessage("TickReqParams", ["reqId": reqId, "minTick": "0.01", "bboExchange": code, "snapshotPermissions": 3]), to: id)
         }
         send(WireMessage("MarketDataType", ["reqId": reqId, "marketDataType": line.isDelayed ? 3 : 1]), to: id)
         sendQuote(reqId, line, to: id, parts: QuotePart.all)
@@ -190,14 +191,16 @@ extension MockGateway {
                 if !isQuiet { generic(49, quote.isHalted ? 1 : 0) }
             }
             if parts.contains(.day), !isQuiet {
-                let hasBegun = instrument.kind != .index || isOpen
+                // The open, the high and the low are those of the regular session: before its bell there are none.
+                let bell = market.calendar.sessions(of: instrument.hours, on: market.calendar.tradeDate(at: clock.now), regularOnly: true).first?.start
+                let hasBegun = instrument.kind == .index ? isOpen : bell.map { $0 <= clock.now } ?? false
                 if hasBegun {
                     price(6, quote.high)
                     price(7, quote.low)
                 }
+                if hasBegun || instrument.kind == .index { price(14, quote.open) }
                 if instrument.kind != .index { size(8, quote.volume) }
                 price(9, quote.close)
-                price(14, quote.open)
             }
             if parts.contains(.day), isUntraded {
                 size(8, 0)

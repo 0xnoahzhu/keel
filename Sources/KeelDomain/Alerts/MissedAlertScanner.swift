@@ -194,7 +194,10 @@ public enum MissedAlertScanner: Sendable {
             }
             return "\(t0) to \(t1)"
         }
-        return "\(w0.calendarDate.weekday.shortName) \(w0.timeLabel) to \(w1.calendarDate.weekday.shortName) \(w1.timeLabel)"
+        let (day0, day1) = (w0.calendarDate, w1.calendarDate)
+        // After a week the weekday alone says another day (`A121`).
+        let isLong = day1.calendarDays(from: day0) >= 7
+        return "\(isLong ? day0.shortLabel : day0.weekday.shortName) \(w0.timeLabel) to \(isLong ? day1.shortLabel : day1.weekday.shortName) \(w1.timeLabel)"
     }
 
     /// Whether missed alerts of this kind are searched in one-minute bars.
@@ -270,6 +273,7 @@ public enum MissedAlertScanner: Sendable {
                 gapBars: gapBars,
                 dayCount: dayBars.count,
                 broken: broken,
+                end: end,
                 initialPrice: baselinePrice,
                 previousCloses: previousCloses,
                 schedule: ruleSchedule,
@@ -434,6 +438,7 @@ public enum MissedAlertScanner: Sendable {
         gapBars: [Bar],
         dayCount: Int,
         broken: BrokenBar?,
+        end: Date,
         initialPrice: Double?,
         previousCloses: [TradeDate: Double],
         schedule: SessionSchedule,
@@ -504,15 +509,17 @@ public enum MissedAlertScanner: Sendable {
                     // Outside its hours nothing would have sounded, and the hours that follow bring no stale crossing.
                     wasNotMetConfirmed = false
                 } else if wasNotMetConfirmed, hit == nil {
-                    let timeStr = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
-                    let clause = "\(symbol) \(eval.verbPhrase(of: rule.subject)) \(isDay ? "on \(td.shortLabel)" : "at about \(timeStr)")"
+                    let timeStr = MissedSentences.time(wall, inGapEndedAt: end)
+                    let level = eval.level(comingFrom: lastPrice)
+                    let what = MissedSentences.ownWords(of: rule, symbol: symbol, level: level) ?? "\(symbol) \(eval.verbPhrase(of: rule.subject))"
+                    let clause = "\(what) \(isDay ? "on \(td.shortLabel)" : "at about \(timeStr)")"
                     hit = MissedAlertCrossing(
                         alertId: rule.id,
                         symbol: symbol,
                         timestamp: bar.timestamp,
                         tradeDate: td,
                         minuteOfDayET: wall.minuteOfDay,
-                        crossingPrice: eval.displayLevel,
+                        crossingPrice: level,
                         descriptionClause: clause
                     )
                 }
@@ -538,6 +545,12 @@ public enum MissedAlertScanner: Sendable {
         let met: Bool
         let displayLevel: Double
         let phrase: Phrase
+
+        /// The price that was crossed: of a range the end it came in by.
+        func level(comingFrom before: Double?) -> Double {
+            guard case .enteredRange(let lo, let hi) = phrase else { return displayLevel }
+            return before.map { $0 > hi } ?? false ? hi : lo
+        }
 
         func verbPhrase(of subject: AlertSubject) -> String {
             switch phrase {

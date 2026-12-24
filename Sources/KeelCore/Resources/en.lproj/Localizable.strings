@@ -5334,3 +5334,24 @@
 "cards.saving" = "Saving…";
 "cards.savedIn" = "Saved in “{folder}”.";
 "cards.notSavedIn" = "Keel cannot write into “{folder}”. Save again and choose another folder.";
+
+/* A121: what the testers found about alerts */
+"alerts.status.crossedSoundsAfter" = "Crossed while Keel was closed. Sounds after {dip}.";
+"alerts.status.trueAlready" = "On · True already. Sounds after {dip}.";
+"alerts.status.notChecked" = "Watching. Not checked {window}";
+"notifications.missed.pnlRose" = "your {sym} P&L rose above {m} (at {v}) at about {t}";
+"notifications.missed.pnlFell" = "your {sym} P&L fell below {m} (at {v}) at about {t}";
+"notifications.missed.lost" = "your {sym} position lost more than {m} in the day (at {v}) at about {t}";
+"notifications.missed.cost" = "{sym} came back to your cost {v} at about {t}";
+"notifications.missed.stop" = "{sym} came within {p} of your stop (at {v}) at about {t}";
+"notifications.missed.pnlRoseOn" = "your {sym} P&L rose above {m} (at {v}) on {day}";
+"notifications.missed.pnlFellOn" = "your {sym} P&L fell below {m} (at {v}) on {day}";
+"notifications.missed.lostOn" = "your {sym} position lost more than {m} in the day (at {v}) on {day}";
+"notifications.missed.costOn" = "{sym} came back to your cost {v} on {day}";
+"notifications.missed.stopOn" = "{sym} came within {p} of your stop (at {v}) on {day}";
+"notifications.missed.headline" = "{sym} had a new headline at about {t}";
+"notifications.missed.headlines" = "{sym} had {n} new headlines, the first at about {t}";
+"notifications.fact.silent" = "Silent {n}";
+"notifications.step.silenced" = "Silent: Do Not Disturb was on";
+"outage.alertNotChecked" = "{n} alert could not be checked for that time.";
+"outage.alertsNotChecked" = "{n} alerts could not be checked for that time.";

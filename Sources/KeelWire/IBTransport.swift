@@ -12,6 +12,8 @@ public enum IBTransportError: Error, Sendable, Equatable {
     /// There is no way to the address, or macOS does not let Keel use the local network.
     case noWay
     case ioFailure(String)
+    /// An open connection ended with an error of the system: its kind and its number, as `posix 54`, and never an address.
+    case ended(system: String)
 }
 
 /// Errors thrown by `KeelWire` framing, handshake, classic NUL-field, and binary Protobuf codecs.

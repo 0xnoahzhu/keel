@@ -138,6 +138,8 @@ public final class MarketHub {
     /// The history of IBKR does not answer at the moment, and what waits for it.
     var historySilence: HistorySilence?
     var historyFarm: BrokerFarmConnectivity?
+    /// The contracts whose newest candles come late, for want of a subscription: their ids with their symbols.
+    var lateCandles: [String: String] = [:]
     /// The last report of a broken farm that was taken for true, and how often a series was refused for the moment (`MarketHub+A110.swift`).
     var reportedHistoryFarm: BrokerDataFarmStatus?
     var refusedBars: [MarketBarSeriesKey: Int] = [:]

@@ -208,7 +208,7 @@ extension LoggingBroker {
         contract: Contract, interval: BarInterval, query: BarQuery, extendedHours: Bool, keepUpToDate: Bool
     ) async throws -> BarAnswer {
         try await asked("bars", candles(contract, interval, query, extendedHours, keepUpToDate), {
-            found($0.bars).with(["misses": $0.misses ? true : nil])
+            found($0.bars).with(["misses": $0.misses ? true : nil, "isDelayed": $0.isDelayed ? true : nil])
         }) {
             try await base.barAnswer(
                 contract: contract, interval: interval, query: query, extendedHours: extendedHours, keepUpToDate: keepUpToDate
