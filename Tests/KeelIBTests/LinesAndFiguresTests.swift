@@ -245,9 +245,13 @@ struct LinesAndFiguresTests {
         let rig = try await BrokerRig.connected(limits: limits)
         let contracts = try ["AAPL", "NVDA", "TSLA", "MSFT"].map { try Contract.stock($0) }
         for contract in contracts { await rig.broker.subscribeQuotes([contract]) }
+        func open() async -> [String] { await rig.gateway.openLines.filter { $0.hasPrefix("quotes") } }
+        // Keel has counted them, and the Gateway has heard of it: what is on its way there changes its lines once more.
         try await rig.until("two have to do") {
             let budget = await rig.client.marketDataBudget
-            return budget.activeQuoteLines.count == 2 && budget.effectiveSharedLineCeiling == 2
+            let numbers = budget.activeQuoteLines.compactMap(\.reqId).sorted()
+            let heard = await open()
+            return numbers.count == 2 && budget.effectiveSharedLineCeiling == 2 && heard == numbers.map { "quotes \($0)" }
         }
         func frozen() async -> Int {
             var count = 0
@@ -255,10 +259,11 @@ struct LinesAndFiguresTests {
             return count
         }
         // The other program keeps its lines: every try is refused, and costs nobody the line he has.
-        let held = await rig.gateway.openLines.filter { $0.hasPrefix("quotes") }
+        let held = await open()
         let moment = rig.clock.now
         try await rig.until("three minutes later") { rig.clock.now.timeIntervalSince(moment) > 190 }
-        #expect(await rig.gateway.openLines.filter { $0.hasPrefix("quotes") } == held)
+        let after = await open()
+        #expect(after == held)
 
         await rig.gateway.setLimits(.none)
         try await rig.until("everything has a line") { await rig.client.currentDataBudget().marketDataLinesUsed == 4 }
