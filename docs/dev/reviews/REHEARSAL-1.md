@@ -615,93 +615,175 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 
 ## Trade
 
-### REH-T1 (2) On past days the chart shows neither overnight, pre-market nor after hours: only today (and weekends) is shaded
+### REH-T1 (3) Past days have no overnight, pre-market or after hours: the chart does not shade them, and a replay calls the close of the day before 'Close 4:00 PM' and the after hours 'Closed'
 
-- **Steps:** open.sh mock-trade-1 new rehearse at 2026-12-22T10:30; key cmd+2; click 1h (416 176), look at Mon Dec 21; click 15m, scroll 700 380 6000 0
-- **Seen:** 1h: the weekend and Dec 22 are shaded, the night and morning of Dec 21 (9 PM to 9:30 AM) are not. 15m, scrolled back: no shade and no label anywhere, although the volume shows where the regular hours begin. Replay of Mon Dec 21 opens at 4:00 PM with 'Close 4:00 PM 183.96 - Closed 178.39 -3.03%': 183.96 is the close of the day before, 178.39 that of this day, and the session is After-hours, not Closed; Time & sales adds 'Last trade 10:41 AM ET'. From 8:00 PM on the day that has just ended loses its shades as well (1h chart at 8:01 PM)
-- **Expected:** Every trade date shaded like today
+- **Steps:** open.sh mock-trade-1 new rehearse at 2026-12-22T10:30; key cmd+2; click 416 176 (1h) and look at Mon Dec 21; click 379 176, scroll 700 380 6000 0; click 299 568 (replay of Mon Dec 21). Also at 2026-12-22T19:57:30: wait for 8:01 PM, 1h, then the replay of Dec 22
+- **Seen:** 1h: the weekend and Dec 22 are shaded, 9 PM to 9:30 AM of Dec 21 is not. 15m scrolled back: no shade and no label. The replay of Dec 21 opens at 4:00 PM with 'Close 4:00 PM 183.96 · Closed 178.39 −3.03%'. 183.96 is the close of the day before, 178.39 is the close of that day, and the session is After-hours, not Closed. The replay of Dec 22 does the same (Close 178.39, Closed 183.97). From 8:00 PM on the day that has just ended loses its shades too. In the copies of Dec 26 and 28 the days Dec 23 and 24 were right; I did not trace why.
+- **Expected:** Every trade date is shaded like today, and at 4 PM the close of that day stands there with After-hours
 - **Where:** Sources/KeelDomain/Hours/SessionSchedule.swift:588 (from Sources/KeelIB/IBClient.swift:2140)
-- **Repair:** The hours of the past 35 days are asked with useRTH=1, and their 9:30-16:00 is stored as the whole tradingIntervals of that day; session(wallTime:) then says .closed for everything else. Do not take tradingIntervals from an answer for regular hours (leave them empty, or use the answer with useRTH=0 that Trade asks for anyway). A real Gateway answers the same (GATEWAY-FACTS, Hours)
+- **Repair:** The hours of the past 35 days are asked with useRTH=1, and their 9:30 to 16:00 is stored as the whole tradingIntervals of the day, so session(wallTime:) says .closed for everything else. Do not take tradingIntervals from an answer for regular hours: leave them to the defaults, or use an answer with useRTH=0.
 
-### REH-T2 (2) Whoever pages back does not see which year (daily) or which day (minutes) the chart shows
+### REH-T2 (2) Whoever pages back does not see which year (daily and longer) or which day (minutes) the chart shows
 
-- **Steps:** Same copy; 1D, scroll 700 380 9000 0 five times, hover a candle; 15m, scroll 700 380 6000 0
-- **Seen:** Daily: axis Dec 1, Jan 3, Feb 1 ...; at the pointer 'Thu, Feb 24', nowhere a year (it is 2022, at 37.72). 15 minutes: only times on the axis as long as no change of day is in view; the line above goes on saying 'Tue, Dec 22' and Latest
-- **Expected:** The year with January and in the date at the pointer; a date at the left end of the axis when the first candle is not of today
+- **Steps:** mock-trade-1 at 2026-12-22T10:30; 1D, scroll 700 380 9000 0 five times, hover a candle; 15m, scroll 700 380 6000 0; More > Qtr, Yr
+- **Seen:** Daily: axis Dec 1, Jan 3, Feb 1; at the pointer 'Thu, Feb 24', nowhere a year (it is 2022). 15m: only times on the axis as long as no change of day is in view, while the line above still says 'Tue, Dec 22' and Latest. A year candle is called 'Wed, Jan 31', a quarter 'Tue, Jan 31', a month 'Thu, Aug 31'. The only ways back to the newest candle that I found are scrolling and changing the interval.
+- **Expected:** The year with January and in the date at the pointer; a date at the left end of the axis when the first candle is not of today; '2023' or 'Q1 2023' for long candles
 - **Where:** Sources/KeelDomain/Charts/ChartFrame.swift:2087 (nonIntradayLabel) and :2167
-- **Repair:** nonIntradayLabel with the year when it differs from the year of now or changes; the first tick of an intraday axis carries the date; the readout uses the same text
+- **Repair:** nonIntradayLabel with the year when it differs from this year or changes; the first tick of an intraday axis carries the date; the line above uses the same text
 
-### REH-T3 (2) The moving averages of intraday charts begin only 20 or 50 candles after the left edge, although the earlier candles are there; with regular hours only they are missing for hours after the open
+### REH-T3 (2) Moving averages begin only 20 or 50 candles after the left edge although the earlier candles are loaded; MA 200 is not drawn at all on 5m
 
-- **Steps:** Same copy; 15m or 1h for the first time; Extended Hours off, 5m
-- **Seen:** 1h: MA 20 begins in the middle of the chart, MA 50 at the last ten candles, also after 6 s; 715 candles had come (log: broker bars). After one scroll to the left both are whole. 5m, regular hours only, 10:35 AM: 14 candles and no average at all, no MA in the line above
-- **Expected:** Averages over the whole chart from the start: the candles before are loaded for exactly that (warmUpCount)
-- **Where:** Sources/KeelCore/ViewModels/ChartSeries.swift:87-105 (shownBars), Sources/KeelCore/ViewModels/TradeChartViewModel.swift:2345
+- **Steps:** mock-trade-1 at 2026-12-22T10:30; 15m or 1h for the first time; Extended Hours off (click 845 176), 5m; tap Indicators, MA 200
+- **Seen:** 1h: MA 20 begins in the middle, MA 50 at the last ten candles, although 715 candles had come. After one scroll to the left both are whole. 5m with regular hours only at 10:35 AM: no average at all. MA 200 ticked at 5m: no line, no number and no reason; it appears only after paging back.
+- **Expected:** Averages over the whole chart from the start; the candles before are loaded for exactly that (warmUpCount)
+- **Where:** Sources/KeelCore/ViewModels/ChartSeries.swift:87-105 (shownBars); Sources/KeelCore/ViewModels/TradeChartViewModel.swift:2345
 - **Repair:** Reckon the averages over the loaded candles and cut to the shown ones afterwards
 
-### REH-T4 (2) On the daily chart the tags of average cost and orders lie over the candles of the last three weeks
+### REH-T4 (2) On daily and longer charts the tags of average cost and orders lie over the newest candles
 
-- **Steps:** Same copy; NVDA (600 held, stop 173.29), 1D
-- **Seen:** 'Avg 176.20 x 600' and 'Sell stop 173.29 x 600' cover the candles from Dec 1 to today, the last candle cannot be seen at all
-- **Expected:** The newest candles stay in sight
-- **Where:** not found (Sources/KeelUI/Chart/ChartOverlays.swift)
-- **Repair:** Keep room at the right of the last candle for the tags, put them on the price axis, or at the left edge when candles lie under them
+- **Steps:** mock-trade-1 at 2026-12-22T10:30; NVDA (600 held, stop 173.29); click 449 176 (1D); also 1W, Mo
+- **Seen:** 'Avg 176.20 · 600' and 'Sell stop 173.29 × 600' cover the candles from Dec 1 to today; the last candle cannot be seen. A tag that has moved aside stands at another price than its line and has no arrow (1h, Dec 22 11:30 PM: line at 176.20, tag beside about 177.60).
+- **Expected:** The newest candles stay in sight, and a moved tag still points to its line
+- **Where:** not found (probably Sources/KeelUI/Chart/ChartOverlays.swift)
+- **Repair:** Keep room at the right of the last candle for the tags, or put them at the left edge when candles lie under them; a short leader line to the price
 
-### REH-T5 (2) The countdown in the price tag is wrong on candles of one hour and longer: 51 minutes where 21 are left
+### REH-T5 (2) The countdown in the price tag is wrong on 1h and 4h candles during regular hours: 51 minutes where 21 are left
 
-- **Steps:** open.sh mock-trade-1 new rehearse at 2026-12-22T10:30; key cmd+2; click 1h, 4h, then week, month, quarter, year (More)
-- **Seen:** 10:38 AM, candle that began at 10:00: '51:34' (21:34 is right). 4h candle of 7:00 AM: '2:51:56'. Week, month, quarter and year count to 4:00 PM of today ('5h 21m')
+- **Steps:** mock-trade-1 at 2026-12-22T10:30; key cmd+2; click 416 176 (1h); click 500 176, click 642 390 (4h); then week, month, quarter, year
+- **Seen:** 10:38 AM, candle of 10:00: '51:34' (21:34 is right). The 4h candle of 7:00 AM: '2:51:56', which would end at 1:30 PM. Week, month, quarter and year candles count to 4:00 PM of today ('5h 22m').
 - **Expected:** The time until this candle ends; for week and longer none, or the days
-- **Where:** Sources/KeelDomain/Charts/ChartFrame.swift:1496-1498 (and :1487)
-- **Repair:** Count from the time stamp of the last candle plus its length (cut at the end of the session), not from the start of the regular session at 9:30; no countdown for candles longer than a day
+- **Where:** Sources/KeelDomain/Charts/ChartFrame.swift:1496-1498 (and 1487)
+- **Repair:** Count from the time of the last candle plus its length, cut at the end of the session, not from 9:30; no countdown for candles longer than a day
 
-### REH-T6 (2) Every start of a replay and every Back to Today asks 25 to 40 questions for history again that Keel has; until they are answered price, range, volume and the strip are dashes
+### REH-T6 (2) Every start of a replay and every Back to Today asks 20 to 40 history questions again that Keel mostly holds; until they are answered price, range, volume and the strip are dashes
 
-- **Steps:** Same copy; drag 777 555 740 555 (today, 8:53 AM), Back to Today, drag again; look at the head after 3, 8 and 14 s; log: question asked for store.past
-- **Seen:** First replay: 1-minute candles of today of all eleven stocks and four indexes are asked anew (SMART and EARLY, 1 D) though live lines with the same candles are open. Back to Today opens these lines again (2 D and 4 D). Second replay: 'NVDA - -', strip 'Closed - -' for more than 14 s while the chart shows the candle of 8:50; NVDA in front stands behind AAPL, META, TSM and AMD in the queue ('Keel's own ceiling for larger candles at once', 40 ahead). The Mac had a load of 66 and the mock answered slowly, a real Gateway will be faster, the number of questions is the same
-- **Expected:** The replay of today takes the candles Keel holds and asks nothing, or only what is missing; the symbol in front first; the head shows the close of the candle in the chart
-- **Where:** Sources/KeelCore/KeelStore+MarketNeeds.swift:17 (surface store.past)
-- **Repair:** Serve store.past from the running live series of the same candles; rank the shown symbol and the strip as in sight; keep the live lines while today is replayed
+- **Steps:** mock-trade-1 at 2026-12-28T10:40; drag 824 568 800 568; tap Back to Today; drag 824 568 805 568; look after 2, 8, 20 and 60 s; log: question asked and waiting
+- **Seen:** A replay of today asks 1-minute candles of today for the held stocks, the list and the four indexes, though live lines with the same candles are open. Back to Today opens these lines again (2 D to 4 D). In the second and later replays the head 'AMD — —', the strip, range and volume are dashes; in the last one still after about a minute. The chart, its price tag and the P&L beside them are filled. 31 questions stand still behind Keel's own ceiling and are given up on return. The symbol in front ranks as out of sight.
+- **Expected:** The replay of today takes the candles Keel holds and asks only what is missing; the symbol in front first; the head shows the close of the candle in the chart
+- **Where:** Sources/KeelCore/KeelStore+MarketNeeds.swift:17 and 149-156 (surface store.past); Sources/KeelCore/KeelStore+Replay.swift (replayQuote)
+- **Repair:** Serve store.past from the running live series; rank the shown symbol and the strip as in sight; keep the live lines while today is replayed
 
 ### REH-T7 (2) Adding symbols to a list quickly: Return before IBKR has answered does nothing, and the next symbol is glued to the first
 
-- **Steps:** Same copy; click + (246 206), type IWM, Return, half a second later KO, Return, BRK.B, Return
-- **Seen:** The field holds 'IWMKOBRK.BJPM', 'Searching IB...', later 'No stock, ETF or index matches'. Log: commit-watchlist-add-symbol refused 'nothing to take, or IBKR has not answered yet'. Nothing on the screen says that Return was not taken. (The search in the toolbar remembers the Return and opens the symbol when the answer comes.)
+- **Steps:** mock-trade-1; click 246 206; type IWM, key return; half a second later type KO, key return, type BRK.B, key return, type JPM, key return
+- **Seen:** The field holds 'IWMKOBRK.BJPM', then 'Searching IB...', later 'No stock, ETF or index matches'. Log: commit-watchlist-add-symbol refused, 'nothing to take, or IBKR has not answered yet'. Nothing on the screen says that Return was not taken.
 - **Expected:** Return takes what stands there, empties the field and adds the symbol when the answer comes, or says that there is none
-- **Where:** not found (commit-watchlist-add-symbol, Sources/KeelCore/ViewModels/WatchlistViewModel.swift)
-- **Repair:** Keep the text of the Return as a waiting entry, clear the field, add on the answer, as the search in the toolbar does
+- **Where:** Sources/KeelCore/ViewModels/WatchlistViewModel.swift:860
+- **Repair:** Keep the text of the Return as a waiting entry, clear the field, and add it on the answer
 
-### REH-T8 (2) Before and after regular hours Bid × Ask and Range take turns in the head: bid and ask vanish whenever the sizes need two more letters
+### REH-T8 (2) Before and after regular hours Bid × Ask and Range take turns in the head: bid and ask vanish as soon as the sizes need more room; in a narrow window they are missing in regular hours too
 
-- **Steps:** open.sh mock-trade-1 rehearse at 2026-12-22T19:57:30 (or 16:20); key cmd+2; shot every ten seconds at 1440 x 900
-- **Seen:** 7:58:43: 'Bid × Ask 184.16 × 184.17 6 × 3', no range. 7:58:54: no bid and ask, in the same place 'Range 180.55 – 185.19'. 4:20 PM: the same. The line 'Close 4:00 PM ... After-hours ...' takes the room; volume is never seen in these hours
+- **Steps:** open.sh mock-trade-1 rehearse at 2026-12-22T19:57:30 (or 16:20); key cmd+2; a shot every ten seconds at 1440 x 900; size 1024 700
+- **Seen:** 7:58:43 PM: 'Bid × Ask 184.16 × 184.17 6 × 3' and no range. 7:58:54 PM: no bid and ask, in the same place 'Range 180.55 – 185.19'. The same at 4:20 PM. SMCI in the pre-market showed no bid and ask in any of my pictures. Volume did not appear in these hours. At 1024 x 700 at 10:50 AM: 'INTC 24.24 +0.44 +1.85% Range 24.10 – 24.31'.
 - **Expected:** Bid and ask always stand there; what has no room (sizes, range, volume) goes in a fixed order and does not come and go with each tick
 - **Where:** Sources/KeelApp/Trade/ChartToolbarView.swift:700-735 (putFigure)
-- **Repair:** When a figure has no room, put it without the sizes; stop after the first one that is left out; measure with the widest sizes (00 × 00) so that the row does not change with the ticks
+- **Repair:** Put a figure without its sizes when it does not fit; stop after the first one that is left out; measure with the widest sizes; shorten the company name before bid and ask
 
 ### REH-T9 (1) The gallery says 'Return opens it on Trade', but Return does nothing until a tile has been clicked
 
-- **Steps:** Same copy with a list of eight; click 224 206 (tiles), key space, key esc, key return
-- **Seen:** KO is outlined, Space opens and closes its preview, Return does nothing; after a click on a tile Return opens it
+- **Steps:** mock-trade-1 with a list of eight; click 224 206; key space, key esc, key return
+- **Seen:** KO is outlined, Space opens and closes its preview, Return does nothing. After a click on a tile Return opens it.
 - **Expected:** The gallery takes the keyboard when it opens
-- **Where:** Sources/KeelApp/Trade/ (TradeGalleryTilesView, first responder after set-display-mode); exact line not found
+- **Where:** not found (first responder of TradeGalleryTilesView in Sources/KeelApp/Trade after set-display-mode)
 - **Repair:** Make TradeGalleryTilesView the first responder when the gallery is shown and after the preview closes
 
-### REH-T10 (1) Tiles draw the day before as if it were today while the new candles are awaited
+### REH-T10 (2) Tiles of the gallery draw an earlier day as if it were today while the new candles are awaited
 
-- **Steps:** List with QQQ and IWM, changed quickly, then the gallery (224 206)
-- **Seen:** For more than ten seconds QQQ (+1.75%) had a line that starts far below the previous close and ends on it, IWM (+1.20%) one that falls below it; then other lines came. The large chart says 'Waiting for IB history... Candles until Mon, Dec 21.', the tile says nothing
-- **Expected:** No line, or a dimmed one, until candles of today are there
-- **Where:** not found (kept candles given to the tiles of the gallery)
-- **Repair:** Only draw candles of the shown trade date in a tile; otherwise leave it empty or dim it
+- **Steps:** mock-trade-1 at 2026-12-28T10:40 after the steps of trade-16; click 224 206; compare with key cmd+3
+- **Seen:** 10:45 AM: SPY +1.15% over a line that ends flat on the previous close, which is the line of Dec 24. The same tile on Charts says 'Waiting for IB history... Candles until Thu, Dec 24.'; the gallery of Trade says nothing. In an earlier copy QQQ (+1.75%) and IWM (+1.20%) had another line for more than ten seconds.
+- **Expected:** No line, a dimmed one, or the note of the page Charts until candles of today are there
+- **Where:** Sources/KeelCore/ViewModels/TradeChartViewModel.swift, buildTradeGallery, from line 3346 (sparkline from galleryBars)
+- **Repair:** Use only candles of the shown trade date in a tile, or give the tile the note that the tiles of Charts have
 
 ### REH-T11 (1) 'IBKR's history is not answering. Candles until Tue, Dec 22.' names today; the card of a measurement covers the sentence
 
-- **Steps:** SPY 5m while history does not answer (gateway.sh history off, or a very busy Mac); then Measure, Price Range, drag 800 300 900 420
-- **Seen:** The candles stop at 10:50 AM, the head goes on (613.44 against C 614.18), the note names only today's date. With a measurement the card stands over the first half of the sentence
+- **Steps:** SPY 5m at 2026-12-22T10:50 while history does not answer (here a very busy Mac; gateway.sh NAME history off should do the same); tap Measure, click 694 234, drag 800 300 900 420
+- **Seen:** The candles stop at 10:50 AM and the head goes on (614.13 against C 614.18, later 613.44). The note names only the date of today. With a measurement the card stands over the first half of the sentence.
 - **Expected:** 'Candles until 10:50 AM' when they are of today; the note beside or above the card
-- **Where:** Sources/KeelCore/Resources/en.lproj/Localizable.strings:3754, 4622 (chart.note.historySilent, historyWaiting)
-- **Repair:** Give the time instead of the date when the last candle is of today; move the note up when a card is shown
+- **Where:** Sources/KeelCore/Resources/en.lproj/Localizable.strings:3754 and 4622 (chart.note.historySilent, historyWaiting)
+- **Repair:** Give the time instead of the date when the last candle is of today; move the note when a card is shown
+
+### REH-T12 (2) A halted stock is marked only in the title of Time & sales: nothing in the head, the chart or the order book says that it is halted
+
+- **Steps:** mock-trade-1 at 2026-12-22T08:05; gateway.sh mock-trade-1 halt SMCI; key cmd+k, type SMCI, key return; tab Book
+- **Seen:** A red tag 'Halted (IB flag)' beside 'Time & sales', far below the price. Head, chart and order book look like a running market. By the code this title is the only place on Trade that reads the flag, so with News, Facts or Activity open there is no sign; I did not open those tabs during the halt.
+- **Expected:** The tag beside the price in the head, whichever tab is open
+- **Where:** Sources/KeelApp/Trade/OrderBookAndTapeView.swift:696
+- **Repair:** Give the chart head (ChartToolbarView, where the tags Delayed and Closed are drawn) the tag of the halt as well
+
+### REH-T13 (2) The gallery of 'Held' has another order in each copy and leaves out what is held only as an option
+
+- **Steps:** mock-trade-1; click 40 206, click 60 274 (Held); click 224 206; the same in another copy; then the list All
+- **Seen:** Side bar 9 symbols (NVDA, AAPL, MSFT ... TSLA). Gallery 'Held 8 symbols' as AMD, META, NVDA, AAPL ..., in the other copy QQQ, TSM, NVDA, SPY ...; TSLA (two short puts) is missing. In All the side bar has 13, the gallery 12, and the last ones stand in another order.
+- **Expected:** The same symbols in the same order as in the side bar
+- **Where:** Sources/KeelCore/ViewModels/TradeChartViewModel.swift:3306-3319 (a Set turned into an array, options filtered out)
+- **Repair:** Take the resolved list of the side bar, sorted the same way, in place of a second one built here
+
+### REH-T14 (2) Without a price a tile of the gallery draws a falling stock in green
+
+- **Steps:** open.sh mock-trade-2 new rehearse at 2026-12-22T10:30 noprices; key cmd+2; list Held; click 224 206
+- **Seen:** The lines of AAPL and META end well below the previous close and are green; with quotes the same lines are red. The numbers are dashes.
+- **Expected:** The colour from the line itself (last point against the previous close), or grey
+- **Where:** Sources/KeelCore/ViewModels/TradeChartViewModel.swift, buildTradeGallery, from line 3346 (tone from the quote only); where no tone becomes green was not found
+- **Repair:** Without a change of the quote use the last candle against the previous close, else the neutral colour
+
+### REH-T15 (1) 'noprices' of the mock still sends the order book, so the state of an account without data cannot be seen whole
+
+- **Steps:** open.sh mock-trade-2 new rehearse at 2026-12-22T10:30 noprices; key cmd+2; tab Book
+- **Seen:** Six rows of bid and ask although the price lines are refused with 354
+- **Expected:** The mock refuses the depth as well
+- **Where:** Sources/KeelMock/MockGateway+Market.swift (not traced to the line)
+- **Repair:** Refuse reqMktDepth under noprices
+- A fault of the mock, not of Keel.
+
+### REH-T16 (3) After about six minutes of looking around no chart opens any more: Keel's own ceiling of 240 history questions in ten minutes is used up, and the page only says 'Waiting for IB history...'
+
+- **Steps:** open.sh mock-trade-1 rehearse at 2026-12-28T10:40 (list Mine with eight symbols, MA 200 and Volume Profile on); key cmd+2; click 299 568, tap Back to Today; 30 clicks through the list 0.2 s apart (click 60 260 ... click 60 456); three times drag 824 568 805 568 and tap Back to Today; click 224 206 twice; click 60 344; click 379 176; click 416 176; key cmd+k, type INTC, key return; click 449 176; gateway.sh mock-trade-1 messages; log: question waiting
+- **Seen:** From 343 s after the start the history questions wait with 'Keel's own ceiling for larger candles in ten minutes', 31 to 37 ahead. Spent so far: 89 at the start, about 60 for the thirty changes, 20 to 27 for each replay or return, and one histogram per symbol. KO at 15m and 1h was empty for as long as I watched. INTC showed candles of Dec 21 at 5m, and nothing at 1D from about 435 s to about 602 s. A replay had no head and no strip. The mock is idle and answers in about 0.1 s, and prices go on. The page lays the wait on IB and does not say how long it lasts. It ended when the first burst was ten minutes old.
+- **Expected:** The symbol in front gets its candles within a few seconds. What the app asks by itself does not use up the room for what is looked at. If there is a wait, it says 'Keel waits N s to keep to IB's limits'.
+- **Where:** Sources/KeelIB/PacingScheduler.swift:38 (maxLargerHistoryPer10Min = 240); Sources/KeelIB/HistoryPacing.swift ready(), limit .largerBars
+- **Repair:** Ask less first: replay of today from the candles Keel holds (trade-6); wait about 0.3 s after a change of symbol; ask no second question for candles that are kept or open; keep the histogram out of this count. Then keep a real reserve for the shown chart and let the note name the limit and the seconds left. Whether the ceiling for candles above 30 s can be higher has to be checked against IB's documentation.
+
+### REH-T17 (1) Words on the chart stand on each other
+
+- **Steps:** mock-trade-1 at 2026-12-28T10:40, Volume Profile on, 1h; click 845 176 (regular hours only); 15m; size 1024 700; pointer near the last price; the chart menu
+- **Seen:** 'Pre-market' under 'Volume profile: last 5 days (IB)'; the day label 'Dec 15' over the highest price 189.85; the highest price under the words of the profile at 1024 wide; 'Dec 28' cut to 'De...'; the price tag of the pointer over that of the last price; 'Alert at 40.60' in the menu while the pointer says 40.58
+- **Expected:** One of them gives way; the menu takes the price of the pointer
+- **Where:** not found (labels of sessions, days and extremes, probably Sources/KeelDomain/Charts/ChartFrame.swift)
+- **Repair:** Place the labels in one list with their widths: the words of the profile below the names of the hours, the extremes below the row of dates
+
+### REH-T18 (1) In Chinese the date of the next dividend is English
+
+- **Steps:** open.sh mock-trade-1 rehearse at 2026-12-22T10:30 chinese; key cmd+2; click 379 608 (Facts); the line under Events
+- **Seen:** 'Wed, Mar 10 2027 · 0.01' between Chinese words; dates without a year are translated
+- **Expected:** The date in the language of the app, with the year
+- **Where:** Sources/KeelCore/ViewModels/TradeDetailViewModel.swift, event row evt:div, about line 1470 (dayNames.translated seems not to know the form with a year)
+- **Repair:** Format the date itself in the language of the app instead of translating finished text
+
+### REH-T19 (1) Paging back: the first swipe at the left edge only loads and does not move the chart, and each page closes and opens the live line with a longer span
+
+- **Steps:** mock-trade-1 at 2026-12-22T10:30; 15m, 1h or 1D; scroll to the left edge, wait 3 s, swipe once more
+- **Seen:** The picture is unchanged after the first swipe although the candles have come; the second one moves it. Log: the live line is closed and opened again (NVDA 1 day 7 D twice within 16 s), which also costs questions of trade-16.
+- **Expected:** The chart goes on moving when the candles arrive; the live line stays
+- **Where:** not found (paging in Sources/KeelCore/ViewModels/TradeChartViewModel.swift)
+- **Repair:** Keep the wanted start of the view and use it when the answer is there; keep the live line when only older candles are asked for
+
+### REH-T20 (1) Replay of today: a sentence and a figure that do not fit
+
+- **Steps:** mock-trade-1 at 2026-12-22T10:30; drag 777 555 740 555 (today, 8:53 AM); tab Book
+- **Seen:** 'Keel does not record the book. This is today's.' over the book and the prints of now, although today is what is being replayed. The head keeps 'Bid × Ask — × — — × —'.
+- **Expected:** 'This is the book of now, 10:45 AM'; no bid and ask in a replay
+- **Where:** Sources/KeelApp/Trade/ChartToolbarView.swift:719 for the head; the place of the sentence not found
+- **Repair:** Another sentence when the replayed day is today; leave the figure out while a replay runs
+
+### REH-T21 (1) The candle in which the mock starts has five to seven times the volume of its neighbours
+
+- **Steps:** any copy at 2026-12-22T10:30, 1m to 1h
+- **Seen:** 1m: 2.26M beside 0.33M and 0.42M; all other volume bars look flat beside it. I take it for a fault of the mock, but the line was not found.
+- **Expected:** A volume that fits the part of the candle that is over
+- **Where:** not found (probably Sources/KeelMock/MockGateway+Living.swift)
+- **Repair:** Start the running candle with its share of the volume
+- A fault of the mock, not of Keel.
 
 ## Options
 
@@ -1003,8 +1085,8 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** mock-charts-1 as in 1; cmd+2; tap Previous trading day (Dec 21); key right on the time line until 7:55 PM, then once more; or tap 60x and Play and let it run to the end
 - **Seen:** 7:55 PM: INTC 23.80 -0.05. 8:00 PM: INTC, NVDA, TSLA, AMD, SPX, NDX, RUT, VIX all dashes, on Trade, in the list and in Charts; the tag says 'Early'. The candles are still there. Every replay that plays to its end finishes like this, and says nothing.
 - **Expected:** The figures of the last minute of the day stay; the state is that of the end of after-hours.
-- **Where:** Sources/KeelCore/ReplayEngine.swift:82
-- **Repair:** The end of the axis (minute 1200) has a timestamp that already belongs to the next trade date, so the quote and the session are looked for there. End a past day at 7:59:59 PM for quote and session, or decide by moment.tradeDate instead of tradeDate(at: timestamp).
+- **Where:** Sources/KeelCore/Market/MarketHub+A18.swift:76
+- **Repair:** pastQuote takes the trade date from the moment; 8:00:00 PM already belongs to the next one, for which there are no candles. Hand in the replayed trade date (ReplayMoment.tradeDate has it), for the session tag too, or let a past day end at 7:59:59 PM.
 
 ### REH-C7 (1) Taking back a question for candles sends questions and cancels for contract details that nobody needs, 44 of 51 of them for numbers never asked
 
@@ -1107,8 +1189,48 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Steps:** as in 18; alt+cmd+a, Rises Above 187, Hours: All Sessions
 - **Seen:** The dot stands at the left edge, on the evening on which the weekend before Dec 21 began; the text says Dec 21, 10:00 PM, an evening on which the price was at 183.
 - **Expected:** 'Fri, Dec 18 10:00 PM'.
-- **Where:** Sources/KeelDomain/Alerts/AlertPreviewBacktester.swift (shortMomentLabel)
+- **Where:** Sources/KeelDomain/Alerts/AlertPreviewBacktester.swift:65
 - **Repair:** Date and time from the moment of the candle, not from its trade date.
+
+### REH-C20 (2) The playhead of the day cannot be pulled away from 'now' when a mark of an event lies under it
+
+- **Steps:** mock-charts-2 at 2026-12-24T12:58; cmd+2; drag 836 568 700 568; the same on a past day with the playhead at 4:00 PM (drag 921 568 860 568)
+- **Seen:** Pressing the knob jumps to the event under it (12:58 PM; on Dec 21 even forward, from 4:00 to 4:20 PM) and the pull itself does nothing. Near now the newest events always lie under the knob. From an empty place of the strip the pull works.
+- **Expected:** Whoever takes the knob pulls it. A mark is chosen by a click without a movement.
+- **Where:** Sources/KeelApp/Trade/ReplayTimelineBarView.swift:711
+- **Repair:** press(): test the knob before mark(at:); or select the mark only in mouseUp when the pointer has not moved more than 3 points, and let drag(to:) begin otherwise.
+
+### REH-C21 (1) The log gives a wrong reason for errors of market data and goes on judging alerts that are off
+
+- **Steps:** any run of mock-charts-1 and -2; log
+- **Seen:** 10167 and 10168 on a quote: 'not told here: it names no order that Keel knows' (it was shown as Delayed). alert/crossed-in-silence and armed-again for alerts with Only Once that are off. data/alerts.json, 14 KB, is read and written every ten seconds although nothing changed. alert/told says permission 'notDetermined' beside a notice that was given.
+- **Expected:** The reason that fits the kind of error; no lines for alerts that are off; the file is written only after a change.
+- **Where:** Sources/KeelIB/IBBroker+Orders.swift:693
+- **Repair:** Give the errors of market data their own words; leave alerts that are off out of the evaluation and out of the comparison that decides about writing.
+
+### REH-C22 (1) New Alert on an option shows the price of the stock without saying so, and speaks of ticks
+
+- **Steps:** New Alert, subject SPY Jan 15 630 C
+- **Seen:** Head: 'SPY Jan 15 630 C ... 613.45', the price of SPY. '(tick 13)' and 'IB's halted tick (49)' in the explanations. In the window 'midpoint rises above', afterwards 'mid above'.
+- **Expected:** The price of the contract, or 'SPY 613.45'; plain words; the same word in both places.
+- **Where:** Sources/KeelCore/Workspace/AlertWindowViewModel.swift
+- **Repair:** Show the quote of the contract in the head; take the numbers of ticks out of the texts.
+
+### REH-C23 (1) VoiceOver hears only 'INTC 5m' of a chart that is empty and waits
+
+- **Steps:** as in 1, with INTC empty; ax
+- **Seen:** The picture is called 'INTC 5m'; 'Waiting for IB history...' is only drawn.
+- **Expected:** 'INTC 5m, waiting for IB history'.
+- **Where:** Sources/KeelApp/Trade (chart canvas)
+- **Repair:** Add the message of the empty chart to the accessibility value.
+
+### REH-C24 (1) The first visit of Charts opens the empty set 'Mine' although nine stocks are held
+
+- **Steps:** open.sh mock-charts-1 new rehearse at 2026-12-22T10:30; cmd+3
+- **Seen:** An empty page; the charts stand under Held and All.
+- **Expected:** Held when Mine is empty and positions are there.
+- **Where:** not found
+- **Repair:** Choose the first set at the first visit by what has something in it.
 
 ## Outages
 
@@ -1329,7 +1451,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Seen:** 620 Call from 6.44 to 0.00 (Black-Scholes with 15 %, the volatility IB gives and its price fits, says about 0.52 to 0.62); the short 630 Call wins its whole price. So both the loss and the win are too large.
 - **Expected:** About 0.55; never 0.00 with 24 days left while the strike is 6 % away.
 - **Where:** Sources/KeelDomain/Portfolio/WhatIfEngine.swift:205-270
-- **Repair:** The level is the price of the market, the change is of a model with an interest rate and a volatility that do not give that price (BS(new) - BS(old) can be larger than the price, then it is cut at 0). Solve the volatility from the shown price first and take the model price itself after the shock.
+- **Repair:** The shown price 6.44 fits 15 % with an interest rate of 0 (computed by hand); with a rate of 4.5 % the model says 7.18 before and 0.62 after, a change of -6.56, more than the price, so it is cut at 0. How large the fault is with real IB volatility is not known. The level is the price of the market, the change is of a model with an interest rate and a volatility that do not give that price (BS(new) - BS(old) can be larger than the price, then it is cut at 0). Solve the volatility from the shown price first and take the model price itself after the shock.
 
 ### REH-R6 (2) After the close the order sentence names the wrong end: 'regular hours (until 1:00 PM ET)' for an order that starts Monday
 
@@ -1337,7 +1459,7 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Seen:** Form, review and the line after sending say 'Buy 100 AAPL, limit 221.31, day order, regular hours (until 1:00 PM ET)' at 1:01 PM, and right below 'Starts Monday 9:30 AM ET.' The bar shows today's 9:30 to 1 PM in blue with Now at its end. The list Orders says it right: 'Waits for Monday 9:30 AM ET.'
 - **Expected:** 'regular hours (Monday, until 4:00 PM ET)' and the bar of the day in which the order works.
 - **Where:** Sources/KeelCore/Resources/en.lproj/Localizable.strings:3357 (ticket.fact.clause.regularUntil); its caller takes the close of the running trade date
-- **Repair:** Take the end from the same session that gives 'Starts ...'. By the code the same holds after 4 PM of every day until 8 PM.
+- **Repair:** Take the end from the same session that gives 'Starts ...'. Probably the same between 4 PM and 8 PM on every day (not tried); after 8 PM it was right ('Starts at 9:30 AM ET tomorrow', until 4:00 PM).
 
 ### REH-R7 (2) 'Sent to IBKR' stands there for an order on which IBKR has not said a word
 
@@ -1346,3 +1468,108 @@ Testers used the packaged app by mouse and keyboard, in hidden copies, against K
 - **Expected:** 'No answer from IB Gateway yet. Do not send it again.' in the warning colour; 'placed' only after IBKR's own number has come.
 - **Where:** Sources/KeelCore/Resources/en.lproj/Localizable.strings:1753 (review.sent); the registry already knows the state 'doubted' (Sources/KeelIB/IBOrderRegistry.swift)
 - **Repair:** Carry the doubt to the line, the tag on the chart, the row and the notice. Fits A95 item 1.
+
+### REH-R8 (2) New Alert opened from Trade shows 'Waiting for IB history' for up to 15 s, although the chart behind it has the same candles
+
+- **Steps:** open.sh mock-rest-2 rehearse orders; key cmd+2, wait 1 to 2 s, tap Alert...; pictures after 1, 4 and 10 s. Close and open it again at once.
+- **Seen:** Still waiting after 4 s; log: bars NVDA 5m for alerts.window took 6.3 s and 13.7 s, while the same question for trade.chart took 0.06 s two seconds earlier. The second question (4 D of 5 mins) was held back until 15.5 s after the identical one of the chart (apparently the rule of IB for identical questions within 15 s; concluded from the times). Closed and opened again it begins anew. The Mac was busy (load 67 to 100), but the wait is Keel's own.
+- **Expected:** The preview at once, from the candles that are already there.
+- **Where:** Sources/KeelCore/Market/MarketHub.swift (series keys with isLive true and false are asked separately; exact line not found)
+- **Repair:** Serve a question for candles from a series that another place has loaded with the same symbol, size, hours and span, live or not; a question of an open window never waits for the 15 s of its own twin.
+
+### REH-R9 (1) Each visit to Trade asks about 25 history questions for the replay bar again and throws most of them away
+
+- **Steps:** As above: change between Trade and another page a few times; look at the log lines broker/bars with for = trade.replayBar.
+- **Seen:** About 25 to 30 questions within 0.1 s at each visit (1m, 1h and 1D of every held stock, SPY 1m three times), most still waiting in Keel's queue when the page is left, then dropped and asked anew at the next visit; 154 HistoricalDataRequest in 3.5 minutes, 4,297 log lines of the kind 'question'. Settings, Data Budget says at the same time 'History requests in the last 10 minutes: 0 of 60'.
+- **Expected:** What was asked stays asked and is used at the next visit; the bar asks only when the pointer needs it; the counter says what it counts.
+- **Where:** Sources/KeelCore (needs of trade.replayBar); Sources/KeelIB/IBClient.swift:1972-1975 (historyWeightUsedInWindow)
+- **Repair:** Keep the finished answers per day and symbol, merge the three SPY questions, and say 'small candles' beside the counter if it counts only those.
+
+### REH-R10 (1) The daily log grows faster than its own limit, and the last-minutes files write several GB a day
+
+- **Steps:** open.sh mock-rest-5 new rehearse, leave Portfolio open 33 minutes with one alert; sizes every 15 s (rest/disk.txt).
+- **Seen:** Gateway copy: keel-2026-12-24.jsonl 1.05 MB after 33 min without a hand on it, about 46 MB for a day (the log calls 15 MB of a day 'too-much' and writes a fault); the two last-minutes files reached 32 MB in the first 8 to 13 min and then turned over at about 2.6 MB a minute, some 3.5 GB written per day, and hold no more than about 20 minutes; folder between 41 and 68 MB, does not grow further. data/alerts.json (3.9 KB) is written about every 13 s (148 times), only because lastEvaluatedValue changed; alerts-watched.json 24 times. Demo market: folder 14.4 MB after 30 min, alerts.json 186 times.
+- **Expected:** Nothing is written to data/ while nothing changed for the person; a quiet day stays under the limit of the log.
+- **Where:** Sources/KeelStorage/Log/LastMinutes.swift:17-19; Sources/KeelStorage/Log/LogCore.swift:646-653; Sources/KeelCore/KeelStore.swift:3212 (saveAlerts)
+- **Repair:** Keep the last evaluated value of an alert in memory and save it at the end and once every few minutes; group the repeated lines 'data', 'state' and 'in' further; pack the last minutes (they are text) or leave out repeated quotes.
+
+### REH-R11 (1) 'Reconnected at ... Nothing was missed.' stays until Dismiss
+
+- **Steps:** gateway.sh NAME drop, let it come back, wait.
+- **Seen:** The blue banner was still there 13 minutes later on every page, and hides 'View only' in a reading copy (compare REH-F11 and A94 item 6).
+- **Expected:** It goes away by itself after a while when nothing was missed.
+- **Where:** Sources/KeelCore/PhraseBook.swift:161
+- **Repair:** Take it away after about a minute, or put it only into Notifications.
+
+### REH-R12 (1) History says that the running day 'is not imported yet'
+
+- **Steps:** Import a statement up to Dec 21, look at History on Dec 22 with trades of today.
+- **Seen:** 'Dec 22 is not imported yet.' while the trades of Dec 22 stand right below as Today; IBKR has no statement of a running day.
+- **Expected:** Today is never named as missing.
+- **Where:** Sources/KeelCore/History/HistoryViewModel.swift:123
+- **Repair:** Leave the running trade date out of the missing days.
+
+### REH-R13 (1) Zero is green
+
+- **Steps:** open.sh mock-rest-4 new rehearse two; change to the second account.
+- **Seen:** Day P&L 0.00, Unrealized 0.00, Realized today 0.00 and the totals of an empty account stand in green; History shows 0.00 in grey.
+- **Expected:** Zero has no colour.
+- **Where:** Sources/KeelCore/ViewModels/AccountHeaderViewModel.swift:16-31
+- **Repair:** 0 (and what rounds to 0.00) gives the neutral tone.
+
+### REH-R14 (1) After midnight Filled is empty, but Cancelled and Realized today keep the day before
+
+- **Steps:** open.sh mock-rest-4 new rehearse at 2026-12-22T23:57; look after 12:00 AM.
+- **Seen:** Filled 0; Cancelled 2 with 10:55 PM and 10:17 PM under the sentence 'cover today only'; Realized today +343.10.
+- **Expected:** Both lists follow the same day (GATEWAY-FACTS: IB gives neither after midnight).
+- **Where:** not found
+- **Repair:** Take both lists by the same calendar day in New York; let Realized today follow IB's own figure and name its day.
+
+### REH-R15 (1) New Alert on a Saturday watches only from Monday and does not say so
+
+- **Steps:** open.sh mock-rest-4 new rehearse at 2026-12-26T12:00; Trade, Alert...
+- **Seen:** Prices move (weekend session), Hours stands at 'Pre-market to After-hours, 4:00 AM-8:00 PM ET', Add Alert is offered without a word that nothing is watched before Monday 4:00 AM.
+- **Expected:** 'Watched from Monday 4:00 AM ET' beside the hours, or 24/7 offered.
+- **Where:** not found
+- **Repair:** One line under Hours when the present moment is outside the chosen hours; the same at night.
+
+### REH-R16 (1) Marks on the replay bar stand to the right of Now
+
+- **Steps:** open.sh mock-rest-3 new rehearse at 2026-12-22T19:57; Trade; look at the bar at 8:01 PM; also at 960 points with many notices.
+- **Seen:** Notices of the present minute are pushed apart to the right and stand behind the knob, in the future; at 960 points they fill the whole bar.
+- **Expected:** No mark right of Now; crowded marks are put together.
+- **Where:** Sources/KeelApp/Trade/ReplayTimelineBarView.swift
+- **Repair:** Push apart to the left of Now, and join marks when they do not fit.
+
+### REH-R17 (1) In light the quietest session is the brightest piece of the replay bar
+
+- **Steps:** shift+cmd+l, Trade.
+- **Seen:** Overnight is plain white between grey pieces and looks selected; in dark it is the darkest piece.
+- **Expected:** The same order of brightness as on the chart in both looks.
+- **Where:** Sources/KeelApp/Trade/ReplayTimelineBarView.swift:781-787 (overnight = theme.panel)
+- **Repair:** A colour of its own for overnight in light.
+
+### REH-R18 (1) At 960 points the chosen row hides its own numbers, and Trade shows no bid and ask at the top
+
+- **Steps:** size 960 900; Portfolio, choose NVDA, Space; Trade.
+- **Seen:** With the preview open the buttons Add, Reduce, Close, Options lie over Qty, Last and Unrealized of the chosen row. On Trade the header drops Bid x Ask, range and volume although there is room between price and Buy.
+- **Expected:** The numbers of the chosen row stay readable (the preview has the same buttons); bid and ask are the last to go.
+- **Where:** not found
+- **Repair:** Leave out the row's buttons while the preview is open at this width; drop range and volume before bid and ask.
+
+### REH-R19 (1) The list of alerts breaks a line between the sign and the amount
+
+- **Steps:** Bell, Alerts, with an alert of the account.
+- **Seen:** 'Account P&L today above +' and '$10,000' on the next line.
+- **Expected:** Sign and amount stay together.
+- **Where:** not found
+- **Repair:** A joining character between sign and amount in the sentence.
+
+### REH-R20 (1) Mock: price goes on while the Gateway sleeps
+
+- **Steps:** gateway.sh NAME sleep, then price NVDA 170.
+- **Seen:** The new price reaches Keel, so what an alert misses during a hang cannot be tried.
+- **Expected:** Nothing leaves the mock between sleep and wake.
+- **Where:** Tests/KeelRehearsalKit/RehearsalCommands.swift:66
+- **Repair:** The word price waits for wake.
+- A fault of the mock, not of Keel.
