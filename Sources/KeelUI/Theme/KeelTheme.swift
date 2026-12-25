@@ -712,6 +712,47 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         }
     }
 
+    // MARK: - Glass of the controls (`KeelGlassBody`, `KeelGlassLens`)
+
+    /// No glass on glass, and none where macOS makes it plain itself: clear glass turns dark there, and dark words on it are lost.
+    public var isGlassPlain: Bool { isOnGlass || reduceTransparency || increaseContrast }
+
+    /// The ground of a control where it is not glass.
+    public var glassWell: NSColor {
+        dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: srgb(0x00, 0x00, 0x00, alpha: 0.06))
+    }
+
+    /// The colour in the bar below a row of tabs: on white a touch darker than the page, so that the white lens on it is seen.
+    public var glassBar: NSColor {
+        dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0), light: srgb(0x00, 0x00, 0x00, alpha: 0.06))
+    }
+
+    /// The chosen place of a row of tabs where the lens is not glass.
+    public var glassPlainLens: NSColor {
+        dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.16), light: srgb(0x00, 0x00, 0x00, alpha: 0.13))
+    }
+
+    /// Light under the pointer on a glass button of its own (measured on the button of macOS: 20 lighter in the dark, 10 darker on white).
+    public var glassGlow: NSColor {
+        dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: srgb(0x00, 0x00, 0x00, alpha: 0.04))
+    }
+
+    /// The same on tinted glass.
+    public var glassGlowOnTint: NSColor {
+        dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: srgb(0x00, 0x00, 0x00, alpha: 0.07))
+    }
+
+    /// Pressed tinted glass: on white the light of the glass itself would be too bright for white words.
+    public var glassPressOnTint: NSColor {
+        dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0), light: srgb(0x00, 0x00, 0x00, alpha: 0.2))
+    }
+
+    /// A breath of red in the glass of a button that takes something away.
+    public var glassDanger: NSColor { dangerFill.withAlphaComponent(0.2) }
+
+    /// A breath of blue in the glass of a button that is switched on.
+    public var glassSwitchedOn: NSColor { accent.withAlphaComponent(0.25) }
+
     /// Top specular highlight rim on glass capsules, menus, and popovers (`--g-rim-hi`, suppressed when inactive).
     public var glassTopRim: NSColor {
         if isWindowInactive {
