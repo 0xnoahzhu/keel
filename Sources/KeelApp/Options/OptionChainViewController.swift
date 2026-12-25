@@ -907,6 +907,7 @@ public final class OptionChainViewController: NSViewController {
     private func openStrategyAgain() {
         let symbol = viewModel.environment.underlying.symbol
         guard Self.canBeSeen(in: store), let again = store.takeStrategyAgain(of: symbol) else { return }
+        if !isSplitVisible, store.overlays.isPeekOpen, !store.overlays.isPeekFloating { store.closePeek() }
         let hadLegs = viewModel.builder.hasLegs
         let note = viewModel.builder.open(again)
         guard hadLegs else { return }

@@ -2327,7 +2327,11 @@ extension KeelStore {
         case .placeCancelledAgain(let orderId, _):
             // Everything the old order had, its hours, conditions and trail too, and its own contract or its own legs.
             guard let order = endedOrder(id: orderId) else { return act.no("the order is gone") }
-            return await openOrderTicket(correcting: order)
+            let opened = await openOrderTicket(correcting: order)
+            if opened, order.isCombo {
+                closePeek()
+            }
+            return opened
 
         case .addOptionToStrategy(let contract):
             let gate = currentTradeGate(forSymbol: contract.symbol)

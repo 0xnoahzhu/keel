@@ -286,6 +286,7 @@ public final class OrderWindowSheetController: NSViewController {
             conditionsPopover.isHidden = true
             goodTillDatePopover.isHidden = true
             overlayRootView.forgetSpokenReview()
+            overlayRootView.resetPriceFocus()
             store.watchConditionSymbol(nil)
             return
         }
@@ -348,9 +349,11 @@ public final class OrderWindowSheetController: NSViewController {
                 draftNote: draftNote,
                 localizer: localizer
             )
+            let focusesPrice = !ticket.isModifying && store.takeFocusesPriceInTicket(for: ticket.draft.contract.id)
             overlayRootView.configureForTicket(
                 ticket: ticket,
-                localizer: localizer
+                localizer: localizer,
+                focusesPrice: focusesPrice
             )
 
             // Sync floating overlays (`OrderTypeMenuView`, `OrderConditionsPopover`, `OrderGoodTillDatePopover`)
@@ -840,6 +843,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
     private var isReviewMode: Bool = false
     private var isChange = false
+    private var focusesPrice = false
 
     // Header state
     private var headerTitle: String = ""
@@ -919,8 +923,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         addSubview(conditionsPopover)
         addSubview(goodTillDatePopover)
 
-        // The form begins in its first field, the quantity, and that of a change in the price. The review has none: Return and Esc are heard by the window itself.
-        takesKeyboard(first: { [weak self] in self.flatMap { $0.isChange ? $0.formView.priceField : nil } })
+        // The form begins in its first field, the quantity, and that of a change (or `Enter a Price…`) in the price. The review has none: Return and Esc are heard by the window itself.
+        takesKeyboard(first: { [weak self] in self.flatMap { ($0.isChange || $0.focusesPrice) ? $0.formView.priceField : nil } })
         reviewView.takesKeyboardAsPage { [weak self] in self }
         typeMenuView.takesKeyboard(first: { [weak typeMenuView] in typeMenuView })
 
@@ -950,11 +954,18 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         )
     }
 
+    func resetPriceFocus() {
+        isChange = false
+        focusesPrice = false
+    }
+
     // MARK: - Form vs Review Configuration
 
-    func configureForTicket(ticket: OrderTicketViewModel, localizer: Localizer) {
+    func configureForTicket(ticket: OrderTicketViewModel, localizer: Localizer, focusesPrice: Bool = false) {
+        let wantsPriceFocus = focusesPrice
         isReviewMode = false
         isChange = ticket.isModifying
+        self.focusesPrice = focusesPrice
         spokenReview = nil
         formView.isHidden = false
 
@@ -1029,6 +1040,9 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         speakHead(and: footerSentenceText)
         // Last, when the fields and the buttons of the form are back: the one with the keyboard before the review gets it again.
         reviewView.isHidden = true
+        if wantsPriceFocus {
+            formView.priceField?.takeKeyboard()
+        }
 
         needsLayout = true  // which also draws what changed
     }
@@ -1043,6 +1057,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
     func configureForReview(review: OrderReviewViewModel, store: KeelStore, localizer: Localizer) {
         isReviewMode = true
+        focusesPrice = false
         // In this order the review still sees which field had the keyboard, and gives it back on Cancel.
         reviewView.isHidden = false
         formView.isHidden = true

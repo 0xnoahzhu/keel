@@ -1020,14 +1020,18 @@ public final class NotificationsViewModel {
     /// The order that IB turned down, as long as IB still lists it today.
     private func rejectedOrder(for item: NotificationItem) -> Order? {
         guard item.kind == .reject else { return nil }
+        let finished = store.liveCompletedOrders.filter { $0.outcome == .rejected }
+        let inactive = store.liveOpenOrders
+            .filter { order in order.status == .inactive && !finished.contains { $0.order.id == order.id } }
+            .map { CompletedOrder(order: $0, outcome: .rejected, statusText: $0.rejectReason ?? "") }
+        let rejected = finished + inactive
         if let id = item.facts.first(where: { $0.label == KeelStore.orderIdFact })?.value {
-            return store.liveCompletedOrders.first {
-                $0.outcome == .rejected && String($0.order.orderId) == id && (item.symbol == nil || $0.order.contract.symbol == item.symbol)
+            return rejected.first {
+                String($0.order.orderId) == id && (item.symbol == nil || $0.order.contract.symbol == item.symbol)
             }?.order
         }
-        return store.liveCompletedOrders.first { completed in
-            completed.outcome == .rejected
-                && (item.symbol == nil || completed.order.contract.symbol == item.symbol)
+        return rejected.first { completed in
+            (item.symbol == nil || completed.order.contract.symbol == item.symbol)
                 && item.body == "IBKR: \(completed.order.rejectReason ?? completed.statusText)."
         }?.order
     }
@@ -1081,8 +1085,10 @@ public final class NotificationsViewModel {
                 await store.reconnectNow()
             } else if entry.activeNeedsAction, let order = rejectedOrder(for: entry.item) {
                 await store.setNotificationRead(id: id, true)
-                await store.selectSymbol(order.contract.symbol, page: .trade)
-                store.setSelection(.notification(id: id))
+                if !order.isCombo {
+                    await store.selectSymbol(order.contract.symbol, page: .trade)
+                    store.setSelection(.notification(id: id))
+                }
                 await store.openOrderTicket(correcting: order)
             } else {
                 return await openDestination(of: id)

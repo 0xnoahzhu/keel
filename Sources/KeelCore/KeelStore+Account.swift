@@ -368,6 +368,7 @@ extension TradingWorkspace {
         contractToClose = nil
         sentStrategy = nil
         strategyAgain = nil
+        contractFocusingPriceInTicket = nil
         sentOrderId = nil
         sentNote = nil
         unanswered = [:]

@@ -415,7 +415,12 @@ public final class KeelStore {
 
     // Order draft & in-window review lifecycle (`core.js` `draft`, `parked`, `review`)
     public private(set) var activeOrderDraft: OrderDraft? {
-        didSet { orderThreads.draftChanged(activeOrderDraft) }
+        didSet {
+            orderThreads.draftChanged(activeOrderDraft)
+            if activeOrderDraft?.contract.id != trading.contractFocusingPriceInTicket {
+                trading.contractFocusingPriceInTicket = nil
+            }
+        }
     }
     public private(set) var isActiveOrderDraftTouched: Bool = false
     public private(set) var parkedOrderDraftsByKey: [String: OrderDraft] = [:]
@@ -2525,6 +2530,7 @@ public final class KeelStore {
             isActiveOrderDraftTouched = touched
         }
 
+        trading.contractFocusingPriceInTicket = nil
         isOrderReviewOpen = false
         overlays.sheet = SheetOverlay(id: "orderWindow")
         bumpVersion()
@@ -2541,6 +2547,7 @@ public final class KeelStore {
         }
         // What the window said about its draft goes with it.
         trading.draftNoteOwner = nil
+        trading.contractFocusingPriceInTicket = nil
         activeOrderDraft = nil
         isActiveOrderDraftTouched = false
         isOrderReviewOpen = false
@@ -2864,13 +2871,14 @@ public final class KeelStore {
     public internal(set) var trading = TradingWorkspace()
 
     /// Shows the order window on `draft`, or its review. The draft of another contract is parked first.
-    func showOrderWindow(_ draft: OrderDraft, isUnderReview: Bool) {
+    func showOrderWindow(_ draft: OrderDraft, isUnderReview: Bool, focusesPrice: Bool = false) {
         if let open = activeOrderDraft, open.contract.id != draft.contract.id { closeOrderWindowParkingDraft() }
         registerContract(draft.contract)
         parkedOrderDraftsByKey[draft.contract.id] = nil
         activeOrderDraft = draft
         isActiveOrderDraftTouched = draft.isTouched
         isOrderReviewOpen = isUnderReview
+        trading.contractFocusingPriceInTicket = focusesPrice ? draft.contract.id : nil
         openSheet(Self.orderWindowSheetId)
     }
 
@@ -4453,6 +4461,7 @@ public final class KeelStore {
         guard !isReviewBeingSent else { return parkOrderDraftDirectly(draft) }
         activeOrderDraft = onPriceSteps(draft)
         isActiveOrderDraftTouched = true
+        trading.contractFocusingPriceInTicket = nil
         isOrderReviewOpen = false
         overlays.sheet = SheetOverlay(id: "orderWindow")
         bumpVersion()
@@ -5000,6 +5009,7 @@ public final class KeelStore {
         parkedOrderDraftsByKey.removeValue(forKey: draft.contract.id)
         activeOrderDraft = onPriceSteps(draft)
         isActiveOrderDraftTouched = true
+        trading.contractFocusingPriceInTicket = nil
         openSheet("orderWindow")
         return true
     }

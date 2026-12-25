@@ -55,6 +55,8 @@ public struct TradingWorkspace: Sendable {
     var sentStrategy: SentStrategy?
     /// The strategy that the builder opens with, until the page of its chain has taken it.
     var strategyAgain: StrategyAgain?
+    /// The contract whose order window should begin with the keyboard in Limit price (`Enter a Price…`, `PRF-orders-13`).
+    var contractFocusingPriceInTicket: String?
     /// What IBKR answered to cancels, and what it said about working orders (G01).
     var answers = OrderAnswers()
     /// The contract that the note about a draft is about, with the text of that note.
@@ -421,11 +423,19 @@ extension KeelStore {
     /// otherwise the window shows what is missing.
     @discardableResult
     public func openOrderTicket(draft: OrderDraft, reviews: Bool) async -> Bool {
+        await openOrderTicket(draft: draft, reviews: reviews, focusesPrice: false)
+    }
+
+    @discardableResult
+    func openOrderTicket(draft: OrderDraft, reviews: Bool, focusesPrice: Bool) async -> Bool {
         let act = LoggedAct(log, "open-order-ticket", ["reviews": reviews]); defer { act.end() }
-        guard passesGate(for: draft.contract) else { return act.no("passesGate(for: draft.contract)") }
+        guard passesGate(for: draft.contract) else {
+            trading.contractFocusingPriceInTicket = nil
+            return act.no("passesGate(for: draft.contract)")
+        }
         let id = draft.contract.id
         let replaced = activeOrderDraft?.contract.id == id ? activeOrderDraft : parkedOrderDraftsByKey[id]
-        showOrderWindow(draft, isUnderReview: false)
+        showOrderWindow(draft, isUnderReview: false, focusesPrice: focusesPrice)
         if let replaced, replaced != draft { await recordDiscard(of: replaced, redo: draft) }
         await loadFacts(for: draft.contract)
         // The user may have gone on, or left, while IBKR answered.

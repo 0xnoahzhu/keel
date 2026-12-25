@@ -527,9 +527,10 @@ extension KeelStore {
             if let place = trading.sentExercises.lastIndex(where: { $0.request == exercise }) { trading.sentExercises.remove(at: place) }
             await saveSentExercises()
             if account == shownAccount {
+                let spokenName = "\(KeelFormat.integer(exercise.quantity)) \(answerPhrases.contractLabel(exercise.contract))"
                 // In place of the note that it was sent.
                 await postTradingNote(
-                    localizer.format(exercise.action == .lapse ? "exercise.note.lapseRefused" : "exercise.note.refused", exercise.name),
+                    localizer.format(exercise.action == .lapse ? "exercise.note.lapseRefused" : "exercise.note.refused", spokenName),
                     in: Self.orderNotes, kind: .warning, atBell: .already
                 )
             }
