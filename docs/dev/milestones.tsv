@@ -177,3 +177,5 @@ A137	fix(app): repair what hand, keyboard and voice met on the glass	ui
 A138	perf(app): draw and keep only what is needed	ui
 A139	fix(app): repair what was found on the way of an order	ui
 A140	fix(app): say one thing one way in both languages	ui
+A141	fix(app): let the chart and its values speak of the same candle	ui
+MEM1	perf(app): let Core Animation fill the plain grounds	ui

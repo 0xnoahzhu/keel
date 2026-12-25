@@ -2274,6 +2274,27 @@ Twelve steps were built at the same time by sessions that did not see each other
 
 - **Tests:** as the finds need them; each session runs the suites of its field and of everything it changed.
 
+### A141 The Line of a Chart and Its Values Mean the Same Candle (`ui`, after `A128`)
+
+Built by agy (Gemini Neon), from a fault that a test of the joined version showed.
+
+Two places measured the chart of Trade, each in its own way: the core took the price axis as always 58 points wide, the canvas makes it as wide as its widest label needs (63 for `192.50`, about 74 for `1,240.50`, about 80 for an index at `25,000.00`). So the same x meant another candle for each of them, and with the arrow keys the values above the chart could speak of the neighbour of the candle under the line.
+
+1. **One truth.** Either the store learns the real size of the plot from the canvas that draws it, or it never turns a place into a candle or a price for a chart that a canvas draws. No other constant.
+2. The vertical line, the tag at the time axis, the values and the candle the canvas means are the same: for every candle in sight, in windows of 560 to 1,400 points, for prices of two to five digits, at the newest candles and paged back, at once, after a new quote and after a new candle. Left and Right go exactly one candle, the horizontal line stands at its close.
+3. The same question for a pinned candle, the tools, the right click, the tiles and windows of Charts, the charts of the order window, of the alert window and of the preview.
+4. What stays: the axis stands still while the chart is moved or zoomed (`A119`), a chart at rest builds nothing anew, and nothing measures text at every frame.
+
+- **Tests:** the ones above, written before the repair; how often the view model is built for one move of the pointer, one quote and one press of a key.
+
+### MEM1 The Grounds in Layers (`ui`, after `A135`)
+
+Built by agy (Gemini Neon) in a room of its own, beside the readings.
+
+The window took 300 to 500 MB where its content needs a third of that: every page, sheet and popover drew its plain ground into a picture of its own as large as the window (15 to 57 MB each on a large screen). A view that fills itself with one colour is a `KeelGroundView` from now on: the colour and the hairlines are layers, only the parts with words or curves are drawn, each in a view of its own size. The report (`docs/dev/reports/MEM1.md`) has the numbers of eleven states before and after.
+
+- **Tests:** `UsingTheGroundsTests` goes through every page, the option chain and the order window and fails when a view paints more than a third of the window.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
