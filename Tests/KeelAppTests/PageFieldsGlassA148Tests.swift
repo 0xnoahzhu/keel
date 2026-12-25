@@ -313,6 +313,19 @@ struct PageFieldsGlassA148Tests {
 
     // MARK: - 3. Strategy Builder Net Limit Field & Leg Body Reuse
 
+    /// The templates wait for the option chain, which comes later on a busy Mac.
+    private func picks(_ template: StrategyTemplateId, in builder: StrategyBuilderView, _ user: AppUser) async -> Bool {
+        for _ in 0..<200 {
+            if builder.selectTemplate(template) {
+                await user.settle()
+                return true
+            }
+            await user.settle()
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+
     @Test("A148-3: Strategy builder net limit field stands on 92 pt KeelFieldGlassView, steps/validates, and leg glass bodies reuse across leg churn")
     func strategyBuilderFieldAndLegReuse() async throws {
         try await AppUser.opensKeel { user in
@@ -322,8 +335,7 @@ struct PageFieldsGlassA148Tests {
             #expect(await user.nowSees(.kind(StrategyBuilderView.self)))
 
             let builder = try #require(findViews(of: StrategyBuilderView.self, in: user.controller.workspaceRootView).first)
-            #expect(builder.selectTemplate(.bullCallSpread))
-            await user.settle()
+            #expect(await picks(.bullCallSpread, in: builder, user))
 
             let netInput = try #require(findViews(of: NSTextField.self, in: builder).first)
             let netGlass = try #require(backingFieldGlass(for: netInput, in: builder))
@@ -359,8 +371,7 @@ struct PageFieldsGlassA148Tests {
             let bodiesBefore = Set(glassBodies(in: builder).map(ObjectIdentifier.init))
             try await user.click(.view(builder.clearButton))
             await user.settle()
-            #expect(builder.selectTemplate(.bullCallSpread))
-            await user.settle()
+            #expect(await picks(.bullCallSpread, in: builder, user))
             let bodiesAfter = Set(glassBodies(in: builder).map(ObjectIdentifier.init))
             #expect(!bodiesBefore.intersection(bodiesAfter).isEmpty, "Strategy leg glass bodies should be reused from pool")
         }
@@ -867,8 +878,7 @@ struct PageFieldsGlassA148Tests {
             try await user.click("Options")
             await user.settle()
             if let builder = findViews(of: StrategyBuilderView.self, in: root).first {
-                _ = builder.selectTemplate(.bullCallSpread)
-                await user.settle()
+                #expect(await picks(.bullCallSpread, in: builder, user))
             }
             audit("Options+StrategyBuilder", in: root)
 
@@ -1030,8 +1040,7 @@ struct PageFieldsGlassA148Tests {
             try await user.click("Options")
             await user.settle()
             let strategy = try #require(findViews(of: StrategyBuilderView.self, in: root).first)
-            _ = strategy.selectTemplate(.bullCallSpread)
-            await user.settle()
+            #expect(await picks(.bullCallSpread, in: strategy, user), "The strategy template never became available")
             let netInput = try #require(findViews(of: NSTextField.self, in: strategy).first)
             let netGlass = try #require(backingFieldGlass(for: netInput, in: strategy))
             let stratRest = try #require(GlassCamera.photo(root, scale: 3))
@@ -1624,8 +1633,7 @@ struct PageFieldsGlassA148Tests {
             try await user.click("Options")
             await user.settle()
             let strategy = try #require(findViews(of: StrategyBuilderView.self, in: user.controller.workspaceRootView).first)
-            _ = strategy.selectTemplate(.bullCallSpread)
-            await user.settle()
+            #expect(await picks(.bullCallSpread, in: strategy, user), "The strategy template never became available")
             let netInput = try #require(findViews(of: NSTextField.self, in: strategy).first)
             let netGlass = try #require(backingFieldGlass(for: netInput, in: strategy))
             try await user.click(.view(netInput))
@@ -1735,8 +1743,7 @@ struct PageFieldsGlassA148Tests {
 
             let strategy = try #require(findViews(of: StrategyBuilderView.self, in: user.controller.workspaceRootView).first)
             // Iron condor shows "Net credit" / "\u{51C0}\u{6536}\u{5165}" (longest net label) and "Time in force" / "\u{6709}\u{6548}\u{671F}".
-            #expect(strategy.selectTemplate(.ironCondor))
-            await user.settle()
+            #expect(await picks(.ironCondor, in: strategy, user))
 
             // Force a short pane height so footView scrolls inside scrollView, AND force legacy always-showing vertical scroller (15 pt).
             if let sv = findViews(of: NSScrollView.self, in: strategy).first {
