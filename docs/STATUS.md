@@ -1,6 +1,6 @@
 # Keel: where the work stands
 
-**As of 8:20 PM on 2026-12-24 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 9:00 PM on 2026-12-24 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
 
@@ -42,6 +42,7 @@ Being built: `A123` (the columns of the positions), `A124` (messages that come o
 - The owner's paper Gateway was read by scripts of the assistant (hours, quotes, depth, candles, orders and fills that the owner had placed, previews): `docs/dev/GATEWAY-FACTS.md`.
 - A data folder of an older version was opened with the newest one: lists, alerts, settings and PIN stayed.
 - **On the owner's paper Gateway (reading only, Dec 24, 7:04 to 10:20 AM ET):** positions, account, prices, order books, trades, search, facts, headlines, an alert, the lock, replay, charts from one minute to one day, scanner lists, sixteen charts at once, a fund's value, the opening auction, a halted stock, and coming back by itself after a real outage of 34 seconds and after the daily restart of the Gateway. Found there and repaired: the option chain waited for one question that the Gateway answers after 71 seconds (now 45 rows stand after 3 to 10); one refused line stopped the prices of the whole table; prices with four decimals; candles, scanners, trades and headlines all stand still while IBKR's history servers are away. All of it is in `docs/dev/GATEWAY-FACTS.md` and in the steps `A110` to `A115`.
+- The finished app of this version (the release build itself) was used by hand over the mock gateway, dark and light, in both languages: every page, the moving chart with both axes, the order window with one order filled there, PIN, lock and unlock, an outage. A data folder of the version of this morning opened in it with its list, alert, settings and PIN. At rest it takes 15 to 19 percent of a core; a frame of the moving chart takes 6 to 10 ms with 900 candles in view, and 26 to 38 ms with 4,000 (`docs/dev/reports/A119.md`).
 - **Not checked:** the moving chart under real fingers on a trackpad (made events and the hidden hand only); the kinds of orders that nobody has sent to a real Gateway yet; the closing auctions; candles beside those of another program; real sounds, notifications and Touch ID beyond their code; VoiceOver with a person listening; two screens and full screen; a real weekend of trading; a statement in Chinese. What each step could not check stands in its report.
 
 ## Going on with the work
