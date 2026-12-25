@@ -109,7 +109,7 @@ struct NamesInTheHoursBarTests {
                 let head = FormHoursHeaderView(
                     titleText: localizer.string("ticket.hours.title"), tradeDateTexts: [whole, short], closesEarlyText: early, theme: .default
                 )
-                #expect(head.places(width: 272).date?.text == whole, "the usual window has room for all of it")
+                #expect(head.places(width: 330).date?.text == whole, "the narrowest order window has room for all of it")
                 for width in stride(from: 130, through: 560, by: 5) as StrideThrough<CGFloat> {
                     let places = head.places(width: width)
                     let row = [places.title, places.early, places.date?.rect].compactMap(\.self)

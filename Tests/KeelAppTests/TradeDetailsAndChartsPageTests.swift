@@ -719,11 +719,13 @@ struct ChartsPageTests {
         for language in AppLanguageChoice.supportedBundleLanguages {
             try await page.store.setLanguage(language)
             check("\(language) live")
-            #expect(charts.addButton.isCompact)
+            // What does not fit gets shorter, or it moves to a second row, where there is room for the words.
+            func hasSecondRow() -> Bool { charts.addButton.frame.midY > charts.intervalSegments.frame.midY + 10 }
+            #expect(charts.addButton.isCompact || hasSecondRow())
 
             page.store.enterReplay(dayOffset: -1, relativeMinuteET: 850)
             page.refresh()
-            #expect(charts.replayTag.isHidden, "the title of the window says it too")
+            #expect(charts.replayTag.isHidden || hasSecondRow(), "the title of the window says it too")
             page.window.setSidebarWidth(264)
             page.resize(to: KeelMetrics.windowDefaultSize)
             #expect(!charts.replayTag.isHidden)

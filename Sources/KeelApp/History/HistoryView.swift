@@ -408,16 +408,16 @@ final class HistoryView: KeelGroundView, KeelThemeable {
                 x = edge
                 y += rowStep
             }
-            // AppKit's borderless `NSDatePicker` draws its digits ~1 pt above its frame center; nudge +1 pt to center ink inside the capsule.
+            // In a field of 20 points the digits of AppKit's borderless `NSDatePicker` stand in the middle by themselves.
             firstDayRect = CGRect(x: x, y: y + (barHeight - boxSize.height) / 2, width: boxSize.width, height: boxSize.height)
             if firstDayGlass.frame != firstDayRect { firstDayGlass.frame = firstDayRect }
-            firstDay.frame = CGRect(x: firstDayRect.minX + inset, y: (firstDayRect.midY - pickerH / 2).rounded() + 1, width: max(0, boxSize.width - inset * 2), height: pickerH)
+            firstDay.frame = CGRect(x: firstDayRect.minX + inset, y: (firstDayRect.midY - pickerH / 2).rounded(), width: max(0, boxSize.width - inset * 2), height: pickerH)
             x += boxSize.width
             toRect = CGRect(x: x, y: y, width: word, height: barHeight)
             x += word
             lastDayRect = CGRect(x: x, y: y + (barHeight - boxSize.height) / 2, width: boxSize.width, height: boxSize.height)
             if lastDayGlass.frame != lastDayRect { lastDayGlass.frame = lastDayRect }
-            lastDay.frame = CGRect(x: lastDayRect.minX + inset, y: (lastDayRect.midY - pickerH / 2).rounded() + 1, width: max(0, boxSize.width - inset * 2), height: pickerH)
+            lastDay.frame = CGRect(x: lastDayRect.minX + inset, y: (lastDayRect.midY - pickerH / 2).rounded(), width: max(0, boxSize.width - inset * 2), height: pickerH)
             x += boxSize.width + 8
         } else {
             firstDayRect = .zero

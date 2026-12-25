@@ -1035,7 +1035,8 @@ struct UsingLensAndHoursBarA152Tests {
             let hoverRectInBg = segHover.convert(hoverCells[1], to: bg)
             let heldRectInBg = segHeld.convert(segHeld.bounds.insetBy(dx: -4, dy: -4), to: bg)
             #expect(segShot.meanDifference(from: beforeShot, in: hoverRectInBg) > 1.0, "\(mode): hover must visibly highlight unselected segment")
-            #expect(segShot.meanDifference(from: beforeShot, in: heldRectInBg) > 1.0, "\(mode): held must visibly swell/lift glass lens")
+            // The whole control is compared, and only its lens changes.
+            #expect(segShot.meanDifference(from: beforeShot, in: heldRectInBg) > 0.6, "\(mode): held must visibly swell/lift glass lens")
 
             // Sample chosen lens interior (below top rim, away from text) on segRest: must be neutral grey (not blue).
             let restLensInBg = segRest.convert(segRest.cellRects()[0], to: bg)

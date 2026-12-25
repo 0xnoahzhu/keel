@@ -488,7 +488,7 @@ extension WatchlistSet {
 // MARK: - KeelStore Watchlist Extensions
 
 extension KeelStore {
-    /// Builds the complete `WatchlistViewModel` for `containerWidth` (defaulting to `watchlistUIState.sidebarWidth`, `264 pt`, bounded `212...340 pt`).
+    /// Builds the complete `WatchlistViewModel` for `containerWidth` (defaulting to `watchlistUIState.sidebarWidth`, `296 pt`, bounded `244...380 pt`).
     public func watchlistViewModel(containerWidth: Int? = nil) async -> WatchlistViewModel {
         let snapshot = (await log.attempt("read the lists") { try await watchlistStore.snapshot() }) ?? WatchlistWorkspaceSnapshot(
             lists: watchlists,
@@ -497,7 +497,7 @@ extension KeelStore {
         return buildWatchlistViewModel(snapshot: snapshot, containerWidth: containerWidth)
     }
 
-    // MARK: - Sidebar Width (`212...340 pt`, `< 248 pt` Column Omission)
+    // MARK: - Sidebar Width (`244...380 pt`, `< 248 pt` Column Omission)
 
     public func setWatchlistSidebarWidth(_ rawWidth: Int) {
         let clamped = WatchlistColumnLayout.clampSidebarWidth(rawWidth)

@@ -503,47 +503,47 @@ struct UsingStepA151Tests {
         }
     }
 
-    @Test("Unified sidebar divider: no jump at first move, double click resets to 264, Esc cancels drag, keyboard and VoiceOver work")
+    @Test("Unified sidebar divider: no jump at first move, double click resets to 296, Esc cancels drag, keyboard and VoiceOver work")
     func unifiedSidebarDividerBehavior() async throws {
         try await AppUser.opensKeel { user in
             user.marketMoves = false
             let sideDiv = user.controller.sidebarResizeHandleView
             #expect(!sideDiv.isHidden)
-            #expect(user.controller.sidebarWidth == 264)
+            #expect(user.controller.sidebarWidth == 296)
 
             // Grab 3 pt to the right of the hairline and move 20 pt right -> exact 20 pt change, no jump!
             let grab = spotInWindow(CGPoint(x: 7, y: 200), of: sideDiv, in: user)
             try await user.holdMouse(on: grab)
-            #expect(user.controller.sidebarWidth == 264)
+            #expect(user.controller.sidebarWidth == 296)
             await user.dragPointer(by: CGVector(dx: 20, dy: 0), steps: 2)
-            #expect(abs(user.controller.sidebarWidth - 284) <= 1.0)
+            #expect(abs(user.controller.sidebarWidth - 316) <= 1.0)
             await user.letGo()
-            #expect(abs(user.controller.sidebarWidth - 284) <= 1.0)
+            #expect(abs(user.controller.sidebarWidth - 316) <= 1.0)
 
             // Escape during sidebar drag gives back the width before drag.
             let escGrab = spotInWindow(CGPoint(x: sideDiv.bounds.midX, y: 200), of: sideDiv, in: user)
             try await user.holdMouse(on: escGrab)
             await user.dragPointer(by: CGVector(dx: 40, dy: 0), steps: 2)
-            #expect(user.controller.sidebarWidth > 310)
+            #expect(user.controller.sidebarWidth > 340)
             await user.press(.escape)
             await user.letGo()
-            #expect(abs(user.controller.sidebarWidth - 284) <= 1.0)
+            #expect(abs(user.controller.sidebarWidth - 316) <= 1.0)
 
-            // Double click resets sidebar width to standard 264.
+            // Double click resets sidebar width to standard 296.
             let dcSpot = spotInWindow(CGPoint(x: sideDiv.bounds.midX, y: 200), of: sideDiv, in: user)
             try await user.doubleClick(dcSpot)
-            #expect(await user.waits { abs(user.controller.sidebarWidth - 264) <= 0.5 })
+            #expect(await user.waits { abs(user.controller.sidebarWidth - 296) <= 0.5 })
 
-            // Keyboard Left/Right by 16, Home -> 212, End -> 340.
+            // Keyboard Left/Right by 16, Home -> 244, End -> 380.
             KeelKeyboard.of(user.window).give(to: sideDiv)
             await user.press(.right)
-            #expect(await user.waits { user.controller.sidebarWidth == 280 })
+            #expect(await user.waits { user.controller.sidebarWidth == 312 })
             await user.press(.left)
-            #expect(await user.waits { user.controller.sidebarWidth == 264 })
+            #expect(await user.waits { user.controller.sidebarWidth == 296 })
             await user.press(.home)
-            #expect(await user.waits { user.controller.sidebarWidth == 212 })
+            #expect(await user.waits { user.controller.sidebarWidth == 244 })
             await user.press(.end)
-            #expect(await user.waits { user.controller.sidebarWidth == 340 })
+            #expect(await user.waits { user.controller.sidebarWidth == 380 })
         }
     }
 
@@ -615,11 +615,11 @@ struct UsingStepA151Tests {
             await user.settle()
             #expect(user.store.watchlistUIState.sidebarWidth == 320)
 
-            // At 1250 the page beside 320 points of sidebar and the preview (534) would get less than 440: the sidebar goes, whole.
+            // At 1290 the page beside 320 points of sidebar and the preview (574) would get less than 440: the sidebar goes, whole.
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.waits { user.store.overlays.isPeekOpen && !user.store.overlays.isPeekFloating })
-            user.window.setContentSize(CGSize(width: 1250, height: 900))
+            user.window.setContentSize(CGSize(width: 1290, height: 900))
             await user.settle()
             #expect(user.store.isSidebarCrowdedOut && !user.store.isSidebarVisible && sideDiv.isHidden)
             #expect(user.store.watchlistUIState.sidebarWidth == 320)
@@ -630,16 +630,16 @@ struct UsingStepA151Tests {
             await user.settle()
             #expect(abs(user.controller.sidebarWidth - 320) <= 0.5)
 
-            // A sidebar of 264 has room there, and may grow by what the page can spare: 1250 - 534 - 440 = 276.
-            user.controller.setSidebarWidth(264)
+            // A sidebar of 260 has room there, and may grow by what the page can spare: 1290 - 574 - 440 = 276.
+            user.controller.setSidebarWidth(260)
             await user.settle()
             await user.press(.space)
             #expect(await user.waits { user.store.overlays.isPeekOpen && user.store.isSidebarVisible })
             await user.settle()
-            #expect(abs(user.controller.sidebarWidth - 264) <= 0.5)
+            #expect(abs(user.controller.sidebarWidth - 260) <= 0.5)
             KeelKeyboard.of(user.window).give(to: sideDiv)
             await user.press(.right)
-            #expect(await user.waits { user.store.watchlistUIState.sidebarWidth > 264 })
+            #expect(await user.waits { user.store.watchlistUIState.sidebarWidth > 260 })
             let limit = user.store.watchlistUIState.sidebarWidth
             #expect(limit < 280 && !user.store.isSidebarCrowdedOut)
 

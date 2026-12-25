@@ -87,6 +87,12 @@ struct UsingTradeTests {
             try await user.chooses("View", "Trade")
             try await user.click(.named("Analyst actions", in: ReplayTrackView.self))
             #expect(await user.waits { user.store.replayEngine.isReplaying })
+            // Where the fill of 9:41 and the news of 10:02 touch they are one mark: each click goes on to the next of the two.
+            for _ in 0..<4 where user.store.replayEngine.moment.relativeMinuteET < 602 {
+                try await user.click(.named("Analyst actions", in: ReplayTrackView.self))
+                await user.settle()
+            }
+            #expect(user.store.replayEngine.moment.relativeMinuteET == 602)
             try await user.click("News")
             #expect(await user.nowSees(.named("Analyst actions", in: NewsReaderView.self)))
             #expect(await user.nowMisses(.named("Semiconductors lead", in: NewsReaderView.self)))

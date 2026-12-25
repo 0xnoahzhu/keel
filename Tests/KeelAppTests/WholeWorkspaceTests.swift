@@ -418,6 +418,8 @@ struct WholeWorkspaceTests {
         ("peek fill overview", ["720.00", "721.00"]),
         // The position that the broker sent: 400 at 6.90. The account that it sent: its cushion.
         ("peek stock details", ["2,760.00"]), ("account.margin", ["96.4"]),
+        // The share of that position in the account: a column of Positions that gives way at this width of the window.
+        ("peek stock overview", ["1.6"]),
         // Keel's estimate of the order that closes it, until IBKR answers: from the position and the account that it sent.
         // What is left to buy with is worked out from the margin of the preview.
         ("closing review", ["184,500.00", "26,000.00", "26,587.20", "31,000.00", "31,734.00", "587.20", "734.00", "1.25", "701,707.00"]),

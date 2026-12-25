@@ -235,9 +235,9 @@ struct UsingTheWholeOrderTests {
             let order = try Order(
                 orderId: 1, contract: .stock("NVDA", conId: 4_815_747, name: "NVIDIA"), side: side, orderType: type, totalQuantity: 1_000, tif: .day
             )
-            let label = PeekFittingText.lineLabel("\(PeekPositionKinds.orderSideAndTypeWord(order)) \u{00D7} 1,000", smallest: 10, width: 88)
-            let font = PeekFittingText.font(for: label, size: 12, smallest: 10, width: 88)
-            #expect(KeelTypography.measureSingleLine(label, font: font).width <= 88, "\(label)")
+            let label = PeekFittingText.lineLabel("\(PeekPositionKinds.orderSideAndTypeWord(order)) \u{00D7} 1,000", smallest: 11, width: 128)
+            let font = PeekFittingText.font(for: label, size: 12, smallest: 11, width: 128)
+            #expect(KeelTypography.measureSingleLine(label, font: font).width <= 128, "\(label)")
         }
     }
 

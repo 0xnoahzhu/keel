@@ -52,11 +52,11 @@ struct UsingFractionsTests {
 
     @Test("A label at a line of the preview's chart is read whole: where the size of the order has no room, it goes")
     func lineLabel() {
-        let width: CGFloat = 88
-        let long = PeekFittingText.lineLabel("Sell stop limit \u{00D7} 1,000", smallest: 10, width: width)
+        let width: CGFloat = 100
+        let long = PeekFittingText.lineLabel("Sell stop limit \u{00D7} 1,000", smallest: 11, width: width)
         #expect(long == "Sell stop limit")
-        #expect(KeelTypography.measureSingleLine(long, font: PeekFittingText.font(for: long, size: 12, smallest: 10, width: width)).width <= width)
-        #expect(PeekFittingText.lineLabel("Sell stop \u{00D7} 600", smallest: 10, width: width) == "Sell stop \u{00D7} 600")
-        #expect(PeekFittingText.lineLabel("Average cost", smallest: 10, width: width) == "Average cost")
+        #expect(KeelTypography.measureSingleLine(long, font: PeekFittingText.font(for: long, size: 12, smallest: 11, width: width)).width <= width)
+        #expect(PeekFittingText.lineLabel("Sell stop \u{00D7} 600", smallest: 11, width: width) == "Sell stop \u{00D7} 600")
+        #expect(PeekFittingText.lineLabel("Average cost", smallest: 11, width: width) == "Average cost")
     }
 }

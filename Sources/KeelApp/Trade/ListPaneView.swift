@@ -7,7 +7,7 @@ import KeelUI
 /// Compatibility alias matching `A03`'s secondary file listing while preserving the canonical surface table name `ListPaneView`.
 public typealias WatchlistPaneView = ListPaneView
 
-/// Shared Watchlist view displayed in the `264 pt` Liquid Glass sidebar (`212...340 pt`) and, when the sidebar is hidden,
+/// Shared Watchlist view displayed in the `296 pt` Liquid Glass sidebar (`244...380 pt`) and, when the sidebar is hidden,
 /// in the `300 pt` leading column of the `Trade` page (`ANSWERS.md`, `PLAN.md` A01 & A03, `watchlist.html`, `watchlist.css`, `watchlist.js`).
 @MainActor
 public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAccessibilityHitContainer {

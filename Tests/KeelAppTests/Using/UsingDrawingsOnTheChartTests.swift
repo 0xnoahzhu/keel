@@ -136,12 +136,12 @@ struct UsingDrawingsOnTheChartTests {
     func slowSwipe() async throws {
         try await AppUser.opensKeel { user in
             user.marketMoves = false
-            @MainActor func swipes(_ chart: ChartCanvasView, _ steps: [CGFloat]) async throws -> Int {
-                let before = chart.currentLayout.frame.fromIndex
+            @MainActor func swipes(_ chart: ChartCanvasView, _ steps: [CGFloat]) async throws -> Double {
+                let before = chart.shownPart.left
                 let first = try #require(chart.model.bars.first?.timestamp)
                 for step in steps { try await user.scroll(over: .view(chart).part(0.4, 0.4), right: step) }
                 let joined = chart.model.bars.firstIndex { $0.timestamp == first } ?? 0
-                return chart.currentLayout.frame.fromIndex - joined - before
+                return chart.shownPart.left - Double(joined) - before
             }
             @MainActor func checks(_ chart: ChartCanvasView) async throws {
                 for _ in 0..<3 { chart.simulateMagnify(0.5, at: CGPoint(x: 200, y: 60)) }
@@ -150,9 +150,9 @@ struct UsingDrawingsOnTheChartTests {
                 _ = try await swipes(chart, [-90])
                 let quick = try await swipes(chart, [1, -40])
                 let slow = try await swipes(chart, [1] + Array(repeating: -1, count: 40))
-                #expect(quick < 0 && slow == quick, "\(quick) \(slow)")
+                #expect(quick < -1 && abs(slow - quick) < 0.01, "\(quick) \(slow)")
                 let toAndFro = try await swipes(chart, [1] + Array(repeating: -1, count: 30) + Array(repeating: 1, count: 30))
-                #expect(toAndFro == 0)
+                #expect(abs(toAndFro) < 0.01)
             }
             try await opensTrade(user)
             try await checks(chart(user))

@@ -7,7 +7,7 @@ import KeelUI
 /// Primary `1440 × 900` macOS 27 programmatic AppKit window controller (`PLAN.md` A01, `LIQUID-GLASS-RULES.md` §1–4,
 /// `MACOS27-MEASURED.md`, `Q-Peek.src.html`).
 ///
-/// Hosts the edge-to-edge Liquid Glass `SidebarViewController` (`264 pt`, draggable `212...340 pt`), floating `52 pt`
+/// Hosts the edge-to-edge Liquid Glass `SidebarViewController` (`296 pt`, draggable `244...380 pt`), floating `52 pt`
 /// `ToolbarController`, persistent `MarketStripView`, the 4 page view controllers (`Portfolio`,
 /// `Trade`, `Charts`, `Notifications`), docked/floating `520 pt` `PeekContainerController`, modal sheets (`OrderWindowSheetController`,
 /// `AlertWindowSheetController`), popovers (`CommandPalettePopover`, `BellPopoverController`), auxiliary window cards
@@ -47,7 +47,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     public let shortcutsWindowController: ShortcutsWindowController
     public let aboutWindowController: AboutWindowController
 
-    /// Current sidebar width in points, clamped to `212...340 pt` (`ANSWERS.md`).
+    /// Current sidebar width in points, clamped to `244...380 pt` (`ANSWERS.md`).
     public private(set) var sidebarWidth: CGFloat = KeelMetrics.sidebarDefaultWidth
 
     // A03 Watchlist & Chart Overlays
@@ -275,7 +275,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         return clampedSidebarWidth(sidebarWidth)
     }
 
-    /// Sets the sidebar width, clamping strictly to `212...340 pt` (`ANSWERS.md`).
+    /// Sets the sidebar width, clamping strictly to the narrowest and the widest one of `KeelMetrics`.
     public func setSidebarWidth(_ proposedWidth: CGFloat) {
         sidebarFold.stop()
         // Beside the docked preview it grows as far as the page can spare it.
