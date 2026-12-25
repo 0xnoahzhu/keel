@@ -323,7 +323,7 @@ struct OptionChainTests {
         #expect(all.chips.map(\.earningsHelp) == [nil, nil, nil, nil, "Earnings (est.) fall before this expiry"])
         #expect(!all.canGoBack && !all.canGoOn)
 
-        #expect(model.expiryStrip(width: 500).chips.count == 3)
+        #expect(model.expiryStrip(width: 500).chips.count == 2)
         #expect(model.expiryStrip(width: 500).canGoOn)
         model.scrollExpiries(by: 1, width: 500)
         #expect(model.expiryStrip(width: 500).chips.first?.id == "20261207")

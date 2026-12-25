@@ -587,7 +587,7 @@ struct CloseSearchAndBarsA147Tests {
             #expect(historyView.search.glassBody?.isInteractive == false)
             #expect(abs(historyView.search.frame.height - KeelMetrics.controlHeightLarge) <= 0.01)
 
-            // 6. Charts Add Symbol popover search field (on glass, height 28, non-interactive)
+            // 6. Charts Add Symbol popover search field (on glass, height 30, non-interactive)
             await user.press("3", .command)
             #expect(await user.waits { user.store.navigation.page == .charts })
             _ = await user.store.openChartsAddSymbolPopover()
@@ -595,7 +595,7 @@ struct CloseSearchAndBarsA147Tests {
             let chartsPop = user.controller.chartsPageViewController.addPopover
             #expect(chartsPop.searchField.glassBody?.isPlain == false && containsGlassEffectView(chartsPop.searchField))
             #expect(chartsPop.searchField.glassBody?.isInteractive == false)
-            #expect(abs(chartsPop.searchField.frame.height - 28.0) <= 0.01)
+            #expect(abs(chartsPop.searchField.frame.height - KeelMetrics.searchFieldSidebarHeight) <= 0.01)
             await user.press(.escape)
 
             // 7. Keyboard Shortcuts window search field (on glass, height 30, non-interactive)

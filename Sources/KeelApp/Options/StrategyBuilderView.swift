@@ -688,11 +688,11 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
     override public var lines: [KeelGroundLine] { [KeelGroundLine(CGRect(x: 0, y: 0, width: 0.5, height: bounds.height), theme.line)] }
 }
 
-// MARK: - Net Price Liquid Glass Field (`92 × KeelMetrics.controlHeightMedium`)
+// MARK: - Net Price Liquid Glass Field (`96 × KeelMetrics.controlHeightMedium`)
 
 @MainActor
 private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
-    static let preferredWidth: CGFloat = 92
+    static let preferredWidth: CGFloat = 96
 
     let fieldGlass: KeelFieldGlassView
 

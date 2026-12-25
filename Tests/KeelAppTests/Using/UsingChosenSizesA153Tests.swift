@@ -348,6 +348,8 @@ struct UsingChosenSizesA153Tests {
                 pinned.frame = CGRect(origin: CGPoint(x: 16, y: 74), size: pinned.intrinsicContentSize)
 
                 let activeMore = CompactToolbarPullDownButton(title: "4h", theme: theme)
+                // As in the strip of the toolbar, whose glass it shares.
+                activeMore.usesOwnGlass = false
                 activeMore.isTintedActive = true
                 activeMore.frame = CGRect(origin: CGPoint(x: pinned.frame.maxX + 10, y: 74), size: activeMore.intrinsicContentSize)
 

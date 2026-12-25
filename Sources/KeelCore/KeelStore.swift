@@ -5874,7 +5874,10 @@ public final class KeelStore {
 
     /// Standard, minimum, and persisted wish height for the lower half of `Trade` (`A151`).
     public nonisolated static let defaultTradeDetailHeight = 328
-    public nonisolated static let minTradeDetailHeight = 120
+    /// The row with the tabs, the two heads above the rows and one whole row: 42 + 32 + 24 + 24.
+    public nonisolated static let minTradeDetailHeight = 122
+    /// The row with the tabs of the lower half of Trade (`A153`).
+    public nonisolated static let tradeDetailTabsHeight = 42
     public nonisolated static let maxTradeDetailHeight = 2_400
 
     public nonisolated static func clampTradeDetailHeight(_ height: Int) -> Int {

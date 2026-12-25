@@ -245,6 +245,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             field = created
         }
         field.fontWeight = renamed.isSelected ? .semibold : .regular
+        field.textStart = Self.padding
         renameField = field
         addSubview(field)
     }

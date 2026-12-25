@@ -229,7 +229,8 @@ struct TradeDetailsPageTests {
             page.resize(to: size)
             let lastRung = try #require(book.rowPlacements.map(\.frame.maxY).max())
             let lines = book.footerPlacements
-            #expect(!lines.isEmpty)
+            // In the smallest window one rung and the spread have room; the lines about the venues give way whole (`A153`).
+            #expect(!lines.isEmpty || size.height == 600, "\(size): \(book.bounds.height) high, \(book.rowPlacements.count) rungs")
             #expect(lines.allSatisfy { $0.frame.minY >= lastRung }, "\(size)")
             if size == KeelMetrics.windowDefaultSize {
                 #expect(lines.last?.frame.maxY == book.bounds.maxY - 8)

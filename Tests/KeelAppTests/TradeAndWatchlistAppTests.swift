@@ -201,7 +201,7 @@ struct TradeAndWatchlistAppTests {
         try await store.start()
 
         let winCtrl = MainWindowController(store: store, createLiveWindow: false)
-        // Widen sidebar to `340 pt` so columns have full room up to their individual maximums (`Last: 48...132`, `Chg: 44...120`, `Chg %: 48...120`).
+        // Widen sidebar to `340 pt` so columns have full room up to their individual maximums (`Last: 54...132`).
         winCtrl.setSidebarWidth(340)
         winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
@@ -209,27 +209,27 @@ struct TradeAndWatchlistAppTests {
         let listPane = winCtrl.sidebarViewController.listPaneView
         await listPane.refreshAsyncState()
 
-        // 1. Default widths (`Last = 60`, `Chg = 50`, `Chg % = 54`)
-        #expect(listPane.resolvedColumnLayout.widthsByColumn[.last] == 60)
-        #expect(listPane.resolvedColumnLayout.widthsByColumn[.change] == 50)
-        #expect(listPane.resolvedColumnLayout.widthsByColumn[.changePercent] == 54)
+        // 1. Default widths (`Last = 66`, `Chg = 54`, `Chg % = 60`)
+        #expect(listPane.resolvedColumnLayout.widthsByColumn[.last] == 66)
+        #expect(listPane.resolvedColumnLayout.widthsByColumn[.change] == 54)
+        #expect(listPane.resolvedColumnLayout.widthsByColumn[.changePercent] == 60)
 
-        // 2. Shrink `Last` past minimum -> clamps strictly to `48 pt`; Esc during resize cancels!
+        // 2. Shrink `Last` past minimum -> clamps strictly to `54 pt`; Esc during resize cancels!
         await listPane.simulateColumnResize(column: .last, deltaX: 90.0)
-        #expect(listPane.resolvedColumnLayout.widthsByColumn[.last] == 48)
+        #expect(listPane.resolvedColumnLayout.widthsByColumn[.last] == 54)
 
         await listPane.simulateColumnResize(column: .last, deltaX: -200.0, cancelWithEscape: true)
-        #expect(listPane.resolvedColumnLayout.widthsByColumn[.last] == 48)
+        #expect(listPane.resolvedColumnLayout.widthsByColumn[.last] == 54)
 
         // Expand `Last` past maximum -> clamps to `<= 132 pt` while preserving `Symbol >= 72 pt`
         await listPane.simulateColumnResize(column: .last, deltaX: -200.0)
         let widenedLast = try #require(listPane.resolvedColumnLayout.widthsByColumn[.last])
-        #expect(widenedLast <= 132 && widenedLast > 60)
+        #expect(widenedLast <= 132 && widenedLast > 66)
         #expect(listPane.resolvedColumnLayout.symbolWidth >= 72)
 
-        // Double-click left edge resets `Last` back to `60 pt`
+        // Double-click left edge resets `Last` back to `66 pt`
         await listPane.simulateColumnDoubleClickReset(column: .last)
-        #expect(listPane.resolvedColumnLayout.widthsByColumn[.last] == 60)
+        #expect(listPane.resolvedColumnLayout.widthsByColumn[.last] == 66)
 
         // 3. Column drag reorder moves `Chg %` ahead of `Last`, while `Symbol` stays pinned first
         await listPane.simulateColumnMove(column: .changePercent, toVisibleIndex: 1)

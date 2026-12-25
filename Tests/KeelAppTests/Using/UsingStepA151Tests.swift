@@ -68,21 +68,21 @@ struct UsingStepA151Tests {
             #expect(div.isDragging)
             #expect(abs(page.detailViewController.view.frame.height - 328) <= 0.5, "No jump on mouseDown")
             await user.dragPointer(by: CGVector(dx: 0, dy: -10), steps: 1)
-            #expect(abs(page.detailViewController.view.frame.height - 322) <= 1.0, "First move keeps grab offset without jumping")
+            #expect(abs(page.detailViewController.view.frame.height - 338) <= 1.0, "First move keeps grab offset without jumping")
             expectOneLine(page, "first move")
             await user.dragPointer(by: CGVector(dx: 0, dy: -50), steps: 4)
             await user.letGo()
-            #expect(abs(page.detailViewController.view.frame.height - 372) <= 1.5)
-            #expect(abs(user.store.tradeDetailHeight - 372) <= 2)
+            #expect(abs(page.detailViewController.view.frame.height - 388) <= 1.5)
+            #expect(abs(user.store.tradeDetailHeight - 388) <= 2)
             expectOneLine(page, "after drag up")
 
-            // Limits: dragging far down clamps at 120 and never folds away.
+            // Limits: dragging far down clamps at 122 and never folds away.
             let midDiv = spotInWindow(CGPoint(x: div.bounds.midX, y: div.bounds.midY), of: div, in: user)
             try await user.drag(midDiv, by: CGVector(dx: 0, dy: 500), steps: 6)
             #expect(user.store.settings.showTradeDetails, "Dragging never folds the lower half away")
             #expect(!page.detailViewController.view.isHidden)
-            #expect(abs(page.detailViewController.view.frame.height - 120) <= 0.5)
-            expectOneLine(page, "at minimum 120")
+            #expect(abs(page.detailViewController.view.frame.height - 122) <= 0.5)
+            expectOneLine(page, "at minimum 122")
 
             // Limits: dragging far up keeps chart + bars >= 240.
             let lowDiv = spotInWindow(CGPoint(x: div.bounds.midX, y: div.bounds.midY), of: div, in: user)
@@ -134,7 +134,7 @@ struct UsingStepA151Tests {
             // Drag to 420 first.
             let div = page.detailResizeDividerView
             let startSpot = spotInWindow(CGPoint(x: div.bounds.midX, y: div.bounds.midY), of: div, in: user)
-            try await user.drag(startSpot, by: CGVector(dx: 0, dy: -108), steps: 4)
+            try await user.drag(startSpot, by: CGVector(dx: 0, dy: -92), steps: 4)
             let chosen = page.detailViewController.view.frame.height
             #expect(abs(chosen - 420) <= 2)
 
@@ -279,8 +279,8 @@ struct UsingStepA151Tests {
             // VoiceOver raises and lowers by 16 points.
             #expect(div.accessibilityPerformIncrement())
             await user.settle()
-            #expect(user.store.tradeDetailHeight == 328)
-            #expect((div.accessibilityValue() as? NSNumber)?.intValue == 328)
+            #expect(user.store.tradeDetailHeight == 344)
+            #expect((div.accessibilityValue() as? NSNumber)?.intValue == 344)
             #expect(div.accessibilityPerformDecrement())
             await user.settle()
             #expect(user.store.tradeDetailHeight == 328)
@@ -293,11 +293,11 @@ struct UsingStepA151Tests {
             KeelKeyboard.of(user.window).give(to: div)
             #expect(user.window.firstResponder === div)
             await user.press(.up)
-            #expect(await user.waits { user.store.tradeDetailHeight == 328 })
+            #expect(await user.waits { user.store.tradeDetailHeight == 344 })
             await user.press(.down)
             #expect(await user.waits { user.store.tradeDetailHeight == 328 })
             await user.press(.end)
-            #expect(await user.waits { user.store.tradeDetailHeight == 120 })
+            #expect(await user.waits { user.store.tradeDetailHeight == 122 })
             await user.press(.home)
             let maxH = Int(page.detailHeightRange(for: page.view.bounds.size).upperBound.rounded())
             #expect(await user.waits { user.store.tradeDetailHeight == maxH })
@@ -310,7 +310,7 @@ struct UsingStepA151Tests {
         }
     }
 
-    @Test("Book, Tape, News reader scroll preservation, Facts, and Activity adapt cleanly with nothing cut in half at 120 in both languages")
+    @Test("Book, Tape, News reader scroll preservation, Facts, and Activity adapt cleanly with nothing cut in half at 122 in both languages")
     func contentAdaptsAndNothingCutAt120() async throws {
         for language in [AppLanguageChoice.english, .simplifiedChinese] {
             try await AppUser.opensKeel { user in
@@ -319,14 +319,14 @@ struct UsingStepA151Tests {
                 let page = try await openTrade(user)
                 let detail = page.detailViewController
 
-                // 1. Book & Tape: taller height shows more rows than 328 and 120; nothing cut in half at 120!
+                // 1. Book & Tape: taller height shows more rows than 328 and 122; nothing cut in half at 122!
                 user.store.selectTradeDetailTab(.book)
                 user.store.setTradeDetailHeight(480)
                 await user.settle()
                 let tallBookRows = detail.bookAndTapeView.bookPane.rowPlacements.count
                 let tallTapeRows = detail.bookAndTapeView.tapePane.visibleRowCount
 
-                user.store.setTradeDetailHeight(120)
+                user.store.setTradeDetailHeight(122)
                 await user.settle()
                 let shortBookPane = detail.bookAndTapeView.bookPane
                 let shortTapePane = detail.bookAndTapeView.tapePane
@@ -334,18 +334,18 @@ struct UsingStepA151Tests {
                 let shortTapeRows = shortTapePane.visibleRowCount
 
                 #expect(tallBookRows > shortBookRows, "\(language): taller book must show more rows (\(tallBookRows) vs \(shortBookRows))")
-                #expect(shortBookRows >= 2, "\(language): at 120, at least 1 bid + 1 ask row fit cleanly")
+                #expect(shortBookRows >= 2, "\(language): at 122, at least 1 bid + 1 ask row fit cleanly")
                 #expect(tallTapeRows > shortTapeRows, "\(language): taller tape must show more rows (\(tallTapeRows) vs \(shortTapeRows))")
-                #expect(shortTapeRows >= 1, "\(language): at 120, at least 1 trade row fits cleanly")
+                #expect(shortTapeRows >= 1, "\(language): at 122, at least 1 trade row fits cleanly")
 
-                // Assert NOTHING is cut in half at 120!
+                // Assert NOTHING is cut in half at 122!
                 for placed in shortBookPane.rowPlacements {
-                    #expect(placed.frame.maxY <= shortBookPane.bounds.height + 0.01, "\(language): book row cut at 120")
+                    #expect(placed.frame.maxY <= shortBookPane.bounds.height + 0.01, "\(language): book row cut at 122")
                 }
                 for footer in shortBookPane.footerPlacements {
-                    #expect(footer.frame.maxY <= shortBookPane.bounds.height + 0.01, "\(language): book footer cut at 120")
+                    #expect(footer.frame.maxY <= shortBookPane.bounds.height + 0.01, "\(language): book footer cut at 122")
                 }
-                #expect(shortTapePane.bounds.height >= 52 + CGFloat(shortTapeRows) * 22 - 0.01, "\(language): tape row cut at 120")
+                #expect(shortTapePane.bounds.height >= 56 + CGFloat(shortTapeRows) * 24 - 0.01, "\(language): tape row cut at 122")
 
                 // 2. News list & Reader: scrolls and keeps its place in the text across height changes!
                 user.store.selectTradeDetailTab(.news)
@@ -361,7 +361,7 @@ struct UsingStepA151Tests {
                 let beforeScrollY = reader.scrollOffsetY
                 #expect(beforeScrollY >= 20, "\(language): article must scroll at height 150 so scroll position can be verified (got \(beforeScrollY))")
 
-                user.store.setTradeDetailHeight(120)
+                user.store.setTradeDetailHeight(122)
                 await user.settle()
                 #expect(abs(reader.scrollOffsetY - beforeScrollY) <= 1.0, "\(language): reader must keep its place in text when shrunk to 120")
                 #expect(detail.newsView.articleView.frame.height >= 40)
@@ -371,7 +371,7 @@ struct UsingStepA151Tests {
                 await user.settle()
                 #expect(abs(reader.scrollOffsetY - beforeScrollY) <= 1.0, "\(language): reader must keep its place in text when grown to 160")
 
-                // 3. Facts & Activity at 120 render cleanly inside bounds.
+                // 3. Facts & Activity at 122 render cleanly inside bounds.
                 user.store.selectTradeDetailTab(.facts)
                 await user.settle()
                 #expect(detail.factsView.list.frame.maxY <= detail.factsView.bounds.height + 0.01)
@@ -691,9 +691,9 @@ struct UsingStepA151Tests {
             await user.settle()
 
             let detail = page.detailViewController
-            let box = ChartBox(x: 0, y: 0, width: Double(detail.view.bounds.width), height: 312)
-            #expect(detail.viewModel.book.bids.count >= 6)
-            #expect(detail.viewModel.tape.rows.count >= 9)
+            let box = ChartBox(x: 0, y: 0, width: Double(detail.view.bounds.width), height: 328)
+            #expect(detail.viewModel.book.bids.count >= 5)
+            #expect(detail.viewModel.tape.rows.count >= 8)
 
             @MainActor
             func drawBook() {
@@ -742,16 +742,16 @@ struct UsingStepA151Tests {
             let syncMs = updateSyncTotal / Double(updateIters)
             let drawMs = updateDrawTotal / Double(updateIters)
             let vm = user.store.tradeDetailViewModelImmediate(box: box)
-            #expect(vm.book.bids.count == 6, "At 312 pt, only visible book rungs are built (got \(vm.book.bids.count))")
-            #expect(vm.tape.rows.count == 9, "At 312 pt, only visible tape prints are built (got \(vm.tape.rows.count))")
+            #expect(vm.book.bids.count == 5, "At 328 pt, only visible book rungs are built (got \(vm.book.bids.count))")
+            #expect(vm.tape.rows.count == 8, "At 328 pt, only visible tape prints are built (got \(vm.tape.rows.count))")
 
             let vmTall = user.store.tradeDetailViewModelImmediate(box: ChartBox(x: 0, y: 0, width: Double(detail.view.bounds.width), height: 480))
             #expect(vmTall.book.bids.count == 10, "At 480 pt, all 10 book rungs are built (got \(vmTall.book.bids.count))")
-            #expect(vmTall.tape.rows.count == 16, "At 480 pt, 16 tape prints fit and are built (got \(vmTall.tape.rows.count))")
+            #expect(vmTall.tape.rows.count == 15, "At 480 pt, 15 tape prints fit and are built (got \(vmTall.tape.rows.count))")
 
-            let vmShort = user.store.tradeDetailViewModelImmediate(box: ChartBox(x: 0, y: 0, width: Double(detail.view.bounds.width), height: 120))
-            #expect(vmShort.book.bids.count == 1, "At 120 pt, only 1 book rung fits and is built (got \(vmShort.book.bids.count))")
-            #expect(vmShort.tape.rows.count == 1, "At 120 pt, only 1 tape print fits and is built (got \(vmShort.tape.rows.count))")
+            let vmShort = user.store.tradeDetailViewModelImmediate(box: ChartBox(x: 0, y: 0, width: Double(detail.view.bounds.width), height: 122))
+            #expect(vmShort.book.bids.count == 1, "At 122 pt, only 1 book rung fits and is built (got \(vmShort.book.bids.count))")
+            #expect(vmShort.tape.rows.count == 1, "At 122 pt, only 1 tape print fits and is built (got \(vmShort.tape.rows.count))")
 
             print(String(
                 format: "A151 busy-tape (rungs=%d, prints=%d): model=%.4f ms, sync=%.4f ms, draw=%.4f ms, totalUpdate=%.4f ms",
@@ -1151,7 +1151,7 @@ struct UsingStepA151Tests {
             try await shoot(root, "arrow-portfolio-modify", store: user.store)
             await user.press(.escape)
 
-            // 5. Trade: alerts count, divider hovered, lower half at 120, tall News reader
+            // 5. Trade: alerts count, divider hovered, lower half at 122, tall News reader
             let trade = try await openTrade(user)
             let alertBtn = trade.quoteHeaderView.alertCountButton
             try await user.click(spotInWindow(CGPoint(x: alertBtn.bounds.midX, y: alertBtn.bounds.midY), of: alertBtn, in: user))
@@ -1170,8 +1170,8 @@ struct UsingStepA151Tests {
             try await shoot(root, "divider-sidebar-hover", store: user.store)
             try await user.hover(over: spotInWindow(CGPoint(x: 400, y: 100), of: root, in: user))
 
-            // Trade lower half at 120 (Book)
-            user.store.setTradeDetailHeight(120)
+            // Trade lower half at 122 (Book)
+            user.store.setTradeDetailHeight(122)
             await user.settle()
             try await shoot(root, "divider-trade-120-book", store: user.store)
 

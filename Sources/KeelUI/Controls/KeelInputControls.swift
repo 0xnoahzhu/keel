@@ -278,6 +278,11 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         }
     }
 
+    /// Where the first letter stands, for a field that takes the place of a text; `nil` for the place of its size.
+    public var textStart: CGFloat? {
+        didSet { if textStart != oldValue { needsLayout = true } }
+    }
+
     /// Only the text, for a field that lies in something with a ground of its own.
     public var isBare = false {
         didSet {
@@ -446,7 +451,8 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         let valid = !box.isNull && box.width > 0 && box.height > 0
         let glassFrame = valid ? box : .zero
         if fieldGlass.frame != glassFrame { fieldGlass.frame = glassFrame }
-        let inset = isBare ? 0 : controlSize.fieldInset
+        // `NSTextFieldCell` adds 2 pt of its own.
+        let inset = isBare ? 0 : textStart.map { $0 - 2 } ?? controlSize.fieldInset
         let textHeight = ceil((textSize ?? controlSize.fontSize) + 4)
         let nextInputFrame = CGRect(
             x: box.minX + inset,

@@ -378,9 +378,9 @@ final class PageLabelView: KeelFlippedView {
         fatalError("Programmatic AppKit only")
     }
 
-    var measuredWidth: CGFloat {
-        KeelTypography.measureSingleLine(text, font: font).width
-    }
+    var measuredWidth: CGFloat { width(of: text) }
+
+    func width(of text: String) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         letsClicksThrough ? nil : super.hitTest(point)

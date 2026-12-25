@@ -342,7 +342,7 @@ struct PageFieldsGlassA148Tests {
             #expect(!netGlass.glassBody.isPlain && containsGlassEffectView(netGlass))
             #expect(netGlass.cornerRadius == nil && !netGlass.isInteractive)
             #expect(!netInput.isBordered && !netInput.drawsBackground && netInput.focusRingType == .none)
-            #expect(abs(netGlass.bounds.width - 92.0) <= 0.5, "Strategy net field width \(netGlass.bounds.width) != 92")
+            #expect(abs(netGlass.bounds.width - 96.0) <= 0.5, "Strategy net field width \(netGlass.bounds.width) != 96")
             #expect(abs(netGlass.bounds.height - KeelMetrics.controlHeightMedium) <= 0.5)
             if let font = netInput.font {
                 assertFitsWithAir("12,345.67", font: font, field: netInput, glass: netGlass, label: "StrategyNet")

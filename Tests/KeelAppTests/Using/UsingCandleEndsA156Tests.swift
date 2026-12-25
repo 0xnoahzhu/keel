@@ -370,7 +370,7 @@ struct UsingCandleEndsA156Tests {
             let sym = user.store.navigation.activeSymbol
             // Cycle the order window chart's own interval button: 5m -> 15m -> 1h.
             user.window.contentView?.layoutSubtreeIfNeeded()
-            let ivButton = try #require(orderLeft.subviews.compactMap { $0 as? KeelButton }.first)
+            let ivButton = try #require(user.sight.views(of: KeelButton.self, in: orderLeft).first as? KeelButton)
             let btnPt = ivButton.convert(CGPoint(x: ivButton.bounds.midX, y: ivButton.bounds.midY), to: nil)
             let winH = user.window.contentView?.bounds.height ?? user.window.frame.height
             let btnSpot = Spot.at(btnPt.x, winH - btnPt.y)

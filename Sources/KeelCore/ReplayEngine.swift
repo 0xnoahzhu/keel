@@ -243,6 +243,8 @@ public struct ReplayTimelineViewModel: Sendable, Hashable, Codable {
     public let eventPins: [ReplayTimelineEventPin]
     /// The parts of the shown trade date without a connection, in minutes like those of the axis (`JN4-S-X2`).
     public var interruptions: [ClosedRange<Int>] = []
+    /// The longest texts `timeLabelET` can have on this trade date: the track keeps its width while the playhead moves.
+    public var longestTimeLabels: [String] = []
 }
 
 /// Serializable state slice of `ReplayEngine`.
@@ -744,7 +746,10 @@ public final class ReplayEngine {
             sessionBands: bands,
             pnlCurvePoints: curvePoints,
             eventPins: pins,
-            interruptions: interruptions(on: day, axis: axis)
+            interruptions: interruptions(on: day, axis: axis),
+            longestTimeLabels: (axis.weekendEndMinute == nil ? [""] : ["Fri ", "Sat ", "Sun "]).flatMap { day in
+                ["12:00 AM ET", "12:00 PM ET"].map { phrases.line(day + $0) }
+            }
         )
     }
 

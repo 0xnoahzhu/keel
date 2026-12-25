@@ -34,7 +34,7 @@ public final class TradeDetailViewController: NSViewController {
     public let factsView: SymbolFactsAndHoursView
     public let activityView: SymbolActivityView
 
-    static let topRowHeight: CGFloat = 42
+    static let topRowHeight = CGFloat(KeelStore.tradeDetailTabsHeight)
 
     private let surfaceView: TradeDetailSurfaceView
     private let titleLabel = PageLabelView(font: KeelTypography.font(.callout), alignment: .right)

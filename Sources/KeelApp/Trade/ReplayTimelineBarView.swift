@@ -435,6 +435,8 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         let pnlName: CGFloat
         let speed: CGFloat
         let live: CGFloat
+        /// Room that these texts can still take while the playhead moves. The track does not take it: a point under the pointer stays where it is.
+        let spare: CGFloat
         /// What is left for the track.
         let free: CGFloat
     }
@@ -448,12 +450,23 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         let pnlName = form.showsPnLName ? ceil(pnlNameLabel.measuredWidth) + 6 : 0
         let speed = form.foldsSpeeds ? speedButton.intrinsicContentSize.width : speedSegments.intrinsicContentSize.width
         // The way back to today stands in the toolbar.
-        let live = viewModel.moment.isLive && saysLive ? liveTag.intrinsicContentSize.width + gap : 0
+        let liveRoom = saysLive ? liveTag.intrinsicContentSize.width + gap : 0
+        let live = viewModel.moment.isLive ? liveRoom : 0
+        let longestTime = viewModel.longestTimeLabels.map(timeLabel.width).max() ?? 0
+        let seen = pnlRoomSeen.day == viewModel.dateLabel ? pnlRoomSeen : (day: "", figure: 0, all: 0)
+        let pnlSpare = form.showsPnL ? max(0, seen.figure - pnl) : viewModel.isDayPnLKnown ? 0 : seen.all
+        let spare = max(0, longestTime - time) + pnlSpare + liveRoom - live
         let leading = 12 + icon + gap + date + gap + icon + form.trackInset
         let trailing = form.trackInset + time + gap + 4 + (form.showsPnL ? pnlName + pnl + gap : 0) + icon + gap
             + (form.showsSpeed ? speed + gap : 0) + live + icon + 12
-        return RowWidths(date: date, time: time, pnl: pnl, pnlName: pnlName, speed: speed, live: live, free: bounds.width - leading - trailing)
+        return RowWidths(
+            date: date, time: time, pnl: pnl, pnlName: pnlName, speed: speed, live: live, spare: spare,
+            free: bounds.width - leading - trailing - spare
+        )
     }
+
+    /// The widest room that the profit had on the shown trade date: a replay of the same day may know none, and the track stays as it is.
+    private var pnlRoomSeen: (day: String, figure: CGFloat, all: CGFloat) = ("", 0, 0)
 
     private func rowForm() -> RowForm {
         var form = RowForm(foldsSpeeds: bounds.width < 720)
@@ -482,6 +495,10 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         let form = rowForm()
         let widths = widths(of: form)
         let gap = form.gap
+        if viewModel.isDayPnLKnown {
+            let figure = max(widths.pnl, pnlRoomSeen.day == viewModel.dateLabel ? pnlRoomSeen.figure : 0)
+            pnlRoomSeen = (viewModel.dateLabel, figure, form.showsPnL ? widths.pnlName + figure + gap : 0)
+        }
 
         let trackWidth = max(Self.smallestTrack, widths.free).rounded(.down)
         if !isCollapsed && form.showsTrack && abs(trackWidth - builtTrackWidth) >= 1 {
@@ -545,7 +562,7 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
             + widths.live + icon
         let trailingStart = max(x, width - 12 - trailingItemsWidth)
         if form.showsTrack {
-            let liveTrackW = max(Self.smallestTrack, (trailingStart - form.trackInset - x).rounded(.down))
+            let liveTrackW = max(Self.smallestTrack, (trailingStart - widths.spare - form.trackInset - x).rounded(.down))
             if abs(liveTrackW - builtTrackWidth) >= 1 {
                 builtTrackWidth = liveTrackW
                 rebuildViewModel()

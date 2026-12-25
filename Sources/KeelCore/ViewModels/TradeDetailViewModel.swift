@@ -656,7 +656,7 @@ extension KeelStore {
         }
 
         let wideSplit = box.width >= 600.0
-        let contentHeight = max(0.0, box.height - 40.0)
+        let contentHeight = max(0.0, box.height - Double(KeelStore.tradeDetailTabsHeight))
         let bookWidth = wideSplit ? min(420.0, (box.width * 0.52).rounded()) : box.width
         let bookHeight = wideSplit ? contentHeight : (contentHeight * 0.6).rounded()
         let tapeHeight = wideSplit ? contentHeight : max(0.0, contentHeight - bookHeight - 1.0)

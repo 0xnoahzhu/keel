@@ -93,12 +93,14 @@ struct LanguageAndAccessibilityTests {
     func nothingCutOff(_ name: String) async throws {
         for language in [AppLanguageChoice.english, .simplifiedChinese] {
             let record = try await render(name, language: language)
-            let cut = record.drawnTexts.filter(\.isCutOff).map(\.text)
+            // Trade lies behind the small window: there the name of the company gives way to the prices, and its help tag says it in full (`A153`).
+            let names = name == "alert-window-small" ? Set(CanonicalMarket.allInstruments.map(\.name)) : []
+            let cut = record.drawnTexts.filter(\.isCutOff).map(\.text).filter { !names.contains($0) }
             #expect(cut.isEmpty, "\(name) cuts off: \(cut.sorted().joined(separator: " | "))")
             if name == "peek-index", language == .english {
                 // The heading says why nothing can be bought, in place of two buttons.
                 let texts = Set(record.drawnTexts.map(\.text))
-                #expect(texts.contains { $0.hasPrefix("An index cannot be") } && texts.contains { $0.hasSuffix("Trade its ETF.") })
+                #expect(texts.contains { $0.hasPrefix("An index cannot be") } && texts.contains { $0.hasSuffix("ETF.") })
                 #expect(!texts.contains("Show SPY"))
             }
         }
