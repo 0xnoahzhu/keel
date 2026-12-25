@@ -2295,6 +2295,21 @@ The window took 300 to 500 MB where its content needs a third of that: every pag
 
 - **Tests:** `UsingTheGroundsTests` goes through every page, the option chain and the order window and fails when a view paints more than a third of the window.
 
+### A142 to A144 Every Button Is Glass (`ui`, after `A136` to `A140`)
+
+Built by agy (Gemini Neon): three rooms for the app, and one for the prototype at the same time.
+
+The owner, 2026-12-25, about 3:12 AM: "Let us make all buttons Liquid Glass after all. Some places are and some are not: it looks uneven and messy." Until then a segment, a small button in a row or a chip got its glass only while it was held, as the system's own do and as Apple advises ("sparingly", not in the layer of the content). The owner's word is the rule here, and `docs/DECISIONS.md` says where it departs.
+
+- **Glass at rest:** every button with a symbol or words, pop-ups and pull-downs, rows of choices (the whole row one capsule), chips that can be clicked, the days of expiry, templates, the kinds of an alert, quick picks, minus and plus (one capsule, two halves), the plus above the list, the round close.
+- **Only while held:** the knobs of switches and sliders. **Never:** tables and their rows, charts, cards, figures, text fields, tick boxes, tags, links in a line, grounds.
+- **One look:** a capsule, a circle for a single symbol; the chosen value of a row a capsule tinted with the accent with two points of air around it; the chosen tab a clear lens; the main button tinted; Buy green, Sell red; what deletes or cancels has a breath of red; what is off lets no light through and has none. The same on a popover as on a page. Words at 4.5 to 1.
+- **The round close** is a circle of 24 points with a cross of 9 to 10 points. Its distance to the left is its distance to the top. The preview's head is 40 points high, so both are 8.
+
+**A142 The shared controls:** `Sources/KeelUI/Controls`, `Theme`, `Layers`, and every place that uses them. **A143 What the pages draw themselves:** the buttons of a row in Portfolio, days of expiry, the bar of the replay, order types, kinds of an alert, the pop-ups of Settings, chips. **A144 The preview and the round close:** a preview that was dragged off the main window lost its glass, because its panel never takes the keyboard and the glass then draws itself as in a window that is behind. It takes the look of its main window now, and still never the keyboard.
+
+- **Tests:** a list of every control of every page, sheet and popover with what it is made of at rest; the heights within a row; the distances of the close in each head; the preview before and after it was dragged, with Keel in front and behind; the camera's pictures in dark and light.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications

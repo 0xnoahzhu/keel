@@ -178,4 +178,7 @@ A138	perf(app): draw and keep only what is needed	ui
 A139	fix(app): repair what was found on the way of an order	ui
 A140	fix(app): say one thing one way in both languages	ui
 A141	fix(app): let the chart and its values speak of the same candle	ui
+A142	feat(app): give every shared button glass at rest	ui
+A143	feat(app): give the buttons the pages draw themselves the same glass	ui
+A144	fix(app): keep the glass of a preview that was dragged, and centre the round close	ui
 MEM1	perf(app): let Core Animation fill the plain grounds	ui
