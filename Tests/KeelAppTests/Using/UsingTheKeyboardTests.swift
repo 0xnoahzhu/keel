@@ -226,6 +226,32 @@ struct UsingTheKeyboardTests {
         }
     }
 
+    @Test("A137: the day on which a GTD order ends is chosen with the keyboard alone, and its button has the keyboard again afterwards")
+    func goodTillDate() async throws {
+        try await AppUser.opensKeel { user in
+            try await user.click(Opening.positions())
+            await user.press("b")
+            #expect(await user.nowSees(.kind(OrderFormView.self)))
+            try await user.click(.named("GTD", in: OrderFormView.self))
+            #expect(await user.waits { user.draft?.tif == .gtd })
+            let days = try #require(user.controller.orderWindowSheetController.currentTicketViewModel).timeInForce.dates
+            #expect(days.count == 10 && days[4].isSelected, "\(days.map(\.title))")
+            #expect(await user.goesWithTab(to: "Good till"))
+            await user.press(.space)
+            #expect(await user.nowSees(.kind(OrderGoodTillDatePopover.self)))
+            // There is no row above the first one: the choice stays where it is, and the next day is one step to the right.
+            for key in [Key.up, .right, .down, .left] { await user.press(key) }
+            await user.press(.return)
+            #expect(await user.nowMisses(.kind(OrderGoodTillDatePopover.self)))
+            #expect(user.draft?.goodTillDate == days[4].date.yyyymmdd, "\(user.draft?.goodTillDate ?? "none")")
+            #expect(user.controlName.hasPrefix("Good till"), "\(user.keyboardOwner)")
+            await user.press(.space)
+            for key in [Key.right, .down] { await user.press(key) }
+            await user.press(.return)
+            #expect(user.draft?.goodTillDate == days[5].date.yyyymmdd, "\(user.draft?.goodTillDate ?? "none")")
+        }
+    }
+
     // MARK: - The option chain
 
     @Test("T9: the option chain has the keyboard when it opens, and Right goes from date to date, also after a click on a cell")

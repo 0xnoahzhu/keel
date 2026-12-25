@@ -507,7 +507,7 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
+private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKeyboardFirst {
     var theme: KeelTheme {
         didSet {
             needsDisplay = true
@@ -534,19 +534,23 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
     }
 
     func configure(title: String, dates: [TicketDateOption], footnote: String) {
+        // Every quote of the ticket comes by here: the day that the arrow keys have reached stays.
+        guard title != titleText || dates != self.dates || footnote != footnoteText else { return }
         self.titleText = title
         self.dates = dates
         self.footnoteText = footnote
         self.spokenDays = nil
-        if let idx = dates.firstIndex(where: \.isSelected) {
-            focusedIndex = idx
-        } else if !dates.isEmpty {
-            focusedIndex = min(focusedIndex, dates.count - 1)
-        }
+        goToSelectedDay()
         needsDisplay = true
     }
 
+    private func goToSelectedDay() {
+        focusedIndex = dates.firstIndex(where: \.isSelected) ?? max(0, min(focusedIndex, dates.count - 1))
+    }
+
     override var acceptsFirstResponder: Bool { !dates.isEmpty }
+    /// The days have the keyboard as soon as their popover opens.
+    var firstForKeyboard: NSView? { self }
 
     private var focusedIndex: Int = 0 {
         didSet { if focusedIndex != oldValue { needsDisplay = true } }
@@ -564,7 +568,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
         }
         let made = zip(dates, rects).map { item, rect in
             KeelChoiceElement.make(
-                label: "\(item.weekday) \(item.dayOfMonth)",
+                label: "\(item.weekday), \(item.title)",
                 role: .button,
                 rect: rect,
                 in: self,
@@ -584,7 +588,12 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
         } ?? super.accessibilityHitTest(point)
     }
 
+    /// The ring belongs to the keyboard: opened with a click, the days show it with the first key.
+    private var showsRing = false { didSet { if showsRing != oldValue { needsDisplay = true } } }
+
     override func becomeFirstResponder() -> Bool {
+        showsRing = NSApp.currentEvent?.type == .keyDown
+        goToSelectedDay()
         needsDisplay = true
         return super.becomeFirstResponder()
     }
@@ -596,15 +605,18 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
 
     override func keyDown(with event: NSEvent) {
         guard !dates.isEmpty else { super.keyDown(with: event); return }
+        showsRing = true
         switch event.keyCode {
         case 123: // Left
             focusedIndex = (focusedIndex - 1 + dates.count) % dates.count
         case 124: // Right
             focusedIndex = (focusedIndex + 1) % dates.count
         case 126: // Up
-            focusedIndex = max(0, focusedIndex - 5)
+            if focusedIndex >= Self.columns { focusedIndex -= Self.columns }
         case 125: // Down
-            focusedIndex = min(dates.count - 1, focusedIndex + 5)
+            if focusedIndex / Self.columns < (dates.count - 1) / Self.columns {
+                focusedIndex = min(dates.count - 1, focusedIndex + Self.columns)
+            }
         case 36, 76, 49: // Return, Enter, Space
             if !event.isARepeat, dates.indices.contains(focusedIndex) {
                 onSelectDate?(dates[focusedIndex].date)
@@ -614,6 +626,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    private static let columns = 5
     private static let dayFont = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
     private static let cellHeight: CGFloat = 36
     private static let gap: CGFloat = 4
@@ -632,7 +645,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
     }
 
     private var footnoteTop: CGFloat {
-        let lines = CGFloat((dates.count + 4) / 5)
+        let lines = CGFloat((dates.count + Self.columns - 1) / Self.columns)
         return Self.firstRow + lines * Self.cellHeight + max(0, lines - 1) * Self.gap + 8
     }
 
@@ -646,7 +659,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
     }
 
     private func dayCellRects() -> [CGRect] {
-        let cols = 5
+        let cols = Self.columns
         let gap = Self.gap
         let cellW = max(24, (bounds.width - CGFloat(cols - 1) * gap) / CGFloat(cols))
         let cellH = Self.cellHeight
@@ -712,7 +725,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
             if hovered == idx {
                 KeelDrawing.fillRoundedRect(r, radius: 5, color: theme.hoverOverlay)
             }
-            if window?.firstResponder === self, focusedIndex == idx {
+            if showsRing, window?.firstResponder === self, focusedIndex == idx {
                 KeelDrawing.drawFocusRing(r, radius: 5, color: theme.focusRing)
             }
             for (text, y, height) in [(item.weekday, 3.5, 13.0), (item.dayOfMonth, 16.5, 16.0)] {
