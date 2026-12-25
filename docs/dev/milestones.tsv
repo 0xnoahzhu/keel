@@ -183,4 +183,5 @@ A143	feat(app): give the buttons the pages draw themselves the same glass	ui
 A144	fix(app): keep the glass of a preview that was dragged, and centre the round close	ui
 A145	fix(app): give every button of the app one and the same glass	ui
 A146	fix(app): let glass buttons answer only what one does to them	ui
+A147	fix(app): make the round close as large as the system's, and search fields of glass	ui
 MEM1	perf(app): let Core Animation fill the plain grounds	ui

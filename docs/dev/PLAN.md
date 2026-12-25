@@ -2310,12 +2310,16 @@ The owner, 2026-12-25, about 3:12 AM: "Let us make all buttons Liquid Glass afte
 
 - **Tests:** a list of every control of every page, sheet and popover with what it is made of at rest; the heights within a row; the distances of the close in each head; the preview before and after it was dragged, with Keel in front and behind; the camera's pictures in dark and light.
 
-### A145 and A146 Fresh Eyes on the Glass (`ui`, after `A142` to `A144`)
+### A145 and A146 Fresh Eyes on the Glass (`ui`, after `A142` to `A144` and `A147`)
 
 Built by agy: two sessions that have written none of the glass read and use the joined version. They look first, refute what they suspect, weigh it, and repair the rest, each find with a test that failed before.
 
 - **A145 What it looks like:** a test that opens every page, sheet, popover and kind of preview and finds each button without glass; every screen beside the picture of the prototype, dark and light; what three sessions can leave in two forms (hairlines, chosen chips, what is off, the breath of red) gets one number in one place; shadows and rings that are cut off, words below 4.5 to 1, Chinese and large text in the narrowest window.
 - **A146 The hand, the keyboard, the voice:** presses whose control goes away before the release, the one moving set of buttons over the rows of Portfolio, which may never act for another position than the one it stands on, a key that is held, each control once for VoiceOver, windows that are not in front, the dragged preview.
+
+### A147 The Round Close as Large as the System's, Search Fields of Glass (`ui`, after `A142` and `A144`)
+
+The owner, 2026-12-25, of the prototype: the round close is too large, it has to be as large as the system's, and so has every other in a top left corner; and the field "Symbol" of History could be glass. The circle is 14 points and hears the click on 28, as far from the left as from the top in every head. Every field with a magnifier stands on glass, "Find a column" and the field under + above the list among them; fields one writes a value into stay plain. The controls in the bars of Portfolio and History all get the 28 points and the words of 12 that they have in the prototype.
 
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
