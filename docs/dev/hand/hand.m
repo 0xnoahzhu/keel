@@ -11,6 +11,8 @@
 #import <dlfcn.h>
 #import <libproc.h>
 #import <sys/resource.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
 
 static NSString *folder;
 static NSMutableString *answer;
@@ -131,6 +133,7 @@ static void n_nothing(id s, SEL c) {}
 static void n_nothing1(id s, SEL c, BOOL b) {}
 static id n_key(id s, SEL c) { return front(); }
 static BOOL n_iskey(id s, SEL c) { return s == front(); }
+static BOOL n_seen(id s, SEL c) { return [s isVisible]; }
 static NSUInteger n_occlusion(id s, SEL c) { return [(NSWindow *)s isVisible] ? NSWindowOcclusionStateVisible : 0; }
 static BOOL n_menu(NSMenu *s, SEL c, id item, NSPoint p, NSView *v) {
     shownMenu = s;
@@ -719,6 +722,90 @@ static BOOL showsPrivate(void) {
     if (found) say(@"  NO PICTURE: the address or an account number can be read in a window");
     return found;
 }
+/// Glass and system controls draw themselves anew when AppKit tells them that their window came to the front; here nobody else does.
+static void keyStateChanged(NSView *v) {
+    SEL told = NSSelectorFromString(@"_windowChangedKeyState");
+    if ([v respondsToSelector:told]) ((void (*)(id, SEL))objc_msgSend)(v, told);
+    for (NSView *x in v.subviews) keyStateChanged(x);
+}
+/// The content of a window as the screen would show it, glass included: Core Animation draws its layers once more, into a picture of ours.
+/// `cacheDisplay` (drawn) asks the views to draw themselves, and glass is not drawn by any view: it leaves black fields.
+static NSBitmapImageRep *photographed(NSWindow *w, CGFloat scale) {
+    NSView *v = w.contentView;
+    CALayer *layer = v.layer, *above = layer.superlayer;
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    if (!layer || !above || !queue) return nil;
+    keyStateChanged(v.superview ?: v);
+    [w layoutIfNeeded];
+    [w displayIfNeeded];
+    [CATransaction flush];
+    NSUInteger wide = MAX(1, lround(v.bounds.size.width * scale)), high = MAX(1, lround(v.bounds.size.height * scale));
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                 width:wide
+                                                                                height:high
+                                                                             mipmapped:NO];
+    d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+    d.storageMode = MTLStorageModeShared;
+    id<MTLTexture> t = [device newTextureWithDescriptor:d];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CARenderer *r = [CARenderer rendererWithMTLTexture:t
+                                               options:@{kCARendererMetalCommandQueue : queue, kCARendererColorSpace : (__bridge id)space}];
+    NSUInteger place = [above.sublayers indexOfObject:layer];
+    CGPoint anchor = layer.anchorPoint, position = layer.position;
+    CATransform3D transform = layer.transform;
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    r.layer = layer;
+    r.bounds = CGRectMake(0, 0, wide, high);
+    layer.anchorPoint = layer.position = CGPointZero;
+    layer.transform = CATransform3DMakeScale(scale, scale, 1);
+    [CATransaction commit];
+    [CATransaction flush];
+    [r beginFrameAtTime:CACurrentMediaTime() timeStamp:NULL];
+    [r addUpdateRect:r.bounds];
+    [r render];
+    [r endFrame];
+    id<MTLCommandBuffer> last = [queue commandBuffer];
+    [last commit];
+    [last waitUntilCompleted];
+    r.layer = nil;
+    [CATransaction begin];
+    CATransaction.disableActions = YES;
+    layer.anchorPoint = anchor;
+    layer.position = position;
+    layer.transform = transform;
+    [above insertSublayer:layer atIndex:(unsigned)MIN(place, above.sublayers.count)];
+    [CATransaction commit];
+    NSMutableData *bytes = [NSMutableData dataWithLength:wide * high * 4];
+    [t getBytes:bytes.mutableBytes bytesPerRow:wide * 4 fromRegion:MTLRegionMake2D(0, 0, wide, high) mipmapLevel:0];
+    CGContextRef c = CGBitmapContextCreate(bytes.mutableBytes, wide, high, 8, wide * 4, space,
+                                           kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst);
+    CGImageRef flat = CGBitmapContextCreateImage(c);
+    CGContextRef o = CGBitmapContextCreate(NULL, wide, high, 8, wide * 4, space,
+                                           kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst);
+    CGContextTranslateCTM(o, 0, high);   // what Core Animation draws first stands at the top of the texture and at the foot of a window
+    CGContextScaleCTM(o, 1, -1);
+    CGContextDrawImage(o, CGRectMake(0, 0, wide, high), flat);
+    CGImageRef right = CGBitmapContextCreateImage(o);
+    NSBitmapImageRep *picture = [[NSBitmapImageRep alloc] initWithCGImage:right];
+    CGImageRelease(flat);
+    CGImageRelease(right);
+    CGContextRelease(c);
+    CGContextRelease(o);
+    CGColorSpaceRelease(space);
+    return picture;
+}
+static void camera(NSString *name) {
+    if (showsPrivate()) return;
+    int n = 0;
+    for (NSWindow *w in windows()) {
+        NSBitmapImageRep *r = photographed(w, 2);
+        NSString *p = r ? save(r, [NSString stringWithFormat:@"%@%@", name, n ? [NSString stringWithFormat:@"-%d", n + 1] : @""]) : nil;
+        say(@"  photograph %@ (two pixels are one point; %@)", p ?: @"NONE: no layer", NSStringFromClass(w.class));
+        n++;
+    }
+}
 static void shot(NSString *name) {
     if (showsPrivate()) return;
     int n = 0;
@@ -932,7 +1019,9 @@ static void run(NSString *line) {
         [w setFrame:f display:YES];
         say(@"  now %.0f x %.0f (smallest %.0f x %.0f)", w.frame.size.width, w.frame.size.height, w.minSize.width,
             w.minSize.height);
-    } else if ([c isEqualToString:@"shot"])
+    } else if ([c isEqualToString:@"camera"])
+        camera(r.length ? r : @"camera");
+    else if ([c isEqualToString:@"shot"])
         shot(r.length ? r : @"shot");
     else if ([c isEqualToString:@"zoom"]) {
         if (a.count < 5)
@@ -967,6 +1056,8 @@ static void tellFront(void) {
     told = w;
     if (was) [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidResignKeyNotification object:was];
     if (w) [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidBecomeKeyNotification object:w];
+    if (was) keyStateChanged(was.contentView.superview ?: was.contentView);
+    if (w) keyStateChanged(w.contentView.superview ?: w.contentView);
 }
 static void tick(void) {
     for (NSWindow *w in NSApp.windows)
@@ -1024,6 +1115,12 @@ __attribute__((constructor)) static void start(void) {
         put(NSWindow.class, @selector(isKeyWindow), (IMP)n_iskey, &x);
         put(NSWindow.class, @selector(isMainWindow), (IMP)n_iskey, &x);
         put(NSWindow.class, @selector(occlusionState), (IMP)n_occlusion, &x);
+        for (NSString *name in @[ @"_reallyIsVisible", @"_isEffectivelyVisible" ])
+            put(NSWindow.class, NSSelectorFromString(name), (IMP)n_seen, &x);
+        // Glass and coloured buttons look at these: without them the system draws every window as one that lies behind another app.
+        for (NSString *name in
+             @[ @"_hasActiveAppearance", @"_hasKeyAppearance", @"_hasMainAppearance", @"hasKeyAppearance", @"hasMainAppearance" ])
+            put(NSWindow.class, NSSelectorFromString(name), (IMP)n_iskey, &x);
         put(NSWindow.class, @selector(orderWindow:relativeTo:), (IMP)n_order, &o_order);
         put(NSWindow.class, @selector(makeKeyWindow), (IMP)n_makekey, &o_makekey);
         put(NSView.class, @selector(acceptsFirstMouse:), (IMP)n_first, &x);
