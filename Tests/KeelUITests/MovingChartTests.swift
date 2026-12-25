@@ -306,7 +306,10 @@ struct MovingChartTests {
         let last = try #require(canvas.currentOverlayPlan.placedTags.first { $0.id == "axis-last-price" })
         #expect(price.text == offered.map { KeelFormat.price($0, upTo: 2) })
         #expect(!price.frame.intersects(last.frame) && price.frame.maxX <= layout.priceAxisRect.minX + 2)
-        #expect(canvas.subviews.allSatisfy { view in
+        // Below everything lies the clear holder of the strips that follow a quote (A138): it draws nothing itself and takes no click.
+        let aboveTheStrips = canvas.subviews.drop { $0.wantsUpdateLayer && $0.frame == canvas.bounds && $0.hitTest(at) == nil }
+        #expect(canvas.subviews.count - aboveTheStrips.count <= 1)
+        #expect(aboveTheStrips.allSatisfy { view in
             view.isHidden || view.frame.width <= 1 || view.frame.height <= 1 || view.frame.minX >= layout.priceAxisRect.minX - 1
                 || view.frame.height <= 20
         })
