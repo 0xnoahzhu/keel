@@ -1119,6 +1119,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
     private var isGroupHovered = false
     private var isChildHovered = false
     private var isSinglePressed = false
+    private var isTrackingSinglePress = false
     private var groupTrackingArea: NSTrackingArea?
 
     private static let overlayPad: CGFloat = 10
@@ -1240,6 +1241,14 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         groupTrackingArea = area
     }
 
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        if items.count == 1, hit.isDescendant(of: glassBody.contentView) {
+            return glassBody.contentView
+        }
+        return hit
+    }
+
     override public func mouseEntered(with event: NSEvent) {
         guard items.count == 1 else { return }
         isGroupHovered = true
@@ -1250,24 +1259,47 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         guard items.count == 1 else { return }
         isGroupHovered = false
         isChildHovered = false
-        isSinglePressed = false
+        if !isTrackingSinglePress {
+            isSinglePressed = false
+        }
         glassBody.needsDisplay = true
     }
 
     override public func mouseDown(with event: NSEvent) {
-        guard items.count == 1, let only = itemViews.first else {
+        guard items.count == 1, let only = items.first else {
             super.mouseDown(with: event)
             return
         }
-        only.mouseDown(with: event)
+        guard only.isEnabled, event.timestamp >= refusesClicksBefore else { return }
+        isTrackingSinglePress = true
+        isSinglePressed = true
+        glassBody.needsDisplay = true
+    }
+
+    override public func mouseDragged(with event: NSEvent) {
+        guard items.count == 1, isTrackingSinglePress else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if isSinglePressed != inside {
+            isSinglePressed = inside
+            glassBody.needsDisplay = true
+        }
     }
 
     override public func mouseUp(with event: NSEvent) {
-        guard items.count == 1, let only = itemViews.first else {
+        guard items.count == 1, let only = items.first else {
             super.mouseUp(with: event)
             return
         }
-        only.mouseUp(with: event)
+        guard isTrackingSinglePress else { return }
+        isTrackingSinglePress = false
+        isSinglePressed = false
+        glassBody.needsDisplay = true
+        if only.isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onSelect?(only.id)
+        }
     }
 
     private func updateGlassBody() {
@@ -1354,6 +1386,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
     /// Keeps existing button views when only labels, badges, enabled, or toggled state change so glass never flickers.
     private func syncButtons() {
         let isSingle = items.count == 1
+        toolTip = isSingle ? (items[0].toolTip ?? items[0].accessibilityLabel) : nil
         if canUpdateInPlace() {
             for (item, view) in zip(items, itemViews) {
                 if let btn = view as? KeelButton {
@@ -1394,6 +1427,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         isGroupHovered = false
         isChildHovered = false
         isSinglePressed = false
+        isTrackingSinglePress = false
 
         for item in items {
             let itemId = item.id

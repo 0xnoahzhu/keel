@@ -30,6 +30,11 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         didSet { flat.needsDisplay = true }
     }
 
+    /// Whether `tint` is also painted over `plainFill` when plain. Turn off when `plainFill` already carries the tone.
+    public var tintsPlainFill = true {
+        didSet { if tintsPlainFill != oldValue { flat.needsDisplay = true } }
+    }
+
     /// Off for a bar that only carries others: the glass does not answer a press then.
     public var isInteractive: Bool {
         didSet { glass.effectIsInteractive = isInteractive }
@@ -88,6 +93,7 @@ public final class KeelGlassBody: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
+    override public var mouseDownCanMoveWindow: Bool { false }
     override public func accessibilityChildren() -> [Any]? {
         content.subviews.isEmpty ? [] : NSAccessibility.unignoredChildren(from: content.subviews)
     }
@@ -119,6 +125,7 @@ public final class KeelGlassBody: NSView, KeelThemeable {
 
     override public func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        glass.tintColor = isUsable ? tint : nil
         flat.needsDisplay = true
         content.needsDisplay = true
     }
@@ -137,6 +144,8 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         if glassClip.superview === self {
             placeGlass()
         } else {
+            content.translatesAutoresizingMaskIntoConstraints = true
+            content.autoresizingMask = [.width, .height]
             content.frame = bounds
         }
         flat.frame = bounds
@@ -148,6 +157,7 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         glassClip.frame = bounds.isEmpty ? .zero : bounds.insetBy(dx: -pad, dy: -pad)
         glass.frame = bounds.isEmpty ? .zero : CGRect(origin: CGPoint(x: pad, y: pad), size: bounds.size)
         glass.cornerRadius = radius
+        glass.needsLayout = true
     }
 
     /// Glass or plain ground. What lies on it moves from the one to the other.
@@ -161,12 +171,16 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         if !wantsGlass, content.superview !== self {
             glass.contentView = nil
             glassClip.removeFromSuperview()
+            content.translatesAutoresizingMaskIntoConstraints = true
+            content.autoresizingMask = [.width, .height]
             content.frame = bounds
             addSubview(content)
         } else if wantsGlass, glassClip.superview !== self {
             content.removeFromSuperview()
             placeGlass()
             addSubview(glassClip)
+            content.translatesAutoresizingMaskIntoConstraints = true
+            content.autoresizingMask = [.width, .height]
             content.frame = bounds
             glass.contentView = content
         }
@@ -182,7 +196,7 @@ public final class KeelGlassBody: NSView, KeelThemeable {
     private func drawPlainGround(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
         KeelDrawing.fillRoundedRect(rect, radius: radius, color: plainFill ?? theme.glassWell)
-        if isUsable, let tint { KeelDrawing.fillRoundedRect(rect, radius: radius, color: tint) }
+        if isUsable, tintsPlainFill, let tint { KeelDrawing.fillRoundedRect(rect, radius: radius, color: tint) }
         if let edge = theme.controlEdge {
             KeelDrawing.strokeRoundedRect(rect, radius: radius, color: isUsable ? edge : edge.faded(by: 0.6))
         }

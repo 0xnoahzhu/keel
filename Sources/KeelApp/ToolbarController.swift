@@ -40,9 +40,12 @@ public final class ToolbarController: NSObject, NSToolbarDelegate {
         self.toolbarView = ToolbarBarView(store: store, theme: theme)
         super.init()
 
-        observerToken = store.addObserver(isVisible: { [weak store] in
+        observerToken = store.addObserver(isVisible: { [weak store, weak toolbarView] in
             guard let store else { return false }
-            return !store.isLocked && store.isToolbarVisible
+            if store.isLocked || !store.isToolbarVisible {
+                return toolbarView?.hasVisibleNotice == true
+            }
+            return true
         }) { [weak self] in
             self?.reloadFromStore()
         }
@@ -125,6 +128,11 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
     private var shownNotice: Notice?
     private var titleTextFrame: CGRect = .zero
     private var subtitleTextFrame: CGRect = .zero
+    private var noticeAnchorX: CGFloat = 0
+    private var noticeY: CGFloat = 0
+    private var noticeHeight: CGFloat = KeelMetrics.toolbarGroupHeight
+
+    var hasVisibleNotice: Bool { noticeCapsule.isVisibleOrAnimating }
 
     private struct ToolbarRenderKey: Equatable {
         let status: ToolbarStatusSnapshot
@@ -271,6 +279,12 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             // A state that lasts comes out quietly.
             if !notice.stays { self?.swingBell() }
         }
+        noticeCapsule.onSurfaceChange = { [weak self] in self?.syncBellGlass() }
+        noticeCapsule.onMotionFrame = { [weak self] in self?.positionNoticeCapsule() }
+        noticeCapsule.onClosed = { [weak self] in
+            self?.syncBellGlass()
+            self?.needsLayout = true
+        }
         accountTitle.onViewOnly = { [weak self] in self?.store.openSettings(pane: .connection) }
         accountTitle.onPress = { [weak self] in self?.store.togglePopover(KeelStore.accountMenuId) }
 
@@ -313,49 +327,188 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             isSearchOpen: store.overlays.popover?.id == "palette",
             isViewOnly: store.isViewOnlyTold
         )
-        if store.notice != shownNotice {
-            // By itself: a word that comes makes no button of the toolbar anew.
-            shownNotice = store.notice
-            noticeCapsule.show(shownNotice, isAnimated: !OffscreenRenderer.isRenderingOffscreen)
-            needsLayout = true
-        }
-        guard renderKey != lastRenderedToolbarKey else { return }
-        lastRenderedToolbarKey = renderKey
-        currentStatus = status
-        let a11y = store.accessibilityLabels
+        if renderKey != lastRenderedToolbarKey {
+            lastRenderedToolbarKey = renderKey
+            currentStatus = status
+            let a11y = store.accessibilityLabels
 
-        sidebarToggleGroup.items = [
-            KeelGlassCapsuleItem(
-                id: "sidebar",
-                symbolName: "sidebar.left",
-                accessibilityLabel: a11y.sidebarToggleLabel(),
-                toolTip: a11y.sidebarToggleHelp(isSidebarVisible: store.isSidebarVisible)
-            )
-        ]
-
-        accountTitle.show(status, isOpen: renderKey.isAccountOpen, isViewOnly: renderKey.isViewOnly, whyViewOnly: store.whyViewOnly, localizer: store.localizer)
-
-        backToTodayGroup.isHidden = !status.showBackToTodayButton
-        if status.showBackToTodayButton {
-            backToTodayGroup.items = [
+            sidebarToggleGroup.items = [
                 KeelGlassCapsuleItem(
-                    id: "today",
-                    title: status.backToTodayButtonTitle,
-                    accessibilityLabel: a11y.backToTodayLabel(),
-                    toolTip: a11y.backToTodayLabel()
+                    id: "sidebar",
+                    symbolName: "sidebar.left",
+                    accessibilityLabel: a11y.sidebarToggleLabel(),
+                    toolTip: a11y.sidebarToggleHelp(isSidebarVisible: store.isSidebarVisible)
                 )
             ]
+
+            accountTitle.show(status, isOpen: renderKey.isAccountOpen, isViewOnly: renderKey.isViewOnly, whyViewOnly: store.whyViewOnly, localizer: store.localizer)
+
+            backToTodayGroup.isHidden = !status.showBackToTodayButton
+            if status.showBackToTodayButton {
+                backToTodayGroup.items = [
+                    KeelGlassCapsuleItem(
+                        id: "today",
+                        title: status.backToTodayButtonTitle,
+                        accessibilityLabel: a11y.backToTodayLabel(),
+                        toolTip: a11y.backToTodayLabel()
+                    )
+                ]
+            }
+
+            bellGroup.items = [Self.bellItem(store: store, status: status, bell: notifications?.bell)]
+            lockGroup.items = [Self.lockItem(store: store)]
+            // There is one field: while the search is open it is the first line of its panel, on the same place.
+            searchField.isHidden = renderKey.isSearchOpen
+            searchField.placeholder = store.localizer.string("toolbar.searchPlaceholder")
+            searchField.toolTip = "\(searchField.placeholder) (\u{2318}K)"
+
+            needsLayout = true
+            needsDisplay = true
         }
 
-        bellGroup.items = [Self.bellItem(store: store, status: status, bell: notifications?.bell)]
-        lockGroup.items = [Self.lockItem(store: store)]
-        // There is one field: while the search is open it is the first line of its panel, on the same place.
-        searchField.isHidden = renderKey.isSearchOpen
-        searchField.placeholder = store.localizer.string("toolbar.searchPlaceholder")
-        searchField.toolTip = "\(searchField.placeholder) (\u{2318}K)"
+        let nextNotice = store.isLocked || !store.isToolbarVisible ? nil : store.notice
+        let mustDismissNow = nextNotice == nil && noticeCapsule.isVisibleOrAnimating && (store.isLocked || !store.isToolbarVisible)
+        if nextNotice != shownNotice || mustDismissNow {
+            // By itself: a word that comes makes no button of the toolbar anew.
+            shownNotice = nextNotice
+            let animate = !OffscreenRenderer.isRenderingOffscreen && !store.isLocked && store.isToolbarVisible
+            let metrics = bounds.width > 0 ? computeToolbarLayout(inWidth: bounds.width, noticeForRoom: nextNotice) : nil
+            if let metrics {
+                noticeAnchorX = metrics.noticeAnchorX
+                noticeY = metrics.noticeY
+                noticeHeight = metrics.noticeHeight
+                noticeCapsule.isAttachedToBell = metrics.isNoticeAttachedToBell
+                noticeCapsule.bellWidth = metrics.noticeBellWidth
+            }
+            noticeCapsule.show(nextNotice, inRoom: metrics?.noticeRoom, isAnimated: animate)
+            syncBellGlass()
+            needsLayout = true
+            if bounds.width > 0 { layoutSubtreeIfNeeded() }
+        } else {
+            syncBellGlass()
+        }
+    }
 
-        needsLayout = true
-        needsDisplay = true
+    private func syncBellGlass() {
+        let attached = backToTodayGroup.isHidden
+        bellGroup.showsGlassBody = !(attached && noticeCapsule.showsCapsuleSurface)
+    }
+
+    private func positionNoticeCapsule() {
+        guard bounds.width > 0 else { return }
+        let w = noticeCapsule.currentWidth
+        let targetFrame = CGRect(x: noticeAnchorX - w, y: noticeY, width: w, height: noticeHeight)
+        if noticeCapsule.frame != targetFrame {
+            noticeCapsule.frame = targetFrame
+        }
+    }
+
+    private struct ToolbarLayoutMetrics {
+        let sidebarToggleFrame: CGRect
+        let lockFrame: CGRect
+        let bellFrame: CGRect
+        let backToTodayFrame: CGRect?
+        let searchFrame: CGRect
+        let titleTextFrame: CGRect
+        let accountTitleFrame: CGRect
+        let subtitleTextFrame: CGRect
+        let isNoticeAttachedToBell: Bool
+        let noticeBellWidth: CGFloat
+        let noticeAnchorX: CGFloat
+        let noticeY: CGFloat
+        let noticeHeight: CGFloat
+        let noticeRoom: CGFloat
+    }
+
+    /// Single source of truth for toolbar frames and available notice room so start width and settled layout width never drift apart.
+    private func computeToolbarLayout(inWidth width: CGFloat, noticeForRoom: Notice?) -> ToolbarLayoutMetrics {
+        let h = KeelMetrics.toolbarGroupHeight
+        let y = (KeelMetrics.toolbarHeight - h) * 0.5
+        let gap = KeelMetrics.toolbarGroupGap
+        let sideVisible = store.isSidebarVisible
+
+        // 1. The sidebar button and the title with the account and the hours
+        let sideToggleX: CGFloat = sideVisible ? max(96, sidebarWidth - 48) : 96
+        let sidebarToggleFrame = CGRect(x: sideToggleX, y: y, width: 36, height: h)
+        let titleStartX: CGFloat = sideVisible ? sidebarWidth + 21 : 165
+
+        // 2. At the right edge the lock, before it the bell, before that `Back to Today`
+        let lockFrame = Self.lockButtonFrame(inWidth: width)
+        let bellW = bellGroup.intrinsicContentSize.width
+        let bellFrame = CGRect(x: lockFrame.minX - gap - bellW, y: y, width: bellW, height: h)
+        var trailingStart = bellFrame.minX
+        let backToTodayFrame: CGRect?
+        if !backToTodayGroup.isHidden {
+            let w = backToTodayGroup.intrinsicContentSize.width
+            trailingStart -= gap + w
+            backToTodayFrame = CGRect(x: trailingStart, y: y, width: w, height: h)
+        } else {
+            backToTodayFrame = nil
+        }
+
+        // 3. The search field in the middle of the content
+        let accountSize = accountTitle.intrinsicContentSize
+        let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+        // The line under the title gives way to the field, down to its shorter half: the field must not jump when a replay begins.
+        let least = Self.shorterSubtitle(of: currentStatus) ?? currentStatus.subtitleText
+        let subtitleW = KeelTypography.measureSingleLine(least, font: subFont).width + 2
+        let accountW = max(0, accountSize.width - 5)
+        let titleW = KeelTypography.measureSingleLine(
+            currentStatus.pageTitle, font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
+        ).width + 2
+        var searchFrame = Self.searchFrame(
+            contentStart: sideVisible ? sidebarWidth : 0,
+            width: width,
+            titleEnd: titleStartX + max(titleW, accountW + subtitleW),
+            trailingStart: trailingStart,
+            y: y,
+            height: h
+        )
+
+        // The capsule takes what is free between the field and the bell. In a narrow window the field gives way to it while it is out.
+        let isAttached = backToTodayGroup.isHidden
+        let noticeBellWidth: CGFloat = isAttached ? bellW : 8
+        let anchor = isAttached ? bellFrame.maxX : trailingStart - gap
+        var room = anchor - searchFrame.maxX - Self.gapOfNotice
+        if let noticeForRoom {
+            let wish = min(
+                noticeCapsule.width(for: noticeForRoom, inRoom: NoticeCapsuleView.widest, bellWidth: noticeBellWidth),
+                NoticeCapsuleView.widest
+            )
+            if room < wish {
+                let shrunkW = max(Self.narrowestSearch, searchFrame.width - (wish - room))
+                searchFrame = CGRect(
+                    x: searchFrame.minX, y: searchFrame.minY, width: min(searchFrame.width, shrunkW), height: searchFrame.height
+                )
+                room = anchor - searchFrame.maxX - Self.gapOfNotice
+            }
+        }
+
+        // 4. The texts of the title, up to the field
+        let titleMaxX = max(titleStartX, searchFrame.minX - 12)
+        let titleFrame = CGRect(x: titleStartX, y: 9.5, width: max(0, titleMaxX - titleStartX), height: 17)
+        // The text begins under the title; the room around it lights up under the pointer.
+        let accountFrame = CGRect(x: titleStartX - 5, y: 24, width: accountSize.width, height: accountSize.height)
+        // As long as no account was ever named the hours stand there alone, without a gap before them.
+        let subX = accountSize.width > 0 ? accountFrame.maxX : titleStartX
+        let subtitleFrame = CGRect(x: subX, y: 26, width: max(0, titleMaxX - subX), height: 16)
+
+        return ToolbarLayoutMetrics(
+            sidebarToggleFrame: sidebarToggleFrame,
+            lockFrame: lockFrame,
+            bellFrame: bellFrame,
+            backToTodayFrame: backToTodayFrame,
+            searchFrame: searchFrame,
+            titleTextFrame: titleFrame,
+            accountTitleFrame: accountFrame,
+            subtitleTextFrame: subtitleFrame,
+            isNoticeAttachedToBell: isAttached,
+            noticeBellWidth: noticeBellWidth,
+            noticeAnchorX: anchor,
+            noticeY: y,
+            noticeHeight: h,
+            noticeRoom: max(0, room)
+        )
     }
 
     /// The Lock button in a window of this width, and at the same time the button that unlocks (`LockScreenCoverView`): one rectangle,
@@ -393,76 +546,33 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        let h = KeelMetrics.toolbarGroupHeight
-        let y = (KeelMetrics.toolbarHeight - h) * 0.5
-        let gap = KeelMetrics.toolbarGroupGap
-        let sideVisible = store.isSidebarVisible
+        let activeNotice = noticeCapsule.isVisibleOrAnimating ? (noticeCapsule.targetNotice ?? noticeCapsule.notice) : nil
+        let metrics = computeToolbarLayout(inWidth: bounds.width, noticeForRoom: activeNotice)
 
-        // 1. The sidebar button and the title with the account and the hours
-        let sideToggleX: CGFloat = sideVisible ? max(96, sidebarWidth - 48) : 96
-        sidebarToggleGroup.frame = CGRect(x: sideToggleX, y: y, width: 36, height: h)
-        let titleStartX: CGFloat = sideVisible ? sidebarWidth + 21 : 165
-
-        // 2. At the right edge the lock, before it the bell, before that `Back to Today`
-        lockGroup.frame = Self.lockButtonFrame(inWidth: bounds.width)
-        let bellW = bellGroup.intrinsicContentSize.width
-        bellGroup.frame = CGRect(x: lockGroup.frame.minX - gap - bellW, y: y, width: bellW, height: h)
-        var trailingStart = bellGroup.frame.minX
-        if !backToTodayGroup.isHidden {
-            let w = backToTodayGroup.intrinsicContentSize.width
-            trailingStart -= gap + w
-            backToTodayGroup.frame = CGRect(x: trailingStart, y: y, width: w, height: h)
+        sidebarToggleGroup.frame = metrics.sidebarToggleFrame
+        lockGroup.frame = metrics.lockFrame
+        bellGroup.frame = metrics.bellFrame
+        if let backFrame = metrics.backToTodayFrame {
+            backToTodayGroup.frame = backFrame
         }
+        searchField.frame = metrics.searchFrame
 
-        // 3. The search field in the middle of the content
-        let accountSize = accountTitle.intrinsicContentSize
-        let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-        // The line under the title gives way to the field, down to its shorter half: the field must not jump when a replay begins.
-        let least = Self.shorterSubtitle(of: currentStatus) ?? currentStatus.subtitleText
-        let subtitleW = KeelTypography.measureSingleLine(least, font: subFont).width + 2
-        let accountW = max(0, accountSize.width - 5)
-        // The capsule takes what is free between the field and the bell. In a narrow window the field gives way to it while it is out.
-        let anchor = backToTodayGroup.isHidden ? bellGroup.frame.maxX : trailingStart - gap
-        noticeCapsule.bellWidth = backToTodayGroup.isHidden ? bellW : 8
-        let titleW = KeelTypography.measureSingleLine(
-            currentStatus.pageTitle, font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
-        ).width + 2
-        searchField.frame = Self.searchFrame(
-            contentStart: sideVisible ? sidebarWidth : 0,
-            width: bounds.width,
-            titleEnd: titleStartX + max(titleW, accountW + subtitleW),
-            trailingStart: trailingStart,
-            y: y,
-            height: h
-        )
+        noticeAnchorX = metrics.noticeAnchorX
+        noticeY = metrics.noticeY
+        noticeHeight = metrics.noticeHeight
+        noticeCapsule.isAttachedToBell = metrics.isNoticeAttachedToBell
+        noticeCapsule.bellWidth = metrics.noticeBellWidth
 
-        if noticeCapsule.notice != nil {
-            var room = anchor - searchField.frame.maxX - Self.gapOfNotice
-            let wish = min(noticeCapsule.width(inRoom: NoticeCapsuleView.widest), NoticeCapsuleView.widest)
-            if room < wish {
-                let field = searchField.frame, width = max(Self.narrowestSearch, field.width - (wish - room))
-                searchField.frame = CGRect(x: field.minX, y: field.minY, width: min(field.width, width), height: field.height)
-                room = anchor - searchField.frame.maxX - Self.gapOfNotice
-            }
-            let width = noticeCapsule.width(inRoom: room)
-            noticeCapsule.frame = CGRect(x: anchor - width, y: y, width: width, height: h)
+        if noticeCapsule.isVisibleOrAnimating {
+            let fullWidth = noticeCapsule.width(inRoom: metrics.noticeRoom)
+            noticeCapsule.updateTargetWidth(fullWidth)
+            positionNoticeCapsule()
         }
+        syncBellGlass()
 
-        // 4. The texts of the title, up to the field
-        let titleMaxX = max(titleStartX, searchField.frame.minX - 12)
-        titleTextFrame = CGRect(x: titleStartX, y: 9.5, width: max(0, titleMaxX - titleStartX), height: 17)
-
-        // The text begins under the title; the room around it lights up under the pointer.
-        accountTitle.frame = CGRect(x: titleStartX - 5, y: 24, width: accountSize.width, height: accountSize.height)
-
-        // As long as no account was ever named the hours stand there alone, without a gap before them.
-        let subX = accountSize.width > 0 ? accountTitle.frame.maxX : titleStartX
-        subtitleTextFrame = CGRect(
-            x: subX,
-            y: 26,
-            width: max(0, titleMaxX - subX),
-            height: 16
-        )
+        titleTextFrame = metrics.titleTextFrame
+        accountTitle.frame = metrics.accountTitleFrame
+        subtitleTextFrame = metrics.subtitleTextFrame
     }
 
     /// The line after the account, whole where it fits. In a narrow window the shorter half stays: the day of a replay, or

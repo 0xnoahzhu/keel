@@ -15,7 +15,7 @@ final class PageFold {
     var onFrame: (() -> Void)?
 
     private var way: (from: CGFloat, to: CGFloat, began: TimeInterval)?
-    private var ticker: Ticker?
+    private var ticker: DisplayLinkTicker?
 
     var isMoving: Bool { way != nil }
 
@@ -24,7 +24,9 @@ final class PageFold {
         stop()
         guard abs(end - start) > 0.5 else { return }
         way = (start, end, now())
-        if drivesItself { ticker = Ticker(view: view) { [weak self] in self?.onFrame?() } }
+        if drivesItself {
+            ticker = DisplayLinkTicker(view: view, duration: PageMotion.duration) { [weak self] in self?.onFrame?() }
+        }
     }
 
     /// Where the edge is now; nil when it stands. The first question after the end finds it standing.
@@ -48,35 +50,5 @@ final class PageFold {
     /// Slow at both ends, as the other moves of the pages.
     static func eased(_ share: CGFloat) -> CGFloat {
         share * share * (3 - 2 * share)
-    }
-
-    /// Asks once for each frame of the screen, and once more after the end in case the screen went dark on the way.
-    @MainActor
-    private final class Ticker: NSObject {
-        private var link: CADisplayLink?
-        private var last: Task<Void, Never>?
-        private let tick: () -> Void
-
-        init(view: NSView, tick: @escaping () -> Void) {
-            self.tick = tick
-            super.init()
-            link = view.displayLink(target: self, selector: #selector(frame))
-            link?.add(to: .main, forMode: .common)
-            last = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(PageMotion.duration + 0.05))
-                guard !Task.isCancelled else { return }
-                self?.tick()
-            }
-        }
-
-        /// The link holds its target, so somebody has to end it.
-        func stop() {
-            link?.invalidate()
-            link = nil
-            last?.cancel()
-            last = nil
-        }
-
-        @objc private func frame() { tick() }
     }
 }

@@ -134,12 +134,16 @@ struct KeelGlassTests {
         #expect(!body.isPlain)
         #expect(containsGlassEffectView(body))
 
-        // Hiding surface leaves content mounted and removes glass
+        // Hiding surface leaves content mounted at full size, removes glass, and keeps clicks working.
         body.showsSurface = false
+        host.layoutSubtreeIfNeeded()
         #expect(!containsGlassEffectView(body))
         #expect(body.contentView.superview === body)
+        #expect(body.contentView.frame == body.bounds)
         body.showsSurface = true
+        host.layoutSubtreeIfNeeded()
         #expect(containsGlassEffectView(body))
+        #expect(body.contentView.frame == body.bounds)
 
         // Removed from window: plain again
         body.removeFromSuperview()
@@ -365,6 +369,79 @@ struct KeelGlassTests {
         #expect(!containsGlassEffectView(group.glassBody))
         group.showsGlassBody = true
         #expect(containsGlassEffectView(group.glassBody))
+    }
+
+    @Test("A single-item KeelGlassCapsuleGroup acts on rim presses and releases inside the capsule, never when released outside")
+    func singleItemCapsuleRimClicks() throws {
+        let window = makeHiddenWindow()
+        defer { window.contentView = nil }
+        let host = try #require(window.contentView)
+
+        var selected: [String] = []
+        let iconGroup = KeelGlassCapsuleGroup(
+            items: [KeelGlassCapsuleItem(id: "bell", symbolName: "bell", accessibilityLabel: "Notifications")],
+            theme: .default
+        ) { selected.append($0) }
+        iconGroup.frame = CGRect(x: 20, y: 20, width: 36, height: 36)
+        host.addSubview(iconGroup)
+
+        let titleGroup = KeelGlassCapsuleGroup(
+            items: [KeelGlassCapsuleItem(id: "today", title: "Back to Today", accessibilityLabel: "Back to Today")],
+            prominence: .tintedPrimary,
+            theme: .default
+        ) { selected.append($0) }
+        let titleSize = titleGroup.intrinsicContentSize
+        titleGroup.frame = CGRect(x: 80, y: 20, width: titleSize.width, height: titleSize.height)
+        host.addSubview(titleGroup)
+        host.layoutSubtreeIfNeeded()
+
+        func click(in group: KeelGlassCapsuleGroup, from start: CGPoint, to end: CGPoint) throws {
+            let startInHost = group.convert(start, to: host)
+            let hit = try #require(host.hitTest(startInHost), "expected hit at \(start) in \(group.frame)")
+            #expect(hit.isDescendant(of: group))
+            let startInWin = group.convert(start, to: nil)
+            let endInWin = group.convert(end, to: nil)
+            let down = try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: startInWin, modifierFlags: [], timestamp: 10,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+            let drag = try #require(NSEvent.mouseEvent(
+                with: .leftMouseDragged, location: endInWin, modifierFlags: [], timestamp: 10.02,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 1
+            ))
+            let up = try #require(NSEvent.mouseEvent(
+                with: .leftMouseUp, location: endInWin, modifierFlags: [], timestamp: 10.05,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 3, clickCount: 1, pressure: 0
+            ))
+            hit.mouseDown(with: down)
+            hit.mouseDragged(with: drag)
+            hit.mouseUp(with: up)
+        }
+
+        // All four rims of the 36x36 icon capsule (outside the 28x28 inner button) must act.
+        let iconRims = [CGPoint(x: 2, y: 18), CGPoint(x: 34, y: 18), CGPoint(x: 18, y: 2), CGPoint(x: 18, y: 34)]
+        for rim in iconRims {
+            try click(in: iconGroup, from: rim, to: rim)
+        }
+        #expect(selected == ["bell", "bell", "bell", "bell"])
+
+        // Center press released on the rim acts; rim press released outside does not act.
+        try click(in: iconGroup, from: CGPoint(x: 18, y: 18), to: CGPoint(x: 2, y: 18))
+        #expect(selected.count == 5)
+        try click(in: iconGroup, from: CGPoint(x: 2, y: 18), to: CGPoint(x: -10, y: 18))
+        #expect(selected.count == 5)
+        try click(in: iconGroup, from: CGPoint(x: 18, y: 18), to: CGPoint(x: 50, y: 18))
+        #expect(selected.count == 5)
+
+        // Title capsule (Back to Today) acts on top/bottom/left/right rims and ignores release outside.
+        selected.removeAll()
+        let tw = titleGroup.bounds.width
+        for rim in [CGPoint(x: 2, y: 18), CGPoint(x: tw - 2, y: 18), CGPoint(x: tw * 0.5, y: 2), CGPoint(x: tw * 0.5, y: 34)] {
+            try click(in: titleGroup, from: rim, to: rim)
+        }
+        #expect(selected == ["today", "today", "today", "today"])
+        try click(in: titleGroup, from: CGPoint(x: 2, y: 18), to: CGPoint(x: tw * 0.5, y: -12))
+        #expect(selected.count == 4)
     }
 
     @Test("KeelSearchField uses glass only for toolbar or when usesGlass is set")
