@@ -967,8 +967,8 @@ struct IBClientSessionTests {
         await sink2.waitForNonHeartbeatCount(9)
         #expect((await sink2.nonHeartbeatRequests()).count == 9)
         #expect(await hasCandles() == false)
-        while await client.pacing.queuedHistoricalRequestCount < 1 { await Task.yield() }
-        await clock.waitForSleepers(atLeast: 2)
+        // Wait specifically for PacingScheduler's 15.5 s historical cooldown sleeper, not any arbitrary sleeper count.
+        await clock.waitForSleeper(dueIn: .milliseconds(15_500), tolerance: .milliseconds(50))
         clock.advance(seconds: 15.5)
         await sink2.waitForNonHeartbeatCount(10)
         #expect((await sink2.nonHeartbeatRequests()).count == 10)

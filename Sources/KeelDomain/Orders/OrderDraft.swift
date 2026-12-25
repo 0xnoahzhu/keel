@@ -749,6 +749,19 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         OrderMenuEntryId.derive(orderType: orderType, tif: tif)
     }
 
+    /// Resolves `defaultHours` for `contract`, clamping regular-only options and non-default choices (e.g. `.always`) to `.regular`.
+    public static func resolvedDefaultHours(
+        _ defaultHours: TradingHoursChoice,
+        for contract: Contract,
+        schedule: SessionSchedule? = nil
+    ) -> TradingHoursChoice {
+        if contract.kind == .option {
+            let sched = schedule ?? contract.sessionSchedule()
+            return defaultHours.canBeDefault && sched.hasExtendedSessions ? defaultHours : .regular
+        }
+        return defaultHours.canBeDefault ? defaultHours : .regular
+    }
+
     /// Creates an untouched quote-following draft initialized with quote-based defaults (`ORDER-WINDOW-TYPES.md` §2.1, §2.5, D11).
     public static func fresh(
         id: String = "draft-1",
@@ -762,16 +775,7 @@ public struct OrderDraft: Sendable, Hashable, Codable, Identifiable {
         defaultRiskDollars: Double = 500.0
     ) -> OrderDraft {
         let isOpt = contract.kind == .option
-        let resolvedHours: TradingHoursChoice
-        if isOpt {
-            if defaultHours.canBeDefault && contract.sessionSchedule().hasExtendedSessions {
-                resolvedHours = defaultHours
-            } else {
-                resolvedHours = .regular
-            }
-        } else {
-            resolvedHours = defaultHours.canBeDefault ? defaultHours : .regular
-        }
+        let resolvedHours = Self.resolvedDefaultHours(defaultHours, for: contract)
         let resolvedTif: TimeInForce = (defaultTif == .gtc) ? .gtc : .day
         let base = OrderDraft(
             id: id,

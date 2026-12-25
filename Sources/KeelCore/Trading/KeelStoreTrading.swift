@@ -312,8 +312,13 @@ extension KeelStore {
         return OrderTicketViewModel(draft: draft, environment: environment)
     }
 
+    /// The trading schedule IBKR gave for `contract`, or the contract's own fallback schedule.
+    func orderSchedule(of contract: Contract) -> SessionSchedule {
+        trading.facts[contract.id]?.schedule ?? contract.sessionSchedule()
+    }
+
     /// False when orders are blocked; an alert says why.
-    private func passesGate(for contract: Contract) -> Bool {
+    func passesGate(for contract: Contract) -> Bool {
         // The review on screen says that its order is being sent.
         guard !isReviewBeingSent else { return false }
         if let reason = reasonToWait(for: contract) {
@@ -327,7 +332,7 @@ extension KeelStore {
 
     /// Confirm was pressed and IBKR has not answered: until then nothing takes the review away or begins it anew. Only the lock covers
     /// it, and only the end of Keel or another account ends it.
-    var isReviewBeingSent: Bool {
+    public var isReviewBeingSent: Bool {
         guard let session = trading.review, isOrderReviewOpen else { return false }
         return session.outcome == nil && session.review.arming.isSending && !session.wasLeft
     }
@@ -561,7 +566,7 @@ extension KeelStore {
         await recordDiscard(of: draft)
     }
 
-    private func recordDiscard(of draft: OrderDraft, redo next: OrderDraft? = nil) async {
+    func recordDiscard(of draft: OrderDraft, redo next: OrderDraft? = nil) async {
         guard draft.isTouched else { return }
         let contractId = draft.contract.id
         let text = localizer.format("ticket.draft.discarded", tradingPhrases.contractLabel(draft.contract))

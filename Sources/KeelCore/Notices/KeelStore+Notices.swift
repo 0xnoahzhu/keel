@@ -297,6 +297,10 @@ extension KeelStore {
 
     private func tellOfSent(_ sent: SentOrderNote, _ note: InlineNote) async {
         let (what, how) = parts(ofSentence: Self.withoutStop(sent.sentence)), key = Self.key(ofOrder: sent.orderId)
+        if sent.fate != .working,
+           notificationEntries.contains(where: { $0.id == "waits-\(sent.orderId)" && $0.activeNeedsAction }) {
+            await setNotificationHandled(id: "waits-\(sent.orderId)", true)
+        }
         // The entry at the bell has said the graver thing: the position has no stop.
         if sent.fate != .working, sent.namesStopsGone || noticeDesk.facts[key] == Self.withoutStopFact { return }
         switch sent.fate {
@@ -304,13 +308,16 @@ extension KeelStore {
             tell(.warning, "exclamationmark.triangle", localizer.string("notice.order.unconfirmed"), localizer.string("notice.order.notAgain"), goal: .orders, key: key, fact: "unconfirmed")
         case .working where sent.waiting != nil:
             let account = shownAccount.map(DataOwner.account) ?? .everyone
+            let waitingOrder = liveOpenOrders.first { $0.id == sent.orderId && $0.status.isWorking }
+            let facts = waitingOrder.map { [NotificationFact(label: Self.orderIdFact, value: String($0.orderId))] } ?? []
             await keep(NotificationItem(
-                id: "waits-\(sent.orderId)", timestamp: clock.now, kind: .system, title: localizer.string("notice.order.waits"), body: note.text,
-                destination: "orders", actionLabel: "Show in Orders", isUnread: true
+                id: "waits-\(sent.orderId)", timestamp: clock.now, kind: .system, symbol: waitingOrder?.contract.symbol,
+                title: localizer.string("notice.order.waits"), body: note.text,
+                destination: "orders", actionLabel: "Show in Orders", facts: facts, needsAction: waitingOrder != nil, isUnread: true
             ), of: account)
             tell(
                 .warning, "clock", localizer.string("notice.order.waits"), what, act: orderToChange(from: note).map { .changePrice(orderId: $0) },
-                actTitle: localizer.string("review.sent.changePrice"), goal: .orders, key: key, fact: "waits"
+                actTitle: localizer.string("review.sent.changePrice"), goal: .entry("waits-\(sent.orderId)"), key: key, fact: "waits"
             )
         case .working where sent.namesStopsGone:
             tell(
@@ -386,7 +393,8 @@ extension KeelStore {
             return NSDecimalNumber(decimal: filled / Decimal(leg.ratio)).intValue
         }
         guard let whole = times.min(), whole > 0 else { return }
-        let sentence = tradingPhrases.sentence(for: draftToTell(of: order), quantity: order.totalQuantity, schedule: marketSchedule, now: clock.now)
+        let schedule = order.comboLegs.first?.contract.map(orderSchedule(of:)) ?? marketSchedule
+        let sentence = tradingPhrases.sentence(for: draftToTell(of: order), quantity: order.totalQuantity, schedule: schedule, now: clock.now)
         let what = parts(ofSentence: sentence).0
         guard Decimal(whole) < order.totalQuantity else {
             // Its price is the price of the whole order, and comes with the order's own state.

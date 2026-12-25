@@ -1004,6 +1004,15 @@ public final class NotificationsViewModel {
             )
             return [fix] + (title.map { [NotificationButton(command: .showDestination, title: $0)] } ?? [])
         }
+        if let waiting = waitingOrder(for: item) {
+            let mod = store.canOrderBeModified(waiting)
+            let change = NotificationButton(
+                command: .primary,
+                title: localizer.string("review.sent.changePrice"),
+                offReason: mod.allowed ? nil : mod.reason
+            )
+            return [change] + (title.map { [NotificationButton(command: .showDestination, title: $0)] } ?? [])
+        }
         return title.map {
             [NotificationButton(command: .primary, title: $0, offReason: destination == .stopTicket ? gateReason : nil)]
         } ?? []
@@ -1039,6 +1048,13 @@ public final class NotificationsViewModel {
             (item.symbol == nil || completed.order.contract.symbol == item.symbol)
                 && item.body == "IBKR: \(completed.order.rejectReason ?? completed.statusText)."
         }?.order
+    }
+
+    /// The waiting closing order named by a `waits-<id>` entry, while it still works.
+    private func waitingOrder(for item: NotificationItem) -> Order? {
+        guard item.id.hasPrefix("waits-") else { return nil }
+        let orderId = String(item.id.dropFirst("waits-".count))
+        return store.liveOpenOrders.first { $0.id == orderId && $0.status.isWorking }
     }
 
     private func afterSoundButtons(for item: NotificationItem) -> [NotificationButton] {
@@ -1095,6 +1111,9 @@ public final class NotificationsViewModel {
                     store.setSelection(.notification(id: id))
                 }
                 await store.openOrderTicket(correcting: order)
+            } else if let waiting = waitingOrder(for: entry.item) {
+                await store.setNotificationRead(id: id, true)
+                await store.openOrderChange(id: waiting.id)
             } else {
                 return await openDestination(of: id)
             }
@@ -1531,43 +1550,11 @@ public struct RejectedStop: Sendable, Hashable {
 extension OrderDraft {
     /// A ticket with the fields of an order that IB turned down, ready to be corrected.
     public init(correcting order: Order) {
-        let type = order.orderType.uppercased()
-        let isTrailing = type.hasPrefix("TRAIL")
-        let isPegged = type == "REL" || type.hasPrefix("SNAP")
-        let isCapped = type == "REL" || type == "MIDPRICE"
-        let hours = TradingHoursChoice(rawValue: order.tradingHours)
-            ?? (order.includeEarly ? .always : order.outsideRth ? .extended : .regular)
-        self.init(
-            contract: order.contract,
-            comboLegs: order.comboLegs,
-            comboName: order.strategyName,
-            side: order.side,
-            orderType: order.orderType,
-            sizeMode: .shares,
-            quantity: max(1, order.remainingQuantity.wholeShares),
-            limitPrice: isTrailing || isCapped ? nil : order.limitPrice,
-            stopPrice: type.hasPrefix("STP") ? order.auxPrice : nil,
-            triggerPrice: type == "MIT" || type == "LIT" ? order.auxPrice : nil,
-            trailing: isTrailing
-                ? order.trailingPercent.map(TrailingDistance.percent) ?? order.auxPrice.map(TrailingDistance.amount)
-                : nil,
-            initialStop: isTrailing ? order.trailStopPrice : nil,
-            limitOffset: isTrailing ? order.limitPriceOffset : nil,
-            offsetValue: isPegged ? order.auxPrice ?? order.percentOffset : nil,
-            offsetMode: isPegged && order.auxPrice == nil && order.percentOffset != nil ? .percent : .amount,
-            priceCap: isCapped ? order.limitPrice : nil,
-            tif: order.tif,
-            goodTillDate: order.goodTillDate,
-            tradingHours: hours,
-            algoStrategy: order.algoStrategy,
-            conditions: order.conditionsCancelOrder ? [] : order.conditions,
-            cancelCondition: order.conditionsCancelOrder ? order.conditions.first : nil,
-            goodAfterTime: order.goodAfterTime,
-            displaySize: order.displaySize,
-            adjustableStop: OneTimeStopAdjustment(of: order),
-            note: order.orderRef,
-            isTouched: true
-        )
-        if order.conditionsCancelOrder { furtherCancelConditions = Array(order.conditions.dropFirst()) }
+        var draft = OrderTicketViewModel.draft(for: order)
+        draft.id = UUID().uuidString
+        draft.quantity = max(1, order.remainingQuantity.wholeShares)
+        draft.note = order.orderRef
+        draft.isTouched = true
+        self = draft
     }
 }

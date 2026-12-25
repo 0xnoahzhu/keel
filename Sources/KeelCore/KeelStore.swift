@@ -1828,11 +1828,15 @@ public final class KeelStore {
         case .cancelledOrderReview:
             // The order is on its way: the review stays until IBKR has answered, as Cancel does.
             guard !isReviewBeingSent else { break }
-            isOrderReviewOpen = false
-            if activeOrderDraft != nil {
-                overlays.sheet = SheetOverlay(id: "orderWindow")
-            } else if overlays.sheet?.id == "review" {
-                overlays.sheet = nil
+            if trading.review != nil {
+                cancelReview()
+            } else {
+                isOrderReviewOpen = false
+                if activeOrderDraft != nil {
+                    overlays.sheet = SheetOverlay(id: "orderWindow")
+                } else if overlays.sheet?.id == "review" {
+                    overlays.sheet = nil
+                }
             }
         case .closedSheet(let sheetId):
             if watchlistUIState.manageRenamingListId != nil {
@@ -2504,14 +2508,14 @@ public final class KeelStore {
             ["symbol": rawSymbol, "side": side, "menuOrderType": String(describing: menuOrderType), "quantity": quantity]
         ); defer { act.end() }
         guard !isReviewBeingSent else { return act.no("!isReviewBeingSent") }
-        let gate = currentTradeGate(forSymbol: rawSymbol)
-        guard gate.isAllowed else {
-            raiseTradeGateDeniedAlert(gate)
-            return act.no()
+        guard let contract = knownContract(forSymbol: rawSymbol) ?? (try? Contract.stock(rawSymbol)) else {
+            return act.no("let contract = knownContract(forSymbol: rawSymbol) ?? (try? Contract.stock(rawSymbol))")
         }
-        guard let contract = knownContract(forSymbol: rawSymbol) ?? (try? Contract.stock(rawSymbol)),
-              contract.kind != .index else {
-            return act.no("let contract = knownContract(forSymbol: rawSymbol) ?? (try? Contract.stock(rawSymbol)),...")
+        guard passesGate(for: contract) else {
+            return act.no("passesGate(for: contract)")
+        }
+        guard contract.kind != .index else {
+            return act.no("contract.kind != .index")
         }
         registerContract(contract)
 
@@ -2520,9 +2524,13 @@ public final class KeelStore {
         }
 
         if let parked = parkedOrderDraftsByKey.removeValue(forKey: contract.id) {
-            var resumed = parked
-            resumed.side = side
-            activeOrderDraft = resumed
+            if parked.side != side, let environment = orderTicketEnvironment(for: contract) {
+                var ticket = OrderTicketViewModel(draft: parked, environment: environment)
+                ticket.chooseSide(side)
+                activeOrderDraft = ticket.draft
+            } else {
+                activeOrderDraft = parked
+            }
             isActiveOrderDraftTouched = true
         } else {
             // The defaults of Settings and of the order type (hours, size mode, stop and target) come from the ticket (T18).
@@ -5005,7 +5013,7 @@ public final class KeelStore {
             guard let again = StrategyAgain(order) else { return act.no("a leg the builder does not take") }
             return act.said(await openStrategy(again))
         }
-        return act.said(openTicket(with: OrderDraft(correcting: order)))
+        return act.said(await openOrderTicket(draft: onPriceSteps(OrderDraft(correcting: order)), reviews: false))
     }
 
     /// `Fix and Send Again…` on a stop that never went live: a stop 2% beyond the market, for as many shares as the rejected
@@ -5031,18 +5039,23 @@ public final class KeelStore {
     }
 
     private func openTicket(with draft: OrderDraft) -> Bool {
-        let gate = currentTradeGate(forSymbol: draft.contract.symbol)
-        guard gate.isAllowed else {
-            raiseTradeGateDeniedAlert(gate)
+        guard passesGate(for: draft.contract) else {
             return false
         }
+        let id = draft.contract.id
+        let replaced = activeOrderDraft?.contract.id == id ? activeOrderDraft : parkedOrderDraftsByKey[id]
+        let stepped = onPriceSteps(draft)
         closeOrderWindowParkingDraft()
         registerContract(draft.contract)
-        parkedOrderDraftsByKey.removeValue(forKey: draft.contract.id)
-        activeOrderDraft = onPriceSteps(draft)
+        parkedOrderDraftsByKey.removeValue(forKey: id)
+        activeOrderDraft = stepped
         isActiveOrderDraftTouched = true
         trading.contractFocusingPriceInTicket = nil
         openSheet("orderWindow")
+        if let replaced, replaced != stepped {
+            Task { @MainActor [weak self] in await self?.recordDiscard(of: replaced, redo: stepped) }
+        }
+        Task { @MainActor [weak self] in await self?.loadFacts(for: draft.contract) }
         return true
     }
 
@@ -5206,6 +5219,14 @@ public final class KeelStore {
             overlays.popover = nil
             overlays.tooltip = nil
             overlays.confirmationAlert = nil
+            // An armed review must not return armed after unlocking; keep the typed draft in the order window.
+            if isOrderReviewOpen && !isReviewBeingSent && trading.review?.review.isAnswerUnknown != true {
+                if trading.review != nil {
+                    cancelReview()
+                } else {
+                    isOrderReviewOpen = false
+                }
+            }
             if settings.lockSoundEnabled {
                 effectsDesk.play(.lock)
             }

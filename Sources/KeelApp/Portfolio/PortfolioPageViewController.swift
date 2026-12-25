@@ -693,7 +693,7 @@ public final class PortfolioPageViewController: NSViewController {
         case "again":
             return { [weak self] in
                 guard let store = self?.store,
-                      let order = store.liveCompletedOrders.first(where: { $0.order.id == id })?.order else { return }
+                      let order = store.endedOrder(id: id) else { return }
                 Task { @MainActor in await store.openOrderTicket(correcting: order) }
             }
         case "clear": return { [weak self] in self?.store.clearRejectedOrder(id: id) }

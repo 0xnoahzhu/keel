@@ -163,9 +163,7 @@ public enum IBOrderMapper {
             let today = SessionSchedule.usEquities.tradeDate(at: now)
             guard let day = IBTimeText.day(typed: raw, today: today) else { return nil }
             let schedule = contract.sessionSchedule()
-            let close = hours == .extended
-                ? schedule.afterHoursCloseMinute(on: day) ?? schedule.regularCloseMinute(on: day) ?? 1_200
-                : schedule.regularCloseMinute(on: day) ?? 960
+            let close = hours.closingMinute(on: day, schedule: schedule)
             moment = day.easternDate(minuteOfDay: close)
         }
         return moment > now ? IBTimeText.eastern(moment) : nil

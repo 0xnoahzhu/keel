@@ -559,7 +559,8 @@ public struct TradingPhrases: Sendable, Hashable {
         func amount(_ distance: TrailingDistance?) -> String { self.distance(distance).replacingOccurrences(of: " %", with: "%") }
         var codes: [String]
         if draft.isCombo {
-            codes = [draft.orderType == "MKT" ? "MKT" : "LMT \(draft.limitPrice.map { self.offset(abs($0)) } ?? "") \(isBuying ? "DEBIT" : "CREDIT")"]
+            let isCredit = (draft.side == .sell) != ((draft.limitPrice ?? 0) < 0)
+            codes = [draft.orderType == "MKT" ? "MKT" : "LMT \(draft.limitPrice.map { self.offset(abs($0)) } ?? "") \(isCredit ? "CREDIT" : "DEBIT")"]
         } else if let type = draft.menuEntryId {
             codes = [type.entry.chip]
             switch type {
@@ -650,7 +651,8 @@ public struct TradingPhrases: Sendable, Hashable {
     /// `"net debit 2.35"`, or `market`.
     public func comboPrice(_ draft: OrderDraft) -> String {
         guard draft.orderType != "MKT" else { return t("ticket.what.market") }
-        return t(draft.side == .buy ? "ticket.combo.netDebit" : "ticket.combo.netCredit", offset(abs(draft.limitPrice ?? 0)))
+        let isCredit = (draft.side == .sell) != ((draft.limitPrice ?? 0) < 0)
+        return t(isCredit ? "ticket.combo.netCredit" : "ticket.combo.netDebit", offset(abs(draft.limitPrice ?? 0)))
     }
 
     /// `"SPY is above 615.00"`, or `"SPY rises above 615.00"` for a cancel condition.

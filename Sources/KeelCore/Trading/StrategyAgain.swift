@@ -47,7 +47,7 @@ extension Order {
 
 extension KeelStore {
     /// An order that is over, cancelled or refused, by its id.
-    func endedOrder(id: String) -> Order? {
+    public func endedOrder(id: String) -> Order? {
         (liveCompletedOrders.first { $0.order.id == id } ?? rejectedOrdersToday.first { $0.order.id == id })?.order
     }
 

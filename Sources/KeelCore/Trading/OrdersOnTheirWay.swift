@@ -336,7 +336,10 @@ extension KeelStore {
         let review = trading.review?.review
         let sending = review?.arming.isSending == true ? review : nil
         let isUnsentClosing = sending?.kind == .close && !closings.isEmpty
-        let names = (isUnsentClosing ? [] : [sending?.reviewedDraft]) + trading.withoutWord.values.map(\.question.told)
+        let waiting = trading.withoutWord.values
+            .sorted { $0.question.sentAt != $1.question.sentAt ? $0.question.sentAt < $1.question.sentAt : $0.question.id < $1.question.id }
+            .map(\.question.told)
+        let names = (isUnsentClosing ? [] : [sending?.reviewedDraft]) + waiting
         let exercise = sending?.exercise == nil ? nil : sending?.sentence
         let orders = names.compactMap { $0 }.map { tradingPhrases.titleWithSize(of: $0, quantity: Decimal($0.quantity)) } + [exercise].compactMap(\.self)
         let isExercise = exercise != nil && orders.count == 1

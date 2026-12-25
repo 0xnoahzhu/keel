@@ -381,8 +381,17 @@ public final class KeelButton: NSView, KeelThemeable {
         needsDisplay = true
     }
 
+    private func isExposedAt(_ windowPoint: NSPoint) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor else { return false }
+        guard let window, let contentView = window.contentView else { return true }
+        let hitPoint = contentView.superview.map { $0.convert(windowPoint, from: nil) }
+            ?? contentView.convert(windowPoint, from: nil)
+        guard let hit = contentView.hitTest(hitPoint) else { return false }
+        return hit === self || hit.isDescendant(of: self)
+    }
+
     override public func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
+        guard isEnabled, !isHiddenOrHasHiddenAncestor else { return }
         isTrackingPress = true
         isHovered = true
         isPressed = true
@@ -410,7 +419,7 @@ public final class KeelButton: NSView, KeelThemeable {
         isHovered = inside
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
-        if isEnabled && inside {
+        if isEnabled, inside, isExposedAt(event.locationInWindow) {
             onAction?()
         }
     }
@@ -998,8 +1007,17 @@ public final class KeelIconButton: NSView, KeelThemeable {
     /// Clicks that were made before this moment (uptime of the Mac) belong to something else and do nothing (A60).
     public var refusesClicksBefore: TimeInterval = 0
 
+    private func isExposedAt(_ windowPoint: NSPoint) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor else { return false }
+        guard let window, let contentView = window.contentView else { return true }
+        let hitPoint = contentView.superview.map { $0.convert(windowPoint, from: nil) }
+            ?? contentView.convert(windowPoint, from: nil)
+        guard let hit = contentView.hitTest(hitPoint) else { return false }
+        return hit === self || hit.isDescendant(of: self)
+    }
+
     override public func mouseDown(with event: NSEvent) {
-        guard isEnabled, event.timestamp >= refusesClicksBefore else { return }
+        guard isEnabled, !isHiddenOrHasHiddenAncestor, event.timestamp >= refusesClicksBefore else { return }
         isTrackingPress = true
         isHovered = true
         isPressed = true
@@ -1027,7 +1045,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         isHovered = inside
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
-        if isEnabled && inside {
+        if isEnabled, inside, isExposedAt(event.locationInWindow) {
             onAction?()
         }
     }

@@ -724,7 +724,9 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
         case #selector(NSResponder.moveDown(_:)): key = .arrowDown
         case #selector(NSResponder.moveUpAndModifySelection(_:)): (key, modifiers) = (.arrowUp, [.shift])
         case #selector(NSResponder.moveDownAndModifySelection(_:)): (key, modifiers) = (.arrowDown, [.shift])
-        case #selector(NSResponder.insertNewline(_:)): key = .return
+        case #selector(NSResponder.insertNewline(_:)):
+            if NSApp.currentEvent?.isARepeat == true { return true }
+            key = .return
         default: return false
         }
         onSpecialKey?(KeyInputEvent(key: key, modifiers: modifiers, isEditingText: true))

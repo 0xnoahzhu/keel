@@ -225,9 +225,11 @@ public final class OrderWindowSheetController: NSViewController {
             }
         }
 
-        if isGoodTillDatePopoverOpen && event.key == .escape {
-            isGoodTillDatePopoverOpen = false
-            goodTillDatePopover.isHidden = true
+        if isGoodTillDatePopoverOpen {
+            if event.key == .escape {
+                isGoodTillDatePopoverOpen = false
+                goodTillDatePopover.isHidden = true
+            }
             return true
         }
 
@@ -699,11 +701,13 @@ public final class OrderWindowSheetController: NSViewController {
             }
         }
         overlayRootView.onCloseWindow = { [weak self] in
-            guard let self else { return }
+            guard let self, !self.store.isReviewBeingSent else { return }
             Task { @MainActor in
                 // Out of the review too, and out of the window under it. What was typed stays, as with Esc.
                 if self.isShowingReview { self.store.cancelReview() }
-                if self.store.activeOrderDraft != nil { await self.store.closeOrderWindow() }
+                if self.store.activeOrderDraft != nil || self.store.orderInChange != nil {
+                    await self.store.closeOrderWindow()
+                }
                 self.reloadFromStore()
             }
         }
@@ -1024,6 +1028,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         clearButton.customToolTip = localizer.string("ticket.tip.clear")
 
         panelCloseButton.spokenTitle = localizer.string("panel.close")
+        panelCloseButton.isEnabled = true
         discardButton.isHidden = foot.discardTitle == nil
         discardButton.title = foot.discardTitle ?? ""
         discardButton.customToolTip = localizer.string("ticket.tip.discardChange")
@@ -1148,6 +1153,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         reviewCancelButton.title = rFoot.cancelTitle
         reviewCancelButton.isEnabled = rFoot.isCancelEnabled
         reviewCancelButton.customToolTip = localizer.string("ticket.tip.reviewCancel")
+        panelCloseButton.isEnabled = rFoot.isCancelEnabled
 
         confirmButton.isHidden = false
         confirmButton.title = rFoot.confirmTitle

@@ -120,8 +120,16 @@ public final class TestClock: KeelClock, Sendable {
 
     private struct SleeperObserver: Sendable {
         let id: UUID
-        let targetCount: Int
+        let targetCount: Int?
+        let dueRange: ClosedRange<Duration>?
         let continuation: CheckedContinuation<Void, Never>
+
+        func isSatisfied(by sleepers: [Sleeper]) -> Bool {
+            if let dueRange {
+                return sleepers.contains { dueRange.contains($0.deadline) }
+            }
+            return sleepers.count >= (targetCount ?? 1)
+        }
     }
 
     private struct State: Sendable {
@@ -236,10 +244,9 @@ public final class TestClock: KeelClock, Sendable {
                             continuation: continuation
                         )
                     )
-                    let currentCount = state.sleepers.count
                     var fired: [CheckedContinuation<Void, Never>] = []
                     state.observers.removeAll { observer in
-                        if currentCount >= observer.targetCount {
+                        if observer.isSatisfied(by: state.sleepers) {
                             fired.append(observer.continuation)
                             return true
                         }
@@ -360,15 +367,40 @@ public final class TestClock: KeelClock, Sendable {
     /// until the waiting task is cancelled.
     public func waitForSleepers(atLeast targetCount: Int = 1) async {
         guard targetCount > 0 else { return }
+        await waitForSleeperObserver(targetCount: targetCount, dueIn: nil, tolerance: .zero)
+    }
+
+    /// Suspends deterministically (with zero polling) until a sleeper is parked to wake within `tolerance` of `duration` from now,
+    /// ignoring unrelated sleepers on the same clock, or until cancelled.
+    public func waitForSleeper(dueIn duration: Duration, tolerance: Duration = .zero) async {
+        await waitForSleeperObserver(targetCount: nil, dueIn: duration, tolerance: tolerance)
+    }
+
+    private func waitForSleeperObserver(targetCount: Int?, dueIn duration: Duration?, tolerance: Duration) async {
         let observerId = UUID()
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 let isDone = state.withLock { state -> Bool in
+                    let dueRange: ClosedRange<Duration>?
+                    if let duration {
+                        let target = state.elapsed + duration
+                        let low = target > tolerance ? target - tolerance : .zero
+                        let high = target + tolerance
+                        dueRange = low...high
+                    } else {
+                        dueRange = nil
+                    }
+                    let observer = SleeperObserver(
+                        id: observerId,
+                        targetCount: targetCount,
+                        dueRange: dueRange,
+                        continuation: continuation
+                    )
                     // Cancelled before this lock: the handler found nothing to end, so it ends here.
-                    if state.sleepers.count >= targetCount || Task.isCancelled {
+                    if observer.isSatisfied(by: state.sleepers) || Task.isCancelled {
                         return true
                     }
-                    state.observers.append(SleeperObserver(id: observerId, targetCount: targetCount, continuation: continuation))
+                    state.observers.append(observer)
                     return false
                 }
                 if isDone {

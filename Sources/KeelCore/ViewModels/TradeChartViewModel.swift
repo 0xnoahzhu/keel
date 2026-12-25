@@ -3090,6 +3090,8 @@ extension KeelStore {
                 && order.status != .preCancelled
                 && !OrderWaitingReason.hasChildHold(order.whyHeld)
                 && !order.isUnconfirmed
+                && !order.hasUnshownCondition
+                && order.transmit
                 && !isTrailing
 
             let pendingChip: String?

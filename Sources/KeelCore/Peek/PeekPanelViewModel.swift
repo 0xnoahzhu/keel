@@ -2943,7 +2943,7 @@ extension KeelStore {
             limitPrice: resolvedLimit,
             stopPrice: resolvedStop,
             tif: tif,
-            tradingHours: settings.defaultTradingHours,
+            tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: resolvedContract, schedule: orderSchedule(of: resolvedContract)),
             isTouched: true,
             proposedPrices: Set([limitPrice == nil ? .limit : nil, stopPrice == nil ? .stop : nil].compactMap(\.self))
         )

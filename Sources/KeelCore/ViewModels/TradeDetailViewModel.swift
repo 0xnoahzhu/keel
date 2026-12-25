@@ -431,7 +431,7 @@ extension KeelStore {
                 riskDollars: settings.riskPerTrade(in: shownAccount),
                 limitPrice: snapped,
                 tif: settings.defaultTimeInForce,
-                tradingHours: settings.defaultTradingHours,
+                tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: contract, schedule: orderSchedule(of: contract)),
                 isTouched: true,
                 rememberedLimitPrice: snapped
             )

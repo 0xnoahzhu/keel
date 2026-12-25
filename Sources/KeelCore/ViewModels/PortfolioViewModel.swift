@@ -1343,6 +1343,17 @@ extension KeelStore {
         if column == .quantity {
             // Where no order can be written, and while What If shows its own figures, there is nothing to type.
             guard !row.isOption, !isWhatIfOpen, currentTradeGate(forSymbol: row.underlyingSymbol).isAllowed else { return act.no() }
+        } else {
+            guard currentTradeGate(forSymbol: row.underlyingSymbol).isAllowed else { return act.no() }
+            let legOrders: [Order] = switch column {
+            case .entry: row.workingOrderLegs.entry
+            case .stop: row.workingOrderLegs.stop
+            case .target: row.workingOrderLegs.target
+            case .quantity: []
+            }
+            if let existing = legOrders.first, !canOrderBeModified(existing).allowed {
+                return act.no("existing working order cannot be modified")
+            }
         }
         setSelection(.position(id: positionId))
         portfolioState.selectedCell = PortfolioSelectedCell(positionId: positionId, column: column)
@@ -1385,7 +1396,7 @@ extension KeelStore {
             let current = PortfolioViewModel.quantity(ofText: edit.text.replacingOccurrences(of: ",", with: "")) ?? abs(row.quantity)
             edit.text = "\(max(0, current + Decimal(mult)))"
         } else {
-            let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
+            let q = quote(for: row.contract)
             let base = PortfolioViewModel.parseTypedCellPrice(edit.text, quote: q, referencePrice: row.lastPrice, contract: row.contract)
                 ?? row.lastPrice
                 ?? row.averagePrice
@@ -1434,7 +1445,7 @@ extension KeelStore {
                 quantity: parsed.deltaQuantity,
                 limitPrice: defaultLimit,
                 tif: settings.defaultTimeInForce,
-                tradingHours: settings.defaultTradingHours,
+                tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: row.contract, schedule: orderSchedule(of: row.contract)),
                 isTouched: true,
                 proposedPrices: [.limit]
             )
@@ -1469,7 +1480,7 @@ extension KeelStore {
         let existingPrice = existingOrder.flatMap { ord in
             ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice ?? ord.relevantPriceCap
         }
-        let q = equityOrIndexQuote(forSymbol: row.underlyingSymbol)
+        let q = quote(for: row.contract)
         guard let typedPrice = PortfolioViewModel.parseTypedCellPrice(
             edit.text,
             quote: q,
@@ -1486,6 +1497,10 @@ extension KeelStore {
         }
 
         if let existingOrder {
+            guard canOrderBeModified(existingOrder).allowed else {
+                notifyT16StateChanged()
+                return act.no("existing working order cannot be modified")
+            }
             let spec = PortfolioModifyFieldSpec.spec(for: existingOrder, localizer: localizer)
             let patch = spec.buildPatch(for: existingOrder, parsedPrice: typedPrice, parsedQuantity: nil)
             guard let pending = PortfolioPendingOrderModification.make(orderId: existingOrder.id, patch: patch, isOption: existingOrder.contract.kind == .option, localizer: localizer) else {
@@ -1514,11 +1529,11 @@ extension KeelStore {
             side: side,
             orderType: isStopLeg ? "STP" : "LMT",
             sizeMode: .shares,
-            quantity: edit.column == .entry ? 100 : abs(row.quantity.wholeShares),
+            quantity: edit.column == .entry ? (row.isOption ? 1 : 100) : abs(row.quantity.wholeShares),
             limitPrice: isStopLeg ? nil : typedPrice,
             stopPrice: isStopLeg ? typedPrice : nil,
             tif: settings.defaultTimeInForce,
-            tradingHours: settings.defaultTradingHours,
+            tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: row.contract, schedule: orderSchedule(of: row.contract)),
             isTouched: true
         )
         parkOrderDraftDirectly(draft)
@@ -1900,6 +1915,12 @@ extension KeelStore {
         }
         if order.isCombo {
             return (false, localizer.string("portfolio.comboNotModifiable"))
+        }
+        if order.hasUnshownCondition {
+            return (false, localizer.string("review.fact.errorUnshownCondition"))
+        }
+        if !order.transmit {
+            return (false, localizer.string("review.fact.partialOrder"))
         }
         return (true, "")
     }
@@ -3178,7 +3199,9 @@ extension KeelStore {
     }
 
     private func buildRejectedOrderContextMenu(_ order: Order) -> [ContextMenuItemSpec] {
-        quickLookItems(order.id) + [
+        let noTrade = !tradeGate.isAllowed ? tradeGate.reason
+            : order.isUnknownCombination ? localizer.string("portfolio.menu.legsUnknown") : nil
+        return quickLookItems(order.id) + [
             menuItem(
                 "replay",
                 order.id,
@@ -3187,6 +3210,7 @@ extension KeelStore {
             ),
             menuItem("chart", order.id, localizer.string("portfolio.action.showOnChart")),
             menuSeparator(2),
+            menuItem("again", order.id, localizer.string("notifications.go.ticketStop"), unless: noTrade),
             menuItem("clear", order.id, localizer.string("portfolio.menu.clearRejectedOrder"))
         ]
     }
@@ -3194,7 +3218,7 @@ extension KeelStore {
     /// The whole order in words, long or short as Settings says (`Order wording`).
     private func orderSentence(_ order: Order, quote: Quote?, now: Date) -> String {
         TradingPhrases(localizer: localizer, now: now)
-            .sentence(for: order, quote: quote, schedule: .usEquities, now: now, wording: settings.orderWording)
+            .sentence(for: order, quote: quote, schedule: orderSchedule(of: order.contract), now: now, wording: settings.orderWording)
     }
 
     /// The kind of an order and its price, in the language of the app.
@@ -3264,7 +3288,11 @@ extension KeelStore {
 
         let workingRows: [PortfolioWorkingOrderRowViewModel] = filteredWorking.map { ord in
             let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
-            let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: nowRef, comboName: nameOfStrategy(ord)))
+            let ownQ = ownQuote(of: ord, underlying: q)
+            let desc = OrderDescriber.describe(
+                ord,
+                context: OrderDescriptionContext(quote: ownQ, now: nowRef, schedule: orderSchedule(of: ord.contract), comboName: nameOfStrategy(ord))
+            )
             let waiting = ord.waitingReason(now: nowRef)
             let grpInfo = groupRoleByOrderId[ord.id]
             let isOther = !ord.isPlacedByKeel(clientId: ownClientId)
@@ -3284,7 +3312,7 @@ extension KeelStore {
                     titleText = desc.title
                 }
             } else {
-                titleText = phrases.title(of: draftForRow(of: ord), quote: q)
+                titleText = phrases.title(of: draftForRow(of: ord), quote: ownQ)
             }
 
             let rawStatusDetail: String
@@ -3303,10 +3331,10 @@ extension KeelStore {
                 ?? (localizer.language == .english ? rawStatusDetail : phrases.line(rawStatusDetail))
             let detailLine: String
             if localizer.language == .english {
-                detailLine = sentenceMode ? orderSentence(ord, quote: q, now: nowRef) : desc.detail
+                detailLine = sentenceMode ? orderSentence(ord, quote: ownQ, now: nowRef) : desc.detail
             } else {
                 detailLine = sentenceMode
-                    ? orderSentence(ord, quote: q, now: nowRef)
+                    ? orderSentence(ord, quote: ownQ, now: nowRef)
                     : phrases.detail(of: ord)
             }
 
@@ -3453,9 +3481,18 @@ extension KeelStore {
         for refused in rejectedOrders where filterSym == nil || refused.order.contract.symbol == filterSym {
             let rej = refused.order
             let q = equityOrIndexQuote(forSymbol: rej.contract.symbol)
-            let desc = OrderDescriber.describe(rej, context: OrderDescriptionContext(quote: q, now: nowRef))
+            let ownQ = ownQuote(of: rej, underlying: q)
+            let desc = OrderDescriber.describe(
+                rej,
+                context: OrderDescriptionContext(quote: ownQ, now: nowRef, schedule: orderSchedule(of: rej.contract), comboName: nameOfStrategy(rej))
+            )
             let px = rej.relevantStopPrice ?? rej.relevantTriggerPrice ?? rej.relevantLimitPrice
-            let pxStr = px.map { KeelFormat.price($0, isOption: rej.contract.kind == .option) } ?? KeelFormat.emDash
+            let pxStr: String
+            if rej.isCombo, let net = rej.relevantLimitPrice {
+                pxStr = KeelFormat.priceDistance(net)
+            } else {
+                pxStr = px.map { KeelFormat.price($0, isOption: rej.contract.kind == .option) } ?? KeelFormat.emDash
+            }
             let qtyStr = KeelFormat.quantity(rej.totalQuantity)
             let words = rej.rejectReason ?? refused.statusText
             let reason = words.isEmpty || words == "Rejected by IBKR"
@@ -3463,7 +3500,7 @@ extension KeelStore {
                 : localizer.format("portfolio.rejectedByIBKRFor", phrases.reason(words.hasSuffix(".") ? String(words.dropLast()) : words))
             let rejTitle = localizer.language == .english
                 ? desc.title
-                : phrases.title(of: OrderTicketViewModel.draft(for: rej), quote: q)
+                : phrases.title(of: draftForRow(of: rej), quote: ownQ)
             let rejInst = localizer.language == .english ? rej.contract.displayLabel : phrases.contractLabel(rej.contract)
             doneItems.append(
                 SortableDoneItem(
@@ -4414,7 +4451,7 @@ extension KeelStore {
             limitPrice: orderType == "LMT" ? defaultPx : nil,
             stopPrice: orderType == "STP" ? defaultPx : nil,
             tif: settings.defaultTimeInForce,
-            tradingHours: settings.defaultTradingHours,
+            tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: contract, schedule: orderSchedule(of: contract)),
             isTouched: true,
             proposedPrices: [.limit, .stop]
         )

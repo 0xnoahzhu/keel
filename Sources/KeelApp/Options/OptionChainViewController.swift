@@ -69,6 +69,7 @@ public final class OptionChainViewController: NSViewController {
     private var sharedContractId: String?
     private var comboPreviewTask: Task<Void, Never>?
     private var isPreviewResting = false
+    private var isOpeningComboReview = false
     /// A template was chosen and nothing was asked for it yet: its legs still wait for a price.
     private var isPreviewDueAtOnce = false
     private static let secondsClicksRest: TimeInterval = 0.3
@@ -497,6 +498,9 @@ public final class OptionChainViewController: NSViewController {
 
     @discardableResult
     public func openComboReviewFromBuilder() async -> Bool {
+        guard !store.isOrderReviewOpen, !isOpeningComboReview else { return false }
+        isOpeningComboReview = true
+        defer { isOpeningComboReview = false }
         viewModel.builder.commitNet()
         syncViews()
         guard let subject = viewModel.builder.reviewSubject else { return false }
@@ -809,7 +813,10 @@ public final class OptionChainViewController: NSViewController {
                 self.syncViews()
             case .review(let subject):
                 self.syncViews()
+                guard !self.store.isOrderReviewOpen, !self.isOpeningComboReview else { return }
+                self.isOpeningComboReview = true
                 Task { @MainActor [weak self] in
+                    defer { self?.isOpeningComboReview = false }
                     _ = await self?.store.openComboReview(subject)
                 }
             }
@@ -832,7 +839,7 @@ public final class OptionChainViewController: NSViewController {
             }
         }
         strategyBuilderView.onReview = { [weak self] in
-            guard let self else { return }
+            guard let self, !self.store.isOrderReviewOpen, !self.isOpeningComboReview else { return }
             Task { @MainActor in
                 _ = await self.openComboReviewFromBuilder()
             }
