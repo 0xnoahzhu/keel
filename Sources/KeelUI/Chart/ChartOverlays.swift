@@ -455,10 +455,21 @@ internal enum ChartOverlays {
         }
 
         // The days and the words of the volume by price are drawn with the candles; the two prices give way to them.
-        // So does the note in the lower left corner (A117), and no line of an order or an average cost runs through them.
+        // So does the note in the lower left corner (A117), any shifted tag's leader, and no line of an order or average cost runs through them.
         let words = (dayWords(model: model, layout: layout)
             + [profileWord(model: model, layout: layout), cornerNoteWord(model: model, layout: layout)].compactMap(\.self)).map {
             ChartPlacedTag(id: "word-\($0.text)", category: .sessionHeader, text: $0.text, frame: $0.rect)
+        }
+        let tagLeaders: [ChartPlacedTag] = resolvedPlotLines.compactMap { item in
+            guard item.drawHorizontalLine, let pillRect = item.pillRect,
+                  let seg = leader(of: pillRect, to: item.lineY, isAtLeft: pillRect.midX < plotRect.midX) else { return nil }
+            let box = CGRect(
+                x: min(seg.from.x, seg.to.x),
+                y: min(seg.from.y, seg.to.y),
+                width: max(1.0, abs(seg.to.x - seg.from.x)),
+                height: max(1.0, abs(seg.to.y - seg.from.y))
+            )
+            return ChartPlacedTag(id: "leader-\(item.line.id)", category: .plotLineTag, text: "", frame: box)
         }
         // The dotted one of the last price is drawn under the same conditions below.
         let lastPrice = model.isPastSeries || layout.style == .alert ? nil : model.lastPrice ?? model.bars.last?.close
@@ -472,7 +483,9 @@ internal enum ChartOverlays {
                 ("extreme-low", frame.lowMark, true)
             ]
             for entry in marks where entry.mark.index >= 0 && !entry.mark.label.isEmpty {
-                let textW = KeelTypography.measureSingleLine(entry.mark.label, font: hlFont).width + 4.0
+                let measured = KeelTypography.measureSingleLine(entry.mark.label, font: hlFont)
+                let textW = measured.width + 4.0
+                let textH = max(14.0, ceil(measured.height))
                 let dx: CGFloat = entry.mark.side == .left ? -22.0 : 22.0
                 let anchorX = ChartMath.cg(entry.mark.x)
                 let anchorY = ChartMath.cg(entry.mark.y)
@@ -480,19 +493,20 @@ internal enum ChartOverlays {
                 let textX = dx < 0 ? (endX - 3.0 - textW) : (endX + 3.0)
                 let textRect = CGRect(
                     x: textX,
-                    y: anchorY + (entry.isLow ? 3.0 : -13.0),
+                    y: anchorY + (entry.isLow ? 3.0 : -(textH - 1.0)),
                     width: textW,
-                    height: 14.0
+                    height: textH
                 )
                 let anchor = CGPoint(x: anchorX, y: anchorY)
                 let place = extremePlace(
-                    of: textRect, anchor: anchor, isLow: entry.isLow, among: allTags + words, averages: averagePieces(layout: layout, near: anchorX),
+                    of: textRect, anchor: anchor, isLow: entry.isLow, among: allTags + tagLeaders + words,
+                    averages: averagePieces(layout: layout, near: anchorX),
                     words: words, lines: lineYs, in: plotRect
                 )
                 let isLeft = (place?.midX ?? textRect.midX) < anchorX
                 // A line through a date would strike it out: then the price stands beside its candle without one (`A116`).
                 let end = CGPoint(x: isLeft ? anchorX - 22.0 : anchorX + 22.0, y: place.map { $0.minY == textRect.minY ? anchorY : $0.midY } ?? anchorY)
-                let hasLeader = !leader(from: anchor, to: end, runsThrough: words)
+                let hasLeader = place != nil && !leader(from: anchor, to: end, runsThrough: words)
                 extremeCallouts.append(
                     ResolvedExtremeCallout(
                         id: entry.id,
@@ -654,33 +668,41 @@ internal enum ChartOverlays {
            let lastPx = effectiveLastPrice,
            lastPx.isFinite {
             let ly = frame.y(forPrice: lastPx)
-            if ly >= frame.plot.minY && ly <= frame.plot.maxY {
+            let off: LevelOffRange? = ly < frame.plot.minY - 0.05 ? .above : (ly > frame.plot.maxY + 0.05 ? .below : nil)
+            if off == nil {
                 resolvedLastPriceY = ChartMath.cg(ly)
-                if layout.priceAxisRect.width >= 28.0 {
-                    let showCountdown = (layout.style == .full || layout.style == .tile) && (model.countdownText?.isEmpty == false)
-                    let pillH: CGFloat = layout.style == .lock ? 20.0 : (showCountdown ? 31.0 : 18.0)
-                    let isUp = model.lastPriceIsUp ?? frame.lastMark.isUp
-                    let pillStyle: ResolvedAxisPill.Style
-                    if layout.style == .lock {
-                        pillStyle = .lastNeutral
-                    } else if model.isFrozen {
-                        pillStyle = .lastFrozen
-                    } else {
-                        pillStyle = isUp ? .lastUp : .lastDown
-                    }
-                    rawAxisPillSpecs.append((
-                        id: "axis-last-price",
-                        // The price itself stands on the line, the countdown below it.
-                        wantTop: ly - (layout.style == .lock ? 10.0 : 9.0),
-                        height: pillH,
-                        primary: KeelFormat.price(lastPx, upTo: model.decimals),
-                        secondary: showCountdown ? model.countdownText : nil,
-                        bell: false,
-                        style: pillStyle,
-                        lineId: nil,
-                        draggable: false
-                    ))
+            }
+            if layout.priceAxisRect.width >= 28.0 {
+                let showCountdown = (layout.style == .full || layout.style == .tile) && (model.countdownText?.isEmpty == false)
+                let pillH: CGFloat = layout.style == .lock ? 20.0 : (showCountdown ? 31.0 : 18.0)
+                let isUp = model.lastPriceIsUp ?? frame.lastMark.isUp
+                let pillStyle: ResolvedAxisPill.Style
+                if layout.style == .lock {
+                    pillStyle = .lastNeutral
+                } else if model.isFrozen {
+                    pillStyle = .lastFrozen
+                } else {
+                    pillStyle = isUp ? .lastUp : .lastDown
                 }
+                let prefix = off == .above ? "\u{2191} " : (off == .below ? "\u{2193} " : "")
+                let wantTop: Double
+                switch off {
+                case .above: wantTop = frame.plot.minY
+                case .below: wantTop = frame.plot.maxY - Double(pillH)
+                case nil: wantTop = ly - (layout.style == .lock ? 10.0 : 9.0)
+                }
+                rawAxisPillSpecs.append((
+                    id: "axis-last-price",
+                    // The price itself stands on the line, the countdown below it; off-scale it sits at the upper or lower edge (`PRF-candles-4`).
+                    wantTop: wantTop,
+                    height: pillH,
+                    primary: prefix + KeelFormat.price(lastPx, upTo: model.decimals),
+                    secondary: showCountdown ? model.countdownText : nil,
+                    bell: false,
+                    style: pillStyle,
+                    lineId: nil,
+                    draggable: false
+                ))
             }
         }
 
@@ -2378,8 +2400,14 @@ internal enum ChartOverlays {
             KeelTypography.measureSingleLine(KeelFormat.price(price, upTo: model.decimals), font: font).width + lead
         }
         var needed: CGFloat = 0
-        for price in [highest, model.lastPrice ?? model.bars.last?.close].compactMap(\.self) where price.isFinite {
-            needed = max(needed, width(price, lead: 12))
+        if let highest, highest.isFinite { needed = max(needed, width(highest, lead: 12)) }
+        if let lastPrice = model.lastPrice ?? model.bars.last?.close, lastPrice.isFinite {
+            needed = max(needed, width(lastPrice, lead: 12))
+            // Out of sight its tag has an arrow (`PRF-candles-4`). Room for that is kept whatever part of the candles is shown: the axis stands still (`A119`).
+            if [.full, .tile, .order].contains(style), !model.isPastSeries {
+                let withArrow = "\u{2191} " + KeelFormat.price(lastPrice, upTo: model.decimals)
+                needed = max(needed, KeelTypography.measureSingleLine(withArrow, font: font).width + (style == .full ? 7 : 12))
+            }
         }
         // `78h 00m` on a weekend is wider than the price above it (A75). Every digit counts as wide as a 0, so the axis stands still.
         if style == .full || style == .tile, let countdown = model.countdownText, !countdown.isEmpty {
@@ -2499,22 +2527,29 @@ internal enum ChartOverlays {
         }
         let mirrored = CGRect(x: 2 * anchor.x - wanted.maxX, y: wanted.minY, width: wanted.width, height: wanted.height)
         let sides = [wanted, mirrored].filter { plotRect.minX <= $0.minX && $0.maxX <= plotRect.maxX }
+        let maxShift = max(70.0, plotRect.height * 0.45)
         func places(among tags: [ChartPlacedTag]) -> [CGRect] {
             func isFree(_ rect: CGRect) -> Bool { !intersectsAny(rect.insetBy(dx: -3, dy: -2), in: tags) && line(through: rect) == nil }
             let beside = ((sides.contains(wanted) ? [] : [wanted]) + sides).filter(isFree)
             return beside + sides.compactMap { side in
                 var rect = side
-                // A few tags and lines can stand one below the other.
-                for _ in 0..<6 {
-                    if let tag = tags.first(where: { $0.frame.intersects(rect.insetBy(dx: -3, dy: -2)) }) {
-                        rect.origin.y = isLow ? tag.frame.minY - rect.height - 3 : tag.frame.maxY + 3
+                var clearedPlotTag = false
+                // A few tags and lines can stand one below the other (for example left-edge average and order tags when paged back).
+                for _ in 0..<12 {
+                    let hitting = tags.filter { $0.frame.intersects(rect.insetBy(dx: -3, dy: -2)) }
+                    if !hitting.isEmpty {
+                        if hitting.contains(where: { $0.category == .plotLineTag }) { clearedPlotTag = true }
+                        rect.origin.y = isLow
+                            ? (hitting.map(\.frame.minY).min() ?? rect.origin.y) - rect.height - 3
+                            : (hitting.map(\.frame.maxY).max() ?? rect.origin.y) + 3
                     } else if let y = line(through: rect) {
                         rect.origin.y = isLow ? y - rect.height - 1 : y + 1
                     } else {
                         break
                     }
                 }
-                return plotRect.minY <= rect.minY && rect.maxY <= plotRect.maxY && abs(rect.midY - side.midY) <= 70 && isFree(rect) ? rect : nil
+                let limit = clearedPlotTag ? maxShift : 70.0
+                return plotRect.minY <= rect.minY && rect.maxY <= plotRect.maxY && abs(rect.midY - side.midY) <= limit && isFree(rect) ? rect : nil
             }
         }
         // Free of the moving averages too where such a place is there; one of them behind it is no reason to leave the price out (A117).

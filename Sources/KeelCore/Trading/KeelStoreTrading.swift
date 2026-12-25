@@ -1297,12 +1297,12 @@ extension KeelStore {
         let hours = optionHours(among: chains)
         var environment = OptionChainEnvironment(
             underlying: contract,
-            // The chain is one of now, also in a replay: its share price is too (`A110`).
+            // The chain is one of now, also in a replay: its share price, positions and orders are too (`A110`, `A128`).
             quote: replayEngine.isReplaying ? live : quote(for: contract),
             expirations: expirations,
             chains: chains,
-            positions: effectivePositions,
-            workingOrders: effectiveOpenOrders,
+            positions: replayEngine.isReplaying ? livePositions : effectivePositions,
+            workingOrders: replayEngine.isReplaying ? liveOpenOrders : effectiveOpenOrders,
             account: liveAccount,
             gate: currentTradeGate(forSymbol: contract.symbol),
             isReplaying: replayEngine.isReplaying,

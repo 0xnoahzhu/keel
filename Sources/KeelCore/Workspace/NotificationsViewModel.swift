@@ -761,7 +761,7 @@ public final class NotificationsViewModel {
             if case .reconnecting(_, let attempt) = store.connectionState, attempt > 0, !store.areServersAway {
                 steps.append(triedStep(attempt))
             }
-            return steps + [step("", "waiting")]
+            return steps + [step("", store.areServersAway ? "waitingServers" : "waiting")]
         }
         // The last outage of this session, with what was caught up.
         if let recovery = store.outageDesk.last, recovery.restoredAt == item.timestamp {
@@ -1298,7 +1298,8 @@ public final class NotificationsViewModel {
         guard !store.connectionState.isConnected else { return nil }
         guard !store.isAwaitingFirstConnection else { return localizer.string("start.alertsWait") }
         let lostAt = store.lastDisconnectedAt ?? store.clock.now
-        return localizer.slotted("notifications.alerts.frozen", ["t": PhraseBook.easternClockLabel(for: lostAt)])
+        let key = store.isOnlyIBKRAway ? "notifications.alerts.serversAway" : "notifications.alerts.frozen"
+        return localizer.slotted(key, ["t": PhraseBook.easternClockLabel(for: lostAt)])
     }
 
     public var alertsFooter: String { store.phraseBook.alertProvenanceFull }

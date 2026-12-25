@@ -61,7 +61,7 @@ extension PeekBuildContext {
         }
 
         guard let account = present.account else {
-            return curve(status: phraseBook.waitingHistory)
+            return curve(status: waitingForCandlesText)
         }
         let past = PastAccount(
             accountNow: account,

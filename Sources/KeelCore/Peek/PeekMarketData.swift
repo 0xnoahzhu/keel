@@ -505,6 +505,7 @@ extension PeekBuildContext {
     func chartStatus(_ series: PeekBarSeries, _ symbol: String) -> String {
         switch market.bars(series, symbol) {
         case .waiting:
+            if isDisconnected { return waitingForCandlesText }
             return market.waitsUntil(series, symbol).map { localizer.keelWaits(until: $0, now: present.now) } ?? waitingForCandlesText
         case .refused(let error): return refusalOfCandles(error)
         case .ready: return localizer.string("peek.chart.noBars")
@@ -512,7 +513,8 @@ extension PeekBuildContext {
     }
 
     var waitingForCandlesText: String {
-        market.historySilentSince.map { localizer.historyAway(since: $0, now: present.now) } ?? phraseBook.waitingHistory
+        guard !isDisconnected else { return localizer.string(areServersAway ? "market.serversAway" : "market.notConnected") }
+        return market.historySilentSince.map { localizer.historyAway(since: $0, now: present.now) } ?? phraseBook.waitingHistory
     }
 
     /// Why there are no candles: that IBKR's history does not answer is no refusal.

@@ -978,6 +978,7 @@ public final class KeelStore {
         liveAccountPnL = nil
         livePositions = []
         liveOpenOrders = []
+        ordersCameAt = [:]
         liveCompletedOrders = []
         liveExecutions = []
         await tradeHistory.forgetEverything()
@@ -1288,7 +1289,7 @@ public final class KeelStore {
             replayMoment: m.isLive ? nil : m,
             instruments: marketStripInstruments(),
             isConnected: connectionState.isConnected,
-            areServersAway: areServersAway,
+            areServersAway: isOnlyIBKRAway,
             lostConnectionTimeText: lostText,
             isPeekOpen: overlays.isPeekOpen,
             peekSelectedIndexSymbol: peekIdx,
@@ -3141,6 +3142,7 @@ public final class KeelStore {
         liveAccountPnL = nil
         livePositions = []
         liveOpenOrders = []
+        ordersCameAt = [:]
         liveCompletedOrders = []
         liveExecutions = []
         gatewayInfo = nil
@@ -3260,8 +3262,14 @@ public final class KeelStore {
             logLateAnswer("readOrders", account: account)
             return false
         }
+        let previousOpenIds = Set(liveOpenOrders.map(\.id))
         liveCompletedOrders = completed
         liveOpenOrders = open
+        if areOrdersKnown {
+            for ord in open where !previousOpenIds.contains(ord.id) && ordersCameAt[ord.id] == nil {
+                ordersCameAt[ord.id] = clock.now
+            }
+        }
         return true
     }
 
@@ -3506,7 +3514,14 @@ public final class KeelStore {
         case .ordersSnapshot(_, let open, let completed):
             for ord in open { registerContract(ord.contract) }
             for comp in completed { registerContract(comp.order.contract) }
+            let previousOpenIds = Set(liveOpenOrders.map(\.id))
+            let wereOrdersKnown = areOrdersKnown
             liveOpenOrders = open
+            if wereOrdersKnown {
+                for ord in open where !previousOpenIds.contains(ord.id) && ordersCameAt[ord.id] == nil {
+                    ordersCameAt[ord.id] = clock.now
+                }
+            }
             liveCompletedOrders = completed
             alertWatch.haveOrdersCome = true
             ordersCame()

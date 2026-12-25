@@ -1354,8 +1354,8 @@ extension KeelStore {
                 )
             )
         } else {
-            let lo = quote?.week52Low ?? meta?.week52Low
-            let hi = quote?.week52High ?? meta?.week52High
+            let lo = replayEngine.isReplaying ? quote?.week52Low : (quote?.week52Low ?? meta?.week52Low)
+            let hi = replayEngine.isReplaying ? quote?.week52High : (quote?.week52High ?? meta?.week52High)
             var markPosition: Double?
             if let lo, let hi, let lastPx {
                 let pctPos = ChartGeometry.rangePosition(low: lo, high: hi, value: lastPx) * 100.0
@@ -1510,7 +1510,7 @@ extension KeelStore {
                         )
                     )
                 }
-                if let coming = meta?.dividendReport?.nextTwelveMonths ?? meta?.dividend?.nextTwelveMonths, coming > 0.0,
+                if !replayEngine.isReplaying, let coming = meta?.dividendReport?.nextTwelveMonths ?? meta?.dividend?.nextTwelveMonths, coming > 0.0,
                    let lastPx, lastPx > 0.0 {
                     eventRows.append(
                         makeRow(
@@ -1540,8 +1540,8 @@ extension KeelStore {
                 }
                 sections.append(TradeFactSectionViewModel(id: "events", title: localizer.string("tradeDetail.factSection.events"), rows: eventRows))
 
-                let shLvl = quote?.shortableLevel ?? meta?.shortableLevel
-                let shShares = quote?.shortableShares ?? meta?.shortableShares
+                let shLvl = replayEngine.isReplaying ? nil : (quote?.shortableLevel ?? meta?.shortableLevel)
+                let shShares = replayEngine.isReplaying ? nil : (quote?.shortableShares ?? meta?.shortableShares)
                 let shWord: String
                 if let shLvl {
                     if shLvl > 2.5 {
@@ -1552,7 +1552,7 @@ extension KeelStore {
                         shWord = localizer.string("tradeDetail.fact.notShortable")
                     }
                 } else {
-                    shWord = meta == nil ? KeelFormat.emDash : localizer.string("tradeDetail.fact.unknown")
+                    shWord = (replayEngine.isReplaying || meta == nil) ? KeelFormat.emDash : localizer.string("tradeDetail.fact.unknown")
                 }
                 let fullShortValue = shWord + (shShares.map {
                     " \u{00B7} " + localizer.format("tradeDetail.fact.shares", KeelFormat.volume($0))
@@ -1565,7 +1565,7 @@ extension KeelStore {
                         tooltip: localizer.string("tradeDetail.tip.shortable")
                     )
                 ]
-                if let fee = quote?.borrowFeeRate ?? meta?.borrowFeeRate {
+                if !replayEngine.isReplaying, let fee = quote?.borrowFeeRate ?? meta?.borrowFeeRate {
                     shortRows.append(
                         makeRow(
                             id: "short:fee",

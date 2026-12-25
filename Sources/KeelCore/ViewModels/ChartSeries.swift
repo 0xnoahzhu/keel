@@ -282,7 +282,7 @@ extension KeelStore {
     func chartSeriesMessage(_ series: ChartSeries) -> String? {
         switch series.status {
         case .ready: return series.lacksEnd ? series.keelWaits ?? silentHistoryNote(lastBar: series.bars.last, of: series.key) : nil
-        case .waiting: return series.keelWaits ?? waitingForCandlesText
+        case .waiting: return connectionState.isConnected ? (series.keelWaits ?? waitingForCandlesText) : noConnectionText
         case .refused(let error): return refusalText(for: error)
         case .unavailable(let reason): return reason
         }

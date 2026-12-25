@@ -645,7 +645,7 @@ extension OptionChainViewModel {
         }
         // Where nothing moves the words would only be wrong: the marks beside them say why.
         if let lines = environment.strikeLines, lines.live > 0, lines.live < lines.wanted, !environment.isReplaying, environment.frozenSince == nil,
-           !areOptionsClosed {
+           environment.standing == nil, !areOptionsClosed {
             let text = t("options.lines", String(lines.live), String(lines.wanted))
             notices.append(TicketNotice(text, isRefusal: false))
             noticeHelps[text] = t("options.lines.help", String(lines.ceiling))

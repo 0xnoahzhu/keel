@@ -411,7 +411,8 @@ extension IBBroker {
 
     /// The price stands: nothing keeps it up to date until the next one comes.
     private func standStill(_ id: String) {
-        guard let line = quoteLines[id], let published = line.published else { return }
+        guard let line = quoteLines[id], let published = line.published,
+              published.hasPrice || published.previousClose != nil || published.markPrice != nil else { return }
         if line.isCurrent || line.before == nil { quoteLines[id]?.before = published }
         quoteLines[id]?.isCurrent = false
         publishQuote(id)
@@ -557,7 +558,9 @@ extension IBBroker {
         if case .tickPrice(let tick) = event, tick.tickKind?.isBidOrAsk == true {
             for id in quoteIds(of: target) { quoteLines[id]?.hasBidOrAsk = true }
         }
-        if case .tickPrice(let tick) = event, tick.tickKind?.isTradable == true {
+        if case .tickPrice(let tick) = event,
+           tick.tickKind?.isTradable == true
+            || (target.isIndex && (tick.tickKind == .close || tick.tickKind == .delayedClose) && (tick.rawPrice ?? 0) > 0) {
             for id in quoteIds(of: target) { quoteLines[id]?.isCurrent = true }
         }
         if case .tickReqParams(let first) = event {
@@ -665,10 +668,18 @@ extension IBBroker {
         guard ids.contains(where: { quoteLines[$0]?.hasAskedForDelayed == false }) else { return }
         for id in ids { quoteLines[id]?.hasAskedForDelayed = true }
         let client = self.client
-        let isFirst = !isAskingForDelayed
-        isAskingForDelayed = true
+        // Every renewed quote waits until reqMarketDataType(.delayed) has left, so concurrent refusals never race it (`PRF-candles-13`).
+        let switched: Task<Void, Never>
+        if let existing = delayedTypeTask {
+            switched = existing
+        } else {
+            isAskingForDelayed = true
+            let task = Task<Void, Never> { _ = try? await client.setMarketDataType(.delayed) }
+            delayedTypeTask = task
+            switched = task
+        }
         Task {
-            if isFirst { try? await client.setMarketDataType(.delayed) }
+            await switched.value
             try? await client.renewMarketData(target: target)
         }
     }
@@ -935,6 +946,8 @@ extension IBBroker {
                 tapeLines[id]?.hasLine = true
             }
             isAskingForDelayed = false
+            delayedTypeTask?.cancel()
+            delayedTypeTask = nil
         }
         for id in quoteLines.keys { quoteLines[id]?.hasAskedForDelayed = false }
         await settle(quotesByPlace() + depthLines.keys.map { .book($0) } + tapeLines.keys.map { .tape($0) })

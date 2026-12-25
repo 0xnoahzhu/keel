@@ -2546,7 +2546,10 @@ public actor IBClient {
             if marketDataBudget.depthEntry(forReqId: row.reqId) != nil { startedDepthLines.insert(row.reqId) }
 
         case .tickPrice(let tickPrice):
-            await priceCame(overLine: tickPrice.reqId)
+            if tickPrice.rawPrice ?? 0 > 0, let kind = tickPrice.tickKind,
+               [.bid, .ask, .last, .delayedBid, .delayedAsk, .delayedLast, .close, .delayedClose].contains(kind) {
+                await priceCame(overLine: tickPrice.reqId)
+            }
             if tickPrice.rawPrice ?? 0 > 0, marketDataBudget.refusedQuoteGivesPrices(reqId: tickPrice.reqId) {
                 writtenLines.insert(tickPrice.reqId)
                 await emitBudgetSnapshot()

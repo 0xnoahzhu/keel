@@ -17,9 +17,9 @@ extension KeelStore {
         market.historySilentSince.map { localizer.format("detail.tapeHistoryAway", localizer.moment($0, now: clock.now)) }
     }
 
-    /// Why a chart without a single candle has none yet: the history is away, there is no connection, or they are on their way.
+    /// Why a chart without a single candle has none yet: no connection, the history is away, or they are on their way.
     public var waitingForCandlesText: String {
-        historyAwayNote ?? (connectionState.isConnected ? phraseBook.waitingHistory : noConnectionText)
+        connectionState.isConnected ? (historyAwayNote ?? phraseBook.waitingHistory) : noConnectionText
     }
 
     /// Why the candles end in the past: the rest is on its way, there is no connection, or the history of IBKR has not answered.
@@ -36,11 +36,21 @@ extension KeelStore {
 
     /// The same for a tile of Charts, whose text has one narrow line.
     func shortHistoryNote(_ series: ChartSeries) -> String? {
+        if !connectionState.isConnected {
+            switch series.status {
+            case .waiting, .refused(MarketHub.silence), .refused(.notConnected):
+                return noConnectionText
+            case .ready where series.lacksEnd:
+                guard let last = series.bars.last else { return nil }
+                return localizer.format("chart.tile.until", endOfCandles(last, of: series.key))
+            default: return nil
+            }
+        }
         // That it is IBKR's history comes first, also under candles that stand still.
         let away = market.historySilentSince.map { localizer.format("chart.tile.historyAway", localizer.moment($0, now: clock.now)) }
         switch series.status {
         case .ready:
-            guard series.lacksEnd, series.keelWaits == nil, let last = series.bars.last else { return nil }
+            guard series.lacksEnd, let last = series.bars.last else { return nil }
             return away ?? localizer.format("chart.tile.until", endOfCandles(last, of: series.key))
         case .waiting where series.keelWaits == nil, .refused(MarketHub.silence):
             return away

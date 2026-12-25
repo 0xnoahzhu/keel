@@ -2196,6 +2196,10 @@ extension KeelStore {
         let tick = flashClock
         for row in rows {
             guard let last = row.lastPrice else { continue }
+            if let q = quote(for: row.contract), q.standstill != nil || q.feedKind.isFrozen {
+                portfolioState.lastSeenPriceByPositionId[row.id] = last
+                continue
+            }
             if let prev = portfolioState.lastSeenPriceByPositionId[row.id], abs(last - prev) >= 1e-9 {
                 portfolioState.flashDirectionByPositionId[row.id] = (last > prev) ? 1 : -1
                 portfolioState.flashTickByPositionId[row.id] = tick
@@ -2928,7 +2932,7 @@ extension KeelStore {
             let isQtySelected = isQtyEditable && (isEditMode || isQtyEditing)
                 && portfolioState.selectedCell == PortfolioSelectedCell(positionId: row.id, column: .quantity)
             let flash: Int
-            if col == .last, isFlashing(since: portfolioState.flashTickByPositionId[row.id], at: tickNow) {
+            if col == .last, !isFrozen, standing == nil, isFlashing(since: portfolioState.flashTickByPositionId[row.id], at: tickNow) {
                 flash = portfolioState.flashDirectionByPositionId[row.id] ?? 0
             } else {
                 flash = 0

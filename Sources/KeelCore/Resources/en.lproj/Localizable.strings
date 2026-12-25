@@ -5716,3 +5716,7 @@
 "review.blocked.indexTitle" = "%@ is an index";
 "review.blocked.indexTitleGeneric" = "An index cannot be traded";
 "review.blocked.indexAlertsTitle" = "An index has no alerts";
+
+/* A128 */
+"notifications.alerts.serversAway" = "Frozen since {t}: distances wait for IBKR.";
+"notifications.step.waitingServers" = "Still waiting for IBKR";

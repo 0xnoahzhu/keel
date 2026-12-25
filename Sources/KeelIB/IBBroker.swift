@@ -235,6 +235,8 @@ public actor IBBroker: KeelBroker {
     var barLines: [IBLiveBarStreamKey: BarLine] = [:]
     var secondLines: [SecondKey: SecondLine] = [:]
     var isAskingForDelayed = false
+    /// The one request that switches the session to delayed data (`PRF-candles-13`): every renewed quote waits for it first.
+    var delayedTypeTask: Task<Void, Never>?
     /// Quotes that were refused live and delayed, by the key of their target.
     var refusedTwice: Set<String> = []
     /// The one-time quotes that wait for their answer, and those the Gateway may still hold a line for.
@@ -442,6 +444,9 @@ public actor IBBroker: KeelBroker {
         dataSeen = IBDataSeen()
         for flush in flushes.values { flush.cancel() }
         flushes = [:]
+        isAskingForDelayed = false
+        delayedTypeTask?.cancel()
+        delayedTypeTask = nil
         loseOrderAnswers()
         abandonWaits()
         await client.disconnect()
@@ -1024,7 +1029,12 @@ public actor IBBroker: KeelBroker {
                     .gatewayInfoUpdated(makeGatewayInfo()), .positionsUpdated(accountId: account.accountId, positions: lastPositions)
                 ])
             }
-        case .portfolioValue(let value): positionBook.apply(value)
+        case .portfolioValue(let value):
+            if let conId = value.contract.conId.map(Int.init), let row = positionBook.rows[conId], row.marketPrice != nil,
+               let contract = try? book.resolve(row.contract), arePricesFrozen(of: contract.kind) {
+                break
+            }
+            positionBook.apply(value)
         case .openOrder(let event):
             guard let clientId = session?.clientId else { return }
             if isExercise(event.orderId, clientId: event.order.clientId) {
@@ -1199,11 +1209,16 @@ public actor IBBroker: KeelBroker {
         }
     }
 
+    /// Whether prices for this kind of contract are currently frozen by another session or a broken price farm (`PRF-chain-4`).
+    private func arePricesFrozen(of kind: AssetKind) -> Bool {
+        isPausedByCompetingSession || farms.contains { $0.connectivity == .broken && $0.sendsPrices(of: kind) }
+    }
+
     func positionProfitChanged(conId: Int32, _ event: IBPnLSingleEvent) {
         let conId = Int(conId)
         guard let row = positionBook.rows[conId], let contract = try? book.resolve(row.contract) else { return }
-        // While another session has the prices nothing under `Frozen since` moves, and what is reckoned from a price neither.
-        guard !isPausedByCompetingSession || row.marketPrice == nil else { return }
+        // While another session has the prices or a price farm is broken nothing under `Frozen since` moves (`PRF-chain-4`).
+        guard !arePricesFrozen(of: contract.kind) || row.marketPrice == nil else { return }
         positionBook.apply(event, conId: conId, multiplier: contract.multiplier)
         guard isAnnounced, let accountId = account?.accountId, let updated = positionBook.rows[conId], updated.size != 0 else { return }
         hub.publish(.positionPnLUpdated(

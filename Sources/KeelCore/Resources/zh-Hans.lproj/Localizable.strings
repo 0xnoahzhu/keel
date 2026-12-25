@@ -5716,3 +5716,7 @@
 "review.blocked.indexTitle" = "%@ 是指数";
 "review.blocked.indexTitleGeneric" = "指数不能交易";
 "review.blocked.indexAlertsTitle" = "指数没有提醒";
+
+/* A128 */
+"notifications.alerts.serversAway" = "自 {t} 起冻结：IBKR 恢复后更新距离。";
+"notifications.step.waitingServers" = "仍在等待 IBKR";

@@ -224,7 +224,7 @@ extension MarketHub {
         return StrikeLines(
             live: shown.filter { id in
                 guard linePlan.lined.contains(id), !without.contains(id), let quote = quote(contractId: id).value else { return false }
-                return !quote.awaitsPrices && !quote.feedKind.isDelayed && !quote.feedKind.isFrozen
+                return !quote.awaitsPrices && !quote.feedKind.isDelayed && !quote.feedKind.isFrozen && quote.standstill == nil
             }.count, wanted: shown.count,
             ceiling: marketDataLinesLimit, refusal: shown.lazy.compactMap { self.quoteRefusal(contractId: $0) }.first { error in
                 if case .gatewayError(let code, _) = error { PriceReason.subscriptionCodes.contains(code) } else { false }

@@ -851,13 +851,16 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    /// A lost connection covers the time it lasted. One entry can stand for several interruptions (`A102`).
+    /// A lost connection covers the time it lasted. One entry can stand for several interruptions (`A102`, `PRF-outage-2`).
     func connectionGaps(in track: CGRect) -> [CGRect] {
         let (axis, width) = (viewModel.axis, track.width)
+        let maxRight = viewModel.futureRegionStartX.map { min(width, CGFloat($0)) } ?? width
         func x(_ minute: Int) -> CGFloat { CGFloat(axis.xPosition(forRelativeMinute: minute, trackWidth: Double(width))) }
         return viewModel.interruptions.map { gap in
-            let (from, to) = (max(0, x(gap.lowerBound)), min(width, x(gap.upperBound)))
-            return CGRect(x: track.minX + from, y: track.minY, width: max(3, to - from), height: track.height)
+            let (from, to) = (max(0, x(gap.lowerBound)), min(maxRight, x(gap.upperBound)))
+            let barWidth = max(3, to - from)
+            let left = max(0, min(from, maxRight - barWidth))
+            return CGRect(x: track.minX + left, y: track.minY, width: min(barWidth, maxRight), height: track.height)
         }
     }
 

@@ -228,16 +228,20 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     private func priced(_ leg: StrategyLeg) -> StrategyLeg {
         switch leg.kind {
         case .stock:
-            // In a replay the options have the prices of now, and so has the share beside them.
-            let now = environment.isReplaying ? leadingChain.flatMap { $0.spot > 0 ? $0.spot : nil } : nil
-            guard let quote = environment.quote, let last = now ?? quote.last ?? spot else { return leg }
-            let isQuoted = now == nil && quote.bid != nil && quote.ask != nil && !leg.isHeld
+            // In a replay the options have the prices of now, and so has the share beside them (`PRF-fates-4`, `PRF-chain-13`).
+            let chainSpot = environment.isReplaying ? leadingChain.flatMap { $0.spot > 0 ? $0.spot : nil } : nil
+            let quote = environment.quote
+            let quoteMatchesSpot = chainSpot == nil || quote?.last.map { abs($0 - (chainSpot ?? 0)) < 0.0001 } == true
+            guard let last = chainSpot ?? quote?.last ?? spot else { return leg }
+            let bid = quoteMatchesSpot ? quote?.bid : nil
+            let ask = quoteMatchesSpot ? quote?.ask : nil
+            let isQuoted = quoteMatchesSpot && bid != nil && ask != nil && !leg.isHeld
             return .stock(
                 quantity: leg.quantity,
-                price: isQuoted ? quote.midpoint ?? last : last,
+                price: isQuoted ? quote?.midpoint ?? last : last,
                 isHeld: leg.isHeld,
-                bid: quote.bid,
-                ask: quote.ask,
+                bid: bid,
+                ask: ask,
                 symbol: leg.symbol
             )
         case .option:
@@ -902,9 +906,11 @@ extension StrategyBuilderViewModel {
                 increaseDisabledReason: atLimit ? t("options.leg.noMoreShares") : nil,
                 nameText: leg.isHeld ? t("options.leg.sharesHeld") : legWords(leg),
                 priceText: leg.price.map { price in
-                    guard leg.kind == .option else { return phrases.offset(OrderPriceGrid.snap(price, contract: environment.underlying)) }
+                    guard leg.kind == .option else { return phrases.offset(price) }
                     let own = contract(of: leg)
-                    return phrases.legPrice(ofOption: price, contract: own, rule: own.flatMap { environment.priceRules[$0.id] })
+                    // Multi-leg strategies show unrounded option mids, matching the review and summing to the net price (`PRF-chain-12`).
+                    let isOne = tradedLegs.count == 1 && !leg.isHeld
+                    return phrases.legPrice(ofOption: price, contract: own, rule: isOne ? own.flatMap { environment.priceRules[$0.id] } : nil)
                 } ?? KeelFormat.emDash,
                 standingHelp: standing(of: leg).map { environment.localizer.standingHelp($0, now: environment.now) },
                 isDelayed: isDelayed(leg),
