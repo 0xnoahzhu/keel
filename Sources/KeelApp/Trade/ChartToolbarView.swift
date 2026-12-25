@@ -891,7 +891,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         super.init(frame: .zero)
-        // Lifted above the readout below so glass shadows are never clipped (`INVENTORY.md` §5.15).
+        // Lifted above the readout below so that no shadow of the glass is cut off.
         wantsLayer = true
         layer?.zPosition = 1
         setAccessibilityElement(true)

@@ -379,7 +379,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
     }
 
     private func syncChipBodies() {
-        let liveChipsById = Dictionary(uniqueKeysWithValues: strip.chips.map { ($0.id, $0) })
+        let liveChipsById = Dictionary(strip.chips.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let updatedFrames = chipFrames.map { entry in
             (id: entry.id, frame: entry.frame, chip: liveChipsById[entry.id] ?? entry.chip)
         }

@@ -1223,7 +1223,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
            movesByItself(list),
            let frozenOrder = ownHeld ?? storeHeld,
            !frozenOrder.isEmpty {
-            let bySym = Dictionary(uniqueKeysWithValues: items.map { ($0.symbol, $0) })
+            let bySym = Dictionary(items.map { ($0.symbol, $0) }, uniquingKeysWith: { first, _ in first })
             var ordered: [ListRowDisplayItem] = frozenOrder.compactMap { bySym[$0] }
             let included = Set(ordered.map(\.symbol))
             for extra in items where !included.contains(extra.symbol) {

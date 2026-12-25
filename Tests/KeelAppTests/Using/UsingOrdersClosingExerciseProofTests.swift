@@ -357,13 +357,13 @@ struct UsingOrdersClosingExerciseProofTests {
             let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
             try await user.chooses("Trade", "Cancel All Orders\u{2026}")
             #expect(await user.nowSees("Cancel All Orders"))
-            #expect(!shows("orders have been added", user))
+            #expect(!shows("been added", user))
 
             let added = try await user.broker.placeOrder(BrokerOrderRequest(contract: nvda, side: .buy, orderType: "LMT", quantity: 10, limitPrice: 120.00))
             #expect(await user.waits { user.store.liveOpenOrders.contains { $0.id == added.id } })
 
             try await user.click("Cancel All Orders")
-            #expect(await user.waits { shows("Since you opened this question, orders have been added:", user) })
+            #expect(await user.waits { shows("Since you opened this question, one order has been added:", user) })
             #expect(shows("Buy limit 120.00", user))
             #expect(user.store.liveOpenOrders.contains { $0.id == added.id && $0.status.isWorking }, "Nothing cancelled on the first press.")
 
