@@ -911,7 +911,7 @@
 "settings.launch" = "启动时打开";
 "settings.launch.last" = "上次的页面";
 "settings.language" = "语言";
-"settings.language.system" = "跟随系统";
+"settings.language.system" = "系统";
 "settings.candles" = "K 线";
 "settings.candles.hollow" = "阳线空心";
 "settings.candles.filled" = "全部实心";

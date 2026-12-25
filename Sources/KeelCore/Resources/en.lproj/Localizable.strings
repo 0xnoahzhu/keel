@@ -911,7 +911,7 @@
 "settings.launch" = "Open at launch";
 "settings.launch.last" = "The last page";
 "settings.language" = "Language";
-"settings.language.system" = "Follow System";
+"settings.language.system" = "System";
 "settings.candles" = "Candles";
 "settings.candles.hollow" = "Hollow rising";
 "settings.candles.filled" = "All filled";

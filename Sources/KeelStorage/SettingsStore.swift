@@ -74,7 +74,7 @@ public enum WorkspacePageId: String, Sendable, Hashable, Codable, CaseIterable {
     case notifications
 }
 
-/// UI language choice: Follow System, English, or Simplified Chinese (`RULES.md` Rule 16).
+/// UI language choice: System, English, or Simplified Chinese (`RULES.md` Rule 16).
 public enum AppLanguageChoice: String, Sendable, Hashable, Codable, CaseIterable {
     case system = "system"
     case english = "en"
@@ -101,7 +101,7 @@ public enum AppLanguageChoice: String, Sendable, Hashable, Codable, CaseIterable
 
     public var nativeDisplayName: String {
         switch self {
-        case .system: return "Follow System"
+        case .system: return "System"
         case .english: return "English"
         case .simplifiedChinese: return "\u{7B80}\u{4F53}\u{4E2D}\u{6587}"
         }
