@@ -566,6 +566,8 @@ public final class KeelStore {
     /// The row of the add field of a list that an arrow key or the pointer has chosen.
     internal var addFieldPointedRow: ReturnInField.PointedRow?
     internal var pastQuotes: [String: (version: UInt64, moment: ReplayMoment, quote: Quote?)] = [:]
+    /// What the cells of the positions said last, by position: a figure that has not changed is not written again (`A123`).
+    internal var writtenCells: [String: WrittenCells] = [:]
     /// Tests and snapshots with an answering broker read what `start()` asked for as soon as it returns.
     internal var waitsForFirstAnswers: Bool = false
     private let useIsolatedSampleDayFolder: Bool

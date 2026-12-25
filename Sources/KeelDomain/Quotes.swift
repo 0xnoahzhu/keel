@@ -9,6 +9,8 @@ public struct OptionGreeks: Sendable, Hashable, Codable {
     public let vega: Double?
     public let optionPrice: Double?
     public let underlyingPrice: Double?
+    /// Of the dividends until the option ends (`A123`).
+    public internal(set) var presentValueOfDividends: Double?
 
     public init(
         impliedVolatility: Double? = nil,
@@ -39,6 +41,7 @@ public struct OptionGreeks: Sendable, Hashable, Codable {
             optionPrice: try container.decodeIfPresent(Double.self, forKey: .optionPrice),
             underlyingPrice: try container.decodeIfPresent(Double.self, forKey: .underlyingPrice)
         )
+        presentValueOfDividends = try container.decodeIfPresent(Double.self, forKey: .presentValueOfDividends)
     }
 
     /// Normalizes IB's `-2` and `Double.greatestFiniteMagnitude` uncomputed signed-greek sentinels to `nil` (preserving valid `-1.0` values such as `-1.00` daily theta).

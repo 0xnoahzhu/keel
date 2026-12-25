@@ -113,4 +113,27 @@ struct PriceFormatTests {
         #expect(!limit.stateNote.contains("until"), "\(limit.stateNote)")
         #expect(limit.stateNote == limit.state)
     }
+
+    @Test("A figure is rounded by the digits it is written with, a half up, and has its commas: the same as with a Decimal")
+    func roundsLikeADecimal() {
+        func exact(_ value: Double, _ decimals: Int) -> String {
+            var source = Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX")) ?? 0, rounded = Decimal()
+            NSDecimalRound(&rounded, &source, decimals, .plain)
+            let style = Decimal.FormatStyle(locale: Locale(identifier: "en_US")).precision(.fractionLength(decimals))
+            return rounded.formatted(style)
+        }
+        var random = SystemRandomNumberGenerator()
+        var values: [Double] = [0, 0.005, 0.0049, 1.005, 9.995, 99.995, 999.995, 999_999.999, 1_234_567.891, 0.5, 2.675, 1e15, 0.0001, 12_345_678.905]
+        for size in [0.01, 1, 100, 10_000, 1e7, 1e10] {
+            for _ in 0..<200 {
+                let value = Double.random(in: 0..<size, using: &random)
+                values += [value, (value * 100).rounded() / 100, (value * 1000).rounded() / 1000, value.rounded()]
+            }
+        }
+        for value in values {
+            for decimals in [0, 1, 2, 4] { #expect(KeelFormat.decimal(value, decimals: decimals) == exact(value, decimals), "\(value) with \(decimals)") }
+        }
+        #expect(KeelFormat.decimal(1e-7, decimals: 2) == "0.00" && KeelFormat.decimal(1e17, decimals: 0) == "100,000,000,000,000,000")
+        #expect(KeelFormat.signed(-0.004, decimals: 2) == "0.00" && KeelFormat.signed(-1_234.5, decimals: 2) == "\u{2212}1,234.50")
+    }
 }

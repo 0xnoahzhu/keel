@@ -28,176 +28,6 @@ public enum PortfolioAssetFilter: String, Sendable, Hashable, Codable, CaseItera
     }
 }
 
-/// Column group in the `Columns` chooser popover (`FEATURE-SPEC.md` §2, `portfolio.js`).
-public enum PortfolioColumnGroup: String, Sendable, Hashable, Codable, CaseIterable {
-    case position = "Position"
-    case price = "Price"
-    case pnl = "P&L"
-    case risk = "Risk"
-}
-
-/// All 24 user-selectable columns of the Portfolio `Positions` table (`portfolio.js` `COLS`).
-public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
-    case symbol = "sym"
-    case quantity = "qty"
-    case averageCost = "avg"
-    /// `TrueCost`: what a stock cost over every trade that Keel knows of it.
-    case dilutedCost = "tc"
-    case last = "last"
-    case dayPnL = "day"
-    case unrealized = "unr"
-    case marketValue = "mv"
-    case percentOfNetLiq = "pct"
-    case costBasis = "cost"
-    case bid = "bid"
-    case ask = "ask"
-    case dayRange = "range"
-    case volume = "vol"
-    case realizedToday = "real"
-    case betaWeightedDelta = "bwd"
-    case beta = "beta"
-    case delta = "delta"
-    case gamma = "gamma"
-    case theta = "theta"
-    case vega = "vega"
-    case maintenanceMargin = "mm"
-    case daysToExpiry = "dte"
-    case impliedVolatility = "iv"
-
-    /// Default 9-column layout (`portfolio.js` `DEF`).
-    public static let defaultVisibleColumns: [PortfolioColumnId] = [
-        .symbol,
-        .quantity,
-        .averageCost,
-        .dilutedCost,
-        .last,
-        .dayPnL,
-        .unrealized,
-        .marketValue,
-        .percentOfNetLiq
-    ]
-
-    /// Maximum width in points permitted when dragging a column's right edge (`FEATURE-SPEC.md` §2).
-    public static let maxColumnWidth: Double = 640.0
-
-    public var id: String { rawValue }
-
-    public var label: String {
-        switch self {
-        case .symbol: return "Symbol"
-        case .quantity: return "Qty"
-        case .averageCost: return "Avg cost"
-        case .dilutedCost: return "Diluted cost"
-        case .last: return "Last"
-        case .dayPnL: return "Day P&L"
-        case .unrealized: return "Unrealized"
-        case .marketValue: return "Market value"
-        case .percentOfNetLiq: return "% Net liq"
-        case .costBasis: return "Cost basis"
-        case .bid: return "Bid"
-        case .ask: return "Ask"
-        case .dayRange: return "Day range"
-        case .volume: return "Volume"
-        case .realizedToday: return "Realized today"
-        case .betaWeightedDelta: return "Beta-weighted delta"
-        case .beta: return "Beta"
-        case .delta: return "Delta"
-        case .gamma: return "Gamma"
-        case .theta: return "Theta"
-        case .vega: return "Vega"
-        case .maintenanceMargin: return "Maint. margin (Keel estimate)"
-        case .daysToExpiry: return "Days to expiry"
-        case .impliedVolatility: return "IV"
-        }
-    }
-
-    public var group: PortfolioColumnGroup {
-        switch self {
-        case .symbol, .quantity, .marketValue, .costBasis, .daysToExpiry:
-            return .position
-        case .averageCost, .dilutedCost, .last, .bid, .ask, .dayRange, .volume:
-            return .price
-        case .dayPnL, .unrealized, .realizedToday:
-            return .pnl
-        case .percentOfNetLiq, .betaWeightedDelta, .beta, .delta, .gamma, .theta, .vega, .maintenanceMargin, .impliedVolatility:
-            return .risk
-        }
-    }
-
-    /// Default (and minimum) column width in points (`FEATURE-SPEC.md` §2, `portfolio.js`).
-    public var defaultWidth: Double {
-        switch self {
-        case .symbol: return 150
-        case .quantity: return 56
-        case .averageCost: return 62
-        case .dilutedCost: return 96
-        case .last: return 58
-        case .dayPnL: return 76
-        case .unrealized: return 126
-        case .marketValue: return 88
-        case .percentOfNetLiq: return 62
-        case .costBasis: return 90
-        case .bid: return 66
-        case .ask: return 66
-        case .dayRange: return 118
-        case .volume: return 76
-        case .realizedToday: return 96
-        case .betaWeightedDelta: return 130
-        case .beta: return 56
-        case .delta: return 64
-        case .gamma: return 64
-        case .theta: return 64
-        case .vega: return 64
-        case .maintenanceMargin: return 150
-        case .daysToExpiry: return 100
-        case .impliedVolatility: return 60
-        }
-    }
-
-    /// Symbol is permanently pinned first (`FEATURE-SPEC.md` §2).
-    public var isPinnedFirst: Bool {
-        self == .symbol
-    }
-
-    public var isNumeric: Bool {
-        self != .symbol
-    }
-
-    /// True when the column's sort value ticks with live market data, triggering pointer-hover row-order freeze (`FEATURE-SPEC.md` §2, `portfolio.js`).
-    public var isLive: Bool {
-        switch self {
-        case .last, .dayPnL, .unrealized, .marketValue, .percentOfNetLiq, .bid, .ask, .dayRange, .volume, .betaWeightedDelta:
-            return true
-        case .symbol, .quantity, .averageCost, .dilutedCost, .costBasis, .realizedToday, .beta, .delta, .gamma, .theta, .vega, .maintenanceMargin, .daysToExpiry, .impliedVolatility:
-            return false
-        }
-    }
-
-    /// True when underlying-group sorting sums across all rows in the group (`portfolio.js` `SUM`).
-    public var isSummableAcrossGroup: Bool {
-        switch self {
-        case .dayPnL, .unrealized, .marketValue, .percentOfNetLiq, .costBasis, .realizedToday, .betaWeightedDelta, .delta, .gamma, .theta, .vega, .maintenanceMargin:
-            return true
-        case .symbol, .quantity, .averageCost, .dilutedCost, .last, .bid, .ask, .dayRange, .volume, .beta, .daysToExpiry, .impliedVolatility:
-            return false
-        }
-    }
-
-    /// Honest provenance tooltip for Keel-computed risk columns (`FEATURE-SPEC.md` §8, `portfolio.js`).
-    public var provenanceHelpText: String? {
-        switch self {
-        case .betaWeightedDelta:
-            return "The position\u{2019}s delta in SPY shares, weighted by beta. Beta is computed by Keel from IB daily bars; IB Gateway has no beta"
-        case .beta:
-            return "Against SPY, computed by Keel from IB daily bars; IB Gateway has no beta"
-        case .maintenanceMargin:
-            return "IB sends no margin per position: Keel estimates it (25% of a stock, 20% of the underlying for a short option)"
-        default:
-            return nil
-        }
-    }
-}
-
 /// Sort direction for Portfolio table headers (`FEATURE-SPEC.md` §2).
 public enum SortDirection: String, Sendable, Hashable, Codable, CaseIterable {
     case ascending = "asc"
@@ -263,9 +93,13 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
         case visibleColumns, customWidths, defaults
     }
 
-    /// The default columns were others before the diluted cost came: a layout written then says no number of its defaults.
-    private static let currentDefaults = 2
-    private static let firstDefaults = PortfolioColumnId.defaultVisibleColumns.filter { $0 != .dilutedCost }
+    /// What the default columns were before: at first without the diluted cost, and a layout written then says no number of its
+    /// defaults; then without the date of the earnings.
+    private static let currentDefaults = 3
+    private static let earlierDefaults = [
+        1: PortfolioColumnId.defaultVisibleColumns.filter { $0 != .earnings && $0 != .dilutedCost },
+        2: PortfolioColumnId.defaultVisibleColumns.filter { $0 != .earnings }
+    ]
 
     /// Who had the default columns gets the new ones; what a person has chosen stays as it is.
     public init(from decoder: any Decoder) throws {
@@ -273,7 +107,7 @@ public struct PortfolioColumnLayout: Sendable, Hashable, Codable {
         let columns = try container.decode([PortfolioColumnId].self, forKey: .visibleColumns)
         let defaults = try container.decodeIfPresent(Int.self, forKey: .defaults) ?? 1
         self.init(
-            visibleColumns: defaults < Self.currentDefaults && columns == Self.firstDefaults
+            visibleColumns: defaults < Self.currentDefaults && columns == Self.earlierDefaults[defaults]
                 ? PortfolioColumnId.defaultVisibleColumns : columns,
             customWidths: try container.decode([PortfolioColumnId: Double].self, forKey: .customWidths)
         )
@@ -1006,6 +840,9 @@ public enum PortfolioCalculator: Sendable {
             let resolvedDayPnL: Double?
             if hasAuthoritativePositionPnL, let explicitDay = position.dayPnL {
                 resolvedDayPnL = cleanDecimal(explicitDay, decimals: 2)
+            } else if hasAuthoritativePositionPnL {
+                // The day's profit or loss is IBKR's (`reqPnLSingle`) or it is not known: none is made up beside a value of IBKR (`A123`).
+                resolvedDayPnL = nil
             } else if let fillsOnTradeDate, let valuationPrice, let prevClose = resolvedPrevClose {
                 resolvedDayPnL = Self.dayPnL(
                     for: position,
@@ -1358,7 +1195,8 @@ public enum PortfolioCalculator: Sendable {
         rows: [PositionRow],
         filter: PortfolioAssetFilter = .all,
         sort: PortfolioSortDescriptor? = nil,
-        heldGroupOrder: [String]? = nil
+        heldGroupOrder: [String]? = nil,
+        valueOf: ((PositionRow, PortfolioColumnId) -> PortfolioColumnValue)? = nil
     ) -> PortfolioPositionsProjection {
         let filtered = rows.filter { filter.matches($0.kind) }
 
@@ -1383,7 +1221,8 @@ public enum PortfolioCalculator: Sendable {
                     lhsRows: lhsRows,
                     rhsSymbol: rhsSym,
                     rhsRows: rhsRows,
-                    sort: sort
+                    sort: sort,
+                    valueOf: valueOf ?? { row, column in row.value(of: column, from: .none) }
                 )
             }
             if isLiveSort, let heldGroupOrder, !heldGroupOrder.isEmpty {
@@ -1636,7 +1475,7 @@ public enum PortfolioCalculator: Sendable {
 
     /// The price of the last trade. An option whose last trade is of an earlier day has none: it is worth something else by now. A stock
     /// that has not traded today stands at its close.
-    private static func lastTrade(of quote: Quote?, isOption: Bool, on day: TradeDate) -> Double? {
+    static func lastTrade(of quote: Quote?, isOption: Bool, on day: TradeDate) -> Double? {
         guard let quote else { return nil }
         guard isOption else { return quote.shownPrice.flatMap { $0 > 0 ? $0 : nil } }
         guard let last = quote.last, last > 0 else { return nil }
@@ -1765,90 +1604,29 @@ public enum PortfolioCalculator: Sendable {
         lhsRows: [PositionRow],
         rhsSymbol: String,
         rhsRows: [PositionRow],
-        sort: PortfolioSortDescriptor
+        sort: PortfolioSortDescriptor,
+        valueOf: (PositionRow, PortfolioColumnId) -> PortfolioColumnValue
     ) -> Bool {
         if sort.column == .symbol {
             if lhsSymbol == rhsSymbol { return false }
             return sort.direction == .ascending ? (lhsSymbol < rhsSymbol) : (lhsSymbol > rhsSymbol)
         }
 
-        if sort.column == .dilutedCost {
-            // Rows without a number come last in both directions. An option has none, its stock speaks for the group.
-            return switch (lhsRows.lazy.compactMap(\.dilutedCost).first, rhsRows.lazy.compactMap(\.dilutedCost).first) {
-            case let (lhs?, rhs?) where lhs != rhs: (lhs < rhs) == (sort.direction == .ascending)
-            case (.some, nil): true
-            case (nil, .some): false
-            default: lhsSymbol < rhsSymbol
+        // Rows without a value come last in both directions. A sum counts what is there; else the first position with a value speaks for
+        // the group, as the stock does for the diluted cost.
+        func key(_ rows: [PositionRow]) -> PortfolioColumnValue.SortKey? {
+            guard sort.column.isSummableAcrossGroup else {
+                for row in rows { if let key = valueOf(row, sort.column).sortKey { return key } }
+                return nil
             }
+            let parts: [Double] = rows.compactMap { if case .number(let part)? = valueOf($0, sort.column).sortKey { part } else { nil } }
+            return parts.isEmpty ? nil : .number(parts.reduce(0, +))
         }
-
-        let lhsValue = groupNumericSortValue(rows: lhsRows, column: sort.column)
-        let rhsValue = groupNumericSortValue(rows: rhsRows, column: sort.column)
-        if lhsValue == rhsValue {
-            return lhsSymbol < rhsSymbol
-        }
-        return sort.direction == .ascending ? (lhsValue < rhsValue) : (lhsValue > rhsValue)
-    }
-
-    private static func groupNumericSortValue(rows: [PositionRow], column: PortfolioColumnId) -> Double {
-        guard let first = rows.first else { return -.infinity }
-        if column.isSummableAcrossGroup {
-            return rows.reduce(0.0) { acc, row in
-                acc + (numericSortValue(for: row, column: column) ?? 0.0)
-            }
-        }
-        return numericSortValue(for: first, column: column) ?? -.infinity
-    }
-
-    private static func numericSortValue(for row: PositionRow, column: PortfolioColumnId) -> Double? {
-        switch column {
-        case .dilutedCost: return row.dilutedCost
-        case .symbol:
-            return nil
-        case .quantity:
-            return Double(row.quantity)
-        case .averageCost:
-            return row.averagePrice
-        case .last:
-            return row.lastPrice
-        case .dayPnL:
-            return row.dayPnL
-        case .unrealized:
-            return row.unrealizedPnL
-        case .marketValue:
-            return row.marketValue
-        case .percentOfNetLiq:
-            return row.percentOfNetLiquidation
-        case .costBasis:
-            return row.costBasis
-        case .bid:
-            return row.bid
-        case .ask:
-            return row.ask
-        case .dayRange:
-            return row.dayHigh
-        case .volume:
-            return row.volume.map(Double.init)
-        case .realizedToday:
-            return row.realizedTodayPnL
-        case .betaWeightedDelta:
-            return row.betaWeightedDelta
-        case .beta:
-            return row.beta
-        case .delta:
-            return row.positionDelta
-        case .gamma:
-            return row.positionGamma
-        case .theta:
-            return row.positionTheta
-        case .vega:
-            return row.positionVega
-        case .maintenanceMargin:
-            return row.estimatedMaintenanceMargin
-        case .daysToExpiry:
-            return row.daysToExpiry.map(Double.init)
-        case .impliedVolatility:
-            return row.impliedVolatility
+        return switch (key(lhsRows), key(rhsRows)) {
+        case let (lhs?, rhs?) where lhs != rhs: (lhs < rhs) == (sort.direction == .ascending)
+        case (.some, nil): true
+        case (nil, .some): false
+        default: lhsSymbol < rhsSymbol
         }
     }
 }

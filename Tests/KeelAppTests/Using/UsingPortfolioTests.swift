@@ -695,7 +695,7 @@ struct UsingPortfolioTests {
         try await AppUser.opensKeel(width: width) { user in
             let page = user.portfolio, table = page.tableView.positionsTableView
             let row = try #require(page.viewModel.positionsTab.rows.firstIndex { $0.underlyingSymbol == "MSFT" })
-            let column = try #require(table.tableColumns.firstIndex { $0.title == "Qty" })
+            let column = try #require(table.tableColumns.firstIndex { $0.title == "Position" })
             let cell = table.rect(ofColumn: column).intersection(table.rect(ofRow: row))
             let point = table.convert(CGPoint(x: cell.midX, y: cell.midY), to: user.window.contentView)
             try await user.doubleClick(.at(point.x, point.y))

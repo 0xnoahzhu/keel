@@ -40,6 +40,9 @@ struct OptionsOnARealConnectionTests {
 
         var chain: OptionChain? { page.chain }
 
+        /// Which strike is at the money is known once the stock has a price, and on a busy computer its options can have theirs first.
+        var isStockPriced: Bool { (chain?.spot ?? 0) > 0 }
+
         func close() {
             visible = nil
             store.syncOptionChainNeeds(symbol: nil)
@@ -91,7 +94,7 @@ struct OptionsOnARealConnectionTests {
         let (scenario, expiry) = try Self.beforeEarnings()
         let desk = try await Desk(scenario, expiry: expiry)
         desk.open()
-        try await desk.until("the chain has the volatility of its options") { (desk.chain?.impliedVolatility ?? 0) > 0.8 }
+        try await desk.until("the chain has the volatility of its options") { desk.isStockPriced && (desk.chain?.impliedVolatility ?? 0) > 0.8 }
         try await desk.until("tick 24 has come") { desk.store.newestVolatility(of: BrokerRig.apple, kind: .implied) == 0.45 }
         try await desk.until("the option at the money has a price") {
             desk.chain.map { $0.rows[$0.atmIndex].call.ask != nil } ?? false
@@ -134,7 +137,7 @@ struct OptionsOnARealConnectionTests {
         let (scenario, expiry) = try Self.beforeEarnings()
         let desk = try await Desk(scenario, expiry: expiry)
         desk.open()
-        try await desk.until("the chain has the volatility of its options") { (desk.chain?.impliedVolatility ?? 0) > 0.8 }
+        try await desk.until("the chain has the volatility of its options") { desk.isStockPriced && (desk.chain?.impliedVolatility ?? 0) > 0.8 }
         let option = try #require(desk.store.optionAtTheMoney(of: BrokerRig.apple, expiry: expiry))
         #expect(desk.store.market.needs(for: .optionChain).contains(.quote(option)))
         try await desk.until("the line of the option is open") { desk.store.market.quote(option).value?.greeks != nil }
@@ -158,7 +161,7 @@ struct OptionsOnARealConnectionTests {
             scenario, expiry: expiry, budget: IBMarketDataBudgetConfiguration(softMarketDataLinesLimit: 40, hardMarketDataLinesLimit: 100)
         )
         desk.open()
-        try await desk.until("the chain has the volatility of its options") { (desk.chain?.impliedVolatility ?? 0) > 0.8 }
+        try await desk.until("the chain has the volatility of its options") { desk.isStockPriced && (desk.chain?.impliedVolatility ?? 0) > 0.8 }
         let rows = try #require(desk.chain).rows.flatMap { [$0.callContract, $0.putContract] }.compactMap(\.self)
         #expect(rows.count > 40)
         desk.open(rows)
@@ -345,7 +348,7 @@ struct OptionsOnARealConnectionTests {
         }
         let held = try #require(desk.store.effectivePositions.first { $0.contract.option?.tradingClass == "AAPL1" }).contract
         desk.open([held])
-        try await desk.until("the chain is there") { desk.chain?.rows.isEmpty == false }
+        try await desk.until("the chain is there") { desk.isStockPriced && desk.chain?.rows.isEmpty == false }
         var page = desk.page
         let chain = try #require(page.chain)
         let rows = chain.rows.filter(\.isAdjustedNonStandard)

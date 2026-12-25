@@ -179,7 +179,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     private let inlineCellEditorField = EmbeddedCellPencilTextField()
 
     // Cached column geometries & flat row lists
-    fileprivate struct ResolvedTrack {
+    fileprivate struct ResolvedTrack: Equatable {
         let id: String
         let title: String
         let columnId: PortfolioColumnId?
@@ -300,7 +300,7 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     }
 
     public func columnsButtonAnchorRect(in targetView: NSView) -> CGRect {
-        targetView.convert(columnsButton.bounds, from: columnsButton)
+        columnsButton.isHidden ? .zero : targetView.convert(columnsButton.bounds, from: columnsButton)
     }
 
     public func modifyAnchorRect(forOrderId orderId: String, in targetView: NSView) -> CGRect? {
@@ -606,9 +606,9 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
 
     /// The digits behind the point at the end of a figure: 4 of `0.4567`, 2 of `Mid \u{2264} 185.00`, none of a word.
     static func decimals(of text: String) -> Int {
-        guard let point = text.lastIndex(of: ".") else { return 0 }
-        let digits = text[text.index(after: point)...]
-        return digits.allSatisfy(\.isWholeNumber) ? digits.count : 0
+        guard let point = text.utf8.lastIndex(of: UInt8(ascii: ".")) else { return 0 }
+        let digits = text.utf8[text.utf8.index(after: point)...]
+        return digits.allSatisfy { $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") } ? digits.count : 0
     }
 
     /// The decimals that a column of prices leaves room for; 0 when none of them has more than cents.
@@ -625,8 +625,8 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     }
 
     /// The width that a column of prices needs when one has more than cents; 0 when they fit as they are.
-    private static func priceRoom(_ texts: [String]) -> CGFloat {
-        let most = priceDecimals(texts)
+    private static func priceRoom(_ texts: [String], decimals known: Int? = nil) -> CGFloat {
+        let most = known ?? priceDecimals(texts)
         guard most > 0 else { return 0 }
         let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
         return Set(texts).map { text in
@@ -635,29 +635,44 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }.max()?.rounded(.up) ?? 0
     }
 
-    private static let priceColumns: Set<PortfolioColumnId> = [.averageCost, .dilutedCost, .last, .bid, .ask, .dayRange]
+    private static let priceColumns: Set<PortfolioColumnId> = [
+        .averageCost, .dilutedCost, .price, .last, .change, .changeSinceOpen, .bid, .ask, .mid, .spread, .open, .high, .low, .dayRange,
+        .previousClose, .vwap, .lastRegular, .high52Weeks, .low52Weeks, .high26Weeks, .low26Weeks, .high13Weeks, .low13Weeks, .auctionPrice,
+        .underlyingPrice, .modelPrice, .nav, .navHigh, .navLow
+    ]
 
     private func isPriceColumn(_ header: PortfolioPositionsHeaderCellViewModel) -> Bool {
         header.columnId.map(Self.priceColumns.contains) ?? (header.id == "pf-th-last" || header.id == "pf-th-spx" || header.editableColumn != nil)
     }
 
-    /// What the figures of the columns of Positions need beyond their usual width, and the decimals of the prices, by header.
+    /// What the names and the texts of the columns of Positions need beyond their usual width, and the decimals of the prices, by header.
     private func positionFigureRooms() -> (widths: [String: CGFloat], decimals: [String: Int]) {
         var widths: [String: CGFloat] = [:], decimals: [String: Int] = [:]
         let tab = portfolioViewModel.positionsTab
+        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let headFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
         for (index, header) in tab.headers.enumerated() where index > 0 {
-            let isPercent = header.columnId == .percentOfNetLiq
-            guard isPercent || (isPriceColumn(header) && header.columnId != .quantity && header.editableColumn != .quantity) else { continue }
+            let usual = KeelTypography.columnWidth(CGFloat(header.width))
+            // The width belongs to the English name; the Chinese one may be longer (A123).
+            let named = KeelTypography.measureSingleLine(header.label, font: headFont).width + 9
+            if named > usual { widths[header.id] = named.rounded(.up) }
+            // The name of a company may be cut, and a large gain is written smaller.
+            guard header.columnId != .quantity, header.columnId != .name, header.columnId != .unrealized else { continue }
             let texts = tab.rows.compactMap { $0.cells.indices.contains(index - 1) ? $0.cells[index - 1].text : nil }
-            if isPercent {
-                // A thousand percent and more (A48).
-                let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-                widths[header.id] = texts.filter { $0.contains(",") }
-                    .map { KeelTypography.measureSingleLine($0, font: font).width + 12 }.max()?.rounded(.up)
-            } else {
-                widths[header.id] = Self.priceRoom(texts)
-                decimals[header.id] = Self.priceDecimals(texts)
+            var needed: CGFloat = 0
+            if isPriceColumn(header), header.editableColumn != .quantity {
+                let most = Self.priceDecimals(texts)
+                needed = Self.priceRoom(texts, decimals: most)
+                decimals[header.id] = most
             }
+            // Every other text is there whole as well: a price of a hundred thousand, a day in Chinese, a long name of IBKR. Only what
+            // could be too long is measured, for this happens with every quote. A figure takes 8 points, a Chinese sign 3 bytes and 13.
+            if header.columnId != nil {
+                for text in texts where Double(text.utf8.count) * 8 > header.width - 10 {
+                    needed = max(needed, min(260, KeelTypography.measureSingleLine(text, font: font).width + 10))
+                }
+            }
+            if needed > widths[header.id] ?? 0 { widths[header.id] = needed.rounded(.up) }
         }
         // A last price goes from 184.3550 to 184.36 and back within seconds. The room it once took stays while the same rows and columns
         // are there: a table whose columns move with every trade cannot be read.
@@ -744,12 +759,17 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
                 }
             }
             chosenIndices = allHeaders.indices.filter { keep.contains($0) }
-        } else if vm.positionsTab.hasDefaultColumns, let diluted = allHeaders.firstIndex(where: { $0.columnId == .dilutedCost }) {
-            // Nobody has asked for just these columns: the diluted cost is the first to go when not all of them fit.
-            let all = allHeaders.reduce(8 + positionsActionsWidth) {
-                $0 + max(KeelTypography.columnWidth(CGFloat($1.width)), figureRooms.widths[$1.id] ?? 0)
+        } else if vm.positionsTab.hasDefaultColumns {
+            // Nobody has asked for just these columns: when not all of them fit, the earnings go first, then the diluted cost.
+            func width(_ h: PortfolioPositionsHeaderCellViewModel) -> CGFloat {
+                max(KeelTypography.columnWidth(CGFloat(h.width)), figureRooms.widths[h.id] ?? 0)
             }
-            if all > availW { chosenIndices.remove(at: diluted) }
+            var all = allHeaders.reduce(8 + positionsActionsWidth) { $0 + width($1) }
+            for leaving in PortfolioColumnId.firstToLeave where all > availW {
+                guard let index = allHeaders.firstIndex(where: { $0.columnId == leaving }) else { continue }
+                all -= width(allHeaders[index])
+                chosenIndices.removeAll { $0 == index }
+            }
         }
         positionsFittedColumnIndices = chosenIndices
 
@@ -1114,12 +1134,16 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
         isSyncingTableSelection = true
         defer { isSyncingTableSelection = false }
-        tv.reloadData()
         var selected = tv.selectedRowIndicesInViewModel()
-        tv.keyboardRow = selected.first
+        let first = selected.first
         if portfolioViewModel.activeTab == .positions {
             selected.formUnion(IndexSet(portfolioViewModel.positionsTab.rows.indices.filter { portfolioViewModel.positionsTab.rows[$0].isMultiSelected }))
         }
+        // Rows marked otherwise than the store has them are put right with the next quote.
+        guard !redrawsChangedCells(of: tv) || tv.selectedRowIndexes != selected else { return }
+        placesDrawnAgain = nil
+        tv.reloadData()
+        tv.keyboardRow = first
         if selected.isEmpty {
             if !tv.selectedRowIndexes.isEmpty {
                 tv.deselectAll(nil)
@@ -1127,6 +1151,50 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         } else if tv.selectedRowIndexes != selected {
             tv.selectRowIndexes(selected, byExtendingSelection: false)
         }
+    }
+
+    /// The positions as the table last drew them, with everything beside the cells that says where and how they stand.
+    private var drawnPositions: (rows: [PortfolioPositionsTableRowViewModel], frame: DrawnFrame)?
+
+    /// The cells that the last change drew again; nil when it was the whole table.
+    private(set) var placesDrawnAgain: [CGRect]?
+
+    private struct DrawnFrame: Equatable {
+        let tracks: [ResolvedTrack]
+        let fitted: [Int]
+        let twoLines: IndexSet
+        let dropsPercent: Bool
+        let tableRows: Int
+    }
+
+    /// While quotes come in, only the cells that say something else are drawn again (`A123`); false when more than that has changed.
+    private func redrawsChangedCells(of table: PortfolioCanvasNSTableView) -> Bool {
+        placesDrawnAgain = nil
+        guard portfolioViewModel.activeTab == .positions else {
+            drawnPositions = nil
+            return false
+        }
+        let rows = portfolioViewModel.positionsTab.rows
+        let frame = DrawnFrame(
+            tracks: positionsTracks, fitted: positionsFittedColumnIndices, twoLines: twoLinePositionRows, dropsPercent: positionsDropPercent,
+            tableRows: table.numberOfRows
+        )
+        let before = drawnPositions
+        drawnPositions = (rows, frame)
+        guard let before, before.frame == frame, before.rows.count == rows.count, !rows.isEmpty else { return false }
+        var changed: [CGRect] = []
+        for (index, (old, new)) in zip(before.rows, rows).enumerated() where old != new {
+            // What stands beside the cells is another matter: then the whole table is read again.
+            guard new.differsOnlyInCells(from: old) else { return false }
+            let place = table.rect(ofRow: index)
+            for (order, header) in positionsFittedColumnIndices.enumerated() where header > 0 && positionsTracks.indices.contains(order) {
+                guard new.cells.indices.contains(header - 1), new.cells[header - 1] != old.cells[header - 1] else { continue }
+                changed.append(CGRect(x: positionsTracks[order].x, y: place.minY, width: positionsTracks[order].width, height: place.height))
+            }
+        }
+        changed.forEach { table.setNeedsDisplay($0) }
+        placesDrawnAgain = changed
+        return true
     }
 
     private func syncInlineCellEditor() {
@@ -1882,8 +1950,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     private func walk(by step: Int, isShift: Bool) {
         guard let owner else { return }
         let extends = isShift && tabKind == .positions
-        if extends, owner.onStepMultiSelection?(step) != true { return }
+        // Read before the step: it can load the table anew at once, and the row of the keyboard is the next one then.
         let current = keyboardRow ?? selectedRow
+        if extends, owner.onStepMultiSelection?(step) != true { return }
         var next = current >= 0 ? current + step : (step > 0 ? 0 : numberOfRows - 1)
         while next >= 0, next < numberOfRows {
             if let selection = workspaceSelection(forRow: next) {
@@ -2009,7 +2078,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             guard r.cells.indices.contains(cellIdx) else { return "" }
             let cell = r.cells[cellIdx]
             // A dash is read with its reason.
-            if cell.columnKey == PortfolioColumnId.dilutedCost.rawValue || r.kind == .groupSubtotal, let reason = cell.tooltip {
+            if [PortfolioColumnId.dilutedCost, .earnings].contains(where: { $0.rawValue == cell.columnKey }) || r.kind == .groupSubtotal, let reason = cell.tooltip {
                 return [cell.text, reason].spokenList()
             }
             return cell.text
@@ -2612,7 +2681,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         switch tabKind {
         case .positions:
-            drawPositionsRow(index: row, in: rowRect, owner: owner)
+            drawPositionsRow(index: row, in: rowRect, clip: clipRect, owner: owner)
         case .orders:
             drawOrdersRow(index: row, in: rowRect, owner: owner)
         case .filled:
@@ -2622,7 +2691,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
     }
 
-    private func drawPositionsRow(index: Int, in wholeRow: CGRect, owner: PortfolioTableView) {
+    private func drawPositionsRow(index: Int, in wholeRow: CGRect, clip: CGRect, owner: PortfolioTableView) {
         let rowRect = firstLine(of: wholeRow)
         let posTab = owner.portfolioViewModel.positionsTab
         let theme = owner.theme
@@ -2687,7 +2756,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let tr = owner.positionsTracks[fOrd]
             let cellRect = CGRect(x: tr.x, y: rowRect.minY, width: tr.width, height: rowRect.height)
 
-            if cell.isActivelyEditing {
+            // Of a hundred columns only those in sight cost anything, and of a quote only the cells it changed.
+            if cell.isActivelyEditing || cell.text.isEmpty && !cell.isCellSelected && !cell.hasPendingChange || !cellRect.intersects(clip) || !needsToDraw(cellRect) {
                 continue
             }
 
@@ -2742,7 +2812,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 in: figureRect,
                 font: resolvedCellFont,
                 color: baseFg.withAlphaComponent(alpha),
-                alignment: .right
+                alignment: tr.isNumeric ? .right : .left
             )
         }
 
@@ -2751,16 +2821,24 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let sx = enclosingScrollView?.contentView.bounds.origin.x ?? 0
             let symX = symTrack.x + sx
             if sx > 0 {
-                let maskFill = (r.isSelected || r.isMultiSelected)
-                    ? (theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused)
-                    : theme.background
                 theme.background.setFill()
                 CGRect(x: sx, y: wholeRow.minY, width: symTrack.x + symTrack.width - 4, height: wholeRow.height).fill()
-                KeelDrawing.fillRoundedRect(
-                    CGRect(x: sx + 4, y: wholeRow.minY, width: symTrack.width, height: wholeRow.height),
-                    radius: 7,
-                    color: maskFill
-                )
+                if r.isSelected || r.isMultiSelected {
+                    KeelDrawing.fillRoundedRect(
+                        CGRect(x: sx + 4, y: wholeRow.minY, width: symTrack.width, height: wholeRow.height),
+                        radius: 7,
+                        color: theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused
+                    )
+                }
+                if isHovered, !r.isSelected, !r.isMultiSelected, r.kind != .groupSubtotal {
+                    // The row under the pointer is grey from its first letter on, not only behind the name (A123).
+                    NSGraphicsContext.saveGraphicsState()
+                    NSBezierPath(rect: CGRect(x: sx, y: wholeRow.minY, width: symTrack.x + symTrack.width - 4, height: wholeRow.height)).addClip()
+                    KeelDrawing.fillRoundedRect(
+                        CGRect(x: sx + 4, y: wholeRow.minY, width: symTrack.width + 20, height: wholeRow.height), radius: 7, color: theme.hoverOverlay
+                    )
+                    NSGraphicsContext.restoreGraphicsState()
+                }
             }
 
             let symFont = Self.nameFont(of: r)

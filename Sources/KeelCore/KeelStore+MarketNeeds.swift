@@ -219,6 +219,24 @@ extension KeelStore {
         }
     }
 
+    /// What the columns of the table of positions need beside the quotes, and only for the positions they can say something of (`A123`).
+    private func addColumns(to plan: inout MarketNeedPlan) {
+        guard navigation.portfolioDisplayMode == .list, portfolioState.activeTab == .positions else { return }
+        let columns = portfolioState.columnLayout.visibleColumns
+        let figures = Set(columns.compactMap(\.figures)), needsOwnDetails = columns.contains(where: \.needsOwnDetails)
+        for contract in Set(livePositions.map(\.contract)) {
+            if contract.kind == .option {
+                if needsOwnDetails { plan.add(.contractFacts(contract), to: .portfolio) }
+                continue
+            }
+            let known = market.facts(contract.symbol).value?.contract ?? contract
+            let applying = figures.filter { $0 != .fund || known.kind == .etf }
+            if !applying.isEmpty { plan.add(.columns(known, applying), to: .portfolio) }
+            if columns.contains(.earnings), known.kind == .stock { plan.add(.earnings(contract.symbol), to: .portfolio) }
+            if columns.contains(.borrowFee) { plan.add(.borrowFee(contract.symbol), to: .portfolio) }
+        }
+    }
+
     private func addPortfolio(to plan: inout MarketNeedPlan) {
         // The column of beta-weighted delta and the stress test count in shares of the benchmark.
         plan.add(symbol: PortfolioCalculator.benchmarkSymbol, to: .portfolio)
@@ -231,6 +249,8 @@ extension KeelStore {
                 plan.add(.dailyHistory(benchmark), to: .portfolio)
             }
         }
+
+        addColumns(to: &plan)
 
         guard navigation.portfolioDisplayMode == .gallery else { return }
         let charted: Set<String>

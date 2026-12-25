@@ -200,6 +200,7 @@ public enum KeelFormat: Sendable {
         _ magnitude: Double,
         decimals: Int
     ) -> (isZero: Bool, formatted: String, grouped: String) {
+        if let quick = roundedDigits(of: magnitude, decimals: decimals) { return quick }
         if var source = Decimal(string: String(magnitude), locale: posixLocale), !source.isNaN {
             var rounded = Decimal()
             NSDecimalRound(&rounded, &source, decimals, .plain)
@@ -210,6 +211,51 @@ public enum KeelFormat: Sendable {
         }
         let fallback = String(format: "%.*f", decimals, magnitude)
         return splitAndPadDigits(fallback, decimals: decimals, isZeroHint: nil)
+    }
+
+    /// The same out of the digits that Swift writes, without a `Decimal`: a table of a hundred columns writes thousands of figures a
+    /// second (A123). `nil` for what is written with an exponent.
+    private static func roundedDigits(of magnitude: Double, decimals: Int) -> (isZero: Bool, formatted: String, grouped: String)? {
+        let zero = UInt8(ascii: "0"), nine = UInt8(ascii: "9")
+        let written = Array(String(magnitude).utf8)
+        guard let point = written.firstIndex(of: UInt8(ascii: ".")) else { return nil }
+        var digits: [UInt8] = []
+        digits.reserveCapacity(point + decimals + 1)
+        var roundsUp = false
+        for (place, digit) in written.enumerated() where place != point {
+            guard digit >= zero, digit <= nine else { return nil }
+            if place <= point + decimals { digits.append(digit) }
+            if place == point + decimals + 1 { roundsUp = digit >= UInt8(ascii: "5") }
+        }
+        var whole = point
+        while digits.count < whole + decimals { digits.append(zero) }
+        if roundsUp {
+            var place = digits.count - 1
+            while place >= 0, digits[place] == nine {
+                digits[place] = zero
+                place -= 1
+            }
+            if place >= 0 {
+                digits[place] += 1
+            } else {
+                digits.insert(UInt8(ascii: "1"), at: 0)
+                whole += 1
+            }
+        }
+        var plain: [UInt8] = [], grouped: [UInt8] = []
+        plain.reserveCapacity(digits.count + 1)
+        grouped.reserveCapacity(digits.count + 1 + whole / 3)
+        for (place, digit) in digits.enumerated() {
+            if place == whole {
+                plain.append(UInt8(ascii: "."))
+                grouped.append(UInt8(ascii: "."))
+            } else if place > 0, place < whole, (whole - place).isMultiple(of: 3) {
+                grouped.append(UInt8(ascii: ","))
+            }
+            plain.append(digit)
+            grouped.append(digit)
+        }
+        return (digits.allSatisfy { $0 == zero }, String(decoding: plain, as: UTF8.self), String(decoding: grouped, as: UTF8.self))
     }
 
     private static func splitAndPadDigits(

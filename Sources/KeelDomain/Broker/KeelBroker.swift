@@ -108,6 +108,8 @@ public protocol KeelBroker: Sendable {
     func contractMetadata(for contract: Contract) async throws -> ContractMetadata
     /// The listings whose facts are open: their quotes also bring the figures of an auction and of a fund's value (`A92`).
     func followFigures(of contracts: [Contract]) async
+    /// What the columns of the positions show beside the usual figures of a line, and of which listings (`A123`).
+    func followColumns(_ figures: Set<LineFigures>, of contracts: [Contract]) async
     /// The estimated day of the next earnings of a stock. `nil` when the broker has no way to look for it.
     func nextEarnings(of contract: Contract) async throws -> EarningsSearch?
 
@@ -179,6 +181,7 @@ extension KeelBroker {
     }
 
     public func followFigures(of contracts: [Contract]) async {}
+    public func followColumns(_ figures: Set<LineFigures>, of contracts: [Contract]) async {}
 
     public func nextEarnings(of contract: Contract) async throws -> EarningsSearch? { nil }
 

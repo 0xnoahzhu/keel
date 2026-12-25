@@ -58,7 +58,7 @@ struct UsingTheDilutedCostTests {
     @Test("A click on the head sorts, the dashes stay last in both directions")
     func sorting() async throws {
         try await AppUser.opensKeel { user in
-            #expect(heads(user).starts(with: ["Symbol", "Qty", "Avg cost", "Diluted cost", "Last"]))
+            #expect(heads(user).starts(with: ["Symbol", "Position", "Avg cost", "Diluted cost", "Last"]))
             let list = table(user).positionsTableView
             let column = try #require(list.tableColumns.firstIndex { $0.title == "Diluted cost" })
             let head = Spot.kind(PortfolioStickyHeaderView.self), rect = list.rect(ofColumn: column)
@@ -75,7 +75,7 @@ struct UsingTheDilutedCostTests {
     @Test("Without room the column goes first; when the window is wide again it is back; Columns… hides it and offers it")
     func room() async throws {
         try await AppUser.opensKeel(width: 1_240) { user in
-            #expect(heads(user) == ["Symbol", "Qty", "Avg cost", "Last", "Day P&L", "Unrealized", "Market value", "% Net liq"])
+            #expect(heads(user) == ["Symbol", "Position", "Avg cost", "Last", "Day P&L", "Unrl. P&L", "Value", "% of net liq"])
         }
         try await AppUser.opensKeel { user in
             #expect(heads(user).contains("Diluted cost"))
@@ -90,7 +90,7 @@ struct UsingTheDilutedCostTests {
                 y += 21
                 for item in group.items {
                     if item.id == .dilutedCost { break groups }
-                    y += 21
+                    y += 27
                 }
             }
             try await user.click(line(y + 10, fromRight: 14, of: "AddableColumnsDocumentView", user))

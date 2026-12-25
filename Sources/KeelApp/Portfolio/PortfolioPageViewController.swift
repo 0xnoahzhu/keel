@@ -12,7 +12,7 @@ import KeelUI
 /// - `WhatIfStressView` (`−20%..+20%` beta-weighted & Black-Scholes P&L stress curve + top contributors + margin after)
 /// - `PortfolioTableView` (`Positions`, `Orders`, `Filled`, `Cancelled` `NSTableView`s with `> 4 pt` column drag, `<= 640 pt` resize, hover row freeze, cell pencil-edit, two-step `Cancel All`)
 /// - `PortfolioGalleryView` (4-tab multi-column tile gallery with day sparklines, level strips, and Finder-order keyboard walk)
-/// - `ColumnChooserPopover` (`520 pt` two-column chooser with `KeelReorderController` drag + `⌥↑`/`⌥↓` + Undo)
+/// - `ColumnChooserPopover` (`600 pt` two-column chooser with `KeelReorderController` drag + `⌥↑`/`⌥↓` + Undo)
 /// - `ModifyOrderPopover` (`280 pt` `MODK`-driven inline popover handing off to Order Review)
 /// - `CancelOrderAlert` (zero default Return button per `LIQUID-GLASS-RULES.md` R5)
 @MainActor
@@ -892,9 +892,12 @@ public final class PortfolioPageViewController: NSViewController {
                     ?? CGRect(x: 920, y: 100, width: 140, height: 64)
                 _ = marginOutlookPopover.place(at: anchor, within: hostBounds)
             } else if isColumnsPop {
+                // It opens without the word that was looked for the last time.
+                if columnChooserPopover.superview == nil { columnChooserPopover.searchText = "" }
                 attach(columnChooserPopover)
-                let anchor = resolvedAnchorRect(from: pop?.anchor, in: host)
-                    ?? tableView.columnsButtonAnchorRect(in: host)
+                // Where the button stands now: a note above the table that goes away moves it (A123).
+                let button = tableView.columnsButtonAnchorRect(in: host)
+                let anchor = button.isEmpty ? resolvedAnchorRect(from: pop?.anchor, in: host) ?? button : button
                 _ = columnChooserPopover.place(at: anchor, within: hostBounds)
             } else if isModifyPop {
                 attach(modifyOrderPopover)

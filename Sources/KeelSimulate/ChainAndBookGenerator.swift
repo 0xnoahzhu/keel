@@ -485,7 +485,7 @@ public enum ChainAndBookGenerator: Sendable {
                 volume: side.volume,
                 openInterest: side.openInterest,
                 optionImpliedVolatility: side.impliedVolatility,
-                greeks: greeks,
+                greeks: greeks.with(presentValueOfDividends: 0),
                 feedKind: spec.feedKind,
                 lastTradeTimestamp: asOfTimestamp
             ).with(QuoteExtras(venues: QuoteVenues(bid: ["CBOE"], ask: ["CBOE"])))
@@ -532,7 +532,7 @@ public enum ChainAndBookGenerator: Sendable {
                 volume: side.volume,
                 openInterest: side.openInterest,
                 optionImpliedVolatility: side.impliedVolatility,
-                greeks: greeks,
+                greeks: greeks.with(presentValueOfDividends: 0),
                 feedKind: spec.feedKind,
                 lastTradeTimestamp: timestamp
             ).with(QuoteExtras(venues: QuoteVenues(bid: ["CBOE"], ask: ["CBOE"])))

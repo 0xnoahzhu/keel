@@ -50,6 +50,11 @@ struct UsingChartsTests {
             try await user.click(.row("AAPL", in: PortfolioTableView.self))
             await user.press(.down, .shift)
             #expect(user.selectedRows() == [1, 2])
+            await user.press(.down, .shift)
+            #expect(user.selectedRows() == [1, 2, 3])
+            await user.press(.up, .shift)
+            #expect(user.selectedRows() == [1, 2])
+            #expect(user.store.multiSelectedPositionIds == ["AAPL", "MSFT"])
         }
     }
 

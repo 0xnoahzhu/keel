@@ -449,6 +449,8 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
     public internal(set) var dividend: DividendInfo?
     public internal(set) var earnings: EarningsEstimate?
     public let proxyETFSymbol: String?
+    /// Local symbol, class, stock type and last hour, as soon as the details of the contract have come (`A123`).
+    public internal(set) var particulars: ContractParticulars?
 
     public init(
         conId: Int? = nil,
@@ -552,6 +554,7 @@ public struct Contract: Sendable, Hashable, Codable, Identifiable {
             earnings: try container.decodeIfPresent(EarningsEstimate.self, forKey: .earnings),
             proxyETFSymbol: try container.decodeIfPresent(String.self, forKey: .proxyETFSymbol)
         )
+        particulars = try container.decodeIfPresent(ContractParticulars.self, forKey: .particulars)
     }
 
     /// Stable canonical identifier usable across collections and storage keys.

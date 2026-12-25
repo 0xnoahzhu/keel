@@ -1345,7 +1345,13 @@ public enum BarGenerator: Sendable {
             lastTradeTimestamp: timestamp,
             optionVolumeToday: optionVolume?.today,
             optionVolumeAverage: optionVolume?.average
-        ).with(QuoteExtras(venues: S.kind == .index ? nil : ChainAndBookGenerator.venues(symbol: normalized, tick: k)))
+        ).with(QuoteExtras(
+            venues: S.kind == .index ? nil : ChainAndBookGenerator.venues(symbol: normalized, tick: k),
+            statistics: SimulatedStatistics.statistics(
+                of: normalized, kind: S.kind, last: last, week52: w52.map { ($0.low, $0.high) }, volume: volume,
+                averageVolume: S.averageVolume > 0 ? S.averageVolume : nil, optionVolume: optionVolume?.today, nav: indicativeNAV
+            )
+        ))
         return quoteCache.withLock { state in
             if k == 0 {
                 if let existing = state.tickZero[normalized] {

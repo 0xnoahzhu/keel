@@ -261,6 +261,8 @@ public actor IBBroker: KeelBroker {
     var lateCandles: Set<Int32> = []
     /// The listings whose facts are open: their lines carry more.
     var symbolsWithOpenFacts: Set<String> = []
+    /// What the columns of the positions show of a listing (`A123`).
+    var columnFigures: [String: Set<LineFigures>] = [:]
     /// This Gateway does not know a tick of an auction or of a fund's value. Nobody asks for them again.
     var hasRefusedFigures = false
     /// The searches for the dates of earnings that run, and those that wait.

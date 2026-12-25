@@ -2541,7 +2541,8 @@ extension KeelStore {
             rows: currentPortfolioPositionRows(),
             filter: portfolioState.assetFilter,
             sort: isWhatIfOpen ? nil : portfolioState.sort,
-            heldGroupOrder: nil
+            heldGroupOrder: nil,
+            valueOf: columnValue
         )
         return projection.rows.map(\.id)
     }
@@ -2592,7 +2593,8 @@ extension KeelStore {
                     rows: currentPortfolioPositionRows(),
                     filter: portfolioState.assetFilter,
                     sort: portfolioState.sort,
-                    heldGroupOrder: nil
+                    heldGroupOrder: nil,
+                    valueOf: columnValue
                 )
                 return projection.groups.compactMap { grp in
                     let main = grp.rows.first(where: { $0.position.contract.kind != .option }) ?? grp.rows.first

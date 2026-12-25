@@ -66,10 +66,9 @@ struct SmallThingsAfterTheProofTests {
     func noteNamesTheColumn() {
         let engine = EngineText(localizer: Self.chinese, now: Fixture.now)
         for column in PortfolioColumnId.allCases {
-            // `IV` stays as it is: the list of the stocks, whose notes say the same, has it over its column in both languages.
-            let head = column == .impliedVolatility ? "IV" : column.localizedLabel(using: Self.chinese)
+            let head = column.localizedLabel(using: Self.chinese)
             for note in ["Moved \(column.label).", "\(column.label) is hidden.", "\(column.label) is 88 px wide."] {
-                #expect(engine.note(note).contains(head), "\(engine.note(note)) lacks \(head)")
+                #expect(engine.columnNote(note).contains(head), "\(engine.columnNote(note)) lacks \(head)")
             }
         }
     }

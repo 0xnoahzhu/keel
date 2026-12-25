@@ -16,10 +16,12 @@ extension MarketHub {
     func reconcileOpenListings() {
         var figures: [String: Contract] = [:]
         var earnings: Set<String> = []
+        var columns: [String: (contract: Contract, figures: Set<LineFigures>)] = [:]
         for need in needsBySurface.values.joined() {
             switch need {
             case .figures(let contract): figures[contract.id] = contract
             case .earnings(let symbol): earnings.insert(SymbolDirectory.normalizeSymbol(symbol))
+            case .columns(let contract, let wanted): columns[contract.id] = (contract, (columns[contract.id]?.figures ?? []).union(wanted))
             default: break
             }
         }
@@ -27,6 +29,14 @@ extension MarketHub {
             followedFigures = Set(figures.keys)
             let contracts = figures.values.sorted { $0.id < $1.id }
             track { [broker] in await broker.followFigures(of: contracts) }
+        }
+        let shown = columns.mapValues(\.figures)
+        if shown != followedColumns {
+            followedColumns = shown
+            // The columns are the same for every position: what does not apply to one, the broker leaves out.
+            let figures = shown.values.reduce(into: Set<LineFigures>()) { $0.formUnion($1) }
+            let contracts = columns.values.map(\.contract).sorted { $0.id < $1.id }
+            track { [broker] in await broker.followColumns(figures, of: contracts) }
         }
         for (symbol, search) in earningsSearches where !earnings.contains(symbol) {
             search.cancel()
@@ -98,9 +108,15 @@ extension MarketHub {
         }
     }
 
-    /// The stocks whose facts are open in front of the person. What it costs to borrow a stock stands nowhere else.
+    /// The stocks whose facts are open in front of the person, and those whose borrow fee stands in a column. It is shown nowhere else.
     var symbolsShowingFee: Set<String> {
-        Set(needsBySurface.values.joined().compactMap { if case .figures(let contract) = $0 { contract.symbol } else { nil } })
+        Set(needsBySurface.values.joined().compactMap { need -> String? in
+            switch need {
+            case .figures(let contract): contract.symbol
+            case .borrowFee(let symbol): SymbolDirectory.normalizeSymbol(symbol)
+            default: nil
+            }
+        })
     }
 
     /// The borrow fee was put off: the facts are asked for again after a while, as long as somebody reads them. One timer serves all
@@ -123,6 +139,7 @@ extension MarketHub {
         earningsSearches.values.forEach { $0.cancel() }
         earningsSearches = [:]
         followedFigures = []
+        followedColumns = [:]
         lateFactsTask?.cancel()
         lateFactsTask = nil
         openFactsTask?.cancel()

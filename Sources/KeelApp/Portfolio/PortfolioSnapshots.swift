@@ -75,21 +75,17 @@ public enum PortfolioSnapshots {
                 ctx.store.toggleMarginOutlookPopover()
             }
         },
-        SnapshotCase(name: "portfolio-columns") { ctx in
-            let pvc = ctx.windowController.portfolioPageViewController
-            pvc.isQuickLookHintVisible = false
+        SnapshotCase(name: "portfolio-columns") { ctx in openColumns(ctx) },
+        SnapshotCase(name: "portfolio-columns-search") { ctx in
+            openColumns(ctx)
             ctx.windowController.syncFromStore()
-            ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
-            let rootRect = pvc.tableView.columnsButtonAnchorRect(in: ctx.windowController.workspaceRootView)
-            ctx.store.togglePortfolioColumnChooser(
-                anchor: OverlayAnchorRect(
-                    x: Double(rootRect.origin.x),
-                    y: Double(rootRect.origin.y),
-                    width: Double(rootRect.width),
-                    height: Double(rootRect.height)
-                )
-            )
+            ctx.windowController.portfolioPageViewController.columnChooserPopover.searchText = "div"
         },
+        SnapshotCase(name: "portfolio-table-quote", size: wide) { ctx in await showColumns(of: [.quote], ctx) },
+        SnapshotCase(name: "portfolio-table-statistics", size: wide) { ctx in await showColumns(of: [.statistics], ctx) },
+        SnapshotCase(name: "portfolio-table-options", size: wide) { ctx in await showColumns(of: [.options, .fund, .shortSelling], ctx) },
+        SnapshotCase(name: "portfolio-table-contract", size: wide) { ctx in await showColumns(of: [.contract, .risk], ctx) },
+        SnapshotCase(name: "portfolio-table-money", size: wide) { ctx in await showColumns(of: [.position, .dividends], ctx) },
         SnapshotCase(name: "portfolio-modify-popover") { ctx in
             let pvc = ctx.windowController.portfolioPageViewController
             pvc.isQuickLookHintVisible = false
@@ -247,5 +243,31 @@ extension PortfolioSnapshots {
             account: sample.account, period: sample.period, generatedAt: sample.generatedAt, trades: sample.trades
         ))
         ctx.store.setSelection(.position(id: "NVDA"))
+    }
+
+    /// Wide enough for the columns of a whole group (`A123`).
+    private static let wide = CGSize(width: 2_200, height: 760)
+
+    @MainActor
+    private static func openColumns(_ ctx: SnapshotContext) {
+        let pvc = ctx.windowController.portfolioPageViewController
+        pvc.isQuickLookHintVisible = false
+        ctx.windowController.syncFromStore()
+        ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
+        let place = pvc.tableView.columnsButtonAnchorRect(in: ctx.windowController.workspaceRootView)
+        ctx.store.togglePortfolioColumnChooser(
+            anchor: OverlayAnchorRect(x: Double(place.minX), y: Double(place.minY), width: Double(place.width), height: Double(place.height))
+        )
+    }
+
+    /// Symbol and every column of `groups`.
+    @MainActor
+    private static func showColumns(of groups: Set<PortfolioColumnGroup>, _ ctx: SnapshotContext) async {
+        ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
+        for column in PortfolioColumnId.allCases where column != .symbol {
+            await ctx.store.setPortfolioColumnVisible(column, isVisible: groups.contains(column.group))
+        }
+        await ctx.store.market.settled()
+        await ctx.store.dismissInlineNote(in: .columns)
     }
 }

@@ -1067,7 +1067,7 @@ public struct TradingPhrases: Sendable, Hashable {
                         Template(key: key, pieces: pieces, literalLength: pieces.reduce(0) { $0 + $1.count })
                     )
                 }
-            } else if key.hasPrefix("portfolio.col."), columnLabels.contains(text), book.exact[text] == nil {
+            } else if key.hasPrefix("portfolio.column."), parts.count == 3, columnLabels.contains(text), book.exact[text] == nil {
                 // `Moved Diluted cost.`: a note names a column as the head of the table does (A111).
                 book.exact[text] = key
             }

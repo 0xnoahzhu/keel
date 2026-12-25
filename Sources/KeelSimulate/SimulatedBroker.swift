@@ -3865,7 +3865,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     lastTradeTimestamp: base.lastTradeTimestamp,
                     optionVolumeToday: base.optionVolumeToday,
                     optionVolumeAverage: base.optionVolumeAverage
-                )
+                ).with(base.extras)
             }
         }
 
@@ -3912,7 +3912,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             lastTradeTimestamp: base.lastTradeTimestamp,
             optionVolumeToday: base.optionVolumeToday,
             optionVolumeAverage: base.optionVolumeAverage
-        )
+        ).with(base.extras)
     }
 
     /// The change of the initial margin: what the opened part needs, less what the closed part sets free.

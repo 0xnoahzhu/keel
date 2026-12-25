@@ -289,6 +289,10 @@ public enum MarketNeed: Sendable {
     case figures(Contract)
     /// The estimated day of the next earnings of a stock.
     case earnings(String)
+    /// What the columns of the positions show of `Contract` beside the usual figures of its line (`A123`).
+    case columns(Contract, Set<LineFigures>)
+    /// What it costs to borrow a stock, while a column shows it.
+    case borrowFee(String)
 
     // MARK: - Ergonomic Factories
 
@@ -376,8 +380,10 @@ extension MarketNeed: Equatable {
             return true
         case (.figures(let a), .figures(let b)):
             return a.id == b.id
-        case (.earnings(let a), .earnings(let b)):
+        case (.earnings(let a), .earnings(let b)), (.borrowFee(let a), .borrowFee(let b)):
             return Self.cleanSymbol(a) == Self.cleanSymbol(b)
+        case (.columns(let a, let figuresA), .columns(let b, let figuresB)):
+            return a.id == b.id && figuresA == figuresB
         default:
             return false
         }
@@ -461,6 +467,13 @@ extension MarketNeed: Hashable {
             hasher.combine(c.id)
         case .earnings(let sym):
             hasher.combine(17)
+            hasher.combine(Self.cleanSymbol(sym))
+        case .columns(let c, let figures):
+            hasher.combine(18)
+            hasher.combine(c.id)
+            hasher.combine(figures)
+        case .borrowFee(let sym):
+            hasher.combine(19)
             hasher.combine(Self.cleanSymbol(sym))
         }
     }

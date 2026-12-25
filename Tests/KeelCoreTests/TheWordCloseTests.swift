@@ -29,6 +29,7 @@ struct TheWordCloseTests {
     private static let looked: [String: String] = [
         "session.closed": "market", "strip.closedTag": "market", "peek.fact.w.closed": "market", "quote.close": "price",
         "portfolio.action.close": "position", "portfolio.priceCell.atClose": "price",
+        "portfolio.column.prev": "price", "portfolio.cell.closed": "market",
         "ticket.typeGroup.auction": "auction", "ticket.type.limitOnClose": "order",
         "ticket.what.limitOnClose": "order", "ticket.fact.footClose": "auction",
         "ticket.fact.footLimitOnClose": "order", "peek.fact.t.wordLimitOnClose": "order",

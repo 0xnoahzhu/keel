@@ -43,6 +43,9 @@ extension IBBroker {
         var auctionImbalance: Int?
         var regulatoryImbalance: Int?
         var indicativeValue: Double?
+        /// What the columns of the positions count (`A123`), and what the line was asked for beside its usual ticks because of them.
+        var statistics = QuoteStatistics()
+        var columnFigures: Set<LineFigures> = []
         var direction = 0
         var hasAskedForDelayed = false
         /// A price has come since the line was refused last.
@@ -64,6 +67,8 @@ extension IBBroker {
         /// The figures of an auction and of a fund's value are of now or they are none.
         mutating func forgetFigures() {
             (auctionShares, auctionPrice, auctionImbalance, regulatoryImbalance, indicativeValue) = (nil, nil, nil, nil, nil)
+            (statistics.navHigh, statistics.navLow, statistics.tradesPerMinute, statistics.volumePerMinute) = (nil, nil, nil, nil)
+            (statistics.volume3Minutes, statistics.volume5Minutes, statistics.volume10Minutes) = (nil, nil, nil)
         }
     }
 
@@ -300,6 +305,7 @@ extension IBBroker {
         quoteLines[id]?.held = []
         quoteLines[id]?.hasLine = true
         quoteLines[id]?.hasFigures = false
+        quoteLines[id]?.columnFigures = []
         quoteLines[id]?.forgetFigures()
         quoteLines[id]?.hasAskedForDelayed = false
         quoteLines[id]?.hasBidOrAsk = false
@@ -333,6 +339,8 @@ extension IBBroker {
                 quoteLines[id]?.venueCode = twin.venueCode
                 quoteLines[id]?.dividend = twin.dividend
                 quoteLines[id]?.hasFigures = twin.hasFigures
+                quoteLines[id]?.statistics = twin.statistics
+                quoteLines[id]?.columnFigures = twin.columnFigures
                 quoteLines[id]?.hasLine = twin.hasLine
                 quoteLines[id]?.target = target
                 if twin.published != nil { publishQuote(id) }
@@ -434,7 +442,7 @@ extension IBBroker {
                     quoteLines[id]?.hasBidOrAsk = false
                     // What was asked for over the line before, and has not come again, counts no more.
                     quoteLines[id]?.forgetFigures()
-                    if symbolsWithOpenFacts.contains(target.symbol) { Task { [weak self] in await self?.widenQuote(id) } }
+                    if symbolsWithOpenFacts.contains(target.symbol) || columnFigures[target.symbol] != nil { Task { [weak self] in await self?.widenQuote(id) } }
                 }
                 if had != hasLine { hub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: hasLine)) }
             }
@@ -577,6 +585,12 @@ extension IBBroker {
             switch tick.tickKind {
             case .high52Week: line.week52High = tick.price
             case .low52Week: line.week52Low = tick.price
+            case .high26Week: line.statistics.week26High = Self.said(tick.price)
+            case .low26Week: line.statistics.week26Low = Self.said(tick.price)
+            case .high13Week: line.statistics.week13High = Self.said(tick.price)
+            case .low13Week: line.statistics.week13Low = Self.said(tick.price)
+            case .etfNavHigh: line.statistics.navHigh = Self.said(tick.price)
+            case .etfNavLow: line.statistics.navLow = Self.said(tick.price)
             case .auctionPrice: line.auctionPrice = tick.price
             case .etfNavLast, .etfFrozenNavLast: line.indicativeValue = tick.price.flatMap { $0 > 0 ? $0 : nil }
             default: return false
@@ -591,6 +605,11 @@ extension IBBroker {
             // IB sends the figures of calls and puts together: on an option only its own side counts.
             case .optionCallOpenInterest where line.contract.option?.right == .call: line.openInterest = size
             case .optionPutOpenInterest where line.contract.option?.right == .put: line.openInterest = size
+            case .optionCallOpenInterest where line.contract.kind != .option: line.statistics.callOpenInterest = size
+            case .optionPutOpenInterest where line.contract.kind != .option: line.statistics.putOpenInterest = size
+            case .shortTermVolume3Min: line.statistics.volume3Minutes = size
+            case .shortTermVolume5Min: line.statistics.volume5Minutes = size
+            case .shortTermVolume10Min: line.statistics.volume10Minutes = size
             // On the line of an option they would be the volume of that contract, which comes as its volume.
             case .optionCallVolume where line.contract.kind != .option: line.callOptionVolume = size
             case .optionPutVolume where line.contract.kind != .option: line.putOptionVolume = size
@@ -602,6 +621,9 @@ extension IBBroker {
             case .shortable: line.shortableLevel = tick.value
             case .optionImpliedVol where line.contract.kind != .option: line.impliedVolatility = tick.value
             case .optionHistoricalVol, .rtHistoricalVol: line.historicalVolatility = tick.value
+            case .tradeCount: line.statistics.trades = tick.value.flatMap { $0 >= 0 && $0 < 1e12 ? Int($0) : nil }
+            case .tradeRate: line.statistics.tradesPerMinute = tick.value.flatMap { $0 >= 0 ? $0 : nil }
+            case .volumeRate: line.statistics.volumePerMinute = tick.value.flatMap { $0 >= 0 ? $0 : nil }
             default: return false
             }
         case .tickString(let tick):
@@ -626,11 +648,14 @@ extension IBBroker {
         return true
     }
 
+    /// IBKR writes -1 or 0 where there is no price.
+    private static func said(_ price: Double?) -> Double? { price.flatMap { $0 > 0 ? $0 : nil } }
+
     static func greeks(_ tick: IBTickOptionComputationEvent) -> OptionGreeks {
         OptionGreeks(
             impliedVolatility: tick.impliedVol, delta: tick.delta, gamma: tick.gamma, theta: tick.theta, vega: tick.vega,
             optionPrice: tick.optPrice, underlyingPrice: tick.undPrice
-        )
+        ).with(presentValueOfDividends: tick.pvDividend)
     }
 
     /// Without a subscription IB gives delayed data when it is asked for it (`354`, `10168`, `10089`). The type counts for every request after

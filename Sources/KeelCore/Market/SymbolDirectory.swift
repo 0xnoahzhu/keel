@@ -438,7 +438,7 @@ public final class SymbolDirectory {
             earnings: metadata.earnings ?? contract.earnings,
             proxyETFSymbol: contract.proxyETFSymbol
         )
-        return rebuilt ?? contract
+        return rebuilt?.with(contract.particulars) ?? contract
     }
 
     private static func mergeContract(existing: Contract, incoming: Contract) -> Contract {
@@ -463,6 +463,6 @@ public final class SymbolDirectory {
             earnings: incoming.earnings ?? existing.earnings,
             proxyETFSymbol: incoming.proxyETFSymbol ?? existing.proxyETFSymbol
         )
-        return rebuilt ?? incoming
+        return rebuilt?.with(incoming.particulars ?? existing.particulars) ?? incoming
     }
 }

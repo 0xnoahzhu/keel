@@ -448,11 +448,8 @@ struct EverySentenceTests {
         """,
         // Help of the account figures: the page and the preview take it from keys of their own.
         """
-        Against SPY, computed by Keel from IB daily bars; IB Gateway has no beta
         Day trades left
         IB is resetting account values
-        IB sends no margin per position: Keel estimates it (25% of a stock, 20% of the underlying for a short option)
-        The position’s delta in SPY shares, weighted by beta. Beta is computed by Keel from IB daily bars; IB Gateway has no beta
         """,
         // Found again by its parts, or by a longer sentence, in words that change.
         """

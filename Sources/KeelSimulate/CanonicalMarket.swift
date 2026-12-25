@@ -773,7 +773,7 @@ public enum CanonicalMarket: Sendable {
             dividend: spec.dividend,
             earnings: spec.earnings,
             proxyETFSymbol: spec.proxySymbol
-        )
+        ).with(SimulatedStatistics.particulars(of: spec.symbol, kind: spec.kind))
     }
 
     /// Full `ContractMetadata` including 52-week range, 30-day historical volatility, `PriceIncrementRule`, and `SOXL` ineligibility notice (`KeelBroker.contractMetadata`).
@@ -819,7 +819,7 @@ public enum CanonicalMarket: Sendable {
                     enrichedContract = inputContract
                 }
                 return ContractMetadata(
-                    contract: enrichedContract,
+                    contract: enrichedContract.with(SimulatedStatistics.particulars(of: opt, underlying: underlyingSpec.symbol)),
                     timeZoneId: "America/New_York",
                     tradingHours: resolvedTradingHours,
                     liquidHours: resolvedLiquidHours,

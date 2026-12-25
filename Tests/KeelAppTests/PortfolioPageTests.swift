@@ -180,14 +180,14 @@ struct PortfolioPageTests {
         await store.resetPortfolioColumnWidth(.last)
         #expect(store.portfolioState.columnLayout.width(for: .last) == defaultLastW)
 
-        // 6. ColumnChooserPopover (520 pt two-column chooser, >= 4 pt reorder controller, show/hide, Reset to Default)
+        // 6. ColumnChooserPopover (600 pt two-column chooser, >= 4 pt reorder controller, show/hide, Reset to Default)
         let colAnchor = pvc.tableView.columnsButtonAnchorRect(in: pvc.tableView)
         pvc.tableView.onToggleColumnsPopover?(colAnchor)
         winCtrl.syncFromStore()
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
         #expect(store.overlays.popover?.id == PortfolioColumnChooserViewModel.popoverId)
         #expect(pvc.columnChooserPopover.superview === winCtrl.workspaceRootView)
-        #expect(abs(pvc.columnChooserPopover.preferredBodySize.width - 520) < 1)
+        #expect(abs(pvc.columnChooserPopover.preferredBodySize.width - 600) < 1)
         #expect(pvc.columnChooserPopover.reorderController.dragThreshold == 4.0)
 
         await store.setPortfolioColumnVisible(.beta, isVisible: true)
@@ -429,7 +429,7 @@ struct PortfolioPageTests {
         await store.shutdown()
 
         // 4. All 14 A02 PortfolioSnapshots, the one of A14, the one of A18, the three of A42 that are not of the page History, the one of G01, the one of G05 and the four of A58 are registered and sample A02 cases render valid Light & Dark PNGs
-        #expect(PortfolioSnapshots.cases.count == 25)
+        #expect(PortfolioSnapshots.cases.count == 31)
         // A59: the pictures of the old tab went, the page has its own, with the two of A62.
         #expect(HistorySnapshots.cases.count == 11 && HistorySnapshots.cases.contains { $0.name == "history-other-account-line" })
         #expect(PortfolioSnapshots.cases.contains { $0.name == "portfolio-peek-narrow" })

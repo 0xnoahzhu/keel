@@ -84,6 +84,18 @@ struct SimulatedAccountBook: Sendable {
             )
             holdingKeyOrder.append(key)
         }
+        // A test market can also hold what the canonical day does not: bought long ago at a price of 100 (A123).
+        let seeded = Set(CanonicalMarket.rawPositions.filter { !$0.isOption }.map(\.symbol))
+        for (symbol, quantity) in (isLive ? [:] : held).sorted(by: { $0.key < $1.key }) where !seeded.contains(symbol) {
+            guard let instrument = CanonicalMarket.contract(for: symbol) else { continue }
+            let key = SimulatedSubscriptionTracker.subscriptionKey(for: instrument)
+            holdingsByKey[key] = SessionPositionEntry(
+                id: symbol, contract: instrument, seedCanonicalDayPnL: nil, seedCanonicalMark: nil, seedPreviousClose: nil,
+                seedInitialRealized: nil, isCanonicalHeldTSLAPut: false, quantity: quantity, averagePrice: 100, deltaUnitsToday: 0,
+                deltaCostToday: 0, sessionRealizedPnL: 0, wasTouchedThisSession: false
+            )
+            holdingKeyOrder.append(key)
+        }
         bookSeedMargins()
         guard !isLive, let bought = longExpiry?.held else { return }
         // Paid in full: the margin of the account is the one of the canonical day.

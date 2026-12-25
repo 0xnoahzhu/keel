@@ -36,7 +36,7 @@ struct UsingSumsWithGapsTests {
         try await AppUser.opensKeel(settings: KeelSettings(textSize: textSize)) { user in
             let table = user.controller.portfolioPageViewController.tableView
             let footer = try #require(user.sight.views(of: PortfolioStickyFooterView.self).first)
-            #expect(footer.accessibilityLabel()?.contains("Market value 486,") == true, "\(footer.accessibilityLabel() ?? "nothing")")
+            #expect(footer.accessibilityLabel()?.contains("Value 486,") == true, "\(footer.accessibilityLabel() ?? "nothing")")
             #expect(footer.accessibilityLabel()?.contains(Self.words) == false)
 
             table.portfolioViewModel = try marked(table.portfolioViewModel)
@@ -58,7 +58,7 @@ struct UsingSumsWithGapsTests {
                 footer.mouseMoved(with: event)
             }
             let list = table.positionsTableView
-            let column = try #require(list.tableColumns.firstIndex { $0.title == "Market value" })
+            let column = try #require(list.tableColumns.firstIndex { $0.title == "Value" })
             try point(at: list.rect(ofColumn: column).midX)
             #expect(footer.toolTip == Self.words)
             try point(at: 20)

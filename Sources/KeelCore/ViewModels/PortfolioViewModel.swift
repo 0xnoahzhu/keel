@@ -23,55 +23,6 @@ public enum PortfolioTabId: String, Sendable, Hashable, Codable, CaseIterable, I
     }
 }
 
-extension PortfolioColumnId {
-    public func localizedLabel(using localizer: Localizer) -> String {
-        switch self {
-        case .symbol: return localizer.string("portfolio.col.symbol")
-        case .quantity: return localizer.string("portfolio.col.qty")
-        case .averageCost: return localizer.string("portfolio.col.avgCost")
-        case .dilutedCost: return localizer.string("portfolio.col.dilutedCost")
-        case .last: return localizer.string("portfolio.col.last")
-        case .dayPnL: return localizer.string("portfolio.col.dayPnL")
-        case .unrealized: return localizer.string("portfolio.col.unrealized")
-        case .marketValue: return localizer.string("portfolio.col.marketValue")
-        case .percentOfNetLiq: return localizer.string("portfolio.col.percentNetLiq")
-        case .costBasis: return localizer.string("portfolio.col.costBasis")
-        case .bid: return localizer.string("portfolio.col.bid")
-        case .ask: return localizer.string("portfolio.col.ask")
-        case .dayRange: return localizer.string("portfolio.col.dayRange")
-        case .volume: return localizer.string("portfolio.col.volume")
-        case .realizedToday: return localizer.string("portfolio.col.realizedToday")
-        case .betaWeightedDelta: return localizer.string("portfolio.col.betaWeightedDelta")
-        case .beta: return localizer.string("portfolio.col.beta")
-        case .delta: return localizer.string("portfolio.col.delta")
-        case .gamma: return localizer.string("portfolio.col.gamma")
-        case .theta: return localizer.string("portfolio.col.theta")
-        case .vega: return localizer.string("portfolio.col.vega")
-        case .maintenanceMargin: return localizer.string("portfolio.col.maintMargin")
-        case .daysToExpiry: return localizer.string("portfolio.col.daysToExpiry")
-        case .impliedVolatility: return localizer.string("portfolio.col.impliedVol")
-        }
-    }
-}
-
-extension PortfolioColumnId {
-    /// What the column means, where its name does not say it.
-    func helpText(using localizer: Localizer) -> String? {
-        self == .dilutedCost ? localizer.string("portfolio.col.dilutedCost.tip") : provenanceHelpText
-    }
-}
-
-extension PortfolioColumnGroup {
-    public func localizedTitle(using localizer: Localizer) -> String {
-        switch self {
-        case .position: return localizer.string("portfolio.colGroup.position")
-        case .price: return localizer.string("portfolio.colGroup.price")
-        case .pnl: return localizer.string("portfolio.colGroup.pnl")
-        case .risk: return localizer.string("portfolio.colGroup.risk")
-        }
-    }
-}
-
 /// Inline pencil-editable columns on a `Positions` row (`portfolio.js` `EDIT` + `qty`).
 public enum PortfolioEditableCellColumn: String, Sendable, Hashable, Codable, CaseIterable {
     case quantity = "qty"
@@ -530,6 +481,17 @@ public struct PortfolioPositionsTableRowViewModel: Sendable, Hashable, Codable, 
     public let cells: [PortfolioPositionCellViewModel]
     public let hoverActions: [PortfolioActionButtonViewModel]
     public let contextMenuItems: [ContextMenuItemSpec]
+
+    /// Both rows are the same but for the figures in their columns.
+    public func differsOnlyInCells(from other: Self) -> Bool {
+        id == other.id && kind == other.kind && positionId == other.positionId && orderId == other.orderId && draftKey == other.draftKey
+            && underlyingSymbol == other.underlyingSymbol && symbolTitle == other.symbolTitle && subtitleName == other.subtitleName
+            && isChildOfMultiRowGroup == other.isChildOfMultiRowGroup && isSelected == other.isSelected
+            && isMultiSelected == other.isMultiSelected && isDelayed == other.isDelayed && workingOrderChipText == other.workingOrderChipText
+            && workingOrderMoreBadge == other.workingOrderMoreBadge && workingOrderChipTooltip == other.workingOrderChipTooltip
+            && exerciseText == other.exerciseText && isAdjusted == other.isAdjusted && primaryWorkingOrderId == other.primaryWorkingOrderId
+            && cells.count == other.cells.count && hoverActions == other.hoverActions && contextMenuItems == other.contextMenuItems
+    }
 }
 
 /// Column Chooser popover (`popover id: "portfolio.columns"`).
@@ -539,6 +501,7 @@ public struct PortfolioColumnChooserRowViewModel: Sendable, Hashable, Codable, I
     public let label: String
     public let isPinnedFirst: Bool
     public let canHideAndMove: Bool
+    public let tooltip: String?
 }
 
 public struct PortfolioColumnChooserGroupViewModel: Sendable, Hashable, Codable, Identifiable {
@@ -562,6 +525,22 @@ public struct PortfolioColumnChooserViewModel: Sendable, Hashable, Codable {
     public let isDefault: Bool
     public let resetButtonTitle: String
     public let inlineNote: InlineNote?
+
+    /// The columns that `text` finds by name or help among those that can be added, and what to say when there are none.
+    public func found(_ text: String, localizer: Localizer) -> (groups: [PortfolioColumnChooserGroupViewModel], message: String?) {
+        let find = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        func fits(_ label: String, _ help: String?) -> Bool {
+            find.isEmpty || label.localizedCaseInsensitiveContains(find) || help?.localizedCaseInsensitiveContains(find) == true
+        }
+        let groups = addableGroups.compactMap { group -> PortfolioColumnChooserGroupViewModel? in
+            let items = group.items.filter { fits($0.label, $0.tooltip) }
+            return items.isEmpty ? nil : PortfolioColumnChooserGroupViewModel(id: group.id, title: group.title, items: items)
+        }
+        guard groups.isEmpty else { return (groups, nil) }
+        if find.isEmpty { return ([], localizer.string("portfolio.chooser.everyColumnShown")) }
+        let shown = shownColumns.first { fits($0.label, $0.tooltip) }
+        return ([], shown.map { localizer.format("portfolio.columns.already", $0.label) } ?? localizer.string("portfolio.columns.none"))
+    }
 }
 
 public struct PortfolioPositionsTabViewModel: Sendable, Hashable, Codable {
@@ -1119,7 +1098,8 @@ extension KeelStore {
                     rows: currentPortfolioPositionRows(),
                     filter: portfolioState.assetFilter,
                     sort: portfolioState.sort,
-                    heldGroupOrder: nil
+                    heldGroupOrder: nil,
+                    valueOf: columnValue
                 )
                 portfolioState.heldGroupOrder = projection.groups.map(\.underlyingSymbol)
             }
@@ -1142,7 +1122,8 @@ extension KeelStore {
                 rows: currentPortfolioPositionRows(),
                 filter: portfolioState.assetFilter,
                 sort: portfolioState.sort,
-                heldGroupOrder: nil
+                heldGroupOrder: nil,
+                valueOf: columnValue
             )
             portfolioState.heldGroupOrder = projection.groups.map(\.underlyingSymbol)
         }
@@ -2254,7 +2235,8 @@ extension KeelStore {
             rows: allRows,
             filter: portfolioState.assetFilter,
             sort: scenario == nil ? portfolioState.sort : nil,
-            heldGroupOrder: scenario == nil ? heldGroups : nil
+            heldGroupOrder: scenario == nil ? heldGroups : nil,
+            valueOf: columnValue
         )
 
         let editMode = portfolioState.isInlineEditColumnsVisible && (scenario == nil)
@@ -2270,7 +2252,7 @@ extension KeelStore {
         if scenario != nil {
             let scenDefs: [(String, PortfolioColumnId?, String, Double, Bool)] = [
                 ("sym", .symbol, PortfolioColumnId.symbol.localizedLabel(using: localizer), 150 + contractNameRoom, false),
-                ("qty", .quantity, PortfolioColumnId.quantity.localizedLabel(using: localizer), 56, true),
+                ("qty", .quantity, PortfolioColumnId.quantity.localizedLabel(using: localizer), PortfolioColumnId.quantity.defaultWidth, true),
                 ("last", .last, PortfolioColumnId.last.localizedLabel(using: localizer), 58, true),
                 ("spx", nil, localizer.string("portfolio.col.scenarioPrice"), 100, true),
                 ("spnl", nil, localizer.string("portfolio.col.scenarioPnL"), 100, true),
@@ -2839,13 +2821,17 @@ extension KeelStore {
         tickNow: Int,
         nowRef: Date
     ) -> [PortfolioPositionCellViewModel] {
-        headers.enumerated().map { idx, header in
+        let sources = isScenarioMode ? .none : columnSources(of: row)
+        let before = writtenCells[row.id].flatMap { $0.language == localizer.language ? $0 : nil }
+        var written = WrittenCells(language: localizer.language)
+        defer { if !isScenarioMode { writtenCells[row.id] = written } }
+        return headers.enumerated().map { idx, header in
             if isScenarioMode {
                 let text: String
                 var tone: SemanticValueTone = .neutral
                 switch header.id {
                 case "pf-th-qty":
-                    text = formatPositionQuantity(row)
+                    text = textOfHeld(row.quantity, isOption: row.isOption)
                 case "pf-th-last":
                     text = row.lastPrice.map { KeelFormat.price($0, isOption: row.isOption) } ?? KeelFormat.emDash
                 case "pf-th-spx":
@@ -2929,7 +2915,10 @@ extension KeelStore {
             }
 
             let col = header.columnId ?? .last
-            let (text, tone) = formatPositionColumn(row: row, column: col)
+            let value = row.value(of: col, from: sources)
+            let known = before?.text(at: written.cells.count, of: col, value)
+            let (text, tone) = known.map { ($0.text, $0.tone) } ?? columnText(value, isGain: col.isGain, isOption: row.isOption)
+            written.cells.append(.init(column: col, value: value, text: text, tone: tone))
             let isQtyEditable = col == .quantity && !row.isOption && !isScenarioMode
             // Outside the columns for editing a cell is chosen only as long as something is typed into it.
             let isQtyEditing = isQtyEditable && portfolioState.activeCellEdit?.positionId == row.id && portfolioState.activeCellEdit?.column == .quantity
@@ -2948,7 +2937,7 @@ extension KeelStore {
                 text: text,
                 tone: tone,
                 colorRole: tone.colorRole(riseAndFall: settings.riseAndFall),
-                isFrozen: col.isLive && (isFrozen || standing != nil),
+                isFrozen: col.isLive && !text.isEmpty && (isFrozen || standing != nil),
                 flashDirection: flash,
                 isEditable: isQtyEditable,
                 isCellSelected: isQtySelected,
@@ -2960,6 +2949,7 @@ extension KeelStore {
                 extraLegCountBadge: nil,
                 tooltip: isQtyEditable ? localizer.string("portfolio.changeQuantityTip")
                     : col == .dilutedCost && row.dilutedCost == nil ? dilutedCostViewModel(of: row.position)?.reason
+                    : col == .earnings && value != .meaningless && value != .missing ? localizer.string("tradeDetail.tip.earnings")
                     : (col == .last && !row.isOption ? localizer.closeHelp(quote(for: row.contract), symbol: row.underlyingSymbol) : nil) ?? (col.isLive ? standing : nil)
             )
         }
@@ -2968,81 +2958,6 @@ extension KeelStore {
     /// `+3 Jan 15 192.5 C`. In Chinese the quantity has its counting word, and a dot stands before the day: `3 1` is read as 31.
     private func galleryName(quantity: String, contract: String) -> String {
         localizer.format("portfolio.gallery.contractsHeld", quantity, contract)
-    }
-
-    private func formatPositionQuantity(_ row: PositionRow) -> String {
-        if row.isOption {
-            let qtyText = KeelFormat.quantity(abs(row.quantity))
-            if localizer.language == .english {
-                let prefix = row.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")
-                return prefix + qtyText
-            }
-            return row.quantity < 0
-                ? localizer.format("portfolio.shortQty", qtyText)
-                : "\(localizer.string("peek.word.held")) \(qtyText)"
-        }
-        return KeelFormat.quantity(row.quantity)
-    }
-
-    private func formatPositionColumn(row: PositionRow, column: PortfolioColumnId) -> (String, SemanticValueTone) {
-        let dash = KeelFormat.emDash
-        switch column {
-        case .symbol:
-            return (row.tableSymbolTitle, .neutral)
-        case .quantity:
-            return (formatPositionQuantity(row), .neutral)
-        case .averageCost:
-            return (KeelFormat.price(row.averagePrice, isOption: row.isOption), .neutral)
-        case .dilutedCost:
-            return (row.dilutedCost.map { KeelFormat.price($0) } ?? dash, .neutral)
-        case .last:
-            return (row.lastPrice.map { KeelFormat.price($0, isOption: row.isOption) } ?? dash, .neutral)
-        case .dayPnL:
-            guard let v = row.dayPnL else { return (dash, .neutral) }
-            return (KeelFormat.signed(v, decimals: 2), .forSignedNumber(v))
-        case .unrealized:
-            guard let v = row.unrealizedPnL else { return (dash, .neutral) }
-            let pctPart = row.unrealizedPercent.map { " \(KeelFormat.percent($0, decimals: 2))" } ?? ""
-            return ("\(KeelFormat.signed(v, decimals: 2))\(pctPart)", .forSignedNumber(v))
-        case .marketValue:
-            return (row.marketValue.map { KeelFormat.decimal($0, decimals: 2) } ?? dash, .neutral)
-        case .percentOfNetLiq:
-            return (row.percentOfNetLiquidation.map { "\(KeelFormat.decimal($0, decimals: 1))%" } ?? dash, .neutral)
-        case .costBasis:
-            return (KeelFormat.decimal(row.costBasis, decimals: 2), .neutral)
-        case .bid:
-            return (row.bid.map { KeelFormat.price($0, isOption: row.isOption) } ?? dash, .neutral)
-        case .ask:
-            return (row.ask.map { KeelFormat.price($0, isOption: row.isOption) } ?? dash, .neutral)
-        case .dayRange:
-            guard let lo = row.dayLow, let hi = row.dayHigh else { return (dash, .neutral) }
-            return ("\(KeelFormat.price(lo, isOption: row.isOption)) \(dash) \(KeelFormat.price(hi, isOption: row.isOption))", .neutral)
-        case .volume:
-            guard let vol = row.volume else { return (dash, .neutral) }
-            return (KeelFormat.volume(vol), .neutral)
-        case .realizedToday:
-            guard let real = row.realizedTodayPnL else { return (dash, .neutral) }
-            return (KeelFormat.signed(real, decimals: 2), .forSignedNumber(real))
-        case .betaWeightedDelta:
-            return (row.betaWeightedDelta.map { "\(KeelFormat.decimal($0, decimals: 0)) SPY" } ?? dash, .neutral)
-        case .beta:
-            return (row.beta.map { KeelFormat.decimal($0, decimals: 2) } ?? dash, .neutral)
-        case .delta:
-            return (row.positionDelta.map { KeelFormat.decimal($0, decimals: 0) } ?? dash, .neutral)
-        case .gamma:
-            return (row.positionGamma.map { KeelFormat.decimal($0, decimals: 2) } ?? dash, .neutral)
-        case .theta:
-            return (row.positionTheta.map { KeelFormat.signed($0, decimals: 2) } ?? dash, .neutral)
-        case .vega:
-            return (row.positionVega.map { KeelFormat.signed($0, decimals: 2) } ?? dash, .neutral)
-        case .maintenanceMargin:
-            return (row.estimatedMaintenanceMargin.map { KeelFormat.decimal($0, decimals: 0) } ?? dash, .neutral)
-        case .daysToExpiry:
-            return (row.daysToExpiry.map(String.init) ?? dash, .neutral)
-        case .impliedVolatility:
-            guard row.isOption, let iv = row.impliedVolatility else { return (dash, .neutral) }
-            return ("\(KeelFormat.decimal(iv * 100.0, decimals: 1))%", .neutral)
-        }
     }
 
     func buildTotalsRow(
@@ -3823,7 +3738,8 @@ extension KeelStore {
                 id: col,
                 label: col.localizedLabel(using: localizer),
                 isPinnedFirst: col.isPinnedFirst,
-                canHideAndMove: !col.isPinnedFirst
+                canHideAndMove: !col.isPinnedFirst,
+                tooltip: col.helpText(using: localizer)
             )
         }
         let groups: [PortfolioColumnChooserGroupViewModel] = PortfolioColumnGroup.allCases.compactMap { group in
@@ -4060,7 +3976,7 @@ extension KeelStore {
                         : phrases.contractLabel(main.contract).replacingOccurrences(of: "\(group.underlyingSymbol) ", with: "")
                     let sidePrefix = localizer.language == .english
                         ? (main.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.quantity(abs(main.quantity))
-                        : formatPositionQuantity(main)
+                        : textOfHeld(main.quantity, isOption: main.isOption)
                     sub = galleryName(quantity: sidePrefix, contract: optPart)
                 }
 
@@ -4096,7 +4012,7 @@ extension KeelStore {
                     let sidePrefix = localizer.language == .english
                         ? (extra.quantity < 0 ? localizer.string("portfolio.shortPrefix") : localizer.string("portfolio.longPrefix")) + KeelFormat.quantity(abs(extra.quantity))
                         // Below its stock a bought option needs no word for "held", and the line has little room.
-                        : extra.isOption && extra.quantity > 0 ? KeelFormat.quantity(extra.quantity) : formatPositionQuantity(extra)
+                        : extra.isOption && extra.quantity > 0 ? KeelFormat.quantity(extra.quantity) : textOfHeld(extra.quantity, isOption: extra.isOption)
                     let legName = galleryName(quantity: sidePrefix, contract: optPart)
                     let unr = extra.unrealizedPnL
                     lines.append(

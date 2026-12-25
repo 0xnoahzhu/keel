@@ -246,6 +246,7 @@ public final class MarketHub {
     var inFlightFactsKeys: Set<String> = []
     /// The contracts whose figures the broker follows, and the searches for earnings by symbol (`A92`).
     var followedFigures: Set<String> = []
+    var followedColumns: [String: Set<LineFigures>] = [:]
     var earningsSearches: [String: Task<Void, Never>] = [:]
     var lateFactsTask: Task<Void, Never>?
     var openFactsTask: Task<Void, Never>?

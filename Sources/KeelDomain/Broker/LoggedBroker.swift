@@ -339,6 +339,7 @@ extension LoggingBroker {
     }
 
     public func followFigures(of contracts: [Contract]) async { await base.followFigures(of: contracts) }
+    public func followColumns(_ figures: Set<LineFigures>, of contracts: [Contract]) async { await base.followColumns(figures, of: contracts) }
 
     public func nextEarnings(of contract: Contract) async throws -> EarningsSearch? {
         try await asked("nextEarnings", LogFields(contract: contract), { ["day": $0?.day?.isoDateString] }) {

@@ -25,7 +25,7 @@ public enum IBContractMapper {
             )
         }
         let exchange = text(wire.exchange) ?? (kind == .index ? text(wire.primaryExch) : "SMART")
-        return try Contract(
+        let contract = try Contract(
             conId: secType == "BAG" ? nil : wire.conId.flatMap { $0 > 0 ? Int($0) : nil },
             symbol: wire.symbol,
             name: text(details?.longName),
@@ -44,6 +44,20 @@ public enum IBContractMapper {
             category: text(details?.category),
             subcategory: text(details?.subcategory)
         )
+        guard let details else { return contract }
+        return contract.with(ContractParticulars(
+            localSymbol: text(wire.localSymbol), tradingClass: text(wire.tradingClass), stockType: text(details.stockType),
+            lastTradeMinute: kind == .option ? minute(ofLastTrade: wire.lastTradeDateOrContractMonth) : nil
+        ))
+    }
+
+    /// The hour that IBKR writes behind the last day: `20261218 16:00:00 US/Eastern`, or with a `-` between them.
+    static func minute(ofLastTrade day: String?) -> Int? {
+        let words = (text(day) ?? "").split { $0 == " " || $0 == "-" }
+        guard words.count > 1, words.count < 3 || words[2] == "US/Eastern" || words[2] == "America/New_York" else { return nil }
+        let parts = words[1].split(separator: ":").compactMap { Int($0) }
+        guard parts.count >= 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]) else { return nil }
+        return parts[0] * 60 + parts[1]
     }
 
     /// The price rule of one exchange: IB lists the rules in the order of the exchanges, one for each (`GATEWAY-FACTS.md`: an

@@ -72,16 +72,60 @@ public struct EarningsSearch: Sendable, Hashable, Codable {
     }
 }
 
+/// What a line counts beside its prices (`A123`): highs and lows of half a year and of a quarter, options by side, trades and volume of
+/// the last minutes, and the range of a fund's value.
+public struct QuoteStatistics: Sendable, Hashable, Codable {
+    public var week26High: Double?
+    public var week26Low: Double?
+    public var week13High: Double?
+    public var week13Low: Double?
+    public var callVolume: Int?
+    public var putVolume: Int?
+    public var callOpenInterest: Int?
+    public var putOpenInterest: Int?
+    public var trades: Int?
+    public var tradesPerMinute: Double?
+    public var volumePerMinute: Double?
+    public var volume3Minutes: Int?
+    public var volume5Minutes: Int?
+    public var volume10Minutes: Int?
+    public var navHigh: Double?
+    public var navLow: Double?
+
+    public init() {}
+}
+
+/// What only the details of a contract say (`A123`).
+public struct ContractParticulars: Sendable, Hashable, Codable {
+    public let localSymbol: String?
+    public let tradingClass: String?
+    /// `COMMON`, `ADR`, `ETF`, `REIT` ...
+    public let stockType: String?
+    /// The minute of the last trading day, in New York, at which the trading of an option ends.
+    public let lastTradeMinute: Int?
+
+    public init(localSymbol: String? = nil, tradingClass: String? = nil, stockType: String? = nil, lastTradeMinute: Int? = nil) {
+        self.localSymbol = localSymbol
+        self.tradingClass = tradingClass
+        self.stockType = stockType
+        self.lastTradeMinute = lastTradeMinute
+    }
+}
+
 /// What a line says beside its prices.
 public struct QuoteExtras: Sendable, Hashable, Codable {
     public var venues: QuoteVenues?
     public var auction: AuctionFigures?
     public var dividend: DividendReport?
+    public var statistics: QuoteStatistics?
 
-    public init(venues: QuoteVenues? = nil, auction: AuctionFigures? = nil, dividend: DividendReport? = nil) {
+    public init(
+        venues: QuoteVenues? = nil, auction: AuctionFigures? = nil, dividend: DividendReport? = nil, statistics: QuoteStatistics? = nil
+    ) {
         self.venues = venues
         self.auction = auction
         self.dividend = dividend
+        self.statistics = statistics
     }
 }
 
@@ -99,6 +143,24 @@ extension Quote {
     public func with(_ extras: QuoteExtras) -> Quote {
         var copy = self
         copy.extras = extras
+        return copy
+    }
+}
+
+extension Contract {
+    /// The same contract with what only its details say.
+    public func with(_ particulars: ContractParticulars?) -> Contract {
+        var copy = self
+        copy.particulars = particulars
+        return copy
+    }
+}
+
+extension OptionGreeks {
+    /// The same figures with the present value of the dividends until the option ends (tick 13).
+    public func with(presentValueOfDividends value: Double?) -> OptionGreeks {
+        var copy = self
+        copy.presentValueOfDividends = value.flatMap { $0.isFinite && $0 >= 0 && $0 < 1e9 ? $0 : nil }
         return copy
     }
 }

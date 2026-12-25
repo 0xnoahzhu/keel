@@ -344,6 +344,9 @@ struct WholeWorkspaceTests {
         ("peek index overview", "An index cannot be traded. Trade SPY or its options."),
         ("peek index overview", "View only \u{00B7} SPY follows this index"),
         ("peek index overview", "Open SPY"), ("peek index overview", "SPY"),
+        // What two columns are measured against (A123).
+        ("portfolio.columns", "Against SPY, counted by Keel from IB\u{2019}s daily candles; IB Gateway has no beta"),
+        ("portfolio.columns", "The position\u{2019}s delta in SPY shares, weighted by beta"),
         // What VoiceOver hears of the same button and the same line.
         ("peek index overview", "Open SPY on Trade"), ("peek index overview", "Open SPY on Trade (Return)"),
         ("peek index overview", "SPY, the ETF Keel trades for this index")

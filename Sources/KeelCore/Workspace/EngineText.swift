@@ -464,6 +464,21 @@ public struct EngineText: Sendable, Hashable {
 
     // MARK: Notes with Undo
 
+    /// A note about a column of the positions, with its name as the head of the table has it: `Unrl. P&L is hidden.` is one sentence (A123).
+    public func columnNote(_ english: String) -> String {
+        guard localizer.language != .english else { return english }
+        for column in PortfolioColumnId.allCases {
+            let name = column.localizedLabel(using: localizer)
+            if english == "Moved \(column.label)." { return localizer.format("watchlist.fact.note.moved", name) }
+            if english == "\(column.label) is hidden." { return localizer.format("watchlist.fact.note.hidden", name) }
+            if english == "\(column.label) is back to its default width." { return localizer.format("portfolio.fact.note.defaultWidth", name) }
+            if let width = english.wholeMatch(of: #/(.+) is (\d+) px wide\./#), width.1 == column.label {
+                return localizer.format("portfolio.fact.note.wide", name, String(width.2))
+            }
+        }
+        return note(english)
+    }
+
     /// The note that a change leaves behind, such as `"Text size: Large."`.
     public func note(_ english: String) -> String {
         guard localizer.language != .english else { return english }
@@ -744,7 +759,7 @@ extension KeelStore {
         }
         return InlineNote(
             area: note.area,
-            text: engineText.note(note.text),
+            text: area == .columns ? engineText.columnNote(note.text) : engineText.note(note.text),
             kind: note.kind,
             undoEntryId: note.undoEntryId,
             undoLabel: note.undoLabel.map(explained),

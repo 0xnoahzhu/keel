@@ -6,14 +6,15 @@ import KeelUI
 /// `Columns` chooser Liquid Glass popover (`PLAN.md` A02, `portfolio-columns-dark.png`, `portfolio.html` / `portfolio.css` / `portfolio.js` `chooser`).
 ///
 /// Features:
-/// - `520 pt` two-column layout anchored to `Columns…`:
+/// - `600 pt` two-column layout anchored to `Columns…`:
 ///   - Left (`Shown, in order`): `Symbol` pinned first (`Always first`), remaining visible columns draggable (`>= 4 pt` lift,
 ///     `0.16 s` room, `Esc` revert, `⌥↑`/`⌥↓` keyboard reorder, zero Move Up/Down menu items per `ANSWERS.md`) with `×` hide buttons.
-///   - Right: hidden columns grouped by `Position`, `Price`, `P&L`, and `Risk` with `+` show buttons.
+///   - Right: the field `Find a column` has the keyboard; below it the hidden columns in their nine groups with `+` show buttons.
+///     Up and Down walk through them, Return adds the marked one, and with something typed the first (`A123`).
 /// - `Reset to Default` and `Done` header buttons, footer hint, and optional inline Undo note bar.
 @MainActor
 public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
-    public static let bodyWidth: CGFloat = 520
+    public static let bodyWidth: CGFloat = 600
 
     public var viewModel: PortfolioColumnChooserViewModel {
         didSet {
@@ -101,6 +102,12 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
         bodyContentView.reorderController
     }
 
+    /// What stands in the field `Find a column`.
+    var searchText: String {
+        get { bodyContentView.searchText }
+        set { bodyContentView.searchText = newValue }
+    }
+
     public var preferredBodySize: CGSize {
         CGSize(width: Self.bodyWidth, height: bodyContentView.preferredHeight + 24)
     }
@@ -108,6 +115,7 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
     @discardableResult
     public func place(at anchor: CGRect, within containerBounds: CGRect) -> KeelPlacedGeometry {
         frame = containerBounds
+        bodyContentView.roomForHeight = containerBounds.height - 16 - 24
         return popoverView.place(
             at: anchor,
             bodySize: preferredBodySize,
@@ -147,9 +155,13 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             shownListView.theme = theme
             addableListView.theme = theme
             noteBarView?.theme = theme
+            findField.theme = theme
             needsDisplay = true
         }
     }
+
+    /// What the window leaves free: the lists are shorter in a low one.
+    var roomForHeight: CGFloat = .greatestFiniteMagnitude
 
     var onMoveColumn: ((_ column: PortfolioColumnId, _ toIndex: Int) -> Void)?
     var onHideColumn: ((PortfolioColumnId) -> Void)?
@@ -162,6 +174,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
     let reorderController: KeelReorderController
     private let resetButton: KeelButton
     private let doneButton: KeelButton
+    private let findField: KeelTextField
     private let shownScrollView = KeelScrollView()
     private let shownListView: ShownColumnsDocumentView
     private let addableScrollView = KeelScrollView()
@@ -186,6 +199,12 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             size: .small,
             theme: theme
         )
+        self.findField = KeelTextField(
+            placeholder: localizer.string("portfolio.columns.find"),
+            accessibilityLabel: localizer.string("portfolio.columns.find"),
+            size: .small,
+            theme: theme
+        )
         self.shownListView = ShownColumnsDocumentView(
             rows: viewModel.shownColumns,
             reorderController: reorderController,
@@ -193,7 +212,6 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         self.addableListView = AddableColumnsDocumentView(
-            groups: viewModel.addableGroups,
             localizer: localizer,
             theme: theme
         )
@@ -212,10 +230,18 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         addSubview(resetButton)
         addSubview(doneButton)
         addSubview(shownScrollView)
+        addSubview(findField)
         addSubview(addableScrollView)
 
         resetButton.onAction = { [weak self] in self?.onResetToDefault?() }
         doneButton.onAction = { [weak self] in self?.onDone?() }
+
+        findField.onTextChanged = { [weak self] _ in self?.showFound(fromTop: true) }
+        findField.onMoveInResults = { [weak self] step in
+            self?.addableListView.moveMark(by: step)
+            return true
+        }
+        findField.onCommit = { [weak self] _ in self?.addableListView.addMarked() }
 
         shownListView.onHideColumn = { [weak self] col in
             self?.onHideColumn?(col)
@@ -246,9 +272,24 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
     }
 
     var preferredHeight: CGFloat {
-        let columnsH = min(300, max(230, max(shownListView.totalHeight + 15, addableListView.totalHeight)))
-        let noteH = noteHeight(forWidth: ColumnChooserPopover.bodyWidth - 24)
-        return 20 + 8 + columnsH + 8 + 14 + noteH
+        let noteH = noteHeight(forWidth: ColumnChooserPopover.bodyWidth - 28)
+        let around: CGFloat = 20 + 8 + 8 + 14 + noteH
+        return around + min(430, max(160, roomForHeight - around))
+    }
+
+    var searchText: String {
+        get { findField.text }
+        set {
+            findField.text = newValue
+            showFound(fromTop: true)
+        }
+    }
+
+    private func showFound(fromTop: Bool) {
+        let found = viewModel.found(findField.text, localizer: localizer)
+        addableListView.show(found.groups, message: found.message, marksFirst: !findField.text.isEmpty, fromTop: fromTop)
+        needsLayout = true
+        if fromTop { addableListView.scroll(.zero) }
     }
 
     private func syncFromViewModel() {
@@ -256,7 +297,11 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         shownListView.localizer = localizer
         shownListView.rows = viewModel.shownColumns
         addableListView.localizer = localizer
-        addableListView.groups = viewModel.addableGroups
+        findField.placeholder = localizer.string("portfolio.columns.find")
+        findField.setAccessibilityLabel(findField.placeholder)
+        shownListView.setAccessibilityLabel(localizer.string("portfolio.chooser.shownInOrder"))
+        addableListView.setAccessibilityLabel(localizer.string("portfolio.chooser.title"))
+        showFound(fromTop: false)
 
         if let note = viewModel.inlineNote {
             let tone: KeelNoteTone
@@ -312,7 +357,9 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
         let rightX = colW + gap * 2
         let rightW = max(80, w - rightX)
-        addableScrollView.frame = CGRect(x: rightX, y: colsTop, width: rightW, height: colsH)
+        findField.frame = CGRect(x: rightX, y: colsTop, width: rightW, height: KeelMetrics.controlHeightSmall)
+        let listTop = findField.frame.maxY + 4
+        addableScrollView.frame = CGRect(x: rightX, y: listTop, width: rightW, height: max(60, colsTop + colsH - listTop))
         addableScrollView.fitDocument { _ in addableListView.totalHeight }
 
         if let noteBarView {
@@ -385,6 +432,8 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
         self.localizer = localizer
         self.theme = theme
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.list)
     }
 
     @available(*, unavailable)
@@ -393,6 +442,27 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        zip(rows, rowFrames()).map { row, rect in
+            guard row.canHideAndMove else {
+                return KeelChoiceElement.text(row.label, value: localizer.string("portfolio.chooser.alwaysFirst"), rect: rect, in: self)
+            }
+            return KeelChoiceElement.make(
+                label: localizer.format("portfolio.columns.hideOne", row.label), help: row.tooltip, role: .button, rect: rect, in: self, isSelected: nil
+            ) { [weak self] in self?.onHideColumn?(row.id) }
+        }
+    }
 
     var totalHeight: CGFloat {
         CGFloat(rows.count) * 27 + 2
@@ -426,6 +496,7 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
         let hit = rowFrames().firstIndex(where: { $0.contains(pt) })
         if hit != hoveredIndex {
             hoveredIndex = hit
+            toolTip = hit.flatMap { rows.indices.contains($0) ? rows[$0].tooltip : nil }
             needsDisplay = true
         }
     }
@@ -459,7 +530,8 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
 
     override func mouseUp(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        _ = reorderController.endPress(at: pt)
+        // The mark goes with the column: Delete and Option with an arrow act on what was dragged.
+        if let move = reorderController.endPress(at: pt).committedMove { select(move.to) }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -478,8 +550,21 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
                 }
                 return
             }
+        } else if event.keyCode == 126 || event.keyCode == 125 {
+            select(selectedIndex + (event.keyCode == 126 ? -1 : 1))
+            return
+        } else if event.keyCode == 51 || event.keyCode == 117, rows.indices.contains(selectedIndex), rows[selectedIndex].canHideAndMove {
+            onHideColumn?(rows[selectedIndex].id)
+            return
         }
         super.keyDown(with: event)
+    }
+
+    private func select(_ index: Int) {
+        selectedIndex = max(0, min(rows.count - 1, index))
+        needsDisplay = true
+        let frames = rowFrames()
+        if frames.indices.contains(selectedIndex) { scrollToVisible(frames[selectedIndex]) }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -506,7 +591,7 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
             if hoveredIndex == idx && !lifted {
                 KeelDrawing.fillRoundedRect(rect, radius: 5, color: theme.hoverOverlay)
             }
-            if lifted {
+            if lifted || (idx == min(selectedIndex, rows.count - 1) && window?.firstResponder === self) {
                 KeelDrawing.strokeRoundedRect(rect, radius: 5, lineWidth: 1.0, color: theme.accent)
             }
 
@@ -556,12 +641,10 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
-    var groups: [PortfolioColumnChooserGroupViewModel] {
-        didSet {
-            recomputeItems()
-            needsDisplay = true
-        }
-    }
+    private var groups: [PortfolioColumnChooserGroupViewModel] = []
+    private var message: String?
+    /// Which of the items Return adds.
+    private var marked: Int?
     var localizer: Localizer
     var theme: KeelTheme {
         didSet { needsDisplay = true }
@@ -569,7 +652,7 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
     var onShowColumn: ((PortfolioColumnId) -> Void)?
 
     private static let headHeight: CGFloat = 20
-    private static let pitch: CGFloat = 21
+    private static let pitch: CGFloat = 27
 
     private enum Entry {
         case header(String, CGRect)
@@ -580,15 +663,55 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
     private var trackingAreaRef: NSTrackingArea?
 
     init(
-        groups: [PortfolioColumnChooserGroupViewModel],
         localizer: Localizer,
         theme: KeelTheme
     ) {
-        self.groups = groups
         self.localizer = localizer
         self.theme = theme
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.list)
+    }
+
+    /// `marksFirst`: something was typed, and Return adds the first hit. Elsewhere the mark stays where the arrows have put it.
+    func show(_ groups: [PortfolioColumnChooserGroupViewModel], message: String?, marksFirst: Bool, fromTop: Bool) {
+        self.groups = groups
+        self.message = message
         recomputeItems()
+        let last = items.count - 1
+        marked = last < 0 ? nil : fromTop || marked == nil ? (marksFirst ? 0 : nil) : marked.map { min($0, last) }
+        needsDisplay = true
+    }
+
+    func moveMark(by step: Int) {
+        guard !items.isEmpty else { return }
+        let next = marked.map { max(0, min(items.count - 1, $0 + step)) } ?? 0
+        marked = next
+        scrollToVisible(items[next].rect)
+        needsDisplay = true
+    }
+
+    func addMarked() {
+        guard let marked, items.indices.contains(marked) else { return }
+        onShowColumn?(items[marked].item.id)
+    }
+
+    private var items: [(item: PortfolioColumnChooserAddItemViewModel, rect: CGRect)] {
+        entries.compactMap { if case .item(let item, let rect) = $0 { (item, rect) } else { nil } }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        guard message == nil else { return message.map { [KeelChoiceElement.text($0, rect: bounds, in: self)] } }
+        return entries.map { entry in
+            switch entry {
+            case .header(let title, let rect): KeelChoiceElement.text(title, rect: rect, in: self)
+            case .item(let item, let rect):
+                KeelChoiceElement.make(
+                    label: localizer.format("portfolio.columns.showOne", item.label), help: item.tooltip, role: .button, rect: rect, in: self,
+                    isSelected: nil
+                ) { [weak self] in self?.onShowColumn?(item.id) }
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -682,9 +805,9 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
         let subFont = KeelTypography.font(.subheadline, tabularDigits: false)
         let bodyFont = KeelTypography.font(.body, tabularDigits: false)
 
-        if groups.isEmpty {
+        if let message {
             KeelTypography.drawSingleLine(
-                localizer.string("portfolio.chooser.everyColumnShown"),
+                message,
                 in: CGRect(x: 0, y: 4, width: bounds.width, height: 20),
                 font: KeelTypography.font(.callout, tabularDigits: false),
                 color: theme.glassSecondaryInk,
@@ -693,15 +816,17 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
             return
         }
 
+        let markedId = marked.flatMap { items.indices.contains($0) ? items[$0].item.id : nil }
         for entry in entries {
             switch entry {
             case .header(let title, let hRect):
                 KeelTypography.drawSingleLine(title, in: hRect, font: subFont, color: theme.glassSecondaryInk, alignment: .left)
             case .item(let item, let rect):
                 KeelDrawing.fillRoundedRect(rect, radius: 5, color: theme.panel)
-                if hoveredItemId == item.id {
+                if hoveredItemId == item.id || markedId == item.id {
                     KeelDrawing.fillRoundedRect(rect, radius: 5, color: theme.hoverOverlay)
                 }
+                if markedId == item.id { KeelDrawing.strokeRoundedRect(rect, radius: 5, lineWidth: 1, color: theme.accent) }
                 KeelTypography.drawSingleLine(
                     item.label,
                     in: CGRect(x: rect.minX + 4, y: rect.minY, width: max(0, rect.width - 30), height: rect.height),
