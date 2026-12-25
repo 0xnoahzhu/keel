@@ -168,16 +168,13 @@ extension IBBroker {
         )
         let opened = BarLine(contract: contract, interval: interval, extendedHours: extendedHours, schedule: schedule, openedAt: clock.now)
         barLines[key] = opened
-        let (client, line) = (self.client, opened.id)
+        let line = opened.id
         do {
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { continuation in
                     barLines[key]?.waiter = continuation
-                    Task {
-                        do {
-                            _ = try await client.subscribeLiveBars(streamKey: key)
-                            self.limitBarHistory(key, line: line)
-                        } catch { self.finishBarHistory(key, line: line, error: error) }
+                    openAtClient(key, line: line) { broker, error in
+                        if let error { broker.finishBarHistory(key, line: line, error: error) } else { broker.limitBarHistory(key, line: line) }
                     }
                 }
             } onCancel: {
@@ -186,6 +183,20 @@ extension IBBroker {
         } catch {
             await openerLeft(key, line: line, after: error)
             throw Self.brokerError(error)
+        }
+    }
+
+    /// Opens a series at the client, in a task of its own: the turn of a question for history can be minutes away. One that everybody has
+    /// left by then is not opened. It would run without a reader, and whoever asked for the same candles later would share it and wait
+    /// for an answer that has gone by, for as long as the connection lasts.
+    func openAtClient(_ key: IBLiveBarStreamKey, line id: UUID, then: @escaping @Sendable (isolated IBBroker, (any Error)?) -> Void) {
+        let client = self.client
+        Task {
+            guard self.barLines[key]?.id == id else { return }
+            do {
+                _ = try await client.subscribeLiveBars(streamKey: key)
+                then(self, nil)
+            } catch { then(self, error) }
         }
     }
 
@@ -479,7 +490,6 @@ extension IBBroker {
 
     /// After a disconnection the client has forgotten its lines.
     func openBarsAgain() async {
-        let client = self.client
         // The turn of a question for history can be minutes away: nobody waits for it here, and none holds up the next.
         for (old, line) in barLines where line.isComplete || line.waitsToAsk {
             // One whose question never got an answer has no candles: it is asked for whole.
@@ -489,10 +499,7 @@ extension IBBroker {
                 barLines[key] = line
             }
             let now = barLines[key] == nil ? old : key
-            Task {
-                _ = try? await client.subscribeLiveBars(streamKey: now)
-                self.limitReplay(now, line: line.id)
-            }
+            openAtClient(now, line: line.id) { broker, _ in broker.limitReplay(now, line: line.id) }
         }
     }
 

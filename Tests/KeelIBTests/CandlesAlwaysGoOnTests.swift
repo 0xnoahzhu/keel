@@ -326,6 +326,34 @@ struct CandlesAlwaysGoOnTests {
         await rig.end()
     }
 
+    @Test("Candles that are left in the moment they are asked for leave no line behind, and whoever asks next gets an answer")
+    func leftInTheSameMoment() async throws {
+        let rig = try await BrokerRig.connected(configure: { @Sendable in $0.answerSeconds = 30 })
+        let broker = rig.broker
+        func ask() async throws -> BarAnswer {
+            try await broker.barAnswer(
+                contract: BrokerRig.apple, interval: .minute5, query: .latest(count: 40), extendedHours: false, keepUpToDate: true
+            )
+        }
+        @Sendable func stop() async { await broker.stopLiveBars(contract: BrokerRig.apple, interval: .minute5, extendedHours: false) }
+        for round in 1...30 {
+            let question = Task { try await ask() }
+            await withTaskGroup { group in
+                for wait in 0..<16 {
+                    group.addTask {
+                        for _ in 0..<wait { await Task.yield() }
+                        await stop()
+                    }
+                }
+            }
+            // One that came after all of them is read by somebody, who leaves now.
+            if (try? await question.value) != nil { await stop() }
+            try await rig.until("round \(round): no line is open") { await rig.gateway.openLines.allSatisfy { !$0.hasPrefix("bars") } }
+        }
+        #expect(try await !ask().bars.isEmpty)
+        await rig.end()
+    }
+
     @Test("A client that connects while the farm is away hears it at once, and its first chart is there when it is back")
     func connectedWhileAway() async throws {
         let rig = try await rig(answerSeconds: 10)

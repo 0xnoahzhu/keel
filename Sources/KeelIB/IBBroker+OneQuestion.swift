@@ -137,10 +137,7 @@ extension IBBroker {
         barLines[old] = nil
         barLines[key] = moved
         await log.attempt("end candles on the exchange before") { try await client.unsubscribeLiveBars(streamKey: old) }
-        Task {
-            _ = try? await client.subscribeLiveBars(streamKey: key)
-            self.limitReplay(key, line: line.id)
-        }
+        openAtClient(key, line: line.id) { broker, _ in broker.limitReplay(key, line: line.id) }
     }
 
     private static func venue(of key: IBLiveBarStreamKey) -> String? {
