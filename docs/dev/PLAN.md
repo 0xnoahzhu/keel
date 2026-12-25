@@ -2136,6 +2136,106 @@ On December 24, at 10:50 AM Pacific, Keel hung for three seconds on the owner's 
 4. *Tests.* A thread of the test that works in a named function for 300 ms: the name stands in the record, and the thread ends with the right result. A thread that takes and frees memory without a pause: two hundred records in a row, a watchdog of ten seconds beside it. A thread that ends in the middle of the looks: a record or `not-sampled`, no crash. The count of a day as before.
 5. *By hand,* in a hidden copy that runs from the inner disk with the mock: make it hang for four seconds (an argument that only a debug build knows, if none is there yet), and read the record; the function that hung is named in its first lines, and the app goes on.
 
+### A127 Orders, Closing and Exercise: What the Proof Left Open (`ui`, after `A123`, `A125`)
+
+Built by agy (Gemini Neon), one of five sessions at the same time.
+
+The finds stand in `docs/dev/reviews/PROOF-1.md` and `PROOF-2.md` under these names (steps to repeat, what is seen, what it should be). Later steps (A109 to A126, reports in `docs/dev/reports/`) may have repaired some of them in passing: check each one first. Take them in this order, a find with weight 3 or 2 before one with 1:
+`PRF-strategies-1` (3), `PRF-orders-13` (2), `PRF-orders-15` (2), `PRF-fates-6` (2), `PRF-fates-7` (2), `PRF-orders-19` (1), `PRF-fates-12` (1), `PRF-fates-24` (1).
+These decide what a person sends to a broker: a wrong side, size, price or contract is the worst fault there is. The two presses that send an order, its keyboard and its lock stay exactly as they are.
+
+### A128 Replay, Chain, Candles and Outages: What the Proof Left Open (`ui`, after `A123`, `A125`)
+
+Built by agy (Gemini Neon), one of five sessions at the same time.
+
+The finds stand in `docs/dev/reviews/PROOF-1.md` under these names (steps to repeat, what is seen, what it should be). Later steps (A109 to A126, reports in `docs/dev/reports/`) may have repaired some of them in passing: check each one first. Take them in this order:
+`PRF-candles-2` (2), `PRF-candles-13` (2), `PRF-candles-3` (2), `PRF-fates-3` (2), `PRF-fates-4` with `PRF-chain-13` (2), `PRF-chain-2` (2), `PRF-chain-4` (2), `PRF-fates-13`, `PRF-fates-14`, `PRF-chain-12`, `PRF-outage-2`, `PRF-outage-3`, `PRF-outage-4`, `PRF-candles-4`, `PRF-candles-5` (1 each).
+In a replay a figure of now never stands beside a figure of then: where Keel has no value of that moment, it says so in few words or leaves the place empty. Trading hours come from `design/docs/HOURS-SPEC.md` only.
+
+### A129 Alerts, the Bell and Portfolio: What Earlier Steps Left Open (`ui`, after `A123`, `A125`)
+
+Built by agy (Gemini Neon), one of five sessions at the same time.
+
+1. Alerts (left open in `docs/dev/reports/A121.md`): a row says "Sounded 10:33 AM" although Do Not Disturb kept it silent: it says what happened, in as few words. The switch Do Not Disturb stands at the end of the scrolled list: it stands where it is always in sight. The timeline of an alert has no time beside "Alert set" when it was set on another day: it shows the date.
+2. The title of an alert on an index says "Orders cannot be sent right now": nobody orders an index, the title says what the alert is about.
+3. Portfolio (left open in `A122.md`): tiles and rows of a halted stock say Halted, in the way the side list and the gallery of Trade do since A122 (use the same component and words). What If goes on behind the docked preview: it ends where the preview begins. In Filled, in a window 960 wide, the sum of the day lies under "Today (from IBKR)" when it has six figures: they never lie on each other.
+4. From `docs/dev/reviews/PROOF-1.md`: `PRF-outage-9` (the total of Day P&L is cut off), `PRF-fates-26` with `PRF-loose-15` (options inside a group stand without their symbol in Chinese). Check first whether a later step has repaired them.
+Another session is replacing the notes at the bell (a capsule that goes by itself): leave the notes, `KeelNoteAndBannerView` and the bell button in the toolbar alone.
+
+### A130 Words: Chinese, Short Names and Texts That Are Cut (`ui`, after `A123`, `A125`)
+
+Built by agy (Gemini Neon), one of five sessions at the same time.
+
+The finds stand in `docs/dev/reviews/PROOF-1.md` under these names (what is seen, what it should be). Later steps (A109 to A126) may have repaired some of them in passing: check each one first.
+`PRF-chinese-6`, `-7`, `-8`, `-10`, `-11`, `-12`, `-13`, `-18`, `-22`, `-23`, `-26`, `PRF-fates-15`.
+Then: a suggested symbol that Keel has not met yet stands without a name and an exchange (left open in `docs/dev/reports/A120.md`): ask the broker layer for it the way the search does, once, and show the symbol alone only while the answer is out. In the narrowest window (960, preview docked) the head of Trade cuts "Delayed 15-..." when Halted stands beside it (`A122.md`): then the tag says only Delayed, its help keeps the sentence.
+At the end read both `Localizable.strings` once against each other: every key in both files, the same placeholders in the same meaning, no English word left in Chinese except names of products, exchanges and order types that IBKR writes in English too. Chinese is short, plain and the word a trader uses; one thing has one word everywhere.
+
+### A131 Tests That Hold under Load, and a Mock That Answers like the Gateway (`logic`, after `A123`, `A125`)
+
+Built by agy (Gemini Neon), one of five sessions at the same time.
+
+1. Some tests fail or hang now and then when the computer is busy, and pass alone: `OptionsOnARealConnectionTests` ("More rows in sight", "IB sends a new volatility"), `LiveEffectsAndLifecycleTests` ("Two starts on one folder"), a hang once in `EventDelivery`, in `KeelIBTests` "A page that changes what it needs" and "a lost socket drops the books". For each: find the cause by reading and by repeating it under load of its own (many repeats at once, `nice -n 15`, at most four processes, at most three minutes a time). If the app is at fault, repair the app; if the test guesses a time, let it wait for the event itself. Never a longer limit as the only change. Say in the report what is proven and what is a guess.
+2. The mock gateway (`Sources/KeelMock`, what the real one answered stands in `docs/dev/GATEWAY-FACTS.md`): `PRF-orders-21`, `PRF-fates-29`, `PRF-fates-30`, `PRF-chain-7`, `PRF-candles-8` from `docs/dev/reviews/PROOF-1.md`; `PRF-trade-17`, `PRF-trade-18`, `PRF-trade-19`, `PRF-strategies-11` from `PROOF-2.md`. Check each first, some may be repaired. The mock never invents what `GATEWAY-FACTS.md` contradicts.
+
+### A132 Glass of the Controls 1: Toolbar, Lock Screen, Search and Preview (`ui`, after `A123`, `A125`)
+
+Built by agy (Gemini Neon), one of three sessions at the same time. The samples it names (`sample/`) stand outside the repository.
+
+The owner of Keel, on 2026-12-24: "The Liquid Glass effect of the controls has not been made." The app only imitates it with a blur and a tint, and its toolbar is flat. Now the controls get the real glass of macOS 27. Three sessions do it at the same time; this is part 1 of 3.
+
+**What is there already** (commit HEAD of ``, the same in all three rooms): `Sources/KeelUI/Theme/KeelGlassBody.swift` (one piece of glass under a control, plain where there can be no glass), `Sources/KeelUI/Theme/KeelGlassLens.swift` (clear glass that glides to the chosen word like a drop; `hold(at:)` for dragging), and the tones `glassWell` to `glassSwitchedOn` in `KeelTheme.swift`. These files belong to you: repair or extend them where you must, but keep every name and meaning, because the other two sessions use them. They have no tests yet: write them first (the way of the drop begins and ends where it should and never leaves its edges; the body is plain in every case its comment names and glass in a window; a click in its middle reaches the control).
+**What to look at:** `sample/look.png` shows the aim, real glass in dark and light. `sample/Sources/` is the small program that drew it: `Parts.swift` has a button, a group, a search field, a row of tabs, a segmented control and a popover with an arrow, all on this glass, and says in its comments what went wrong before it was right. `sample/INVENTORY.md` lists every control of the app with file and line (its lines are those of a slightly older commit); its section 5 says how a control gets its glass and which 15 mistakes to avoid; its section 8 holds the plan; `sample/glass.css` and `glass.js` are the same in the prototype. Read sections 2, 5 and 8 first.
+
+**Rules of the glass:**
+- Size, place, words, keyboard, VoiceOver name and behavior of every control stay as they are. Buttons in the bars of a page become capsules.
+- Only controls and what floats above content are glass. Tables, rows, buttons inside a row, charts, cards, figures and sheets never. No glass on glass (`theme.isOnGlass`).
+- What a control drew into itself it draws into `KeelGlassBody.onDraw`, or its words vanish below the glass. What reaches beyond the glass (focus ring, the number on the bell) goes into a view of its own above it.
+- The content of the glass takes the click and hands it up to the control (that is what makes the glass answer a press). So `hitTest` in the middle of a control now gives a view inside it: where a test or the test support asks for the control itself, let it look at the views above too.
+- Views are kept and changed, not thrown away and made anew: otherwise the glass flickers and the lens jumps. When another view shows the same row, `put` sets the lens down without a way.
+- A container (`NSGlassEffectContainerView`) only holds bare bodies, never a bar together with its lens. This plan wants melting nowhere but between a popover and its arrow.
+- All parts of one motion move together. Reduce Motion, Reduce Transparency, Increase Contrast, an inactive window and a control that is off are looked at too.
+- Pictures (`--snapshot`) show no glass: they prove places, words and the plain ground.
+
+**Decided already:** the tools of a chart are one strip of glass, not five pieces. The switch stays Keel's own and gets the lens as its knob while it is held (the system's switch takes the accent colour of the Mac). Pop-up buttons, text fields, minus and plus stay as they are. The arrow of a popover is a second small piece of glass that melts into the card, as in the sample. A slider is `NSSlider` with `trackFillColor` of the theme. The eleven main buttons of windows in section 9, question 5 of the inventory are tinted glass, no other `.primary`. Confirm of an order keeps its two seconds, its keyboard, its amber face on a live account and its tests exactly as they are.
+
+**Your part:** step 1 of section 8 of the inventory, without its first commit.
+1. `KeelButton` and `KeelIconButton` get a value `glass` (`.none`, `.regular`, `.tinted`), `.none` by default, set where a button is made and never by its role. The other two sessions add the same value at their places after you, under exactly this name: write it early, `public enum KeelButtonGlass: Sendable { case none, regular, tinted }` and `public var glass: KeelButtonGlass`.
+2. Toolbar: `KeelGlassCapsuleGroup` stands on a body; the button of the side bar, back to today, bell and lock are pieces of their own; the search field is a capsule of glass that looks clean on white. The number on the bell lies above the glass. When the bell swings only its icon turns. (A capsule with messages that grows out of the bell comes from another session: leave room for it, do not build it.)
+3. Lock screen: both buttons, from the same body as the Lock button of the toolbar. The test that lock and unlock are one rectangle stays.
+4. The search that opens on the field: field and panel are one piece, the panel begins in the frame of the field. The title row of Keyboard Shortcuts.
+5. The preview, docked and floating: `PeekHeaderAndTabsView` and `PeekCommandBarView` get bodies and a lens that a refresh does not make anew.
+6. The camera of the sample (`Stage.swift`: `CARenderer`, a window that never comes to a screen) becomes test support, with a test that finds real glass in the toolbar in dark and in light.
+Your files: those named under step 1 in section 8, and `KeelGlassBody.swift`. Do not touch `KeelChoiceControls.swift`, `Sources/KeelUI/Layers/` and the pages: they belong to the other two.
+
+### A133 Glass of the Controls 2: Tabs, Segments, Switches and the Buttons of the Pages (`ui`, after `A123`, `A125`)
+
+Built by agy (Gemini Neon), one of three sessions at the same time. The samples it names (`sample/`) stand outside the repository.
+
+The commit it stands on, what to look at, the rules of the glass and what is decided: as in `A132`.
+
+**Your part:** step 2 of section 8 of the inventory.
+1. `KeelTabBar`: a bar of glass, a lens under the chosen word that glides like a drop, the words above both. It lies on glass in some places: there a plain bar with a plain pill that glides.
+2. `KeelSegmentedControl`: at rest the shape of the system as today; while it is held the thumb becomes the lens, follows the pointer, and goes to the nearest part when it is let go; let go more than 32 points above or below the control it goes home and nothing changes. It chooses on the release now, not on the press (keyboard as before). A second look "tabs" for the time frames of Trade and Charts.
+3. `KeelSwitch`: the knob is a lens while it is held, and can be dragged.
+4. `KeelPullDownButton` and `ChartBarControl` (More, Indicators, Measure, Patterns, Extended Hours, Alert...), the pinned time frames, `ChartToolbarView` (one strip, lifted above the readout: section 5, point 15), the sets of Charts (dragging and renaming stay; a tab that is carried is the lens).
+5. The buttons in the bars of the pages Portfolio, Trade, Charts, Options and History (Columns..., the eye, Cancel All... with a breath of red, Fit, Buy Shares, Sell Shares and so on: section 3 of the inventory names each). The two buttons on a small chart tile lie on one piece of glass, plain themselves. The slider of What If.
+`KeelButton` and `KeelIconButton` get their value `glass` from part 1: `public enum KeelButtonGlass: Sendable { case none, regular, tinted }` and `public var glass: KeelButtonGlass`. Until the parts are joined, add exactly that yourself in `KeelButtons.swift` in the smallest way that works; the version of part 1 replaces it.
+Your files: those named under step 2 in section 8. Do not touch the toolbar, the lock screen, the preview, `Sources/KeelUI/Layers/`, the order window and the sheets.
+
+### A134 Glass of the Controls 3: Menus, Popovers, Questions and the Main Button of Each Window (`ui`, after `A123`, `A125`)
+
+Built by agy (Gemini Neon), one of three sessions at the same time. The samples it names (`sample/`) stand outside the repository.
+
+The commit it stands on, what to look at, the rules of the glass and what is decided: as in `A132`.
+
+**Your part:** step 3 of section 8 of the inventory.
+1. `KeelLayerSurfaceView`: real glass instead of the masked blur, for popovers, menus and questions; everything on it is plain. The arrow of a popover is the second small piece that melts into the card (`Parts.swift`, "Popover and menu"). Words on it are as easy to read as today over a bright chart and over white: measure the contrast with the camera of the sample (4.5 to 1 for text), and give the glass a tint where it is not enough. Menus and popovers look right although their window may never become key. The popovers of Settings have a transparent window of their own: look at them.
+2. Tinted glass for the main button of each window: the eleven of section 9, question 5 (two of them, Review of a strategy and Import Statement..., lie on pages of part 2: do them here, one line each). Off means a flat fill and no glass; in a window that is behind, a plain fill.
+3. The arrows beside a number in New Alert become `NSStepper`.
+`KeelButton` gets its value `glass` from part 1: `public enum KeelButtonGlass: Sendable { case none, regular, tinted }` and `public var glass: KeelButtonGlass`. Until the parts are joined, add exactly that yourself in `KeelButtons.swift` in the smallest way that works; the version of part 1 replaces it.
+Your files: those named under step 3 in section 8. Do not touch the toolbar, the preview, `KeelChoiceControls.swift` and the pages (but for the two lines above).
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications

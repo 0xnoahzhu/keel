@@ -1,6 +1,6 @@
 # docs/dev: how Keel is developed
 
-The owner's rules: Claude with the Opus model does all the work, and `agy` is not used any more (2026-12-22, about 10:30; until then agy, the Antigravity command-line agent, had written the code with Gemini Carbon); AppKit, not SwiftUI; the IB client is Keel's own code; nothing connects to a Gateway; one branch, `main`; Conventional Commits; English. On 2026-12-21: "Organize it yourself and build all the features, except the hookup to IB Gateway": everything is built now, the interface included, on simulated data; the hookup to IB Gateway is left out (the assistant's reading: the IB client is written beside the interface and tested only against Keel's own mock gateway).
+The owner's rules: `agy`, the Antigravity command-line agent, builds the next steps with the model Gemini Neon, several at the same time, and the assistant plans, accepts and joins (2026-12-24, about 8:07 PM; from 2026-12-22 to that evening Claude with the Opus model did all the work, before that agy with Gemini Carbon); AppKit, not SwiftUI; the IB client is Keel's own code; nothing connects to a Gateway; one branch, `main`; Conventional Commits; English. On 2026-12-21: "Organize it yourself and build all the features, except the hookup to IB Gateway": everything is built now, the interface included, on simulated data; the hookup to IB Gateway is left out (the assistant's reading: the IB client is written beside the interface and tested only against Keel's own mock gateway).
 
 - `RULES.md`: the rules every coding session follows. `ANSWERS.md`: the coordinator's answers to the sessions' questions. `PLAN.md`: architecture and milestones. `milestones.tsv`: the milestones (id, commit subject, kind); `needs.tsv`: their order and what each waits for. `snapshots.tsv`: the screens the snapshot mode must draw.
 - `tasks/`: the briefs. `MILESTONE.md` (build one milestone), `REVIEW.md` (review one as a second engineer), `AUDIT.md` (find what is missing), `T00-plan.md` and `PLAN2.md` (the two planning tasks).
@@ -13,3 +13,10 @@ The owner's rules: Claude with the Opus model does all the work, and `agy` is no
 - `watchdog.sh`: runs beside the driver and ends stuck tests and left-over builds; what a stuck test was doing is written to `.build/stuck-test.txt` of that folder. On 2026-12-21 one deadlocked test held the build folder for nearly two hours.
 - While the driver runs, nobody else changes the repository: the check treats foreign changes as a failure and the commit takes everything.
 - Acceptance by the assistant: the driver's log, the reports and reviews, a read of the code it wants to see, and the snapshots. Nothing is tested against a real Gateway.
+
+## How agy works here (since 2026-12-24)
+
+- Each session has a room of its own beside the copies: a full clone, the script that waits for a place to build, and the same lock files as every other copy, so that builds and tests of all sessions take turns on one computer.
+- It runs without a person: `agy -p "Read ./brief.md ..." --model gemini-4-neon-xhigh --mode auto --sandbox`, never with `--dangerously-skip-permissions`. A setting for this session alone denies it the owner's home folder, for its file tool and for its shell.
+- The brief is the step of `PLAN.md` with the rules of `RULES.md` that matter most. It never holds anything private, and no address of a Gateway: agy sees the mock only.
+- agy commits nothing. The assistant reads the change, builds it, runs the tests, looks at the pictures and at the opened app, has faults repaired, and joins the rooms.

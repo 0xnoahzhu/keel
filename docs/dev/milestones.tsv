@@ -163,3 +163,11 @@ T10	feat(wire): add typed classic and protobuf IB request and event schemas	logi
 T11	feat(ib): add IBClient session actor, pacing queues, line budget, and recovery	logic
 T12	feat(mock): add wire-level MockGateway actor for testing KeelIB	logic
 T20	feat(ib): add IBBroker adapter conforming to KeelBroker over IBClient	logic
+A127	fix(app): repair what the proof left open about orders and closing	ui
+A128	fix(app): repair what the proof left open about replay, chain, candles and outages	ui
+A129	fix(app): repair what was left open about alerts and the portfolio	ui
+A130	fix(app): give one thing one word, and cut no text	ui
+A131	test: hold under load, and let the mock answer like the Gateway	logic
+A132	feat(app): give the toolbar, the lock screen, the search and the preview real glass	ui
+A133	feat(app): give tabs, segments, switches and the buttons of the pages real glass	ui
+A134	feat(app): give menus, popovers, questions and main buttons real glass	ui
