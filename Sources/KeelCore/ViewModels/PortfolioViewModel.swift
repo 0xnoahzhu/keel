@@ -477,6 +477,8 @@ public struct PortfolioPositionsTableRowViewModel: Sendable, Hashable, Codable, 
     public var exerciseText: String?
     /// The option stands for something else than 100 shares (A113).
     public var isAdjusted = false
+    /// Trading is halted at the exchange (A129).
+    public var haltedHelp: String? = nil
     public let primaryWorkingOrderId: String?
     public let cells: [PortfolioPositionCellViewModel]
     public let hoverActions: [PortfolioActionButtonViewModel]
@@ -489,7 +491,8 @@ public struct PortfolioPositionsTableRowViewModel: Sendable, Hashable, Codable, 
             && isChildOfMultiRowGroup == other.isChildOfMultiRowGroup && isSelected == other.isSelected
             && isMultiSelected == other.isMultiSelected && isDelayed == other.isDelayed && workingOrderChipText == other.workingOrderChipText
             && workingOrderMoreBadge == other.workingOrderMoreBadge && workingOrderChipTooltip == other.workingOrderChipTooltip
-            && exerciseText == other.exerciseText && isAdjusted == other.isAdjusted && primaryWorkingOrderId == other.primaryWorkingOrderId
+            && exerciseText == other.exerciseText && isAdjusted == other.isAdjusted && haltedHelp == other.haltedHelp
+            && primaryWorkingOrderId == other.primaryWorkingOrderId
             && cells.count == other.cells.count && hoverActions == other.hoverActions && contextMenuItems == other.contextMenuItems
     }
 }
@@ -590,6 +593,7 @@ public struct PortfolioWorkingOrderRowViewModel: Sendable, Hashable, Codable, Id
     public let stopGapWarning: StopProtectionGapWarning?
     public let pendingModification: PortfolioPendingOrderModification?
     public let isSelected: Bool
+    public var haltedHelp: String? = nil
     public let actions: [PortfolioActionButtonViewModel]
     public let contextMenuItems: [ContextMenuItemSpec]
 }
@@ -811,6 +815,8 @@ public struct PortfolioGalleryTileViewModel: Sendable, Hashable, Codable, Identi
     public var regularSpan: ClosedRange<Double>?
     /// Why there is no curve yet (`REH-P14`).
     public var chartMessage: String?
+    /// Trading is halted at the exchange (A129).
+    public var haltedHelp: String? = nil
     public var help = PortfolioGalleryTileHelp()
 }
 
@@ -1537,7 +1543,7 @@ extension KeelStore {
         guard let parked = parkedOrderDraftsByKey[key] else { return act.no("let parked = parkedOrderDraftsByKey[key]") }
         let gate = currentTradeGate(forSymbol: parked.contract.symbol)
         guard gate.isAllowed else {
-            raiseT16GateAlert(gate.reason)
+            raiseT16GateAlert(gate)
             return act.no()
         }
         activateT16OrderDraft(parked, removeParkedKey: key)
@@ -1658,7 +1664,7 @@ extension KeelStore {
         }
         let gate = tradeGate
         guard gate.isAllowed else {
-            raiseT16GateAlert(gate.reason)
+            raiseT16GateAlert(gate)
             return act.no()
         }
         guard canOrderBeModified(order).allowed else { return act.no("canOrderBeModified(order).allowed") }
@@ -2433,6 +2439,7 @@ extension KeelStore {
                             workingOrderChipText: localizer.string("portfolio.draft.chip"),
                             workingOrderMoreBadge: nil,
                             workingOrderChipTooltip: nil,
+                            haltedHelp: !isFrozen && isTradingHalted(d.contract) ? localizer.haltedHelp(d.contract.symbol) : nil,
                             primaryWorkingOrderId: nil,
                             cells: draftCells,
                             hoverActions: [
@@ -2577,6 +2584,7 @@ extension KeelStore {
                         workingOrderChipTooltip: exercise.map { [$0.help, chipTooltip].compactMap(\.self).joined(separator: "\n") } ?? chipTooltip,
                         exerciseText: exercise?.text,
                         isAdjusted: row.contract.isAdjustedOption,
+                        haltedHelp: !isFrozen && isTradingHalted(row.contract) ? localizer.haltedHelp(row.underlyingSymbol) : nil,
                         primaryWorkingOrderId: firstWorking?.id,
                         cells: cells,
                         hoverActions: hoverActs,
@@ -2717,6 +2725,7 @@ extension KeelStore {
                             workingOrderChipText: orderTitle(ord, description: desc, quote: q),
                             workingOrderMoreBadge: nil,
                             workingOrderChipTooltip: nil,
+                            haltedHelp: !isFrozen && isTradingHalted(ord.contract) ? localizer.haltedHelp(ord.contract.symbol) : nil,
                             primaryWorkingOrderId: ord.id,
                             cells: loneCells,
                             hoverActions: [
@@ -3326,6 +3335,7 @@ extension KeelStore {
                 // An order that IBKR is cancelling is not changed any more: the row says that it may still fill.
                 pendingModification: isCancelling ? nil : portfolioState.pendingModificationsByOrderId[ord.id],
                 isSelected: selection == .order(id: ord.id),
+                haltedHelp: isTradingHalted(ord.contract) ? localizer.haltedHelp(ord.contract.symbol) : nil,
                 actions: [
                     PortfolioActionButtonViewModel(
                         id: "pf-mod-\(ord.id)",
@@ -4022,6 +4032,7 @@ extension KeelStore {
                     )
                 }
 
+                let tileFrozen = isFrozen || standingOfAll(group.rows) != nil
                 tiles.append(
                     PortfolioGalleryTileViewModel(
                         id: "pk-t-\(main.id)",
@@ -4045,7 +4056,7 @@ extension KeelStore {
                         lines: lines,
                         footerLeftText: nil,
                         footerRightText: nil,
-                        isFrozen: isFrozen || standingOfAll(group.rows) != nil,
+                        isFrozen: tileFrozen,
                         isSelected: isSelected,
                         happenedAt: nil,
                         contextMenuItems: buildPositionContextMenu(row: main, gate: currentTradeGate(forSymbol: group.underlyingSymbol)),
@@ -4053,6 +4064,7 @@ extension KeelStore {
                             dayRange: galleryDayRange(of: q), average: main.averagePrice, last: q?.last ?? main.lastPrice, orders: levels
                         ),
                         chartMessage: sparkPts.isEmpty ? galleryChartMessage(forSymbol: group.underlyingSymbol) : nil,
+                        haltedHelp: !tileFrozen && isTradingHalted(main.contract) ? localizer.haltedHelp(group.underlyingSymbol) : nil,
                         help: PortfolioGalleryTileHelp(
                             title: knownContract(forSymbol: group.underlyingSymbol)?.name ?? (main.isOption ? nil : main.name),
                             value: group.rows.count > 1
@@ -4089,6 +4101,7 @@ extension KeelStore {
                     : "\(levelWord): \(dist)\(ownQuote(of: ord, underlying: q)?.last.map { " (\(KeelFormat.price($0, isOption: ord.contract.kind == .option)))" } ?? "")"
                 let workingRow = workingRows.first { $0.orderId == ord.id }
 
+                let tileFrozen = isFrozen || !replayEngine.isReplaying && q?.standstill != nil
                 tiles.append(
                     PortfolioGalleryTileViewModel(
                         id: "pk-t-\(ord.id)",
@@ -4123,11 +4136,12 @@ extension KeelStore {
                         ],
                         footerLeftText: "\(phrases.timeInForceText(of: ord, schedule: ord.contract.sessionSchedule())) \u{00B7} \(phrases.text(desc.hoursText))",
                         footerRightText: nil,
-                        isFrozen: isFrozen || !replayEngine.isReplaying && q?.standstill != nil,
+                        isFrozen: tileFrozen,
                         isSelected: selection == .order(id: ord.id),
                         happenedAt: nil,
                         contextMenuItems: buildWorkingOrderContextMenu(ord),
                         chartMessage: hasChart ? nil : galleryChartMessage(forSymbol: ord.contract.symbol),
+                        haltedHelp: !tileFrozen && isTradingHalted(ord.contract) ? localizer.haltedHelp(ord.contract.symbol) : nil,
                         help: PortfolioGalleryTileHelp(
                             title: knownContract(forSymbol: ord.contract.symbol)?.name,
                             subtitle: sentTip,
@@ -4380,7 +4394,7 @@ extension KeelStore {
         }
         let gate = currentTradeGate(forSymbol: contract.symbol)
         guard gate.isAllowed else {
-            raiseT16GateAlert(gate.reason)
+            raiseT16GateAlert(gate)
             return act.no()
         }
         registerT16Contract(contract)

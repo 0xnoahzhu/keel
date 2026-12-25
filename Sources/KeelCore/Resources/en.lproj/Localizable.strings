@@ -5699,3 +5699,20 @@
 "portfolio.columns.none" = "No column with this name.";
 "portfolio.columns.hideOne" = "Hide %@";
 "portfolio.columns.showOne" = "Show %@";
+
+/* A129 */
+"alerts.status.silencedAtOff" = "Silenced {t} at {v} · off";
+"alerts.status.silencedOff" = "Silenced {t} · off";
+"alerts.status.mixedTimesAgainAfter" = "Sounded {s}, silenced {q} today · last {t} · again after {dip}";
+"alerts.status.mixedTimesQuietUntil" = "Sounded {s}, silenced {q} today · last {t} · watching, quiet until {u}";
+"alerts.status.mixedTimesWatching" = "Sounded {s}, silenced {q} today · last {t} · watching";
+"alerts.status.silencedTimesAgainAfter" = "Silenced {n} times today · last {t} · again after {dip}";
+"alerts.status.silencedTimesQuietUntil" = "Silenced {n} times today · last {t} · watching, quiet until {u}";
+"alerts.status.silencedTimesWatching" = "Silenced {n} times today · last {t} · watching";
+"alerts.status.silencedAgainFrom" = "Silenced {t} · can sound again from {when}";
+"alerts.status.silencedAgainAfter" = "Silenced {t} · again after {dip}";
+"alerts.status.silencedQuietUntil" = "Silenced {t} · watching, quiet until {u}";
+"alerts.status.silencedWatching" = "Silenced {t} · watching";
+"review.blocked.indexTitle" = "%@ is an index";
+"review.blocked.indexTitleGeneric" = "An index cannot be traded";
+"review.blocked.indexAlertsTitle" = "An index has no alerts";

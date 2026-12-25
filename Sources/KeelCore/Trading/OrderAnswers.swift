@@ -122,7 +122,7 @@ extension KeelStore {
         guard let place = trading.answers.questions.firstIndex(where: { $0.number == number }) else { return }
         if case .blocked(let gate)? = error as? KeelStoreOrderGateError {
             trading.answers.questions.remove(at: place)
-            raiseTradeGateDeniedAlert(reason: gate.reason)
+            raiseTradeGateDeniedAlert(gate)
             return
         }
         if case .anotherAccount? = error as? BrokerError {

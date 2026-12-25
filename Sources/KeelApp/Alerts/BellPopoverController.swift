@@ -181,7 +181,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         alertsScroll = AlertsScrollColumn(documentView: alertsTab)
         super.init(theme: theme)
         keyboard = coordinator.menus.keyboard
-        [tabs, settingsButton, seeAllButton, markAllButton, note, listScroll, alertsScroll, alertsTab.note].forEach(addSubview)
+        [tabs, settingsButton, seeAllButton, markAllButton, note, listScroll, alertsScroll, alertsTab.note, alertsTab.quietBar].forEach(addSubview)
         connect()
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -248,6 +248,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         note.isHidden = showsAlerts
         alertsScroll.isHidden = !showsAlerts
         alertsTab.note.isHidden = !showsAlerts
+        alertsTab.quietBar.isHidden = !showsAlerts
         showChips(model.filterChips, isHidden: showsAlerts)
         if showsAlerts {
             if alertsTab.refresh() {
@@ -267,7 +268,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         }
         layoutIfChanged([
             model.tab, tabs.tabs.map(\.title), seeAllButton.title, model.filterChips, markAllButton.title, note.note, alertsTab.note.note,
-            list.groups, list.emptyLabel.text
+            alertsTab.quietBar.title.text, alertsTab.quietBar.button.title, list.groups, list.emptyLabel.text
         ])
     }
 
@@ -306,9 +307,13 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         var top = Self.topPadding + 28 + 8
         let bottom = bounds.height - Self.bottomPadding
         let alertNoteHeight = alertsTab.note.height(forWidth: width)
+        let quietHeight = alertsTab.quietBar.height(forWidth: width)
         place(alertsTab.note, x: 0, y: top, width: width, height: alertNoteHeight)
-        place(alertsScroll, x: 0, y: top + alertNoteHeight, width: width, height: bottom - top - alertNoteHeight)
+        let alertsTop = top + alertNoteHeight
+        let quietTop = max(alertsTop, bounds.height - quietHeight)
+        place(alertsScroll, x: 0, y: alertsTop, width: width, height: max(0, quietTop - alertsTop))
         alertsScroll.fit { alertsTab.height(forWidth: $0) }
+        place(alertsTab.quietBar, x: 0, y: quietTop, width: width, height: quietHeight)
 
         x = 12
         var chipsEnd = x

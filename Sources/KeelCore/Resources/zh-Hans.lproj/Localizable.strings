@@ -5699,3 +5699,20 @@
 "portfolio.columns.none" = "没有这个名称的列。";
 "portfolio.columns.hideOne" = "隐藏 %@";
 "portfolio.columns.showOne" = "显示 %@";
+
+/* A129 */
+"alerts.status.silencedAtOff" = "{t} 触发未响（{v}） · 已关闭";
+"alerts.status.silencedOff" = "{t} 触发未响 · 已关闭";
+"alerts.status.mixedTimesAgainAfter" = "今天响了 {s} 次、未响 {q} 次 · 最近 {t} · {dip}后会再响";
+"alerts.status.mixedTimesQuietUntil" = "今天响了 {s} 次、未响 {q} 次 · 最近 {t} · 监控中，{u} 前不响";
+"alerts.status.mixedTimesWatching" = "今天响了 {s} 次、未响 {q} 次 · 最近 {t} · 监控中";
+"alerts.status.silencedTimesAgainAfter" = "今天未响 {n} 次 · 最近 {t} · {dip}后会再响";
+"alerts.status.silencedTimesQuietUntil" = "今天未响 {n} 次 · 最近 {t} · 监控中，{u} 前不响";
+"alerts.status.silencedTimesWatching" = "今天未响 {n} 次 · 最近 {t} · 监控中";
+"alerts.status.silencedAgainFrom" = "{t} 触发未响 · {when} 起可再响";
+"alerts.status.silencedAgainAfter" = "{t} 触发未响 · {dip}后会再响";
+"alerts.status.silencedQuietUntil" = "{t} 触发未响 · 监控中，{u} 前不响";
+"alerts.status.silencedWatching" = "{t} 触发未响 · 监控中";
+"review.blocked.indexTitle" = "%@ 是指数";
+"review.blocked.indexTitleGeneric" = "指数不能交易";
+"review.blocked.indexAlertsTitle" = "指数没有提醒";

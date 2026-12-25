@@ -421,7 +421,13 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             if point.y < y { return nil }
         } else {
             y += 16
-            if point.y < y { return isLeading ? help.subtitle : help.value }
+            if point.y < y {
+                if let halted = tile.haltedHelp {
+                    let tagW = KeelTagView.measuredSize(for: KeelTagModel(text: localizer.string("trade.halted"), tone: .danger)).width
+                    if point.x >= card.minX + 12 && point.x <= card.minX + 12 + tagW { return halted }
+                }
+                return isLeading ? help.subtitle : help.value
+            }
         }
         if tile.sparkline != nil {
             y += 5 + Self.chartHeight(of: tile) + 4
@@ -594,9 +600,19 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             )
             y += 18
 
-            // Second row (`16 pt`): [Side] + Subtitle (600 shares) + Right P&L / Status
+            // Second row (`16 pt`): [Halted] + [Side] + Subtitle (600 shares) + Right P&L / Status
             if tile.kind != .cancelledOrder {
                 var leadX = innerX
+                if tile.haltedHelp != nil {
+                    let tag = KeelTagModel(text: localizer.string("trade.halted"), tone: .danger)
+                    let ts = KeelTagView.measuredSize(for: tag)
+                    KeelTagView.draw(
+                        model: tag,
+                        in: CGRect(x: leadX, y: y + (16 - ts.height) * 0.5, width: ts.width, height: ts.height),
+                        theme: theme
+                    )
+                    leadX += ts.width + 6
+                }
                 if let side = tile.sideBadgeText, !side.isEmpty {
                     let sideColor = (tile.kind == .fillTradeDay) ? theme.muted : color(for: tile.sideTone)
                     let sw = ceil(KeelTypography.measureSingleLine(side, font: rowFont).width) + 6

@@ -1381,14 +1381,15 @@ struct AlertAndNotificationsViewModelTests {
 
     /// The same alert at the other moments of its life: sounded, waiting, quiet, off, and ended.
     private static func lives(of rule: AlertRule, at now: Date) -> [AlertRule] {
-        func sound(_ minutesAgo: Int, _ value: Double? = 185.02) -> AlertSoundRecord {
+        func sound(_ minutesAgo: Int, _ value: Double? = 185.02, silenced: Bool = false) -> AlertSoundRecord {
             let moment = now.addingTimeInterval(Double(-60 * minutesAgo))
             return AlertSoundRecord(
                 timestamp: moment,
                 tradeDate: .canonicalMockToday,
                 minuteOfDayET: EasternWallTime(date: moment).minuteOfDay,
                 value: value,
-                formattedValue: value.map { KeelFormat.decimal($0, decimals: 2) } ?? ""
+                formattedValue: value.map { KeelFormat.decimal($0, decimals: 2) } ?? "",
+                wasSilenced: silenced ? true : nil
             )
         }
         let every = rule.copying(repeatRule: .everyTime)
@@ -1397,18 +1398,30 @@ struct AlertAndNotificationsViewModelTests {
             rule.copying(isArmed: false),
             rule.copying(isEnabled: false, offReason: .some(.turnedItselfOff), sounds: [sound(3)]),
             rule.copying(isEnabled: false, offReason: .some(.turnedItselfOff), sounds: [sound(3, nil)]),
+            rule.copying(isEnabled: false, offReason: .some(.turnedItselfOff), sounds: [sound(3, silenced: true)]),
+            rule.copying(isEnabled: false, offReason: .some(.turnedItselfOff), sounds: [sound(3, nil, silenced: true)]),
             rule.copying(isEnabled: false, offReason: .some(.turnedOffByUser)),
             rule.copying(isEnabled: false, offReason: .some(.contractExpired(expiryLabel: "Dec 18"))),
             rule.copying(isEnabled: false, offReason: .some(.positionClosed)),
             rule.copying(notAgainTodayTradeDate: .some(.canonicalMockToday)),
             rule.copying(missedWhileClosedSummary: .some(rule.summaryText)),
             rule.copying(repeatRule: .onceADay, sounds: [sound(3)]),
+            rule.copying(repeatRule: .onceADay, sounds: [sound(3, silenced: true)]),
             every.copying(isArmed: false, sounds: [sound(3)]),
+            every.copying(isArmed: false, sounds: [sound(3, silenced: true)]),
             every.copying(isArmed: false, sounds: [sound(30), sound(3)]),
+            every.copying(isArmed: false, sounds: [sound(30, silenced: true), sound(3, silenced: true)]),
+            every.copying(isArmed: false, sounds: [sound(30), sound(3, silenced: true)]),
             every.copying(sounds: [sound(3)]),
+            every.copying(sounds: [sound(3, silenced: true)]),
             every.copying(sounds: [sound(30), sound(3)]),
+            every.copying(sounds: [sound(30, silenced: true), sound(3, silenced: true)]),
+            every.copying(sounds: [sound(30), sound(3, silenced: true)]),
             every.copying(sounds: [sound(30)]),
-            every.copying(sounds: [sound(40), sound(30)])
+            every.copying(sounds: [sound(30, silenced: true)]),
+            every.copying(sounds: [sound(40), sound(30)]),
+            every.copying(sounds: [sound(40, silenced: true), sound(30, silenced: true)]),
+            every.copying(sounds: [sound(40), sound(30, silenced: true)])
         ]
     }
 

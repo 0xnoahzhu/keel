@@ -398,7 +398,7 @@ extension KeelStore {
         let sym = explicitSymbol.flatMap { try? Contract.normalizeUSSymbol($0) } ?? navigation.activeSymbol
         let gate = currentTradeGate(forSymbol: sym)
         guard gate.isAllowed else {
-            raiseT16GateAlert(gate.reason)
+            raiseT16GateAlert(gate)
             return act.no()
         }
         guard price.isFinite, price > 0.0,

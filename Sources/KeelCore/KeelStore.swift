@@ -2491,7 +2491,7 @@ public final class KeelStore {
         guard !isReviewBeingSent else { return act.no("!isReviewBeingSent") }
         let gate = currentTradeGate(forSymbol: rawSymbol)
         guard gate.isAllowed else {
-            raiseTradeGateDeniedAlert(reason: gate.reason)
+            raiseTradeGateDeniedAlert(gate)
             return act.no()
         }
         guard let contract = knownContract(forSymbol: rawSymbol) ?? (try? Contract.stock(rawSymbol)),
@@ -2557,7 +2557,7 @@ public final class KeelStore {
         let sym = activeOrderDraft?.contract.symbol
         let gate = currentTradeGate(forSymbol: sym)
         guard gate.isAllowed else {
-            raiseTradeGateDeniedAlert(reason: gate.reason)
+            raiseTradeGateDeniedAlert(gate)
             return act.no()
         }
         guard activeOrderDraft != nil else { return act.no("activeOrderDraft != nil") }
@@ -2573,7 +2573,7 @@ public final class KeelStore {
         let act = LoggedAct(log, "ask-cancel-order", ["id": id]); defer { act.end() }
         let gate = tradeGate
         guard gate.isAllowed else {
-            raiseTradeGateDeniedAlert(reason: gate.reason)
+            raiseTradeGateDeniedAlert(gate)
             return act.no("the trade gate")
         }
         guard let order = liveOpenOrders.first(where: { $0.id == id && $0.status.isWorking }) else {
@@ -2610,7 +2610,7 @@ public final class KeelStore {
         let act = LoggedAct(log, "ask-cancel-all-orders"); defer { act.end() }
         let gate = tradeGate
         guard gate.isAllowed else {
-            raiseTradeGateDeniedAlert(reason: gate.reason)
+            raiseTradeGateDeniedAlert(gate)
             return act.no("the trade gate")
         }
         let workingCount = workingOrderCount
@@ -2905,8 +2905,12 @@ public final class KeelStore {
         registerContract(contract)
     }
 
-    func showTradeGateAlert(reason: String) {
-        raiseTradeGateDeniedAlert(reason: reason)
+    func showTradeGateAlert(_ gate: TradeActionGate) {
+        raiseTradeGateDeniedAlert(gate)
+    }
+
+    func showTradeGateAlert(reason: String, symbol: String? = nil) {
+        raiseTradeGateDeniedAlert(reason: reason, symbol: symbol)
     }
 
     /// The box `Do not ask again today` in the open alert.
@@ -4125,9 +4129,38 @@ public final class KeelStore {
         }
     }
 
-    func raiseTradeGateDeniedAlert(reason: String) {
+    func raiseTradeGateDeniedAlert(_ gate: TradeActionGate) {
+        let title: String
+        if case .indexNotTradable(let rawSymbol) = gate.blockReason {
+            let sym = rawSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            title = sym.isEmpty
+                ? localizer.string("review.blocked.indexTitleGeneric")
+                : localizer.format("review.blocked.indexTitle", sym)
+        } else {
+            title = tradeGateAlertTitle(forReason: gate.reason, symbol: nil)
+        }
+        log.write(.do, "trade-gate", ["result": "refused", "why": gate.reason])
+        raiseAlert(.tradeGateDenied, title: title, message: gate.reason)
+    }
+
+    func raiseTradeGateDeniedAlert(reason: String, symbol: String? = nil) {
         log.write(.do, "trade-gate", ["result": "refused", "why": reason])
-        raiseAlert(.tradeGateDenied, title: localizer.string("review.blocked.title"), message: reason)
+        raiseAlert(.tradeGateDenied, title: tradeGateAlertTitle(forReason: reason, symbol: symbol), message: reason)
+    }
+
+    private func tradeGateAlertTitle(forReason reason: String, symbol: String?) -> String {
+        if reason == phraseBook.indexNoAlerts || reason == localizer.string("trade.indexNoAlerts") {
+            return localizer.string("review.blocked.indexAlertsTitle")
+        }
+        let fundPrefix = localizer.string("phrase.indexNotTradable.fundHasChain")
+            .components(separatedBy: "%@").first ?? ""
+        if reason == phraseBook.indexNotTradable || (!fundPrefix.isEmpty && reason.hasPrefix(fundPrefix)) {
+            let sym = symbol?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+            return sym.isEmpty
+                ? localizer.string("review.blocked.indexTitleGeneric")
+                : localizer.format("review.blocked.indexTitle", sym)
+        }
+        return localizer.string("review.blocked.title")
     }
 
     /// The question before Keel is quit with an order on its way; `nil` takes it away (A95).
@@ -4374,8 +4407,12 @@ public final class KeelStore {
         isWhatIfOpen = open
     }
 
-    internal func raiseT16GateAlert(_ reason: String) {
-        raiseTradeGateDeniedAlert(reason: reason)
+    internal func raiseT16GateAlert(_ gate: TradeActionGate) {
+        raiseTradeGateDeniedAlert(gate)
+    }
+
+    internal func raiseT16GateAlert(_ reason: String, symbol: String? = nil) {
+        raiseTradeGateDeniedAlert(reason: reason, symbol: symbol)
     }
 
     internal func registerT16Contract(_ contract: Contract) {
@@ -4955,7 +4992,7 @@ public final class KeelStore {
     private func openTicket(with draft: OrderDraft) -> Bool {
         let gate = currentTradeGate(forSymbol: draft.contract.symbol)
         guard gate.isAllowed else {
-            raiseTradeGateDeniedAlert(reason: gate.reason)
+            raiseTradeGateDeniedAlert(gate)
             return false
         }
         closeOrderWindowParkingDraft()

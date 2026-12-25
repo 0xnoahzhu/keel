@@ -13,6 +13,9 @@ final class AlertsTabView: AlertsSurfaceView {
 
     /// The popover shows it above this column: what scrolls would take the only way back out of sight (`A121`).
     let note: AlertsNoteStripView
+    /// The popover pins it below this column so Do Not Disturb is always in sight (`A129`).
+    let quietBar: AlertsQuietBarView
+    var quietButton: KeelPullDownButton { quietBar.button }
     let statusLabel: AlertsTextView
     private let alertsTitle: AlertsTextView
     private let alertsBadge: KeelBadgeView
@@ -22,8 +25,6 @@ final class AlertsTabView: AlertsSurfaceView {
     private let risksTitle: AlertsTextView
     private let risksBadge: KeelBadgeView
     let risksEmptyLabel: AlertsTextView
-    private let quietTitle: AlertsTextView
-    let quietButton: KeelPullDownButton
     private let footerLabel: AlertsTextView
     private(set) var alertRows: [AlertListRowView] = []
     private(set) var riskRows: [PositionRiskRowView] = []
@@ -33,6 +34,7 @@ final class AlertsTabView: AlertsSurfaceView {
     init(coordinator: AlertsCoordinator, theme: KeelTheme) {
         self.coordinator = coordinator
         note = AlertsNoteStripView(insets: NSEdgeInsets(top: 2, left: 10, bottom: 6, right: 10), theme: theme)
+        quietBar = AlertsQuietBarView(theme: theme)
         statusLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .mutedOnGlass, wraps: true, theme: theme)
         alertsTitle = AlertsTextView(size: 11, lineHeight: 14, weight: .semibold, ink: .mutedOnGlass, theme: theme)
         alertsBadge = KeelBadgeView(style: .neutralCount(""), theme: theme)
@@ -42,12 +44,10 @@ final class AlertsTabView: AlertsSurfaceView {
         risksTitle = AlertsTextView(size: 11, lineHeight: 14, weight: .semibold, ink: .mutedOnGlass, theme: theme)
         risksBadge = KeelBadgeView(style: .neutralCount(""), theme: theme)
         risksEmptyLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .mutedOnGlass, wraps: true, theme: theme)
-        quietTitle = AlertsTextView(size: 11, lineHeight: 14, weight: .semibold, ink: .mutedOnGlass, theme: theme)
-        quietButton = KeelPullDownButton(title: "", size: .small, theme: theme)
         footerLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .mutedOnGlass, wraps: true, theme: theme)
         super.init(theme: theme)
         [statusLabel, alertsTitle, alertsBadge, symbolChip, addButton, alertsEmptyLabel, risksTitle, risksBadge,
-         risksEmptyLabel, quietTitle, quietButton, footerLabel].forEach(addSubview)
+         risksEmptyLabel, footerLabel].forEach(addSubview)
 
         addButton.onAction = { [weak self] in
             guard let self else { return }
@@ -114,14 +114,15 @@ final class AlertsTabView: AlertsSurfaceView {
         }
         risksEmptyLabel.text = risks.isEmpty ? model.risksEmptyText : ""
 
-        quietTitle.text = model.quietTitle
-        quietButton.title = model.quietText ?? model.quietOffTitle
-        quietButton.setAccessibilityLabel("\(model.quietTitle): \(quietButton.title)")
+        quietBar.title.text = model.quietTitle
+        quietBar.button.title = model.quietText ?? model.quietOffTitle
+        quietBar.button.setAccessibilityLabel("\(model.quietTitle): \(quietBar.button.title)")
+        quietBar.needsLayout = true
         footerLabel.text = model.alertsFooter
         return layoutIfChanged([
             rows, risks, model.levelEditor, model.riskCountText, statusLabel.text, alertsTitle.text, model.alertCountText,
             model.alertSymbolChip, addButton.title, alertsEmptyLabel.text, risksTitle.text, risksEmptyLabel.text,
-            quietTitle.text, quietButton.title, footerLabel.text
+            quietBar.title.text, quietBar.button.title, footerLabel.text
         ])
     }
 
@@ -270,12 +271,56 @@ final class AlertsTabView: AlertsSurfaceView {
         }
         text(risksEmptyLabel, above: 14, below: 14)
 
-        text(footerLabel, above: 10, below: 4)
-        let quietHeight = quietButton.intrinsicContentSize.height
-        middle = top + 6 + quietHeight * 0.5
-        _ = inOneLine(quietTitle, x: 16, middle: middle)
-        _ = inOneLine(quietButton, x: width - 16 - quietButton.intrinsicContentSize.width, middle: middle)
-        return top + 6 + quietHeight + 8
+        text(footerLabel, above: 10, below: 8)
+        return top
+    }
+}
+
+/// Do Not Disturb footer pinned under the scrolled alerts list (`A129`).
+@MainActor
+final class AlertsQuietBarView: AlertsSurfaceView {
+    let title: AlertsTextView
+    let button: KeelPullDownButton
+
+    override init(theme: KeelTheme) {
+        title = AlertsTextView(size: 11, lineHeight: 14, weight: .semibold, ink: .mutedOnGlass, theme: theme)
+        button = KeelPullDownButton(title: "", size: .small, theme: theme)
+        super.init(theme: theme)
+        [title, button].forEach(addSubview)
+    }
+
+    private func stacks(forWidth width: CGFloat) -> Bool {
+        title.intrinsicContentSize.width + 8 + button.intrinsicContentSize.width > max(0, width - 32)
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let buttonHeight = button.intrinsicContentSize.height
+        if stacks(forWidth: width) {
+            return 8 + title.intrinsicContentSize.height + 4 + buttonHeight + 8
+        }
+        return 8 + max(16, buttonHeight) + 8
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        let titleSize = title.intrinsicContentSize
+        let buttonSize = button.intrinsicContentSize
+        if stacks(forWidth: width) {
+            title.frame = CGRect(x: 16, y: 8, width: min(titleSize.width, max(0, width - 32)), height: titleSize.height)
+            let buttonWidth = min(buttonSize.width, max(60, width - 32))
+            button.frame = CGRect(x: max(16, width - 16 - buttonWidth), y: 8 + titleSize.height + 4, width: buttonWidth, height: buttonSize.height)
+        } else {
+            let middle = 8 + max(16, buttonSize.height) * 0.5
+            let buttonWidth = min(buttonSize.width, max(60, width - 32))
+            let buttonX = max(16, width - 16 - buttonWidth)
+            button.frame = CGRect(x: buttonX, y: (middle - buttonSize.height * 0.5).rounded(), width: buttonWidth, height: buttonSize.height)
+            title.frame = CGRect(x: 16, y: (middle - titleSize.height * 0.5).rounded(), width: min(titleSize.width, max(0, buttonX - 24)), height: titleSize.height)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        hairline(from: CGPoint(x: 10, y: 0.5), to: CGPoint(x: bounds.width - 10, y: 0.5), color: theme.separator)
     }
 }
 

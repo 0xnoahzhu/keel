@@ -55,7 +55,7 @@ extension KeelStore {
     func openStrategy(_ again: StrategyAgain) async -> Bool {
         let gate = currentTradeGate(forSymbol: again.symbol)
         guard gate.isAllowed else {
-            raiseTradeGateDeniedAlert(reason: gate.reason)
+            raiseTradeGateDeniedAlert(gate)
             return false
         }
         closeOrderWindowParkingDraft()

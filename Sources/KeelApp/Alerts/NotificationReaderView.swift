@@ -442,8 +442,13 @@ final class NotificationTimelineView: AlertsSurfaceView {
         }
     }
 
+    private func effectiveTimeWidth(forWidth width: CGFloat) -> CGFloat {
+        let measured = times.map { ceil($0.intrinsicContentSize.width) }.max() ?? 0
+        return min(max(Self.timeWidth, measured), max(Self.timeWidth, floor(width * 0.45)))
+    }
+
     private func textWidth(forWidth width: CGFloat) -> CGFloat {
-        max(0, width - Self.edge - Self.timeWidth - Self.gap)
+        max(0, width - Self.edge - effectiveTimeWidth(forWidth: width) - Self.gap)
     }
 
     private func stepHeights(forWidth width: CGFloat) -> [CGFloat] {
@@ -456,12 +461,13 @@ final class NotificationTimelineView: AlertsSurfaceView {
 
     override func layout() {
         super.layout()
+        let timeW = effectiveTimeWidth(forWidth: bounds.width)
         var top: CGFloat = 0
         for ((time, text), height) in zip(zip(times, texts), stepHeights(forWidth: bounds.width)) {
-            place(time, x: Self.edge, y: top + 3, width: Self.timeWidth, height: 16)
+            place(time, x: Self.edge, y: top + 3, width: timeW, height: 16)
             place(
                 text,
-                x: Self.edge + Self.timeWidth + Self.gap,
+                x: Self.edge + timeW + Self.gap,
                 y: top + 3,
                 width: textWidth(forWidth: bounds.width),
                 height: height - 12

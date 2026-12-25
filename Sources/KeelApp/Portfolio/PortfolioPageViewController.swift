@@ -740,13 +740,15 @@ public final class PortfolioPageViewController: NSViewController {
 
         if viewModel.accountHeader.whatIf.isOpen {
             whatIfStressView.isHidden = false
-            let wiH = WhatIfStressView.preferredBarHeight
+            let wiW = max(240, bounds.width - 28)
+            let wiH = whatIfStressView.preferredHeight(forWidth: wiW)
             whatIfStressView.frame = CGRect(
                 x: 14,
                 y: yCursor + 4,
-                width: max(240, bounds.width - 28),
+                width: wiW,
                 height: wiH
             )
+            whatIfStressView.layoutSubtreeIfNeeded()
             yCursor += wiH + 4 // the panel ends at the line above the tabs
         } else {
             whatIfStressView.isHidden = true

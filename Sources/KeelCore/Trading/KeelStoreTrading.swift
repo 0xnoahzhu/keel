@@ -321,7 +321,7 @@ extension KeelStore {
             return false
         }
         let gate = currentTradeGate(forSymbol: contract.symbol)
-        if !gate.isAllowed { showTradeGateAlert(reason: gate.reason) }
+        if !gate.isAllowed { showTradeGateAlert(gate) }
         return gate.isAllowed
     }
 

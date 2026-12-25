@@ -55,6 +55,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
     private var leftColFrame: CGRect = .zero
     private var midColFrame: CGRect = .zero
     private var rightColFrame: CGRect = .zero
+    private var rightRowPitch: CGFloat = 24
     private var contributorRowFrames: [(id: String, rect: CGRect)] = []
     private var hoveredContributorId: String?
     private var trackingAreaRef: NSTrackingArea?
@@ -101,6 +102,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         self.plotCanvasView = WhatIfPlotCanvasView(viewModel: viewModel, theme: theme)
 
         super.init(frame: .zero)
+        clipsToBounds = true
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(localizer.string("portfolio.whatif.title"))
@@ -165,8 +167,9 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
 
     /// Where the figures after the move stand, and the sentence about them.
     private var marginFrame: CGRect {
-        let top = (contributorRowFrames.last?.rect.maxY ?? (rightColFrame.minY + 42)) + 8
-        return CGRect(x: rightColFrame.minX, y: top, width: rightColFrame.width, height: max(0, bounds.height - top))
+        let gap: CGFloat = (rightRowPitch <= 20) ? 6 : 8
+        let top = (contributorRowFrames.last?.rect.maxY ?? (rightColFrame.minY + 42)) + gap
+        return CGRect(x: rightColFrame.minX, y: top, width: rightColFrame.width, height: max(0, rightColFrame.maxY - top))
     }
 
     @objc func view(
@@ -219,23 +222,90 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
 
     private var rowHeight: CGFloat { KeelControlSize.small.height }
 
-    override public func layout() {
-        super.layout()
+    private struct LayoutGeometry {
+        let left: CGRect
+        let mid: CGRect
+        let right: CGRect
+        let rightRowPitch: CGFloat
+        let totalHeight: CGFloat
+    }
+
+    private func provenanceHeight(forWidth width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 0 }
+        let attrs = KeelTypography.attributes(
+            style: .subheadline,
+            color: theme.muted,
+            lineBreakMode: .byWordWrapping
+        )
+        let text = localizer.string("portfolio.whatif.provenance") as NSString
+        return ceil(text.boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin],
+            attributes: attrs
+        ).height)
+    }
+
+    private func computeLayout(forWidth width: CGFloat, availableHeight: CGFloat?) -> LayoutGeometry {
         let padX: CGFloat = 12
         let padY: CGFloat = 10
         let gap: CGFloat = 16
-        let innerW = max(240, bounds.width - padX * 2)
-        let innerH = max(120, bounds.height - padY * 2)
+        let innerW = max(180, width - padX * 2)
 
-        // The chart takes half of the room that is left over, the two columns a quarter each until they are 300 wide.
-        let spare = innerW - gap * 2 - (240 + 260 + 220)
-        let leftW = min(300, max(210, 240 + spare / 4)).rounded(.down)
-        let rightW = min(300, max(210, 220 + (spare - (leftW - 240)) / 3)).rounded(.down)
-        let midW = max(180, innerW - leftW - rightW - gap * 2)
+        if innerW >= 632 {
+            // Wide 3-column layout: chart takes half the spare room, columns a quarter each up to 300 pt.
+            let totalH = availableHeight ?? Self.preferredBarHeight
+            let innerH = max(120, totalH - padY * 2)
+            let spare = innerW - gap * 2 - (240 + 260 + 220)
+            let leftW = min(300, max(210, 240 + spare / 4)).rounded(.down)
+            let rightW = min(300, max(210, 220 + (spare - (leftW - 240)) / 3)).rounded(.down)
+            let midW = max(180, innerW - leftW - rightW - gap * 2)
+            let left = CGRect(x: padX, y: padY, width: leftW, height: innerH)
+            let mid = CGRect(x: left.maxX + gap, y: padY, width: midW, height: innerH)
+            let right = CGRect(x: mid.maxX + gap, y: padY, width: rightW, height: innerH)
+            return LayoutGeometry(left: left, mid: mid, right: right, rightRowPitch: 24, totalHeight: Self.preferredBarHeight)
+        }
 
-        leftColFrame = CGRect(x: padX, y: padY, width: leftW, height: innerH)
-        midColFrame = CGRect(x: leftColFrame.maxX + gap, y: padY, width: midW, height: innerH)
-        rightColFrame = CGRect(x: midColFrame.maxX + gap, y: padY, width: rightW, height: innerH)
+        let contribCount = CGFloat(viewModel.topContributors.count)
+        let metricCount = CGFloat(viewModel.afterAccountMetrics.count)
+
+        if innerW >= 436 {
+            // Medium 2-row layout (e.g. beside docked preview): controls + summary/contributors on top, chart full width below.
+            let colGap: CGFloat = 14
+            let pitch: CGFloat = 22
+            let rightW = min(300, max(220, floor((innerW - colGap) * 0.52)))
+            let leftW = max(180, innerW - colGap - rightW)
+            let leftH = 130 + provenanceHeight(forWidth: leftW) + 4
+            let rightH = 42 + contribCount * pitch + 8 + 16 + metricCount * pitch
+            let topH = ceil(max(leftH, rightH))
+            let midH: CGFloat = 122
+            let left = CGRect(x: padX, y: padY, width: leftW, height: topH)
+            let right = CGRect(x: left.maxX + colGap, y: padY, width: rightW, height: topH)
+            let mid = CGRect(x: padX, y: padY + topH + 10, width: innerW, height: midH)
+            return LayoutGeometry(left: left, mid: mid, right: right, rightRowPitch: pitch, totalHeight: mid.maxY + padY)
+        }
+
+        // Narrow stacked layout (e.g. 960 wide beside docked preview): every band stays strictly inside `innerW`.
+        let pitch: CGFloat = 20
+        let leftH = ceil(130 + provenanceHeight(forWidth: innerW) + 2)
+        let midH: CGFloat = 104
+        let rightH = ceil(42 + contribCount * pitch + 6 + 16 + metricCount * pitch)
+        let left = CGRect(x: padX, y: padY, width: innerW, height: leftH)
+        let mid = CGRect(x: padX, y: left.maxY + 8, width: innerW, height: midH)
+        let right = CGRect(x: padX, y: mid.maxY + 8, width: innerW, height: rightH)
+        return LayoutGeometry(left: left, mid: mid, right: right, rightRowPitch: pitch, totalHeight: right.maxY + padY)
+    }
+
+    public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        computeLayout(forWidth: width, availableHeight: nil).totalHeight
+    }
+
+    override public func layout() {
+        super.layout()
+        let geom = computeLayout(forWidth: bounds.width, availableHeight: bounds.height)
+        leftColFrame = geom.left
+        midColFrame = geom.mid
+        rightColFrame = geom.right
+        rightRowPitch = geom.rightRowPitch
 
         // Left column controls
         let closeSize = closeButton.intrinsicContentSize
@@ -268,16 +338,17 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             )
         }
         let plotTop = midColFrame.minY + 20
-        let plotH = max(90, midColFrame.height - 20 - 18)
+        let plotH = max(56, midColFrame.height - 20 - 18)
         plotCanvasView.frame = CGRect(x: midColFrame.minX, y: plotTop, width: midColFrame.width, height: plotH)
 
         // Right column contributor hit rects
         contributorRowFrames.removeAll()
         var cy = rightColFrame.minY + 42
+        let rowH = max(18, rightRowPitch - 2)
         for contrib in viewModel.topContributors {
-            let r = CGRect(x: rightColFrame.minX, y: cy, width: rightColFrame.width, height: 22)
+            let r = CGRect(x: rightColFrame.minX, y: cy, width: rightColFrame.width, height: rowH)
             contributorRowFrames.append((contrib.id, r))
-            cy += 24
+            cy += rightRowPitch
         }
         removeAllToolTips()
         addToolTip(marginFrame, owner: self, userData: nil)
@@ -487,23 +558,24 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         )
         marginY += 16
 
+        let metricH = max(18, rightRowPitch - 2)
         for after in viewModel.afterAccountMetrics {
             let valW = KeelTypography.measureSingleLine(after.formattedValue, font: numFont).width + 6
             KeelTypography.drawSingleLine(
                 after.caption,
-                in: CGRect(x: rightColFrame.minX + 4, y: marginY, width: max(0, rightColFrame.width - valW - 10), height: 22),
+                in: CGRect(x: rightColFrame.minX + 4, y: marginY, width: max(0, rightColFrame.width - valW - 10), height: metricH),
                 font: bodyFont,
                 color: theme.text,
                 alignment: .left
             )
             KeelTypography.drawSingleLine(
                 after.formattedValue,
-                in: CGRect(x: rightColFrame.maxX - 4 - valW, y: marginY, width: valW, height: 22),
+                in: CGRect(x: rightColFrame.maxX - 4 - valW, y: marginY, width: valW, height: metricH),
                 font: numFont,
                 color: theme.text,
                 alignment: .right
             )
-            marginY += 24
+            marginY += rightRowPitch
         }
     }
 }
@@ -526,6 +598,7 @@ private final class WhatIfPlotCanvasView: KeelFlippedView, KeelThemeable {
         self.viewModel = viewModel
         self.theme = theme
         super.init(frame: .zero)
+        clipsToBounds = true
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel(viewModel.chartTitle)

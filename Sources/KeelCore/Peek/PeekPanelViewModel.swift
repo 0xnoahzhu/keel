@@ -2081,7 +2081,7 @@ extension KeelStore {
                 if let btn = vm.commandBar.buttons.first(where: { $0.keyCap?.uppercased() == upper }) {
                     guard btn.isEnabled else {
                         if let why = btn.disabledReason {
-                            raiseT16GateAlert(why)
+                            raiseT16GateAlert(why, symbol: vm.target.primarySymbol)
                         }
                         return true
                     }
@@ -2095,7 +2095,7 @@ extension KeelStore {
                     if btn.isEnabled {
                         _ = await executePeekCommand(btn.action)
                     } else if let why = btn.disabledReason {
-                        raiseT16GateAlert(why)
+                        raiseT16GateAlert(why, symbol: vm.target.primarySymbol)
                     }
                     return true
                 }
@@ -2332,7 +2332,7 @@ extension KeelStore {
         case .addOptionToStrategy(let contract):
             let gate = currentTradeGate(forSymbol: contract.symbol)
             guard gate.isAllowed else {
-                raiseT16GateAlert(gate.reason)
+                raiseT16GateAlert(gate)
                 return act.no()
             }
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
@@ -2913,7 +2913,7 @@ extension KeelStore {
     ) -> Bool {
         let gate = currentTradeGate(forSymbol: rawSymbol)
         guard gate.isAllowed else {
-            raiseT16GateAlert(gate.reason)
+            raiseT16GateAlert(gate)
             return false
         }
         guard let resolvedContract = contract ?? market.knownContract(rawSymbol) ?? (try? Contract.stock(rawSymbol)),

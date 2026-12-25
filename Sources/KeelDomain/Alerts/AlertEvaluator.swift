@@ -911,7 +911,7 @@ public enum AlertEvaluator: Sendable {
                     var nextSounds = rule.sounds
                     nextSounds.append(soundRec)
 
-                    let markReason = "Sounded \(wallNow.timeLabel)\(AlertSentences.atValue(soundRec, of: rule.condition.kind))"
+                    let markReason = "\(dndActive ? "Silenced" : "Sounded") \(wallNow.timeLabel)\(AlertSentences.atValue(soundRec, of: rule.condition.kind))"
                     var nextMarks = rule.marks
                     nextMarks.append(
                         AlertCrossingMark(
@@ -1325,7 +1325,8 @@ public enum AlertEvaluator: Sendable {
             case .turnedItselfOff:
                 if let last = rule.sounds.last {
                     let time = AlertSentences.time(of: last, now: snapshot.timestamp)
-                    return "Sounded \(time)\(AlertSentences.atValue(last, of: rule.condition.kind)) \u{00B7} off"
+                    let verb = (last.wasSilenced == true) ? "Silenced" : "Sounded"
+                    return "\(verb) \(time)\(AlertSentences.atValue(last, of: rule.condition.kind)) \u{00B7} off"
                 }
                 return "Off"
             case .turnedOffByUser:
@@ -1429,13 +1430,23 @@ public enum AlertEvaluator: Sendable {
         if let lastSnd = todaySounds.last {
             let lastTime = AlertSentences.time(of: lastSnd, now: snapshot.timestamp)
             if rule.repeatRule == .onceADay {
-                return "Sounded \(lastTime) \u{00B7} can sound again from \(nextTDLabel)"
+                let verb = (lastSnd.wasSilenced == true) ? "Silenced" : "Sounded"
+                return "\(verb) \(lastTime) \u{00B7} can sound again from \(nextTDLabel)"
             }
             if rule.repeatRule == .everyTime {
                 let count = todaySounds.count
-                let head = (count == 1)
-                    ? "Sounded \(lastTime)"
-                    : "Sounded \(count) times today \u{00B7} last \(lastTime)"
+                let silentCount = todaySounds.filter { $0.wasSilenced == true }.count
+                let soundedCount = count - silentCount
+                let head: String
+                if count == 1 {
+                    head = (silentCount == 1) ? "Silenced \(lastTime)" : "Sounded \(lastTime)"
+                } else if silentCount == 0 {
+                    head = "Sounded \(count) times today \u{00B7} last \(lastTime)"
+                } else if soundedCount == 0 {
+                    head = "Silenced \(count) times today \u{00B7} last \(lastTime)"
+                } else {
+                    head = "Sounded \(soundedCount), silenced \(silentCount) today \u{00B7} last \(lastTime)"
+                }
                 if !rule.isArmed {
                     return "\(head) \u{00B7} again after \(probe.dipPhrase)"
                 }

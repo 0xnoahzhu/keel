@@ -848,8 +848,20 @@ public final class NotificationsViewModel {
         // The entry about a stretch that nobody watched is of no one alert.
         if item.id.hasPrefix("missed-") { return [NotificationTimelineStep(timeText: time, text: title)] }
         let created = alertRule(of: item).map { EasternWallTime(date: $0.createdAt) }
-        let createdToday = created?.calendarDate == EasternWallTime(date: item.timestamp).calendarDate
-        var steps = [step(createdToday ? created?.timeLabel ?? "" : "", "alertSet")]
+        let itemDay = EasternWallTime(date: item.timestamp).calendarDate
+        let setTime: String
+        if let created {
+            if created.calendarDate == itemDay {
+                setTime = created.timeLabel
+            } else if created.calendarDate.year == itemDay.year {
+                setTime = dayNames.date(created.calendarDate)
+            } else {
+                setTime = dayNames.translated("\(created.calendarDate.shortLabel) \(created.calendarDate.year)")
+            }
+        } else {
+            setTime = ""
+        }
+        var steps = [step(setTime, "alertSet")]
         let template = EngineText.englishTemplate("notifications.fact.soundAt"), ofEvent = EngineText.englishTemplate("notifications.fact.eventAt")
         let sounds = item.facts.filter { $0.label.hasPrefix("Sound ") || $0.label.hasPrefix("Silent ") }
         guard sounds.count > 1 else {
