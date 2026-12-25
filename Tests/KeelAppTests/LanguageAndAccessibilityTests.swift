@@ -98,7 +98,7 @@ struct LanguageAndAccessibilityTests {
             if name == "peek-index", language == .english {
                 // The heading says why nothing can be bought, in place of two buttons.
                 let texts = Set(record.drawnTexts.map(\.text))
-                #expect(texts.contains { $0.hasPrefix("An index cannot be traded. Trade its") })
+                #expect(texts.contains { $0.hasPrefix("An index cannot be") } && texts.contains { $0.hasSuffix("Trade its ETF.") })
                 #expect(!texts.contains("Show SPY"))
             }
         }

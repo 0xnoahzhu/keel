@@ -573,6 +573,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         alertsTab.note.isHidden = !showsAlerts
         alertsTab.quietBar.isHidden = !showsAlerts
         filterBar.items = model.filterChips
+        filterBar.setAccessibilityLabel(model.tabTitle(.notifications))
         if showsAlerts {
             if alertsTab.refresh() {
                 needsLayout = true

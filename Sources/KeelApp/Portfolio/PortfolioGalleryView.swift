@@ -633,6 +633,7 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             )
             y += 18
 
+            var secondSubtitle: String?
             // Second row (`16 pt`): [Halted] + [Side] + Subtitle (600 shares) + Right P&L / Status
             if tile.kind != .cancelledOrder {
                 var leadX = innerX
@@ -689,16 +690,28 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                     subColor = theme.muted
                 }
                 // `100, limit 1,184.3562` beside the state is longer than the row: a little smaller (never below 11 pt) rather than cut.
+                // `Short 2 · Dec 18 340 Put` beside a long result goes on in a row of its own, which the chart below makes room for.
                 let subWidth = max(0, innerX + innerW - trailW - leadX - 4)
+                var subtitle = tile.subtitleText
+                if tile.kind == .underlyingPosition, tile.sparkline != nil, !KeelTypography.fits(subtitle, font: subFont, width: subWidth),
+                   let dot = subtitle.range(of: " \u{00B7} ") {
+                    secondSubtitle = String(subtitle[dot.upperBound...])
+                    subtitle = String(subtitle[..<dot.lowerBound])
+                }
                 KeelTypography.drawSingleLine(
-                    tile.subtitleText,
+                    subtitle,
                     in: CGRect(x: leadX, y: y, width: subWidth, height: 16),
-                    font: KeelTypography.measureSingleLine(tile.subtitleText, font: rowFont).width <= subWidth
-                        ? rowFont : PeekFittingText.font(for: tile.subtitleText, size: 12, smallest: 11, width: subWidth),
+                    font: PeekFittingText.font(for: subtitle, size: 12, smallest: 11, width: subWidth),
                     color: subColor,
                     alignment: .left
                 )
                 y += 16
+                if let secondSubtitle {
+                    KeelTypography.drawSingleLine(
+                        secondSubtitle, in: CGRect(x: innerX, y: y, width: innerW, height: 16), font: rowFont, color: subColor, alignment: .left
+                    )
+                    y += 16
+                }
             }
 
             // Cancelled order sentence
@@ -711,7 +724,7 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             // Day sparkline (`pk-t-line`)
             if let spark = tile.sparkline, spark.points.count >= 2 {
                 y += 5
-                let sparkH = Self.chartHeight(of: tile)
+                let sparkH = Self.chartHeight(of: tile) - (secondSubtitle == nil ? 0 : 16)
                 let sparkRect = CGRect(x: innerX, y: y, width: innerW, height: sparkH)
                 drawSparkline(
                     spark,
@@ -726,7 +739,7 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 y += sparkH + 4
             } else if tile.sparkline != nil {
                 // The place of the chart stays, and says why it is empty.
-                let sparkH = Self.chartHeight(of: tile)
+                let sparkH = Self.chartHeight(of: tile) - (secondSubtitle == nil ? 0 : 16)
                 if let message = tile.chartMessage {
                     EmptyTileMessage.draw(message, in: CGRect(x: innerX, y: y + 5, width: innerW, height: sparkH), theme: theme)
                 }

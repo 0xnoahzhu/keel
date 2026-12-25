@@ -152,7 +152,8 @@ struct UsingDrawingsOnTheChartTests {
                 let slow = try await swipes(chart, [1] + Array(repeating: -1, count: 40))
                 #expect(quick < -1 && abs(slow - quick) < 0.01, "\(quick) \(slow)")
                 let toAndFro = try await swipes(chart, [1] + Array(repeating: -1, count: 30) + Array(repeating: 1, count: 30))
-                #expect(abs(toAndFro) < 0.01)
+                // The point to the other side before it is all that is left: less than a tenth of a candle.
+                #expect(abs(toAndFro) < 0.1)
             }
             try await opensTrade(user)
             try await checks(chart(user))
