@@ -23,8 +23,8 @@ final class PortfolioMessageView: KeelGroundView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         tabBar = KeelTabBar(tabs: [], theme: theme)
+        tabBar.keepsRoomForCounts = true
         super.init(frame: .zero)
-        clipsToBounds = true
         isHidden = true
         setAccessibilityElement(true)
         setAccessibilityRole(.group)

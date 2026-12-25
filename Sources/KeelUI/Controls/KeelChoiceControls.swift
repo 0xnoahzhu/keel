@@ -280,7 +280,10 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     }
 
     private static func plainBarFill(for theme: KeelTheme) -> NSColor {
-        theme.dynamicColor(dark: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: .clear)
+        theme.dynamicColor(
+            dark: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1),
+            light: KeelTheme.srgb(0x00, 0x00, 0x00, alpha: 0.06)
+        )
     }
 
     private var resolvedHeight: CGFloat {
@@ -1090,7 +1093,10 @@ public final class KeelTabBar: NSView, KeelThemeable {
     }
 
     private static func plainBarFill(for theme: KeelTheme) -> NSColor {
-        theme.dynamicColor(dark: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: .clear)
+        theme.dynamicColor(
+            dark: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1),
+            light: KeelTheme.srgb(0x00, 0x00, 0x00, alpha: 0.06)
+        )
     }
 
     private func layoutParts() {
@@ -2101,10 +2107,16 @@ public final class KeelSwitch: NSView, KeelThemeable {
     private var dragState: DragState?
     private var isPressed = false {
         didSet {
+            if isPressed { cancelShrinkLens() }
             syncKnobLensVisibility()
             needsDisplay = true
         }
     }
+
+    private var isShrinkingLens = false
+    private var shrinkGeneration = 0
+    private static let shrinkDuration: CFTimeInterval = 0.32
+    private static let shrinkFadeKey = "keel.switch.fade"
 
     /// True when an active `More from IB` setting conflicts with the current order type (`ticket.css` `.sw.on.tk-bad`).
     public var isInvalidWhenOn: Bool {
@@ -2123,6 +2135,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
         didSet {
             if !isEnabled {
                 _ = cancelDrag()
+                syncKnobLensVisibility()
             }
             needsDisplay = true
         }
@@ -2195,6 +2208,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil { cancelShrinkLens() }
         syncKnobLensVisibility()
     }
 
@@ -2208,6 +2222,15 @@ public final class KeelSwitch: NSView, KeelThemeable {
         syncKnobLensVisibility()
         needsDisplay = true
         return true
+    }
+
+    override public func viewWillDraw() {
+        super.viewWillDraw()
+        if OffscreenRenderer.isRenderingOffscreen, isShrinkingLens || knobLens.superview != nil {
+            cancelShrinkLens()
+            knobLens.isHidden = true
+            knobLens.removeFromSuperview()
+        }
     }
 
     override public func layout() {
@@ -2229,12 +2252,30 @@ public final class KeelSwitch: NSView, KeelThemeable {
         )
     }
 
+    private func knobCenterX(for place: CGFloat, in track: CGRect) -> CGFloat {
+        track.minX + Self.knobInset + Self.knobRestSize.width * 0.5 + Self.knobTravel * place
+    }
+
+    private func cancelShrinkLens() {
+        shrinkGeneration &+= 1
+        isShrinkingLens = false
+        knobLens.layer?.removeAnimation(forKey: Self.shrinkFadeKey)
+        knobLens.alphaValue = 1
+        knobLens.layer?.opacity = 1
+    }
+
     private func syncKnobLensVisibility() {
         if isHeldWithLens {
             if knobLens.superview !== self { addSubview(knobLens) }
             knobLens.isHidden = false
+            knobLens.alphaValue = 1
+            knobLens.layer?.opacity = 1
             placeKnobLens()
-        } else {
+        } else if !isShrinkingLens {
+            knobLens.isHidden = true
+            knobLens.removeFromSuperview()
+        } else if !isEnabled || window == nil || OffscreenRenderer.isRenderingOffscreen || theme.isGlassPlain || theme.reduceMotion {
+            cancelShrinkLens()
             knobLens.isHidden = true
             knobLens.removeFromSuperview()
         }
@@ -2242,7 +2283,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     private func placeKnobLens() {
         let track = trackRect
-        let centerX = track.minX + Self.knobInset + Self.knobRestSize.width * 0.5 + Self.knobTravel * knobPlace
+        let centerX = knobCenterX(for: knobPlace, in: track)
         let widthScale: CGFloat = theme.reduceMotion ? 1 : 1.2
         let heightScale: CGFloat = theme.reduceMotion ? 1 : 1.34
         let restY = track.minY + Self.knobInset
@@ -2252,6 +2293,49 @@ public final class KeelSwitch: NSView, KeelThemeable {
             height: Self.knobRestSize.height
         )
         knobLens.hold(at: KeelDropWay.Place(middle: centerX, width: Self.knobRestSize.width * widthScale, height: heightScale))
+    }
+
+    private func shrinkKnobLens(fromPlace startPlace: CGFloat, to targetPlace: CGFloat) {
+        let track = trackRect
+        let fromCenter = knobCenterX(for: startPlace, in: track)
+        let toCenter = knobCenterX(for: targetPlace, in: track)
+        let restY = track.minY + Self.knobInset
+        let start = KeelDropWay.Place(middle: fromCenter, width: Self.knobRestSize.width * 1.2, height: 1.34)
+        let end = KeelDropWay.Place(middle: toCenter, width: Self.knobRestSize.width, height: 1)
+
+        cancelShrinkLens()
+        isShrinkingLens = true
+        let generation = shrinkGeneration
+        if knobLens.superview !== self { addSubview(knobLens) }
+        knobLens.isHidden = false
+        knobLens.put(end, y: restY, height: Self.knobRestSize.height)
+        knobLens.glide(
+            to: end,
+            from: start,
+            low: track.minX + Self.knobInset,
+            high: track.maxX - Self.knobInset
+        )
+
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.shrinkGeneration == generation else { return }
+                self.isShrinkingLens = false
+                self.knobLens.isHidden = true
+                self.knobLens.removeFromSuperview()
+                self.knobLens.alphaValue = 1
+                self.knobLens.layer?.opacity = 1
+                self.needsDisplay = true
+            }
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1.0
+        fade.toValue = 0.0
+        fade.duration = Self.shrinkDuration
+        fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 1.35, 0.5, 1.0)
+        knobLens.layer?.opacity = 0
+        knobLens.layer?.add(fade, forKey: Self.shrinkFadeKey)
+        CATransaction.commit()
     }
 
     private func animateKnob(to place: CGFloat) {
@@ -2314,9 +2398,10 @@ public final class KeelSwitch: NSView, KeelThemeable {
             isPressed = false
             return
         }
+        let wasHeldWithLens = isHeldWithLens
+        let releasePlace = knobPlace
         dragState = nil
         KeelPointer.cancelDrag = nil
-        isPressed = false
         let pt = convert(event.locationInWindow, from: nil)
         let nextOn: Bool
         if drag.moved {
@@ -2326,6 +2411,11 @@ public final class KeelSwitch: NSView, KeelThemeable {
         } else {
             nextOn = isOn
         }
+        let shouldShrink = wasHeldWithLens && window?.isVisible == true && !theme.reduceMotion && !OffscreenRenderer.isRenderingOffscreen && !theme.isGlassPlain
+        if shouldShrink {
+            shrinkKnobLens(fromPlace: releasePlace, to: nextOn ? 1 : 0)
+        }
+        isPressed = false
         if nextOn != isOn {
             isOn = nextOn
             onToggle?(isOn)

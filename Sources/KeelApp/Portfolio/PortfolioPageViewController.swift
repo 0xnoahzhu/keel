@@ -51,6 +51,9 @@ public final class PortfolioPageViewController: NSViewController {
     let messageView: PortfolioMessageView
 
     private let surfaceView: PortfolioSurfaceView
+    private let headerScrollView: KeelScrollView
+    private let headerDocumentView: KeelFlippedView
+    private var wasWhatIfOpen: Bool = false
     private var observerToken: UUID?
     private var isSyncingStore: Bool = false
 
@@ -100,11 +103,20 @@ public final class PortfolioPageViewController: NSViewController {
         self.messageView = PortfolioMessageView(theme: theme)
         self.tools = PortfolioPageTools(store: store, theme: theme)
         self.surfaceView = PortfolioSurfaceView(accessibilityTitle: loc.string("page.portfolio"), theme: theme)
+        self.headerScrollView = KeelScrollView()
+        self.headerDocumentView = KeelFlippedView()
 
         super.init(nibName: nil, bundle: nil)
 
-        surfaceView.addSubview(accountSummaryView)
-        surfaceView.addSubview(whatIfStressView)
+        headerScrollView.drawsBackground = false
+        headerScrollView.borderType = .noBorder
+        headerScrollView.hasVerticalScroller = true
+        headerScrollView.hasHorizontalScroller = false
+        headerScrollView.autohidesScrollers = true
+        headerScrollView.documentView = headerDocumentView
+        headerDocumentView.addSubview(accountSummaryView)
+        headerDocumentView.addSubview(whatIfStressView)
+        surfaceView.addSubview(headerScrollView)
         surfaceView.addSubview(tableView)
         surfaceView.addSubview(galleryView)
         surfaceView.addSubview(messageView)
@@ -733,27 +745,44 @@ public final class PortfolioPageViewController: NSViewController {
         let bounds = surfaceView.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
 
-        var yCursor: CGFloat = 0
+        var upperHeight: CGFloat = 0
         let summaryH = viewModel.isAccountKnown ? accountSummaryView.preferredHeight(forWidth: bounds.width) : 0
         accountSummaryView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: summaryH)
-        yCursor += summaryH
+        upperHeight += summaryH
 
-        if viewModel.accountHeader.whatIf.isOpen {
+        let isWhatIfOpen = viewModel.accountHeader.whatIf.isOpen
+        if isWhatIfOpen {
             whatIfStressView.isHidden = false
             let wiW = max(240, bounds.width - 28)
             let wiH = whatIfStressView.preferredHeight(forWidth: wiW)
             whatIfStressView.frame = CGRect(
                 x: 14,
-                y: yCursor + 4,
+                y: upperHeight + 4,
                 width: wiW,
                 height: wiH
             )
             whatIfStressView.layoutSubtreeIfNeeded()
-            yCursor += wiH + 4 // the panel ends at the line above the tabs
+            upperHeight += wiH + 4 // the panel ends at the line above the tabs
         } else {
             whatIfStressView.isHidden = true
         }
 
+        // In short narrow windows (e.g. 960x600 beside docked Preview), cap the upper header+WhatIf scroll band so
+        // the positions table always keeps tabs, column header, and at least two full rows in sight.
+        let minTableRoom: CGFloat = isWhatIfOpen ? min(176, floor(bounds.height * 0.45)) : 80
+        let shownUpperH: CGFloat = isWhatIfOpen
+            ? min(upperHeight, max(140, bounds.height - minTableRoom - 1))
+            : upperHeight
+        headerScrollView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: shownUpperH)
+        headerDocumentView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(shownUpperH, upperHeight))
+        if isWhatIfOpen && !wasWhatIfOpen && upperHeight > shownUpperH {
+            whatIfStressView.scrollToVisible(CGRect(x: 0, y: 0, width: whatIfStressView.bounds.width, height: min(whatIfStressView.bounds.height, shownUpperH)))
+        } else if !isWhatIfOpen {
+            headerScrollView.contentView.scroll(to: .zero)
+        }
+        wasWhatIfOpen = isWhatIfOpen
+
+        var yCursor: CGFloat = shownUpperH
         // A hairline closes the figures of the account.
         surfaceView.lineTop = viewModel.isAccountKnown ? yCursor : nil
         yCursor += 1

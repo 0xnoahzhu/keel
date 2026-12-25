@@ -109,6 +109,7 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
         scrollView.documentView = gridDocumentView
 
         addSubview(tabBar)
+        tabBar.keepsRoomForCounts = true
         addSubview(assetFilterSegment)
         addSubview(symbolFilterChip)
         addSubview(scrollView)

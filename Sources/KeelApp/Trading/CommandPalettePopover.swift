@@ -248,6 +248,7 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
         didSet {
             let active = activeTheme
             glassBody.theme = active
+            glassBody.tint = KeelLayerSurfaceView.popoverGlassTint(for: active)
             glassBody.plainFill = active.searchPanelFill
             field.theme = active.onGlass
             results.applyKeelTheme(active.onGlass)
@@ -270,7 +271,12 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         var active = theme
         active.isWindowInactive = false
-        glassBody = KeelGlassBody(cornerRadius: Self.radius, isInteractive: false, theme: active)
+        glassBody = KeelGlassBody(
+            cornerRadius: Self.radius,
+            tint: KeelLayerSurfaceView.popoverGlassTint(for: active),
+            isInteractive: false,
+            theme: active
+        )
         glassBody.plainFill = active.searchPanelFill
         field = KeelSearchField(shortcutHint: "esc", surfaceStyle: .panel, theme: active.onGlass)
         super.init(frame: .zero)

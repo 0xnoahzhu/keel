@@ -743,7 +743,7 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         case .info, .good:
             return NSColor(name: nil) { appearance in
                 Self.isDarkAppearance(appearance)
-                    ? NSColor(srgbRed: 0.13, green: 0.13, blue: 0.16, alpha: 0.62)
+                    ? NSColor(srgbRed: 0.205, green: 0.205, blue: 0.235, alpha: 0.74)
                     : NSColor(srgbRed: 0.96, green: 0.97, blue: 0.96, alpha: 0.66)
             }
         case .warning:

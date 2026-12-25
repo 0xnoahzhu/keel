@@ -5,6 +5,11 @@ import KeelUI
 /// does (`PLAN.md` A69). It lies on the card's window, goes with it and gives the keyboard back when it closes.
 @MainActor
 final class SettingsPopoverWindow: AuxiliaryWindow {
+    /// Padding around `popover` inside the transparent window so the glass drop shadow on the sides and bottom is never clipped,
+    /// while the arrow side keeps its exact anchor alignment (`popoverArrowHeight = 9 pt > arrowDotReach = 8 pt`).
+    static let shadowPad: CGFloat = 28
+    static let arrowSidePad: CGFloat = 0
+
     private let popover: KeelPopoverView
 
     init(popover: KeelPopoverView, of host: NSWindow, onClose: @escaping () -> Void) {
@@ -12,7 +17,7 @@ final class SettingsPopoverWindow: AuxiliaryWindow {
         super.init(contentRect: CGRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.borderless], backing: .buffered, defer: true)
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false
         isReleasedWhenClosed = false
         isExcludedFromWindowsMenu = true
         appearance = host.appearance
@@ -22,7 +27,7 @@ final class SettingsPopoverWindow: AuxiliaryWindow {
             onClose()
             return true
         }
-        let content = KeelFlippedView()
+        let content = SettingsPopoverContentView(popover: popover, onClickOutside: onClose)
         content.addSubview(popover)
         contentView = content
         host.addChildWindow(self, ordered: .above)
@@ -40,9 +45,16 @@ final class SettingsPopoverWindow: AuxiliaryWindow {
         let room = card.convert(host.convertFromScreen(screen), from: nil).insetBy(dx: 8, dy: 8)
         _ = popover.place(at: anchor, bodySize: bodySize, preferredSide: .bottom, alignment: .start, bounds: room)
         let frame = host.convertToScreen(card.convert(popover.frame, to: nil))
-        popover.frame.origin = .zero
-        setFrame(frame, display: true)
-        invalidateShadow()
+        let topPad = popover.arrowDirection == .top ? Self.arrowSidePad : Self.shadowPad
+        let bottomPad = popover.arrowDirection == .bottom ? Self.arrowSidePad : Self.shadowPad
+        popover.frame.origin = CGPoint(x: Self.shadowPad, y: topPad)
+        let windowFrame = CGRect(
+            x: frame.minX - Self.shadowPad,
+            y: frame.minY - bottomPad,
+            width: frame.width + Self.shadowPad * 2,
+            height: frame.height + topPad + bottomPad
+        )
+        setFrame(windowFrame, display: true)
     }
 
     /// Another window of Keel has the keyboard: the popover is done.
@@ -60,5 +72,31 @@ final class SettingsPopoverWindow: AuxiliaryWindow {
         orderOut(nil)
         contentView = nil
         if hadKeyboard { host?.makeKey() }
+    }
+}
+
+@MainActor
+private final class SettingsPopoverContentView: KeelFlippedView {
+    private weak var popover: KeelPopoverView?
+    private let onClickOutside: () -> Void
+
+    init(popover: KeelPopoverView, onClickOutside: @escaping () -> Void) {
+        self.popover = popover
+        self.onClickOutside = onClickOutside
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if let popover, !popover.frame.contains(pt) {
+            onClickOutside()
+            return
+        }
+        super.mouseDown(with: event)
     }
 }

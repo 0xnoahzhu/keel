@@ -37,6 +37,7 @@ final class ChartFitButton: NSButton {
     required init?(coder: NSCoder) { fatalError("Programmatic AppKit only") }
 
     private static let font = KeelTypography.systemFont(ofSize: 11, weight: .medium)
+    private static let focusPad: CGFloat = 6
 
     var widthNeeded: CGFloat { ceil(KeelTypography.measureSingleLine(title, font: Self.font).width) + 12 }
 
@@ -48,13 +49,13 @@ final class ChartFitButton: NSButton {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         glassBody?.frame = bounds
-        focusOverlay?.frame = bounds
+        focusOverlay?.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
     }
 
     override func layout() {
         super.layout()
         glassBody?.frame = bounds
-        focusOverlay?.frame = bounds
+        focusOverlay?.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
     }
 
     override func updateTrackingAreas() {
@@ -94,6 +95,8 @@ final class ChartFitButton: NSButton {
         }
     }
 
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+
     override func becomeFirstResponder() -> Bool {
         focusOverlay?.needsDisplay = true
         return super.becomeFirstResponder()
@@ -109,6 +112,8 @@ final class ChartFitButton: NSButton {
         if shouldUseGlass == usesGlass, (!shouldUseGlass || glassBody != nil) { return }
         usesGlass = shouldUseGlass
         if usesGlass {
+            clipsToBounds = false
+            layer?.masksToBounds = false
             layer?.backgroundColor = nil
             layer?.borderWidth = 0
             layer?.cornerRadius = 0
@@ -124,7 +129,7 @@ final class ChartFitButton: NSButton {
                 glassBody = body
                 focusOverlay = focus
                 body.frame = bounds
-                focus.frame = bounds
+                focus.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
             }
         } else {
             glassBody?.removeFromSuperview()
@@ -176,8 +181,10 @@ final class ChartFitButton: NSButton {
     }
 
     private func drawGlassFocus(in rect: CGRect) {
-        guard window?.firstResponder === self && isEnabled, rect.width > 0, rect.height > 0 else { return }
-        KeelDrawing.drawFocusRing(rect, radius: rect.height * 0.5, color: currentTheme.focusRing)
+        guard window?.firstResponder === self && isEnabled else { return }
+        let face = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
+        guard face.width > 0, face.height > 0 else { return }
+        KeelDrawing.drawFocusRing(face, radius: face.height * 0.5, color: currentTheme.focusRing)
     }
 
     override func viewDidChangeEffectiveAppearance() {

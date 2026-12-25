@@ -909,7 +909,7 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
             case .theme(.light):
                 KeelTheme.srgb(0xF4, 0xF6, 0xF4).setFill()
                 thumb.fill()
-                drawPreviewChrome(in: thumb, blockColor: KeelTheme.srgb(0xDC, 0xDC, 0xE1))
+                drawPreviewChrome(in: thumb, blockColor: KeelTheme.srgb(0xDC, 0xE0, 0xDC))
             case .theme(.dark):
                 KeelTheme.srgb(0x16, 0x16, 0x1C).setFill()
                 thumb.fill()

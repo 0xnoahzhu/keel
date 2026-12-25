@@ -255,11 +255,11 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
             KeelDrawing.fillRoundedRect(bounds, radius: radius, color: fill.faded(by: alpha))
         }
         let showingPressed = (isPressed && isHovered) || isShowingOpen
-        if isEnabled {
+        if isEnabled, !theme.isWindowInactive {
             if showingPressed {
                 KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isFullTintOwnGlass ? theme.glassPressOnTint : theme.glassPress)
             } else if isHovered {
-                KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isFullTintOwnGlass ? theme.glassGlowOnTint : theme.glassHover)
+                KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isFullTintOwnGlass ? theme.glassGlowOnTint : theme.glassGlow)
             }
         }
         if let edge = theme.controlEdge, stripActiveFill != nil {
@@ -325,7 +325,8 @@ public final class TradeAlertHeaderButton: ChartBarControl {
     override fileprivate func drawFace(in rect: CGRect) {
         let left = ChartButtonLook.padding
         KeelDrawing.drawSymbol(
-            named: "bell", in: CGRect(x: left, y: rect.midY - 6, width: 12, height: 12), pointSize: 10.5, weight: .regular, color: ink(theme.warningFill)
+            named: "bell", in: CGRect(x: left, y: rect.midY - 6, width: 12, height: 12), pointSize: 10.5, weight: .regular,
+            color: ink(theme.isWindowInactive ? theme.glassInk : theme.warningFill)
         )
         KeelTypography.drawSingleLine(
             title, in: CGRect(x: left + 17, y: 0, width: max(0, rect.width - left - 17 - 4), height: rect.height), font: Self.font, color: ink(theme.glassInk)
@@ -355,7 +356,9 @@ public final class TradeAlertCountHeaderButton: ChartBarControl {
     }
 
     override fileprivate func drawFace(in rect: CGRect) {
-        KeelTypography.drawSingleLine(title, in: rect, font: Self.font, color: theme.warning, alignment: .center)
+        KeelTypography.drawSingleLine(
+            title, in: rect, font: Self.font, color: ink(theme.isWindowInactive ? theme.glassInk : theme.warning), alignment: .center
+        )
     }
 }
 

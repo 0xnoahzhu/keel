@@ -255,7 +255,7 @@ public final class KeelButton: NSView, KeelThemeable {
         guard let glassBody else { return }
         glassBody.theme = theme
         glassBody.isUsable = isEnabled
-        glassBody.isFlat = glass == .tinted && theme.isWindowInactive
+        glassBody.isFlat = glass == .tinted && role == .primary && theme.isWindowInactive
         if !isEnabled {
             glassBody.tint = nil
             glassBody.plainFill = theme.controlSubtleFill.faded(by: Self.disabledStrength)
@@ -432,10 +432,10 @@ public final class KeelButton: NSView, KeelThemeable {
         switch glass {
         case .tinted:
             switch role {
-            case .buy, .sell:
-                return theme.isWindowInactive ? theme.muted : theme.onAccent
-            case .primary, .destructive, .standard, .plain:
-                return theme.isWindowInactive ? theme.glassInk : theme.onTint
+            case .buy, .sell, .destructive:
+                return theme.isWindowInactive ? theme.glassInk : theme.onAccent
+            case .primary, .standard, .plain:
+                return theme.onTint
             }
         case .regular:
             return role == .destructive ? (theme.isWindowInactive ? theme.muted : theme.destructiveInk) : theme.glassInk
@@ -1041,7 +1041,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         guard rect.width > 0, rect.height > 0 else { return }
         let baseColor: NSColor
         if glass == .tinted {
-            baseColor = theme.isWindowInactive ? theme.glassInk : theme.onTint
+            baseColor = theme.onTint
         } else if glass == .regular || sizeStyle == .toolbar28 {
             baseColor = theme.glassInk
         } else {

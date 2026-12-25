@@ -325,7 +325,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         let inactive = isWindowInactive
         return dynamicColor(
             dark: srgb(0xB4, 0xB4, 0xB9, alpha: inactive ? 0.50 : 1.0),
-            light: srgb(0x66, 0x66, 0x6B, alpha: inactive ? 0.50 : 1.0),
+            light: srgb(0x55, 0x55, 0x5A, alpha: inactive ? 0.50 : 1.0),
             highContrastDark: srgb(0xD0, 0xD0, 0xD6, alpha: inactive ? 0.62 : 1.0),
             highContrastLight: srgb(0x3B, 0x3B, 0x41, alpha: inactive ? 0.62 : 1.0)
         )

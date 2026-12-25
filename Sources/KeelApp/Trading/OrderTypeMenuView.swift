@@ -48,6 +48,7 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable, KeelAccess
     public var theme: KeelTheme {
         didSet {
             reasonTooltipView.theme = theme
+            needsLayout = true
             needsDisplay = true
         }
     }

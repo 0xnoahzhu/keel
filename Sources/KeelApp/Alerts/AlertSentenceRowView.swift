@@ -361,27 +361,36 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
         suffix.isEmpty ? 0 : KeelTypography.measureSingleLine(suffix, font: Self.suffixFont).width + 1
     }
 
+    private var inputHeight: CGFloat {
+        max(18, ceil(KeelTypography.measureSingleLine("0", font: Self.font).height))
+    }
+
+    private var effectiveBoxHeight: CGFloat {
+        max(Self.boxHeight, inputHeight + 6)
+    }
+
     private var stepperSize: CGSize {
         let fit = stepper.fittingSize
-        return CGSize(width: ceil(fit.width), height: min(Self.boxHeight, ceil(fit.height)))
+        return CGSize(width: ceil(fit.width), height: min(effectiveBoxHeight, ceil(fit.height)))
     }
 
     override var intrinsicContentSize: NSSize {
         let unit = suffixWidth == 0 ? 0 : Self.gap + suffixWidth
-        return NSSize(width: boxWidth + Self.gap + stepperSize.width + unit, height: Self.boxHeight)
+        return NSSize(width: boxWidth + Self.gap + stepperSize.width + unit, height: effectiveBoxHeight)
     }
 
     private var box: CGRect {
-        CGRect(x: 0, y: (bounds.height - Self.boxHeight) * 0.5, width: boxWidth, height: Self.boxHeight)
+        CGRect(x: 0, y: (bounds.height - effectiveBoxHeight) * 0.5, width: boxWidth, height: effectiveBoxHeight)
     }
 
     override func layout() {
         super.layout()
         let box = box
-        input.frame = CGRect(x: box.minX + 5, y: box.minY + 3, width: box.width - 10, height: 18)
+        let ih = inputHeight
+        input.frame = CGRect(x: box.minX + 5, y: box.minY + ((box.height - ih) * 0.5).rounded(), width: box.width - 10, height: ih)
         let stepSize = stepperSize
         let stepperX = boxWidth + Self.gap
-        let stepperY = box.minY + ((Self.boxHeight - stepSize.height) * 0.5).rounded()
+        let stepperY = box.minY + ((effectiveBoxHeight - stepSize.height) * 0.5).rounded()
         place(stepper, x: stepperX, y: stepperY, width: stepSize.width, height: stepSize.height)
     }
 

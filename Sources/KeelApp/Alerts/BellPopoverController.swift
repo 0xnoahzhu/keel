@@ -3,11 +3,11 @@ import KeelCore
 import KeelDomain
 import KeelUI
 
-/// The popover of the toolbar's bell, `380 × 520` on glass: `Notifications` with its filter chips, and `Alerts`
+/// The popover of the toolbar's bell, `380 × 540` on glass: `Notifications` with its filter chips, and `Alerts`
 /// (`FEATURE-SPEC.md` §1 and §7).
 @MainActor
 public final class BellPopoverController: NSViewController {
-    public static let preferredBodySize = CGSize(width: 380, height: 520)
+    public static let preferredBodySize = CGSize(width: 380, height: 540)
 
     public let store: KeelStore
     public let popoverView: KeelPopoverView

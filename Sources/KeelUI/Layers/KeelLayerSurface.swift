@@ -290,9 +290,8 @@ public final class KeelLayerSurfaceView: NSView {
         return !window.canBecomeKey || (!window.isKeyWindow && !window.isMainWindow)
     }
 
-    /// Dynamic glass tint measured with `CARenderer` so text maintains >= 4.5:1 contrast over bright charts, white, and transparent windows.
-    private var glassTintColor: NSColor? {
-        guard kind != nil else { return nil }
+    /// Dynamic glass tint calibrated with `CARenderer` so text maintains >= 4.5:1 contrast over bright charts, white, and transparent windows.
+    public static func popoverGlassTint(for theme: KeelTheme) -> NSColor {
         let (darkAlpha, lightAlpha): (CGFloat, CGFloat) = switch theme.glassLevel {
         case .clear: (0.55, 0.55)
         case .default: (0.72, 0.80)
@@ -308,8 +307,13 @@ public final class KeelLayerSurfaceView: NSView {
             let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
             return isDark
                 ? KeelTheme.srgb(0x26, 0x26, 0x2E, alpha: darkAlpha)
-                : KeelTheme.srgb(0xF6, 0xF8, 0xF6, alpha: lightAlpha)
+                : KeelTheme.srgb(0xF6, 0xF6, 0xF6, alpha: lightAlpha)
         }
+    }
+
+    private var glassTintColor: NSColor? {
+        guard kind != nil else { return nil }
+        return Self.popoverGlassTint(for: theme)
     }
 
     private func arrowDotRect(for card: CGRect, arrow: KeelLayerCard.Arrow) -> CGRect {

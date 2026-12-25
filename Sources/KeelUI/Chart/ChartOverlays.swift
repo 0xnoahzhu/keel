@@ -1971,8 +1971,8 @@ internal enum ChartOverlays {
         let font = KeelTypography.systemFont(ofSize: fontSize, weight: fontWeight)
 
         if let secondary = pill.secondaryText, !secondary.isEmpty {
-            let topRect = CGRect(x: pill.rect.minX + 4.0, y: pill.rect.minY + 1.0, width: max(0, pill.rect.width - 8.0), height: 16.0)
-            let botRect = CGRect(x: pill.rect.minX + 4.0, y: pill.rect.minY + 17.0, width: max(0, pill.rect.width - 8.0), height: 13.0)
+            let topRect = CGRect(x: pill.rect.minX + 3.0, y: pill.rect.minY + 1.0, width: max(0, pill.rect.width - 6.0), height: 16.0)
+            let botRect = CGRect(x: pill.rect.minX + 3.0, y: pill.rect.minY + 17.0, width: max(0, pill.rect.width - 6.0), height: 13.0)
             KeelTypography.drawSingleLine(pill.primaryText, in: topRect, font: font, color: ink)
             let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
             KeelTypography.drawSingleLine(secondary, in: botRect, font: subFont, color: ink.withAlphaComponent(0.9))
