@@ -581,7 +581,7 @@ struct OptionChainTests {
         environment.frozenSince = TradingFixture.eastern(2026, 12, 4, 13, 40)
         environment.isReplaying = true
         #expect(try model(environment).header.notices.map(\.text) == [
-            "Frozen since 1:40:00 PM ET", "IB keeps no history of option chains. This is today’s chain."
+            "Frozen since 1:40 PM ET", "IB keeps no history of option chains. This is today’s chain."
         ])
     }
 

@@ -233,7 +233,6 @@
 "a11y.sidebarToggle" = "Show or hide the sidebar";
 "a11y.sidebarShowHelp" = "Show the sidebar";
 "a11y.sidebarHideHelp" = "Hide the sidebar";
-"a11y.inspectorToggle" = "Show or hide the inspector";
 "a11y.viewModeList" = "Show as a list";
 "a11y.viewModeGallery" = "Show as a gallery of tiles";
 "a11y.quickLook" = "Quick Look";
@@ -298,7 +297,7 @@
 "portfolio.filter.options" = "Options";
 "portfolio.columns" = "Columns";
 "portfolio.columnsWhatIfBlocked" = "What If uses its own columns. End What If to choose columns.";
-"portfolio.resetColumns" = "Reset to default";
+"portfolio.resetColumns" = "Reset to Default";
 "portfolio.orderHeldHint" = "Order held while you point here. Numbers keep updating.";
 "portfolio.cellEditPriceHint" = "Return pencils the change; nothing is sent from a cell. Esc leaves it.";
 "portfolio.range.today" = "Today";
@@ -1932,15 +1931,7 @@
 "portfolio.modify.quantity" = "Quantity";
 "portfolio.modify.cancel" = "Cancel";
 "portfolio.modify.review" = "Review…";
-"portfolio.alert.cancelOrderTitle" = "Cancel this order?";
-"portfolio.alert.cancelOrderSuffix" = "%@. It may still fill until IBKR confirms the cancel.";
-"portfolio.alert.keepOrder" = "Keep Order";
 "portfolio.alert.cancelOrder" = "Cancel Order";
-"portfolio.alert.cancelAllOneTitle" = "Cancel the working order?";
-"portfolio.alert.cancelAllManyTitle" = "Cancel all %d working orders?";
-"portfolio.alert.cancelAllBody" = "IBKR is asked to cancel every working order in this account, including orders placed in other apps. Each may still fill until IBKR confirms.";
-"portfolio.alert.keepOrders" = "Keep Orders";
-"portfolio.alert.cancelAllOrders" = "Cancel All Orders";
 "portfolio.gallery.avgPrefix" = "Avg";
 "portfolio.gallery.noStop" = "No stop";
 "portfolio.menu.quickLook" = "Quick Look";
@@ -1975,7 +1966,6 @@
 "peek.picture.priceTip" = "Today’s price of the underlying, with strike and breakeven";
 "peek.bar.dragToFloatTip" = "Drag to float the preview over the content";
 "peek.bar.doubleClickToDockTip" = "Double-click to put the preview back beside the content";
-"peek.hint.firstUse" = "Select a row and press Space to preview it with its chart. The arrow keys move to the next row, Return opens it, Esc hides the preview.";
 "peek.several.selectedPositionsListName" = "Selected positions";
 "peek.replayMoment.title" = "This Moment · %@";
 "peek.replayMoment.empty" = "Nothing happened in the hour before this moment.";
@@ -2030,14 +2020,10 @@
 "trade.targetPrefix" = "Target";
 /* A06 */
 "ticket.ui.bidTimesAsk" = "Bid × Ask";
-"ticket.ui.sizesTooltip" = "Sizes %@";
-"ticket.ui.lastPriceTooltip" = "Last price";
 "ticket.ui.orderBook" = "Order book";
 "ticket.ui.venue" = "Venue";
 "ticket.ui.size" = "Size";
 "ticket.ui.spread" = "Spread %@ · %@";
-"ticket.ui.atBidAsk" = "At bid: %@ · At ask: %@";
-"ticket.ui.atBidAskLast" = "At bid: %@ · At ask: %@ · Last: %@";
 "ticket.ui.smartBookFrom" = "SMART book from %@";
 "ticket.ui.topOfBookOnlyNote" = "Top of book only.";
 "ticket.ui.depthLines" = "Depth lines %d of %d (shared with TWS)";
@@ -2051,7 +2037,6 @@
 "ticket.ui.chartHigh" = "H %@";
 "ticket.ui.chartLow" = "L %@";
 "ticket.ui.chartClose" = "C %@";
-"ticket.ui.chartChange" = "Chg %@";
 "ticket.ui.side" = "Side";
 "ticket.ui.sizeIn" = "Size in";
 "ticket.ui.orderType" = "Order type";
@@ -2065,10 +2050,7 @@
 "ticket.ui.edit" = "Edit…";
 "ticket.ui.priceIs" = "Price is";
 "ticket.ui.done" = "Done";
-"ticket.ui.stepDown" = "Decrease %@";
-"ticket.ui.stepUp" = "Increase %@";
 "ticket.ui.comboBuiltInBuilder" = "Built in the strategy builder beside the option chain.";
-"ticket.ui.noneWord" = "none";
 /* A07 */
 "options.ui.calls" = "Calls";
 "options.ui.puts" = "Puts";
@@ -2450,7 +2432,6 @@
 "tradeDetail.fact.auctionValue" = "%@ at %@ · imbalance %@";
 "tradeDetail.tip.auction" = "IB’s indicative auction figures.";
 "tradeDetail.fact.auctionFrom" = "Appear from %@ and %@ ET";
-"tradeDetail.tip.auctionFrom" = "IB sends them shortly before the open and the close.";
 "tradeDetail.fact.indexReadOnly" = "Read-only: an index cannot be traded. Trade %@ or its options.";
 "tradeDetail.tip.delayed" = "No live subscription for this exchange: IB sends delayed quotes.";
 "tradeDetail.tip.replayData" = "Historical replay data.";
@@ -4400,7 +4381,7 @@
 "options.column.help.strike" = "Strike price";
 "options.cell.inStrategyBuy" = "In the strategy: buy %@";
 "options.cell.inStrategySell" = "In the strategy: sell %@";
-"options.help.frozen" = "Not connected to IB Gateway: quotes and the chain stopped at %@ ET.";
+"options.help.frozen" = "Not connected to IB Gateway: quotes and the chain stopped at %@.";
 "options.help.delayed" = "No real-time subscription for this exchange: quotes are 15 minutes old";
 "options.template.one.long-call" = "a long call";
 "options.template.one.covered-call" = "a covered call";
@@ -5085,7 +5066,7 @@
 "phrase.gateServersAway" = "IB Gateway has no connection to IBKR. Orders cannot be sent until it is back.";
 "strip.serversAwayTooltip" = "Prices are frozen since %@: IB Gateway has no connection to IBKR";
 "ticket.mark.serversAwayHelp" = "Frozen since %@: IB Gateway has no connection to IBKR.";
-"options.help.serversAway" = "IB Gateway has no connection to IBKR: quotes and the chain stopped at %@ ET.";
+"options.help.serversAway" = "IB Gateway has no connection to IBKR: quotes and the chain stopped at %@.";
 "trade.serversAwayTip" = "Prices stopped when IB Gateway lost its connection to IBKR";
 "portfolio.ordersAwaited" = "IB Gateway has not sent the orders yet.";
 "market.serversAway" = "IB Gateway has no connection to IBKR.";
@@ -5720,3 +5701,17 @@
 /* A128 */
 "notifications.alerts.serversAway" = "Frozen since {t}: distances wait for IBKR.";
 "notifications.step.waitingServers" = "Still waiting for IBKR";
+
+/* A140 */
+"cancelall.isNewOne" = "Since you opened this question, one order has been added: %@.";
+"ticket.tip.sellAllOneShare" = "Sell the %@ share you hold";
+"ticket.tip.sellAllOneContract" = "Sell the %@ contract you hold";
+"ticket.tip.sellPartOneShare" = "Sell %1$@ of the %2$@ share you hold";
+"ticket.tip.sellPartOneContract" = "Sell %1$@ of the %2$@ contract you hold";
+"ticket.size.wholeShareOne" = "= %@ share. Whole shares only.";
+"ticket.size.riskSumOne" = "Risk %@ ÷ %@ to the stop = %@ share";
+"ticket.more.displayShowsOne" = "The book shows %@ share at a time.";
+"ticket.size.shareOfOne" = "%1$@ of %2$@ share";
+"became.all.noneOne" = "Cancel All: the order does not work any more.";
+"notifications.empty.kindOne" = "No notifications of this kind in the last {n} day.";
+"notifications.footOne" = "Deleting a notification never deletes the trade. Notifications are kept on this Mac for {n} day.";

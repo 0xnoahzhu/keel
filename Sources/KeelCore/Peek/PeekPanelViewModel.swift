@@ -457,7 +457,7 @@ internal struct PeekBuildContext: Sendable {
         if isDisconnected, let lostText {
             column.timeText = lostText
         } else if let since = quote.standstill?.since {
-            column.timeText = KeelFormat.timeOfDay(minute: EasternWallTime(date: since).minuteOfDay)
+            column.timeText = localizer.standingTime(since, now: clock.timestamp)
         } else if !isDisconnected {
             column.timeText = ""
         }
@@ -1315,7 +1315,6 @@ public struct PeekPanelViewModel: Sendable, Hashable, Codable {
     public let commandBar: PeekCommandBarViewModel
     public let footer: PeekFooterViewModel
     public let openReturnAction: PeekCommandAction
-    public let firstUseHintText: String?
     /// Something the open tab shows has neither arrived nor been refused.
     public let isWaitingForMarket: Bool
 }
@@ -1497,7 +1496,7 @@ extension KeelStore {
             phraseBook: phraseBook,
             isDisconnected: moment.isLive && !connectionState.isConnected,
             areServersAway: areServersAway,
-            lostText: connectionState.isConnected ? nil : currentLostConnectionClockLabel(),
+            lostText: connectionState.isConnected ? nil : currentLostConnectionTimeText(),
             ordersNotKnownText: ordersNotKnownText,
             arePositionsKnown: arePositionsKnown || !connectionState.isConnected || replayEngine.isReplaying,
             dilutedCost: previewed.flatMap(dilutedCostViewModel),
@@ -1583,9 +1582,6 @@ extension KeelStore {
         )
 
         let activeTab = localized.tabRow.activeTab
-        let hintText = peekState.isFirstUseHintDismissed
-            ? nil
-            : localizer.string("peek.hint.firstUse")
 
         let builtVM = PeekPanelViewModel(
             isOpen: overlays.isPeekOpen,
@@ -1619,7 +1615,6 @@ extension KeelStore {
             commandBar: localized.commandBar,
             footer: localized.footer,
             openReturnAction: localized.openReturnAction,
-            firstUseHintText: hintText,
             isWaitingForMarket: marketData.isIncomplete
         )
         cachedPeekPanelEntry = (

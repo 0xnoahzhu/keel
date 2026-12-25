@@ -1072,7 +1072,8 @@ extension OrderTicketViewModel {
             let share = KeelFormat.percent(digits, decimals: digits == digits.rounded() ? 0 : 1, signed: false)
             if held > 0 {
                 value = converted((Double(held) * typed / 100).rounded(.down), from: .shares)
-                note = localizer.format("ticket.size.shareOfPosition", share, KeelFormat.quantity(held))
+                let key = held == 1 ? "ticket.size.shareOfOne" : "ticket.size.shareOfPosition"
+                note = localizer.format(key, share, KeelFormat.quantity(held))
             } else if environment.account.buyingPower > 0, !environment.account.missing.contains(.buyingPower) {
                 value = converted(environment.account.buyingPower * typed / 100, from: .dollars)
                 note = localizer.format("ticket.size.shareOfBuyingPower", share)

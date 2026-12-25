@@ -175,7 +175,7 @@ struct PeekFrontPageTests {
         await store.simulationControl?.setConnectionUp(false)
         await store.flushBrokerEvents()
         #expect(!store.connectionState.isConnected)
-        let lost = try #require(store.currentLostConnectionClockLabel())
+        let lost = try #require(store.currentLostConnectionTimeText())
         for (page, selection) in things {
             await store.navigate(to: page)
             store.setSelection(selection)

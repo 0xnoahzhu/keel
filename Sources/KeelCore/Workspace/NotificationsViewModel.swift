@@ -467,9 +467,10 @@ public final class NotificationsViewModel {
         case .needsAction: return localizer.string("notifications.empty.needsAction")
         case .unread: return localizer.string("notifications.allRead")
         default:
-            return localizer.slotted(
-                "notifications.empty.kind",
-                ["n": KeelFormat.integer(store.settings.notificationRetentionDays)]
+            return localizer.counted(
+                store.settings.notificationRetentionDays,
+                one: "notifications.empty.kindOne",
+                many: "notifications.empty.kind"
             )
         }
     }
@@ -495,7 +496,11 @@ public final class NotificationsViewModel {
     public var needsActionTag: String { localizer.string("notifications.action") }
 
     public var readerFooter: String {
-        localizer.slotted("notifications.foot", ["n": KeelFormat.integer(store.settings.notificationRetentionDays)])
+        localizer.counted(
+            store.settings.notificationRetentionDays,
+            one: "notifications.footOne",
+            many: "notifications.foot"
+        )
     }
 
     /// A click on a row of the page shows the notification and marks it as read.
@@ -1293,13 +1298,13 @@ public final class NotificationsViewModel {
             ?? localizer.string("notifications.alerts.empty")
     }
 
-    /// `"Frozen since 1:52:07 PM: distances wait for IB Gateway."`
+    /// `"Frozen since 1:52 PM ET: distances wait for IB Gateway."`
     public var alertsFrozenText: String? {
         guard !store.connectionState.isConnected else { return nil }
         guard !store.isAwaitingFirstConnection else { return localizer.string("start.alertsWait") }
-        let lostAt = store.lastDisconnectedAt ?? store.clock.now
+        let lostAt = store.currentLostConnectionAt() ?? store.clock.now
         let key = store.isOnlyIBKRAway ? "notifications.alerts.serversAway" : "notifications.alerts.frozen"
-        return localizer.slotted(key, ["t": PhraseBook.easternClockLabel(for: lostAt)])
+        return localizer.slotted(key, ["t": localizer.standingTime(lostAt, now: store.clock.now)])
     }
 
     public var alertsFooter: String { store.phraseBook.alertProvenanceFull }

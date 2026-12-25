@@ -5,7 +5,7 @@ import KeelDomain
 
 extension Localizer {
     /// "10:48 AM ET", and with its day when that is not today.
-    func standingTime(_ since: Date, now: Date) -> String {
+    public func standingTime(_ since: Date, now: Date) -> String {
         let then = EasternWallTime(date: since)
         let time = format("ticket.when.time", KeelFormat.timeOfDay(minute: then.minuteOfDay))
         guard then.calendarDate != EasternWallTime(date: now).calendarDate else { return time }
@@ -19,9 +19,14 @@ extension Localizer {
         return standing.since.map { format("standing.help", standingTime($0, now: now), reason) } ?? format("standing.helpNoTime", reason)
     }
 
+    /// "Frozen since 10:48 AM ET", or "Frozen" where no time is known (`A140`: the one formatter used everywhere).
+    public func frozenSince(_ since: Date?, now: Date) -> String {
+        since.map { format("phrase.frozenSince", standingTime($0, now: now)) } ?? string("phrase.frozen")
+    }
+
     /// The few words of a mark: "Frozen since 10:48 AM ET", or "Frozen" where no time is known.
     public func standingMark(_ standing: QuoteStanding, now: Date) -> String {
-        standing.since.map { format("phrase.frozenSince", standingTime($0, now: now)) } ?? string("phrase.frozen")
+        frozenSince(standing.since, now: now)
     }
 }
 

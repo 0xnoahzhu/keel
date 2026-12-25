@@ -178,8 +178,8 @@ public struct OptionSpec: Sendable, Hashable, Codable {
         return "\(Self.monthAbbreviations[parts.month - 1]) \(parts.day) \(parts.year)"
     }
 
-    /// Formatted strike omitting `.00` for whole-dollar strikes and retaining significant decimals up to 4 places (e.g. `340`, `182.5`, or `182.125`).
-    public var strikeLabel: String {
+    /// Formats an option strike without commas, omitting `.00` for whole-dollar strikes and keeping up to 4 decimals (`340`, `182.5`, `182.125`, `1000`).
+    public static func formatStrike(_ strike: Double) -> String {
         let formatted = KeelFormat.decimal(strike, decimals: 4).replacingOccurrences(of: ",", with: "")
         guard formatted.contains(".") else { return formatted }
         var trimmed = formatted
@@ -190,6 +190,11 @@ public struct OptionSpec: Sendable, Hashable, Codable {
             trimmed.removeLast()
         }
         return trimmed
+    }
+
+    /// Formatted strike omitting `.00` for whole-dollar strikes and retaining significant decimals up to 4 places (e.g. `340`, `182.5`, or `182.125`).
+    public var strikeLabel: String {
+        Self.formatStrike(strike)
     }
 
     private var parsedExpiryComponents: (year: Int, month: Int, day: Int)? {

@@ -91,9 +91,10 @@ extension KeelStore {
         }
         return whole + market.legs.map { leg in
             let side = localizer.string(leg.side == .buy ? "ticket.side.buy" : "ticket.side.sell")
+            let isOption = leg.contract.kind == .option
             return (
                 title: "\(side) \(KeelFormat.integer(leg.ratio)) \(phrases.contractName(leg.contract))",
-                value: "\(KeelFormat.decimal(leg.quote?.bid)) \u{00D7} \(KeelFormat.decimal(leg.quote?.ask))",
+                value: "\(KeelFormat.price(leg.quote?.bid, isOption: isOption)) \u{00D7} \(KeelFormat.price(leg.quote?.ask, isOption: isOption))",
                 help: standingHelp(leg.quote) ?? ""
             )
         }

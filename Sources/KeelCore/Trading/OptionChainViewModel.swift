@@ -620,8 +620,8 @@ extension OptionChainViewModel {
             noticeHelps[t("trade.halted")] = environment.localizer.haltedHelp(underlying.symbol)
         }
         if let since = environment.frozenSince {
-            let time = PhraseBook.easternClockLabel(for: since)
-            let text = t("phrase.frozenSince", t("ticket.when.time", time))
+            let time = environment.localizer.standingTime(since, now: environment.now)
+            let text = environment.localizer.frozenSince(since, now: environment.now)
             notices.append(TicketNotice(text, isRefusal: false))
             noticeHelps[text] = t(environment.areServersAway ? "options.help.serversAway" : "options.help.frozen", time)
         } else if let standing = environment.standing {

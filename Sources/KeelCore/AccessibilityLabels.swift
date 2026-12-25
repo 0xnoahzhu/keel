@@ -31,10 +31,6 @@ public struct AccessibilityLabels: Sendable, Hashable {
         localizer.string(isSidebarVisible ? "a11y.sidebarHideHelp" : "a11y.sidebarShowHelp")
     }
 
-    public func inspectorToggleLabel() -> String {
-        localizer.string("a11y.inspectorToggle")
-    }
-
     public func displayModeLabel(_ mode: WorkspaceDisplayMode) -> String {
         switch mode {
         case .list: return localizer.string("a11y.viewModeList")

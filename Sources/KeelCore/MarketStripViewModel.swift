@@ -249,7 +249,8 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
                 localizer: localizer
             )
             let tip = standstill.map { "\(itself)\n\(localizer.standingHelp($0, now: timestamp))" } ?? itself
-            let fmtLast = KeelFormat.decimal(last, decimals: 2)
+            let decimals = isIndexDisplay ? 2 : KeelFormat.priceDecimals(last)
+            let fmtLast = isIndexDisplay ? KeelFormat.decimal(last, decimals: 2) : KeelFormat.price(last)
             let fmtPct = KeelFormat.percent(chgPct, decimals: 2)
 
             builtItems.append(
@@ -260,7 +261,7 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
                     lastPrice: last,
                     change: quote?.change,
                     changePercent: chgPct,
-                    decimals: 2,
+                    decimals: decimals,
                     formattedLast: fmtLast,
                     formattedChangePercent: fmtPct,
                     isInverse: isInverse,
@@ -299,8 +300,8 @@ public struct MarketStripViewModel: Sendable, Hashable, Codable {
             items: builtItems,
             isFrozen: isFrozen || sharedWhy != nil || noPricesSince != nil,
             frozenTooltip: sharedWhy.map { localizer.sentence($0, now: timestamp) } ?? frozenTip
-                ?? noPricesSince.map { localizer.format("strip.noPrices.help", PhraseBook.easternClockLabel(for: $0)) },
-            accessibilityLabel: [a11y.marketStripLabel(), sharedWhy.map(localizer.words)].compactMap(\.self).joined(separator: ", ")
+                ?? noPricesSince.map { localizer.format("strip.noPrices.help", localizer.standingTime($0, now: timestamp)) },
+            accessibilityLabel: [a11y.marketStripLabel(), sharedWhy.map(localizer.words)].compactMap(\.self).spokenList()
         )
         built.frozenText = endText
         return built

@@ -1276,7 +1276,7 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
             return exp.isEmpty ? inDays : "expires \(exp), \(inDays)"
         case .optionPriceAbove, .optionPriceBelow:
             guard let mid = context.optionQuote?.midpoint ?? context.optionQuote?.markPrice else { return "" }
-            return "midpoint now \(KeelFormat.decimal(mid, decimals: 2))"
+            return "midpoint now \(KeelFormat.price(mid, isOption: true))"
         case .accountDayPnLAbove, .accountDayPnLBelow:
             guard let acct = context.account, !acct.missing.contains(.dayPnL) else { return "" }
             return "now \(Self.formatUSD(acct.dayPnL, signed: true))"

@@ -952,7 +952,7 @@ extension KeelStore {
         let replayLabel = replayEngine.isReplaying
             ? replayEngine.moment.calendarDate.label
             : nil
-        let lostLabel = currentLostConnectionClockLabel()
+        let lostLabel = currentLostConnectionTimeText()
         let selectedPosId: String?
         if case .position(let pid) = selection {
             selectedPosId = pid

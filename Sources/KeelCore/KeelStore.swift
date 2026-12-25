@@ -1283,12 +1283,7 @@ public final class KeelStore {
         }
         viewModelBuildCount &+= 1
         let ts = m.isLive ? now : m.timestamp
-        let lostText: String?
-        if case .reconnecting(let lostAt, _) = connectionState {
-            lostText = PhraseBook.easternClockLabel(for: lostAt)
-        } else {
-            lostText = lastDisconnectedAt.map(PhraseBook.easternClockLabel(for:))
-        }
+        let lostText = currentLostConnectionTimeText()
         let peekIdx: String?
         if case .index(let sym) = selection {
             peekIdx = sym

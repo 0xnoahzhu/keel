@@ -178,9 +178,7 @@ extension KeelStore {
             ineligibilityReason: facts?.ineligibilityReasons.first,
             gate: currentTradeGate(forSymbol: contract.symbol),
             now: clock.now,
-            frozenSince: frozenMoment.map {
-                localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay))
-            },
+            frozenSince: frozenMoment.map { localizer.standingTime($0, now: clock.now) },
             isReplaying: replayEngine.isReplaying,
             isDemo: isDemo,
             settings: settings,

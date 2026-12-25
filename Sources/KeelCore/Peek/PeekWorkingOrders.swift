@@ -34,10 +34,11 @@ struct PeekCombination {
         name = phrases.comboName(order.strategyName(beside: context.positions))
         let quoted = order.comboLegs.map { leg in (leg: leg, quote: leg.contract.flatMap { context.quoteOfLeg($0) }) }
         legs = quoted.map { leg, quote in
-            (
+            let isOption = leg.contract?.kind == .option
+            return (
                 "\(context.localizer.string(leg.side == .buy ? "ticket.side.buy" : "ticket.side.sell")) \(KeelFormat.integer(leg.ratio))",
                 leg.contract.map(phrases.contractLabel) ?? KeelFormat.emDash,
-                "\(KeelFormat.decimal(quote?.bid)) \u{00D7} \(KeelFormat.decimal(quote?.ask))"
+                "\(KeelFormat.price(quote?.bid, isOption: isOption)) \u{00D7} \(KeelFormat.price(quote?.ask, isOption: isOption))"
             )
         }
         // Without the contract of a leg, the others alone are not the market of the combination.

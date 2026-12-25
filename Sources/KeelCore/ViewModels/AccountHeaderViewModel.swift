@@ -448,7 +448,9 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         } else if let replayDayLabel {
             localizedStamp = localizer.format("account.stampReplay", asOf, dayNames.translated(replayDayLabel))
         } else if isFrozen {
-            localizedStamp = standing.map { localizer.standingMark($0, now: now) } ?? phraseBook.frozenSince(lostConnectionAtLabel ?? asOf)
+            localizedStamp = standing.map { localizer.standingMark($0, now: now) }
+                ?? lostConnectionAtLabel.map(phraseBook.frozenSince)
+                ?? localizer.string("phrase.frozen")
         } else if !projected.isAccountReady {
             localizedStamp = localizer.format("account.stampResetting", asOf)
         } else {

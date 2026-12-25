@@ -1553,11 +1553,19 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         _ option: TicketOption, for field: OrderTicketField, ticket: OrderTicketViewModel, localizer: Localizer
     ) -> String? {
         if field == .size {
-            let held = KeelFormat.quantity(abs(ticket.environment.heldQuantity))
-            let unit = ticket.isOption ? "Contracts" : "Shares"
-            return option.id == "100"
-                ? localizer.format("ticket.tip.sellAll\(unit)", held)
-                : localizer.format("ticket.tip.sellPart\(unit)", option.title, held)
+            let count = abs(ticket.environment.heldQuantity)
+            let held = KeelFormat.quantity(count)
+            let isOne = count == 1
+            if option.id == "100" {
+                let key = isOne
+                    ? (ticket.isOption ? "ticket.tip.sellAllOneContract" : "ticket.tip.sellAllOneShare")
+                    : (ticket.isOption ? "ticket.tip.sellAllContracts" : "ticket.tip.sellAllShares")
+                return localizer.format(key, held)
+            }
+            let key = isOne
+                ? (ticket.isOption ? "ticket.tip.sellPartOneContract" : "ticket.tip.sellPartOneShare")
+                : (ticket.isOption ? "ticket.tip.sellPartContracts" : "ticket.tip.sellPartShares")
+            return localizer.format(key, option.title, held)
         }
         let quote = ticket.environment.quote
         let price = switch option.id {

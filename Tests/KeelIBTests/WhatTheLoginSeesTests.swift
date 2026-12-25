@@ -1,6 +1,6 @@
 import Foundation
 import KeelDomain
-import KeelMock
+@testable import KeelMock
 import KeelWire
 import Testing
 @testable import KeelIB
@@ -117,6 +117,94 @@ struct WhatTheLoginSeesTests {
         try? await Task.sleep(for: .milliseconds(100))
         #expect(await rig.gateway.requests(named: "CompletedOrdersRequest").count == before + 1)
         await rig.end()
+    }
+
+    @Test("A140: an option position's account price does not mark OPRA real time; mark-only refusal and delayed option ticks never read live")
+    func optionPermissionProof() async throws {
+        // 1. Holding an option whose portfolioValue/pnlSingle carries an account price does NOT mark OPRA real time.
+        let scenario = WireScenarioBuilder.paperDay()
+        let heldOption = try #require(scenario.instruments[767_929_910])
+        let expiry = try #require(heldOption.option?.expiry)
+        let strike = try #require(heldOption.option?.strike)
+        let right: OptionRight = heldOption.option?.isCall == true ? .call : .put
+        let optionContract = try Contract.option(underlying: heldOption.symbol, expiry: expiry, strike: strike, right: right)
+
+        let rig1 = try await BrokerRig.connected(scenario)
+        try await rig1.until("held option position has account market price") {
+            let positions = await rig1.broker.positions(of: .sample)
+            return positions.contains { $0.contract.kind == .option && ($0.marketPrice ?? 0) > 0 }
+        }
+        #expect(await rig1.broker.gatewayInfo().usOptionsPermission == .unknown)
+        await rig1.end()
+
+        // 2. Refused option line receiving only markPrice (tickType 37) still records .unsubscribed, never .unknown or .streaming.
+        var refusedScenario = WireScenarioBuilder.paperDay()
+        refusedScenario.instruments[767_929_910]?.access = .none
+        let rig2 = try await BrokerRig.connected(refusedScenario, configure: { $0.delayedPriceSeconds = 1 })
+        await rig2.broker.subscribeQuotes([optionContract])
+        try await rig2.until("renewed delayed option quote request arrived") {
+            await rig2.gateway.requests.count {
+                $0.message.name == "MarketDataRequest" && $0.message.group("contract")?.text("secType") == "OPT"
+            } >= 2
+        }
+        let optReq = try #require(await rig2.gateway.requests.last {
+            $0.message.name == "MarketDataRequest" && $0.message.group("contract")?.text("secType") == "OPT"
+        })
+        let optReqId = try #require(optReq.message.integer("reqId"))
+        await rig2.gateway.send(WireMessage("TickPrice", [
+            "reqId": optReqId, "tickType": 37, "price": 5.25, "size": Decimal(0), "attrMask": 0
+        ]), to: optReq.session)
+        try await rig2.until("refused mark-only option records unsubscribed") {
+            await rig2.broker.gatewayInfo().usOptionsPermission == .unsubscribed
+        }
+        #expect(await rig2.broker.gatewayInfo().usOptionsPermission == .unsubscribed)
+        await rig2.end()
+
+        // 3. Delayed option line (MarketDataType 3) sending live tickType 1 (.bid) records .delayed, NEVER .streaming.
+        var delayedScenario = WireScenarioBuilder.paperDay()
+        delayedScenario.instruments[767_929_910]?.access = .delayed
+        let rig3 = try await BrokerRig.connected(delayedScenario)
+        await rig3.broker.subscribeQuotes([optionContract])
+        try await rig3.until("delayed option ticks came") {
+            await rig3.broker.gatewayInfo().usOptionsPermission == .delayed
+        }
+        let delayedReq = try #require(await rig3.gateway.requests.last {
+            $0.message.name == "MarketDataRequest" && $0.message.group("contract")?.text("secType") == "OPT"
+        })
+        let delayedReqId = try #require(delayedReq.message.integer("reqId"))
+        await rig3.gateway.send(WireMessage("TickPrice", [
+            "reqId": delayedReqId, "tickType": 1, "price": 4.10, "size": Decimal(10), "attrMask": 1
+        ]), to: delayedReq.session)
+        // Wait for the injected bid to be processed into the quote snapshot, then check permission stayed .delayed.
+        try await rig3.until("delayed line received tick 1") {
+            await rig3.gateway.wireFaults.isEmpty
+        }
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(await rig3.broker.gatewayInfo().usOptionsPermission == .delayed)
+        await rig3.end()
+
+        // 4. Option line with delayedClose (tickType 75) only (e.g. outside option hours) records .delayed, not .unknown.
+        var closedDelayedScenario = WireScenarioBuilder.paperDay()
+        closedDelayedScenario.instruments[767_929_910]?.access = .none
+        let rig4 = try await BrokerRig.connected(closedDelayedScenario, configure: { $0.delayedPriceSeconds = 30 })
+        await rig4.broker.subscribeQuotes([optionContract])
+        try await rig4.until("renewed delayed option quote request arrived") {
+            await rig4.gateway.requests.count {
+                $0.message.name == "MarketDataRequest" && $0.message.group("contract")?.text("secType") == "OPT"
+            } >= 2
+        }
+        let req4 = try #require(await rig4.gateway.requests.last {
+            $0.message.name == "MarketDataRequest" && $0.message.group("contract")?.text("secType") == "OPT"
+        })
+        let req4Id = try #require(req4.message.integer("reqId"))
+        await rig4.gateway.send(WireMessage("MarketDataType", ["reqId": req4Id, "marketDataType": 3]), to: req4.session)
+        await rig4.gateway.send(WireMessage("TickPrice", [
+            "reqId": req4Id, "tickType": 75, "price": 4.00, "size": Decimal(0), "attrMask": 0
+        ]), to: req4.session)
+        try await rig4.until("delayed close on option records delayed") {
+            await rig4.broker.gatewayInfo().usOptionsPermission == .delayed
+        }
+        await rig4.end()
     }
 
     @Test("FRAME-X2: off, a lost connection is left as it is; switched on again, Keel looks for it at once")

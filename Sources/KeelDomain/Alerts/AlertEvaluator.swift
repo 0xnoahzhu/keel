@@ -2404,10 +2404,12 @@ public enum AlertEvaluator: Sendable {
             )
 
         case .stockNearStrike:
-            guard let strike = rule.subject.contract?.option?.strike,
+            guard let option = rule.subject.contract?.option,
                   let price = quote?.last,
                   price > 0,
                   let pct = v.number(for: .value) else { return notReady }
+            let strike = option.strike
+            let strikeText = option.strikeLabel
             let distPoints = abs(price - strike)
             let thresholdPoints = strike * (pct / 100.0)
             let rearmPoints = thresholdPoints + max(0.5, thresholdPoints * 0.25)
@@ -2418,8 +2420,8 @@ public enum AlertEvaluator: Sendable {
                 isClearlyBack: distPoints >= rearmPoints - 1e-9,
                 currentValue: price,
                 formattedValue: rule.subject.priceText(price),
-                rearmMissingReason: "Silent: \(sym) had not moved away from the \(KeelFormat.decimal(strike, decimals: 0)) strike",
-                dipPhrase: "moving at least \(KeelFormat.priceDistance(rearmPoints, near: strike)) away from \(KeelFormat.decimal(strike, decimals: 0))",
+                rearmMissingReason: "Silent: \(sym) had not moved away from the \(strikeText) strike",
+                dipPhrase: "moving at least \(KeelFormat.priceDistance(rearmPoints, near: strike)) away from \(strikeText)",
                 barTimestamp: nil,
                 updatedCrossSide: nil,
                 updatedHigh: nil,

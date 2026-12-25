@@ -546,14 +546,28 @@ extension IBBroker {
             }
             return
         }
-        if case .tickPrice(let tick) = event, tick.rawPrice ?? 0 > 0 {
-            for id in quoteIds(of: target) {
-                quoteLines[id]?.hasPriceSinceRefusal = true
-                refuse(.quote(id), code: 0, message: nil)
-                if target.isOption, target.wireContract.conId == nil, let contract = quoteLines[id]?.contract { strikeIsQuoted(contract) }
+        if case .marketDataType(let type) = event, let kind = type.kind {
+            for id in quoteIds(of: target) { quoteLines[id]?.snapshot.applyMarketDataType(kind) }
+            if (kind == .delayed || kind == .delayedFrozen),
+               quoteIds(of: target).contains(where: { quoteLines[$0]?.isCurrent == true }) {
+                noteSeen(.delayed, on: target)
             }
-            // Of an index IBKR may have nothing but a delayed close.
-            if let kind = tick.tickKind, kind.isTradable || target.isIndex && kind.isDelayed { noteSeen(kind.isDelayed ? .delayed : .live, on: target) }
+            return
+        }
+        if case .tickPrice(let tick) = event, tick.rawPrice ?? 0 > 0 {
+            let isDelayed = tick.tickKind?.isDelayed == true || quoteIds(of: target).contains { quoteLines[$0]?.snapshot.isDelayed == true }
+            let isTradable = tick.tickKind?.isTradable == true
+            if isTradable || tick.tickKind?.isDelayed == true {
+                for id in quoteIds(of: target) {
+                    quoteLines[id]?.hasPriceSinceRefusal = true
+                    refuse(.quote(id), code: 0, message: nil)
+                    if target.isOption, target.wireContract.conId == nil, let contract = quoteLines[id]?.contract { strikeIsQuoted(contract) }
+                }
+            }
+            // Of an index or option IBKR may have nothing but a delayed close; a delayed line never proves live permission.
+            if let kind = tick.tickKind, isTradable || (target.isIndex || target.isOption) && kind.isDelayed {
+                noteSeen(isDelayed ? .delayed : .live, on: target)
+            }
         }
         if case .tickPrice(let tick) = event, tick.tickKind?.isBidOrAsk == true {
             for id in quoteIds(of: target) { quoteLines[id]?.hasBidOrAsk = true }

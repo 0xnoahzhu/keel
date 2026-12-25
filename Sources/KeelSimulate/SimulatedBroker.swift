@@ -1734,7 +1734,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 if let last = lastPrice, last > 0, (buy ? snappedStop <= last : snappedStop >= last) {
                     throw BrokerError.orderNotModifiable(
                         id: existing.id,
-                        reason: "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.decimal(last)))."
+                        reason: "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.price(last, isOption: existing.contract.kind == .option)))."
                     )
                 }
                 nextAux = snappedStop
@@ -1746,7 +1746,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                    let last = lastPrice, last > 0, (buy ? snappedStop <= last : snappedStop >= last) {
                     throw BrokerError.orderNotModifiable(
                         id: existing.id,
-                        reason: "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.decimal(last)))."
+                        reason: "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.price(last, isOption: existing.contract.kind == .option)))."
                     )
                 }
                 nextAux = snappedStop
@@ -1805,7 +1805,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     if last > 0 && snappedAmt >= last {
                         throw BrokerError.orderNotModifiable(
                             id: existing.id,
-                            reason: "The trail must be smaller than the last price (\(KeelFormat.decimal(last)))."
+                            reason: "The trail must be smaller than the last price (\(KeelFormat.price(last, isOption: existing.contract.kind == .option)))."
                         )
                     }
                     nextAux = snappedAmt
@@ -1841,7 +1841,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     let noun = (type == "TRAIL MIT") ? "trigger" : "trailing stop"
                     throw BrokerError.orderNotModifiable(
                         id: existing.id,
-                        reason: "A \(buy ? "buy" : "sell") \(noun) must start \(sitsAbove ? "above" : "below") the market (\(KeelFormat.decimal(last)))."
+                        reason: "A \(buy ? "buy" : "sell") \(noun) must start \(sitsAbove ? "above" : "below") the market (\(KeelFormat.price(last, isOption: existing.contract.kind == .option)))."
                     )
                 }
                 nextTrailStop = snappedStart
@@ -4483,7 +4483,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
             if let last = lastPrice, last > 0, (buy ? snappedStop <= last : snappedStop >= last) {
                 throw .invalidOrderRequest(
-                    "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.decimal(last))), or IBKR rejects it."
+                    "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.price(last, isOption: request.contract.kind == .option))), or IBKR rejects it."
                 )
             }
 
@@ -4497,7 +4497,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             }
             if let last = lastPrice, last > 0, (buy ? snappedStop <= last : snappedStop >= last) {
                 throw .invalidOrderRequest(
-                    "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.decimal(last))), or IBKR rejects it."
+                    "A \(buy ? "buy" : "sell") stop must sit \(buy ? "above" : "below") the market (\(KeelFormat.price(last, isOption: request.contract.kind == .option))), or IBKR rejects it."
                 )
             }
             guard let lim = request.limitPrice, lim.isFinite, lim > 0,
@@ -4531,7 +4531,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                     throw .invalidOrderRequest("Enter a trailing amount above zero.")
                 }
                 if let last = lastPrice, last > 0, amt >= last {
-                    throw .invalidOrderRequest("The trail must be smaller than the last price (\(KeelFormat.decimal(last))).")
+                    throw .invalidOrderRequest("The trail must be smaller than the last price (\(KeelFormat.price(last, isOption: request.contract.kind == .option))).")
                 }
             } else {
                 throw .invalidOrderRequest("Enter a trailing amount above zero.")
@@ -4545,7 +4545,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
                 if let last = lastPrice, last > 0, (sitsAbove ? snappedStart <= last : snappedStart >= last) {
                     let noun = (entryId == .trailingMarketIfTouched) ? "trigger" : "trailing stop"
                     throw .invalidOrderRequest(
-                        "A \(buy ? "buy" : "sell") \(noun) must start \(sitsAbove ? "above" : "below") the market (\(KeelFormat.decimal(last)))."
+                        "A \(buy ? "buy" : "sell") \(noun) must start \(sitsAbove ? "above" : "below") the market (\(KeelFormat.price(last, isOption: request.contract.kind == .option)))."
                     )
                 }
             }

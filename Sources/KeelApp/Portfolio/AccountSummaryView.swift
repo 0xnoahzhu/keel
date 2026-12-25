@@ -393,7 +393,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             guard let rect = computedTileRects[tile.id] else { return nil }
             let value = [
                 tile.formattedValue, tile.subtitle, hasMeter(tile) ? tile.cushionBandWord : nil, tile.scenarioProjectionText
-            ].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+            ].compactMap(\.self).filter { !$0.isEmpty }.spokenList()
             let press: @MainActor () -> Void = { [weak self] in self?.onToggleMarginOutlook?(tile.id, rect) }
             let element = PageAccessibilityElement.make(
                 label: tile.caption, value: value, rect: rect, in: self, onPress: tile.opensMarginOutlookPopover ? press : nil

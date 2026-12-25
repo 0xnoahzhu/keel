@@ -458,7 +458,7 @@ public struct PeekRailLevel: Sendable, Hashable, Codable, Identifiable {
     ) {
         self.id = id
         self.price = price
-        self.priceText = priceText ?? KeelFormat.decimal(price, decimals: 2)
+        self.priceText = priceText ?? KeelFormat.price(price)
         self.tone = tone
         self.label = label
         self.line2 = line2

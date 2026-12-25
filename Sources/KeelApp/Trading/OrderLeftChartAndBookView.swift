@@ -494,9 +494,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                 isDelayed: stockQuote?.feedKind.isDelayed == true,
                 isFrozen: isFrozen,
                 frozenSinceText: (!store.connectionState.isConnected && !isReplaying)
-                    ? store.lastDisconnectedAt.map {
-                        localizer.format("phrase.frozenSince", store.explained("\(KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay)) ET"))
-                    }
+                    ? store.currentLostConnectionAt().map { localizer.frozenSince($0, now: store.clock.now) }
                     : isReplaying ? nil : stockQuote?.standstill.map { localizer.standingMark($0, now: store.clock.now) },
                 isReplaying: isReplaying,
                 replayBookNote: isReplaying ? store.replayedBookNote : nil,

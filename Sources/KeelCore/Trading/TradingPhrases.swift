@@ -212,7 +212,7 @@ public struct TradingPhrases: Sendable, Hashable {
         guard leg.kind == .option, let right = leg.right, let strike = leg.strike else { return t("review.combo.shares", symbol) }
         return t(
             right == .call ? "ticket.contract.call" : "ticket.contract.put",
-            symbol, expiryDay(leg.expiryId ?? ""), KeelFormat.decimal(strike, decimals: strike == strike.rounded() ? 0 : 1)
+            symbol, expiryDay(leg.expiryId ?? ""), OptionSpec.formatStrike(strike)
         )
     }
 

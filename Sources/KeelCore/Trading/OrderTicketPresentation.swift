@@ -204,15 +204,16 @@ extension OrderTicketViewModel {
         case .shares:
             return TicketNotice(t("ticket.size.amountAt", KeelFormat.usd(metrics.notional), phrases.price(price)))
         case .dollars:
+            let key = metrics.shares == 1 ? "ticket.size.wholeShareOne" : "ticket.size.wholeShares"
             return TicketNotice(metrics.shares > 0
-                ? t("ticket.size.wholeShares", KeelFormat.integer(metrics.shares))
+                ? t(key, KeelFormat.integer(metrics.shares))
                 : t("ticket.size.belowOne"), isRefusal: metrics.shares == 0)
         case .riskDollars:
             guard let stop = draft.bracketStopPrice, metrics.shares > 0 else {
                 return TicketNotice(phrases.text(TicketCalculator.riskSizingNeedsStopMessage), isRefusal: true)
             }
             return TicketNotice(t(
-                "ticket.size.riskSum",
+                metrics.shares == 1 ? "ticket.size.riskSumOne" : "ticket.size.riskSum",
                 KeelFormat.usd(draft.riskDollars ?? 0),
                 KeelFormat.priceDistance(abs(price - stop), near: price),
                 KeelFormat.integer(metrics.shares)
@@ -591,7 +592,9 @@ extension OrderTicketViewModel {
     }
 
     private var displaySizeHelp: String {
-        draft.displaySize.map { t("ticket.more.displayShows", KeelFormat.integer($0)) } ?? t("ticket.more.displayBlank")
+        draft.displaySize.map {
+            t($0 == 1 ? "ticket.more.displayShowsOne" : "ticket.more.displayShows", KeelFormat.integer($0))
+        } ?? t("ticket.more.displayBlank")
     }
 
     private var adjustmentNote: String {

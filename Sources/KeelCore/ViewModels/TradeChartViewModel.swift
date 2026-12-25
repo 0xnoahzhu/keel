@@ -2288,7 +2288,7 @@ extension KeelStore {
                 let lTone: SemanticValueTone = isFrozen ? .neutral : .forChange(changeVal, ofSymbol: symbol)
                 let tip: String
                 if isFrozen {
-                    let lost = connectionState.isConnected ? nil : currentLostConnectionClockLabel()
+                    let lost = connectionState.isConnected ? nil : currentLostConnectionTimeText()
                     tip = lost.map { localizer.format("trade.tag.frozenSince", $0) }
                         ?? standingHelp(quote) ?? localizer.string("common.frozenHelp")
                 } else if let halted = quoteHeader.haltedTooltip {
@@ -2744,7 +2744,7 @@ extension KeelStore {
 
         let isDelayed = quote?.feedKind.isDelayed == true || (!replayEngine.isReplaying && market.hasLateCandles(chartContract(forSymbol: symbol)))
         let isFrozen = (quote?.feedKind.isFrozen == true) || (!connectionState.isConnected && !replayEngine.isReplaying)
-        let lostLabel = connectionState.isConnected ? nil : currentLostConnectionClockLabel(withSeconds: false)
+        let lostAt = connectionState.isConnected ? nil : currentLostConnectionAt()
         // A price can stand still while the connection is up: its line was needed elsewhere.
         // Beside a dash nothing is frozen; there it says why no price comes (`A94`). A price that stands says since when, and its help
         // since when and why (`A98`).
@@ -2754,10 +2754,10 @@ extension KeelStore {
         if isFrozen, quote?.hasPrice == true {
             let mark = replayEngine.isReplaying ? nil : quote?.standstill.map { localizer.standingMark($0, now: clock.now) }
             frozenText = why.flatMap { $0 == .standsStill ? nil : localizer.words($0) }
-                ?? lostLabel.map { phraseBook.frozenSince(localizer.format("ticket.when.time", $0)) }
+                ?? lostAt.map { localizer.frozenSince($0, now: clock.now) }
                 ?? mark
                 ?? localizer.string("common.frozen")
-            frozenTip = lostLabel.map { _ in localizer.string(areServersAway ? "trade.serversAwayTip" : "trade.frozenTip") } ?? standingHelp(quote)
+            frozenTip = lostAt.map { _ in localizer.string(areServersAway ? "trade.serversAwayTip" : "trade.frozenTip") } ?? standingHelp(quote)
                 ?? localizer.sentence(why ?? .standsStill, now: clock.now)
         } else {
             frozenText = why.map(localizer.words)

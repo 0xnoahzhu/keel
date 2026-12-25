@@ -1740,10 +1740,15 @@ private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
         let centerMaxX = putsRect.minX - 10
         if centerMaxX > centerMinX {
             let centerRect = CGRect(x: centerMinX, y: 0, width: centerMaxX - centerMinX, height: rect.height)
-            KeelTypography.drawSingleLine(expiryLine, in: centerRect, font: subFont, color: theme.muted, alignment: .center)
-            let wholeW = KeelTypography.measureSingleLine(expiryLine, font: subFont).width
-            let lineW = min(centerRect.width, wholeW)
-            isLineCutOff = wholeW > centerRect.width
+            var shown = expiryLine
+            while KeelTypography.measureSingleLine(shown, font: subFont).width > centerRect.width,
+                  let lastDot = shown.range(of: " \u{00B7} ", options: .backwards) {
+                shown = String(shown[..<lastDot.lowerBound])
+            }
+            let shownW = KeelTypography.measureSingleLine(shown, font: subFont).width
+            KeelTypography.drawSingleLine(shown, in: centerRect, font: subFont, color: theme.muted, alignment: .center)
+            let lineW = min(centerRect.width, shownW)
+            isLineCutOff = shown != expiryLine || shownW > centerRect.width
             lineRect = CGRect(x: centerRect.midX - lineW * 0.5, y: 0, width: lineW, height: rect.height)
         }
     }

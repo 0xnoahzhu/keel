@@ -294,8 +294,19 @@ extension UnansweredOrder {
 }
 
 extension KeelStore {
+    /// When the connection was lost, or `nil` before a first connection.
+    public func currentLostConnectionAt() -> Date? {
+        if case .reconnecting(let lostAt, _) = connectionState { return lostAt }
+        return lastDisconnectedAt
+    }
+
+    /// "1:52 PM ET" (or with the day on a later day), from the single formatter.
+    internal func currentLostConnectionTimeText() -> String? {
+        currentLostConnectionAt().map { localizer.standingTime($0, now: clock.now) }
+    }
+
     /// "Frozen since 1:52 PM ET"; before the first connection there is no such time, and the line is "Frozen" alone.
-    func frozenLine() -> String {
-        currentLostConnectionClockLabel().map { phraseBook.frozenSince(explained($0 + " ET")) } ?? localizer.string("common.frozen")
+    public func frozenLine() -> String {
+        localizer.frozenSince(currentLostConnectionAt(), now: clock.now)
     }
 }

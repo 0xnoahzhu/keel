@@ -263,7 +263,10 @@ extension KeelStore {
         trading.answers.counted = Set(question.orders.map(\.id))
         // The last word about an order can be faster than the list that tells how much of it filled.
         guard await readOrders(of: account) else {
-            await postCancelNote(localizer.format("became.all.none", KeelFormat.integer(question.orders.count)), kind: .info, in: account)
+            let note = question.orders.count == 1
+                ? localizer.string("became.all.noneOne")
+                : localizer.format("became.all.none", KeelFormat.integer(question.orders.count))
+            await postCancelNote(note, kind: .info, in: account)
             return
         }
         let ended = question.orders.compactMap { order in liveCompletedOrders.first { $0.order.id == order.id } }

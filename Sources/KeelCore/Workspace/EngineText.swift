@@ -542,6 +542,9 @@ public struct EngineText: Sendable, Hashable {
         // What an alert sounded for: a halt, a resumption, or a headline, which stays as it came.
         case "event":
             return translated(value, from: ["alerts.value.halted", "alerts.value.resumed"]) ?? value
+        // "1:52 PM ET" or "Dec 3, 1:52 PM ET"
+        case "t" where value.hasSuffix(" ET"):
+            return whenText(value)
         // "10:45 AM", "Tue 10:45 AM" or "Dec 15 10:45 AM".
         case "t" where value.first?.isNumber == false:
             let words = value.split(separator: " ")

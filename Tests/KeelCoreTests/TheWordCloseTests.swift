@@ -37,7 +37,7 @@ struct TheWordCloseTests {
         "replayBar.closedHalfDay": "market", "session.toolbar.closedNext": "market",
         "ticket.hours.closesEarly": "market", "tradeDetail.earn.afterClose": "market", "peek.term.afterClose": "market",
         "options.net.dayHelp.weekday": "market",
-        "tradeDetail.tip.auctionFrom": "market", "peek.range.1yTip": "price",
+        "peek.range.1yTip": "price",
         "peek.fact.p.closeCost": "position", "peek.fact.p.closeBring": "position", "cards.about.open": "position",
         "portfolio.figure.help.netLiq": "position",
     ]

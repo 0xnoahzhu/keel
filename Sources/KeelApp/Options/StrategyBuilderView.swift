@@ -1003,7 +1003,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
             element(net.problemText ?? "", net.problemRect ?? .zero)
             // The sentence begins with the mark, except for `Delayed`.
             let isSaid = net.mark.map { net.markHelp?.hasPrefix($0) == true } ?? true
-            element([isSaid ? nil : net.mark, net.markHelp].compactMap(\.self).joined(separator: ", "), net.markRect ?? .zero)
+            element([isSaid ? nil : net.mark, net.markHelp].compactMap(\.self).spokenList(), net.markRect ?? .zero)
             element(net.modelText, net.modelRect)
             element(net.impliedText ?? "", net.impliedRect ?? .zero)
             element(net.hoursText, net.hoursRect)

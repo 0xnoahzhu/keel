@@ -213,7 +213,9 @@ public enum CancelOrderAlerts {
         let whatHappens = staying == 0 ? localizer.string("review.cancelAlert.allMessage")
             : staying == 1 ? localizer.string("review.cancelAlert.ownMessageOne")
             : localizer.format("review.cancelAlert.ownMessage", KeelFormat.integer(staying))
-        let isNew = added.isEmpty ? nil : localizer.format("cancelall.isNew", added.joined(separator: "; "))
+        let isNew: String? = added.isEmpty ? nil
+            : added.count == 1 ? localizer.format("cancelall.isNewOne", added[0])
+            : localizer.format("cancelall.isNew", added.joined(separator: localizer.string("phrase.list.semicolon")))
         let list = orders.isEmpty ? nil : orders.joined(separator: "\n")
         return ConfirmationAlertOverlay(
             kind: .cancelAllOrders,
