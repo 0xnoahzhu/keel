@@ -20,5 +20,5 @@ public enum KeelPointer {
 
 extension NSView {
     /// A button, a segment, a tab or a column head acts on a click and leaves the keyboard where it was; Tab still reaches it.
-    public var isBeingClicked: Bool { KeelPointer.clicked === self }
+    public var isBeingClicked: Bool { KeelPointer.clicked?.isDescendant(of: self) == true }
 }

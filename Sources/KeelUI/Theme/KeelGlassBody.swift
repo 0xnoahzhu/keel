@@ -40,9 +40,18 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         didSet { if isUsable != oldValue { updateLook() } }
     }
 
+    /// Off while another glass carries this control (for example, a message capsule growing out of the bell): hides the body's
+    /// own glass and plain ground without hiding what lies on it.
+    public var showsSurface = true {
+        didSet { if showsSurface != oldValue { updateLook() } }
+    }
+
     public var theme: KeelTheme {
         didSet { updateLook() }
     }
+
+    /// What lies on the glass: controls that carry child views put them here so clicks still reach the glass content.
+    public var contentView: NSView { content }
 
     private let glass = NSGlassEffectView()
     private let flat = KeelPaintView()
@@ -55,6 +64,7 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         self.theme = theme
         super.init(frame: .zero)
         wantsLayer = true
+        for view in [glass, flat, content] as [NSView] { view.autoresizingMask = [.width, .height] }
         glass.effectIsInteractive = isInteractive
         flat.onDraw = { [weak self] rect in self?.drawPlainGround(in: rect) }
         addSubview(flat)
@@ -67,7 +77,9 @@ public final class KeelGlassBody: NSView, KeelThemeable {
     }
 
     override public var isFlipped: Bool { true }
-    override public func accessibilityChildren() -> [Any]? { [] }
+    override public func accessibilityChildren() -> [Any]? {
+        content.subviews.isEmpty ? [] : NSAccessibility.unignoredChildren(from: content.subviews)
+    }
 
     /// Whether a plain ground stands here in place of the glass.
     public var isPlain: Bool {
@@ -79,9 +91,25 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         placeAll()
     }
 
+    override public func layout() {
+        super.layout()
+        let wantsGlass = showsSurface && !isPlain
+        if (glass.superview === self) != wantsGlass {
+            updateLook()
+        } else {
+            placeAll()
+        }
+    }
+
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateLook()
+    }
+
+    override public func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        flat.needsDisplay = true
+        content.needsDisplay = true
     }
 
     override public var needsDisplay: Bool {
@@ -108,15 +136,21 @@ public final class KeelGlassBody: NSView, KeelThemeable {
     /// Glass or plain ground. What lies on it moves from the one to the other.
     private func updateLook() {
         let plain = isPlain
-        flat.isHidden = !plain
-        glass.tintColor = tint
-        if plain, content.superview !== self {
+        let wantsGlass = showsSurface && !plain
+        flat.isHidden = !showsSurface || !plain
+        glass.tintColor = isUsable ? tint : nil
+        glass.effectIsInteractive = isInteractive
+        if !wantsGlass, content.superview !== self {
             glass.contentView = nil
             glass.removeFromSuperview()
+            content.frame = bounds
             addSubview(content)
-        } else if !plain, glass.superview !== self {
+        } else if wantsGlass, glass.superview !== self {
             content.removeFromSuperview()
+            glass.frame = bounds
+            glass.cornerRadius = radius
             addSubview(glass)
+            content.frame = bounds
             glass.contentView = content
         }
         placeAll()
@@ -125,14 +159,16 @@ public final class KeelGlassBody: NSView, KeelThemeable {
 
     /// A picture is drawn while the view hangs in a window too: then the glass cannot be seen, and the ground is drawn below the words.
     fileprivate func drawGroundOfPicture(in rect: CGRect) {
-        if OffscreenRenderer.isRenderingOffscreen, glass.superview === self { drawPlainGround(in: rect) }
+        if showsSurface, OffscreenRenderer.isRenderingOffscreen, glass.superview === self { drawPlainGround(in: rect) }
     }
 
     private func drawPlainGround(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
         KeelDrawing.fillRoundedRect(rect, radius: radius, color: plainFill ?? theme.glassWell)
-        if let tint { KeelDrawing.fillRoundedRect(rect, radius: radius, color: tint) }
-        if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge) }
+        if isUsable, let tint { KeelDrawing.fillRoundedRect(rect, radius: radius, color: tint) }
+        if let edge = theme.controlEdge {
+            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: isUsable ? edge : edge.faded(by: 0.6))
+        }
     }
 }
 

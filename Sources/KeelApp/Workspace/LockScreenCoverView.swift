@@ -31,6 +31,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             chartView.theme = theme
             pickerButton.theme = theme
             touchIDButton.theme = theme
+            unlockGroundView.theme = theme
             forgotPinButton.theme = theme
             pickerDropdownView?.theme = theme
             resetDialog?.theme = theme
@@ -79,7 +80,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         self.pickerButton = LockStockPickerButton(theme: activeTheme)
         self.touchIDButton = LockTouchIDButton(theme: activeTheme)
         self.forgotPinButton = LockForgotPinButton(theme: activeTheme)
-        self.unlockGroundView = LockUnlockGroundView(button: touchIDButton)
+        self.unlockGroundView = LockUnlockGroundView(button: touchIDButton, theme: activeTheme)
 
         super.init(frame: .zero)
         setAccessibilityElement(true)
@@ -319,18 +320,32 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
         // The top row answers the toolbar of the window place by place: where the search field is, the stock; where Lock is, the way
         // back in, in the same rectangle, so that the pointer that has just locked Keel stands on it (the owner, 2026-12-23).
         let unlockFrame = ToolbarBarView.lockButtonFrame(inWidth: rect.width)
-        touchIDButton.frame = unlockFrame
         let pickerW: CGFloat = 300
         pickerButton.frame = CGRect(x: ((rect.width - pickerW) * 0.5).rounded(), y: unlockFrame.minY, width: pickerW, height: unlockFrame.height)
         // Only whole: beside a long name in a narrow window the padlock alone says it.
         let wordsW = ceil(KeelTypography.measureSingleLine(unlockWordsView.text, font: Self.unlockWordsFont).width) + 2
         let wordsX = unlockFrame.minX + 1 - wordsW
-        unlockWordsView.frame = CGRect(x: wordsX, y: unlockFrame.midY - 9, width: wordsW, height: 18)
+        let wordsFrame = CGRect(x: wordsX, y: unlockFrame.midY - 9, width: wordsW, height: 18)
         let groundX = wordsX + 2 - 16 // 16 before the first letter; the view of the words begins 2 before it
-        unlockGroundView.frame = CGRect(x: groundX, y: unlockFrame.minY, width: unlockFrame.maxX - groundX, height: unlockFrame.height)
-        unlockWordsView.isHidden = touchIDButton.isHidden || unlockGroundView.frame.minX < pickerButton.frame.maxX + 8
-        unlockGroundView.isHidden = unlockWordsView.isHidden
-        touchIDButton.hasOwnGround = unlockGroundView.isHidden
+        let groundFrame = CGRect(x: groundX, y: unlockFrame.minY, width: unlockFrame.maxX - groundX, height: unlockFrame.height)
+        unlockGroundView.frame = groundFrame
+        let showWords = !touchIDButton.isHidden && groundFrame.minX >= pickerButton.frame.maxX + 8
+        unlockWordsView.isHidden = !showWords
+        unlockGroundView.isHidden = !showWords
+        touchIDButton.hasOwnGround = !showWords
+        if showWords {
+            unlockGroundView.host(
+                words: unlockWordsView,
+                button: touchIDButton,
+                wordsFrame: wordsFrame.offsetBy(dx: -groundFrame.minX, dy: -groundFrame.minY),
+                buttonFrame: unlockFrame.offsetBy(dx: -groundFrame.minX, dy: -groundFrame.minY)
+            )
+        } else {
+            if unlockWordsView.superview !== self { addSubview(unlockWordsView) }
+            unlockWordsView.frame = wordsFrame
+            if touchIDButton.superview !== self { addSubview(touchIDButton) }
+            touchIDButton.frame = unlockFrame
+        }
 
         let titleX = markBox.maxX + 10
         let titleW = max(0, pickerButton.frame.minX - 16 - titleX)
@@ -746,7 +761,7 @@ final class LockPinDotView: KeelFlippedView {
 
 // MARK: - Lock Screen Controls (`Stock Picker`, `Touch ID`, `Forgot PIN?`, `Picker Menu`)
 
-/// `236 × 28 pt` top-right stock picker capsule button (`NVDA  NVIDIA Corp  ⇅`, `lock.css` `.lk-pick`).
+/// `300 × 36 pt` top-center stock picker glass capsule button (`NVDA  NVIDIA Corp  ⇅`, `lock.css` `.lk-pick`).
 @MainActor
 public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
     public var symbol: String = "NVDA" {
@@ -770,17 +785,29 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            glassBody.theme = theme
+            needsDisplay = true
+        }
     }
 
     public var onPress: (() -> Void)?
 
+    public let glassBody: KeelGlassBody
+    private let focusOverlay = LockFocusOverlayView()
     private var isHovered = false
     private var trackingAreaRef: NSTrackingArea?
 
+    private static let focusPad: CGFloat = 6
+
     public init(theme: KeelTheme) {
         self.theme = theme
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        glassBody.onDraw = { [weak self] rect in self?.drawContent(in: rect) }
+        focusOverlay.onDraw = { [weak self] rect in self?.drawFocus(in: rect) }
+        addSubview(glassBody)
+        addSubview(focusOverlay)
         setAccessibilityElement(true)
         setAccessibilityRole(.popUpButton)
     }
@@ -788,6 +815,22 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    override public func accessibilityChildren() -> [Any]? { [] }
+
+    override public var needsDisplay: Bool {
+        didSet {
+            guard needsDisplay else { return }
+            glassBody.needsDisplay = true
+            focusOverlay.needsDisplay = true
+        }
+    }
+
+    override public func layout() {
+        super.layout()
+        glassBody.frame = bounds
+        focusOverlay.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
     }
 
     override public func updateTrackingAreas() {
@@ -822,15 +865,10 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         return true
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
+    private func drawContent(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius = rect.height * 0.5
-
-        KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered)
-
-        if showsFocusRing {
-            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
+        if isHovered, !theme.isWindowInactive {
+            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
         }
 
         let symFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
@@ -838,11 +876,22 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         let symW = ceil(KeelTypography.measureSingleLine(symbol, font: symFont).width)
 
         let symRect = CGRect(x: 16, y: 0, width: symW, height: rect.height)
-        KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.text, alignment: .left)
+        KeelTypography.drawSingleLine(symbol, in: symRect, font: symFont, color: theme.glassInk, alignment: .left)
         let chevRect = CGRect(x: rect.maxX - 22, y: rect.midY - 6, width: 10, height: 12)
         KeelDrawing.drawChevron(direction: .upDown, in: chevRect.insetBy(dx: -2.5, dy: -1.5), lineWidth: 1.35, color: theme.glassSecondaryInk)
         let nameRect = CGRect(x: symRect.maxX + 7, y: 0, width: max(0, chevRect.minX - 6 - (symRect.maxX + 7)), height: rect.height)
         KeelTypography.drawSingleLine(companyName, in: nameRect, font: nameFont, color: theme.glassSecondaryInk, alignment: .left)
+    }
+
+    private func drawFocus(in rect: CGRect) {
+        guard showsFocusRing else { return }
+        let box = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
+        guard box.width > 0, box.height > 0 else { return }
+        KeelDrawing.drawFocusRing(box, radius: box.height * 0.5, color: theme.focusRing)
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        // Content and focus ring live on `glassBody` and `focusOverlay`.
     }
 }
 
@@ -859,9 +908,15 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     /// Clicks made before this moment (uptime of the Mac) belong to the click that locked Keel and do nothing (A60).
     var refusesClicksBefore: TimeInterval = 0
 
-    /// Beside its words the button stands on `LockUnlockGroundView`; alone, in a narrow window, it draws a round ground itself.
+    /// Beside its words the button stands on `LockUnlockGroundView`; alone, in a narrow window, it stands on its own glass body.
     var hasOwnGround = true {
-        didSet { if hasOwnGround != oldValue { needsDisplay = true } }
+        didSet {
+            if hasOwnGround != oldValue {
+                syncOwnGround()
+                needsLayout = true
+                needsDisplay = true
+            }
+        }
     }
 
     /// The ground shows the ring and the state of the button.
@@ -873,28 +928,50 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     }
 
     let padlock = LockPadlockView()
+    public let glassBody: KeelGlassBody
+    private let focusOverlay = LockFocusOverlayView()
 
     public var isEnabled: Bool = true {
-        didSet { needsLayout = true; needsDisplay = true; onLookChanged?() }
+        didSet {
+            glassBody.isUsable = isEnabled
+            needsLayout = true
+            needsDisplay = true
+            onLookChanged?()
+        }
     }
 
     public var showsFocusRing: Bool = false {
-        didSet { needsDisplay = true; onLookChanged?() }
+        didSet {
+            needsDisplay = true
+            onLookChanged?()
+        }
     }
 
     public var theme: KeelTheme {
-        didSet { needsLayout = true; needsDisplay = true; onLookChanged?() }
+        didSet {
+            glassBody.theme = theme
+            needsLayout = true
+            needsDisplay = true
+            onLookChanged?()
+        }
     }
 
     public var onPress: (() -> Void)?
 
-    private var isHovered = false
+    private(set) var isHovered = false
     private var trackingAreaRef: NSTrackingArea?
+
+    private static let focusPad: CGFloat = 6
 
     public init(theme: KeelTheme) {
         self.theme = theme
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
-        addSubview(padlock)
+        glassBody.onDraw = { [weak self] rect in self?.drawOwnHover(in: rect) }
+        focusOverlay.onDraw = { [weak self] rect in self?.drawOwnFocus(in: rect) }
+        addSubview(glassBody)
+        addSubview(focusOverlay)
+        syncOwnGround()
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
     }
@@ -902,6 +979,26 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    override public func accessibilityChildren() -> [Any]? { [] }
+
+    override public var needsDisplay: Bool {
+        didSet {
+            guard needsDisplay else { return }
+            glassBody.needsDisplay = true
+            focusOverlay.needsDisplay = true
+        }
+    }
+
+    private func syncOwnGround() {
+        glassBody.isHidden = !hasOwnGround
+        focusOverlay.isHidden = !hasOwnGround
+        let target: NSView = hasOwnGround ? glassBody.contentView : self
+        if padlock.superview !== target {
+            padlock.removeFromSuperview()
+            target.addSubview(padlock)
+        }
     }
 
     override public func updateTrackingAreas() {
@@ -920,11 +1017,13 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     override public func mouseEntered(with event: NSEvent) {
         isHovered = true
         needsDisplay = true
+        onLookChanged?()
     }
 
     override public func mouseExited(with event: NSEvent) {
         isHovered = false
         needsDisplay = true
+        onLookChanged?()
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -938,24 +1037,41 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
         return true
     }
 
+    private func drawOwnHover(in rect: CGRect) {
+        guard hasOwnGround, isHovered, isEnabled, !theme.isWindowInactive else { return }
+        KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
+    }
+
+    private func drawOwnFocus(in rect: CGRect) {
+        guard hasOwnGround, showsFocusRing, isEnabled else { return }
+        let box = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
+        guard box.width > 0, box.height > 0 else { return }
+        KeelDrawing.drawFocusRing(box, radius: box.height * 0.5, color: theme.focusRing)
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
-        guard rect.width > 0, rect.height > 0 else { return }
-        if hasOwnGround { drawGround(rect, isHovered: isHovered) }
+        // Glass body and focus ring live on `glassBody` and `focusOverlay`.
     }
 
     override public func layout() {
         super.layout()
+        glassBody.frame = bounds
+        focusOverlay.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
         padlock.frame = bounds.insetBy(dx: 7, dy: 7)
         padlock.color = isEnabled ? theme.glassInk : theme.muted.withAlphaComponent(0.45)
     }
+}
 
-    func drawGround(_ rect: CGRect, isHovered: Bool) {
-        KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered && isEnabled)
-        if showsFocusRing && isEnabled {
-            KeelDrawing.drawFocusRing(rect, radius: rect.height * 0.5, color: theme.focusRing)
-        }
+/// Draws a focus ring above a lock-screen `KeelGlassBody` without clipping to the glass capsule.
+@MainActor
+private final class LockFocusOverlayView: KeelFlippedView {
+    var onDraw: ((CGRect) -> Void)? {
+        didSet { needsDisplay = true }
     }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
 }
 
 /// The padlock in its button. It breathes while macOS waits for the finger (`.lk-unl.busy .lk-pad`).
@@ -1000,24 +1116,70 @@ final class LockPadlockView: KeelFlippedView {
     }
 }
 
-/// The capsule under the words `Unlock with Touch ID` and their padlock (`.lk-unl`). A click on the words is a click on the button.
+/// The glass capsule under the words `Unlock with Touch ID` and their padlock (`.lk-unl`). A click on the words is a click on the button.
 @MainActor
-final class LockUnlockGroundView: KeelFlippedView {
+final class LockUnlockGroundView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme {
+        didSet {
+            glassBody.theme = theme
+            syncLook()
+        }
+    }
+
+    let glassBody: KeelGlassBody
+    private let focusOverlay = LockFocusOverlayView()
     private let button: LockTouchIDButton
     private var isHovered = false
     private var area: NSTrackingArea?
 
-    init(button: LockTouchIDButton) {
+    private static let focusPad: CGFloat = 6
+
+    init(button: LockTouchIDButton, theme: KeelTheme) {
         self.button = button
+        self.theme = theme
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
-        // VoiceOver has the button.
+        // VoiceOver has the button inside `glassBody.contentView`.
         setAccessibilityElement(false)
-        button.onLookChanged = { [weak self] in self?.needsDisplay = true }
+        glassBody.onDraw = { [weak self] rect in self?.drawHover(in: rect) }
+        focusOverlay.onDraw = { [weak self] rect in self?.drawFocus(in: rect) }
+        addSubview(glassBody)
+        addSubview(focusOverlay)
+        button.onLookChanged = { [weak self] in self?.syncLook() }
+        syncLook()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    func host(words: LockLabelView, button: LockTouchIDButton, wordsFrame: CGRect, buttonFrame: CGRect) {
+        let holder = glassBody.contentView
+        if words.superview !== holder {
+            words.removeFromSuperview()
+            holder.addSubview(words)
+        }
+        if button.superview !== holder {
+            button.removeFromSuperview()
+            holder.addSubview(button)
+        }
+        words.frame = wordsFrame
+        button.frame = buttonFrame
+        syncLook()
+    }
+
+    private func syncLook() {
+        glassBody.isUsable = button.isEnabled
+        glassBody.plainFill = button.isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        glassBody.needsDisplay = true
+        focusOverlay.needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        glassBody.frame = bounds
+        focusOverlay.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
     }
 
     override func updateTrackingAreas() {
@@ -1030,17 +1192,31 @@ final class LockUnlockGroundView: KeelFlippedView {
 
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
-        needsDisplay = true
+        glassBody.needsDisplay = true
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
-        needsDisplay = true
+        glassBody.needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) { button.mouseDown(with: event) }
 
-    override func draw(_ dirtyRect: NSRect) { button.drawGround(bounds, isHovered: isHovered) }
+    private func drawHover(in rect: CGRect) {
+        guard (isHovered || button.isHovered), button.isEnabled, !theme.isWindowInactive else { return }
+        KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
+    }
+
+    private func drawFocus(in rect: CGRect) {
+        guard button.showsFocusRing, button.isEnabled else { return }
+        let box = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
+        guard box.width > 0, box.height > 0 else { return }
+        KeelDrawing.drawFocusRing(box, radius: box.height * 0.5, color: theme.focusRing)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Glass body and focus ring live on `glassBody` and `focusOverlay`.
+    }
 }
 
 /// Quiet `Forgot PIN?` accent text button (`LOCK-SPEC.md` §5, `lock.css` `.lk-forgot`).

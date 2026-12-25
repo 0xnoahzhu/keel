@@ -10,6 +10,13 @@ public enum KeelButtonRole: String, Sendable, Hashable, Codable, CaseIterable {
     case sell
 }
 
+/// Whether a button stands on real macOS 27 Liquid Glass (`A132`). Set where a button is made, never inferred from its role.
+public enum KeelButtonGlass: Sendable, Hashable {
+    case none
+    case regular
+    case tinted
+}
+
 /// Programmatic AppKit push button supporting plain, bordered, primary/default, Buy/Sell, and destructive roles (`A13` item 2).
 ///
 /// Holds no hardcoded wording: callers supply localized `title`, `accessibilityTitle`, and `disabledReason`.
@@ -30,12 +37,16 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     public var role: KeelButtonRole {
-        didSet { needsDisplay = true }
+        didSet {
+            updateGlassBody()
+            needsDisplay = true
+        }
     }
 
     public var controlSize: KeelControlSize {
         didSet {
             invalidateIntrinsicContentSize()
+            needsLayout = true
             needsDisplay = true
         }
     }
@@ -43,12 +54,26 @@ public final class KeelButton: NSView, KeelThemeable {
     public var isEnabled: Bool {
         didSet {
             updateToolTip()
+            updateGlassBody()
             needsDisplay = true
         }
     }
 
     public var isToggled: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            updateGlassBody()
+            needsDisplay = true
+        }
+    }
+
+    /// Whether this button stands on Liquid Glass (`.none` by default).
+    public var glass: KeelButtonGlass {
+        didSet {
+            guard glass != oldValue else { return }
+            syncGlassHierarchy()
+            needsLayout = true
+            needsDisplay = true
+        }
     }
 
     /// The size of the title where it is not that of the control: 12 in the questions of the lock screen.
@@ -84,15 +109,28 @@ public final class KeelButton: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            updateGlassBody()
             needsDisplay = true
         }
     }
 
     public var onAction: (() -> Void)?
 
+    /// Set by `KeelGlassCapsuleGroup` when the group owns the glass body, hover glow, and focus ring.
+    var suppressesOwnGround = false {
+        didSet { needsDisplay = true }
+    }
+
+    var onHoverOrPressChanged: ((Bool, Bool) -> Void)?
+    var onFocusChanged: (() -> Void)?
+
     private var isHovered = false
     private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
+    private var glassBody: KeelGlassBody?
+    private var focusOverlay: KeelPaintView?
+
+    private static let focusPad: CGFloat = 6
 
     public init(
         title: String,
@@ -104,6 +142,7 @@ public final class KeelButton: NSView, KeelThemeable {
         disabledReason: String? = nil,
         accessibilityTitle: String? = nil,
         theme: KeelTheme = .default,
+        glass: KeelButtonGlass = .none,
         onAction: (() -> Void)? = nil
     ) {
         self.title = title
@@ -112,6 +151,7 @@ public final class KeelButton: NSView, KeelThemeable {
         self.controlSize = size
         self.isEnabled = isEnabled
         self.isToggled = isToggled
+        self.glass = glass
         self.disabledReason = disabledReason
         self.accessibilityTitle = accessibilityTitle
         self.theme = theme
@@ -121,6 +161,7 @@ public final class KeelButton: NSView, KeelThemeable {
         setAccessibilityRole(.button)
         setAccessibilityLabel(resolvedAccessibilityLabel)
         updateToolTip()
+        syncGlassHierarchy()
     }
 
     @available(*, unavailable)
@@ -130,6 +171,106 @@ public final class KeelButton: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
+    override public func accessibilityChildren() -> [Any]? { glass == .none ? super.accessibilityChildren() : [] }
+
+    override public func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok {
+            needsDisplay = true
+            onFocusChanged?()
+        }
+        return ok
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok {
+            needsDisplay = true
+            onFocusChanged?()
+        }
+        return ok
+    }
+
+    override public var needsDisplay: Bool {
+        didSet {
+            guard needsDisplay else { return }
+            glassBody?.needsDisplay = true
+            focusOverlay?.needsDisplay = true
+        }
+    }
+
+    override public func layout() {
+        super.layout()
+        guard let glassBody, let focusOverlay else { return }
+        let face = controlSize.face(in: bounds)
+        glassBody.frame = face
+        focusOverlay.frame = face.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
+    }
+
+    private func syncGlassHierarchy() {
+        if glass == .none {
+            glassBody?.removeFromSuperview()
+            focusOverlay?.removeFromSuperview()
+            glassBody = nil
+            focusOverlay = nil
+            return
+        }
+        if glassBody == nil {
+            let body = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+            body.onDraw = { [weak self] rect in self?.drawGlassContent(in: rect) }
+            addSubview(body)
+            glassBody = body
+        }
+        if focusOverlay == nil {
+            let overlay = KeelPaintView()
+            overlay.onDraw = { [weak self] rect in self?.drawGlassFocusRing(in: rect) }
+            addSubview(overlay)
+            focusOverlay = overlay
+        }
+        updateGlassBody()
+    }
+
+    private func updateGlassBody() {
+        guard let glassBody else { return }
+        glassBody.theme = theme
+        glassBody.isUsable = isEnabled
+        if !isEnabled {
+            glassBody.tint = nil
+            glassBody.plainFill = theme.controlSubtleFill.faded(by: Self.disabledStrength)
+        } else {
+            switch glass {
+            case .none:
+                glassBody.tint = nil
+                glassBody.plainFill = nil
+            case .regular:
+                if role == .destructive {
+                    glassBody.tint = theme.isWindowInactive ? nil : theme.glassDanger
+                } else if isToggled {
+                    glassBody.tint = theme.isWindowInactive ? nil : theme.glassSwitchedOn
+                } else {
+                    glassBody.tint = nil
+                }
+                glassBody.plainFill = nil
+            case .tinted:
+                switch role {
+                case .buy:
+                    glassBody.tint = theme.isWindowInactive ? nil : theme.riseFill
+                    glassBody.plainFill = theme.isWindowInactive ? theme.controlFill : nil
+                case .sell:
+                    glassBody.tint = theme.isWindowInactive ? nil : theme.fallFill
+                    glassBody.plainFill = theme.isWindowInactive ? theme.controlFill : nil
+                case .destructive:
+                    glassBody.tint = theme.isWindowInactive ? nil : theme.dangerFill
+                    glassBody.plainFill = theme.isWindowInactive ? theme.controlSubtleFill : nil
+                case .primary, .standard, .plain:
+                    glassBody.tint = theme.isWindowInactive ? nil : theme.tint
+                    glassBody.plainFill = theme.isWindowInactive ? theme.tint : nil
+                }
+            }
+        }
+        glassBody.needsDisplay = true
+        focusOverlay?.needsDisplay = true
+    }
 
     private var resolvedAccessibilityLabel: String {
         if let accessibilityTitle, !accessibilityTitle.isEmpty {
@@ -187,24 +328,28 @@ public final class KeelButton: NSView, KeelThemeable {
 
     override public func mouseEntered(with event: NSEvent) {
         isHovered = true
+        onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
     override public func mouseExited(with event: NSEvent) {
         isHovered = false
         isPressed = false
+        onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         isPressed = true
+        onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
     override public func mouseUp(with event: NSEvent) {
         guard isPressed else { return }
         isPressed = false
+        onHoverOrPressChanged?(isHovered, isPressed)
         let local = convert(event.locationInWindow, from: nil)
         needsDisplay = true
         if isEnabled && bounds.contains(local) {
@@ -232,9 +377,65 @@ public final class KeelButton: NSView, KeelThemeable {
         trigger()
     }
 
+    private func glassForegroundColor() -> NSColor {
+        if !isEnabled { return theme.faint.faded(by: Self.disabledStrength) }
+        switch glass {
+        case .tinted:
+            switch role {
+            case .buy, .sell:
+                return theme.isWindowInactive ? theme.muted : theme.onAccent
+            case .primary, .destructive, .standard, .plain:
+                return theme.isWindowInactive ? theme.glassInk : theme.onTint
+            }
+        case .regular:
+            return role == .destructive ? (theme.isWindowInactive ? theme.muted : theme.destructiveInk) : theme.glassInk
+        case .none:
+            switch role {
+            case .primary:
+                return theme.isWindowInactive ? theme.glassInk : theme.onTint
+            case .buy, .sell:
+                return theme.isWindowInactive ? theme.muted : theme.onAccent
+            case .destructive:
+                return theme.isWindowInactive ? theme.muted : theme.destructiveInk
+            case .standard, .plain:
+                return theme.glassInk
+            }
+        }
+    }
+
+    private func drawGlassContent(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        if isEnabled, !theme.isWindowInactive, isHovered || isPressed {
+            let isFullTint = glass == .tinted
+            let glow: NSColor
+            if isPressed {
+                glow = isFullTint ? theme.glassPressOnTint : (glassBody?.isPlain == true ? theme.glassPress : theme.glassGlow)
+            } else {
+                glow = isFullTint ? theme.glassGlowOnTint : theme.glassGlow
+            }
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+        }
+        drawLabelAndIcon(in: rect, foreground: glassForegroundColor())
+    }
+
+    private func drawGlassFocusRing(in rect: CGRect) {
+        guard window?.firstResponder === self && isEnabled else { return }
+        let face = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
+        guard face.width > 0, face.height > 0 else { return }
+        KeelDrawing.drawFocusRing(face, radius: face.height * 0.5, color: theme.focusRing)
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
+        guard glass == .none else { return }
         let rect = controlSize.face(in: bounds)
         guard rect.width > 0, rect.height > 0 else { return }
+
+        if suppressesOwnGround {
+            drawLabelAndIcon(in: rect, foreground: glassForegroundColor())
+            return
+        }
+
         let radius = controlSize.cornerRadius
 
         let (fillColor, borderColor, tintedFg) = resolvedColors()
@@ -259,26 +460,30 @@ public final class KeelButton: NSView, KeelThemeable {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 
+        drawLabelAndIcon(in: rect, foreground: tintedFg)
+    }
+
+    private func drawLabelAndIcon(in rect: CGRect, foreground: NSColor) {
         let pad = horizontalPadding
 
         if let symbol = leadingSymbolName {
             if title.isEmpty {
                 let iconBox = CGRect(x: rect.midX - 7, y: rect.midY - 7, width: 14, height: 14)
-                KeelDrawing.drawSymbol(named: symbol, in: iconBox, pointSize: controlSize.fontSize, color: tintedFg)
+                KeelDrawing.drawSymbol(named: symbol, in: iconBox, pointSize: controlSize.fontSize, color: foreground)
             } else {
                 let iconBox = CGRect(x: rect.minX + pad, y: rect.midY - 6.5, width: 13, height: 13)
-                KeelDrawing.drawSymbol(named: symbol, in: iconBox, pointSize: controlSize.fontSize - 1, color: tintedFg)
+                KeelDrawing.drawSymbol(named: symbol, in: iconBox, pointSize: controlSize.fontSize - 1, color: foreground)
                 let textRect = CGRect(
                     x: iconBox.maxX + 5,
                     y: rect.minY,
                     width: max(0, rect.maxX - pad - (iconBox.maxX + 5)),
                     height: rect.height
                 )
-                KeelTypography.drawSingleLine(title, in: textRect, font: buttonFont, color: tintedFg, alignment: .center)
+                KeelTypography.drawSingleLine(title, in: textRect, font: buttonFont, color: foreground, alignment: .center)
             }
         } else {
             let textRect = rect.insetBy(dx: min(pad, max(4, pad - 2)), dy: 0)
-            KeelTypography.drawSingleLine(title, in: textRect, font: buttonFont, color: tintedFg, alignment: .center)
+            KeelTypography.drawSingleLine(title, in: textRect, font: buttonFont, color: foreground, alignment: .center)
         }
     }
 
@@ -308,6 +513,49 @@ public final class KeelButton: NSView, KeelThemeable {
             if isToggled { return (theme.selectionSoft, theme.accent.withAlphaComponent(0.55), theme.text) }
             return (theme.controlFill, nil, theme.text)
         }
+    }
+}
+
+/// Draws only the symbol of a `KeelIconButton` on a layer of its own, so swinging the bell turns only its icon and never its glass.
+@MainActor
+private final class KeelIconGlyphView: NSView {
+    static let swingKey = "keel.icon.swing"
+
+    var onDraw: ((CGRect) -> Void)? {
+        didSet { needsDisplay = true }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
+
+    func swing() {
+        guard let layer else { return }
+        let pivotX = bounds.width * (0.5 - layer.anchorPoint.x)
+        let pivotY = bounds.height * (0.2 - layer.anchorPoint.y)
+        let angles: [CGFloat] = [0, 0.26, -0.22, 0.14, -0.08, 0.03, 0]
+        let animation = CAKeyframeAnimation(keyPath: "transform")
+        animation.values = angles.map { angle in
+            var transform = CATransform3DMakeTranslation(pivotX, pivotY, 0)
+            transform = CATransform3DRotate(transform, angle, 0, 0, 1)
+            transform = CATransform3DTranslate(transform, -pivotX, -pivotY, 0)
+            return NSValue(caTransform3D: transform)
+        }
+        animation.duration = 0.62
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(animation, forKey: Self.swingKey)
     }
 }
 
@@ -363,6 +611,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
     public var sizeStyle: SizeStyle {
         didSet {
             invalidateIntrinsicContentSize()
+            needsLayout = true
             needsDisplay = true
         }
     }
@@ -372,15 +621,34 @@ public final class KeelIconButton: NSView, KeelThemeable {
     }
 
     public var isToggled: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            updateGlassBody()
+            needsDisplay = true
+        }
     }
 
     public var isEnabled: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            updateGlassBody()
+            needsDisplay = true
+        }
+    }
+
+    /// Whether this button stands on Liquid Glass (`.none` by default).
+    public var glass: KeelButtonGlass {
+        didSet {
+            guard glass != oldValue else { return }
+            syncGlassHierarchy()
+            needsLayout = true
+            needsDisplay = true
+        }
     }
 
     public var badgeText: String? {
-        didSet { needsDisplay = true }
+        didSet {
+            syncOverlayVisibility()
+            needsDisplay = true
+        }
     }
 
     public var badgeIsUrgent: Bool {
@@ -391,14 +659,41 @@ public final class KeelIconButton: NSView, KeelThemeable {
     public let isQuiet: Bool
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            updateGlassBody()
+            needsDisplay = true
+        }
     }
 
     public var onAction: (() -> Void)?
 
+    /// Set by `KeelGlassCapsuleGroup` when the group owns the glass body, badge overlay, and focus ring.
+    var suppressesOwnGround = false {
+        didSet { needsDisplay = true }
+    }
+    var hidesOwnBadge = false {
+        didSet {
+            syncOverlayVisibility()
+            needsDisplay = true
+        }
+    }
+    var hidesOwnFocusRing = false {
+        didSet { needsDisplay = true }
+    }
+    var onHoverOrPressChanged: ((Bool, Bool) -> Void)?
+    var onFocusChanged: (() -> Void)?
+
+    /// Exposed for tests verifying that swinging the bell turns only its icon layer.
+    public var iconGlyphLayer: CALayer? { iconGlyphView.layer }
+
     private var isHovered = false
     private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
+    private let iconGlyphView = KeelIconGlyphView()
+    private var glassBody: KeelGlassBody?
+    private var overlayView: KeelPaintView?
+
+    private static let overlayPad: CGFloat = 10
 
     public init(
         symbolName: String,
@@ -412,6 +707,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         isQuiet: Bool = false,
         toolTipText: String? = nil,
         theme: KeelTheme = .default,
+        glass: KeelButtonGlass = .none,
         onAction: (() -> Void)? = nil
     ) {
         self.symbolName = symbolName
@@ -420,6 +716,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         self.isBordered = isBordered
         self.isToggled = isToggled
         self.isEnabled = isEnabled
+        self.glass = glass
         self.badgeText = badgeText
         self.badgeIsUrgent = badgeIsUrgent
         self.isQuiet = isQuiet
@@ -430,6 +727,8 @@ public final class KeelIconButton: NSView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(accessibilityTitle)
+        iconGlyphView.onDraw = { [weak self] rect in self?.drawSymbolGlyph(in: rect) }
+        syncGlassHierarchy()
     }
 
     @available(*, unavailable)
@@ -439,10 +738,119 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
+    override public func accessibilityChildren() -> [Any]? { [] }
+
+    override public func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok {
+            needsDisplay = true
+            onFocusChanged?()
+        }
+        return ok
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok {
+            needsDisplay = true
+            onFocusChanged?()
+        }
+        return ok
+    }
+
+    override public var needsDisplay: Bool {
+        didSet {
+            guard needsDisplay else { return }
+            glassBody?.needsDisplay = true
+            iconGlyphView.needsDisplay = true
+            overlayView?.needsDisplay = true
+        }
+    }
+
+    /// Swings only the icon (used by the toolbar bell); respects Reduce Motion.
+    public func swingIcon() {
+        guard !theme.reduceMotion, window != nil, !OffscreenRenderer.isRenderingOffscreen else { return }
+        iconGlyphView.swing()
+    }
 
     override public var intrinsicContentSize: NSSize {
         let d = max(KeelMetrics.minClickableSize, sizeStyle.dimension)
         return NSSize(width: d, height: d)
+    }
+
+    override public func layout() {
+        super.layout()
+        glassBody?.frame = bounds
+        iconGlyphView.frame = bounds
+        overlayView?.frame = bounds.insetBy(dx: -Self.overlayPad, dy: -Self.overlayPad)
+    }
+
+    private func syncGlassHierarchy() {
+        if glass == .none {
+            glassBody?.removeFromSuperview()
+            glassBody = nil
+            if iconGlyphView.superview !== self {
+                iconGlyphView.removeFromSuperview()
+                addSubview(iconGlyphView)
+            }
+        } else {
+            if glassBody == nil {
+                let body = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+                body.onDraw = { [weak self] rect in self?.drawGlassHover(in: rect) }
+                addSubview(body)
+                glassBody = body
+            }
+            if let glassBody, iconGlyphView.superview !== glassBody.contentView {
+                iconGlyphView.removeFromSuperview()
+                glassBody.contentView.addSubview(iconGlyphView)
+            }
+        }
+        syncOverlayVisibility()
+        updateGlassBody()
+    }
+
+    private func syncOverlayVisibility() {
+        let needsOverlay = glass != .none || (!hidesOwnBadge && badgeText?.isEmpty == false)
+        if needsOverlay {
+            if overlayView == nil {
+                let overlay = KeelPaintView()
+                overlay.onDraw = { [weak self] rect in self?.drawOverlay(in: rect) }
+                addSubview(overlay)
+                overlayView = overlay
+            } else if let overlayView, overlayView.superview === self {
+                // Keep overlay above body and icon.
+                addSubview(overlayView, positioned: .above, relativeTo: nil)
+            }
+            overlayView?.frame = bounds.insetBy(dx: -Self.overlayPad, dy: -Self.overlayPad)
+        } else {
+            overlayView?.removeFromSuperview()
+            overlayView = nil
+        }
+    }
+
+    private func updateGlassBody() {
+        guard let glassBody else { return }
+        glassBody.theme = theme
+        glassBody.isUsable = isEnabled
+        if !isEnabled {
+            glassBody.tint = nil
+            glassBody.plainFill = theme.controlSubtleFill.faded(by: 0.6)
+        } else {
+            switch glass {
+            case .none:
+                glassBody.tint = nil
+                glassBody.plainFill = nil
+            case .regular:
+                glassBody.tint = isToggled && !theme.isWindowInactive ? theme.glassSwitchedOn : nil
+                glassBody.plainFill = nil
+            case .tinted:
+                glassBody.tint = theme.isWindowInactive ? nil : theme.tint
+                glassBody.plainFill = theme.isWindowInactive ? theme.tint : nil
+            }
+        }
+        glassBody.needsDisplay = true
+        iconGlyphView.needsDisplay = true
+        overlayView?.needsDisplay = true
     }
 
     @discardableResult
@@ -483,12 +891,14 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     override public func mouseEntered(with event: NSEvent) {
         isHovered = true
+        onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
     override public func mouseExited(with event: NSEvent) {
         isHovered = false
         isPressed = false
+        onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
@@ -498,12 +908,14 @@ public final class KeelIconButton: NSView, KeelThemeable {
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled, event.timestamp >= refusesClicksBefore else { return }
         isPressed = true
+        onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
     override public func mouseUp(with event: NSEvent) {
         guard isPressed else { return }
         isPressed = false
+        onHoverOrPressChanged?(isHovered, isPressed)
         let local = convert(event.locationInWindow, from: nil)
         needsDisplay = true
         if isEnabled && bounds.contains(local) {
@@ -511,46 +923,30 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
+    private func drawGlassHover(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0, isEnabled, !theme.isWindowInactive, isHovered || isPressed else { return }
+        let radius = rect.height * 0.5
+        let isFullTint = glass == .tinted
+        let glow: NSColor
+        if isPressed {
+            glow = isFullTint ? theme.glassPressOnTint : (glassBody?.isPlain == true ? theme.glassPress : theme.glassGlow)
+        } else {
+            glow = isFullTint ? theme.glassGlowOnTint : theme.glassGlow
+        }
+        KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+    }
+
+    private func drawSymbolGlyph(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius = sizeStyle.cornerRadius
-
-        if !isEnabled, sizeStyle != .toolbar28 {
-            // Also a button without a ground has one while it cannot be used: it says that something stands here.
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlSubtleFill.faded(by: 0.6))
-        } else if isToggled {
-            // Only the icon is blue; the ground is that of a button that is pointed at.
-            let pillColor = sizeStyle == .toolbar28 ? theme.glassSelectedPill : theme.hoverOverlay
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: pillColor)
-        } else if isBordered {
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill)
-        }
-
-        if isEnabled {
-            let isOnGlass = sizeStyle == .toolbar28
-            if isPressed {
-                KeelDrawing.fillRoundedRect(rect, radius: radius, color: isOnGlass ? theme.glassPress : theme.pressOverlay)
-            } else if isHovered, isOnGlass || !isToggled {
-                KeelDrawing.fillRoundedRect(rect, radius: radius, color: isOnGlass ? theme.glassHover : theme.hoverOverlay)
-            }
-        }
-
-        if sizeStyle != .toolbar28, isBordered || !theme.increaseContrast, let edge = theme.controlEdge {
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge)
-        }
-
-        if window?.firstResponder === self && isEnabled {
-            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
-        }
-
         let baseColor: NSColor
-        if sizeStyle == .toolbar28 {
+        if glass == .tinted {
+            baseColor = theme.isWindowInactive ? theme.glassInk : theme.onTint
+        } else if glass == .regular || sizeStyle == .toolbar28 {
             baseColor = theme.glassInk
         } else {
             baseColor = isToggled ? theme.accent : isQuiet ? theme.muted : theme.text
         }
-        let iconColor = isEnabled ? baseColor : (sizeStyle == .toolbar28 ? theme.glassInk.faded(by: 0.38) : theme.faint.faded(by: 0.6))
+        let iconColor = isEnabled ? baseColor : (glass != .none || sizeStyle == .toolbar28 ? theme.glassInk.faded(by: 0.38) : theme.faint.faded(by: 0.6))
         let iconBox = rect.insetBy(dx: 3, dy: 3)
         KeelDrawing.drawSymbol(
             named: symbolName,
@@ -558,16 +954,64 @@ public final class KeelIconButton: NSView, KeelThemeable {
             pointSize: KeelDrawing.symbolPointSize(for: symbolName, box: sizeStyle.iconBox) ?? sizeStyle.symbolPointSize,
             color: iconColor
         )
+    }
 
-        if let badgeText, !badgeText.isEmpty {
-            // It stands out of the corner of the button, and with it out of the well of the toolbar.
-            let font = KeelTypography.systemFont(ofSize: 10.5, weight: .bold)
-            let w = max(16, KeelTypography.measureSingleLine(badgeText, font: font).width + 6)
-            let badgeRect = CGRect(x: rect.maxX + 6 - w, y: rect.minY - 5, width: w, height: 16)
-            KeelDrawing.fillRoundedRect(badgeRect, radius: 8, color: badgeIsUrgent ? theme.urgentBadgeRed : theme.muted)
-            KeelTypography.drawSingleLine(
-                badgeText, in: badgeRect, font: font, color: badgeIsUrgent ? .white : theme.background, alignment: .center
-            )
+    private func drawOverlay(in rect: CGRect) {
+        let own = rect.insetBy(dx: Self.overlayPad, dy: Self.overlayPad)
+        guard own.width > 0, own.height > 0 else { return }
+        if glass != .none, !hidesOwnFocusRing, window?.firstResponder === self && isEnabled {
+            KeelDrawing.drawFocusRing(own, radius: own.height * 0.5, color: theme.focusRing)
+        }
+        if !hidesOwnBadge, let badgeText, !badgeText.isEmpty {
+            Self.drawBadge(badgeText, urgent: badgeIsUrgent, for: own, theme: theme)
+        }
+    }
+
+    static func drawBadge(_ badgeText: String, urgent: Bool, for rect: CGRect, theme: KeelTheme) {
+        // It stands out of the corner of the button, and with it out of the well of the toolbar.
+        let font = KeelTypography.systemFont(ofSize: 10.5, weight: .bold)
+        let w = max(16, KeelTypography.measureSingleLine(badgeText, font: font).width + 6)
+        let badgeRect = CGRect(x: rect.maxX + 6 - w, y: rect.minY - 5, width: w, height: 16)
+        KeelDrawing.fillRoundedRect(badgeRect, radius: 8, color: urgent ? theme.urgentBadgeRed : theme.muted)
+        KeelTypography.drawSingleLine(
+            badgeText, in: badgeRect, font: font, color: urgent ? .white : theme.background, alignment: .center
+        )
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        guard glass == .none else { return }
+        let rect = bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = sizeStyle.cornerRadius
+
+        if !suppressesOwnGround {
+            if !isEnabled, sizeStyle != .toolbar28 {
+                // Also a button without a ground has one while it cannot be used: it says that something stands here.
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlSubtleFill.faded(by: 0.6))
+            } else if isToggled {
+                // Only the icon is blue; the ground is that of a button that is pointed at.
+                let pillColor = sizeStyle == .toolbar28 ? theme.glassSelectedPill : theme.hoverOverlay
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: pillColor)
+            } else if isBordered {
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill)
+            }
+
+            if isEnabled {
+                let isOnGlass = sizeStyle == .toolbar28
+                if isPressed {
+                    KeelDrawing.fillRoundedRect(rect, radius: radius, color: isOnGlass ? theme.glassPress : theme.pressOverlay)
+                } else if isHovered, isOnGlass || !isToggled {
+                    KeelDrawing.fillRoundedRect(rect, radius: radius, color: isOnGlass ? theme.glassHover : theme.hoverOverlay)
+                }
+            }
+
+            if sizeStyle != .toolbar28, isBordered || !theme.increaseContrast, let edge = theme.controlEdge {
+                KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge)
+            }
+        }
+
+        if !hidesOwnFocusRing, window?.firstResponder === self && isEnabled {
+            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
     }
 }
@@ -626,31 +1070,34 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
     }
 
     public var items: [KeelGlassCapsuleItem] {
-        didSet { rebuildButtons() }
+        didSet { syncButtons() }
     }
 
     public var prominence: Prominence {
         didSet {
-            glassView.kind = prominence.glassKind
-            rebuildButtons()
+            updateGlassBody()
+            syncButtons()
         }
     }
 
     public var theme: KeelTheme {
         didSet {
-            glassView.theme = theme
-            rebuildButtons()
+            glassBody.theme = theme
+            updateGlassBody()
+            for view in itemViews {
+                (view as? any KeelThemeable)?.theme = theme
+            }
+            overlay.needsDisplay = true
         }
     }
 
     public var onSelect: ((String) -> Void)?
 
-    /// The flat ground of the toolbar in place of glass (`--tb-well`, A60). A tinted group keeps its color.
-    public var isFlat = false {
-        didSet {
-            glassView.isHidden = isFlat
-            needsDisplay = true
-        }
+    /// Off while another glass capsule carries this group (such as a notice growing out of the bell): hides the group's own body
+    /// without hiding its button or badge.
+    public var showsGlassBody: Bool {
+        get { glassBody.showsSurface }
+        set { glassBody.showsSurface = newValue }
     }
 
     /// Clicks that were made before this moment (uptime of the Mac) belong to something else and do nothing (A60).
@@ -658,8 +1105,18 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         didSet { for case let button as KeelIconButton in itemViews { button.refusesClicksBefore = refusesClicksBefore } }
     }
 
-    private let glassView: KeelGlassSurfaceView
+    /// The Liquid Glass body carrying this capsule.
+    public let glassBody: KeelGlassBody
+    /// Drawn above the glass so badges (the number on the bell) and focus rings are never clipped by `NSGlassEffectView`.
+    private let overlay = KeelPaintView()
     private var itemViews: [NSView] = []
+    private var itemIds: [String] = []
+    private var isGroupHovered = false
+    private var isChildHovered = false
+    private var isSinglePressed = false
+    private var groupTrackingArea: NSTrackingArea?
+
+    private static let overlayPad: CGFloat = 10
 
     public init(
         items: [KeelGlassCapsuleItem],
@@ -671,15 +1128,15 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         self.prominence = prominence
         self.theme = theme
         self.onSelect = onSelect
-        self.glassView = KeelGlassSurfaceView(
-            kind: prominence.glassKind,
-            cornerRadius: KeelMetrics.toolbarGroupHeight * 0.5,
-            theme: theme
-        )
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
-        addSubview(glassView)
+        glassBody.onDraw = { [weak self] rect in self?.drawSingleItemHighlight(in: rect) }
+        overlay.onDraw = { [weak self] rect in self?.drawOverlay(in: rect) }
+        addSubview(glassBody)
+        addSubview(overlay)
         setAccessibilityRole(.group)
-        rebuildButtons()
+        syncButtons()
+        updateGlassBody()
     }
 
     @available(*, unavailable)
@@ -689,11 +1146,39 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
 
+    override public var needsDisplay: Bool {
+        didSet {
+            guard needsDisplay else { return }
+            glassBody.needsDisplay = true
+            overlay.needsDisplay = true
+        }
+    }
+
     public func buttonRect(for itemId: String) -> CGRect? {
         guard let idx = items.firstIndex(where: { $0.id == itemId }), idx < itemViews.count else {
             return nil
         }
         return itemViews[idx].frame
+    }
+
+    /// Swings only the icon of the named item (for example `"bell"`), leaving the glass body and badge still.
+    public func swingItem(id itemId: String) {
+        guard let idx = items.firstIndex(where: { $0.id == itemId }),
+              idx < itemViews.count,
+              let iconButton = itemViews[idx] as? KeelIconButton else {
+            return
+        }
+        iconButton.swingIcon()
+    }
+
+    /// The icon layer of the named item, if it is an icon button.
+    public func iconLayer(for itemId: String) -> CALayer? {
+        guard let idx = items.firstIndex(where: { $0.id == itemId }),
+              idx < itemViews.count,
+              let iconButton = itemViews[idx] as? KeelIconButton else {
+            return nil
+        }
+        return iconButton.iconGlyphLayer
     }
 
     @discardableResult
@@ -722,7 +1207,8 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        glassView.frame = bounds
+        glassBody.frame = bounds
+        overlay.frame = bounds.insetBy(dx: -Self.overlayPad, dy: -Self.overlayPad)
         let inset = KeelMetrics.toolbarGroupInset
         let gap: CGFloat = 9
         var x = inset
@@ -733,31 +1219,184 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
             view.frame = CGRect(x: x, y: cy - h * 0.5, width: w, height: h)
             x += w + gap
         }
+        overlay.needsDisplay = true
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        guard isFlat else { return }
-        KeelDrawing.drawFlatWell(bounds, theme: theme)
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let groupTrackingArea { removeTrackingArea(groupTrackingArea) }
+        let area = KeelTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        groupTrackingArea = area
     }
 
-    private func rebuildButtons() {
+    override public func mouseEntered(with event: NSEvent) {
+        guard items.count == 1 else { return }
+        isGroupHovered = true
+        glassBody.needsDisplay = true
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        guard items.count == 1 else { return }
+        isGroupHovered = false
+        isChildHovered = false
+        isSinglePressed = false
+        glassBody.needsDisplay = true
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        guard items.count == 1, let only = itemViews.first else {
+            super.mouseDown(with: event)
+            return
+        }
+        only.mouseDown(with: event)
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        guard items.count == 1, let only = itemViews.first else {
+            super.mouseUp(with: event)
+            return
+        }
+        only.mouseUp(with: event)
+    }
+
+    private func updateGlassBody() {
+        let usable = items.isEmpty ? true : items.contains(where: \.isEnabled)
+        glassBody.isUsable = usable
+        guard usable else {
+            glassBody.tint = nil
+            glassBody.plainFill = theme.controlSubtleFill.faded(by: 0.6)
+            return
+        }
+        switch prominence {
+        case .regular:
+            glassBody.tint = nil
+            glassBody.plainFill = nil
+        case .tintedPrimary:
+            glassBody.tint = theme.isWindowInactive ? nil : theme.tint
+            glassBody.plainFill = theme.isWindowInactive ? theme.tint : nil
+        case .tintedBuy:
+            glassBody.tint = theme.isWindowInactive ? nil : theme.riseFill
+            glassBody.plainFill = theme.isWindowInactive ? theme.controlFill : nil
+        case .tintedSell:
+            glassBody.tint = theme.isWindowInactive ? nil : theme.fallFill
+            glassBody.plainFill = theme.isWindowInactive ? theme.controlFill : nil
+        }
+        glassBody.needsDisplay = true
+        overlay.needsDisplay = true
+    }
+
+    private func drawSingleItemHighlight(in rect: CGRect) {
+        guard items.count == 1, let only = items.first, only.isEnabled, rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        if prominence == .regular, only.isToggled {
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.glassSelectedPill)
+        }
+        guard !theme.isWindowInactive, isGroupHovered || isChildHovered || isSinglePressed else { return }
+        let isTinted = prominence != .regular
+        let glow: NSColor
+        if isSinglePressed {
+            glow = isTinted ? theme.glassPressOnTint : (glassBody.isPlain ? theme.glassPress : theme.glassGlow)
+        } else {
+            glow = isTinted ? theme.glassGlowOnTint : theme.glassGlow
+        }
+        KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+    }
+
+    private func drawOverlay(in rect: CGRect) {
+        let pad = Self.overlayPad
+        let own = rect.insetBy(dx: pad, dy: pad)
+        for (idx, item) in items.enumerated() where idx < itemViews.count {
+            let view = itemViews[idx]
+            let viewInOverlay = view.frame.offsetBy(dx: pad, dy: pad)
+            if window?.firstResponder === view && item.isEnabled {
+                if items.count == 1 {
+                    KeelDrawing.drawFocusRing(own, radius: own.height * 0.5, color: theme.focusRing)
+                } else {
+                    KeelDrawing.drawFocusRing(viewInOverlay, radius: viewInOverlay.height * 0.5, color: theme.focusRing)
+                }
+            }
+            if let badge = item.badgeText, !badge.isEmpty {
+                KeelIconButton.drawBadge(badge, urgent: item.badgeIsUrgent, for: viewInOverlay, theme: theme)
+            }
+        }
+    }
+
+    private func roleForTitleItem() -> KeelButtonRole {
+        switch prominence {
+        case .regular: return .plain
+        case .tintedPrimary: return .primary
+        case .tintedBuy: return .buy
+        case .tintedSell: return .sell
+        }
+    }
+
+    private func canUpdateInPlace() -> Bool {
+        guard items.count == itemViews.count, items.map(\.id) == itemIds else { return false }
+        for (item, view) in zip(items, itemViews) {
+            let wantsTitle = item.title?.isEmpty == false
+            if wantsTitle && !(view is KeelButton) { return false }
+            if !wantsTitle && !(view is KeelIconButton) { return false }
+        }
+        return true
+    }
+
+    /// Keeps existing button views when only labels, badges, enabled, or toggled state change so glass never flickers.
+    private func syncButtons() {
+        let isSingle = items.count == 1
+        if canUpdateInPlace() {
+            for (item, view) in zip(items, itemViews) {
+                if let btn = view as? KeelButton {
+                    btn.title = item.title ?? ""
+                    btn.leadingSymbolName = item.symbolName
+                    btn.role = roleForTitleItem()
+                    btn.isEnabled = item.isEnabled
+                    btn.isToggled = item.isToggled
+                    btn.accessibilityTitle = item.accessibilityLabel
+                    btn.customToolTip = item.toolTip ?? item.accessibilityLabel
+                    btn.suppressesOwnGround = true
+                    btn.theme = theme
+                } else if let iconBtn = view as? KeelIconButton {
+                    iconBtn.symbolName = item.symbolName ?? "circle"
+                    iconBtn.accessibilityTitle = item.accessibilityLabel
+                    iconBtn.toolTip = item.toolTip ?? item.accessibilityLabel
+                    iconBtn.isToggled = item.isToggled
+                    iconBtn.isEnabled = item.isEnabled
+                    iconBtn.badgeText = item.badgeText
+                    iconBtn.badgeIsUrgent = item.badgeIsUrgent
+                    iconBtn.suppressesOwnGround = isSingle
+                    iconBtn.hidesOwnBadge = true
+                    iconBtn.hidesOwnFocusRing = true
+                    iconBtn.refusesClicksBefore = refusesClicksBefore
+                    iconBtn.theme = theme
+                }
+            }
+            updateGlassBody()
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+            needsDisplay = true
+            return
+        }
+
         for v in itemViews { v.removeFromSuperview() }
         itemViews.removeAll()
+        itemIds = items.map(\.id)
+        isGroupHovered = false
+        isChildHovered = false
+        isSinglePressed = false
 
         for item in items {
             let itemId = item.id
             if let title = item.title, !title.isEmpty {
-                let role: KeelButtonRole
-                switch prominence {
-                case .regular: role = .plain
-                case .tintedPrimary: role = .primary
-                case .tintedBuy: role = .buy
-                case .tintedSell: role = .sell
-                }
                 let btn = KeelButton(
                     title: title,
                     leadingSymbolName: item.symbolName,
-                    role: role,
+                    role: roleForTitleItem(),
                     size: .largeCapsule,
                     isEnabled: item.isEnabled,
                     isToggled: item.isToggled,
@@ -768,8 +1407,18 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
                     }
                 )
                 btn.isInToolbarGroup = true
+                btn.suppressesOwnGround = true
                 btn.customToolTip = item.toolTip ?? item.accessibilityLabel
-                addSubview(btn)
+                btn.onHoverOrPressChanged = { [weak self] hovered, pressed in
+                    guard let self, self.items.count == 1 else { return }
+                    self.isChildHovered = hovered
+                    self.isSinglePressed = pressed
+                    self.glassBody.needsDisplay = true
+                }
+                btn.onFocusChanged = { [weak self] in
+                    self?.overlay.needsDisplay = true
+                }
+                glassBody.contentView.addSubview(btn)
                 itemViews.append(btn)
             } else {
                 let iconBtn = KeelIconButton(
@@ -787,11 +1436,24 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
                         self?.onSelect?(itemId)
                     }
                 )
+                iconBtn.suppressesOwnGround = isSingle
+                iconBtn.hidesOwnBadge = true
+                iconBtn.hidesOwnFocusRing = true
                 iconBtn.refusesClicksBefore = refusesClicksBefore
-                addSubview(iconBtn)
+                iconBtn.onHoverOrPressChanged = { [weak self] hovered, pressed in
+                    guard let self, self.items.count == 1 else { return }
+                    self.isChildHovered = hovered
+                    self.isSinglePressed = pressed
+                    self.glassBody.needsDisplay = true
+                }
+                iconBtn.onFocusChanged = { [weak self] in
+                    self?.overlay.needsDisplay = true
+                }
+                glassBody.contentView.addSubview(iconBtn)
                 itemViews.append(iconBtn)
             }
         }
+        updateGlassBody()
         invalidateIntrinsicContentSize()
         needsLayout = true
         needsDisplay = true

@@ -848,9 +848,20 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         }
     }
 
+    /// Glass capsule backing when set (used by the title row of Keyboard Shortcuts; `.toolbar` always uses glass).
+    public var usesGlass = false {
+        didSet {
+            guard usesGlass != oldValue else { return }
+            syncGlassHierarchy()
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
     public var surfaceStyle: SurfaceStyle {
         didSet {
             invalidateIntrinsicContentSize()
+            syncGlassHierarchy()
             updateStyling()
             needsLayout = true
             needsDisplay = true
@@ -860,6 +871,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var isEnabled: Bool {
         didSet {
             inputField.apply(isEnabled: isEnabled && onOpenPanel == nil)
+            updateGlassBody()
             needsDisplay = true
         }
     }
@@ -867,6 +879,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
+            updateGlassBody()
             updateStyling()
             needsDisplay = true
         }
@@ -885,14 +898,20 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             setAccessibilityElement(onOpenPanel != nil)
             setAccessibilityRole(.button)
             super.setAccessibilityLabel(inputField.accessibilityLabel())
+            updateGlassBody()
             updateStyling()
         }
     }
 
     private let inputField = EmbeddedTextInputField()
+    private var glassBody: KeelGlassBody?
+    private var focusOverlay: KeelPaintView?
     private var hasOwnAccessibilityLabel = false
     private var isHovered = false
     private var hoverArea: NSTrackingArea?
+
+    private static let focusPad: CGFloat = 6
+    private var hasGlass: Bool { surfaceStyle == .toolbar || usesGlass }
 
     public init(
         text: String = "",
@@ -976,7 +995,65 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             self?.clearOrCancel()
         }
         addSubview(inputField)
+        syncGlassHierarchy()
         updateStyling()
+    }
+
+    override public var needsDisplay: Bool {
+        didSet {
+            guard needsDisplay else { return }
+            glassBody?.needsDisplay = true
+            focusOverlay?.needsDisplay = true
+        }
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        onOpenPanel != nil ? [] : super.accessibilityChildren()
+    }
+
+    override public func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { focusOverlay?.needsDisplay = true; needsDisplay = true }
+        return ok
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { focusOverlay?.needsDisplay = true; needsDisplay = true }
+        return ok
+    }
+
+    private func syncGlassHierarchy() {
+        if !hasGlass {
+            glassBody?.removeFromSuperview()
+            focusOverlay?.removeFromSuperview()
+            glassBody = nil
+            focusOverlay = nil
+            return
+        }
+        if glassBody == nil {
+            let body = KeelGlassBody(cornerRadius: nil, isInteractive: onOpenPanel != nil, theme: theme)
+            body.onDraw = { [weak self] rect in self?.drawGlassChrome(in: rect) }
+            addSubview(body, positioned: .below, relativeTo: inputField)
+            glassBody = body
+        }
+        if focusOverlay == nil {
+            let overlay = KeelPaintView()
+            overlay.onDraw = { [weak self] rect in self?.drawGlassFocusRing(in: rect) }
+            addSubview(overlay, positioned: .above, relativeTo: inputField)
+            focusOverlay = overlay
+        }
+        updateGlassBody()
+    }
+
+    private func updateGlassBody() {
+        guard let glassBody else { return }
+        glassBody.theme = theme
+        glassBody.isUsable = isEnabled
+        glassBody.isInteractive = onOpenPanel != nil
+        glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        glassBody.needsDisplay = true
+        focusOverlay?.needsDisplay = true
     }
 
     /// Esc closes the popover the field stands in, also when something has been typed. Elsewhere it empties the field first.
@@ -1068,6 +1145,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     override public func layout() {
         super.layout()
+        glassBody?.frame = bounds
+        focusOverlay?.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
         let leadPad = iconLook.textX - 2
         let trailPad: CGFloat = showsCross ? 34 : shortcutHintWidth.map { $0 + 14 } ?? 12
         // As high as a line of its text: the cell of AppKit writes at the top of a field that is higher.
@@ -1085,10 +1164,16 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// The whole capsule takes the click, but for the cross that empties it.
     override public func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        guard onOpenPanel == nil else { return self }
+        if onOpenPanel != nil {
+            if let glassBody {
+                return glassBody.hitTest(convert(point, from: superview)) ?? self
+            }
+            return self
+        }
         let isOnCross = showsCross
             && clearButtonRect.insetBy(dx: -3, dy: -3).contains(convert(point, from: superview))
-        return hit === self && isEnabled && !isOnCross ? inputField : hit
+        let isBackgroundHit = hit === self || (glassBody.map { hit.isDescendant(of: $0) } ?? false)
+        return isBackgroundHit && isEnabled && !isOnCross ? inputField : hit
     }
 
     override public var acceptsFirstResponder: Bool {
@@ -1124,6 +1209,16 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         }
     }
 
+    public func controlTextDidBeginEditing(_ obj: Notification) {
+        focusOverlay?.needsDisplay = true
+        needsDisplay = true
+    }
+
+    public func controlTextDidEndEditing(_ obj: Notification) {
+        focusOverlay?.needsDisplay = true
+        needsDisplay = true
+    }
+
     public func controlTextDidChange(_ obj: Notification) {
         onTextChanged?(inputField.stringValue)
         needsLayout = true
@@ -1146,7 +1241,49 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         return false
     }
 
+    private var showsFocusRing: Bool {
+        surfaceStyle != .panel && (window?.firstResponder === self || (inputField.currentEditor().map { window?.firstResponder === $0 } ?? false))
+    }
+
+    private func drawGlassChrome(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        if isHovered, isEnabled, !theme.isWindowInactive, surfaceStyle == .toolbar {
+            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
+        }
+        drawForegroundParts(in: rect)
+    }
+
+    private func drawGlassFocusRing(in rect: CGRect) {
+        guard showsFocusRing else { return }
+        let box = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
+        guard box.width > 0, box.height > 0 else { return }
+        KeelDrawing.drawFocusRing(box, radius: box.height * 0.5, color: theme.focusRing)
+    }
+
+    private func drawForegroundParts(in rect: CGRect) {
+        drawPlaceholder()
+
+        let look = iconLook, iconSize = look.box
+        let iconX = look.x
+        let iconRect = CGRect(x: iconX, y: rect.midY - iconSize * 0.5, width: iconSize, height: iconSize)
+        let iconColor = theme.glassSecondaryInk
+        KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: iconSize * 0.85, color: iconColor)
+
+        if showsCross {
+            let clr = clearButtonRect
+            KeelDrawing.fillRoundedRect(clr.insetBy(dx: 2, dy: 2), radius: 7, color: theme.controlSubtleFill)
+            KeelDrawing.drawCross(in: clr, radius: 2.8, lineWidth: 1.3, color: theme.muted)
+        } else if let shortcutHint, let w = shortcutHintWidth {
+            let font = hintFont
+            let x = rect.maxX - w - 8
+            let hintRect = CGRect(x: x, y: rect.midY - 8, width: w, height: 16)
+            let hintColor = theme.isWindowInactive ? theme.glassSecondaryInk : theme.glassLabel
+            KeelTypography.drawSingleLine(shortcutHint, in: hintRect, font: font, color: hintColor, alignment: .center)
+        }
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
+        guard !hasGlass else { return }
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = surfaceStyle == .flat ? KeelMetrics.controlRadiusSmall : rect.height * 0.5
@@ -1167,27 +1304,10 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge)
         }
 
-        if surfaceStyle != .panel, window?.firstResponder === self || (inputField.currentEditor().map { window?.firstResponder === $0 } ?? false) {
+        if showsFocusRing {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 
-        drawPlaceholder()
-
-        let look = iconLook, iconSize = look.box
-        let iconX = look.x
-        let iconRect = CGRect(x: iconX, y: rect.midY - iconSize * 0.5, width: iconSize, height: iconSize)
-        let iconColor = theme.glassSecondaryInk
-        KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: iconSize * 0.85, color: iconColor)
-
-        if showsCross {
-            let clr = clearButtonRect
-            KeelDrawing.fillRoundedRect(clr.insetBy(dx: 2, dy: 2), radius: 7, color: theme.controlSubtleFill)
-            KeelDrawing.drawCross(in: clr, radius: 2.8, lineWidth: 1.3, color: theme.muted)
-        } else if let shortcutHint, let w = shortcutHintWidth {
-            let font = hintFont
-            let x = rect.maxX - w - 8
-            let hintRect = CGRect(x: x, y: rect.midY - 8, width: w, height: 16)
-            KeelTypography.drawSingleLine(shortcutHint, in: hintRect, font: font, color: theme.glassLabel, alignment: .center)
-        }
+        drawForegroundParts(in: rect)
     }
 }

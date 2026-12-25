@@ -14,6 +14,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
     public var commandBar: PeekCommandBarViewModel {
         didSet {
             recomputeButtonRects()
+            syncGlassBodies()
             needsLayout = true
             needsDisplay = true
         }
@@ -29,12 +30,14 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
     public var localizer: Localizer {
         didSet {
             recomputeButtonRects()
+            syncGlassBodies()
             needsDisplay = true
         }
     }
 
     public var theme: KeelTheme {
         didSet {
+            syncGlassBodies()
             needsDisplay = true
         }
     }
@@ -45,6 +48,11 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
 
     public private(set) var buttonHitRects: [(button: PeekCommandButtonViewModel, rect: CGRect)] = []
     public private(set) var moreButtonRect: CGRect = .zero
+
+    /// Kept by command id so refreshes update in place and never flicker the glass.
+    private(set) var commandBodies: [String: KeelGlassBody] = [:]
+    let moreBody: KeelGlassBody
+    private let focusOverlay = PeekCommandFocusOverlay()
 
     private enum HitTarget: Equatable {
         case none
@@ -66,7 +74,12 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         self.footer = footer
         self.localizer = localizer
         self.theme = theme
+        self.moreBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        moreBody.onDraw = { [weak self] rect in self?.drawMoreButton(in: rect) }
+        focusOverlay.onDraw = { [weak self] _ in self?.drawFocusRings() }
+        addSubview(moreBody)
+        addSubview(focusOverlay)
     }
 
     override public func accessibilityChildren() -> [Any]? {
@@ -146,7 +159,43 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
     override public func layout() {
         super.layout()
         recomputeButtonRects()
+        syncGlassBodies()
         placeKeyStops()
+        focusOverlay.frame = bounds
+    }
+
+    private func syncGlassBodies() {
+        let wantedIds = Set(buttonHitRects.map(\.button.id))
+        for (id, body) in commandBodies where !wantedIds.contains(id) {
+            body.removeFromSuperview()
+            commandBodies[id] = nil
+        }
+        for (btn, rect) in buttonHitRects {
+            let body: KeelGlassBody
+            if let existing = commandBodies[btn.id] {
+                body = existing
+            } else {
+                let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+                let buttonId = btn.id
+                created.onDraw = { [weak self] localRect in self?.drawCommandButton(id: buttonId, in: localRect) }
+                addSubview(created, positioned: .below, relativeTo: focusOverlay)
+                commandBodies[btn.id] = created
+                body = created
+            }
+            body.theme = theme
+            body.isUsable = btn.isEnabled
+            body.plainFill = btn.isEnabled ? nil : theme.controlFill.faded(by: 0.45)
+            if body.frame != rect { body.frame = rect }
+            body.needsDisplay = true
+        }
+
+        moreBody.isHidden = !commandBar.hasMoreButton || moreButtonRect.isEmpty
+        moreBody.theme = theme
+        if !moreBody.isHidden {
+            if moreBody.frame != moreButtonRect { moreBody.frame = moreButtonRect }
+            moreBody.needsDisplay = true
+        }
+        focusOverlay.needsDisplay = true
     }
 
     // MARK: Keyboard
@@ -172,10 +221,11 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
             keyStops[item.id] = stop
             stop.setAccessibilityLabel(item.title)
             stop.onPress = item.press
-            stop.ringColor = theme.focusRing
+            stop.onFocusChanged = { [weak self] in self?.focusOverlay.needsDisplay = true }
             if stop.frame != item.rect { stop.frame = item.rect }
-            if stop.superview == nil { addSubview(stop) }
+            if stop.superview == nil { addSubview(stop, positioned: .below, relativeTo: focusOverlay) }
         }
+        focusOverlay.needsDisplay = true
     }
 
     /// The button as it is now: what it does may have changed since its view was placed.
@@ -232,6 +282,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         if hit != hoveredTarget {
             hoveredTarget = hit
             toolTip = tooltipForTarget(hit)
+            refreshBodiesDisplay()
             needsDisplay = true
         }
     }
@@ -240,6 +291,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         if hoveredTarget != .none {
             hoveredTarget = .none
             toolTip = nil
+            refreshBodiesDisplay()
             needsDisplay = true
         }
     }
@@ -252,6 +304,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
             onBackgroundInteraction?()
         }
         pressedTarget = hit
+        refreshBodiesDisplay()
         needsDisplay = true
     }
 
@@ -261,6 +314,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         recomputeButtonRects()
         let pt = convert(event.locationInWindow, from: nil)
         let nowHit = targetAt(pt)
+        refreshBodiesDisplay()
         needsDisplay = true
 
         guard wasPressed == nowHit else { return }
@@ -276,8 +330,79 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    private func refreshBodiesDisplay() {
+        for body in commandBodies.values { body.needsDisplay = true }
+        moreBody.needsDisplay = true
+    }
+
+    private func drawCommandButton(id: String, in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0,
+              let btn = buttonHitRects.first(where: { $0.button.id == id })?.button else { return }
+        let alpha: CGFloat = btn.isEnabled ? 1.0 : 0.45
+        if btn.isEnabled, !theme.isWindowInactive {
+            let isPressed = pressedTarget == .command(btn.id)
+            let isHovered = hoveredTarget == .command(btn.id)
+            if isPressed || isHovered {
+                let plain = commandBodies[btn.id]?.isPlain == true
+                let glow = isPressed && plain ? theme.glassPress : theme.glassGlow
+                KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
+            }
+        }
+
+        let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
+        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        let ink = theme.glassInk.faded(by: alpha)
+
+        let tw = KeelTypography.measureSingleLine(btn.title, font: titleFont).width + 1.0
+        KeelTypography.drawSingleLine(
+            btn.title,
+            in: CGRect(x: rect.minX + 13.0, y: rect.minY, width: tw, height: rect.height),
+            font: titleFont,
+            color: ink
+        )
+
+        if let key = btn.keyCap {
+            let kw = max(17.0, ceil(KeelTypography.measureSingleLine(key, font: keyFont).width + 8.0))
+            let keyRect = CGRect(
+                x: rect.maxX - 9.0 - kw,
+                y: rect.midY - 8.5,
+                width: kw,
+                height: 17.0
+            )
+            KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: theme.controlSubtleFill)
+            KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.24 * alpha))
+            KeelTypography.drawSingleLine(
+                key,
+                in: keyRect,
+                font: keyFont,
+                color: ink,
+                alignment: .center
+            )
+        }
+    }
+
+    private func drawMoreButton(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        if commandBar.isMoreMenuOpen {
+            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassSelectedPill)
+        } else if !theme.isWindowInactive, pressedTarget == .more || hoveredTarget == .more {
+            let glow = pressedTarget == .more && moreBody.isPlain ? theme.glassPress : theme.glassGlow
+            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
+        }
+        KeelDrawing.drawSymbol(named: "ellipsis", in: rect, pointSize: 13, color: theme.glassInk)
+    }
+
+    private func drawFocusRings() {
+        // The panel that floats never has the keyboard, so none of its buttons shows a ring.
+        guard let window, window.canBecomeKey else { return }
+        for stop in keyStops.values where window.firstResponder === stop {
+            KeelDrawing.drawFocusRing(stop.frame, radius: 15, color: theme.focusRing)
+        }
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         recomputeButtonRects()
+        syncGlassBodies()
 
         // Top hairline (`box-shadow: inset 0 1px 0 var(--sep)`)
         let topRule = NSBezierPath()
@@ -287,66 +412,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         theme.separator.setStroke()
         topRule.stroke()
 
-        let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
-        let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
-
-        // 1. Primary command capsules
-        for (btn, rect) in buttonHitRects {
-            let alpha: CGFloat = btn.isEnabled ? 1.0 : 0.45
-            KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.controlFill.faded(by: alpha))
-            if btn.isEnabled {
-                if pressedTarget == .command(btn.id) {
-                    KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.pressOverlay)
-                } else if hoveredTarget == .command(btn.id) {
-                    KeelDrawing.fillRoundedRect(rect, radius: 15.0, color: theme.hoverOverlay)
-                }
-            }
-            if let edge = theme.controlEdge {
-                KeelDrawing.strokeRoundedRect(rect, radius: 15.0, lineWidth: 1.0, color: edge.faded(by: alpha))
-            }
-
-            let tw = KeelTypography.measureSingleLine(btn.title, font: titleFont).width + 1.0
-            KeelTypography.drawSingleLine(
-                btn.title,
-                in: CGRect(x: rect.minX + 13.0, y: rect.minY, width: tw, height: rect.height),
-                font: titleFont,
-                color: theme.text.withAlphaComponent(alpha)
-            )
-
-            if let key = btn.keyCap {
-                let kw = max(17.0, ceil(KeelTypography.measureSingleLine(key, font: keyFont).width + 8.0))
-                let keyRect = CGRect(
-                    x: rect.maxX - 9.0 - kw,
-                    y: rect.midY - 8.5,
-                    width: kw,
-                    height: 17.0
-                )
-                KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: theme.controlSubtleFill)
-                KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.24 * alpha))
-                KeelTypography.drawSingleLine(
-                    key,
-                    in: keyRect,
-                    font: keyFont,
-                    color: theme.text.withAlphaComponent(alpha),
-                    alignment: .center
-                )
-            }
-        }
-
-        // 2. More: a round button with three dots at the right edge
-        if commandBar.hasMoreButton {
-            KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.controlFill)
-            if pressedTarget == .more {
-                KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.pressOverlay)
-            } else if hoveredTarget == .more && !commandBar.isMoreMenuOpen {
-                KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.hoverOverlay)
-            }
-            if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(moreButtonRect, radius: 15.0, lineWidth: 1.0, color: edge) }
-
-            KeelDrawing.drawSymbol(named: "ellipsis", in: moreButtonRect, pointSize: 13, color: theme.text)
-        }
-
-        // 3. Footer (`28 pt` high when `footer.isVisible`)
+        // Footer (`28 pt` high when `footer.isVisible`)
         if footer.isVisible {
             let insetX = CGFloat(PeekPanelMetrics.contentInsetX)
             let rightEdge = max(insetX + 80.0, bounds.width - insetX)
@@ -368,15 +434,37 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
     }
 }
 
+/// Draws keyboard focus rings above the command bar's `KeelGlassBody` buttons without clipping.
+@MainActor
+private final class PeekCommandFocusOverlay: KeelFlippedView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
+}
+
 /// The keyboard on one button of the command bar. The bar draws the button and answers the pointer; VoiceOver finds the button in
 /// the bar.
 @MainActor
 final class PeekCommandKeyStop: KeelFlippedView {
     var onPress: (@MainActor () -> Void)?
-    var ringColor: NSColor = .keyboardFocusIndicatorColor
+    var onFocusChanged: (@MainActor () -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChanged?() }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { onFocusChanged?() }
+        return ok
+    }
 
     override func keyDown(with event: NSEvent) {
         guard [49, 36, 76].contains(event.keyCode), event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else {
@@ -388,7 +476,6 @@ final class PeekCommandKeyStop: KeelFlippedView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // The panel that floats never has the keyboard, so none of its buttons shows a ring.
-        if let window, window.canBecomeKey, window.firstResponder === self { KeelDrawing.drawFocusRing(bounds, radius: 15, color: ringColor) }
+        // Focus rings are drawn unclipped above the glass bodies by `PeekCommandFocusOverlay`.
     }
 }

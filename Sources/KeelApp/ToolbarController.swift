@@ -12,7 +12,7 @@ import KeelUI
 /// - Three places (A60, the owner, 2026-12-23): on the left the sidebar button and the title with the account and the hours; the
 ///   search field in the middle of the window's content; at the right edge the bell and the lock, with `Back to Today` before them
 ///   while a day is replayed. The field gives way before the title does. The buttons of a page stand in the page.
-/// - Every control is flat (`--tb-well`): no glass, no rim, no shadow.
+/// - Every control stands on real macOS 27 Liquid Glass (`KeelGlassBody`), plain where there can be no glass (`A132`).
 @MainActor
 public final class ToolbarController: NSObject, NSToolbarDelegate {
     public static let toolbarIdentifier = NSToolbar.Identifier("KeelMainWorkspaceToolbar")
@@ -51,6 +51,11 @@ public final class ToolbarController: NSObject, NSToolbarDelegate {
 
     public func reloadFromStore() {
         toolbarView.reloadFromStore()
+    }
+
+    /// Swings only the bell icon without rotating its glass body or unread badge.
+    public func swingBell() {
+        toolbarView.swingBell()
     }
 
     /// A08: gives the bell its help tag, its slash while alerts are quiet, and the popover that opens on every alert.
@@ -176,7 +181,6 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         addSubview(backToTodayGroup)
         addSubview(bellGroup)
         addSubview(lockGroup)
-        for group in [sidebarToggleGroup, bellGroup, lockGroup] { group.isFlat = true }
 
         wireActions()
         reloadFromStore()
@@ -252,6 +256,11 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         searchField.onOpenPanel = { [weak self] in
             Task { @MainActor in _ = await self?.store.dispatchCommand(.search) }
         }
+    }
+
+    /// Swings only the icon of the bell, leaving its glass body and unread badge still.
+    public func swingBell() {
+        bellGroup.swingItem(id: "bell")
     }
 
     public func bellButtonAnchor(in coordinateView: NSView) -> CGRect {

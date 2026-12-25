@@ -53,7 +53,7 @@ public struct KeelDropWay: Sendable {
         return Place(
             middle: (left + right) / 2,
             width: max(4, right - left),
-            height: 1 + (from.height - 1) * fade + Self.lift * swell * swell - 0.2 * stretch / width
+            height: 1 + (from.height - 1) * fade + Self.lift * swell * swell - 0.2 * stretch / max(width, 1)
         )
     }
 }
@@ -82,7 +82,6 @@ public final class KeelGlassLens: NSView, KeelThemeable {
         wantsLayer = true
         glass.style = .clear
         glass.autoresizingMask = [.width, .height]
-        addSubview(glass)
         updateLook()
     }
 
@@ -107,6 +106,16 @@ public final class KeelGlassLens: NSView, KeelThemeable {
         guard let way else { return rest }
         let gone = CACurrentMediaTime() - way.begin
         return gone < KeelDropWay.duration ? way.drop.place(after: gone) : rest
+    }
+
+    override public func layout() {
+        super.layout()
+        if (glass.superview === self) == isPlain { updateLook() }
+        if glass.superview === self {
+            glass.frame = bounds
+            glass.cornerRadius = bounds.height / 2
+        }
+        layer?.cornerRadius = bounds.height / 2
     }
 
     override public func viewDidMoveToWindow() {
@@ -175,23 +184,41 @@ public final class KeelGlassLens: NSView, KeelThemeable {
         carried.forEach { $0.transform = CATransform3DIdentity }
         frame = restBox
         companions.forEach { $0.frame = restBox }
-        glass.cornerRadius = bounds.height / 2
+        if glass.superview === self {
+            glass.frame = bounds
+            glass.cornerRadius = bounds.height / 2
+        }
         layer?.cornerRadius = bounds.height / 2
         CATransaction.commit()
     }
 
     private func updateLook() {
-        glass.isHidden = isPlain
+        let plain = isPlain
+        // Hidden is not enough: `cacheDisplay` draws hidden glass too, as a black or white shape.
+        if plain {
+            glass.removeFromSuperview()
+        } else if glass.superview !== self {
+            glass.frame = bounds
+            glass.cornerRadius = bounds.height / 2
+            addSubview(glass)
+        }
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = isPlain ? theme.glassPlainLens.cgColor : nil
+            layer?.backgroundColor = plain ? theme.glassPlainLens.cgColor : nil
+            if plain, let edge = theme.controlEdge {
+                layer?.borderWidth = 1
+                layer?.borderColor = edge.cgColor
+            } else {
+                layer?.borderWidth = 0
+                layer?.borderColor = nil
+            }
         }
         layer?.cornerRadius = bounds.height / 2
     }
 
     /// Turns the box at rest into the box of this place, around the middle of the lens.
     private func transform(to place: KeelDropWay.Place, of layer: CALayer) -> CATransform3D {
-        let wide = place.width / rest.width
-        let high = place.height / rest.height
+        let wide = place.width / max(rest.width, 1)
+        let high = place.height / max(rest.height, 0.001)
         let box = layer.bounds.size
         let half = CGPoint(x: (0.5 - layer.anchorPoint.x) * box.width, y: (0.5 - layer.anchorPoint.y) * box.height)
         let move = CATransform3DMakeTranslation(place.middle - rest.middle + half.x * (1 - wide), half.y * (1 - high), 0)

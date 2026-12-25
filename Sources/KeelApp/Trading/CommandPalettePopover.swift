@@ -246,13 +246,17 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            field.theme = activeTheme
-            results.applyKeelTheme(theme)
-            applyShadow()
-            needsDisplay = true
+            let active = activeTheme
+            glassBody.theme = active
+            glassBody.plainFill = active.searchPanelFill
+            field.theme = active.onGlass
+            results.applyKeelTheme(active.onGlass)
+            updateShadow()
+            glassBody.needsDisplay = true
         }
     }
 
+    let glassBody: KeelGlassBody
     let field: KeelSearchField
     var onHoverRow: ((String) -> Void)?
     var onSelectRow: ((PaletteRow) -> Void)?
@@ -264,18 +268,25 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
 
     init(theme: KeelTheme) {
         self.theme = theme
-        field = KeelSearchField(shortcutHint: "esc", surfaceStyle: .panel, theme: theme)
+        var active = theme
+        active.isWindowInactive = false
+        glassBody = KeelGlassBody(cornerRadius: Self.radius, isInteractive: false, theme: active)
+        glassBody.plainFill = active.searchPanelFill
+        field = KeelSearchField(shortcutHint: "esc", surfaceStyle: .panel, theme: active.onGlass)
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
+        glassBody.onDraw = { [weak self] rect in self?.drawGlassChrome(in: rect) }
+        addSubview(glassBody)
         addSubview(field)
+        scroll.wantsLayer = true
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.documentView = results
         addSubview(scroll)
-        applyShadow()
+        updateShadow()
     }
 
     @available(*, unavailable)
@@ -289,7 +300,16 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
         return active
     }
 
-    private func applyShadow() {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateShadow()
+    }
+
+    private func updateShadow() {
+        guard glassBody.isPlain else {
+            self.shadow = nil
+            return
+        }
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.2)
         shadow.shadowBlurRadius = 40
@@ -317,10 +337,11 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
     private func fill(width: CGFloat) -> CGFloat {
         guard let shown, width > 0 else { return 0 }
         let rowX: CGFloat = 5, rowWidth = width - 2 * rowX
+        let rowTheme = activeTheme.onGlass
         let height: CGFloat = kept.refill {
             var y: CGFloat = 4
             @MainActor func line(_ name: String, _ text: String, isCaption: Bool) {
-                let view = kept.view(name) { SearchLineView(theme: activeTheme) }
+                let view = kept.view(name) { SearchLineView(theme: rowTheme) }
                 view.show(text, isCaption: isCaption)
                 let height = view.height(forWidth: rowWidth)
                 view.frame = CGRect(x: rowX, y: y, width: rowWidth, height: height)
@@ -329,7 +350,7 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
             if let empty = shown.emptyText { line("empty", empty, isCaption: false) }
             if let caption = shown.caption { line("caption", caption, isCaption: true) }
             for row in shown.rows {
-                let view = kept.view(row.id) { SearchRowView(theme: activeTheme) }
+                let view = kept.view(row.id) { SearchRowView(theme: rowTheme) }
                 view.onHover = { [weak self] in self?.onHoverRow?($0) }
                 view.onSelect = { [weak self] in self?.onSelectRow?($0) }
                 view.show(row, isHighlighted: row.id == shown.highlightedRow?.id)
@@ -345,8 +366,17 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
 
     override func layout() {
         super.layout()
+        glassBody.frame = bounds
+        updateShadow()
         field.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Self.fieldHeight)
         scroll.frame = CGRect(x: 0, y: Self.fieldHeight, width: bounds.width, height: max(0, bounds.height - Self.fieldHeight))
+        if let scrollLayer = scroll.layer {
+            scrollLayer.cornerRadius = Self.radius
+            scrollLayer.maskedCorners = scrollLayer.isGeometryFlipped
+                ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+                : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+            scrollLayer.masksToBounds = true
+        }
         fill(width: scroll.contentSize.width)
         // A bar that is always there took its room only now.
         if results.frame.width != scroll.contentSize.width { fill(width: scroll.contentSize.width) }
@@ -360,13 +390,18 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
         // The ground between the rows is no way out.
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    private func drawGlassChrome(in rect: CGRect) {
         let theme = activeTheme
-        KeelDrawing.fillRoundedRect(bounds, radius: Self.radius, color: theme.searchPanelFill)
-        KeelDrawing.strokeRoundedRect(bounds, radius: Self.radius, lineWidth: theme.increaseContrast ? 1.0 : 0.5, color: theme.searchPanelEdge)
-        guard bounds.height > Self.fieldHeight + 1 else { return }
-        theme.line.setFill()
-        CGRect(x: 0, y: Self.fieldHeight, width: bounds.width, height: 0.5).fill()
+        if glassBody.isPlain {
+            KeelDrawing.strokeRoundedRect(rect, radius: Self.radius, lineWidth: theme.increaseContrast ? 1.0 : 0.5, color: theme.searchPanelEdge)
+        }
+        guard rect.height > Self.fieldHeight + 1 else { return }
+        (glassBody.isPlain ? theme.line : theme.glassDivider).setFill()
+        CGRect(x: 0, y: Self.fieldHeight, width: rect.width, height: 0.5).fill()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Background, hairline, and separator live on `glassBody`.
     }
 }
 
