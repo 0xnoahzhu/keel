@@ -878,6 +878,12 @@ public final class PeekDetailsScrollView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    public var localizer: Localizer {
+        didSet {
+            documentView.localizer = localizer
+        }
+    }
+
     public var theme: KeelTheme {
         didSet {
             documentView.theme = theme
@@ -894,10 +900,11 @@ public final class PeekDetailsScrollView: KeelFlippedView, KeelThemeable {
     public let scrollView = KeelScrollView()
     private let documentView: PeekDetailsDocumentView
 
-    public init(groups: [PeekDetailGroupViewModel] = [], theme: KeelTheme = .default) {
+    public init(groups: [PeekDetailGroupViewModel] = [], localizer: Localizer = .english, theme: KeelTheme = .default) {
         self.groups = groups
+        self.localizer = localizer
         self.theme = theme
-        self.documentView = PeekDetailsDocumentView(groups: groups, theme: theme)
+        self.documentView = PeekDetailsDocumentView(groups: groups, localizer: localizer, theme: theme)
         super.init(frame: .zero)
 
         scrollView.drawsBackground = false
@@ -986,6 +993,10 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    var localizer: Localizer {
+        didSet { needsDisplay = true }
+    }
+
     var theme: KeelTheme {
         didSet { needsDisplay = true }
     }
@@ -997,8 +1008,9 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
     private var activeTooltip: String?
     private var trackingAreaRef: NSTrackingArea?
 
-    init(groups: [PeekDetailGroupViewModel], theme: KeelTheme) {
+    init(groups: [PeekDetailGroupViewModel], localizer: Localizer, theme: KeelTheme) {
         self.groups = groups
+        self.localizer = localizer
         self.theme = theme
         super.init(frame: .zero)
         recomputeLayout(forWidth: CGFloat(PeekPanelMetrics.panelWidth))
@@ -1044,14 +1056,15 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
             let covRect: CGRect?
             if let cov = group.coverageBar {
                 cursorY += 6.0
-                let cr = CGRect(x: insetX, y: cursorY, width: contentW, height: 52.0)
+                let metrics = OrderCoverageBarRenderer.barMetrics(forWidth: contentW)
+                let cr = CGRect(x: insetX, y: cursorY, width: contentW, height: metrics.totalHeight)
                 covRect = cr
                 for seg in cov.segments where !seg.tooltip.isEmpty {
                     let sx = cr.minX + cr.width * CGFloat(seg.leftPercent / 100.0)
                     let sw = cr.width * CGFloat(seg.widthPercent / 100.0)
-                    tips.append((CGRect(x: sx, y: cr.minY, width: max(6.0, sw), height: 18.0), seg.tooltip))
+                    tips.append((CGRect(x: sx, y: cr.minY + metrics.barTop, width: max(6.0, sw), height: metrics.barHeight), seg.tooltip))
                 }
-                cursorY += 52.0
+                cursorY += metrics.totalHeight + 8.0
             } else {
                 covRect = nil
             }
@@ -1164,46 +1177,9 @@ private final class PeekDetailsDocumentView: KeelFlippedView, KeelThemeable {
     }
 
     private func drawCoverageBar(_ cov: PeekCoverageBarViewModel, in rect: CGRect) {
-        let barTop = rect.minY + 4.0
-        let barH: CGFloat = 10.0
-        let seamColor = theme.text.withAlphaComponent(0.17)
-
-        for seg in cov.segments {
-            let sx = rect.minX + rect.width * CGFloat(seg.leftPercent / 100.0)
-            let sw = max(2.0, rect.width * CGFloat(seg.widthPercent / 100.0))
-            let segRect = CGRect(x: sx, y: barTop, width: sw, height: barH)
-            if seg.isCovered {
-                KeelDrawing.fillRoundedRect(segRect, radius: 3.0, color: theme.accent)
-            } else {
-                KeelDrawing.strokeRoundedRect(segRect, radius: 3.0, lineWidth: 1.0, color: seamColor)
-            }
-        }
-
-        if let nowPct = cov.nowPercent {
-            let clamped = min(100.0, max(0.0, CGFloat(nowPct)))
-            let nx = rect.minX + rect.width * (clamped / 100.0)
-            let needleRect = CGRect(x: nx - 1.0, y: barTop - 3.0, width: 2.0, height: 16.0)
-            KeelDrawing.fillRoundedRect(needleRect, radius: 1.0, color: theme.text)
-        }
-
-        let tickFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-        let tickY = rect.minY + 17.5
-        for tick in cov.ticks where !tick.label.isEmpty {
-            let tw = KeelTypography.measureSingleLine(tick.label, font: tickFont).width + 2.0
-            let tx = rect.minX + rect.width * CGFloat(tick.leftPercent / 100.0)
-            let drawRect: CGRect
-            let align: NSTextAlignment
-            if tick.isFirst {
-                drawRect = CGRect(x: tx, y: tickY, width: tw, height: 14.0)
-                align = .left
-            } else if tick.isLast {
-                drawRect = CGRect(x: tx - tw, y: tickY, width: tw, height: 14.0)
-                align = .right
-            } else {
-                drawRect = CGRect(x: tx - tw * 0.5, y: tickY, width: tw, height: 14.0)
-                align = .center
-            }
-            KeelTypography.drawSingleLine(tick.label, in: drawRect, font: tickFont, color: theme.muted, alignment: align)
+        if let domainBar = cov.domainBar {
+            let shown = TradingPhrases(localizer: localizer, today: domainBar.tradeDate).coverageBar(domainBar)
+            OrderCoverageBarRenderer.drawLarge(shown, in: rect, theme: theme)
         }
     }
 }

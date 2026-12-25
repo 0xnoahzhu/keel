@@ -820,10 +820,14 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 /// Opens the set in a window of its own: a button of the same kind with nothing but its sign.
 @MainActor
 final class ChartsPopOutButton: ChartsAddSymbolButton {
-    override var intrinsicContentSize: NSSize { NSSize(width: 20, height: 20) }
+    override var intrinsicContentSize: NSSize {
+        let side = KeelControlSize.small.height
+        return NSSize(width: side, height: side)
+    }
 
     override func drawContent(ink: NSColor) {
-        KeelDrawing.drawWindowsSign(in: CGRect(x: bounds.midX - 6.5, y: bounds.midY - 6.5, width: 13, height: 13), color: ink)
+        let side = KeelDrawing.capsuleIconBox(forHeight: bounds.height)
+        KeelDrawing.drawWindowsSign(in: CGRect(x: bounds.midX - side * 0.5, y: bounds.midY - side * 0.5, width: side, height: side), color: ink)
     }
 }
 

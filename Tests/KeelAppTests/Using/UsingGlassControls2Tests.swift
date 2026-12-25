@@ -179,21 +179,21 @@ struct UsingGlassControls2Tests {
             try await user.click("Extended Hours")
             #expect(user.store.tradeChartState.showExtendedHours != wasExt)
 
-            // Pinned time frames strip has live glass bar + tinted selected capsule (A142) + clear lens on hold, supports drag & > 32 pt cancel.
+            // Pinned time frames strip has live glass bar + neutral grey glass lens (A152), supports drag & > 32 pt cancel.
             let pinned = toolbar.pinnedStripView
-            #expect(!pinned.bar.isPlain && !pinned.selectedBody.isPlain && !pinned.lens.isPlain)
-            #expect(pinned.selectedBody.alphaValue == 1 && pinned.lens.alphaValue == 0)
+            #expect(!pinned.bar.isPlain && !pinned.lens.isPlain)
+            #expect(!pinned.lens.isHidden && pinned.lens.alphaValue == 1)
             try await user.click("5 minutes")
             #expect(user.store.tradeChartState.instance().intervalId == "5m")
             let from5m = try await user.frame(of: "5 minutes")
             let to15m = try await user.frame(of: "15 minutes")
             try await user.holdMouse(on: "5 minutes")
-            #expect(pinned.lens.alphaValue == 1 && pinned.selectedBody.alphaValue == 0)
+            #expect(pinned.isHeld && !pinned.lens.isHidden && pinned.lens.alphaValue == 1)
             await user.dragPointer(by: CGVector(dx: to15m.midX - from5m.midX, dy: 0))
             #expect(user.store.tradeChartState.instance().intervalId == "5m")
             await user.letGo()
             #expect(user.store.tradeChartState.instance().intervalId == "15m")
-            #expect(pinned.selectedBody.alphaValue == 1 && pinned.lens.alphaValue == 0)
+            #expect(!pinned.isHeld && !pinned.lens.isHidden && pinned.lens.alphaValue == 1)
 
             // Releasing > 32 pt above returns home without changing interval.
             try await user.holdMouse(on: "15 minutes")
@@ -226,10 +226,10 @@ struct UsingGlassControls2Tests {
             #expect(glassBodies(in: page.addButton).first?.isPlain == false)
             #expect(glassBodies(in: page.popOutButton).first?.isPlain == false)
 
-            // Interval segments use `.content` tinted glass capsule (A142) + clear lens on drag; > 32 pt cancels.
+            // Interval segments use `.content` neutral grey glass lens (A152) matching KeelTabBar; > 32 pt cancels.
             #expect(page.intervalSegments.visualStyle == .content)
-            #expect(!page.intervalSegments.glassBar.isPlain && !page.intervalSegments.selectedBody.isPlain && !page.intervalSegments.lens.isPlain)
-            #expect(page.intervalSegments.selectedBody.alphaValue == 1 && page.intervalSegments.lens.alphaValue == 0)
+            #expect(!page.intervalSegments.glassBar.isPlain && !page.intervalSegments.lens.isPlain)
+            #expect(!page.intervalSegments.lens.isHidden && page.intervalSegments.lens.alphaValue == 1)
             let intervalBefore = page.intervalSegments.selectedId
             let segRects = page.intervalSegments.cellRects()
             let segW = max(1, page.intervalSegments.bounds.width)

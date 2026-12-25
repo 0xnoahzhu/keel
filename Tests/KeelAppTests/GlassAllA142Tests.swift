@@ -238,7 +238,7 @@ struct GlassAllA142Tests {
             }
             #expect(!segs.isEmpty)
             for seg in segs {
-                #expect(!seg.glassBar.isPlain && !seg.selectedBody.isPlain)
+                #expect(!seg.glassBar.isPlain && !seg.lens.isPlain)
             }
             user.store.openSettings(pane: .privacyAndSecurity)
             await user.settle()

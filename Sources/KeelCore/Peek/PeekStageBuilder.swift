@@ -666,6 +666,7 @@ public struct PeekCoverageBarViewModel: Sendable, Hashable, Codable {
     public internal(set) var ticks: [PeekCoverageTickViewModel]
     public let nowPercent: Double?
     public internal(set) var nowTooltip: String?
+    public let domainBar: CoverageBar?
 }
 
 /// Group inside the `Details` tab (`QP.group(title, rows, note, { cov })`, `panel-details.html`).
@@ -1135,7 +1136,8 @@ public enum PeekStageBuilder: Sendable {
             segments: segVMs,
             ticks: tickVMs,
             nowPercent: nowPct,
-            nowTooltip: nowTip
+            nowTooltip: nowTip,
+            domainBar: domainCov
         )
     }
 

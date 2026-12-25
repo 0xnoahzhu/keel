@@ -259,6 +259,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     public private(set) var openButtonRect: CGRect = .zero
     public private(set) var tabHitRects: [(id: PeekTabId, rect: CGRect)] = []
     public private(set) var rightSegmentHitRects: [(id: String, rect: CGRect)] = []
+    private var rightSegmentPieceRects: [(id: String, rect: CGRect)] = []
 
     private enum HoverPart: Equatable {
         case none
@@ -299,12 +300,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
 
     let rangeBarBody: KeelGlassBody
     private let rangeContainer = PeekPaintOverlayView()
-    private let rangeWordsView = PeekPaintOverlayView()
-    let rangeThumbBody: KeelGlassBody
     let rangeLens: KeelGlassLens
-    private let rangeOverWordsView = PeekPaintOverlayView()
-    private let rangeBrightWordsView = PeekPaintOverlayView()
-    private let rangeBrightMaskLayer = CALayer()
+    private let rangeWordsView = PeekPaintOverlayView()
 
     private var lastTabIds: [PeekTabId] = []
     private var lastSelectedTabId: PeekTabId?
@@ -317,7 +314,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     private var rangeDrag: (startX: CGFloat, startIndex: Int, dx: CGFloat, moved: Bool, isFar: Bool)?
     private var rangeLivePlace: KeelDropWay.Place?
 
-    private static let rangeAir: CGFloat = 2
+    private static let rangeTrackHeight: CGFloat = 28
+    private static var rangeAir: CGFloat { KeelMetrics.segmentLensInset(forCapsuleHeight: rangeTrackHeight) }
     private static let titleBarEdgeInset: CGFloat = 14
 
     private static func tabBarPlainFill(theme: KeelTheme) -> NSColor {
@@ -348,8 +346,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         tabLens = KeelGlassLens(theme: theme)
         rangeBarBody = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
         rangeBarBody.plainFill = Self.tabBarPlainFill(theme: theme)
-        rangeThumbBody = KeelGlassBody(cornerRadius: nil, tint: theme.isWindowInactive ? nil : theme.tint, isInteractive: false, theme: theme)
-        rangeThumbBody.tintsPlainFill = false
         rangeLens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
         closeButton.onClose = { [weak self] in self?.onClose?() }
@@ -363,7 +359,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         addSubview(tabLens)
         addSubview(tabWordsOverlay)
 
-        rangeBarBody.onDraw = { [weak self] rect in self?.drawRangeOffscreenIfNeeded(in: rect) }
         addSubview(rangeBarBody)
         configureRangeViews()
         addSubview(rangeContainer)
@@ -372,38 +367,16 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
 
     private func configureRangeViews() {
         rangeContainer.wantsLayer = true
-        rangeThumbBody.wantsLayer = true
-
-        rangeLens.alphaValue = 0
-        rangeBrightMaskLayer.backgroundColor = NSColor.black.cgColor
-        rangeBrightMaskLayer.cornerRadius = 12
-        rangeBrightWordsView.wantsLayer = true
-        rangeBrightWordsView.layer?.mask = rangeBrightMaskLayer
-        rangeOverWordsView.wantsLayer = true
-        rangeOverWordsView.alphaValue = 0
         rangeWordsView.wantsLayer = true
-
-        rangeWordsView.onDraw = { [weak self] rect in self?.drawRangeWords(in: rect, color: self?.theme.glassInk ?? .labelColor, drawsHover: true) }
-        rangeOverWordsView.onDraw = { [weak self] rect in self?.drawRangeWords(in: rect, color: self?.theme.glassInk ?? .labelColor, drawsHover: false) }
-        rangeBrightWordsView.onDraw = { [weak self] rect in self?.drawRangeWords(in: rect, color: self?.theme.onTint ?? .white, drawsHover: false) }
-
-        for view in [rangeWordsView, rangeThumbBody, rangeLens, rangeOverWordsView, rangeBrightWordsView] as [NSView] {
-            rangeContainer.addSubview(view)
-        }
-        rangeLens.companions = (rangeThumbBody.layer.map { [$0] } ?? []) + [rangeBrightMaskLayer]
+        rangeWordsView.onDraw = { [weak self] rect in self?.drawRangeWords(in: rect) }
+        rangeContainer.addSubview(rangeLens)
+        rangeContainer.addSubview(rangeWordsView)
         updateRangeColors()
     }
 
     private func updateRangeColors() {
-        rangeThumbBody.theme = theme
-        rangeThumbBody.isFlat = theme.isWindowInactive
-        rangeThumbBody.tint = theme.isWindowInactive ? nil : theme.tint
-        rangeThumbBody.plainFill = theme.tint
-        rangeThumbBody.needsDisplay = true
         rangeBarBody.needsDisplay = true
-        for view in [rangeWordsView, rangeOverWordsView, rangeBrightWordsView] {
-            view.needsDisplay = true
-        }
+        rangeWordsView.needsDisplay = true
     }
 
     override public func viewDidChangeEffectiveAppearance() {
@@ -423,29 +396,18 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         syncGlassControls()
     }
 
-    private func syncRangeThumbCompanion(enabled: Bool) {
-        if enabled, let thumbLayer = rangeThumbBody.layer {
-            rangeLens.companions = [thumbLayer, rangeBrightMaskLayer]
-        } else {
-            rangeLens.companions = [rangeBrightMaskLayer]
-        }
-    }
-
     @discardableResult
     private func cancelRangeDragOnly() -> Bool {
         guard rangeDrag != nil || isRangeHeld else { return false }
         rangeDrag = nil
         rangeLivePlace = nil
         pressedPart = .none
+        isRangeHeld = false
         KeelPointer.cancelDrag = nil
-        syncRangeThumbCompanion(enabled: true)
-        setRangeHeld(false)
         if let selectedSeg = tabRow.rightSegments.first(where: \.isSelected),
            let selectedHit = rightSegmentHitRects.first(where: { $0.id == selectedSeg.id }) {
             let track = rangeTrackRect
             let localRect = selectedHit.rect.offsetBy(dx: -track.minX, dy: -track.minY)
-            rangeThumbBody.frame = localRect
-            rangeThumbBody.layoutSubtreeIfNeeded()
             rangeLens.put(.init(middle: localRect.midX, width: localRect.width), y: Self.rangeAir, height: localRect.height)
         }
         syncGlassControls()
@@ -648,13 +610,14 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         // 3. Tab Row (`y = 134..162`, plus `8 pt` bottom margin to `170`)
         tabHitRects.removeAll()
         rightSegmentHitRects.removeAll()
+        rightSegmentPieceRects.removeAll()
 
         guard tabRow.isVisible else { return }
         let rowTop = Self.titleBarHeight + Self.headHeight
         let tabFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
         let segmentFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-        let rightWidth = tabRow.rightControlKind == .none || tabRow.isRightControlHiddenKeepingPlace ? 0
-            : tabRow.rightSegments.reduce(12 + Self.rangeAir * 2) { $0 + segmentWidth($1.title, font: segmentFont) }
+        let rightWidth = tabRow.rightControlKind == .none ? 0
+            : tabRow.rightSegments.reduce(12 as CGFloat) { $0 + segmentWidth($1.title, font: segmentFont) }
 
         if tabRow.hasMultipleTabs, !tabRow.tabs.isEmpty {
             // `qp-tabs`: a capsule of 28 pt with tabs of one width, 3 pt between them.
@@ -678,20 +641,23 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             for seg in tabRow.rightSegments {
                 widths.append(segmentWidth(seg.title, font: segmentFont))
             }
-            let totalInnerW = widths.reduce(0, +)
-            let cellH = 28.0 - Self.rangeAir * 2.0
-            var cursorX = rightEdge - Self.rangeAir - totalInnerW
+            let totalW = widths.reduce(0, +)
+            let air = Self.rangeAir
+            var cursorX = rightEdge - totalW
             for (idx, seg) in tabRow.rightSegments.enumerated() {
                 let w = widths[idx]
-                let rect = CGRect(x: cursorX, y: rowTop + Self.rangeAir, width: w, height: cellH)
-                rightSegmentHitRects.append((seg.id, rect))
+                let piece = CGRect(x: cursorX, y: rowTop, width: w, height: Self.rangeTrackHeight)
+                rightSegmentPieceRects.append((seg.id, piece))
+                rightSegmentHitRects.append((seg.id, piece.insetBy(dx: air, dy: air)))
                 cursorX += w
             }
         }
     }
 
     private func segmentWidth(_ title: String, font: NSFont) -> CGFloat {
-        max(tabRow.rightSegments.count <= 2 ? 52 : 34, ceil(KeelTypography.measureSingleLine(title, font: font).width + 16))
+        let minPiece = KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: Self.rangeTrackHeight)
+        let preferredMin: CGFloat = tabRow.rightSegments.count <= 2 ? max(52, minPiece) : minPiece
+        return max(preferredMin, ceil(KeelTypography.measureSingleLine(title, font: font).width + 16 + Self.rangeAir * 2))
     }
 
     override public func layout() {
@@ -741,24 +707,17 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             lastSelectedTabId = nil
         }
 
-        // 3. Right segmented control (1D / 5D / 1M / 1Y or Payoff | Price): 28 pt glass capsule with 2 pt air
-        if tabRow.isVisible, let first = rightSegmentHitRects.first, let last = rightSegmentHitRects.last {
-            let track = first.rect.union(last.rect).insetBy(dx: -Self.rangeAir, dy: -Self.rangeAir)
+        // 3. Right segmented control (1D / 5D / 1M / 1Y or Payoff | Price): 28 pt glass capsule with neutral grey lens (`A152`)
+        if tabRow.isVisible, let first = rightSegmentPieceRects.first, let last = rightSegmentPieceRects.last {
+            let track = first.rect.union(last.rect)
             rangeBarBody.isHidden = false
             rangeContainer.isHidden = false
+            rangeLens.isHidden = false
+            rangeWordsView.isHidden = false
             if rangeBarBody.frame != track { rangeBarBody.frame = track }
             if rangeContainer.frame != track { rangeContainer.frame = track }
             let localBounds = rangeContainer.bounds
-            for view in [rangeWordsView, rangeOverWordsView, rangeBrightWordsView] where view.frame != localBounds {
-                view.frame = localBounds
-            }
-            let offscreen = OffscreenRenderer.isRenderingOffscreen
-            rangeWordsView.isHidden = offscreen
-            rangeThumbBody.isHidden = offscreen
-            rangeLens.isHidden = offscreen
-            rangeOverWordsView.isHidden = offscreen
-            rangeBrightWordsView.isHidden = offscreen
-            rangeBrightMaskLayer.cornerRadius = max(2, (localBounds.height - Self.rangeAir * 2) * 0.5)
+            if rangeWordsView.frame != localBounds { rangeWordsView.frame = localBounds }
 
             let ids = rightSegmentHitRects.map(\.id)
             if rangeDrag == nil,
@@ -767,16 +726,11 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                 let localRect = selectedHit.rect.offsetBy(dx: -track.minX, dy: -track.minY)
                 let target = KeelDropWay.Place(middle: localRect.midX, width: localRect.width)
                 let sameTrack = ids == lastRangeIds && lastRangeTrackFrame == track
-                syncRangeThumbCompanion(enabled: true)
                 if !sameTrack || lastSelectedRangeId == nil {
-                    rangeThumbBody.frame = localRect
-                    rangeThumbBody.layoutSubtreeIfNeeded()
                     rangeLens.put(target, y: Self.rangeAir, height: localRect.height)
                 } else if selectedSeg.id != lastSelectedRangeId {
                     let from = rangeLivePlace
                     rangeLivePlace = nil
-                    rangeThumbBody.frame = localRect
-                    rangeThumbBody.layoutSubtreeIfNeeded()
                     rangeLens.glide(to: target, from: from, low: Self.rangeAir, high: localBounds.width - Self.rangeAir)
                 }
                 lastRangeIds = ids
@@ -784,16 +738,13 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                 lastRangeTrackFrame = track
             }
             rangeBarBody.needsDisplay = true
-            rangeThumbBody.needsDisplay = true
-            for view in [rangeWordsView, rangeOverWordsView, rangeBrightWordsView] {
-                view.needsDisplay = true
-            }
+            rangeWordsView.needsDisplay = true
         } else {
             rangeBarBody.isHidden = true
             rangeContainer.isHidden = true
             rangeDrag = nil
             rangeLivePlace = nil
-            if isRangeHeld { setRangeHeld(false) }
+            isRangeHeld = false
             lastRangeIds = []
             lastSelectedRangeId = nil
             lastRangeTrackFrame = .zero
@@ -801,38 +752,12 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     }
 
     private var rangeTrackRect: CGRect {
-        guard let first = rightSegmentHitRects.first, let last = rightSegmentHitRects.last else { return .zero }
-        return first.rect.union(last.rect).insetBy(dx: -Self.rangeAir, dy: -Self.rangeAir)
+        guard let first = rightSegmentPieceRects.first, let last = rightSegmentPieceRects.last else { return .zero }
+        return first.rect.union(last.rect)
     }
 
     private func setRangeHeld(_ on: Bool) {
         isRangeHeld = on
-        let useGlass = !rangeLens.isPlain
-        let duration: CFTimeInterval = theme.reduceMotion ? 0 : (on ? 0.12 : 0.28)
-        let timing = CAMediaTimingFunction(name: on ? .easeOut : .easeInEaseOut)
-        func animate(_ layer: CALayer?, _ key: String, _ to: CGFloat) {
-            guard let layer else { return }
-            if duration > 0 {
-                let anim = CABasicAnimation(keyPath: key)
-                anim.fromValue = layer.presentation()?.value(forKeyPath: key) ?? layer.value(forKeyPath: key)
-                anim.toValue = to
-                anim.duration = duration
-                anim.timingFunction = timing
-                layer.setValue(to, forKeyPath: key)
-                layer.add(anim, forKey: key)
-            } else {
-                layer.removeAnimation(forKey: key)
-                layer.setValue(to, forKeyPath: key)
-            }
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        animate(rangeLens.layer, "opacity", on && useGlass ? 1 : 0)
-        animate(rangeThumbBody.layer, "opacity", on && useGlass ? 0 : 1)
-        animate(rangeBrightWordsView.layer, "opacity", on && useGlass ? 0 : 1)
-        animate(rangeWordsView.layer, "opacity", on && useGlass ? 0 : 1)
-        animate(rangeOverWordsView.layer, "opacity", on && useGlass ? 1 : 0)
-        CATransaction.commit()
         rangeWordsView.needsDisplay = true
     }
 
@@ -860,14 +785,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             place = KeelDropWay.Place(middle: clamped, width: width, height: heightScale)
         }
         rangeLivePlace = place
-        // Keep `rangeThumbBody` (an NSView) untouched while hidden under the glass lens; move it directly only when plain.
-        syncRangeThumbCompanion(enabled: false)
         rangeLens.hold(at: place)
-        if rangeLens.isPlain {
-            let cellH = max(4, rangeContainer.bounds.height - Self.rangeAir * 2)
-            rangeThumbBody.frame = CGRect(x: place.middle - place.width * 0.5, y: Self.rangeAir, width: place.width, height: cellH)
-            rangeThumbBody.layoutSubtreeIfNeeded()
-        }
     }
 
     // MARK: - Pointer & Title-Bar Drag / Double-Click (`PANEL.md` R2)
@@ -901,7 +819,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         for (id, rect) in tabHitRects where rect.contains(point) {
             return .tab(id)
         }
-        for (id, rect) in rightSegmentHitRects where rect.contains(point) {
+        for (id, rect) in rightSegmentPieceRects where rect.contains(point) {
             return .rightSegment(id)
         }
         return .none
@@ -985,7 +903,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             let dx = hitIdx == selectedIdx ? cells[selectedIdx].midX - localX : 0
             rangeDrag = (startX: pt.x, startIndex: selectedIdx, dx: dx, moved: false, isFar: false)
             KeelPointer.cancelDrag = { [weak self] in self?.cancelRangeDragOnly() ?? false }
-            syncRangeThumbCompanion(enabled: false)
             setRangeHeld(true)
             if hitIdx == selectedIdx, !rangeLens.isPlain, !theme.reduceMotion {
                 let home = cells[selectedIdx]
@@ -1043,9 +960,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                     let home = cells[min(drag.startIndex, cells.count - 1)]
                     let from = rangeLivePlace
                     rangeLivePlace = nil
-                    syncRangeThumbCompanion(enabled: true)
-                    rangeThumbBody.frame = home
-                    rangeThumbBody.layoutSubtreeIfNeeded()
                     rangeLens.glide(to: .init(middle: home.midX, width: home.width), from: from, low: Self.rangeAir, high: rangeContainer.bounds.width - Self.rangeAir)
                 } else if let live = rangeLivePlace,
                           let nearestIdx = cells.indices.min(by: { abs(cells[$0].midX - live.middle) < abs(cells[$1].midX - live.middle) }),
@@ -1054,22 +968,15 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                     let target = KeelDropWay.Place(middle: cells[nearestIdx].midX, width: cells[nearestIdx].width)
                     if chosenId == lastSelectedRangeId {
                         rangeLivePlace = nil
-                        syncRangeThumbCompanion(enabled: true)
-                        rangeThumbBody.frame = cells[nearestIdx]
-                        rangeThumbBody.layoutSubtreeIfNeeded()
                         rangeLens.glide(to: target, from: live, low: Self.rangeAir, high: rangeContainer.bounds.width - Self.rangeAir)
                     } else {
-                        syncRangeThumbCompanion(enabled: true)
                         chooseSegment(chosenId)
                     }
                 }
             } else if case .rightSegment(let segId) = nowHit, wasPressed == nowHit {
-                syncRangeThumbCompanion(enabled: true)
                 if segId == lastSelectedRangeId, let live = rangeLivePlace, drag.startIndex < cells.count {
                     let home = cells[drag.startIndex]
                     rangeLivePlace = nil
-                    rangeThumbBody.frame = home
-                    rangeThumbBody.layoutSubtreeIfNeeded()
                     rangeLens.glide(to: .init(middle: home.midX, width: home.width), from: live, low: Self.rangeAir, high: rangeContainer.bounds.width - Self.rangeAir)
                 } else {
                     chooseSegment(segId)
@@ -1077,12 +984,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             } else if let live = rangeLivePlace, drag.startIndex < cells.count {
                 let home = cells[drag.startIndex]
                 rangeLivePlace = nil
-                syncRangeThumbCompanion(enabled: true)
-                rangeThumbBody.frame = home
-                rangeThumbBody.layoutSubtreeIfNeeded()
                 rangeLens.glide(to: .init(middle: home.midX, width: home.width), from: live, low: Self.rangeAir, high: rangeContainer.bounds.width - Self.rangeAir)
-            } else {
-                syncRangeThumbCompanion(enabled: true)
             }
             setRangeHeld(false)
             needsDisplay = true
@@ -1541,39 +1443,29 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         }
     }
 
-    private func drawRangeOffscreenIfNeeded(in rect: CGRect) {
-        guard OffscreenRenderer.isRenderingOffscreen, rect.width > 0, rect.height > 0 else { return }
+    private func drawRangeWords(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
         let track = rangeTrackRect
         let font = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+        let ink = theme.glassInk
         for seg in tabRow.rightSegments {
             guard let hit = rightSegmentHitRects.first(where: { $0.id == seg.id }) else { continue }
             let local = hit.rect.offsetBy(dx: -track.minX, dy: -track.minY)
             let pillRadius = local.height * 0.5
-            if seg.isSelected {
-                KeelDrawing.fillRoundedRect(local, radius: pillRadius, color: theme.tint)
-                if let edge = theme.controlEdge {
-                    KeelDrawing.strokeRoundedRect(local, radius: pillRadius, color: edge)
+            if !theme.isWindowInactive, rangeDrag == nil || rangeLens.isPlain {
+                if pressedPart == .rightSegment(seg.id), rangeLens.isPlain {
+                    KeelDrawing.fillRoundedRect(local, radius: pillRadius, color: theme.glassPress)
+                } else if !seg.isSelected, !isRangeHeld, hoveredPart == .rightSegment(seg.id) {
+                    KeelDrawing.fillRoundedRect(local, radius: pillRadius, color: theme.glassHover)
                 }
-            } else if hoveredPart == .rightSegment(seg.id), !theme.isWindowInactive {
-                KeelDrawing.fillRoundedRect(local, radius: pillRadius, color: theme.glassHover)
             }
-            KeelTypography.drawSingleLine(
-                seg.title, in: local, font: font, color: seg.isSelected ? theme.onTint : theme.glassInk, alignment: .center
-            )
-        }
-    }
-
-    private func drawRangeWords(in rect: CGRect, color: NSColor, drawsHover: Bool) {
-        guard rect.width > 0, rect.height > 0 else { return }
-        let track = rangeTrackRect
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-        for seg in tabRow.rightSegments {
-            guard let hit = rightSegmentHitRects.first(where: { $0.id == seg.id }) else { continue }
-            let local = hit.rect.offsetBy(dx: -track.minX, dy: -track.minY)
-            if drawsHover, !seg.isSelected, !isRangeHeld, hoveredPart == .rightSegment(seg.id), !theme.isWindowInactive {
-                KeelDrawing.fillRoundedRect(local, radius: local.height * 0.5, color: theme.glassHover)
+            if seg.isSelected, !isRangeHeld, theme.increaseContrast, let edge = theme.controlEdge {
+                let insetRect = local.insetBy(dx: 0.5, dy: 0.5)
+                if !insetRect.isNull, insetRect.width > 0, insetRect.height > 0 {
+                    KeelDrawing.strokeRoundedRect(insetRect, radius: max(1, pillRadius - 0.5), color: edge)
+                }
             }
-            KeelTypography.drawSingleLine(seg.title, in: local, font: font, color: color, alignment: .center)
+            KeelTypography.drawSingleLine(seg.title, in: local, font: font, color: ink, alignment: .center)
         }
     }
 }

@@ -88,8 +88,8 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
     private var focusOverlay: ChartBarPaintView?
 
     fileprivate var ownGlassTint: NSColor? { nil }
-    fileprivate var isFullTintOwnGlass: Bool { false }
     fileprivate var stripActiveFill: NSColor? { nil }
+    fileprivate var drawsStripWithOwnOverlay: Bool { false }
 
     fileprivate init(title: String, role: NSAccessibility.Role, theme: KeelTheme) {
         self.title = title
@@ -242,19 +242,14 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
         let radius = rect.height * 0.5
         let showingPressed = (isPressed && isHovered) || isShowingOpen
         if isEnabled, !theme.isWindowInactive, isHovered || showingPressed {
-            let overlay: NSColor
-            if isFullTintOwnGlass {
-                overlay = showingPressed ? theme.glassPressOnTint : theme.glassGlowOnTint
-            } else {
-                overlay = showingPressed && glassBody?.isPlain == true ? theme.pressOverlay : theme.glassGlow
-            }
+            let overlay = showingPressed && glassBody?.isPlain == true ? theme.pressOverlay : theme.glassGlow
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: overlay)
         }
         drawFace(in: rect)
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        guard !usesOwnGlass, bounds.width > 0, bounds.height > 0 else { return }
+        guard !usesOwnGlass, !drawsStripWithOwnOverlay, bounds.width > 0, bounds.height > 0 else { return }
         let radius = bounds.height * 0.5
         let alpha: CGFloat = isEnabled ? 1 : 0.42
         if let fill = stripActiveFill {
@@ -263,9 +258,9 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
         let showingPressed = (isPressed && isHovered) || isShowingOpen
         if isEnabled, !theme.isWindowInactive {
             if showingPressed {
-                KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isFullTintOwnGlass ? theme.glassPressOnTint : theme.glassPress)
+                KeelDrawing.fillRoundedRect(bounds, radius: radius, color: theme.glassPress)
             } else if isHovered {
-                KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isFullTintOwnGlass ? theme.glassGlowOnTint : theme.glassGlow)
+                KeelDrawing.fillRoundedRect(bounds, radius: radius, color: theme.glassGlow)
             }
         }
         if let edge = theme.controlEdge, stripActiveFill != nil {
@@ -369,6 +364,8 @@ public final class TradeAlertCountHeaderButton: ChartBarControl {
 }
 
 /// `More`, `Indicators`, `Measure`, `Patterns`: a title and one chevron.
+/// When active inside the shared glass strip (for example an unpinned interval like `1h ▾`, or an active Measure / Patterns tool),
+/// it sits under the same neutral grey glass lens as a chosen segment with ordinary ink (`A152`).
 @MainActor
 public final class CompactToolbarPullDownButton: ChartBarControl {
     public var isTintedActive: Bool = false {
@@ -383,22 +380,105 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
         set { action = newValue }
     }
 
+    let activeLensHost = KeelGlassLens()
+    private var stripFaceOverlay: ChartBarPaintView?
+
     /// The Down arrow opens it too, as it opens every pull-down button of macOS.
     override fileprivate var pressingKeyCodes: Set<UInt16> { [49, 125] }
-    override fileprivate var ownGlassTint: NSColor? { isTintedActive ? theme.tint : nil }
-    override fileprivate var isFullTintOwnGlass: Bool { isTintedActive }
-    override fileprivate var stripActiveFill: NSColor? { isTintedActive ? theme.tint : nil }
+    override fileprivate var drawsStripWithOwnOverlay: Bool { !usesOwnGlass && isTintedActive }
 
     public convenience init(title: String, theme: KeelTheme = .default) {
         self.init(title: title, role: .popUpButton, theme: theme)
     }
 
+    private var lensInset: CGFloat {
+        let h = bounds.height > 0 ? bounds.height : ChartButtonLook.height
+        return KeelMetrics.segmentLensInset(forCapsuleHeight: h)
+    }
+
+    private var stripLensRect: CGRect {
+        let inset = lensInset
+        let rect = bounds.insetBy(dx: inset, dy: inset)
+        return rect.isNull ? .zero : rect
+    }
+
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: Self.width(of: title) + 30, height: ChartButtonLook.height)
+        let h = ChartButtonLook.height
+        return NSSize(
+            width: max(KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: h), Self.width(of: title) + 30),
+            height: h
+        )
+    }
+
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutStripLens()
+    }
+
+    override public func layout() {
+        super.layout()
+        layoutStripLens()
+    }
+
+    override fileprivate func syncGlassBody() {
+        super.syncGlassBody()
+        if !usesOwnGlass && isTintedActive {
+            if activeLensHost.superview !== self {
+                addSubview(activeLensHost)
+            }
+            if stripFaceOverlay == nil {
+                let overlay = ChartBarPaintView()
+                overlay.onDraw = { [weak self] rect in self?.drawStripLensFace(in: rect) }
+                addSubview(overlay)
+                stripFaceOverlay = overlay
+            }
+            activeLensHost.theme = theme
+            activeLensHost.isUsable = isEnabled
+            layoutStripLens()
+        } else {
+            activeLensHost.removeFromSuperview()
+            stripFaceOverlay?.removeFromSuperview()
+            stripFaceOverlay = nil
+        }
+        redrawFace()
+    }
+
+    override fileprivate func redrawFace() {
+        super.redrawFace()
+        stripFaceOverlay?.needsDisplay = true
+    }
+
+    private func layoutStripLens() {
+        guard !usesOwnGlass, isTintedActive, activeLensHost.superview === self else { return }
+        let lensRect = stripLensRect
+        if lensRect.width > 0, lensRect.height > 0 {
+            activeLensHost.put(KeelDropWay.Place(middle: lensRect.midX, width: lensRect.width), y: lensRect.minY, height: lensRect.height)
+        }
+        if let stripFaceOverlay, stripFaceOverlay.frame != bounds {
+            stripFaceOverlay.frame = bounds
+        }
+    }
+
+    private func drawStripLensFace(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let lensRect = stripLensRect
+        let lensRadius = lensRect.height * 0.5
+        let showingPressed = (isPressed && isHovered) || isShowingOpen
+        if isEnabled, !theme.isWindowInactive, showingPressed, lensRect.width > 0, lensRect.height > 0 {
+            KeelDrawing.fillRoundedRect(lensRect, radius: lensRadius, color: activeLensHost.isPlain ? theme.glassPress : theme.glassGlow)
+        }
+        if theme.increaseContrast, let edge = theme.controlEdge, lensRect.width > 1, lensRect.height > 1 {
+            let insetRect = lensRect.insetBy(dx: 0.5, dy: 0.5)
+            KeelDrawing.strokeRoundedRect(insetRect, radius: max(1, lensRadius - 0.5), color: isEnabled ? edge : edge.faded(by: 0.42))
+        }
+        drawFace(in: rect)
+        if window?.firstResponder === self, isEnabled {
+            KeelDrawing.drawFocusRing(rect, radius: rect.height * 0.5, color: theme.focusRing)
+        }
     }
 
     override fileprivate func drawFace(in rect: CGRect) {
-        let color = ink(isTintedActive ? theme.onTint : theme.glassInk)
+        let color = ink(theme.glassInk)
         KeelTypography.drawSingleLine(title, in: CGRect(x: 8, y: 0, width: max(0, rect.width - 28), height: rect.height), font: Self.font, color: color)
         let chevron = NSBezierPath()
         chevron.move(to: CGPoint(x: rect.maxX - 16, y: rect.midY - 2))
@@ -453,8 +533,8 @@ public final class CompactToolbarToggleButton: ChartBarControl {
     }
 }
 
-/// The strip of pinned intervals (`.seg.sm.ch-pins`): a capsule glass bar with a tinted glass capsule (2 pt air, white words)
-/// under the chosen time frame at rest, becoming a clear glass lens while held or dragged (`A142`).
+/// The strip of pinned intervals (`.seg.sm.ch-pins`): a capsule glass bar with a neutral grey glass lens (`KeelGlassLens`)
+/// under the chosen time frame, matching `KeelTabBar` and `KeelSegmentedControl` (`A152`).
 @MainActor
 public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     public var chips: [ChartPinnedChipDisplayItem] = [] {
@@ -495,12 +575,8 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     }
 
     let bar: KeelGlassBody
-    let selectedBody: KeelGlassBody
     let lens: KeelGlassLens
     private let wordsView = ChartBarPaintView()
-    private let overView = ChartBarPaintView()
-    private let brightView = ChartBarPaintView()
-    private let openingLayer = CALayer()
     private let focusView = ChartBarPaintView()
     private var hoveredIndex: Int?
     private var pressedIndex: Int?
@@ -510,39 +586,25 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     private var lastRowMetrics: (y: CGFloat, height: CGFloat) = (0, 0)
     private var trackingAreaRef: NSTrackingArea?
 
-    private static let inset: CGFloat = 2
     private static let focusPad: CGFloat = 6
 
     public init(theme: KeelTheme = .default) {
         self.theme = theme
         self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
-        self.selectedBody = KeelGlassBody(cornerRadius: nil, tint: theme.tint, isInteractive: false, theme: theme)
         self.lens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
         wantsLayer = true
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
         bar.plainFill = plainGlassBarFill()
-        selectedBody.tintsPlainFill = false
         syncGlassBodies()
 
-        openingLayer.backgroundColor = NSColor.black.cgColor
-        brightView.layer?.mask = openingLayer
-
-        wordsView.onDraw = { [weak self] _ in self?.drawWords(bright: false) }
-        overView.onDraw = { [weak self] _ in self?.drawWords(bright: false) }
-        brightView.onDraw = { [weak self] _ in self?.drawWords(bright: true) }
+        wordsView.onDraw = { [weak self] _ in self?.drawWords() }
         focusView.onDraw = { [weak self] _ in self?.drawFocusRing() }
 
-        for view in [bar, wordsView, selectedBody, lens, overView, brightView, focusView] as [NSView] {
+        for view in [bar, lens, wordsView, focusView] as [NSView] {
             addSubview(view)
         }
-        lens.companions = [selectedBody.layer, openingLayer].compactMap(\.self)
-        lens.onSettleFrame = { [weak self] box in
-            guard let self else { return }
-            if self.selectedBody.frame != box { self.selectedBody.frame = box }
-        }
-        applyHoldOpacity(held: false, animated: false)
         KeelPressEnd.watch(self) { [weak self] clearHover in
             guard let self else { return }
             _ = self.cancelGrip()
@@ -560,37 +622,38 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
 
     private static let font = KeelTypography.systemFont(ofSize: ChartButtonLook.fontSize, weight: .regular, tabularDigits: true)
 
+    private var capsuleHeight: CGFloat {
+        bounds.height > 0 ? bounds.height : ChartButtonLook.height
+    }
+
+    private var lensInset: CGFloat {
+        KeelMetrics.segmentLensInset(forCapsuleHeight: capsuleHeight)
+    }
+
     private func syncGlassBodies() {
         bar.theme = theme
         bar.tint = theme.glassBar
-        selectedBody.theme = theme
-        selectedBody.isFlat = theme.isWindowInactive
-        selectedBody.tint = theme.isWindowInactive ? nil : theme.tint
-        selectedBody.plainFill = theme.isWindowInactive ? theme.selectedRowUnfocused : theme.tint
-    }
-
-    private func syncLensCompanions() {
-        let desired: [CALayer] = [selectedBody.layer, openingLayer].compactMap(\.self)
-        if lens.companions.count != desired.count || zip(lens.companions, desired).contains(where: { $0 !== $1 }) {
-            lens.companions = desired
-        }
     }
 
     private func redrawAll() {
         wordsView.needsDisplay = true
-        overView.needsDisplay = true
-        brightView.needsDisplay = true
         focusView.needsDisplay = true
     }
 
-    private func chipRects() -> [CGRect] {
-        var x = Self.inset
-        let h = max(1, ChartButtonLook.height - Self.inset * 2)
+    private func pieceRects() -> [CGRect] {
+        let h = capsuleHeight
+        let minWidth = KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: h)
+        var x: CGFloat = 0
         return chips.map { chip in
-            let width = max(26, exactWidth(of: chip.shortLabel, font: Self.font) + 2 * ChartButtonLook.padding)
+            let width = max(minWidth, exactWidth(of: chip.shortLabel, font: Self.font) + 2 * ChartButtonLook.padding)
             defer { x += width }
-            return CGRect(x: x, y: Self.inset, width: width, height: h)
+            return CGRect(x: x, y: 0, width: width, height: h)
         }
+    }
+
+    private func chipRects() -> [CGRect] {
+        let inset = lensInset
+        return pieceRects().map { $0.insetBy(dx: inset, dy: inset) }
     }
 
     private var selectedIndex: Int? {
@@ -599,7 +662,7 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
 
     private func chipIndex(at point: CGPoint) -> Int? {
         guard bounds.contains(point) else { return nil }
-        return chipRects().firstIndex { $0.insetBy(dx: 0, dy: -Self.inset).contains(point) }
+        return pieceRects().firstIndex { $0.contains(point) }
     }
 
     private func chipIndex(at event: NSEvent) -> Int? {
@@ -611,7 +674,7 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     }
 
     override public func accessibilityChildren() -> [Any]? {
-        zip(chips, chipRects()).map { chip, rect in
+        zip(chips, pieceRects()).map { chip, rect in
             KeelChoiceElement.make(label: chip.tooltip, rect: rect, in: self, isSelected: chip.isSelected) { [weak self] in
                 guard chip.isAvailable else { return }
                 self?.onSelectInterval?(chip.id)
@@ -620,8 +683,10 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     }
 
     override public var intrinsicContentSize: NSSize {
-        let contentRight = chipRects().last?.maxX ?? Self.inset
-        return NSSize(width: max(26, contentRight + Self.inset), height: ChartButtonLook.height)
+        let h = ChartButtonLook.height
+        let minWidth = KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: h)
+        let contentRight = pieceRects().last?.maxX ?? minWidth
+        return NSSize(width: max(minWidth, contentRight), height: h)
     }
 
     override public var acceptsFirstResponder: Bool { !chips.isEmpty && !isBeingClicked }
@@ -641,50 +706,13 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
         needsLayout = true
     }
 
-    private func applyHoldOpacity(held: Bool, animated: Bool) {
-        isHeld = held
-        let showGlass = held && !lens.isPlain
-        let duration: CFTimeInterval = (!animated || theme.reduceMotion || window == nil) ? 0 : (held ? 0.12 : 0.28)
-        let timing = CAMediaTimingFunction(name: held ? .easeOut : .easeInEaseOut)
-
-        func set(_ layer: CALayer?, key: String, to value: CGFloat) {
-            guard let layer else { return }
-            if duration > 0 {
-                let anim = CABasicAnimation(keyPath: key)
-                anim.fromValue = layer.presentation()?.value(forKeyPath: key) ?? layer.value(forKeyPath: key)
-                anim.duration = duration
-                anim.timingFunction = timing
-                layer.setValue(value, forKeyPath: key)
-                layer.add(anim, forKey: key)
-            } else {
-                layer.removeAnimation(forKey: key)
-                layer.setValue(value, forKeyPath: key)
-            }
-        }
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        set(lens.layer, key: "opacity", to: showGlass ? 1 : 0)
-        set(selectedBody.layer, key: "opacity", to: showGlass ? 0 : 1)
-        set(brightView.layer, key: "opacity", to: showGlass ? 0 : 1)
-        set(wordsView.layer, key: "opacity", to: showGlass ? 0 : 1)
-        set(overView.layer, key: "opacity", to: showGlass ? 1 : 0)
-        CATransaction.commit()
-        lens.alphaValue = showGlass ? 1 : 0
-        selectedBody.alphaValue = showGlass ? 0 : 1
-        brightView.alphaValue = showGlass ? 0 : 1
-        wordsView.alphaValue = showGlass ? 0 : 1
-        overView.alphaValue = showGlass ? 1 : 0
-        redrawAll()
-    }
-
     @discardableResult
     private func cancelGrip() -> Bool {
         guard grip != nil || isHeld || pressedIndex != nil else { return false }
         grip = nil
         pressedIndex = nil
+        isHeld = false
         KeelPointer.cancelDrag = nil
-        applyHoldOpacity(held: false, animated: false)
         syncLens(glide: false)
         redrawAll()
         return true
@@ -703,40 +731,27 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
 
     override public func viewWillDraw() {
         super.viewWillDraw()
-        let plainDraw = OffscreenRenderer.isRenderingOffscreen || window == nil
-        brightView.layer?.mask = plainDraw ? nil : openingLayer
         if !hasPlacedLens, !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen, bounds.width > 0, !chips.isEmpty {
             syncLens(glide: false)
             hasPlacedLens = true
         }
     }
 
-    private func syncOpeningRadius(height: CGFloat) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        openingLayer.cornerRadius = max(2, height * 0.5)
-        CATransaction.commit()
-    }
-
     private func layoutParts() {
-        syncLensCompanions()
-        let validBounds = !bounds.isNull && bounds.width > Self.inset * 2 && bounds.height > Self.inset * 2
+        let inset = lensInset
+        let validBounds = !bounds.isNull && bounds.width > inset * 2 && bounds.height > inset * 2
         let barFrame = validBounds ? bounds : .zero
         if bar.frame != barFrame { bar.frame = barFrame }
-        for view in [wordsView, overView, brightView] {
-            if view.frame != bounds { view.frame = bounds }
-        }
+        if wordsView.frame != bounds { wordsView.frame = bounds }
         let focusFrame = validBounds ? bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad) : .zero
         if focusView.frame != focusFrame { focusView.frame = focusFrame }
 
         let rects = chipRects()
         guard validBounds, let selIdx = selectedIndex, rects.indices.contains(selIdx) else {
             lens.isHidden = (grip == nil)
-            selectedBody.isHidden = true
             return
         }
         lens.isHidden = false
-        selectedBody.isHidden = false
         let target = rects[selIdx]
         let place = KeelDropWay.Place(middle: target.midX, width: target.width)
         let rowChanged = abs(lastRowMetrics.y - target.minY) > 0.25 || abs(lastRowMetrics.height - target.height) > 0.25
@@ -744,7 +759,6 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
         if grip == nil, (!hasPlacedLens || rowChanged || placeChanged) {
             lastRowMetrics = (target.minY, target.height)
             lens.put(place, y: target.minY, height: target.height)
-            syncOpeningRadius(height: target.height)
             if !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
                 hasPlacedLens = true
             }
@@ -752,15 +766,14 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     }
 
     private func syncLens(glide shouldGlide: Bool) {
+        let inset = lensInset
         let rects = chipRects()
-        guard bounds.width > Self.inset * 2, bounds.height > Self.inset * 2,
+        guard bounds.width > inset * 2, bounds.height > inset * 2,
               let selIdx = selectedIndex, rects.indices.contains(selIdx) else {
             lens.isHidden = (grip == nil)
-            selectedBody.isHidden = true
             return
         }
         lens.isHidden = false
-        selectedBody.isHidden = false
         let target = rects[selIdx]
         let place = KeelDropWay.Place(middle: target.midX, width: target.width)
         let rowChanged = abs(lastRowMetrics.y - target.minY) > 0.25 || abs(lastRowMetrics.height - target.height) > 0.25
@@ -773,7 +786,6 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
                 hasPlacedLens = true
             }
         }
-        syncOpeningRadius(height: target.height)
     }
 
     /// The arrows go to the interval beside the chosen one, over those that IB does not have.
@@ -827,13 +839,13 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
         let pt = convert(event.locationInWindow, from: nil)
         guard let idx = chipIndex(at: pt), chips.indices.contains(idx), chips[idx].isAvailable else { return }
         pressedIndex = idx
+        isHeld = true
         setHovered(idx)
         let onCurrent = (idx == selectedIndex)
         let offset = onCurrent ? rects[idx].midX - pt.x : 0
         grip = Grip(pressedIndex: idx, startX: pt.x, offset: offset, moved: false, isFar: false)
         KeelPointer.cancelDrag = { [weak self] in self?.cancelGrip() ?? false }
         lens.isHidden = false
-        applyHoldOpacity(held: true, animated: true)
         if !lens.isPlain {
             let target = KeelDropWay.Place(middle: rects[idx].midX, width: rects[idx].width + swell.width, height: swell.height)
             if onCurrent || selectedIndex == nil {
@@ -879,10 +891,12 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     override public func mouseUp(with event: NSEvent) {
         guard let g = grip else {
             pressedIndex = nil
+            isHeld = false
             return
         }
         grip = nil
         pressedIndex = nil
+        isHeld = false
         KeelPointer.cancelDrag = nil
         let rects = chipRects()
         let pt = convert(event.locationInWindow, from: nil)
@@ -903,49 +917,38 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
         if let chosenIndex, chips.indices.contains(chosenIndex), chips[chosenIndex].isAvailable {
             let target = rects[chosenIndex]
             lens.isHidden = false
-            selectedBody.isHidden = false
             lens.glide(to: KeelDropWay.Place(middle: target.midX, width: target.width), low: rects[0].minX, high: rects.last!.maxX)
             hasPlacedLens = true
-            applyHoldOpacity(held: false, animated: true)
             onSelectInterval?(chips[chosenIndex].id)
         } else {
             syncLens(glide: true)
-            applyHoldOpacity(held: false, animated: true)
         }
         redrawAll()
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        // Bar, selected capsule, lens, words, and focus ring draw in their own layered subviews.
+        // Bar, lens, words, and focus ring draw in their own layered subviews.
     }
 
-    private func drawWords(bright: Bool) {
+    private func drawWords() {
         let rects = chipRects()
         guard !rects.isEmpty else { return }
-        if bright, OffscreenRenderer.isRenderingOffscreen || window == nil {
-            guard let selIdx = selectedIndex, rects.indices.contains(selIdx) else { return }
-            let target = rects[selIdx]
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(roundedRect: target, xRadius: target.height * 0.5, yRadius: target.height * 0.5).addClip()
-            drawChipLabels(rects: rects, bright: true)
-            NSGraphicsContext.restoreGraphicsState()
-            return
-        }
-        drawChipLabels(rects: rects, bright: bright)
-    }
-
-    private func drawChipLabels(rects: [CGRect], bright: Bool) {
         for (index, (chip, rect)) in zip(chips, rects).enumerated() {
             let radius = rect.height * 0.5
-            if !bright, !chip.isSelected, grip == nil || lens.isPlain, chip.isAvailable {
+            if !theme.isWindowInactive, grip == nil || lens.isPlain, chip.isAvailable {
                 if pressedIndex == index, lens.isPlain {
                     KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.glassPress)
-                } else if hoveredIndex == index, !isHeld {
+                } else if hoveredIndex == index, !chip.isSelected, !isHeld {
                     KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.glassHover)
                 }
             }
-            let ink = bright ? theme.onTint : theme.glassInk
-            let color = chip.isAvailable ? ink : theme.faint
+            if chip.isSelected, !isHeld, theme.increaseContrast, let edge = theme.controlEdge {
+                let insetRect = rect.insetBy(dx: 0.5, dy: 0.5)
+                if !insetRect.isNull, insetRect.width > 0, insetRect.height > 0 {
+                    KeelDrawing.strokeRoundedRect(insetRect, radius: max(1, radius - 0.5), color: edge)
+                }
+            }
+            let color = chip.isAvailable ? theme.glassInk : theme.faint
             KeelTypography.drawSingleLine(chip.shortLabel, in: rect, font: Self.font, color: color, alignment: .center)
         }
     }

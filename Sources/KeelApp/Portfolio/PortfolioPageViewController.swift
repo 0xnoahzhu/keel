@@ -122,6 +122,9 @@ public final class PortfolioPageViewController: NSViewController {
         surfaceView.addSubview(galleryView)
         surfaceView.addSubview(messageView)
         messageView.onSelectTab = { [store] in store.selectPortfolioTab($0) }
+        tableView.onToolsBarYChanged = { [weak self] in self?.placeTools() }
+        galleryView.onToolsBarYChanged = { [weak self] in self?.placeTools() }
+        messageView.onToolsBarYChanged = { [weak self] in self?.placeTools() }
         surfaceView.addSubview(tools)
         surfaceView.onLayout = { [weak self] in
             self?.layoutPortfolioSurface()
@@ -794,7 +797,6 @@ public final class PortfolioPageViewController: NSViewController {
             width: bounds.width,
             height: max(80, bounds.height - yCursor)
         )
-        tools.place(endingAt: bounds.width - 24, y: yCursor)
         tableView.roomForTools = tools.room
         galleryView.roomForTools = tools.room
         messageView.roomForTools = tools.room
@@ -803,9 +805,25 @@ public final class PortfolioPageViewController: NSViewController {
         messageView.frame = contentRect
         tableView.layoutSubtreeIfNeeded()
         galleryView.layoutSubtreeIfNeeded()
+        messageView.layoutSubtreeIfNeeded()
+        placeTools()
         accountSummaryView.layoutSubtreeIfNeeded()
 
         syncPopoverAndMenuOverlays()
+    }
+
+    private func placeTools() {
+        let bounds = surfaceView.bounds
+        guard bounds.width > 0 else { return }
+        let activeBarY: CGFloat
+        if !messageView.isHidden {
+            activeBarY = messageView.toolsBarY
+        } else if !galleryView.isHidden {
+            activeBarY = galleryView.toolsBarY
+        } else {
+            activeBarY = tableView.toolsBarY
+        }
+        tools.place(endingAt: bounds.width - 24, y: tableView.frame.minY + activeBarY)
     }
 
     public static func overlayHostView(for view: NSView, windowContentView: NSView? = nil) -> NSView {

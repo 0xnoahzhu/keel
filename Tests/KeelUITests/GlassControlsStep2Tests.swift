@@ -177,15 +177,15 @@ struct GlassControlsStep2Tests {
 
         let rects = seg.cellRects()
         #expect(rects.count == 3)
-        #expect(seg.lens.alphaValue == 0)
+        #expect(seg.lens.alphaValue == 1 && !seg.lens.isHidden)
         #expect(!seg.lens.isPlain)
 
-        // Press on segment 1 does NOT choose yet; lens becomes visible while held.
+        // Press on segment 1 does NOT choose yet; neutral grey glass lens remains visible while held.
         let p1 = CGPoint(x: rects[1].midX, y: rects[1].midY)
         seg.mouseDown(with: try mouseEvent(.leftMouseDown, at: p1, in: seg, window: window))
         #expect(seg.selectedId == "all")
         #expect(picked.isEmpty)
-        #expect(seg.lens.alphaValue > 0.9)
+        #expect(seg.isHeld && seg.lens.alphaValue > 0.9)
 
         // Drag to segment 2 and release -> chooses "options".
         let p2 = CGPoint(x: rects[2].midX, y: rects[2].midY)
@@ -194,7 +194,7 @@ struct GlassControlsStep2Tests {
         seg.mouseUp(with: try mouseEvent(.leftMouseUp, at: p2, in: seg, window: window))
         #expect(seg.selectedId == "options")
         #expect(picked == ["options"])
-        #expect(seg.lens.alphaValue == 0)
+        #expect(!seg.isHeld && seg.lens.alphaValue == 1 && !seg.lens.isHidden)
 
         // Drag from segment 2 to segment 0, then release 40 pt above (> 32 pt) -> returns home, nothing changes.
         seg.mouseDown(with: try mouseEvent(.leftMouseDown, at: p2, in: seg, window: window))
@@ -216,16 +216,16 @@ struct GlassControlsStep2Tests {
         #expect(seg.selectedId == "stocks")
         #expect(picked == ["options", "stocks"])
 
-        // Live on popovers (A142); plain when disabled, reduceTransparency, increaseContrast.
+        // Live on popovers (A142); plain when disabled, reduceTransparency, increaseContrast (A152 neutral grey lens).
         seg.isEnabled = false
-        #expect(seg.glassBar.isPlain && seg.selectedBody.isPlain)
+        #expect(seg.glassBar.isPlain && seg.lens.isPlain)
         seg.isEnabled = true
         seg.theme = KeelTheme.default.onGlass
-        #expect(!seg.glassBar.isPlain && !seg.selectedBody.isPlain && !seg.lens.isPlain)
+        #expect(!seg.glassBar.isPlain && !seg.lens.isPlain)
         seg.theme = KeelTheme(reduceTransparency: true)
-        #expect(seg.glassBar.isPlain && seg.selectedBody.isPlain && seg.lens.isPlain)
+        #expect(seg.glassBar.isPlain && seg.lens.isPlain)
         seg.theme = KeelTheme(increaseContrast: true)
-        #expect(seg.glassBar.isPlain && seg.selectedBody.isPlain && seg.lens.isPlain)
+        #expect(seg.glassBar.isPlain && seg.lens.isPlain)
     }
 
     // MARK: - KeelSwitch

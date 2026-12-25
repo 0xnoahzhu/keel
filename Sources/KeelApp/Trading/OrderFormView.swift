@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import KeelCore
 import KeelDomain
 import KeelStorage
@@ -78,11 +79,77 @@ enum OrderCoverageBarRenderer {
         KeelDrawing.fillRoundedRect(CGRect(x: x, y: rect.minY, width: width, height: rect.height), radius: 2, color: theme.accent)
     }
 
-    /// Total height consumed by `drawLarge` (`13 pt` Now label + `16 pt` bar + `3 pt` gap + `13 pt` ticks = `45 pt`).
-    static let largeBarTotalHeight: CGFloat = 45
-    static let largeBarHeight: CGFloat = 16
+    /// Bar geometry at `width`: `22 pt` high (corners `5`, gap `1`) below `800 pt`, and `26 pt` high (corners `6`, gap `2`) at `800 pt` or wider (`A152`).
+    static let wideThreshold: CGFloat = 800
 
-    /// Draws the large `16 pt` bar of a trade date with the names of its sessions, the `"Now"` needle and the ticks below it (`8 PM`, `4 AM`, `9:30`, `4 PM`, `8 PM`).
+    struct BarMetrics: Equatable {
+        let barTop: CGFloat
+        let barHeight: CGFloat
+        let cornerRadius: CGFloat
+        let segmentGap: CGFloat
+        let inkGap: CGFloat
+        let totalHeight: CGFloat
+    }
+
+    static func barMetrics(forWidth width: CGFloat) -> BarMetrics {
+        if width >= wideThreshold {
+            return BarMetrics(barTop: 19, barHeight: 26, cornerRadius: 6, segmentGap: 2, inkGap: 7.0, totalHeight: 64)
+        }
+        return BarMetrics(barTop: 18, barHeight: 22, cornerRadius: 5, segmentGap: 1, inkGap: 6.5, totalHeight: 58)
+    }
+
+    static func largeBarTotalHeight(forWidth width: CGFloat) -> CGFloat {
+        barMetrics(forWidth: width).totalHeight
+    }
+
+    /// Default height of `drawLarge` at standard (`< 800 pt`) width.
+    static var largeBarTotalHeight: CGFloat { largeBarTotalHeight(forWidth: 272) }
+    static var largeBarHeight: CGFloat { barMetrics(forWidth: 272).barHeight }
+
+    /// Measured CoreText line and exact glyph ink bounds (relative to baseline, CoreText Y-up coordinates).
+    private struct MeasuredInkLine {
+        let line: CTLine
+        let glyphBounds: CGRect
+        let width: CGFloat
+    }
+
+    private static func measureInkLine(_ text: String, font: NSFont, color: NSColor) -> MeasuredInkLine {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        var glyphBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let typoWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        if glyphBounds.isEmpty {
+            glyphBounds = CGRect(x: 0, y: 0, width: typoWidth, height: font.capHeight)
+        }
+        return MeasuredInkLine(line: line, glyphBounds: glyphBounds, width: typoWidth)
+    }
+
+    private static func drawInkLine(
+        _ text: String,
+        measured: MeasuredInkLine,
+        atBaselineOrigin origin: CGPoint,
+        availableWidth: CGFloat,
+        in ctx: CGContext
+    ) {
+        ctx.saveGState()
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        ctx.textPosition = origin
+        CTLineDraw(measured.line, ctx)
+        ctx.restoreGState()
+        DrawnTextRecorder.note(DrawnText(
+            text: text,
+            availableSize: CGSize(width: availableWidth, height: max(12, ceil(measured.glyphBounds.height))),
+            neededSize: CGSize(width: measured.width, height: ceil(measured.glyphBounds.height)),
+            isWrapped: false
+        ))
+    }
+
+    /// Draws the large bar of a trade date with three lines of text at one rhythm (`A152`):
+    /// `"Now"` (`11 pt` semibold) above, bar (`22 pt` / `26 pt` wide) with centered `11 pt` session names, `2 × 7 pt` pin
+    /// standing `3 pt` above the upper edge, and `11 pt` tabular times below at the exact same ink distance as `"Now"`.
     static func drawLarge(
         _ bar: TicketCoverageBar,
         in rect: CGRect,
@@ -90,78 +157,145 @@ enum OrderCoverageBarRenderer {
     ) {
         guard rect.width > 12, !bar.segments.isEmpty else { return }
 
-        let barRect = CGRect(x: rect.minX, y: rect.minY + 13, width: rect.width, height: largeBarHeight)
+        let bar = laidOut(bar, width: rect.width)
+        let m = barMetrics(forWidth: rect.width)
+        let barRect = CGRect(x: rect.minX, y: rect.minY + m.barTop, width: rect.width, height: m.barHeight)
+        let names = placedNames(bar, width: barRect.width)
+        var nameBySegment: [Int: PlacedName] = [:]
+        for name in names { nameBySegment[name.segmentIndex] = name }
 
         for (idx, seg) in bar.segments.enumerated() {
             let isLast = (idx == bar.segments.count - 1)
             let x0 = barRect.minX + CGFloat(seg.from) * barRect.width
-            let x1 = barRect.minX + CGFloat(seg.to) * barRect.width - (isLast ? 0 : 1.5)
+            let x1 = barRect.minX + CGFloat(seg.to) * barRect.width - (isLast ? 0 : m.segmentGap)
             let segRect = CGRect(x: x0, y: barRect.minY, width: max(1, x1 - x0), height: barRect.height)
 
             NSGraphicsContext.saveGraphicsState()
             if seg.kind == .weekend { clipToCut(of: segRect) }
             if seg.kind == .closed {
-                // Nothing trades: an empty frame, with its name.
-                KeelDrawing.strokeRoundedRect(segRect, radius: 3, lineWidth: 1.0, color: theme.text.withAlphaComponent(0.16))
+                // Closed hour without a session: a thin 1 pt line through the middle, broken cleanly around any centered label (`hours.css`).
+                let lineY = (segRect.midY - 0.5).rounded()
+                let lineColor = theme.text.withAlphaComponent(0.30)
+                lineColor.setFill()
+                if let name = nameBySegment[idx] {
+                    let gapPad: CGFloat = 4
+                    let leftEnd = barRect.minX + name.x - gapPad
+                    let rightStart = barRect.minX + name.x + name.width + gapPad
+                    if leftEnd - segRect.minX >= 2 {
+                        CGRect(x: segRect.minX, y: lineY, width: leftEnd - segRect.minX, height: 1).fill(using: .sourceOver)
+                    }
+                    if segRect.maxX - rightStart >= 2 {
+                        CGRect(x: rightStart, y: lineY, width: segRect.maxX - rightStart, height: 1).fill(using: .sourceOver)
+                    }
+                } else {
+                    CGRect(x: segRect.minX, y: lineY, width: segRect.width, height: 1).fill(using: .sourceOver)
+                }
             } else if seg.isCovered {
-                KeelDrawing.fillRoundedRect(segRect, radius: 3, color: theme.accent)
+                KeelDrawing.fillRoundedRect(segRect, radius: m.cornerRadius, color: theme.accent)
             } else {
-                KeelDrawing.fillRoundedRect(segRect, radius: 3, color: theme.text.withAlphaComponent(0.08))
+                KeelDrawing.fillRoundedRect(segRect, radius: m.cornerRadius, color: theme.text.withAlphaComponent(0.08))
                 KeelDrawing.strokeRoundedRect(
                     segRect,
-                    radius: 3,
+                    radius: m.cornerRadius,
                     lineWidth: 1.0,
                     color: theme.text.withAlphaComponent(0.26)
                 )
             }
             NSGraphicsContext.restoreGraphicsState()
         }
-        for name in placedNames(bar, width: barRect.width) {
-            KeelTypography.drawSingleLine(
-                name.label,
-                in: CGRect(x: barRect.minX + name.x, y: barRect.minY, width: name.width + 1, height: barRect.height),
-                font: name.font,
-                color: name.isCovered ? theme.onAccent : theme.muted,
-                alignment: .left
-            )
+
+        if let ctx = NSGraphicsContext.current?.cgContext {
+            let nameFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+            let capBounds = measureInkLine("H", font: nameFont, color: theme.text).glyphBounds
+            let latinInkMid = (capBounds.minY + capBounds.maxY) * 0.5
+
+            for name in names {
+                let fg = name.isCovered ? theme.onAccent : theme.muted
+                let measured = measureInkLine(name.label, font: name.font, color: fg)
+                let isCJK = name.label.unicodeScalars.contains { $0.value >= 0x2E80 }
+                let inkMid = isCJK ? (measured.glyphBounds.minY + measured.glyphBounds.maxY) * 0.5 : latinInkMid
+                let baselineY = barRect.midY + inkMid
+                let drawX = barRect.minX + name.x + (name.width - measured.width) * 0.5
+                drawInkLine(
+                    name.label,
+                    measured: measured,
+                    atBaselineOrigin: CGPoint(x: drawX, y: baselineY),
+                    availableWidth: max(name.width, measured.width),
+                    in: ctx
+                )
+            }
         }
 
         drawAuction(of: bar, in: barRect, theme: theme)
         if let now = bar.nowPosition, now.isFinite {
             let clamped = min(1.0, max(0.0, CGFloat(now)))
             let nx = barRect.minX + clamped * barRect.width
-            let needle = CGRect(x: nx - 1.0, y: barRect.minY - 3.0, width: 2.0, height: barRect.height + 6.0)
-            KeelDrawing.fillRoundedRect(needle.insetBy(dx: -0.75, dy: -0.5), radius: 1.2, color: theme.panel)
-            KeelDrawing.fillRoundedRect(needle, radius: 1.0, color: theme.text)
+            // Pin of now: 2 pt wide, 7 pt high, standing 3 pt above the upper edge of the bar (`4 pt` inside).
+            let pin = CGRect(x: nx - 1.0, y: barRect.minY - 3.0, width: 2.0, height: 7.0)
+            KeelDrawing.fillRoundedRect(pin.insetBy(dx: -0.75, dy: -0.5), radius: 1.2, color: theme.panel.withAlphaComponent(0.85))
+            KeelDrawing.fillRoundedRect(pin, radius: 1.0, color: theme.text)
 
-            if !bar.nowLabel.isEmpty {
-                let nowFont = KeelTypography.systemFont(ofSize: 9.5, weight: .semibold, tabularDigits: false)
-                let tw = KeelTypography.measureSingleLine(bar.nowLabel, font: nowFont).width + 4
-                let tx = min(max(rect.minX, nx - tw * 0.5), max(rect.minX, rect.maxX - tw))
-                KeelTypography.drawSingleLine(
+            if !bar.nowLabel.isEmpty, let ctx = NSGraphicsContext.current?.cgContext {
+                let nowFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+                let measured = measureInkLine(bar.nowLabel, font: nowFont, color: theme.text)
+                let tx = min(max(rect.minX, nx - measured.width * 0.5), max(rect.minX, rect.maxX - measured.width))
+                let nowBaselineY = (barRect.minY - m.inkGap) + measured.glyphBounds.minY
+                drawInkLine(
                     bar.nowLabel,
-                    in: CGRect(x: tx, y: rect.minY, width: tw, height: 12),
-                    font: nowFont,
-                    color: theme.text,
-                    alignment: .center
+                    measured: measured,
+                    atBaselineOrigin: CGPoint(x: tx, y: nowBaselineY),
+                    availableWidth: max(measured.width, rect.width),
+                    in: ctx
                 )
             }
         }
 
-        let tickFont = KeelTypography.systemFont(ofSize: 9.5, weight: .regular, tabularDigits: true)
-        for tick in placedTicks(bar.ticks, over: bar.segments.map(\.kind), width: barRect.width, font: tickFont) {
-            KeelTypography.drawSingleLine(
-                tick.label,
-                in: CGRect(x: barRect.minX + tick.x, y: barRect.maxY + 3, width: tick.width, height: 12),
-                font: tickFont,
-                color: theme.faint,
-                alignment: .center
-            )
+        let tickFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+        let tickColor = rect.width >= wideThreshold ? theme.muted : theme.faint
+        let ticks = placedTicks(bar.ticks, over: bar.segments.map(\.kind), width: barRect.width, font: tickFont)
+        if !ticks.isEmpty, let ctx = NSGraphicsContext.current?.cgContext {
+            let measuredTicks = ticks.map { (tick: $0, measured: measureInkLine($0.label, font: tickFont, color: tickColor)) }
+            let maxTickTop = measuredTicks.map { $0.measured.glyphBounds.maxY }.max() ?? tickFont.capHeight
+            let tickBaselineY = (barRect.maxY + m.inkGap) + maxTickTop
+            for (idx, item) in measuredTicks.enumerated() {
+                let originX: CGFloat
+                if idx == 0, item.tick.x <= 0.5 {
+                    originX = barRect.minX
+                } else if idx == measuredTicks.count - 1, item.tick.x + item.tick.width >= barRect.width - 0.5 {
+                    originX = max(barRect.minX, barRect.maxX - item.measured.width)
+                } else {
+                    originX = barRect.minX + item.tick.x + (item.tick.width - item.measured.width) * 0.5
+                }
+                drawInkLine(
+                    item.tick.label,
+                    measured: item.measured,
+                    atBaselineOrigin: CGPoint(x: originX, y: tickBaselineY),
+                    availableWidth: max(item.tick.width, item.measured.width),
+                    in: ctx
+                )
+            }
         }
+    }
+
+    /// `bar` as it is drawn at `width`. On a day that closes early the regular session is a point too narrow for its name in the order window:
+    /// it takes what is missing, some 4 points, from its two neighbours, as long as they keep room for their own names.
+    static func laidOut(_ bar: TicketCoverageBar, width: CGFloat) -> TicketCoverageBar {
+        guard let index = bar.segments.firstIndex(where: { $0.kind == .regular }), index > 0, index + 1 < bar.segments.count else { return bar }
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        let air: CGFloat = 1.5, gap = barMetrics(forWidth: width).segmentGap
+        func missing(_ place: Int) -> CGFloat {
+            let piece = bar.segments[place]
+            let name = [piece.title, piece.shortTitle].filter { !$0.isEmpty }.map { KeelTypography.measureSingleLine($0, font: font).width }.min() ?? 0
+            return ceil(name * 2) / 2 + 2 * air + gap - CGFloat(piece.to - piece.from) * width
+        }
+        let more = missing(index)
+        guard more > 0, more <= 8, missing(index - 1) + more / 2 <= 0, missing(index + 1) + more / 2 <= 0 else { return bar }
+        return bar.widened(index, by: Double(more / width))
     }
 
     /// The name of a session where it stands in its piece, measured from the left end of the bar.
     struct PlacedName: Equatable {
+        let segmentIndex: Int
         let kind: SessionKind
         let label: String
         let x: CGFloat
@@ -170,34 +304,47 @@ enum OrderCoverageBarRenderer {
         let isCovered: Bool
     }
 
-    /// The names that have room in their piece, a little smaller or the short one where the long one has none. The mark of now, or of the auction, runs through
-    /// no name: the name stands on the wider side of it. The first hour of the night has none.
+    /// The names that have room in their piece at `11 pt`, falling back from full name to short form and then to none, never cut.
+    /// The pin of now sits in the upper `4 pt` of the bar above the centered names; only an auction mark competes horizontally.
+    /// A weekend name stands strictly before the double-slash cut. The first hour of the night (`early`) has no name.
     static func placedNames(_ bar: TicketCoverageBar, width: CGFloat) -> [PlacedName] {
-        let edge: CGFloat = 1, besideMark: CGFloat = 1.5
-        let fonts = [9.5, 9, 8.5].map { KeelTypography.systemFont(ofSize: $0, weight: .regular, tabularDigits: false) }
-        let marks = [bar.nowPosition, bar.auctionPosition].compactMap { $0 }.filter(\.isFinite).map { CGFloat($0) * width }
+        let m = barMetrics(forWidth: width)
+        // Two points of air at each end, and one where a name would stand nowhere otherwise.
+        let edges: [CGFloat] = [2, 1]
+        let besideAuction: CGFloat = 4
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        let auctionMarks = [bar.auctionPosition].compactMap { $0 }.filter(\.isFinite).map { CGFloat($0) * width }
+        let weekendRightPad = cutPlace + 3.4 + m.barHeight * 0.06
         return bar.segments.enumerated().compactMap { index, segment in
             guard segment.kind != .early else { return nil }
-            let gap: CGFloat = index == bar.segments.count - 1 ? 0 : 1.5
-            let start = CGFloat(segment.from) * width + edge
-            // The cut of a weekend stands behind its name.
-            let end = CGFloat(segment.to) * width - gap - edge - (segment.kind == .weekend ? cutPlace + 3 : 0)
-            // The free stretches between the marks that stand in this piece.
+            let gap: CGFloat = index == bar.segments.count - 1 ? 0 : m.segmentGap
+            let start = CGFloat(segment.from) * width
+            let end = CGFloat(segment.to) * width - gap - (segment.kind == .weekend ? weekendRightPad : 0)
+            guard end > start else { return nil }
             var stretches = [(from: start, to: end)]
-            for mark in marks {
+            for mark in auctionMarks {
                 stretches = stretches.flatMap { part in
-                    guard mark > part.from - besideMark, mark < part.to + besideMark else { return [part] }
-                    return [(part.from, min(part.to, mark - besideMark)), (max(part.from, mark + besideMark), part.to)]
+                    guard mark > part.from - besideAuction, mark < part.to + besideAuction else { return [part] }
+                    return [(part.from, min(part.to, mark - besideAuction)), (max(part.from, mark + besideAuction), part.to)]
                 }
             }
             guard let widest = stretches.max(by: { $0.to - $0.from < $1.to - $1.from }) else { return nil }
-            for label in [segment.title, segment.shortTitle] {
-                for font in fonts {
-                    let needed = KeelTypography.measureSingleLine(label, font: font).width
-                    guard needed <= widest.to - widest.from else { continue }
-                    let x = (widest.from + widest.to - needed) / 2
-                    return PlacedName(kind: segment.kind, label: label, x: x, width: needed, font: font, isCovered: segment.isCovered)
-                }
+            let candidates = segment.shortTitle == segment.title ? [segment.title] : [segment.title, segment.shortTitle]
+            let named = candidates.filter { !$0.isEmpty }.map { (label: $0, width: ceil(KeelTypography.measureSingleLine($0, font: font).width * 2) / 2) }
+            for edge in edges {
+                // The cut of a weekend has its own air on the right.
+                let from = widest.from + (segment.kind == .weekend ? 1 : edge)
+                let to = widest.to - (segment.kind == .weekend ? 0 : edge)
+                guard let name = named.first(where: { $0.width <= to - from }) else { continue }
+                return PlacedName(
+                    segmentIndex: index,
+                    kind: segment.kind,
+                    label: name.label,
+                    x: (from + to - name.width) / 2,
+                    width: name.width,
+                    font: font,
+                    isCovered: segment.isCovered
+                )
             }
             return nil
         }
@@ -240,19 +387,19 @@ enum OrderCoverageBarRenderer {
     }
 
     /// How far the cut of a weekend stands from the right end of its piece: behind the name.
-    private static let cutPlace: CGFloat = 10
+    private static let cutPlace: CGFloat = 6.5
 
     /// The weekend is 49 hours drawn as seven: two slanted lines near its end show the cut (`hours.css` `.hr-sg.wk`).
     static func clipToCut(of rect: CGRect) {
-        let slant = rect.height * 0.4
+        let slant = rect.height * 0.28
         let path = NSBezierPath(rect: rect.insetBy(dx: -1, dy: -1))
         path.windingRule = .evenOdd
         let cut = max(rect.midX, rect.maxX - cutPlace)
-        for middle in [cut - 2.7, cut + 2.7] {
-            path.move(to: CGPoint(x: middle - 1.1 + slant / 2, y: rect.minY - 1))
-            path.line(to: CGPoint(x: middle + 1.1 + slant / 2, y: rect.minY - 1))
-            path.line(to: CGPoint(x: middle + 1.1 - slant / 2, y: rect.maxY + 1))
-            path.line(to: CGPoint(x: middle - 1.1 - slant / 2, y: rect.maxY + 1))
+        for middle in [cut - 2.4, cut + 2.4] {
+            path.move(to: CGPoint(x: middle - 0.95 + slant / 2, y: rect.minY - 1))
+            path.line(to: CGPoint(x: middle + 0.95 + slant / 2, y: rect.minY - 1))
+            path.line(to: CGPoint(x: middle + 0.95 - slant / 2, y: rect.maxY + 1))
+            path.line(to: CGPoint(x: middle - 0.95 - slant / 2, y: rect.maxY + 1))
             path.close()
         }
         path.addClip()
@@ -1000,11 +1147,13 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
         if let largeBar = hoursSec.bar {
             y += 7
+            let barH = OrderCoverageBarRenderer.largeBarTotalHeight(forWidth: width)
             let barView = rows.coverageBar(bar: largeBar, theme: theme)
-            barView.frame = CGRect(x: padX, y: y, width: width, height: OrderCoverageBarRenderer.largeBarTotalHeight)
-            y += OrderCoverageBarRenderer.largeBarTotalHeight
+            barView.frame = CGRect(x: padX, y: y, width: width, height: barH)
+            y += barH + 8
+        } else {
+            y += 5
         }
-        y += 5
 
         if !hoursSec.status.isEmpty {
             y = addWrappedNote(

@@ -57,6 +57,9 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
     var roomForTools: CGFloat = 0 {
         didSet { if roomForTools != oldValue { needsLayout = true; needsDisplay = true } }
     }
+    /// Vertical offset of the row that holds `PortfolioPageTools` (`0` on one line, `34` on the second line when wrapped, `A152`).
+    public private(set) var toolsBarY: CGFloat = 0
+    var onToolsBarYChanged: (() -> Void)?
 
     private let tabBar: KeelTabBar
     private let assetFilterSegment: KeelSegmentedControl
@@ -212,7 +215,7 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
     /// Where the hint of the header stands: only whole, in what the filters beside the tabs leave free (C20).
     var hintRect: CGRect? {
         let visible = headerControls.filter { !$0.isHidden }
-        guard visible.allSatisfy({ $0.frame.maxY <= 36 }) else { return nil }
+        guard toolsBarY == 0, visible.allSatisfy({ $0.frame.maxY <= 36 }) else { return nil }
         let width = ceil(KeelTypography.measureSingleLine(portfolioViewModel.gallery.footerGuidanceNote, font: Self.hintFont).width)
         let headerEnd = visible.map(\.frame.maxX).max() ?? 0
         let start = bounds.width - (roomForTools > 0 ? 32 : 24) - roomForTools - width
@@ -225,25 +228,44 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
         needsDisplay = true
         let padX: CGFloat = 14
         let headerH: CGFloat = 36
+        let rowStep: CGFloat = 34
         let startX = padX + 10
-        var cursorX = startX
-        var rowY: CGFloat = 0
+        let barEnd = bounds.width - startX
+        let toolsRightLimit = roomForTools > 0 ? min(barEnd, bounds.width - 24) - roomForTools : barEnd
 
-        var tabSize = tabBar.intrinsicContentSize
-        let firstRowEnd = bounds.width - startX - roomForTools
-        tabSize.width = min(tabSize.width, max(160, firstRowEnd - startX))
-        tabBar.frame = CGRect(x: cursorX, y: (headerH - tabSize.height) * 0.5, width: tabSize.width, height: tabSize.height)
-        cursorX += tabSize.width + 8
+        let middleControls: [NSView] = [assetFilterSegment, symbolFilterChip].filter { !$0.isHidden }
+        let tabNaturalSize = tabBar.intrinsicContentSize
+        var oneLineX = startX + tabNaturalSize.width
+        for control in middleControls {
+            oneLineX += 8 + control.intrinsicContentSize.width
+        }
+        let hasTrailingItems = !middleControls.isEmpty || roomForTools > 0
+        let fitsOneLine = !hasTrailingItems || oneLineX <= toolsRightLimit
 
-        for control in [assetFilterSegment, symbolFilterChip] as [NSView] where !control.isHidden {
+        var tabSize = tabNaturalSize
+        let tabMaxWidth = fitsOneLine ? max(0, toolsRightLimit - startX) : max(0, barEnd - startX)
+        tabSize.width = min(tabSize.width, tabMaxWidth)
+        tabBar.frame = CGRect(x: startX, y: (headerH - tabSize.height) * 0.5, width: tabSize.width, height: tabSize.height)
+
+        let nextToolsBarY: CGFloat = fitsOneLine ? 0 : (roomForTools > 0 ? rowStep : 0)
+        var rowY: CGFloat = fitsOneLine ? 0 : ((middleControls.isEmpty && roomForTools == 0) ? 0 : rowStep)
+        var cursorX: CGFloat = fitsOneLine ? (tabBar.frame.maxX + 8) : startX
+
+        for control in middleControls {
             let s = control.intrinsicContentSize
-            let rowEnd = rowY == 0 ? firstRowEnd : bounds.width - startX
+            let rowEnd = (roomForTools > 0 && rowY == nextToolsBarY) ? toolsRightLimit : barEnd
             if cursorX > startX, cursorX + s.width > rowEnd {
                 cursorX = startX
-                rowY += 34
+                rowY += rowStep
             }
             control.frame = CGRect(x: cursorX, y: rowY + (headerH - s.height) * 0.5, width: s.width, height: s.height)
             cursorX += s.width + 8
+        }
+
+        let oldToolsBarY = toolsBarY
+        toolsBarY = nextToolsBarY
+        if toolsBarY != oldToolsBarY {
+            onToolsBarYChanged?()
         }
 
         let scrollY = rowY + headerH

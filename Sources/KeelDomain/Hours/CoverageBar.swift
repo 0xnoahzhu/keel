@@ -63,7 +63,7 @@ public struct CoverageSegment: Sendable, Hashable, Codable {
 /// Labeled tick mark positioned underneath a `CoverageBar` (`"8 PM"`, `"9 PM"`, `"4 AM"`, `"9:30"`, `"4 PM"`, `"8 PM"`).
 public struct CoverageTick: Sendable, Hashable, Codable {
     /// Normalized horizontal position in `0.0...1.0`.
-    public let position: Double
+    public private(set) var position: Double
     /// Eastern minute of the day this tick stands at (`570` = `9:30 AM`).
     public let minuteOfDay: Int
     /// The day that the tick names: the Friday at which a weekend begins, the Sunday at which it ends.
@@ -77,6 +77,13 @@ public struct CoverageTick: Sendable, Hashable, Codable {
         self.weekday = weekday
         let time = Self.formatTickLabel(minuteOfDay: minuteOfDay)
         self.label = weekday.map { "\($0.shortName) \(time)" } ?? time
+    }
+
+    /// The same tick at another place of the bar.
+    public func standing(at position: Double) -> CoverageTick {
+        var tick = self
+        tick.position = position
+        return tick
     }
 
     /// The same tick with its day in the user's words. A tick without a day stays as it is.

@@ -182,10 +182,13 @@ public final class SymbolFactsAndHoursView: KeelGroundView, KeelThemeable {
         let spoken = localizer.list(bar.segments.filter { $0.kind != .closed }
             .map { "\(names.sessionName($0.kind)) \(names.sessionEdge($0.startLabel)) – \(names.sessionEdge($0.endLabel))" })
         let shown = TradingPhrases(localizer: localizer, today: bar.tradeDate).coverageBar(bar)
-        let height = OrderCoverageBarRenderer.largeBarTotalHeight
+        let barWidth = max(120, list.rowWidth - 20)
+        let height = OrderCoverageBarRenderer.largeBarTotalHeight(forWidth: barWidth)
         return PageRowList.Item(id: Self.hoursBarId, height: height + 8, toolTip: spoken, label: "\(explained(bar.label)): \(spoken)") { row in
             // The same bar as in the order window.
-            OrderCoverageBarRenderer.drawLarge(shown, in: row.box(x: 10, y: 4, width: row.frame.width - 20, height: height), theme: row.theme)
+            let drawW = max(120, row.frame.width - 20)
+            let drawH = OrderCoverageBarRenderer.largeBarTotalHeight(forWidth: drawW)
+            OrderCoverageBarRenderer.drawLarge(shown, in: row.box(x: 10, y: 4, width: drawW, height: drawH), theme: row.theme)
         }
     }
 

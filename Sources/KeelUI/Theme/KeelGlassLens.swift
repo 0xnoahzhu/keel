@@ -64,12 +64,13 @@ public struct KeelDropWay: Sendable {
 /// Where there can be no glass (`KeelGlassBody` says when) a plain pill lies here and glides all the same. With Reduce Motion it is set
 /// down at its new place at once.
 public final class KeelGlassLens: NSView, KeelThemeable {
-    /// Layers that go the same way in the same moments: the thumb of a segmented control, the opening for its bright words.
+    /// Layers that go the same way in the same moments.
     public var companions: [CALayer] = []
 
-    /// Called whenever the lens settles onto a resting frame, so companion views (such as the tinted glass capsule of
-    /// `KeelSegmentedControl`) resize cleanly alongside the layer transform animation.
-    public var onSettleFrame: ((CGRect) -> Void)?
+    /// A disabled control's lens has no glass and no shadow.
+    public var isUsable = true {
+        didSet { if isUsable != oldValue { updateLook() } }
+    }
 
     public var theme: KeelTheme {
         didSet {
@@ -102,7 +103,7 @@ public final class KeelGlassLens: NSView, KeelThemeable {
     override public func accessibilityChildren() -> [Any]? { [] }
 
     public var isPlain: Bool {
-        window == nil || OffscreenRenderer.isRenderingOffscreen || theme.isGlassPlain
+        window == nil || OffscreenRenderer.isRenderingOffscreen || !isUsable || theme.isWindowInactive || theme.isGlassPlain
     }
 
     /// The place at rest: where the lens lies or will lie when it has arrived.
@@ -198,7 +199,6 @@ public final class KeelGlassLens: NSView, KeelThemeable {
         carried.forEach { $0.transform = CATransform3DIdentity }
         if frame != box { frame = box }
         companions.forEach { if $0.frame != box { $0.frame = box } }
-        onSettleFrame?(box)
         if glass.superview === self {
             if glass.frame != bounds { glass.frame = bounds }
             let r = bounds.height / 2
@@ -220,10 +220,21 @@ public final class KeelGlassLens: NSView, KeelThemeable {
             addSubview(glass)
         }
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = plain ? theme.glassPlainLens.cgColor : nil
+            let baseFill: NSColor
+            if theme.isWindowInactive, !theme.isGlassPlain {
+                // Flat inactive lens (`glass.css` `.win.inactive --lq-lens`): readable contrast >= 4.5:1 with dimmed `glassInk`.
+                baseFill = theme.dynamicColor(
+                    dark: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.11),
+                    light: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.62)
+                )
+            } else {
+                baseFill = theme.glassPlainLens
+            }
+            let fill = isUsable ? baseFill : baseFill.faded(by: 0.6)
+            layer?.backgroundColor = plain ? fill.cgColor : nil
             if plain, let edge = theme.controlEdge {
                 layer?.borderWidth = 1
-                layer?.borderColor = edge.cgColor
+                layer?.borderColor = (isUsable ? edge : edge.faded(by: 0.6)).cgColor
             } else {
                 layer?.borderWidth = 0
                 layer?.borderColor = nil

@@ -855,6 +855,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             guard theme != oldValue else { return }
             pinnedStripView.theme = theme
             toolsStripBody.theme = theme
+            toolsStripBody.tint = theme.glassBar
             moreButton.theme = theme
             indicatorsButton.theme = theme
             measureButton.theme = theme
@@ -883,7 +884,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         let loc = store.localizer
         self.pinnedStripView = CompactPinnedIntervalsView(theme: theme)
-        self.toolsStripBody = KeelGlassBody(cornerRadius: nil, isInteractive: false, theme: theme)
+        self.toolsStripBody = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
         self.moreButton = CompactToolbarPullDownButton(title: loc.string("trade.more"), theme: theme)
         self.indicatorsButton = CompactToolbarPullDownButton(title: loc.string("trade.indicators"), theme: theme)
         self.measureButton = CompactToolbarPullDownButton(title: loc.string("trade.measure"), theme: theme)

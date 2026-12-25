@@ -26,7 +26,7 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
         self.theme = theme
         modes = KeelSegmentedControl(segments: [], size: .largeCapsule, theme: theme)
         eye = KeelIconButton(symbolName: "eye", accessibilityTitle: "", sizeStyle: .toolbar28, isBordered: true, theme: theme)
-        eye.symbolPointSize = 13
+        eye.usesCapsuleIconSize = true
         super.init(frame: .zero)
         addSubview(modes)
         addSubview(eye)

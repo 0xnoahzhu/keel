@@ -825,6 +825,14 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
     }
 
+    /// Sizes the icon to `0.3 * height + 7.5` (`KeelDrawing.capsuleIconBox`), for a round button beside a segmented capsule.
+    public var usesCapsuleIconSize: Bool = false {
+        didSet {
+            guard usesCapsuleIconSize != oldValue else { return }
+            iconGlyphView.needsDisplay = true
+        }
+    }
+
     public var badgeText: String? {
         didSet {
             guard badgeText != oldValue else { return }
@@ -1223,7 +1231,8 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
         let iconColor = isEnabled ? baseColor : (glass != .none || sizeStyle == .toolbar28 ? theme.glassInk.faded(by: 0.38) : theme.faint.faded(by: 0.6))
         let iconBox = rect.insetBy(dx: 3, dy: 3)
-        let pointSize = symbolPointSize ?? KeelDrawing.symbolPointSize(for: symbolName, box: sizeStyle.iconBox) ?? sizeStyle.symbolPointSize
+        let boxSide = usesCapsuleIconSize ? KeelDrawing.capsuleIconBox(forHeight: bounds.height) : sizeStyle.iconBox
+        let pointSize = symbolPointSize ?? KeelDrawing.symbolPointSize(for: symbolName, box: boxSide) ?? sizeStyle.symbolPointSize
         KeelDrawing.drawSymbol(
             named: symbolName,
             in: iconBox,

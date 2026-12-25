@@ -110,6 +110,7 @@ public final class PeekContainerController: NSViewController {
         )
         self.detailsScrollView = PeekDetailsScrollView(
             groups: initialVM.detailGroups,
+            localizer: loc,
             theme: theme
         )
         self.commandBarView = PeekCommandBarView(
@@ -476,6 +477,7 @@ public final class PeekContainerController: NSViewController {
         bookAndNewsView.newsSourceCaption = nextVM.newsSourceCaption
         bookAndNewsView.isHidden = !(nextVM.isBookVisible || nextVM.isNewsVisible)
 
+        detailsScrollView.localizer = loc
         detailsScrollView.subject = nextVM.target
         detailsScrollView.groups = nextVM.detailGroups
         detailsScrollView.isHidden = !nextVM.isDetailsVisible

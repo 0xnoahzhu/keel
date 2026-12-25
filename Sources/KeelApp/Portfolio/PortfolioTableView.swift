@@ -143,6 +143,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     var roomForTools: CGFloat = 0 {
         didSet { if roomForTools != oldValue { needsLayout = true; needsDisplay = true } }
     }
+    /// Vertical offset of the row that holds `PortfolioPageTools` (`0` on one line, `34` on the second line when wrapped, `A152`).
+    public private(set) var toolsBarY: CGFloat = 0
+    var onToolsBarYChanged: (() -> Void)?
 
     private let tabBar: KeelTabBar
     private let assetFilterSegment: KeelSegmentedControl
@@ -1189,58 +1192,73 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         let innerW = max(200, bounds.width - padX * 2)
         var y: CGFloat = 0
 
-        // 1. Tab & Filter Bar (`36 pt`; wrapped rows step by `34 pt` so 28 pt glass controls keep a 6 pt gap)
+        // 1. Tab & Filter Bar (`36 pt`; when one line cannot hold all controls + page tools, the tabs take line 1 alone
+        // and all remaining controls + tools stand on line 2 in their usual order, `A152`).
         let barH: CGFloat = 36
         let rowStep: CGFloat = 34
         // The row has 10 points of its own on both sides, 6 beside the docked panel (`.pf-bar`).
         let barInset: CGFloat = isDockedCompact ? 6 : 10
         let startX = padX + barInset
-        var leftX = startX
-        // In a narrow page the tabs come closer together.
-        var tabSize = tabBar.intrinsicContentSize
-        tabSize.width = min(tabSize.width, max(0, bounds.width - 2 * leftX - roomForTools))
-        tabBar.frame = CGRect(x: leftX, y: (barH - tabSize.height) * 0.5, width: tabSize.width, height: tabSize.height)
-        leftX += tabSize.width + 8
+        let barEnd = bounds.width - padX - barInset
+        let toolsRightLimit = roomForTools > 0 ? min(barEnd, bounds.width - 24) - roomForTools : barEnd
 
-        // Beside the docked panel, what does not fit goes into the next row (`.pk-dock .pf-bar`).
-        var rowY: CGFloat = 0
-        var controlEnds = [leftX - 8]
+        let middleControls: [NSView] = [assetFilterSegment, symbolFilterChip, columnsButton, cancelAllButton].filter { !$0.isHidden }
+        let tabNaturalSize = tabBar.intrinsicContentSize
+
+        // Measure whether the full bar (tabs + all middle controls + replay tag + page tools) fits on a single line.
+        var oneLineX = startX + tabNaturalSize.width
+        for control in middleControls {
+            let extraGap: CGFloat = (!isDockedCompact && (control === columnsButton || control === cancelAllButton)) ? 16 : 8
+            oneLineX += extraGap + control.intrinsicContentSize.width
+        }
+        if !replayTagView.isHidden {
+            oneLineX += 8 + replayTagView.intrinsicContentSize.width
+        }
+        let hasTrailingItems = !middleControls.isEmpty || !replayTagView.isHidden || roomForTools > 0
+        let fitsOneLine = !hasTrailingItems || oneLineX <= toolsRightLimit
+
+        var tabSize = tabNaturalSize
+        let tabMaxWidth = fitsOneLine ? max(0, toolsRightLimit - startX) : max(0, barEnd - startX)
+        tabSize.width = min(tabSize.width, tabMaxWidth)
+        tabBar.frame = CGRect(x: startX, y: (barH - tabSize.height) * 0.5, width: tabSize.width, height: tabSize.height)
+
+        let nextToolsBarY: CGFloat = fitsOneLine ? 0 : (roomForTools > 0 ? rowStep : 0)
+        var rowY: CGFloat = fitsOneLine ? 0 : ((middleControls.isEmpty && replayTagView.isHidden && roomForTools == 0) ? 0 : rowStep)
+        var leftX: CGFloat = fitsOneLine ? (tabBar.frame.maxX + 8) : startX
+        var controlEnds: [CGFloat] = fitsOneLine ? [tabBar.frame.maxX] : [tabBar.frame.maxX, startX]
         frozenFrame = nil
-        for (control, gap) in [
-            (assetFilterSegment, 8), (symbolFilterChip, 8), (columnsButton, 8),
-            (cancelAllButton, 8)
-        ] as [(NSView, CGFloat)] where !control.isHidden {
+
+        for control in middleControls {
             let s = control.intrinsicContentSize
-            // The first row ends before the buttons of the page.
-            let rowEnd = rowY == 0 && roomForTools > 0 ? bounds.width - padX - barInset - roomForTools : bounds.width - padX
-            // Cancel All… stands a little apart from the tabs.
-            if control === cancelAllButton, !isDockedCompact { leftX += 8 }
-            if control === columnsButton {
-                // The filter ends 16 before the button, and what is frozen says so between the two.
-                leftX += isDockedCompact ? 0 : 8
-                if portfolioViewModel.isFrozen, let whole = portfolioViewModel.frozenText {
-                    let width = ceil(KeelTypography.measureSingleLine(whole, font: KeelTypography.font(.callout)).width) + 1
-                    if leftX + width + 8 + s.width <= rowEnd {
-                        frozenFrame = CGRect(x: leftX, y: rowY + 8, width: width, height: barH - 16)
-                        leftX += width + 8
+            let toolsOnThisRow = (roomForTools > 0 && rowY == nextToolsBarY)
+            let rowEnd = toolsOnThisRow ? toolsRightLimit : barEnd
+            if leftX > startX {
+                if control === cancelAllButton, !isDockedCompact { leftX += 8 }
+                if control === columnsButton {
+                    leftX += isDockedCompact ? 0 : 8
+                    if portfolioViewModel.isFrozen, let whole = portfolioViewModel.frozenText {
+                        let width = ceil(KeelTypography.measureSingleLine(whole, font: KeelTypography.font(.callout)).width) + 1
+                        if leftX + width + 8 + s.width <= rowEnd {
+                            frozenFrame = CGRect(x: leftX, y: rowY + 8, width: width, height: barH - 16)
+                            leftX += width + 8
+                        }
                     }
                 }
             }
-            if isDockedCompact || roomForTools > 0, leftX > startX, leftX + s.width > rowEnd {
+            if leftX > startX, leftX + s.width > rowEnd {
                 leftX = startX
                 rowY += rowStep
                 controlEnds.append(leftX)
             }
             control.frame = CGRect(x: leftX, y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
             controlEnds[controlEnds.count - 1] = control.frame.maxX
-            leftX += s.width + gap
+            leftX += s.width + 8
         }
 
-        let barEnd = bounds.width - padX - barInset
         if !replayTagView.isHidden {
-            // At the end of the row, and in the next one when the controls leave no room for it.
             let s = replayTagView.intrinsicContentSize
-            var x = barEnd - s.width - (rowY == 0 ? roomForTools : 0)
+            let toolsOnThisRow = (roomForTools > 0 && rowY == nextToolsBarY)
+            var x = (toolsOnThisRow ? toolsRightLimit : barEnd) - s.width
             if leftX > x {
                 x = barEnd - s.width
                 rowY += rowStep
@@ -1248,11 +1266,20 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             }
             replayTagView.frame = CGRect(x: max(startX, x), y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
         }
-        // The tag stands at the end of the last row and takes from what that row leaves free.
+
+        let oldToolsBarY = toolsBarY
+        toolsBarY = nextToolsBarY
+        if toolsBarY != oldToolsBarY {
+            onToolsBarYChanged?()
+        }
+
         freeBarSpans = controlEnds.enumerated().map { row, end in
+            let rowTop = CGFloat(row) * rowStep
             let tagged = !replayTagView.isHidden && row == controlEnds.count - 1
-            let last = tagged ? replayTagView.frame.minX - 8 : barEnd - (row == 0 ? roomForTools : 0)
-            return CGRect(x: end + 12, y: CGFloat(row) * rowStep, width: max(0, last - end - 12), height: barH)
+            let toolsOnThisRow = (roomForTools > 0 && rowTop == nextToolsBarY)
+            let rightEdge = toolsOnThisRow ? toolsRightLimit : barEnd
+            let last = tagged ? replayTagView.frame.minX - 8 : rightEdge
+            return CGRect(x: end + 12, y: rowTop, width: max(0, last - end - 12), height: barH)
         }
         if isDockedCompact, portfolioViewModel.isFrozen, frozenMark == nil {
             rowY += rowStep
@@ -1380,12 +1407,14 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         if portfolioViewModel.activeTab == .positions,
            let hint = portfolioViewModel.positionsTab.topHintText,
            !hint.isEmpty {
-            let startX = (!columnsButton.isHidden ? columnsButton.frame.maxX : assetFilterSegment.frame.maxX) + 12
-            let endX = frozenMark.flatMap { $0.frame.minX > startX ? $0.frame.minX - 12 : nil } ?? bounds.width - 24 - roomForTools
+            let anchor = !columnsButton.isHidden ? columnsButton : assetFilterSegment
+            let startX = anchor.frame.maxX + 12
+            let hintRowY = toolsBarY
+            let endX = frozenMark.flatMap { abs($0.frame.midY - (hintRowY + 18)) <= 16 && $0.frame.minX > startX ? $0.frame.minX - 12 : nil } ?? bounds.width - 24 - roomForTools
             if endX > startX + 40 {
                 KeelTypography.drawSingleLine(
                     hint,
-                    in: CGRect(x: startX, y: 0, width: endX - startX, height: 36),
+                    in: CGRect(x: startX, y: hintRowY, width: endX - startX, height: 36),
                     font: KeelTypography.font(.callout, tabularDigits: false),
                     color: theme.accentInk,
                     alignment: .left

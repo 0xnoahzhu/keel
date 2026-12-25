@@ -30,27 +30,69 @@ struct NamesInTheHoursBarTests {
     @Test("In the order window every piece with room says its name")
     func names() {
         let whole = OrderCoverageBarRenderer.placedNames(bar(8, minute: nil, .english), width: 272)
-        #expect(whole.map(\.label) == ["Overnight", "Pre-market", "Regular", "After"])
-        let half = OrderCoverageBarRenderer.placedNames(bar(24, minute: nil, .english), width: 272)
+        #expect(whole.map(\.label) == ["Overnight", "Pre", "Regular", "After"])
+        let wideWhole = OrderCoverageBarRenderer.placedNames(bar(8, minute: nil, .english), width: 480)
+        #expect(wideWhole.map(\.label) == ["Overnight", "Pre-market", "Regular", "After-hours"])
+        // In the order window (272 pt) a Friday says "Weekend" before its cut.
+        #expect(OrderCoverageBarRenderer.placedNames(bar(4, minute: 832, .english), width: 272).map(\.label) == ["Overnight", "Pre", "Regular", "After", "Weekend"])
+        let half = OrderCoverageBarRenderer.placedNames(bar(24, minute: nil, .english), width: 360)
         #expect(half.prefix(4).map(\.label) == ["Overnight", "Pre-market", "Regular", "After"])
         #expect(half.contains { $0.kind == .closed && $0.label == "Closed" })
-        let atNoon = OrderCoverageBarRenderer.placedNames(bar(24, minute: 762, .english), width: 272)
+        let atNoon = OrderCoverageBarRenderer.placedNames(bar(24, minute: 762, .english), width: 360)
         #expect(atNoon.map(\.label) == ["Overnight", "Pre-market", "Regular", "After", "Closed"], "at 12:42 PM too")
+        let halfZh = OrderCoverageBarRenderer.placedNames(bar(24, minute: 762, Self.languages[1]), width: 272)
+        #expect(halfZh.count == 5, "all five Chinese names fit cleanly at 272 pt")
         let monday = OrderCoverageBarRenderer.placedNames(bar(7, minute: nil, .english), width: 272)
         #expect(monday.first?.label == "Weekend")
     }
 
-    @Test("No name leaves its piece, none lies on another or under the mark of now, at any minute, width and in both languages")
+    @Test("A152: on a day that closes early the regular session takes the room its name needs, and every time stays at its place")
+    func roomForRegular() throws {
+        for localizer in Self.languages {
+            for minute in stride(from: 5, to: 1_195, by: 35) {
+                let whole = bar(24, minute: minute, localizer), drawn = OrderCoverageBarRenderer.laidOut(whole, width: 272)
+                let names = OrderCoverageBarRenderer.placedNames(drawn, width: 272)
+                let regular = try #require(names.first { $0.kind == .regular }, "at \(minute)")
+                #expect(!regular.label.isEmpty && names.contains { $0.kind == .pre } && names.contains { $0.kind == .afterHours })
+                let piece = drawn.segments[regular.segmentIndex]
+                #expect(regular.x >= CGFloat(piece.from) * 272 + 1 && regular.x + regular.width <= CGFloat(piece.to) * 272 - 2)
+                #expect(zip(drawn.segments, drawn.segments.dropFirst()).allSatisfy { abs($0.to - $1.from) < 1e-9 }, "no hole between two pieces")
+                #expect(zip(whole.ticks, drawn.ticks).allSatisfy { abs($0.position - $1.position) * 272 <= 2.5 && $0.label == $1.label })
+                // Now stays in the session that runs.
+                let running = try #require(whole.nowPosition.flatMap { now in whole.segments.firstIndex { $0.from <= now && now < $0.to } })
+                let now = try #require(drawn.nowPosition)
+                #expect(drawn.segments[running].from - 1e-9 <= now && now <= drawn.segments[running].to + 1e-9)
+            }
+        }
+        // "Regular" is missing without it, and nothing moves where there is room.
+        #expect(!OrderCoverageBarRenderer.placedNames(bar(24, minute: 720, .english), width: 272).contains { $0.kind == .regular })
+        for (day, width) in [(4, 272), (7, 272), (8, 272), (24, 360), (24, 860)] as [(Int, CGFloat)] {
+            let usual = bar(day, minute: 720, .english)
+            #expect(OrderCoverageBarRenderer.laidOut(usual, width: width) == usual, "\(day) at \(width)")
+        }
+    }
+
+    @Test("No name leaves its piece, none lies on another or touches the pin of now, at any minute, width and in both languages")
     func neverUnderNow() {
         for localizer in Self.languages {
-            for (day, width) in [(4, 272), (7, 272), (8, 272), (24, 272), (8, 560), (24, 560), (24, 180)] as [(Int, CGFloat)] {
+            for (day, width) in [(4, 272), (7, 272), (8, 272), (24, 272), (8, 560), (24, 560), (8, 860), (24, 180)] as [(Int, CGFloat)] {
+                let m = OrderCoverageBarRenderer.barMetrics(forWidth: width)
+                // Pin occupies y = barTop - 3 ..< barTop + 4 (4 pt into the bar); 11 pt names sit centered at barTop + barHeight / 2.
+                let pinBottomInsideBar: CGFloat = 4.0
                 for minute in stride(from: 5, to: 1_195, by: 10) {
                     let bar = bar(day, minute: minute, localizer)
-                    let now = CGFloat(bar.nowPosition ?? -1) * width
-                    for name in OrderCoverageBarRenderer.placedNames(bar, width: width) {
-                        let piece = bar.segments.first { $0.kind == name.kind && CGFloat($0.from) * width <= name.x && CGFloat($0.to) * width >= name.x + name.width }
-                        #expect(piece != nil, "\(name.label) leaves its piece")
-                        #expect(now < name.x - 1 || now > name.x + name.width + 1, "now runs through \(name.label) at \(minute)")
+                    let names = OrderCoverageBarRenderer.placedNames(bar, width: width)
+                    for name in names {
+                        let seg = bar.segments[name.segmentIndex]
+                        #expect(seg.kind == name.kind)
+                        let gap: CGFloat = name.segmentIndex == bar.segments.count - 1 ? 0 : m.segmentGap
+                        #expect(CGFloat(seg.from) * width <= name.x + 0.01 && CGFloat(seg.to) * width - gap >= name.x + name.width - 0.01, "\(name.label) leaves its piece")
+                        // Vertically centered 11 pt ink has top at least ~6 pt below bar top, strictly clear of the 4 pt pin.
+                        let nameInkTopInsideBar = m.barHeight * 0.5 - ceil(name.font.capHeight) * 0.5
+                        #expect(nameInkTopInsideBar > pinBottomInsideBar + 1.0, "\(name.label) must stay strictly below the pin of now")
+                    }
+                    for (left, right) in zip(names, names.dropFirst()) {
+                        #expect(left.x + left.width <= right.x + 0.01, "\(left.label) overlaps \(right.label)")
                     }
                 }
             }

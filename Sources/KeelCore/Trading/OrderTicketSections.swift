@@ -360,6 +360,28 @@ public struct TicketCoverageBar: Sendable, Hashable, Codable {
     public let nowLabel: String
     /// Where the auction stands that the order waits for: it works then, and in no session (A88).
     public var auctionPosition: Double?
+
+    /// The same bar with the piece at `index` wider by `share` of the whole, half of it from each neighbour. What stands on the bar, its
+    /// ticks, now and the auction, moves along, so that each stays at its time (A152).
+    public func widened(_ index: Int, by share: Double) -> TicketCoverageBar {
+        guard share > 0, segments.indices.contains(index - 1), segments.indices.contains(index + 1) else { return self }
+        let marks = [segments[index - 1].from, segments[index].from, segments[index].to, segments[index + 1].to]
+        let places = [marks[0], marks[1] - share / 2, marks[2] + share / 2, marks[3]]
+        guard zip(marks, marks.dropFirst()).allSatisfy({ $0 < $1 }), zip(places, places.dropFirst()).allSatisfy({ $0 < $1 }) else { return self }
+        func place(_ time: Double) -> Double {
+            guard let part = (0..<3).first(where: { marks[$0] <= time && time <= marks[$0 + 1] }) else { return time }
+            return places[part] + (time - marks[part]) / (marks[part + 1] - marks[part]) * (places[part + 1] - places[part])
+        }
+        return TicketCoverageBar(
+            segments: segments.map {
+                Segment(
+                    kind: $0.kind, title: $0.title, shortTitle: $0.shortTitle, from: place($0.from), to: place($0.to), isCovered: $0.isCovered, help: $0.help
+                )
+            },
+            ticks: ticks.map { $0.standing(at: place($0.position)) },
+            nowPosition: nowPosition.map(place), nowLabel: nowLabel, auctionPosition: auctionPosition.map(place)
+        )
+    }
 }
 
 public struct TicketHoursRow: Sendable, Hashable, Codable, Identifiable {

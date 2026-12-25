@@ -271,7 +271,7 @@ struct GlassAllA142UITests {
                 assertAllFramesFinite(in: view, context: "\(type(of: view)) at \(tiny)")
             }
             #expect(tabs.tabFrames().isEmpty && tabs.lens.isHidden)
-            #expect(segContent.cellRects().isEmpty && segContent.lens.isHidden && segContent.selectedBody.isHidden)
+            #expect(segContent.cellRects().isEmpty && segContent.lens.isHidden)
         }
 
         // Now lay out at intrinsic size: every subview stays finite and each lens sits on its chosen cell.
@@ -288,9 +288,8 @@ struct GlassAllA142UITests {
         #expect(abs(tabs.lens.place.middle - tabFrames[1].midX) < 0.5)
 
         let contentCells = segContent.cellRects()
-        #expect(contentCells.count == 3 && !segContent.lens.isHidden && !segContent.selectedBody.isHidden)
+        #expect(contentCells.count == 3 && !segContent.lens.isHidden)
         #expect(abs(segContent.lens.place.middle - contentCells[1].midX) < 0.5)
-        #expect(abs(segContent.selectedBody.frame.midX - contentCells[1].midX) < 0.5)
     }
 
     // MARK: - Point 1: KeelButton & KeelIconButton roles, capsule shape, circle symbol, group .none
@@ -370,10 +369,10 @@ struct GlassAllA142UITests {
         #expect(glassBodies(in: group).count == 1, "KeelGlassCapsuleGroup must own the single glass body, never nest a second one")
     }
 
-    // MARK: - Point 2: KeelSegmentedControl glass bar + tinted glass thumb with 2 pt air
+    // MARK: - Point 2: KeelSegmentedControl glass bar + neutral grey glass lens (A152)
 
-    @Test("Point 2: KeelSegmentedControl .content has a glass capsule row and a tinted glass chosen capsule with 2 pt air on every side")
-    func segmentedControlGlassCapsuleAndTintedThumb() throws {
+    @Test("Point 2: KeelSegmentedControl .content has a glass capsule row and a neutral grey glass lens matching KeelTabBar")
+    func segmentedControlGlassCapsuleAndNeutralLens() throws {
         let window = StageWindow(size: NSSize(width: 420, height: 100), dark: true)
         defer { window.finish() }
         let host = KeelFlippedView(frame: CGRect(x: 0, y: 0, width: 420, height: 100))
@@ -395,33 +394,34 @@ struct GlassAllA142UITests {
         seg.layoutSubtreeIfNeeded()
 
         #expect(!seg.glassBar.isPlain && seg.glassBar.cornerRadius == nil)
-        #expect(!seg.selectedBody.isPlain && seg.selectedBody.cornerRadius == nil && seg.selectedBody.tint != nil)
-        #expect(seg.selectedBody.alphaValue == 1 && seg.lens.alphaValue == 0)
+        #expect(!seg.lens.isPlain && seg.lens.alphaValue == 1 && !seg.lens.isHidden)
 
-        // Verify exact 2 pt air around the chosen capsule on top, bottom, leading, and trailing edges.
+        // Verify inset matches KeelMetrics.segmentLensInset (3 pt for >= 24 pt capsules, 2 pt below 24 pt) and lens >= 1.5x wide as high.
+        let inset = KeelMetrics.segmentLensInset(forCapsuleHeight: seg.bounds.height)
         let cells = seg.cellRects()
-        #expect(abs(cells[0].minX - seg.glassBar.frame.minX - 2) < 0.1)
-        #expect(abs(cells[0].minY - seg.glassBar.frame.minY - 2) < 0.1)
-        #expect(abs(seg.glassBar.frame.maxY - cells[0].maxY - 2) < 0.1)
-        #expect(abs(seg.glassBar.frame.maxX - cells[2].maxX - 2) < 0.1)
-        #expect(abs(seg.selectedBody.frame.minX - cells[0].minX) < 0.5)
-        #expect(abs(seg.selectedBody.frame.height - cells[0].height) < 0.5)
+        #expect(abs(cells[0].minX - seg.glassBar.frame.minX - inset) < 0.1)
+        #expect(abs(cells[0].minY - seg.glassBar.frame.minY - inset) < 0.1)
+        #expect(abs(seg.glassBar.frame.maxY - cells[0].maxY - inset) < 0.1)
+        #expect(abs(seg.glassBar.frame.maxX - cells[2].maxX - inset) < 0.1)
+        #expect(abs(seg.lens.frame.minX - cells[0].minX) < 0.5)
+        #expect(abs(seg.lens.frame.height - cells[0].height) < 0.5)
+        #expect(cells.allSatisfy { $0.width / $0.height >= 1.5 - 0.01 })
 
-        // Holding switches from tinted capsule to clear glass lens; releasing returns to tinted capsule.
+        // Holding swells the neutral grey glass lens; releasing glides and settles on the chosen cell.
         let pt1 = CGPoint(x: cells[1].midX, y: cells[1].midY)
         seg.mouseDown(with: try mouseEvent(.leftMouseDown, at: pt1, in: seg, window: window))
-        #expect(seg.lens.alphaValue == 1 && seg.selectedBody.alphaValue == 0)
+        #expect(seg.isHeld && !seg.lens.isHidden && seg.lens.alphaValue == 1)
         seg.mouseUp(with: try mouseEvent(.leftMouseUp, at: pt1, in: seg, window: window))
         #expect(seg.selectedId == "stocks")
-        #expect(seg.lens.alphaValue == 0 && seg.selectedBody.alphaValue == 1)
-        #expect(abs(seg.selectedBody.frame.midX - cells[1].midX) < 0.5)
+        #expect(!seg.isHeld && !seg.lens.isHidden && seg.lens.alphaValue == 1)
+        #expect(abs(seg.lens.place.middle - cells[1].midX) < 0.5)
 
-        // Disabled turns both glassBar and selectedBody plain; inactive turns selectedBody flat without active tint.
+        // Disabled turns both glassBar and lens plain; Increase Contrast adds a 1 pt border on the plain lens.
         seg.isEnabled = false
-        #expect(seg.glassBar.isPlain && seg.selectedBody.isPlain)
+        #expect(seg.glassBar.isPlain && seg.lens.isPlain)
         seg.isEnabled = true
-        seg.theme = KeelTheme(isWindowInactive: true)
-        #expect(seg.selectedBody.isPlain && seg.selectedBody.tint == nil)
+        seg.theme = KeelTheme(increaseContrast: true)
+        #expect(seg.glassBar.isPlain && seg.lens.isPlain && seg.lens.layer?.borderWidth == 1)
     }
 
     // MARK: - Point 3: KeelPopUpButton & KeelPullDownButton glass capsules in every style

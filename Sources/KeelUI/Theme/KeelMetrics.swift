@@ -84,6 +84,16 @@ public enum KeelMetrics {
     public static let controlRadiusSmall: CGFloat = 5
     public static let controlRadiusMedium: CGFloat = 6
 
+    /// Inset of the chosen lens inside a segmented/choice capsule (`3 pt` for `>= 24 pt`, `2 pt` below `24 pt`).
+    public static func segmentLensInset(forCapsuleHeight height: CGFloat) -> CGFloat {
+        height >= 24 ? 3 : 2
+    }
+
+    /// Minimum width of a piece in a segmented/choice capsule so its lens is always at least `1.5×` as wide as high.
+    public static func segmentMinPieceWidth(forCapsuleHeight height: CGFloat) -> CGFloat {
+        max(0, 1.5 * height - 2)
+    }
+
     public static let switchSize = CGSize(width: 36, height: 16)
     public static let checkboxSize: CGFloat = 16
     public static let checkboxRadius: CGFloat = 5
@@ -297,6 +307,11 @@ public enum KeelDrawing {
     /// Name for `drawSymbol` of a pencil in outline; the one of Apple is a single slanted stroke at the size of a small button.
     public static let pencilSymbolName = "keel.pencil"
 
+    /// Icon box side for a standalone icon in a segmented piece or a round button beside it (`0.3 * H + 7.5`).
+    public static func capsuleIconBox(forHeight height: CGFloat) -> CGFloat {
+        0.3 * height + 7.5
+    }
+
     /// The point size at which a symbol of Apple is as large as the icon of the design in a box of `box` points: 13 in a small button,
     /// 16 in a usual one, 22 in the toolbar. Apple's symbols fill their size very differently, so each has its own share.
     public static func symbolPointSize(for symbolName: String, box: CGFloat) -> CGFloat? {
@@ -312,6 +327,7 @@ public enum KeelDrawing {
         case "sidebar.left": 13.4
         case "checkmark": 14.6
         case "arrow.up.right": 14.4
+        case "list.bullet": 14.5
         case "square.grid.2x2": 16.5
         case "macwindow.on.rectangle": 12.2
         case "play.fill": 15

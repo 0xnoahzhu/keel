@@ -371,22 +371,23 @@ struct PeekFloatingGlassAndCloseTests {
             #expect(abs(openRightDist - 14.0) <= 0.01, "\(textSize) Peek Open right=\(openRightDist)")
             #expect(abs(openInCard.midY - 26.0) <= 0.01, "\(textSize) Peek Open midY=\(openInCard.midY)")
 
-            // 1D / 5D / 1M / 1Y row height matches Overview / Book / News / Details (28 pt) with 2 pt air on all sides.
+            // 1D / 5D / 1M / 1Y row height matches Overview / Book / News / Details (28 pt) with 3 pt inset neutral grey lens (A152).
             let tabsTrack = header.tabBarBody.frame
             let rangeTrack = header.rangeBarBody.frame
+            let expectedInset = KeelMetrics.segmentLensInset(forCapsuleHeight: rangeTrack.height)
             #expect(abs(tabsTrack.height - 28.0) <= 0.01)
             #expect(abs(rangeTrack.height - 28.0) <= 0.01, "\(textSize) range track height=\(rangeTrack.height)")
             #expect(abs(rangeTrack.minY - tabsTrack.minY) <= 0.01, "\(textSize) range minY != tabs minY")
             #expect(containsGlassEffectView(header.rangeBarBody))
-            #expect(containsGlassEffectView(header.rangeThumbBody))
+            #expect(containsGlassEffectView(header.rangeLens))
             let rangeFirst = try #require(header.rightSegmentHitRects.first?.rect)
             let rangeLast = try #require(header.rightSegmentHitRects.last?.rect)
             let rangeInner = rangeFirst.union(rangeLast)
-            #expect(abs(rangeInner.height - 24.0) <= 0.01)
-            #expect(abs((rangeInner.minY - rangeTrack.minY) - 2.0) <= 0.01)
-            #expect(abs((rangeTrack.maxY - rangeInner.maxY) - 2.0) <= 0.01)
-            #expect(abs((rangeInner.minX - rangeTrack.minX) - 2.0) <= 0.01)
-            #expect(abs((rangeTrack.maxX - rangeInner.maxX) - 2.0) <= 0.01)
+            #expect(abs(rangeInner.height - (rangeTrack.height - expectedInset * 2)) <= 0.01)
+            #expect(abs((rangeInner.minY - rangeTrack.minY) - expectedInset) <= 0.01)
+            #expect(abs((rangeTrack.maxY - rangeInner.maxY) - expectedInset) <= 0.01)
+            #expect(abs((rangeInner.minX - rangeTrack.minX) - expectedInset) <= 0.01)
+            #expect(abs((rangeTrack.maxX - rangeInner.maxX) - expectedInset) <= 0.01)
 
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(PeekHeaderAndTabsView.self)))
@@ -584,11 +585,11 @@ struct PeekFloatingGlassAndCloseTests {
         store.selectPeekTab(.overview)
         await store.settlePeek()
 
-        // 4. Inactive window: both NSWindow inactive AND `theme.isWindowInactive = true` -> flat range thumb with readable ink.
+        // 4. Inactive window: both NSWindow inactive AND `theme.isWindowInactive = true` -> neutral glass lens matches tab lens.
         host.setActive(false)
         peek.theme = KeelTheme(isWindowInactive: true)
         _ = try await capture("inactive-window") {}
-        #expect(peek.headerAndTabsView.rangeThumbBody.isPlain)
+        #expect(peek.headerAndTabsView.rangeLens.isPlain == peek.headerAndTabsView.tabLens.isPlain)
         host.setActive(true)
 
         // 5. Reduce Transparency & Increase Contrast: plain ground, no NSGlassEffectView.
@@ -596,12 +597,13 @@ struct PeekFloatingGlassAndCloseTests {
         _ = try await capture("reduce-transparency") {}
         #expect(peek.headerAndTabsView.closeButton.glassBody.isPlain)
         #expect(peek.headerAndTabsView.rangeBarBody.isPlain)
-        #expect(peek.headerAndTabsView.rangeThumbBody.isPlain)
+        #expect(peek.headerAndTabsView.rangeLens.isPlain)
 
         peek.theme = KeelTheme(increaseContrast: true)
         _ = try await capture("increase-contrast") {}
         #expect(peek.headerAndTabsView.closeButton.glassBody.isPlain)
         #expect(peek.headerAndTabsView.rangeBarBody.isPlain)
+        #expect(peek.headerAndTabsView.rangeLens.isPlain)
 
         // 6. Simplified Chinese
         peek.theme = .default

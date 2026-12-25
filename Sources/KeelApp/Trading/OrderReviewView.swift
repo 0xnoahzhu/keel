@@ -208,10 +208,11 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         if let hours = review.hours {
             if let bar = hours.bar {
                 y += 9
+                let barH = OrderCoverageBarRenderer.largeBarTotalHeight(forWidth: contentW)
                 let barView = rows.view { FormLargeCoverageBarView(bar: bar, theme: theme) }
                 barView.set(\.bar, bar)
-                barView.frame = CGRect(x: padX, y: y, width: contentW, height: OrderCoverageBarRenderer.largeBarTotalHeight)
-                y += OrderCoverageBarRenderer.largeBarTotalHeight + 5
+                barView.frame = CGRect(x: padX, y: y, width: contentW, height: barH)
+                y += barH + 8
             } else {
                 y += 7
             }
