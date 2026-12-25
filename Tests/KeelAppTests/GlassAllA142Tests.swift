@@ -71,6 +71,7 @@ struct GlassAllA142Tests {
 
             @MainActor func measureScreen(
                 name: String,
+                liveFiguresIn owners: [String] = [],
                 windowView: @MainActor () -> NSView,
                 open: @MainActor () async throws -> Void
             ) async throws {
@@ -119,8 +120,10 @@ struct GlassAllA142Tests {
                     appTickTimes.append(durationMS(t1 - t0))
                     gpuTickTimes.append(durationMS(t2 - t0))
                 }
-                let churned = visibleBodies.filter {
-                    $0.body.layoutCount > 0 || $0.body.moveCount > 0 || $0.body.drawCount > 0
+                // A body that holds a live figure is drawn when the figure changes: once for each tick at most.
+                let churned = visibleBodies.filter { entry in
+                    let draws = owners.contains { entry.owner.hasSuffix($0) } ? appTickTimes.count : 0
+                    return entry.body.layoutCount > 0 || entry.body.moveCount > 0 || entry.body.drawCount > draws
                 }.map {
                     "\($0.owner)(L=\($0.body.layoutCount),M=\($0.body.moveCount),D=\($0.body.drawCount))"
                 }
@@ -168,7 +171,8 @@ struct GlassAllA142Tests {
             await user.turns(to: mainWindow)
 
             // 5. Options with a strategy
-            try await measureScreen(name: "Options+Strategy", windowView: rootView) {
+            // Each chip of an expiration shows the expected move.
+            try await measureScreen(name: "Options+Strategy", liveFiguresIn: ["OptionExpiryStripView"], windowView: rootView) {
                 await user.store.selectSymbol("NVDA", page: .trade, tradeSubView: .optionChain)
                 #expect(await user.nowSees(.kind(StrategyBuilderView.self)))
                 try await user.click(.named("Bull call spread", in: StrategyBuilderView.self))

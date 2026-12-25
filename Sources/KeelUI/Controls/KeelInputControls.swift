@@ -164,6 +164,9 @@ extension KeelTextField {
 public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
     var fieldForKeyboard: NSTextField { inputField }
 
+    /// A field in the head of a window takes the pointer itself: pressing it, beside its letters too, never drags the window.
+    override public var mouseDownCanMoveWindow: Bool { false }
+
     /// Shared Liquid Glass surface and focus/error ring overlay behind the editable text field.
     public let fieldGlass: KeelFieldGlassView
 
@@ -517,6 +520,9 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
 /// Right-aligned Liquid Glass tabular-numeral field with adjacent `−` / `+` glass stepper capsule and inline error state (`GLASS-ALL.md` §1).
 public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
     var fieldForKeyboard: NSTextField { inputField }
+
+    /// A field in the head of a window takes the pointer itself: pressing it, beside its letters too, never drags the window.
+    override public var mouseDownCanMoveWindow: Bool { false }
 
     /// Shared Liquid Glass surface and focus/error ring overlay behind the numeric input.
     public let fieldGlass: KeelFieldGlassView
@@ -934,6 +940,9 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
 /// Capsule Liquid Glass search input for the toolbar, sidebar, or content surface (`GLASS-ALL.md` §1).
 public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
     var fieldForKeyboard: NSTextField { inputField }
+
+    /// A field in the head of a window takes the pointer itself: pressing it, beside its letters too, never drags the window.
+    override public var mouseDownCanMoveWindow: Bool { false }
 
     public enum SurfaceStyle: Sendable, Hashable {
         case content
