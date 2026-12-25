@@ -45,6 +45,7 @@ public final class KeelButton: NSView, KeelThemeable {
 
     public var controlSize: KeelControlSize {
         didSet {
+            updateGlassBody()
             invalidateIntrinsicContentSize()
             needsLayout = true
             needsDisplay = true
@@ -251,9 +252,16 @@ public final class KeelButton: NSView, KeelThemeable {
         updateGlassBody()
     }
 
+    /// The main button of a window has the shape of the buttons beside it, which follows its size. What stands in a bar is a capsule (nil).
+    private var glassRadius: CGFloat? {
+        guard glass == .tinted, role != .buy, role != .sell else { return nil }
+        return controlSize.cornerRadius
+    }
+
     private func updateGlassBody() {
         guard let glassBody else { return }
         glassBody.theme = theme
+        glassBody.cornerRadius = glassRadius
         glassBody.isUsable = isEnabled
         glassBody.isFlat = glass == .tinted && role == .primary && theme.isWindowInactive
         if !isEnabled {
@@ -455,7 +463,7 @@ public final class KeelButton: NSView, KeelThemeable {
 
     private func drawGlassContent(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius = rect.height * 0.5
+        let radius = glassRadius ?? rect.height * 0.5
         if isEnabled, !theme.isWindowInactive, isHovered || isPressed {
             let isFullTint = glass == .tinted
             let glow: NSColor
@@ -473,7 +481,7 @@ public final class KeelButton: NSView, KeelThemeable {
         guard window?.firstResponder === self && isEnabled else { return }
         let face = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
         guard face.width > 0, face.height > 0 else { return }
-        KeelDrawing.drawFocusRing(face, radius: face.height * 0.5, color: theme.focusRing)
+        KeelDrawing.drawFocusRing(face, radius: glassRadius ?? face.height * 0.5, color: theme.focusRing)
     }
 
     override public func draw(_ dirtyRect: NSRect) {

@@ -27,6 +27,11 @@ struct KeelGlassTests {
         return view.subviews.contains(where: containsGlassEffectView)
     }
 
+    private func firstGlassEffectView(in view: NSView) -> NSGlassEffectView? {
+        if let glass = view as? NSGlassEffectView { return glass }
+        return view.subviews.lazy.compactMap(firstGlassEffectView).first
+    }
+
     // MARK: - KeelDropWay
 
     @Test("The way of the drop begins and ends where it should and never leaves its edges")
@@ -321,6 +326,30 @@ struct KeelGlassTests {
         #expect(!containsGlassEffectView(iconBtn))
         iconBtn.glass = .regular
         #expect(containsGlassEffectView(iconBtn))
+    }
+
+    @Test("The main button of a window has the shape of the button beside it; in a bar Buy, Sell and the grey ones are capsules")
+    func shapeOfTheMainButton() throws {
+        let window = makeHiddenWindow()
+        let host = try #require(window.contentView)
+        window.orderFrontRegardless()
+        defer { window.close() }
+
+        func radius(_ title: String, _ role: KeelButtonRole, _ size: KeelControlSize, _ glass: KeelButtonGlass) throws -> CGFloat {
+            let button = KeelButton(title: title, role: role, size: size, glass: glass)
+            button.frame = CGRect(x: 10, y: 10, width: 90, height: size.height)
+            host.addSubview(button)
+            defer { button.removeFromSuperview() }
+            button.layoutSubtreeIfNeeded()
+            return try #require(firstGlassEffectView(in: button)).cornerRadius
+        }
+        for size in [KeelControlSize.small, .medium] {
+            #expect(try radius("Review\u{2026}", .primary, size, .tinted) == size.cornerRadius, "\(size)")
+        }
+        #expect(try radius("Confirm", .primary, .largeCapsule, .tinted) == KeelControlSize.largeCapsule.height * 0.5)
+        #expect(try radius("Buy", .buy, .small, .tinted) == KeelControlSize.small.height * 0.5)
+        #expect(try radius("Sell", .sell, .small, .tinted) == KeelControlSize.small.height * 0.5)
+        #expect(try radius("Options", .standard, .small, .regular) == KeelControlSize.small.height * 0.5)
     }
 
     @Test("KeelGlassCapsuleGroup stands on KeelGlassBody, keeps views across updates, and swings only the bell icon")
