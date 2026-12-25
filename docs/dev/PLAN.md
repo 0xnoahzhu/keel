@@ -2317,9 +2317,17 @@ Built by agy: two sessions that have written none of the glass read and use the 
 - **A145 What it looks like:** a test that opens every page, sheet, popover and kind of preview and finds each button without glass; every screen beside the picture of the prototype, dark and light; what three sessions can leave in two forms (hairlines, chosen chips, what is off, the breath of red) gets one number in one place; shadows and rings that are cut off, words below 4.5 to 1, Chinese and large text in the narrowest window.
 - **A146 The hand, the keyboard, the voice:** presses whose control goes away before the release, the one moving set of buttons over the rows of Portfolio, which may never act for another position than the one it stands on, a key that is held, each control once for VoiceOver, windows that are not in front, the dragged preview.
 
-### A147 The Round Close as Large as the System's, Search Fields of Glass (`ui`, after `A142` and `A144`)
+### A147 The Round Close Where the System Has It, Fields and Switches of Glass (`ui`, after `A142` and `A144`)
 
-The owner, 2026-12-25, of the prototype: the round close is too large, it has to be as large as the system's, and so has every other in a top left corner; and the field "Symbol" of History could be glass. The circle is 14 points and hears the click on 28, as far from the left as from the top in every head. Every field with a magnifier stands on glass, "Find a column" and the field under + above the list among them; fields one writes a value into stay plain. The controls in the bars of Portfolio and History all get the 28 points and the words of 12 that they have in the prototype.
+The owner, 2026-12-25, of the prototype, in five messages: the round close is too large, it has to be as large as the system's and as far from the edges; the field "Symbol" of History could be glass; all input fields too; can the switch be glass. The circle is 14 points, 19 from the left and 19 from the top, in heads of 52 points, and hears the click on 28. Every shared field (`KeelSearchField`, `KeelTextField`, `KeelNumberField`) stands on one and the same glass with its states: at rest, under the pointer, with the keyboard, wrong, switched off, on a chosen row. The knobs of switches and sliders are glass at rest and the clear lens while they are held, their tracks stay solid; tick boxes and round choices get the rim. The controls in the bars of Portfolio and History all get the 28 points and the words of 12 that they have in the prototype.
+
+### A148 The Fields the Pages Draw Themselves (`ui`, after `A143` and `A147`)
+
+The same glass behind the fields that do not use the shared controls: quantity and prices of the order form, the numbers in the sentence of an alert, the net price of a strategy, a value written into a cell of a table, the text of a problem, the two days of History, the places of the PIN on the lock screen and in Change PIN. What the person does in them stays as it is.
+
+### A149 The Buttons of a Window Where macOS Puts Them (`ui`, after `A142`)
+
+Main window, chart windows, Settings, About Keel and Keyboard Shortcuts get an empty unified toolbar, so that macOS places the red, yellow and green button itself: 19 and 19 instead of 9 and 9. Clicks and drags in the upper 52 points, full screen, sizes and menus stay as they are; the pictures of the tests take place and size of the three dots from the same constant, and a test compares it with a real window.
 
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
