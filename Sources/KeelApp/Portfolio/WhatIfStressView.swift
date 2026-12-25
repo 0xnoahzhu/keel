@@ -312,8 +312,8 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         closeButton.frame = CGRect(x: leftColFrame.maxX - closeSize.width, y: leftColFrame.minY, width: closeSize.width, height: rowHeight)
         resetButton.frame = CGRect(x: closeButton.frame.minX - 6 - resetSize.width, y: leftColFrame.minY, width: resetSize.width, height: rowHeight)
 
-        moveField.frame = CGRect(x: leftColFrame.maxX - 18 - 72, y: leftColFrame.minY + 26, width: 72, height: rowHeight)
-        sliderView.frame = CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 52, width: leftColFrame.width, height: 26)
+        moveField.frame = CGRect(x: leftColFrame.maxX - 18 - 72, y: leftColFrame.minY + rowHeight + 6, width: 72, height: rowHeight)
+        sliderView.frame = CGRect(x: leftColFrame.minX, y: moveField.frame.maxY + 6, width: leftColFrame.width, height: 26)
 
         if !presetButtons.isEmpty {
             let btnGap: CGFloat = 6

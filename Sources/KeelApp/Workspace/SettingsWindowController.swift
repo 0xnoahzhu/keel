@@ -1314,7 +1314,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             switch state.field {
             case .gatewayHost: return 200
             case .riskPerTrade: return 100
-            default: return 90
+            default: return 100
             }
         case .meter:
             return 120

@@ -96,6 +96,7 @@ final class ProblemSheetView: KeelFlippedView {
         didSet {
             for button in [exportButton, cancelButton, saveButton] { button.theme = theme }
             pictureSwitch.theme = theme
+            textGlass.theme = theme
             colorText()
             needsDisplay = true
         }
@@ -108,6 +109,7 @@ final class ProblemSheetView: KeelFlippedView {
         didSet { for button in [exportButton, cancelButton, saveButton] { button.isEnabled = !isWorking } }
     }
 
+    let textGlass: KeelFieldGlassView
     let textView = ProblemTextView.make()
     let pictureSwitch: KeelSwitch
     let exportButton: KeelButton
@@ -119,28 +121,41 @@ final class ProblemSheetView: KeelFlippedView {
     private static let edge: CGFloat = 20
     private static let textTop: CGFloat = 48
     private static let textHeight: CGFloat = 74
+    private static let textCornerRadius: CGFloat = 14
 
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
         self.theme = theme
+        textGlass = KeelFieldGlassView(cornerRadius: Self.textCornerRadius, isInteractive: false, theme: theme)
         pictureSwitch = KeelSwitch(isOn: true, theme: theme)
         exportButton = KeelButton(title: "", size: .medium, theme: theme)
         cancelButton = KeelButton(title: "", size: .medium, theme: theme)
         saveButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        addSubview(textGlass)
         textView.delegate = textView
         textView.onChange = { [weak self] in self?.onChange?() }
-        textView.onFocus = { [weak self] in self?.needsDisplay = true }
+        textView.onFocusChanged = { [weak self] focused in self?.textGlass.isFocused = focused }
         scrollView.documentView = textView
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
+        scrollView.wantsLayer = true
+        scrollView.layer?.cornerRadius = Self.textCornerRadius
+        scrollView.layer?.masksToBounds = true
         addSubview(scrollView)
         pictureSwitch.onToggle = { [weak self] _ in self?.onChange?() }
         for view in [pictureSwitch, exportButton, cancelButton, saveButton] { addSubview(view) }
         colorText()
         takesKeyboard(first: { [weak self] in self?.textView })
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { textGlass.isFocused = false }
     }
 
     @available(*, unavailable)
@@ -188,7 +203,7 @@ final class ProblemSheetView: KeelFlippedView {
             places.problem = CGRect(x: Self.edge, y: end + 8, width: inner, height: height(wrapped(problem, theme.danger)))
             end = places.problem.maxY
         }
-        places.foot = CGRect(x: Self.edge, y: end + 20, width: inner, height: 24)
+        places.foot = CGRect(x: Self.edge, y: end + 20, width: inner, height: KeelMetrics.controlHeightMedium)
         return places
     }
 
@@ -197,7 +212,8 @@ final class ProblemSheetView: KeelFlippedView {
     override func layout() {
         super.layout()
         let places = places(forWidth: bounds.width)
-        scrollView.frame = places.text.insetBy(dx: 1, dy: 1)
+        if textGlass.frame != places.text { textGlass.frame = places.text }
+        if scrollView.frame != places.text { scrollView.frame = places.text }
         textView.minSize = scrollView.contentSize
         textView.setFrameSize(CGSize(width: scrollView.contentSize.width, height: max(scrollView.contentSize.height, textView.frame.height)))
         let switchSize = KeelMetrics.switchSize
@@ -219,7 +235,6 @@ final class ProblemSheetView: KeelFlippedView {
             localizer.string("problem.title"), in: CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16),
             font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false), color: theme.text, alignment: .left
         )
-        PanelLook.drawField(places.text, isFocused: textView.window != nil && textView.window?.firstResponder === textView, theme: theme)
         KeelTypography.drawSingleLine(
             localizer.string("problem.pictures"),
             in: CGRect(x: places.row.minX, y: places.row.minY, width: pictureSwitch.frame.minX - 10 - places.row.minX, height: places.row.height),
@@ -245,7 +260,7 @@ final class ProblemSheetView: KeelFlippedView {
 @MainActor
 final class ProblemTextView: NSTextView, NSTextViewDelegate {
     var onChange: (() -> Void)?
-    var onFocus: (() -> Void)?
+    var onFocusChanged: ((Bool) -> Void)?
     var placeholder = "" {
         didSet {
             setAccessibilityPlaceholderValue(placeholder)
@@ -257,14 +272,16 @@ final class ProblemTextView: NSTextView, NSTextViewDelegate {
             let style = NSMutableParagraphStyle()
             (style.minimumLineHeight, style.maximumLineHeight) = (KeelTypography.lineHeight(18), KeelTypography.lineHeight(18))
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: KeelTypography.font(.body, tabularDigits: false), .foregroundColor: theme.text, .paragraphStyle: style, .baselineOffset: 1
+                .font: KeelTypography.font(.body, tabularDigits: false), .foregroundColor: theme.glassInk, .paragraphStyle: style, .baselineOffset: 1
             ]
             typingAttributes = attributes
             textStorage?.setAttributes(attributes, range: NSRange(location: 0, length: textStorage?.length ?? 0))
-            insertionPointColor = theme.text
+            insertionPointColor = theme.glassInk
             needsDisplay = true
         }
     }
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override init(frame: NSRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
@@ -275,7 +292,8 @@ final class ProblemTextView: NSTextView, NSTextViewDelegate {
         isHorizontallyResizable = false
         autoresizingMask = [.width]
         maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textContainerInset = CGSize(width: 4, height: 7)
+        // With NSTextContainer's default 5 pt lineFragmentPadding, text starts at (13, 9) — well clear of the 14 pt corners.
+        textContainerInset = CGSize(width: 8, height: 9)
         textContainer?.widthTracksTextView = true
     }
 
@@ -302,13 +320,15 @@ final class ProblemTextView: NSTextView, NSTextViewDelegate {
     override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
 
     override func becomeFirstResponder() -> Bool {
-        defer { onFocus?() }
-        return super.becomeFirstResponder()
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChanged?(true) }
+        return ok
     }
 
     override func resignFirstResponder() -> Bool {
-        defer { onFocus?() }
-        return super.resignFirstResponder()
+        let ok = super.resignFirstResponder()
+        if ok { onFocusChanged?(false) }
+        return ok
     }
 
     func textDidChange(_ notification: Notification) {
@@ -319,9 +339,11 @@ final class ProblemTextView: NSTextView, NSTextViewDelegate {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard string.isEmpty else { return }
+        let padX = textContainerInset.width + (textContainer?.lineFragmentPadding ?? 5)
+        let padY = textContainerInset.height
         KeelTypography.drawSingleLine(
-            placeholder, in: CGRect(x: 9, y: 7, width: bounds.width - 18, height: KeelTypography.lineHeight(18)),
-            font: KeelTypography.font(.body, tabularDigits: false), color: theme.faint, alignment: .left
+            placeholder, in: CGRect(x: padX, y: padY, width: max(0, bounds.width - padX * 2), height: KeelTypography.lineHeight(18)),
+            font: KeelTypography.font(.body, tabularDigits: false), color: theme.glassSecondaryInk, alignment: .left
         )
     }
 }

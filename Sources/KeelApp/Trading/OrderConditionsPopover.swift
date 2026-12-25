@@ -143,7 +143,7 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
     }
 
     public var preferredBodySize: CGSize {
-        CGSize(width: Self.preferredWidth, height: bodyView.preferredHeight + 24)
+        CGSize(width: max(Self.preferredWidth, bodyView.preferredWidth + 24), height: bodyView.preferredHeight + 24)
     }
 
     func symbolFieldAnchor(in targetView: NSView) -> CGRect {
@@ -297,14 +297,25 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    private static let fieldWidth: CGFloat = 108
+    private var fieldHeight: CGFloat { KeelMetrics.controlHeightMedium }
+
     /// The rows stand 8 apart. The last-price line and the sentence keep their room while there is nothing to say, so that neither a row nor
     /// a button moves while the user types (`REH-O35`).
     private var rows: (symbol: CGFloat, price: CGFloat, note: CGFloat, preview: CGFloat, buttons: CGFloat) {
         let symbol = KeelControlSize.small.height + 8
-        let price = symbol + 24 + 8
-        let note = price + 24 + 8
+        let price = symbol + fieldHeight + 8
+        let note = price + fieldHeight + 8
         let preview = note + 14 + 8
         return (symbol, price, note, preview, preview + 16 + 8)
+    }
+
+    var preferredWidth: CGFloat {
+        let labelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
+        let priceLblW = ceil(KeelTypography.measureSingleLine(localizer.string("ticket.ui.priceIs"), font: labelFont).width)
+        let symLblW = ceil(KeelTypography.measureSingleLine(localizer.string("settings.strip.field"), font: labelFont).width)
+        let opW = operatorSegmented.intrinsicContentSize.width
+        return max(276, max(priceLblW + 8 + opW + 8 + Self.fieldWidth, symLblW + 8 + Self.fieldWidth))
     }
 
     var preferredHeight: CGFloat { rows.buttons + KeelControlSize.small.height }
@@ -366,15 +377,16 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
 
         let rows = rows
         let controlH = KeelControlSize.small.height
+        let fieldH = fieldHeight
         kindSegmented.frame = CGRect(x: 0, y: 0, width: w, height: controlH)
 
-        let fieldW: CGFloat = 72
+        let fieldW = Self.fieldWidth
         let fieldX: CGFloat = max(0, w - fieldW)
-        symbolField.frame = CGRect(x: fieldX, y: rows.symbol, width: fieldW, height: 24)
-        priceField.frame = CGRect(x: fieldX, y: rows.price, width: fieldW, height: 24)
+        symbolField.frame = CGRect(x: fieldX, y: rows.symbol, width: fieldW, height: fieldH)
+        priceField.frame = CGRect(x: fieldX, y: rows.price, width: fieldW, height: fieldH)
         let opW = operatorSegmented.intrinsicContentSize.width
         operatorSegmented.frame = CGRect(
-            x: max(0, w - fieldW - 6 - opW), y: rows.price + ((24 - controlH) / 2).rounded(), width: opW, height: controlH
+            x: max(0, w - fieldW - 8 - opW), y: rows.price + ((fieldH - controlH) / 2).rounded(), width: opW, height: controlH
         )
 
         let doneW = doneButton.intrinsicContentSize.width
@@ -387,9 +399,10 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         let w = bounds.width
         let labelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
         let rows = rows
+        let fieldH = fieldHeight
 
         // "Symbol" row label
-        let symLabelRect = CGRect(x: 0, y: rows.symbol, width: max(0, symbolField.frame.minX - 8), height: 24)
+        let symLabelRect = CGRect(x: 0, y: rows.symbol, width: max(0, symbolField.frame.minX - 8), height: fieldH)
         KeelTypography.drawSingleLine(
             localizer.string("settings.strip.field"),
             in: symLabelRect,
@@ -399,7 +412,7 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         )
 
         // "Price is" row label
-        let priceLabelRect = CGRect(x: 0, y: rows.price, width: max(0, operatorSegmented.frame.minX - 8), height: 24)
+        let priceLabelRect = CGRect(x: 0, y: rows.price, width: max(0, operatorSegmented.frame.minX - 8), height: fieldH)
         KeelTypography.drawSingleLine(
             localizer.string("ticket.ui.priceIs"),
             in: priceLabelRect,

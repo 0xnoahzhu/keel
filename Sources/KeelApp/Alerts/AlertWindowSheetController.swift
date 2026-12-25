@@ -736,7 +736,7 @@ final class AlertFormView: AlertsSurfaceView {
         place(repeatHintLabel, CGRect(x: fields.minX, y: top, width: fields.width, height: hintHeight))
         top += hintHeight + Self.rowGap
 
-        let rowHeight: CGFloat = 24
+        let rowHeight: CGFloat = KeelMetrics.controlHeightMedium
         caption(hoursCaption, height: rowHeight)
         var x = fields.minX
         if !hoursButton.isHidden {

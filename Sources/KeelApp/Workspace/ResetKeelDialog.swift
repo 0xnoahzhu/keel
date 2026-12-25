@@ -128,7 +128,7 @@ public final class ResetKeelDialog: KeelGroundView, KeelThemeable {
         )
         let clearsKeeps = buildClearsAndKeepsAttributedString()
         let detailsH = measureAttributed(clearsKeeps, width: innerW)
-        let cardH = 20 + 16 + 8 + bodyH + 8 + detailsH + 8 + 4 + 24 + 12 + KeelControlSize.largeCapsule.height + 16
+        let cardH = 20 + 16 + 8 + bodyH + 8 + detailsH + 8 + 4 + KeelMetrics.controlHeightMedium + 12 + KeelControlSize.largeCapsule.height + 16
         return CGRect(
             x: ((bounds.width - cardW) * 0.5).rounded(),
             y: ((bounds.height - cardH) * 0.5).rounded(),
@@ -142,9 +142,10 @@ public final class ResetKeelDialog: KeelGroundView, KeelThemeable {
         let card = cardFrame
         let btnH = KeelControlSize.largeCapsule.height
         let btnY = card.maxY - 16 - btnH
-        let fieldY = btnY - 12 - 24
+        let fieldH = KeelMetrics.controlHeightMedium
+        let fieldY = btnY - 12 - fieldH
 
-        confirmationField.frame = CGRect(x: card.minX + 18, y: fieldY, width: card.width - 36, height: 24)
+        confirmationField.frame = CGRect(x: card.minX + 18, y: fieldY, width: card.width - 36, height: fieldH)
 
         let gap: CGFloat = 8
         let btnW = floor((card.width - 36 - gap) * 0.5)

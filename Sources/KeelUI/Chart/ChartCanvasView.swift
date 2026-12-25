@@ -130,6 +130,27 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }()
     private var showsFitButton = false
 
+    private lazy var clearToolButton: ChartOverlayGlassButton = {
+        let button = ChartOverlayGlassButton(theme: theme)
+        button.onPress = { [weak self] in self?.clearToolOverlay() }
+        button.onHoverChanged = { [weak self] hovered in
+            guard let self else { return }
+            let tip = hovered ? self.model.clearToolTooltip : nil
+            if self.toolTip != tip { self.toolTip = tip }
+        }
+        addSubview(button)
+        return button
+    }()
+    private var showsClearToolButton = false
+
+    private lazy var emptyActionButton: ChartOverlayGlassButton = {
+        let button = ChartOverlayGlassButton(theme: theme)
+        button.onPress = { [weak self] in self?.onEmptyStateAction?() }
+        addSubview(button)
+        return button
+    }()
+    private var showsEmptyActionButton = false
+
     private let interaction = ChartInteractionController()
     private var trackingAreaRef: NSTrackingArea?
 
@@ -453,7 +474,15 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     /// The button that stands over the chart at `point`.
     public func control(at point: CGPoint) -> NSView? {
-        showsFitButton && fitButton.frame.contains(point) ? fitButton : nil
+        if showsEmptyActionButton, emptyActionButton.frame.contains(point) { return emptyActionButton }
+        if showsClearToolButton, clearToolButton.frame.contains(point) { return clearToolButton }
+        return showsFitButton && fitButton.frame.contains(point) ? fitButton : nil
+    }
+
+    private func clearToolOverlay() {
+        interaction.clearToolOverlay()
+        onToolUpdate?(nil)
+        invalidateOverlaysOnly()
     }
 
     private func fitPrices() {
@@ -494,10 +523,41 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         return true
     }
 
+    override public func layout() {
+        super.layout()
+        placeOverlayButtons()
+    }
+
     override public func viewWillDraw() {
         super.viewWillDraw()
         if pointerIsLate { catchUpWithPointer() }
         placeFitButton()
+        placeOverlayButtons()
+    }
+
+    private func placeOverlayButtons() {
+        let mayNeedClear = model.toolOverlay != nil || interaction.liveToolOverlay != nil
+        let mayNeedEmpty = model.bars.isEmpty && model.emptyState?.actionTitle?.isEmpty == false
+        guard mayNeedClear || mayNeedEmpty || showsClearToolButton || showsEmptyActionButton else { return }
+        let state = ensureLayoutAndPlan()
+        if let tool = state.plan.toolDrawing, let rect = tool.clearButtonRect {
+            showsClearToolButton = true
+            clearToolButton.isHidden = false
+            clearToolButton.show(title: tool.clearButtonTitle, fontSize: 10, toolTip: model.clearToolTooltip, theme: theme)
+            if clearToolButton.frame != rect { clearToolButton.frame = rect }
+        } else if showsClearToolButton {
+            showsClearToolButton = false
+            clearToolButton.isHidden = true
+        }
+        if model.bars.isEmpty, let empty = model.emptyState, let title = empty.actionTitle, !title.isEmpty, let rect = state.plan.emptyStateActionRect {
+            showsEmptyActionButton = true
+            emptyActionButton.isHidden = false
+            emptyActionButton.show(title: title, fontSize: ChartButtonLook.fontSize, toolTip: nil, theme: theme)
+            if emptyActionButton.frame != rect { emptyActionButton.frame = rect }
+        } else if showsEmptyActionButton {
+            showsEmptyActionButton = false
+            emptyActionButton.isHidden = true
+        }
     }
 
     /// The candle under the pointer is another one now.
@@ -1171,6 +1231,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         cachedEffectiveModel = nil
         lastUpdateMode = .full
         needsDisplay = true
+        placeOverlayButtons()
         if isPointerApart { showPointer(isChartNew: true) }
     }
 
@@ -1179,12 +1240,14 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         cachedOverlayPlan = nil
         cachedEffectiveModel = nil
         needsDisplay = true
+        placeOverlayButtons()
         if isPointerApart { showPointer(isChartNew: true) }
     }
 
     private func invalidateOverlaysOnly() {
         cachedOverlayPlan = nil
         needsDisplay = true
+        placeOverlayButtons()
         if isPointerApart { showPointer(isChartNew: true) }
     }
 

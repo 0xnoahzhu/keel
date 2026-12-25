@@ -466,6 +466,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     private var activeGtdButton: KeelPopUpButton?
     private var activeConditionEditButton: KeelButton?
     private var fieldInputById: [OrderTicketField: OrderStepperFieldControl] = [:]
+    /// Reuses each field's `OrderStepperFieldControl` (and its `KeelFieldGlassView` + stepper glass body) as order types, bracket, and More from IB come and go.
+    private var pooledFieldInputs: [OrderTicketField: OrderStepperFieldControl] = [:]
     /// The field that was typed in or stepped last.
     private var fieldInUse: OrderTicketField?
 
@@ -1471,8 +1473,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     color: theme.muted
                 )
             } else {
-                for (aIdx, adjField) in moreSec.adjustment.enumerated() {
-                    if aIdx > 0 { y -= 1 }
+                for adjField in moreSec.adjustment {
                     y = addFieldRow(
                         adjField,
                         labelOverride: nil,
@@ -1546,11 +1547,13 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     // MARK: - Shared Form Row Builders
 
     /// A row of the form: a name and its control. The controls stand in its middle.
-    private static let rowHeight: CGFloat = 24
+    private static var rowHeight: CGFloat { KeelMetrics.controlHeightMedium }
     /// How strong a name stands whose control cannot be used now.
     private static let dimmed: CGFloat = 0.4
     /// Between two rows of a group.
     private static let gap: CGFloat = 4
+    /// Clearance below a glass field row so its exterior 6 pt focus ring never collides with a neighbouring control.
+    private static let fieldRowGap: CGFloat = 6
     /// Above the first and below the last row of a group.
     private static let groupPadding: CGFloat = 9
 
@@ -1572,14 +1575,25 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     ) -> CGFloat {
         let displayLabel = labelOverride ?? field.label
         let isEnabled = (field.lockedReason == nil)
-        // The name of a field is never cut: a long one takes its room from the box.
+        // The name of a field is never cut, and the field stays at least 108 pt wide so 5-figure prices and 1,000,000 fit.
         let labelW = ([displayLabel] + sharingWidthWith).map {
             KeelTypography.measureSingleLine($0, font: KeelTypography.font(.body)).width.rounded(.up)
         }.max() ?? 0
-        let ctlW = min(OrderStepperFieldControl.usualWidth, max(112, width - labelW - 12))
+        let isStacked = width - labelW - 8 < OrderStepperFieldControl.usualWidth
+        let ctlW = min(width, OrderStepperFieldControl.usualWidth)
         let ctlX = x + width - ctlW
+        let labelY = y
+        let fieldY = isStacked ? y + Self.rowHeight : y
 
-        let fieldCtl = rows.view("field.\(field.id.rawValue)") { OrderStepperFieldControl(fieldId: field.id, theme: theme) }
+        let fieldCtl: OrderStepperFieldControl = rows.view("field.\(field.id.rawValue)") {
+            if let reused = self.pooledFieldInputs[field.id] {
+                reused.reattach(theme: self.theme)
+                return reused
+            }
+            let created = OrderStepperFieldControl(fieldId: field.id, theme: self.theme)
+            self.pooledFieldInputs[field.id] = created
+            return created
+        }
         fieldCtl.show(
             text: field.text,
             placeholder: field.placeholder,
@@ -1589,7 +1603,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             disabledTooltip: field.lockedReason,
             stepTips: stepTips
         )
-        fieldCtl.frame = CGRect(x: ctlX, y: y, width: ctlW, height: 24)
+        let nextFieldFrame = CGRect(x: ctlX, y: fieldY, width: ctlW, height: Self.rowHeight)
+        if fieldCtl.frame != nextFieldFrame { fieldCtl.frame = nextFieldFrame }
         fieldCtl.onFocus = { [weak self] fid in
             if let fid { self?.fieldInUse = fid }
             self?.onFocusField?(fid)
@@ -1616,11 +1631,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             theme: theme,
             toolTip: field.lockedReason
         )
-        let lx = x
-        lbl.frame = CGRect(x: lx, y: y, width: max(0, width - ctlW - 6), height: 24)
+        let lblW = isStacked ? width : max(0, width - ctlW - 6)
+        lbl.frame = CGRect(x: x, y: labelY, width: lblW, height: Self.rowHeight)
 
-        // What belongs to the field stands 3 below it.
-        var nextY = y + Self.rowHeight + Self.gap
+        // Leave 6 pt below the field so its focus ring clears the next row.
+        var nextY = fieldY + Self.rowHeight + Self.fieldRowGap
         if let err = field.error, !err.isEmpty {
             nextY = addWrappedNote(
                 err,
@@ -1791,9 +1806,29 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 private final class OrderFieldEmbeddedInput: NSTextField {
-    var onFocusIn: (() -> Void)?
+    var onFocusChanged: ((Bool) -> Void)?
 
     private var startsEditing = false
+    private(set) var isBegunAnew = false
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    func keepsEditing(during change: () -> Void) {
+        guard let editor = currentEditor(), !isBegunAnew else {
+            change()
+            return
+        }
+        let selection = editor.selectedRange
+        isBegunAnew = true
+        change()
+        currentEditor()?.selectedRange = selection
+        isBegunAnew = false
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        keepsEditing { super.setFrameSize(newSize) }
+    }
 
     override func textDidChange(_ notification: Notification) {
         startsEditing = false
@@ -1804,9 +1839,14 @@ private final class OrderFieldEmbeddedInput: NSTextField {
         let ok = super.becomeFirstResponder()
         if ok {
             startsEditing = true
-            onFocusIn?()
+            onFocusChanged?(true)
         }
         return ok
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        if !isBegunAnew { onFocusChanged?(false) }
     }
 
     /// The click that starts the editing selects the value, so that typing replaces it. A drag selects what it covers, and
@@ -2093,30 +2133,41 @@ final class OrderStepCapsuleView: KeelFlippedView, KeelThemeable, KeelAccessibil
     }
 }
 
-/// Right-aligned tabular text field of `96 × 24` and the glass `− | +` capsule beside it, bound directly to `OrderTicketField`.
+/// Right-aligned Liquid Glass tabular text field (`>= 108 pt` wide, height from `KeelMetrics`) and the glass `− | +` capsule beside it, bound directly to `OrderTicketField`.
 @MainActor
 private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelegate, KeelThemeable, LeavingView {
+    /// Minimum box width so `"12,345.67"` and `"1,000,000"` always fit with 12 pt capsule air on each side.
+    static let minBoxWidth: CGFloat = 108
     /// The box, 6 between, and the `− | +` glass capsule (`42 pt`).
-    static let usualWidth: CGFloat = 96 + buttonsWidth
+    static let usualWidth: CGFloat = minBoxWidth + buttonsWidth
     private static let buttonsWidth: CGFloat = 6 + OrderStepCapsuleView.width
 
     let fieldId: OrderTicketField
-    private var hasError = false { didSet { needsDisplay = true } }
+    let fieldGlass: KeelFieldGlassView
+    private var placeholderText = ""
+    private var hasError = false {
+        didSet {
+            guard hasError != oldValue else { return }
+            fieldGlass.hasError = hasError
+        }
+    }
     private var isEnabled = true {
         didSet {
-            input.isEnabled = isEnabled
-            input.isEditable = isEnabled
+            guard isEnabled != oldValue else { return }
+            if input.isEnabled != isEnabled { input.isEnabled = isEnabled }
+            if input.isEditable != isEnabled { input.isEditable = isEnabled }
+            fieldGlass.isEnabled = isEnabled
             stepper.isEnabled = isEnabled
             updateInputStyle()
-            needsDisplay = true
         }
     }
 
     var theme: KeelTheme {
         didSet {
-            updateInputStyle()
+            guard theme != oldValue else { return }
+            fieldGlass.theme = theme
             stepper.theme = theme
-            needsDisplay = true
+            updateInputStyle()
         }
     }
 
@@ -2135,11 +2186,18 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         input.currentEditor()?.string ?? input.stringValue
     }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
     init(fieldId: OrderTicketField, theme: KeelTheme) {
         self.fieldId = fieldId
         self.theme = theme
-        stepper = OrderStepCapsuleView(theme: theme)
+        self.fieldGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, isEnabled: true, theme: theme)
+        self.stepper = OrderStepCapsuleView(theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+
+        addSubview(fieldGlass)
 
         input.isBordered = false
         input.drawsBackground = false
@@ -2148,12 +2206,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         input.cell?.isScrollable = true
         input.lineBreakMode = .byTruncatingTail
         input.alignment = .right
-        input.delegate = self
-        input.onFocusIn = { [weak self] in
-            guard let self else { return }
-            self.onFocus?(self.fieldId)
-            self.needsDisplay = true
-        }
+        wireInput()
         addSubview(input)
         stepper.onStep = { [weak self] direction, isLarge in
             guard let self else { return }
@@ -2161,6 +2214,21 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         }
         addSubview(stepper)
         updateInputStyle()
+    }
+
+    private func wireInput() {
+        input.delegate = self
+        input.onFocusChanged = { [weak self] focused in
+            guard let self else { return }
+            self.fieldGlass.isFocused = focused
+            if focused { self.onFocus?(self.fieldId) }
+        }
+    }
+
+    func reattach(theme nextTheme: KeelTheme) {
+        self.theme = nextTheme
+        fieldGlass.isFocused = false
+        wireInput()
     }
 
     /// Takes what the ticket says about the field. While it is being edited its text is what was typed: it is replaced only
@@ -2180,7 +2248,10 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         stepper.disabledTip = disabledTooltip
         stepper.downTip = stepTips.down
         stepper.upTip = stepTips.up
-        input.set(\.placeholderString, placeholder)
+        if placeholderText != placeholder {
+            placeholderText = placeholder
+            updateInputStyle()
+        }
         input.setSpokenName(accessibilityLabel)
         input.cell?.setAccessibilityLabel(accessibilityLabel)
         guard text != self.text else { return }
@@ -2194,8 +2265,14 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
 
     func leave() {
         stepper.stopRepeat()
+        fieldGlass.isFocused = false
         input.delegate = nil
-        input.onFocusIn = nil
+        input.onFocusChanged = nil
+        onFocus = nil
+        onTextChanged = nil
+        onCommit = nil
+        onReturn = nil
+        onStep = nil
     }
 
     @available(*, unavailable)
@@ -2203,20 +2280,60 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         fatalError("Programmatic AppKit only")
     }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { fieldGlass.isFocused = false }
+    }
+
     private func updateInputStyle() {
-        input.font = KeelTypography.systemFont(ofSize: 13, tabularDigits: true)
-        input.textColor = isEnabled ? theme.text : theme.muted
+        let font = KeelTypography.systemFont(ofSize: 13, tabularDigits: true)
+        let disabledInk = theme.faint.faded(by: 0.6)
+        input.keepsEditing {
+            input.applyLook(
+                font: font,
+                color: isEnabled ? theme.glassInk : disabledInk,
+                alignment: .right,
+                placeholder: placeholderText,
+                placeholderColor: isEnabled ? theme.glassSecondaryInk : disabledInk
+            )
+        }
     }
 
     private var boxRect: CGRect {
         CGRect(x: 0, y: 0, width: max(48, bounds.width - Self.buttonsWidth), height: bounds.height)
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        let local = convert(point, from: superview)
+        let isBackgroundHit = hit === self || hit.isDescendant(of: fieldGlass)
+        return isBackgroundHit && isEnabled && boxRect.contains(local) ? input : hit
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        super.setFrameSize(newSize)
+        layoutParts()
+    }
+
     override func layout() {
         super.layout()
+        layoutParts()
+    }
+
+    private func layoutParts() {
         let box = boxRect
-        // The text of a field stands 2 inside of it.
-        input.frame = CGRect(x: box.minX + 5, y: 4, width: max(0, box.width - 10), height: max(14, box.height - 8))
+        let glassFrame = (!box.isNull && box.width > 0 && box.height > 0) ? box : .zero
+        if fieldGlass.frame != glassFrame { fieldGlass.frame = glassFrame }
+        let inset = KeelFieldGlassView.textFieldFrameInset(forHeight: box.height)
+        let textH = ceil(KeelTypography.systemFont(ofSize: 13, tabularDigits: true).pointSize + 4)
+        let nextInputFrame = CGRect(
+            x: box.minX + inset,
+            y: box.minY + ((box.height - textH) * 0.5).rounded(),
+            width: max(0, box.width - inset * 2),
+            height: textH
+        )
+        if input.frame != nextInputFrame { input.frame = nextInputFrame }
         let y = ((bounds.height - OrderStepCapsuleView.height) / 2).rounded()
         let nextStepperFrame = CGRect(x: box.maxX + 6, y: y, width: OrderStepCapsuleView.width, height: OrderStepCapsuleView.height)
         if stepper.frame != nextStepperFrame { stepper.frame = nextStepperFrame }
@@ -2243,9 +2360,10 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
+        guard !input.isBegunAnew else { return }
+        fieldGlass.isFocused = false
         onCommit?(fieldId)
         onFocus?(nil)
-        needsDisplay = true
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -2261,13 +2379,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let box = boxRect
-        KeelDrawing.fillRoundedRect(box, radius: 6, color: theme.controlSubtleFill)
-        if hasError { KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 1, color: theme.dangerFill) }
-
-        if let editor = input.currentEditor(), window?.firstResponder === editor {
-            KeelDrawing.drawFocusRing(box, radius: 6, color: hasError ? theme.dangerFill : theme.focusRing)
-        }
+        // Glass body, focus ring, and error ring are drawn by `fieldGlass`.
     }
 }
 

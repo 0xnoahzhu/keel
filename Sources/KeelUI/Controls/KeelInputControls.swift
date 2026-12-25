@@ -120,8 +120,8 @@ final class EmbeddedTextInputField: NSTextField {
 }
 
 extension KeelControlSize {
-    /// Where the field of AppKit begins in its capsule, so text keeps 9 pt (small) or 10 pt (medium+) of air at each end: the cell adds 2 pt of its own.
-    var fieldInset: CGFloat { self == .mini || self == .small ? 7 : 8 }
+    /// Where the field of AppKit begins in its capsule, so text keeps 10 pt (height < 24) or 12 pt (height >= 24) of air at each end: the cell adds 2 pt of its own.
+    var fieldInset: CGFloat { KeelFieldGlassView.textFieldFrameInset(forHeight: height) }
 }
 
 /// A view that draws what a picture for somebody else must not show, such as the address in the line of the connection (`A120`).
@@ -409,8 +409,18 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         )
     }
 
+    override public func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        super.setFrameSize(newSize)
+        layoutParts()
+    }
+
     override public func layout() {
         super.layout()
+        layoutParts()
+    }
+
+    private func layoutParts() {
         let box = fieldBoxRect
         let valid = !box.isNull && box.width > 0 && box.height > 0
         let glassFrame = valid ? box : .zero

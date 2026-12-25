@@ -13,6 +13,16 @@ public final class KeelFieldGlassView: NSView, KeelThemeable {
     /// Outward padding around the field box so the accent focus ring never clips against this view's bounds.
     public static let focusPad: CGFloat = 6
 
+    /// Visual air between the round end of a capsule field and its first/last character: 12 pt for heights >= 24, 10 pt below 24.
+    public nonisolated static func textInset(forHeight height: CGFloat) -> CGFloat {
+        height < 24 ? 10 : 12
+    }
+
+    /// Horizontal inset for an AppKit borderless `NSTextField` inside its glass box (`NSTextFieldCell` adds 2 pt of its own).
+    public nonisolated static func textFieldFrameInset(forHeight height: CGFloat) -> CGFloat {
+        max(0, textInset(forHeight: height) - 2)
+    }
+
     /// Underlying Liquid Glass surface (exposed for diagnostics and zero-churn tests).
     public let glassBody: KeelGlassBody
 
@@ -87,6 +97,7 @@ public final class KeelFieldGlassView: NSView, KeelThemeable {
         didSet {
             guard isOnSelectedRow != oldValue else { return }
             syncBody()
+            overlayView.needsDisplay = true
         }
     }
 
@@ -247,7 +258,8 @@ public final class KeelFieldGlassView: NSView, KeelThemeable {
             KeelDrawing.strokeRoundedRect(box, radius: radius, lineWidth: 1.5, color: theme.dangerFill)
         }
         if isFocused {
-            KeelDrawing.drawFocusRing(box, radius: radius, color: theme.focusRing)
+            let ringColor = isOnSelectedRow ? theme.onTint.withAlphaComponent(0.70) : theme.focusRing
+            KeelDrawing.drawFocusRing(box, radius: radius, color: ringColor)
         }
     }
 }

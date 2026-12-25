@@ -611,7 +611,14 @@ public enum KeelKeyOrder {
     }
 
     private static func collect(_ view: NSView, into found: inout [NSView]) {
-        guard !view.isHidden, !(view is NSText), !(view is NSScroller) else { return }
+        guard !view.isHidden, !(view is NSScroller) else { return }
+        if let text = view as? NSText {
+            // Skip field editors attached to NSTextField, and read-only text views; keep editable multi-line text views (e.g., ProblemTextView).
+            if let tv = text as? NSTextView, tv.isEditable, !tv.isFieldEditor, acceptsKeyboard(tv) {
+                found.append(tv)
+            }
+            return
+        }
         let accepts = acceptsKeyboard(view)
         let kind = (view as? KeelKeyStopping)?.keyStop
         if kind == .itself || view is NSControl {

@@ -1371,15 +1371,12 @@ internal enum ChartOverlays {
 
         // The result of measuring lies over the labels.
         if let tool = plan.toolDrawing {
-            drawResultCard(in: ctx, tool: tool, isHovered: hotSpot == .clearTool, isPressed: pressed == .clearTool, theme: theme)
+            drawResultCard(in: ctx, tool: tool, theme: theme)
         }
 
         // 13. Empty state overlay when `bars.isEmpty`
         if model.bars.isEmpty, let empty = model.emptyState {
-            drawEmptyState(
-                in: ctx, spec: empty, actionRect: plan.emptyStateActionRect, layout: layout, isHovered: hotSpot == .emptyAction,
-                isPressed: pressed == .emptyAction, theme: theme
-            )
+            drawEmptyState(in: ctx, spec: empty, actionRect: plan.emptyStateActionRect, layout: layout, theme: theme)
         }
     }
 
@@ -2131,7 +2128,7 @@ internal enum ChartOverlays {
     }
 
     /// The card with the result (`.ch-res`), 10 pt from the left and 30 above the foot of the chart.
-    private static func drawResultCard(in ctx: CGContext, tool: ResolvedToolDrawing, isHovered: Bool, isPressed: Bool, theme: KeelTheme) {
+    private static func drawResultCard(in ctx: CGContext, tool: ResolvedToolDrawing, theme: KeelTheme) {
         let card = tool.cardRect
         guard card.width > 0, card.height > 0 else { return }
         fillWithShadow(card, radius: 8.0, color: theme.panel, offsetY: 4.0, blur: 14.0, in: ctx)
@@ -2142,19 +2139,7 @@ internal enum ChartOverlays {
             width: max(0, (tool.clearButtonRect?.minX ?? card.maxX) - card.minX - 18.0), height: 22.0
         )
         KeelTypography.drawSingleLine(tool.title, in: titleRect, font: KeelTypography.systemFont(ofSize: 12, weight: .semibold), color: theme.text)
-
-        if let clearRect = tool.clearButtonRect {
-            ChartButtonLook.drawGround(
-                clearRect, radius: ChartButtonLook.miniRadius, fill: nil, isHovered: isHovered, isPressed: isPressed, theme: theme
-            )
-            if let clearTitle = tool.clearButtonTitle, !clearTitle.isEmpty {
-                KeelTypography.drawSingleLine(
-                    clearTitle, in: clearRect, font: KeelTypography.systemFont(ofSize: 10, weight: .regular), color: theme.text, alignment: .center
-                )
-            } else {
-                KeelDrawing.drawCross(in: clearRect, radius: 3.2, lineWidth: 1.3, color: theme.text)
-            }
-        }
+        // Clear button itself renders as a Liquid Glass `ChartOverlayGlassButton` subview hosted by `ChartCanvasView`.
 
         let ruleFont = KeelTypography.systemFont(ofSize: 12, weight: .regular)
         for (index, row) in tool.rules.enumerated() {
@@ -2172,8 +2157,6 @@ internal enum ChartOverlays {
         spec: ChartEmptyStateSpec,
         actionRect: CGRect?,
         layout: ChartResolvedLayout,
-        isHovered: Bool,
-        isPressed: Bool,
         theme: KeelTheme
     ) {
         let whole = CGRect(origin: .zero, size: layout.viewSize)
@@ -2185,12 +2168,7 @@ internal enum ChartOverlays {
         KeelTypography.drawSingleLine(
             spec.message, in: sentence, font: KeelTypography.systemFont(ofSize: 13, weight: .regular), color: theme.muted, alignment: .center
         )
-        guard let actionRect, let title = spec.actionTitle, !title.isEmpty else { return }
-        ChartButtonLook.drawGround(actionRect, fill: theme.controlFill, isHovered: isHovered, isPressed: isPressed, theme: theme)
-        KeelTypography.drawSingleLine(
-            title, in: actionRect.insetBy(dx: ChartButtonLook.padding - 2, dy: 0),
-            font: KeelTypography.systemFont(ofSize: ChartButtonLook.fontSize, weight: .regular, tabularDigits: false), color: theme.text, alignment: .center
-        )
+        // Empty-state action button renders as a Liquid Glass `ChartOverlayGlassButton` subview hosted by `ChartCanvasView`.
     }
 
     // MARK: - Vector Micro-Glyphs (Zero External Image Assets)

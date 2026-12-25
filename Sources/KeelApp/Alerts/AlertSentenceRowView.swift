@@ -8,10 +8,10 @@ import KeelUI
 @MainActor
 final class AlertSentenceRowView: AlertsSurfaceView {
     private static let padding = NSEdgeInsets(top: 10, left: 12, bottom: 9, right: 12)
-    private static let lineHeight: CGFloat = 26
-    private static let lineGap: CGFloat = 4
-    private static let tokenGap: CGFloat = 5
-    private static let nowGap: CGFloat = 3
+    private static var lineHeight: CGFloat { max(26, KeelMetrics.controlHeightMedium + 2) }
+    private static let lineGap: CGFloat = 6
+    private static let tokenGap: CGFloat = 6
+    private static let nowGap: CGFloat = 6
     private static let nowLineHeight: CGFloat = 16
 
     var onType: ((String, AlertFieldKey) -> Void)?
@@ -27,6 +27,8 @@ final class AlertSentenceRowView: AlertsSurfaceView {
     /// The sentence that is shown: another one gets fields of its own.
     private var sentenceId: [String] = []
     private var fields: [AlertFieldKey: AlertNumberTokenView] = [:]
+    /// Reuses token views (and their `KeelFieldGlassView` + stepper glass bodies) when switching alert kinds.
+    private var pooledFields: [AlertNumberTokenView] = []
     private var pickers: [AlertFieldKey: KeelPullDownButton] = [:]
     let nowLabel: AlertsTextView
     private var words: [(text: String, frame: CGRect)] = []
@@ -36,6 +38,8 @@ final class AlertSentenceRowView: AlertsSurfaceView {
     override init(theme: KeelTheme) {
         nowLabel = AlertsTextView(size: 12, lineHeight: Self.nowLineHeight, ink: .muted, wraps: true, theme: theme)
         super.init(theme: theme)
+        wantsLayer = true
+        clipsToBounds = false
         addSubview(nowLabel)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -77,6 +81,7 @@ final class AlertSentenceRowView: AlertsSurfaceView {
         for (key, field) in fields where !shownFields.contains(key) {
             field.disconnect()
             field.removeFromSuperview()
+            pooledFields.append(field)
             fields[key] = nil
         }
         for (key, picker) in pickers where !shownPickers.contains(key) {
@@ -92,6 +97,7 @@ final class AlertSentenceRowView: AlertsSurfaceView {
         for field in fields.values {
             field.disconnect()
             field.removeFromSuperview()
+            pooledFields.append(field)
         }
         fields = [:]
         pickers.values.forEach { $0.removeFromSuperview() }
@@ -109,7 +115,13 @@ final class AlertSentenceRowView: AlertsSurfaceView {
 
     private func fieldView(for key: AlertFieldKey) -> AlertNumberTokenView {
         if let known = fields[key] { return known }
-        let field = AlertNumberTokenView(theme: theme)
+        let field: AlertNumberTokenView
+        if let reused = pooledFields.popLast() {
+            reused.reattach(theme: theme)
+            field = reused
+        } else {
+            field = AlertNumberTokenView(theme: theme)
+        }
         field.onType = { [weak self] in self?.onType?($0, key) }
         field.onStep = { [weak self] direction, tenSteps in self?.onStep?(key, direction, tenSteps) }
         field.onFocus = { [weak self] in
@@ -260,8 +272,8 @@ final class AlertSentenceRowView: AlertsSurfaceView {
 /// A number that is typed or stepped in place, with its unit behind it.
 @MainActor
 final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
-    private static let boxHeight: CGFloat = 24
-    private static let gap: CGFloat = 2
+    private static var boxHeight: CGFloat { KeelMetrics.controlHeightMedium }
+    private static let gap: CGFloat = 6
 
     var onType: ((String) -> Void)?
     var onStep: ((_ direction: Int, _ tenSteps: Bool) -> Void)?
@@ -270,42 +282,72 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     var onTab: ((_ isForward: Bool) -> Void)?
 
     private(set) var token: AlertNumberToken?
+    let fieldGlass: KeelFieldGlassView
     let input = AlertInputField()
     let stepper: AlertNumberStepper
 
     private static var font: NSFont { KeelTypography.systemFont(ofSize: 14, weight: .semibold) }
     private static var suffixFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .semibold) }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
     override init(theme: KeelTheme) {
+        fieldGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, isEnabled: true, theme: theme)
         stepper = AlertNumberStepper(theme: theme)
         super.init(theme: theme)
+        wantsLayer = true
+        clipsToBounds = false
         input.font = Self.font
         input.alignment = .right
-        input.delegate = self
-        input.onFocus = { [weak self] in
-            self?.onFocus?()
-            self?.needsDisplay = true
-        }
+        wireInput()
         input.onAccessibilityStep = { [weak self] in self?.onStep?($0, false) }
         stepper.onStep = { [weak self] direction, tenSteps in
             self?.onStep?(direction, tenSteps)
         }
-        [input, stepper].forEach(addSubview)
+        [fieldGlass, input, stepper].forEach(addSubview)
+        updateLook()
+    }
+
+    private func wireInput() {
+        input.delegate = self
+        input.onFocusChanged = { [weak self] focused in
+            guard let self else { return }
+            self.fieldGlass.isFocused = focused
+            if focused { self.onFocus?() }
+        }
+    }
+
+    func reattach(theme nextTheme: KeelTheme) {
+        self.theme = nextTheme
+        token = nil
+        fieldGlass.isFocused = false
+        fieldGlass.hasError = false
+        wireInput()
     }
 
     override var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
+            fieldGlass.theme = theme
             stepper.theme = theme
             updateLook()
         }
     }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { fieldGlass.isFocused = false }
+    }
+
     private func updateLook() {
-        input.applyLook(font: Self.font, color: theme.text, alignment: .right, placeholder: "", placeholderColor: theme.muted)
+        input.keepsEditing {
+            input.applyLook(font: Self.font, color: theme.glassInk, alignment: .right, placeholder: "", placeholderColor: theme.glassSecondaryInk)
+        }
     }
 
     func show(_ next: AlertNumberToken) {
         token = next
+        fieldGlass.hasError = !next.isValid
         updateLook()
         input.toolTip = next.tooltip
         input.setSpokenName(next.text + next.suffix)
@@ -331,6 +373,10 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     /// The field goes away; what its editor still says on leaving concerns nobody.
     func disconnect() {
         stepper.stopRepeat()
+        fieldGlass.isFocused = false
+        fieldGlass.hasError = false
+        input.delegate = nil
+        input.onFocusChanged = nil
         onType = nil
         onStep = nil
         onFocus = nil
@@ -341,7 +387,21 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     private var suffix: String { token?.suffix.trimmingCharacters(in: .whitespaces) ?? "" }
 
     private var boxWidth: CGFloat {
-        max(48, (CGFloat(token?.text.count ?? 0) * 8.8 + 20).rounded())
+        let text = token?.text ?? ""
+        let inset = KeelFieldGlassView.textInset(forHeight: effectiveBoxHeight)
+        let measured = ceil(KeelTypography.measureSingleLine(text, font: Self.font).width)
+        let sampleWidth: CGFloat
+        switch token?.id {
+        case .low, .high:
+            // Price range bounds fit five figures with two decimals ("12,345.67") cleanly inside capsule ends.
+            sampleWidth = ceil(KeelTypography.measureSingleLine("12,345.67", font: Self.font).width)
+        case .value where suffix.isEmpty:
+            // Price levels fit five figures with two decimals ("12,345.67") cleanly inside capsule ends.
+            sampleWidth = ceil(KeelTypography.measureSingleLine("12,345.67", font: Self.font).width)
+        default:
+            sampleWidth = 44
+        }
+        return max(60, max(measured, sampleWidth) + inset * 2 + 2)
     }
 
     private var suffixWidth: CGFloat {
@@ -371,11 +431,36 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
 
     override func accessibilityChildren() -> [Any]? { [input] }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        let local = convert(point, from: superview)
+        let isBackgroundHit = hit === self || hit.isDescendant(of: fieldGlass)
+        return isBackgroundHit && box.contains(local) ? input : hit
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        super.setFrameSize(newSize)
+        layoutParts()
+    }
+
     override func layout() {
         super.layout()
+        layoutParts()
+    }
+
+    private func layoutParts() {
         let box = box
+        if fieldGlass.frame != box { fieldGlass.frame = box }
         let ih = inputHeight
-        input.frame = CGRect(x: box.minX + 5, y: box.minY + ((box.height - ih) * 0.5).rounded(), width: box.width - 10, height: ih)
+        let frameInset = KeelFieldGlassView.textFieldFrameInset(forHeight: box.height)
+        let nextInputFrame = CGRect(
+            x: box.minX + frameInset,
+            y: box.minY + ((box.height - ih) * 0.5).rounded(),
+            width: max(0, box.width - frameInset * 2),
+            height: ih
+        )
+        if input.frame != nextInputFrame { input.frame = nextInputFrame }
         let stepSize = stepperSize
         let stepperX = boxWidth + Self.gap
         let stepperY = box.minY + ((effectiveBoxHeight - stepSize.height) * 0.5).rounded()
@@ -383,14 +468,7 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.fillRoundedRect(box, radius: 6, color: theme.controlSubtleFill)
-        if token?.isValid == false {
-            KeelDrawing.strokeRoundedRect(box, radius: 6, lineWidth: 2, color: theme.fallFill)
-        } else if input.currentEditor() != nil {
-            KeelDrawing.drawFocusRing(box, radius: 6, color: theme.focusRing)
-        } else {
-            KeelDrawing.strokeEdgeIfAsked(box, radius: 6, theme: theme)
-        }
+        guard !suffix.isEmpty else { return }
         let suffixX = boxWidth + Self.gap + stepperSize.width + Self.gap
         KeelTypography.drawSingleLine(
             suffix,
@@ -409,11 +487,12 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
+        guard !input.isBegunAnew else { return }
+        fieldGlass.isFocused = false
         onEndEditing?()
         if let token, input.stringValue != token.text {
             input.stringValue = token.text
         }
-        needsDisplay = true
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
@@ -437,8 +516,11 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
 /// A text field without a frame of its own that says when it gets the keyboard.
 @MainActor
 final class AlertInputField: NSTextField {
-    var onFocus: (() -> Void)?
+    var onFocusChanged: ((Bool) -> Void)?
     var onAccessibilityStep: ((_ direction: Int) -> Void)?
+    private(set) var isBegunAnew = false
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     init() {
         super.init(frame: .zero)
@@ -454,10 +536,32 @@ final class AlertInputField: NSTextField {
         fatalError("Programmatic AppKit only")
     }
 
+    func keepsEditing(during change: () -> Void) {
+        guard let editor = currentEditor(), !isBegunAnew else {
+            change()
+            return
+        }
+        let selection = editor.selectedRange
+        isBegunAnew = true
+        change()
+        currentEditor()?.selectedRange = selection
+        isBegunAnew = false
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        keepsEditing { super.setFrameSize(newSize) }
+    }
+
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
-        if accepted { onFocus?() }
+        if accepted { onFocusChanged?(true) }
         return accepted
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        if !isBegunAnew { onFocusChanged?(false) }
     }
 
     override func accessibilityPerformIncrement() -> Bool {

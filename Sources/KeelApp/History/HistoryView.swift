@@ -22,7 +22,7 @@ final class HistoryView: KeelGroundView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            for part in [search, importButton, cardButton, periodButton, accountButton, statementsButton, emptyButton, markChip, stockHead, tradeHead, tiles, curve] as [any KeelThemeable] {
+            for part in [search, importButton, cardButton, periodButton, accountButton, firstDayGlass, lastDayGlass, statementsButton, emptyButton, markChip, stockHead, tradeHead, tiles, curve] as [any KeelThemeable] {
                 part.theme = theme
             }
             quietLine?.theme = theme
@@ -30,7 +30,7 @@ final class HistoryView: KeelGroundView, KeelThemeable {
             table.theme = theme
             stockScroll.applyKeelTheme(theme)
             tradeScroll.applyKeelTheme(theme)
-            for field in [firstDay, lastDay] { field.textColor = theme.text }
+            for field in [firstDay, lastDay] { field.textColor = theme.glassInk }
             needsDisplay = true
         }
     }
@@ -55,7 +55,8 @@ final class HistoryView: KeelGroundView, KeelThemeable {
     let periodButton: KeelPopUpButton
     /// Only when more than one account has trades.
     let accountButton: KeelPopUpButton
-    let firstDay = NSDatePicker(), lastDay = NSDatePicker()
+    let firstDay: NSDatePicker, lastDay: NSDatePicker
+    let firstDayGlass: KeelFieldGlassView, lastDayGlass: KeelFieldGlassView
     /// The days marked in the curve, with the cross that takes the mark away.
     let markChip: HistoryMarkChip
     let statementsButton: KeelPullDownButton
@@ -87,6 +88,12 @@ final class HistoryView: KeelGroundView, KeelThemeable {
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
         self.theme = theme
+        let firstPicker = HistoryDatePicker()
+        let lastPicker = HistoryDatePicker()
+        firstDay = firstPicker
+        lastDay = lastPicker
+        firstDayGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, theme: theme)
+        lastDayGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, theme: theme)
         search = KeelSearchField(theme: theme)
         search.textSize = 12
         periodButton = KeelPopUpButton(options: [], size: .largeCapsule, theme: theme)
@@ -110,23 +117,27 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         // From left to right and from top to bottom, as Tab goes.
-        for part in [search, periodButton, accountButton, firstDay, lastDay, markChip, statementsButton, cardButton, importButton, emptyButton, stockHead] as [NSView] { addSubview(part) }
+        for part in [search, periodButton, accountButton, firstDayGlass, firstDay, lastDayGlass, lastDay, markChip, statementsButton, cardButton, importButton, emptyButton, stockHead] as [NSView] { addSubview(part) }
         prepare(stockScroll, stocks)
         for part in [tiles, curve, tradeHead] as [NSView] { addSubview(part) }
         prepare(tradeScroll, table)
         tradeScroll.hasHorizontalScroller = true
         stocks.theme = theme
         table.theme = theme
-        for field in [firstDay, lastDay] {
-            field.datePickerStyle = .textField
-            field.datePickerElements = .yearMonthDay
-            field.calendar = Calendar(identifier: .gregorian)
-            field.timeZone = TradeDate.easternTimeZone
-            field.isBordered = false
-            field.drawsBackground = false
-            field.textColor = theme.text
-            field.target = self
-            field.action = #selector(didChooseDay)
+        for (picker, glass) in [(firstPicker, firstDayGlass), (lastPicker, lastDayGlass)] {
+            picker.datePickerStyle = .textField
+            picker.datePickerElements = .yearMonthDay
+            picker.calendar = Calendar(identifier: .gregorian)
+            picker.timeZone = TradeDate.easternTimeZone
+            picker.isBordered = false
+            picker.drawsBackground = false
+            picker.focusRingType = .none
+            picker.textColor = theme.glassInk
+            picker.target = self
+            picker.action = #selector(didChooseDay)
+            picker.onFocusChanged = { [weak glass] focused in
+                glass?.isFocused = focused
+            }
         }
         connect()
         StatementDrop.register(self)
@@ -277,7 +288,12 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         let hasTrades = content == .trades
         syncSearch()
         for part in [search, periodButton, importButton, cardButton, tiles, curve, stockHead, tradeHead, stockScroll, tradeScroll] as [NSView] { part.hide(!hasTrades) }
-        for field in [firstDay, lastDay] { field.hide(!hasTrades || next.dates == nil) }
+        let hideDates = !hasTrades || next.dates == nil
+        for field in [firstDay, lastDay] { field.hide(hideDates) }
+        for glass in [firstDayGlass, lastDayGlass] {
+            glass.hide(hideDates)
+            if hideDates { glass.isFocused = false }
+        }
         showAccount(history.accountViewModel(localizer: localizer), hasTrades: hasTrades)
         markChip.hide(!hasTrades || next.marked == nil)
         emptyButton.isHidden = content != .empty
@@ -351,6 +367,14 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         onLayout?()
     }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            firstDayGlass.isFocused = false
+            lastDayGlass.isFocused = false
+        }
+    }
+
     /// Clicking anywhere inside either 28 pt date field box reaches its date picker.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
@@ -379,21 +403,25 @@ final class HistoryView: KeelGroundView, KeelThemeable {
             place(accountButton, width: account.width, height: account.height)
         }
         if !firstDay.isHidden {
-            let boxSize = CGSize(width: KeelTypography.columnWidth(localizer.language == .english ? 96 : 104), height: KeelMetrics.controlHeightLarge)
+            let boxSize = CGSize(width: KeelTypography.columnWidth(138), height: KeelMetrics.controlHeightLarge)
             let pickerH = min(boxSize.height, KeelTypography.lineHeight(18))
-            let word = ceil(KeelTypography.measureSingleLine(localizer.string("history.per.between"), font: KeelTypography.font(.callout)).width) + 18 // 8 on both sides of the drawn fields
+            let inset = KeelFieldGlassView.textFieldFrameInset(forHeight: boxSize.height)
+            let word = ceil(KeelTypography.measureSingleLine(localizer.string("history.per.between"), font: KeelTypography.font(.callout)).width) + 18 // 9 on both sides of the glass fields
             // Both dates stay in one row.
             if x + boxSize.width * 2 + word > end, x > edge {
                 x = edge
                 y += rowStep
             }
+            // AppKit's borderless `NSDatePicker` draws its digits ~1 pt above its frame center; nudge +1 pt to center ink inside the capsule.
             firstDayRect = CGRect(x: x, y: y + (barHeight - boxSize.height) / 2, width: boxSize.width, height: boxSize.height)
-            firstDay.frame = CGRect(x: firstDayRect.minX + 4, y: (firstDayRect.midY - pickerH / 2).rounded(), width: max(0, boxSize.width - 8), height: pickerH)
+            if firstDayGlass.frame != firstDayRect { firstDayGlass.frame = firstDayRect }
+            firstDay.frame = CGRect(x: firstDayRect.minX + inset, y: (firstDayRect.midY - pickerH / 2).rounded() + 1, width: max(0, boxSize.width - inset * 2), height: pickerH)
             x += boxSize.width
             toRect = CGRect(x: x, y: y, width: word, height: barHeight)
             x += word
             lastDayRect = CGRect(x: x, y: y + (barHeight - boxSize.height) / 2, width: boxSize.width, height: boxSize.height)
-            lastDay.frame = CGRect(x: lastDayRect.minX + 4, y: (lastDayRect.midY - pickerH / 2).rounded(), width: max(0, boxSize.width - 8), height: pickerH)
+            if lastDayGlass.frame != lastDayRect { lastDayGlass.frame = lastDayRect }
+            lastDay.frame = CGRect(x: lastDayRect.minX + inset, y: (lastDayRect.midY - pickerH / 2).rounded() + 1, width: max(0, boxSize.width - inset * 2), height: pickerH)
             x += boxSize.width + 8
         } else {
             firstDayRect = .zero
@@ -503,9 +531,6 @@ final class HistoryView: KeelGroundView, KeelThemeable {
                 KeelTypography.drawWrapped(accountLine, in: accountLineRect, style: .callout, color: theme.muted)
             }
             if !firstDay.isHidden {
-                for rect in [firstDayRect, lastDayRect] {
-                    KeelDrawing.drawField(rect, radius: KeelMetrics.controlRadiusMedium, hasError: false, theme: theme)
-                }
                 KeelTypography.drawSingleLine(localizer.string("history.per.between"), in: toRect, font: small, color: theme.muted, alignment: .center)
             }
             if showsStocks {
@@ -558,6 +583,26 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         isFileOver = false
         onDrop?(file)
         return true
+    }
+}
+
+/// Borderless `NSDatePicker` that reports keyboard focus to its `KeelFieldGlassView` and never drags the window.
+@MainActor
+private final class HistoryDatePicker: NSDatePicker {
+    var onFocusChanged: ((Bool) -> Void)?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChanged?(true) }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { onFocusChanged?(false) }
+        return ok
     }
 }
 

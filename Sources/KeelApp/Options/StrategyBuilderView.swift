@@ -531,12 +531,17 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
         let netStartY = y
         var ny = netStartY + 6
 
-        let innerX = padX + 10, innerW = cardW - 20, lineGap: CGFloat = 5
+        let innerX = padX + 10, innerW = cardW - 20, lineGap: CGFloat = 5, controlGap: CGFloat = 6
+        let netFieldW: CGFloat = NetLimitFieldView.preferredWidth
+        let fieldH = KeelMetrics.controlHeightMedium
         let picks = pricePickControl.intrinsicContentSize
-        // Longer words beside a scroller that always shows: the names of the lines give way before a price is cut off.
+        let tifs = tifControl.intrinsicContentSize
+        // Measure the full names in the current language so neither label is cut and Chinese doesn't waste empty label space.
         let namesW = [netSec.label, localizer.string("options.ui.timeInForce")]
             .map { ceil(KeelTypography.measureSingleLine($0, font: StrategyDocumentView.labelFont).width) + 1 }.max() ?? 86
-        let labelColW = max(min(86, namesW), min(86, innerW - 8 - 72 - 8 - picks.width))
+        let labelColW = min(innerW, namesW)
+        let picksFitInline = labelColW + controlGap + netFieldW + controlGap + picks.width <= innerW
+        let netStacksLabel = !picksFitInline && labelColW + controlGap + netFieldW > innerW
 
         /// The next line of the card, as high as its text needs.
         func line(_ text: String?, height: CGFloat? = nil) -> CGRect? {
@@ -556,21 +561,45 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
         let hoursRect = line(builder.hoursText) ?? .zero
         let marginRect = line(builder.marginText) ?? .zero
         let problemRect = line(netSec.problem, height: 14)
-        ny += 2
+        ny += 3
 
-        let netLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: 24)
-        netInputField.frame = CGRect(x: netLabelRect.maxX + 8, y: ny, width: 72, height: 24)
-            .insetBy(dx: -NetLimitFieldView.ringRoom, dy: -NetLimitFieldView.ringRoom)
-        let picksX = netLabelRect.maxX + 8 + 72 + 8
-        pricePickControl.frame = CGRect(
-            x: picksX, y: ny + (24 - picks.height) * 0.5, width: min(picks.width, padX + cardW - 10 - picksX), height: picks.height
-        )
-        ny += 24 + lineGap
+        let netLabelRect: CGRect
+        let nextNetFrame: CGRect
+        if netStacksLabel {
+            netLabelRect = CGRect(x: innerX, y: ny, width: innerW, height: 16)
+            ny += 16 + 4
+            nextNetFrame = CGRect(x: innerX, y: ny, width: min(netFieldW, innerW), height: fieldH)
+        } else {
+            netLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: fieldH)
+            nextNetFrame = CGRect(x: netLabelRect.maxX + controlGap, y: ny, width: netFieldW, height: fieldH)
+        }
+        if netInputField.frame != nextNetFrame { netInputField.frame = nextNetFrame }
+        if picksFitInline {
+            let picksX = nextNetFrame.maxX + controlGap
+            pricePickControl.frame = CGRect(
+                x: picksX, y: ny + (fieldH - picks.height) * 0.5, width: picks.width, height: picks.height
+            )
+            ny += fieldH + 6
+        } else {
+            ny += fieldH + 6
+            let picksW = min(picks.width, innerW)
+            let picksX = min(nextNetFrame.minX, innerX + innerW - picksW)
+            pricePickControl.frame = CGRect(x: max(innerX, picksX), y: ny, width: picksW, height: picks.height)
+            ny += picks.height + 6
+        }
 
-        let tifLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: 24)
-        let tifs = tifControl.intrinsicContentSize
-        tifControl.frame = CGRect(x: tifLabelRect.maxX + 8, y: ny + (24 - tifs.height) * 0.5, width: tifs.width, height: tifs.height)
-        ny += 24 + 6
+        let tifStacksLabel = labelColW + controlGap + tifs.width > innerW
+        let tifLabelRect: CGRect
+        if tifStacksLabel {
+            tifLabelRect = CGRect(x: innerX, y: ny, width: innerW, height: 16)
+            ny += 16 + 4
+            tifControl.frame = CGRect(x: innerX, y: ny, width: min(tifs.width, innerW), height: tifs.height)
+            ny += tifs.height + 6
+        } else {
+            tifLabelRect = CGRect(x: innerX, y: ny, width: labelColW, height: fieldH)
+            tifControl.frame = CGRect(x: tifLabelRect.maxX + controlGap, y: ny + (fieldH - tifs.height) * 0.5, width: tifs.width, height: tifs.height)
+            ny += fieldH + 6
+        }
 
         let netCardRect = CGRect(x: padX, y: netStartY, width: cardW, height: ny - netStartY)
         y = netCardRect.maxY + gap
@@ -630,15 +659,19 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
     override public var lines: [KeelGroundLine] { [KeelGroundLine(CGRect(x: 0, y: 0, width: 0.5, height: bounds.height), theme.line)] }
 }
 
-// MARK: - Compact Net Price Field (`72 × 24 pt`)
+// MARK: - Net Price Liquid Glass Field (`92 × KeelMetrics.controlHeightMedium`)
 
 @MainActor
 private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
-    /// Room around the field of 72 x 24 for the ring that shows the keyboard.
-    static let ringRoom: CGFloat = 3
+    static let preferredWidth: CGFloat = 92
+
+    let fieldGlass: KeelFieldGlassView
 
     var hasError: Bool = false {
-        didSet { needsDisplay = true }
+        didSet {
+            guard hasError != oldValue else { return }
+            fieldGlass.hasError = hasError
+        }
     }
 
     var accessibilityTitle: String = "" {
@@ -650,7 +683,6 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
         set {
             if textField.stringValue != newValue {
                 textField.stringValue = newValue
-                needsDisplay = true
             }
         }
     }
@@ -667,9 +699,16 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
     private var theme: KeelTheme
     private let textField = FocusReportingTextField()
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
     init(theme: KeelTheme) {
         self.theme = theme
+        self.fieldGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, isEnabled: true, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+
+        addSubview(fieldGlass)
 
         textField.isBordered = false
         textField.drawsBackground = false
@@ -679,7 +718,9 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
         textField.delegate = self
         addSubview(textField)
 
-        textField.onFocus = { [weak self] in self?.needsDisplay = true }
+        textField.onFocusChanged = { [weak self] focused in
+            self?.fieldGlass.isFocused = focused
+        }
         applyTheme(theme)
     }
 
@@ -688,21 +729,54 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
         fatalError("Programmatic AppKit only")
     }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { fieldGlass.isFocused = false }
+    }
+
     func applyTheme(_ next: KeelTheme) {
         self.theme = next
-        textField.font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        textField.textColor = next.text
-        needsDisplay = true
+        fieldGlass.theme = next
+        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        textField.keepsEditing {
+            textField.applyLook(font: font, color: next.glassInk, alignment: .right, placeholder: "", placeholderColor: next.glassSecondaryInk)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        let local = convert(point, from: superview)
+        let isBackgroundHit = hit === self || hit.isDescendant(of: fieldGlass)
+        return isBackgroundHit && bounds.contains(local) ? textField : hit
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        super.setFrameSize(newSize)
+        layoutParts()
     }
 
     override func layout() {
         super.layout()
-        let field = bounds.insetBy(dx: Self.ringRoom, dy: Self.ringRoom)
-        guard field.width > 14, field.height > 8 else {
-            textField.frame = .zero
+        layoutParts()
+    }
+
+    private func layoutParts() {
+        let glassFrame = (!bounds.isNull && bounds.width > 0 && bounds.height > 0) ? bounds : .zero
+        if fieldGlass.frame != glassFrame { fieldGlass.frame = glassFrame }
+        guard bounds.width > 20, bounds.height > 8 else {
+            if textField.frame != .zero { textField.frame = .zero }
             return
         }
-        textField.frame = field.insetBy(dx: 5, dy: 4)
+        let inset = KeelFieldGlassView.textFieldFrameInset(forHeight: bounds.height)
+        let textH = ceil(KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true).pointSize + 4)
+        let nextFrame = CGRect(
+            x: inset,
+            y: ((bounds.height - textH) * 0.5).rounded(),
+            width: max(0, bounds.width - inset * 2),
+            height: textH
+        )
+        if textField.frame != nextFrame { textField.frame = nextFrame }
     }
 
     func controlTextDidChange(_ obj: Notification) {
@@ -710,7 +784,8 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
-        needsDisplay = true
+        guard !textField.isBegunAnew else { return }
+        fieldGlass.isFocused = false
         onCommit?()
     }
 
@@ -740,28 +815,44 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let field = bounds.insetBy(dx: Self.ringRoom, dy: Self.ringRoom)
-        if isEditing {
-            KeelDrawing.strokeRoundedRect(bounds, radius: 6 + Self.ringRoom, lineWidth: Self.ringRoom, color: theme.focusRing)
-        }
-        KeelDrawing.fillRoundedRect(field, radius: 6, color: theme.controlSubtleFill)
-        if hasError {
-            KeelDrawing.strokeRoundedRect(field, radius: 6, lineWidth: 1, color: theme.dangerFill)
-        } else {
-            OptionsLook.drawEdge(of: field, radius: 6, theme: theme)
-        }
+        // Glass body, focus ring, and error ring are drawn by `fieldGlass`.
     }
 }
 
-/// A text field that tells when the keyboard comes to it, so that its ring is drawn before the first letter.
+/// A text field that tells when the keyboard comes and goes, so that its ring updates on `KeelFieldGlassView`.
 @MainActor
 private final class FocusReportingTextField: NSTextField {
-    var onFocus: (() -> Void)?
+    var onFocusChanged: ((Bool) -> Void)?
+    private(set) var isBegunAnew = false
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    func keepsEditing(during change: () -> Void) {
+        guard let editor = currentEditor(), !isBegunAnew else {
+            change()
+            return
+        }
+        let selection = editor.selectedRange
+        isBegunAnew = true
+        change()
+        currentEditor()?.selectedRange = selection
+        isBegunAnew = false
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        keepsEditing { super.setFrameSize(newSize) }
+    }
 
     override func becomeFirstResponder() -> Bool {
         let took = super.becomeFirstResponder()
-        if took { onFocus?() }
+        if took { onFocusChanged?(true) }
         return took
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        if !isBegunAnew { onFocusChanged?(false) }
     }
 }
 
@@ -885,6 +976,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
     private var hoverTarget: HoverTarget?
     private var pressedTarget: HoverTarget?
     private(set) var buttonBodies: [HoverTarget: KeelGlassBody] = [:]
+    private var pooledButtonBodies: [KeelGlassBody] = []
     private var buttonSpecs: [HoverTarget: ButtonSpec] = [:]
     private var trackingAreaRef: NSTrackingArea?
 
@@ -1184,7 +1276,9 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
 
         let wanted = Set(specs.map(\.target))
         for (target, body) in buttonBodies where !wanted.contains(target) {
+            body.onDraw = nil
             body.removeFromSuperview()
+            pooledButtonBodies.append(body)
             buttonBodies[target] = nil
             buttonSpecs[target] = nil
         }
@@ -1196,13 +1290,13 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
                 body = existing
                 isNew = false
             } else {
-                let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: spec.theme)
                 let target = spec.target
-                created.frame = spec.frame
-                created.onDraw = { [weak self] localRect in self?.drawGlassButton(for: target, in: localRect) }
-                addSubview(created)
-                buttonBodies[spec.target] = created
-                body = created
+                let reused = pooledButtonBodies.popLast() ?? KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: spec.theme)
+                reused.frame = spec.frame
+                reused.onDraw = { [weak self] localRect in self?.drawGlassButton(for: target, in: localRect) }
+                addSubview(reused)
+                buttonBodies[spec.target] = reused
+                body = reused
                 isNew = true
             }
 

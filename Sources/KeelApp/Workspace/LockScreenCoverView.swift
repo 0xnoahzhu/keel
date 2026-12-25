@@ -474,15 +474,16 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
         )
         // VoiceOver hears it once, from the button.
         unlockWordsView.setAccessibilityElement(false)
+        let message = viewModel.message
         pinCellsView.show(
             viewModel.cells,
             isInert: viewModel.areCellsInert,
             showsCursor: !viewModel.areCellsInert && !viewModel.isPickerOpen,
+            hasError: !viewModel.areCellsInert && (viewModel.isShaking || message.tone == .error),
             label: viewModel.cellsLabel,
             value: viewModel.cellsValue,
             theme: resolvedTheme
         )
-        let message = viewModel.message
         let color: NSColor
         switch message.tone {
         case .error: color = resolvedTheme.danger
@@ -601,10 +602,11 @@ final class LockLabelView: KeelFlippedView {
 @MainActor
 final class LockPinCellsView: KeelFlippedView {
     static let cellSize = CGSize(width: 32, height: 36)
+    static let cornerRadius: CGFloat = 11
     static let gap: CGFloat = 8
     static let count = 6
     /// Room for the ring around the first and the last place.
-    static let inset: CGFloat = 4
+    static let inset: CGFloat = KeelFieldGlassView.focusPad
     static let size = CGSize(
         width: CGFloat(count) * cellSize.width + CGFloat(count - 1) * gap + 2 * inset,
         height: cellSize.height + 2 * inset
@@ -613,15 +615,25 @@ final class LockPinCellsView: KeelFlippedView {
     private var cells: [LockPinCellState] = []
     private var isInert = true
     private var showsCursor = false
+    private var hasError = false
     private var theme = KeelTheme.default
+    private(set) var cellGlasses: [KeelFieldGlassView] = []
     private(set) var dots: [LockPinDotView] = []
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
+        clipsToBounds = false
         for index in 0..<Self.count {
-            let dot = LockPinDotView()
             let cell = Self.cellRect(index)
+            let glass = KeelFieldGlassView(cornerRadius: Self.cornerRadius, isInteractive: false, isEnabled: true, theme: theme)
+            glass.frame = cell
+            addSubview(glass)
+            cellGlasses.append(glass)
+
+            let dot = LockPinDotView()
             dot.frame = CGRect(x: cell.midX - 4, y: cell.midY - 4, width: 8, height: 8)
             dot.isHidden = true
             addSubview(dot)
@@ -638,10 +650,19 @@ final class LockPinCellsView: KeelFlippedView {
         fatalError("Programmatic AppKit only")
     }
 
-    func show(_ cells: [LockPinCellState], isInert: Bool, showsCursor: Bool, label: String, value: String, theme: KeelTheme) {
+    func show(
+        _ cells: [LockPinCellState],
+        isInert: Bool,
+        showsCursor: Bool,
+        hasError: Bool = false,
+        label: String,
+        value: String,
+        theme: KeelTheme
+    ) {
         self.cells = cells
         self.isInert = isInert
         self.showsCursor = showsCursor
+        self.hasError = hasError
         self.theme = theme
         setAccessibilityLabel(label)
         setAccessibilityEnabled(!isInert)
@@ -649,14 +670,21 @@ final class LockPinCellsView: KeelFlippedView {
             setAccessibilityValue(value)
             if window != nil { NSAccessibility.post(element: self, notification: .valueChanged) }
         }
-        for (index, dot) in dots.enumerated() {
-            let isFilled = index < cells.count && cells[index].isFilled && !(cells[index].hasCursor && showsCursor)
-            dot.color = theme.text
+        for idx in 0..<Self.count {
+            let cellState = idx < cells.count ? cells[idx] : LockPinCellState(index: idx, isFilled: false, hasCursor: false)
+            let glass = cellGlasses[idx]
+            glass.theme = theme
+            glass.isEnabled = !isInert
+            glass.isFocused = !isInert && cellState.hasCursor && showsCursor
+            glass.hasError = !isInert && hasError
+
+            let dot = dots[idx]
+            let isFilled = cellState.isFilled && !(cellState.hasCursor && showsCursor)
+            dot.color = theme.glassInk
             dot.alphaValue = isInert ? 0.45 : 1
             if isFilled, dot.isHidden, window != nil, !theme.reduceMotion { dot.grow() }
             dot.isHidden = !isFilled
         }
-        needsDisplay = true
     }
 
     private static func cellRect(_ index: Int) -> CGRect {
@@ -682,28 +710,6 @@ final class LockPinCellsView: KeelFlippedView {
     }
 
     static let shakeKey = "shake"
-
-    override func draw(_ dirtyRect: NSRect) {
-        // The whole place is paler, whatever its colours are made of.
-        NSGraphicsContext.current?.cgContext.setAlpha(isInert ? 0.45 : 1)
-        for idx in 0..<Self.count {
-            let cellState = idx < cells.count ? cells[idx] : LockPinCellState(index: idx, isFilled: false, hasCursor: false)
-            let cellRect = Self.cellRect(idx)
-            KeelDrawing.fillRoundedRect(cellRect, radius: 6, color: theme.controlSubtleFill)
-            if let edge = theme.controlEdge {
-                KeelDrawing.strokeRoundedRect(cellRect, radius: 6, lineWidth: 1.0, color: edge)
-            }
-
-            if cellState.hasCursor && showsCursor {
-                KeelDrawing.strokeRoundedRect(
-                    cellRect.insetBy(dx: -3.5, dy: -3.5), // 1 free between the place and the ring
-                    radius: 9.5,
-                    lineWidth: 3,
-                    color: theme.focusRing
-                )
-            }
-        }
-    }
 }
 
 /// The dot of a typed character. It grows out of its middle, a little past its size and back.

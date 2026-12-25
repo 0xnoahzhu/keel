@@ -495,11 +495,14 @@ final class AlertListRowView: AlertsTabRowView {
         [levelField, saveLevelButton, cancelLevelButton].forEach { $0.isHidden = levelEditor == nil }
         if let levelEditor {
             levelField.text = levelEditor.text
+            levelField.fieldGlass.hasError = !levelEditor.isValid
             levelField.setAccessibilityLabel(levelEditor.sentence)
             saveLevelButton.title = saveTitle
             saveLevelButton.isEnabled = levelEditor.isValid
             cancelLevelButton.title = cancelTitle
             if !wasMovingLevel { giveKeysToLevelField() }
+        } else {
+            levelField.fieldGlass.hasError = false
         }
         layoutIfChanged([next, levelEditor != nil, saveTitle, cancelTitle])
     }
@@ -530,7 +533,8 @@ final class AlertListRowView: AlertsTabRowView {
         let sentenceHeight = sentenceLabel.height(forWidth: textWidth)
         let noteHeight: CGFloat = noteLabel.text.isEmpty ? 0 : 15 + 2
         let stateHeight = stateLabel.height(forWidth: textWidth)
-        let extraHeight: CGFloat = isMovingLevel ? 6 + 22 : (afterSoundButtons.isEmpty ? 0 : 4 + 18)
+        let levelRowHeight = KeelControlSize.small.height
+        let extraHeight: CGFloat = isMovingLevel ? 6 + levelRowHeight + 4 : (afterSoundButtons.isEmpty ? 0 : 4 + 18)
         let textHeight = sentenceHeight + noteHeight + 2 + stateHeight + extraHeight
         let height = max(44, textHeight + 8)
 
@@ -545,11 +549,11 @@ final class AlertListRowView: AlertsTabRowView {
         var x = Self.textEdge
         if isMovingLevel {
             for (view, viewWidth) in [
-                (levelField as NSView, CGFloat(76)),
+                (levelField as NSView, CGFloat(96)),
                 (saveLevelButton as NSView, saveLevelButton.intrinsicContentSize.width),
                 (cancelLevelButton as NSView, cancelLevelButton.intrinsicContentSize.width)
             ] {
-                place(view, CGRect(x: x, y: top + 6, width: viewWidth, height: 22))
+                place(view, CGRect(x: x, y: top + 6, width: viewWidth, height: levelRowHeight))
                 x += viewWidth + 6
             }
             afterSoundButtons.forEach { place($0, .zero) }

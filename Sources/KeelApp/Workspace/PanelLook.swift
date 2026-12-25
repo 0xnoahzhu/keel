@@ -28,12 +28,6 @@ enum PanelLook {
         NSBezierPath(rect: CGRect(x: 10, y: y, width: max(0, width - 20), height: 1)).fill()
     }
 
-    /// Ground of a field that a view of this part draws itself, with the ring of the keyboard outside of it.
-    static func drawField(_ rect: CGRect, radius: CGFloat = KeelMetrics.controlRadiusMedium, isFocused: Bool, theme: KeelTheme) {
-        KeelDrawing.drawField(rect, radius: radius, theme: theme)
-        if isFocused { KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing) }
-    }
-
     /// Height that `text` takes in lines of a design height `line`, in a column of `width`.
     static func height(of text: String, attributes: [NSAttributedString.Key: Any], width: CGFloat) -> CGFloat {
         guard !text.isEmpty else { return 0 }

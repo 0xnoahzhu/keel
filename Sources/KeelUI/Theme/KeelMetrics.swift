@@ -204,18 +204,6 @@ public enum KeelDrawing {
         )
     }
 
-    /// The box of a field: a soft fill without an edge, and a red line inside when what stands there is wrong.
-    @MainActor
-    public static func drawField(_ box: CGRect, radius: CGFloat, hasError: Bool = false, isEnabled: Bool = true, theme: KeelTheme) {
-        let strength: CGFloat = isEnabled ? 1 : 0.4
-        fillRoundedRect(box, radius: radius, color: theme.controlSubtleFill.faded(by: strength))
-        if hasError {
-            strokeRoundedRect(box, radius: radius, color: theme.dangerFill)
-        } else if let edge = theme.controlEdge {
-            strokeRoundedRect(box, radius: radius, color: edge.faded(by: strength))
-        }
-    }
-
     /// A level: its fill ends straight, only the track has round corners.
     @MainActor
     public static func drawMeter(_ track: CGRect, fraction: CGFloat, tone: KeelMeterTone = .normal, theme: KeelTheme) {

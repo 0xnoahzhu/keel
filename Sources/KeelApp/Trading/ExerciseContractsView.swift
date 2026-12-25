@@ -5,8 +5,8 @@ import KeelUI
 /// `Contracts [ 60 ] of 60 held` in the review of an exercise (A87). All of them are proposed; the arrow keys step.
 @MainActor
 final class ExerciseContractsView: KeelFlippedView, KeelThemeable {
-    static let height: CGFloat = KeelControlSize.medium.height
-    private static let fieldWidth: CGFloat = 72
+    static var height: CGFloat { KeelControlSize.medium.height }
+    private static let fieldWidth: CGFloat = 96
     private static let gap: CGFloat = 8
 
     let field: KeelTextField

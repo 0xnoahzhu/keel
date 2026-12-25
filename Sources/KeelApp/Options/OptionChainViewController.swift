@@ -1729,9 +1729,6 @@ final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
-        if isColumnsOpen {
-            KeelDrawing.fillRoundedRect(columnsButton.frame, radius: OptionsLook.buttonRadius, color: theme.controlFill)
-        }
         let headFont = KeelTypography.font(.headline)
         let subFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
 

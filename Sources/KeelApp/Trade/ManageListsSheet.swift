@@ -63,6 +63,7 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
     /// Why something could not be done here (A124).
     private var quietLine: KeelQuietLineView?
     private var renameField: KeelTextField?
+    private var pooledRenameField: KeelTextField?
     private var activeRenameListId: String?
     private var switchViewsByListId: [String: KeelSwitch] = [:]
     private var renameButtonsByListId: [String: KeelIconButton] = [:]
@@ -323,28 +324,38 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
         if let ren = renamingRow {
             if activeRenameListId != ren.id || renameField == nil {
                 renameField?.removeFromSuperview()
-                let field = KeelTextField(
-                    text: ren.renameText,
-                    accessibilityLabel: loc.string("watchlist.listNameA11y"),
-                    size: .small,
-                    theme: theme,
-                    onTextChanged: { [weak self] txt in
-                        self?.store.updateManageListsRenameText(txt)
-                    },
-                    onCommit: { [weak self] _ in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            await self.store.commitManageListsRename()
+                let field: KeelTextField
+                if let reused = pooledRenameField {
+                    reused.theme = theme
+                    reused.text = ren.renameText
+                    reused.setAccessibilityLabel(loc.string("watchlist.listNameA11y"))
+                    field = reused
+                } else {
+                    let created = KeelTextField(
+                        text: ren.renameText,
+                        accessibilityLabel: loc.string("watchlist.listNameA11y"),
+                        size: .small,
+                        theme: theme,
+                        onTextChanged: { [weak self] txt in
+                            self?.store.updateManageListsRenameText(txt)
+                        },
+                        onCommit: { [weak self] _ in
+                            guard let self else { return }
+                            Task { @MainActor in
+                                await self.store.commitManageListsRename()
+                            }
+                        },
+                        onCancel: { [weak self] in
+                            self?.store.cancelManageListsRename()
                         }
-                    },
-                    onCancel: { [weak self] in
-                        self?.store.cancelManageListsRename()
+                    )
+                    created.onLeave = { [weak self] _ in
+                        Task { @MainActor in await self?.store.commitManageListsRename() }
                     }
-                )
-                field.onLeave = { [weak self] _ in
-                    Task { @MainActor in await self?.store.commitManageListsRename() }
+                    created.takesKeyboardInPlace()
+                    pooledRenameField = created
+                    field = created
                 }
-                field.takesKeyboardInPlace()
                 rowsContainerView.addSubview(field)
                 renameField = field
                 activeRenameListId = ren.id
@@ -431,11 +442,12 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
             if row.isRenaming, let renameField {
                 let trailingReserve: CGFloat = row.isAutomatic ? 124 : 96
                 let nameX: CGFloat = 34
+                let fieldH = renameField.controlSize.height
                 renameField.frame = CGRect(
                     x: nameX,
-                    y: rowRect.midY - 12,
+                    y: rowRect.midY - fieldH * 0.5,
                     width: max(60, rowRect.width - nameX - trailingReserve),
-                    height: 24
+                    height: fieldH
                 )
             }
         }

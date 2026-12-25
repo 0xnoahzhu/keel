@@ -303,7 +303,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
     override func layout() {
         super.layout()
         let w = bounds.width
-        let fieldW: CGFloat = 96
+        let fieldW: CGFloat = 108
         var y = firstRow
 
         if viewModel.showsPriceField {

@@ -112,8 +112,10 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
     }
     private var titleGlassState: TitleGlassState?
     private var titleRenameField: KeelTextField?
+    private var pooledTitleRenameField: KeelTextField?
     private var activeRenameListId: String?
     private var addSymbolField: KeelSearchField?
+    private var pooledAddSymbolField: KeelSearchField?
     private var headerButtons: [WatchlistColumnHeaderButtonView] = []
     private let scrollView = KeelScrollView()
     private let rowsView: ListRowsContentView
@@ -759,33 +761,43 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
             addSymbolField = nil
             if activeRenameListId != list.id || titleRenameField == nil {
                 titleRenameField?.removeFromSuperview()
-                let field = KeelTextField(
-                    text: store.watchlistUIState.titleRenameText,
-                    accessibilityLabel: loc.string("watchlist.listNameA11y"),
-                    size: .small,
-                    theme: theme,
-                    onTextChanged: { [weak self] txt in
-                        self?.store.updateWatchlistTitleRenameText(txt)
-                    },
-                    onCommit: { [weak self] _ in
-                        guard let self else { return }
-                        Task { @MainActor in
-                            await self.store.commitWatchlistTitleRename()
-                            await self.refreshAsyncState()
+                let field: KeelTextField
+                if let reused = pooledTitleRenameField {
+                    reused.theme = theme
+                    reused.text = store.watchlistUIState.titleRenameText
+                    reused.setAccessibilityLabel(loc.string("watchlist.listNameA11y"))
+                    field = reused
+                } else {
+                    let created = KeelTextField(
+                        text: store.watchlistUIState.titleRenameText,
+                        accessibilityLabel: loc.string("watchlist.listNameA11y"),
+                        size: .small,
+                        theme: theme,
+                        onTextChanged: { [weak self] txt in
+                            self?.store.updateWatchlistTitleRenameText(txt)
+                        },
+                        onCommit: { [weak self] _ in
+                            guard let self else { return }
+                            Task { @MainActor in
+                                await self.store.commitWatchlistTitleRename()
+                                await self.refreshAsyncState()
+                            }
+                        },
+                        onCancel: { [weak self] in
+                            self?.store.cancelWatchlistTitleRename()
+                            self?.applySyncedState()
                         }
-                    },
-                    onCancel: { [weak self] in
-                        self?.store.cancelWatchlistTitleRename()
-                        self?.applySyncedState()
+                    )
+                    created.onLeave = { [weak self] _ in
+                        Task { @MainActor in
+                            await self?.store.commitWatchlistTitleRename(goesOnToAdd: false)
+                            await self?.refreshAsyncState()
+                        }
                     }
-                )
-                field.onLeave = { [weak self] _ in
-                    Task { @MainActor in
-                        await self?.store.commitWatchlistTitleRename(goesOnToAdd: false)
-                        await self?.refreshAsyncState()
-                    }
+                    created.takesKeyboardInPlace()
+                    pooledTitleRenameField = created
+                    field = created
                 }
-                field.takesKeyboardInPlace()
                 addSubview(field)
                 titleRenameField = field
                 activeRenameListId = list.id
@@ -805,39 +817,50 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
                         existing.text = store.watchlistUIState.addQuery
                     }
                 } else {
-                    let field = KeelSearchField(
-                        text: store.watchlistUIState.addQuery,
-                        placeholder: placeholder,
-                        accessibilityLabel: placeholder,
-                        theme: theme,
-                        onTextChanged: { [weak self] txt in
-                            guard let self else { return }
-                            let anchor = self.anchorRectInRoot(for: self.addSymbolField?.frame ?? self.titleButtonRect)
-                            self.store.updateWatchlistAddQuery(txt, anchor: anchor)
-                        },
-                        onSubmit: { [weak self] _ in
-                            guard let self else { return }
-                            if let onCommitInAddField = self.onCommitInAddField {
-                                onCommitInAddField()
-                            } else {
-                                self.store.pressReturnInAddField(pointedAt: nil) { await self.refreshAsyncState() }
+                    let field: KeelSearchField
+                    if let reused = pooledAddSymbolField {
+                        reused.theme = theme
+                        reused.text = store.watchlistUIState.addQuery
+                        reused.placeholder = placeholder
+                        reused.setAccessibilityLabel(placeholder)
+                        field = reused
+                    } else {
+                        let created = KeelSearchField(
+                            text: store.watchlistUIState.addQuery,
+                            placeholder: placeholder,
+                            accessibilityLabel: placeholder,
+                            theme: theme,
+                            onTextChanged: { [weak self] txt in
+                                guard let self else { return }
+                                let anchor = self.anchorRectInRoot(for: self.addSymbolField?.frame ?? self.titleButtonRect)
+                                self.store.updateWatchlistAddQuery(txt, anchor: anchor)
+                            },
+                            onSubmit: { [weak self] _ in
+                                guard let self else { return }
+                                if let onCommitInAddField = self.onCommitInAddField {
+                                    onCommitInAddField()
+                                } else {
+                                    self.store.pressReturnInAddField(pointedAt: nil) { await self.refreshAsyncState() }
+                                }
+                            },
+                            onCancel: { [weak self] in
+                                self?.store.closeWatchlistAddSymbolField()
+                                self?.applySyncedState()
                             }
-                        },
-                        onCancel: { [weak self] in
-                            self?.store.closeWatchlistAddSymbolField()
-                            self?.applySyncedState()
+                        )
+                        created.textSize = 12
+                        created.cancelsAtOnce = true
+                        created.onLeave = { [weak self] _ in
+                            Task { @MainActor in
+                                self?.store.closeWatchlistAddSymbolField()
+                                self?.applySyncedState()
+                            }
                         }
-                    )
-                    field.textSize = 12
-                    field.cancelsAtOnce = true
-                    field.onLeave = { [weak self] _ in
-                        Task { @MainActor in
-                            self?.store.closeWatchlistAddSymbolField()
-                            self?.applySyncedState()
-                        }
+                        created.onMoveInResults = { [weak self] step in self?.onArrowInAddField?(step) ?? false }
+                        created.takesKeyboardInPlace(partners: { [weak self] in [self?.plusButton].compactMap(\.self) })
+                        pooledAddSymbolField = created
+                        field = created
                     }
-                    field.onMoveInResults = { [weak self] step in self?.onArrowInAddField?(step) ?? false }
-                    field.takesKeyboardInPlace(partners: { [weak self] in [self?.plusButton].compactMap(\.self) })
                     addSubview(field)
                     addSymbolField = field
                 }

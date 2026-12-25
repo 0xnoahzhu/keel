@@ -20,6 +20,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
 
     public var theme: KeelTheme {
         didSet {
+            for glass in [currentPinGlass, newPinGlass, repeatPinGlass] { glass.theme = theme }
             updateFieldAppearance()
             cancelButton.theme = theme
             submitButton.theme = theme
@@ -30,9 +31,12 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
 
     public var onUserActivity: (() -> Void)?
 
-    public let currentPinField = NSSecureTextField()
-    public let newPinField = NSSecureTextField()
-    public let repeatPinField = NSSecureTextField()
+    public let currentPinField: NSSecureTextField
+    public let newPinField: NSSecureTextField
+    public let repeatPinField: NSSecureTextField
+    let currentPinGlass: KeelFieldGlassView
+    let newPinGlass: KeelFieldGlassView
+    let repeatPinGlass: KeelFieldGlassView
     public let cancelButton: KeelButton
     public let submitButton: KeelButton
 
@@ -40,6 +44,15 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         self.viewModel = viewModel
         self.form = form
         self.theme = theme
+        let currentInput = FocusReportingSecureTextField()
+        let newInput = FocusReportingSecureTextField()
+        let repeatInput = FocusReportingSecureTextField()
+        self.currentPinField = currentInput
+        self.newPinField = newInput
+        self.repeatPinField = repeatInput
+        self.currentPinGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, theme: theme)
+        self.newPinGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, theme: theme)
+        self.repeatPinGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, theme: theme)
         self.cancelButton = KeelButton(
             title: form.cancelTitle,
             role: .standard,
@@ -53,16 +66,22 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
             theme: theme
         )
         super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
         setAccessibilityLabel(form.title)
 
-        for field in [currentPinField, newPinField, repeatPinField] {
+        for (field, glass) in [(currentInput, currentPinGlass), (newInput, newPinGlass), (repeatInput, repeatPinGlass)] {
+            addSubview(glass)
             field.isBordered = false
             field.drawsBackground = false
             field.focusRingType = .none
             field.usesSingleLineMode = true
             field.delegate = self
+            field.onFocusChanged = { [weak glass] focused in
+                glass?.isFocused = focused
+            }
             addSubview(field)
         }
 
@@ -109,9 +128,23 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         return isDone
     }
 
+    override public func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            for glass in [currentPinGlass, newPinGlass, repeatPinGlass] { glass.isFocused = false }
+        }
+    }
+
     private func syncFromForm() {
         setAccessibilityLabel(form.title)
         currentPinField.isHidden = !form.asksCurrentPIN
+        currentPinGlass.isHidden = !form.asksCurrentPIN
+        if !form.asksCurrentPIN { currentPinGlass.isFocused = false }
+        let hasMessage = form.message?.isEmpty == false
+        currentPinGlass.hasError = form.asksCurrentPIN && form.isCurrentPINWrong
+        let newHasError = hasMessage && !form.isCurrentPINWrong
+        newPinGlass.hasError = newHasError
+        repeatPinGlass.hasError = newHasError
         currentPinField.setSpokenName(form.currentTitle)
         newPinField.setSpokenName(form.newTitle)
         repeatPinField.setSpokenName(form.repeatTitle)
@@ -125,22 +158,32 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     private func updateFieldAppearance() {
         let font = KeelTypography.font(.body)
         for field in [currentPinField, newPinField, repeatPinField] {
-            field.applyLook(
-                font: font,
-                color: theme.text,
-                alignment: .left,
-                placeholder: "",
-                placeholderColor: theme.muted
-            )
+            let apply = {
+                field.applyLook(
+                    font: font,
+                    color: self.theme.glassInk,
+                    alignment: .left,
+                    placeholder: "",
+                    placeholderColor: self.theme.glassSecondaryInk
+                )
+            }
+            if let reporting = field as? FocusReportingSecureTextField {
+                reporting.keepsEditing(during: apply)
+            } else {
+                apply()
+            }
         }
     }
+
+    private var fieldHeight: CGFloat { KeelMetrics.controlHeightMedium }
+    private var rowPitch: CGFloat { fieldHeight + 12 }
 
     public var cardFrame: CGRect {
         let cardW: CGFloat = min(380, max(280, bounds.width - 40))
         let rowsCount = form.asksCurrentPIN ? 3 : 2
         let msgH: CGFloat = (form.message?.isEmpty == false) ? 22 : 0
         // The title and the explanation, the rows, the message, the foot.
-        let cardH: CGFloat = 100 + CGFloat(rowsCount) * 36 - 12 + msgH + 20 + KeelControlSize.largeCapsule.height + 20
+        let cardH: CGFloat = 100 + CGFloat(rowsCount) * rowPitch - 12 + msgH + 20 + KeelControlSize.largeCapsule.height + 20
         return CGRect(
             x: ((bounds.width - cardW) * 0.5).rounded(),
             y: ((bounds.height - cardH) * 0.5).rounded(),
@@ -150,26 +193,35 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     }
 
     private func fieldBoxRect(rowIndex: Int, in card: CGRect) -> CGRect {
-        let y = card.minY + 100 + CGFloat(rowIndex) * 36
+        let y = card.minY + 100 + CGFloat(rowIndex) * rowPitch
         let x = card.maxX - 20 - 140
-        return CGRect(x: x, y: y, width: 140, height: 24)
+        return CGRect(x: x, y: y, width: 140, height: fieldHeight)
     }
 
     override public func layout() {
         super.layout()
         let card = cardFrame
+        let inset = KeelFieldGlassView.textFieldFrameInset(forHeight: fieldHeight)
+        let textHeight = ceil(KeelTypography.font(.body).pointSize + 3)
+        func placeField(_ field: NSSecureTextField, glass: KeelFieldGlassView, rowIndex: Int) {
+            let box = fieldBoxRect(rowIndex: rowIndex, in: card)
+            if glass.frame != box { glass.frame = box }
+            let nextFrame = CGRect(
+                x: box.minX + inset,
+                y: box.minY + ((box.height - textHeight) * 0.5).rounded(),
+                width: max(0, box.width - inset * 2),
+                height: textHeight
+            )
+            if field.frame != nextFrame { field.frame = nextFrame }
+        }
         var rowIdx = 0
         if form.asksCurrentPIN {
-            let box = fieldBoxRect(rowIndex: rowIdx, in: card)
-            currentPinField.frame = box.insetBy(dx: 7, dy: 3)
+            placeField(currentPinField, glass: currentPinGlass, rowIndex: rowIdx)
             rowIdx += 1
         }
-        let newBox = fieldBoxRect(rowIndex: rowIdx, in: card)
-        newPinField.frame = newBox.insetBy(dx: 7, dy: 3)
+        placeField(newPinField, glass: newPinGlass, rowIndex: rowIdx)
         rowIdx += 1
-
-        let repBox = fieldBoxRect(rowIndex: rowIdx, in: card)
-        repeatPinField.frame = repBox.insetBy(dx: 7, dy: 3)
+        placeField(repeatPinField, glass: repeatPinGlass, rowIndex: rowIdx)
 
         let footY = card.maxY - 20 - KeelControlSize.largeCapsule.height
         let subSize = submitButton.intrinsicContentSize
@@ -198,16 +250,19 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     }
 
     private func messageRect(in card: CGRect) -> CGRect {
-        CGRect(x: card.minX + 20, y: card.minY + 100 + CGFloat(form.asksCurrentPIN ? 3 : 2) * 36 - 6, width: card.width - 40, height: 18)
+        CGRect(x: card.minX + 20, y: card.minY + 100 + CGFloat(form.asksCurrentPIN ? 3 : 2) * rowPitch - 6, width: card.width - 40, height: 18)
     }
 
     /// The whole box of a field takes the click, not only the line of text in it.
     override public func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point), hit === self else { return super.hitTest(point) }
+        guard let hit = super.hitTest(point) else { return nil }
         let own = convert(point, from: superview)
-        return [currentPinField, newPinField, repeatPinField].first {
-            !$0.isHidden && $0.frame.insetBy(dx: -8, dy: -4).contains(own)
-        } ?? hit
+        for (field, glass) in [(currentPinField, currentPinGlass), (newPinField, newPinGlass), (repeatPinField, repeatPinGlass)] {
+            if !field.isHidden, glass.frame.contains(own) {
+                return hit === self || hit.isDescendant(of: glass) ? field : hit
+            }
+        }
+        return hit
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -281,10 +336,6 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
                 color: theme.text,
                 alignment: .left
             )
-            KeelDrawing.drawField(box, radius: 6, theme: theme)
-            if let editor = pair.1.currentEditor(), window?.firstResponder === editor {
-                KeelDrawing.drawFocusRing(box, radius: 6, color: theme.focusRing)
-            }
         }
 
         if let msg = form.message, !msg.isEmpty {
@@ -296,5 +347,42 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
                 alignment: .left
             )
         }
+    }
+}
+
+/// Secure field that reports focus changes to its `KeelFieldGlassView`, preserves editing across look/size changes, and never drags the window.
+@MainActor
+private final class FocusReportingSecureTextField: NSSecureTextField {
+    var onFocusChanged: ((Bool) -> Void)?
+    private(set) var isBegunAnew = false
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    func keepsEditing(during change: () -> Void) {
+        guard let editor = currentEditor(), !isBegunAnew else {
+            change()
+            return
+        }
+        let selection = editor.selectedRange
+        isBegunAnew = true
+        change()
+        currentEditor()?.selectedRange = selection
+        isBegunAnew = false
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        keepsEditing { super.setFrameSize(newSize) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChanged?(true) }
+        return ok
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        if !isBegunAnew { onFocusChanged?(false) }
     }
 }

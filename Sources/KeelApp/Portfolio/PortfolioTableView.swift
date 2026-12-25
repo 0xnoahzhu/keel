@@ -43,6 +43,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             columnsButton.theme = theme
             cancelAllButton.theme = theme
             replayTagView.theme = theme
+            inlineCellEditor.theme = theme
             stickyHeaderView.needsDisplay = true
             stickyFooterView.needsDisplay = true
             for tv in [positionsTableView, ordersTableView, filledTableView, cancelledTableView] {
@@ -157,7 +158,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
     fileprivate let stickyHeaderView = PortfolioStickyHeaderView()
     fileprivate let stickyFooterView = PortfolioStickyFooterView()
-    private let inlineCellEditorField = EmbeddedCellPencilTextField()
+    // Reusable Liquid Glass inline cell pencil-editor (positions `Qty`, `Entry`, `Stop`, `Target`)
+    private let inlineCellEditor = InlineCellPencilEditorView()
+    private var inlineCellEditorField: EmbeddedCellPencilTextField { inlineCellEditor.field }
 
     // Cached column geometries & flat row lists
     fileprivate struct ResolvedTrack: Equatable {
@@ -358,7 +361,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         addSubview(stickyHeaderView)
         addSubview(stickyFooterView)
 
-        inlineCellEditorField.isHidden = true
+        inlineCellEditor.isHidden = true
         inlineCellEditorField.onTextChanged = { [weak self] txt in
             self?.onUpdateCellEditText?(txt)
         }
@@ -372,7 +375,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             self?.onStepCellEdit?(dir, shift)
         }
         inlineCellEditorField.takesKeyboardInPlace()
-        positionsTableView.addSubview(inlineCellEditorField)
+        positionsTableView.addSubview(inlineCellEditor)
     }
 
     private func setupControls() {
@@ -1144,12 +1147,13 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
     private func syncInlineCellEditor() {
         // Check if any visible cell in `positionsTab` is actively editing
-        var foundEdit: (rowIdx: Int, trackIdx: Int, text: String)?
+        var foundEdit: (rowIdx: Int, trackIdx: Int, text: String, isOnSelectedRow: Bool)?
         for (rIdx, row) in portfolioViewModel.positionsTab.rows.enumerated() where row.kind == .position {
             for (fOrd, origHeaderIdx) in positionsFittedColumnIndices.enumerated() where origHeaderIdx > 0 {
                 let cellIdx = origHeaderIdx - 1
                 if row.cells.indices.contains(cellIdx), row.cells[cellIdx].isActivelyEditing {
-                    foundEdit = (rIdx, fOrd, row.cells[cellIdx].editingText ?? row.cells[cellIdx].text)
+                    let onSelected = (row.isSelected || row.isMultiSelected) && !theme.isWindowInactive
+                    foundEdit = (rIdx, fOrd, row.cells[cellIdx].editingText ?? row.cells[cellIdx].text, onSelected)
                     let headers = portfolioViewModel.positionsTab.headers
                     let column = headers.indices.contains(origHeaderIdx) ? headers[origHeaderIdx].label : ""
                     inlineCellEditorField.setSpokenName([row.underlyingSymbol, column].spokenList())
@@ -1162,27 +1166,51 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         guard let edit = foundEdit,
               portfolioViewModel.activeTab == .positions,
               positionsTracks.indices.contains(edit.trackIdx) else {
-            inlineCellEditorField.isHidden = true
+            inlineCellEditor.isHidden = true
+            inlineCellEditor.fieldGlass.isFocused = false
             return
         }
 
         let track = positionsTracks[edit.trackIdx]
-        let rowY = positionsTableView.rect(ofRow: edit.rowIdx).minY
-        let fieldRect = CGRect(x: track.x + 2, y: rowY + 3, width: max(36, track.width - 6), height: 22)
-        inlineCellEditorField.frame = fieldRect
+        let rowRect = positionsTableView.rect(ofRow: edit.rowIdx)
+        let font = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+        let fieldH = KeelMetrics.controlHeightSmall
+        let air = KeelFieldGlassView.textInset(forHeight: fieldH)
+        let textFitW = ceil(KeelTypography.measureSingleLine(edit.text, font: font).width) + air * 2 + 2
+        let desiredW = max(track.width - 4, textFitW)
+        let minLeft: CGFloat = edit.trackIdx > 0
+            ? (positionsTracks.first.map { $0.x + $0.width } ?? 6)
+            : 6
+        let maxRightLimit = positionsTableView.bounds.maxX - 6
+        let preferredRight = min(maxRightLimit, track.x + track.width - 4)
+        let boxX: CGFloat
+        let boxW: CGFloat
+        if preferredRight - desiredW >= minLeft {
+            boxX = preferredRight - desiredW
+            boxW = desiredW
+        } else {
+            boxX = minLeft
+            boxW = max(36, min(desiredW, maxRightLimit - boxX))
+        }
+        let boxY = rowRect.minY + max(4, ((rowRect.height - fieldH) * 0.5).rounded())
+        let fieldRect = CGRect(x: boxX, y: boxY, width: boxW, height: fieldH)
+
+        inlineCellEditor.theme = theme
+        inlineCellEditor.fieldGlass.isOnSelectedRow = edit.isOnSelectedRow
+        if inlineCellEditor.frame != fieldRect { inlineCellEditor.frame = fieldRect }
         if inlineCellEditorField.stringValue != edit.text {
             inlineCellEditorField.stringValue = edit.text
         }
-        inlineCellEditorField.applyLook(
-            font: KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true),
-            color: theme.text,
-            alignment: .right,
-            placeholder: "",
-            placeholderColor: theme.muted
-        )
-        inlineCellEditorField.backgroundColor = theme.sunk
-        inlineCellEditorField.drawsBackground = true
-        inlineCellEditorField.isHidden = false
+        inlineCellEditorField.keepsEditing {
+            inlineCellEditorField.applyLook(
+                font: font,
+                color: theme.glassInk,
+                alignment: .right,
+                placeholder: "",
+                placeholderColor: theme.glassSecondaryInk
+            )
+        }
+        inlineCellEditor.isHidden = false
     }
 
     override public func layout() {
@@ -3889,17 +3917,88 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
 // MARK: - Inline Cell Pencil-Edit Text Field (`Qty`, `Entry`, `Stop`, `Target`)
 
+/// Reusable single Liquid Glass wrapper for inline table-cell editing (`KeelFieldGlassView` + borderless `EmbeddedCellPencilTextField`).
+@MainActor
+private final class InlineCellPencilEditorView: KeelFlippedView, KeelThemeable {
+    let fieldGlass: KeelFieldGlassView
+    let field = EmbeddedCellPencilTextField()
+
+    var theme: KeelTheme {
+        didSet {
+            guard theme != oldValue else { return }
+            fieldGlass.theme = theme
+        }
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    init(theme: KeelTheme = .default) {
+        self.theme = theme
+        self.fieldGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, isEnabled: true, theme: theme)
+        super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        addSubview(fieldGlass)
+        field.onFocusChanged = { [weak self] focused in
+            self?.fieldGlass.isFocused = focused
+        }
+        addSubview(field)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { fieldGlass.isFocused = false }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        NSAccessibility.unignoredChildren(from: [field])
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, let hit = super.hitTest(point) else { return nil }
+        let local = convert(point, from: superview)
+        let isBackgroundHit = hit === self || hit.isDescendant(of: fieldGlass)
+        return isBackgroundHit && bounds.contains(local) ? field : hit
+    }
+
+    override func layout() {
+        super.layout()
+        let glassFrame = (!bounds.isNull && bounds.width > 0 && bounds.height > 0) ? bounds : .zero
+        if fieldGlass.frame != glassFrame { fieldGlass.frame = glassFrame }
+        let inset = KeelFieldGlassView.textFieldFrameInset(forHeight: bounds.height)
+        let textH = ceil((field.font?.pointSize ?? 12) + 4)
+        let nextFieldFrame = CGRect(
+            x: inset,
+            y: ((bounds.height - textH) * 0.5).rounded(),
+            width: max(0, bounds.width - inset * 2),
+            height: textH
+        )
+        if field.frame != nextFieldFrame { field.frame = nextFieldFrame }
+    }
+}
+
 @MainActor
 private final class EmbeddedCellPencilTextField: NSTextField, NSTextFieldDelegate {
     var onTextChanged: ((String) -> Void)?
     var onCommit: ((_ openOrderWindowAfterCommit: Bool) -> Void)?
     var onCancel: (() -> Void)?
     var onStep: ((_ direction: Int, _ isShift: Bool) -> Void)?
+    var onFocusChanged: ((Bool) -> Void)?
+
+    private(set) var isBegunAnew = false
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     init() {
         super.init(frame: .zero)
-        isBordered = true
-        focusRingType = .default
+        isBordered = false
+        drawsBackground = false
+        focusRingType = .none
         alignment = .right
         usesSingleLineMode = true
         delegate = self
@@ -3910,12 +4009,42 @@ private final class EmbeddedCellPencilTextField: NSTextField, NSTextFieldDelegat
         fatalError("Programmatic AppKit only")
     }
 
+    func keepsEditing(during change: () -> Void) {
+        guard let editor = currentEditor(), !isBegunAnew else {
+            change()
+            return
+        }
+        let selection = editor.selectedRange
+        isBegunAnew = true
+        change()
+        currentEditor()?.selectedRange = selection
+        isBegunAnew = false
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        keepsEditing { super.setFrameSize(newSize) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChanged?(true) }
+        return ok
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        if !isBegunAnew { onFocusChanged?(false) }
+    }
+
     public func controlTextDidChange(_ obj: Notification) {
         onTextChanged?(stringValue)
     }
 
     /// Return takes the number over; who goes elsewhere leaves the cell as it was.
     public func controlTextDidEndEditing(_ obj: Notification) {
+        guard !isBegunAnew else { return }
+        onFocusChanged?(false)
         if let window, KeelKeyboard.of(window).wasLeft(self) {
             Task { @MainActor in onCancel?() }
         }

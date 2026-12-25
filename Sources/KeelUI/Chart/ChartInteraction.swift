@@ -151,6 +151,11 @@ internal final class ChartInteractionController {
     private(set) var activeDragPrices: [String: Double] = [:]
     private(set) var liveHoverPoint: CGPoint?
     private(set) var liveToolOverlay: ChartToolOverlay?
+
+    func clearToolOverlay() {
+        liveToolOverlay = nil
+        hotSpot = nil
+    }
     /// Gives a drawing the words of its card in the user's language, from the first move on.
     var wordsOfTool: ((ChartToolUpdateEvent) -> ChartToolOverlay)?
     /// The label that can be dragged or the button under the pointer.

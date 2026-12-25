@@ -46,7 +46,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     private static let padding: CGFloat = 10
     private static let markSize: CGFloat = 13
     /// The field for a new name: a capsule that reaches four points into the padding of its tab.
-    private static let renameSize = CGSize(width: 96, height: 20)
+    private static var renameSize: CGSize { CGSize(width: 96, height: KeelMetrics.controlHeightSmall) }
     private static let shortestTab: CGFloat = 44
 
     var tabs: [ChartsSetTabViewModel] = [] {
@@ -105,6 +105,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     let lens: KeelGlassLens
     private let wordsView = ChartsPaintView()
     private(set) var renameField: KeelTextField?
+    private var pooledRenameField: KeelTextField?
     private var hoveredId: String?
     private var hasPlacedLens = false
     private var lastRowMetrics: (y: CGFloat, height: CGFloat) = (0, 0)
@@ -219,17 +220,27 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             return
         }
         guard renameField == nil else { return }
-        let field = KeelTextField(
-            text: renamed.renameText ?? renamed.name,
-            accessibilityLabel: renameLabel,
-            size: .small,
-            theme: theme,
-            onTextChanged: { [weak self] text in self?.onRenameText?(text) },
-            onCommit: { [weak self] _ in self?.onCommitRename?() },
-            onCancel: { [weak self] in self?.onCancelRename?() }
-        )
-        field.onLeave = { [weak self] _ in self?.onCommitRename?() }
-        field.takesKeyboardInPlace()
+        let field: KeelTextField
+        if let reused = pooledRenameField {
+            reused.theme = theme
+            reused.text = renamed.renameText ?? renamed.name
+            reused.setAccessibilityLabel(renameLabel)
+            field = reused
+        } else {
+            let created = KeelTextField(
+                text: renamed.renameText ?? renamed.name,
+                accessibilityLabel: renameLabel,
+                size: .small,
+                theme: theme,
+                onTextChanged: { [weak self] text in self?.onRenameText?(text) },
+                onCommit: { [weak self] _ in self?.onCommitRename?() },
+                onCancel: { [weak self] in self?.onCancelRename?() }
+            )
+            created.onLeave = { [weak self] _ in self?.onCommitRename?() }
+            created.takesKeyboardInPlace()
+            pooledRenameField = created
+            field = created
+        }
         renameField = field
         addSubview(field)
     }

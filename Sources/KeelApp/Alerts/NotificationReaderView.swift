@@ -157,8 +157,12 @@ final class NotificationReaderView: AlertsSurfaceView {
             reclaimKeys()
         }
         [levelField, saveLevelButton, cancelLevelButton].forEach { $0.isHidden = editor == nil }
-        guard let editor else { return }
+        guard let editor else {
+            levelField.fieldGlass.hasError = false
+            return
+        }
         levelField.text = editor.text
+        levelField.fieldGlass.hasError = !editor.isValid
         levelField.setAccessibilityLabel(editor.sentence)
         saveLevelButton.title = localizer.string("alertwin.save")
         saveLevelButton.isEnabled = editor.isValid
@@ -216,16 +220,17 @@ final class NotificationReaderView: AlertsSurfaceView {
         top += 2
         top += arrangeButtons(left: left, width: inner, top: top, place: place) + 2 + Self.gap
         if isMovingLevel {
+            let levelH = KeelMetrics.controlHeightMedium
             x = left
             for (view, viewWidth) in [
-                (levelField as NSView, CGFloat(96)),
+                (levelField as NSView, CGFloat(108)),
                 (saveLevelButton as NSView, saveLevelButton.intrinsicContentSize.width),
                 (cancelLevelButton as NSView, cancelLevelButton.intrinsicContentSize.width)
             ] {
-                place(view, CGRect(x: x, y: top, width: viewWidth, height: 24))
+                place(view, CGRect(x: x, y: top, width: viewWidth, height: levelH))
                 x += viewWidth + 8
             }
-            top += 24 + Self.gap
+            top += levelH + Self.gap
         }
         block(sparkline, height: sparkline.isHidden ? 0 : sparkline.height(forWidth: inner))
         block(detailsTitle, height: 14, above: Self.titleFactGap)
