@@ -215,8 +215,8 @@ public final class PortfolioPageViewController: NSViewController {
         let pageW = surfaceView.bounds.width
         let summaryHeightChanged = !accountSummaryView.isHidden && pageW > 0
             && abs(accountSummaryView.preferredHeight(forWidth: pageW) - accountSummaryView.frame.height) > 0.5
-        let whatIfHeightChanged = !whatIfHidden && pageW > 48
-            && abs(whatIfStressView.preferredHeight(forWidth: pageW - 48) - whatIfStressView.frame.height) > 0.5
+        let whatIfHeightChanged = !whatIfHidden && pageW > 0
+            && abs(whatIfStressView.preferredHeight(forWidth: Self.whatIfWidth(inPage: pageW)) - whatIfStressView.frame.height) > 0.5
         let toolsRoomChanged = tableView.roomForTools != tools.room
         let structureChanged = wasWhatIfHidden != whatIfHidden
             || wasAccountHidden != accountSummaryView.isHidden
@@ -782,6 +782,9 @@ public final class PortfolioPageViewController: NSViewController {
 
     // MARK: - Surface & Root-Overlay Layout
 
+    /// The panel What If, 14 points from both edges of the page.
+    private static func whatIfWidth(inPage width: CGFloat) -> CGFloat { max(240, width - 28) }
+
     private func layoutPortfolioSurface() {
         let bounds = surfaceView.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
@@ -794,7 +797,7 @@ public final class PortfolioPageViewController: NSViewController {
         let isWhatIfOpen = viewModel.accountHeader.whatIf.isOpen
         if isWhatIfOpen {
             whatIfStressView.isHidden = false
-            let wiW = max(240, bounds.width - 28)
+            let wiW = Self.whatIfWidth(inPage: bounds.width)
             let wiH = whatIfStressView.preferredHeight(forWidth: wiW)
             whatIfStressView.frame = CGRect(
                 x: 14,
