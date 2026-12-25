@@ -2,10 +2,38 @@ import AppKit
 import KeelCore
 import KeelUI
 
+/// Draws above glass and passes every click through.
+@MainActor
+private final class ChartsPaintView: NSView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
+}
+
+private func chartsPlainBarFill() -> NSColor {
+    NSColor(name: nil) { appearance in
+        let match = appearance.bestMatch(from: [.darkAqua, .aqua])
+        return match == .darkAqua ? KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1) : .clear
+    }
+}
+
 /// The sets of the Charts page in one capsule (`grid.html` `gr-tabs`): a click shows a set, a double click renames it, a
 /// drag changes the order, a right click opens its commands. Only the sets that do not fit are behind `+2` at the end.
 ///
-/// `KeelTabBar` has no field for a new name, no mark for a set in its own window and no pull-down at its end.
+/// Built on a glass bar (`KeelGlassBody`) and a gliding clear lens (`KeelGlassLens`) under the chosen set; while dragging, the
+/// carried tab is lifted as an opaque capsule pill and the lens follows it or the waiting selected tab.
 @MainActor
 final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, OptionArrowUser {
     var keyStop: KeelKeyStop { .itselfAndContents }
@@ -24,15 +52,24 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     var tabs: [ChartsSetTabViewModel] = [] {
         didSet {
             guard oldValue != tabs else { return }
+            let oldSelected = oldValue.first(where: \.isSelected)?.setId
+            let newSelected = tabs.first(where: \.isSelected)?.setId
+            let sameOrder = oldValue.map(\.setId) == tabs.map(\.setId)
+            let isRenaming = tabs.contains(where: \.isRenaming) || oldValue.contains(where: \.isRenaming)
             syncRenameField()
             needsLayout = true
-            needsDisplay = true
+            syncLens(glide: sameOrder && !isRenaming && oldSelected != nil && newSelected != nil && oldSelected != newSelected && reorderController.activeDragState == nil)
+            wordsView.needsDisplay = true
         }
     }
 
     /// `+2`, or nil when every set has its tab.
     var overflowLabel: String? {
-        didSet { needsDisplay = true }
+        didSet {
+            guard overflowLabel != oldValue else { return }
+            needsLayout = true
+            wordsView.needsDisplay = true
+        }
     }
 
     var overflowToolTip = ""
@@ -41,10 +78,14 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             reorderController.theme = theme
             renameField?.theme = theme
+            bar.theme = theme
+            bar.tint = theme.glassBar
+            lens.theme = theme
             needsLayout = true
-            needsDisplay = true
+            wordsView.needsDisplay = true
         }
     }
 
@@ -60,19 +101,33 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     var onDragActive: ((Bool) -> Void)?
 
     let reorderController: KeelReorderController
+    let bar: KeelGlassBody
+    let lens: KeelGlassLens
+    private let wordsView = ChartsPaintView()
     private(set) var renameField: KeelTextField?
     private var hoveredId: String?
+    private var hasPlacedLens = false
+    private var lastRowMetrics: (y: CGFloat, height: CGFloat) = (0, 0)
     private var trackingAreaRef: NSTrackingArea?
 
     init(theme: KeelTheme) {
         self.theme = theme
         self.reorderController = KeelReorderController(axis: .horizontal, theme: theme)
+        self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
+        self.lens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
         setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
+        bar.plainFill = chartsPlainBarFill()
+        wordsView.onDraw = { [weak self] _ in self?.drawWords() }
+        addSubview(bar)
+        addSubview(lens)
+        addSubview(wordsView)
         reorderController.onStateChanged = { [weak self] state in
             self?.onDragActive?(state != nil)
-            self?.needsDisplay = true
+            self?.syncLensForDrag()
+            self?.wordsView.needsDisplay = true
         }
         reorderController.onCommitMove = { [weak self] from, to in self?.onMove?(from, to) }
     }
@@ -107,7 +162,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     /// The room of the strip; a name that is longer than it is shortened.
     var availableWidth: CGFloat = .greatestFiniteMagnitude {
         didSet {
-            if availableWidth != oldValue { needsLayout = true; needsDisplay = true }
+            if availableWidth != oldValue { needsLayout = true; wordsView.needsDisplay = true }
         }
     }
 
@@ -172,12 +227,133 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         addSubview(field)
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let superview, frame.contains(point) else { return nil }
+        let local = convert(point, from: superview)
+        if let renameField, !renameField.isHidden, renameField.frame.contains(local),
+           let hit = renameField.hitTest(local) {
+            return hit
+        }
+        return self
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hasPlacedLens = false }
+        needsLayout = true
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        hasPlacedLens = false
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        wordsView.needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        wordsView.needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutGlassParts()
+    }
+
     override func layout() {
         super.layout()
+        layoutGlassParts()
         guard let renameField, let index = tabs.firstIndex(where: \.isRenaming) else { return }
         // The text is as large as in the tabs and stands clear of the round ends.
         let capsule = renameFrame(ofTab: index), height = KeelControlSize.medium.height
         renameField.frame = CGRect(x: capsule.minX + 4, y: capsule.midY - height * 0.5, width: capsule.width - 8, height: height)
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        if !hasPlacedLens, !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen, bounds.width > 0, !tabs.isEmpty {
+            syncLens(glide: false)
+            hasPlacedLens = true
+        }
+    }
+
+    private func layoutGlassParts() {
+        bar.frame = bounds
+        wordsView.frame = bounds
+        bar.isHidden = tabs.isEmpty
+        if reorderController.activeDragState != nil {
+            syncLensForDrag()
+            return
+        }
+        let frames = leadingFrames()
+        guard let selIdx = tabs.firstIndex(where: \.isSelected), frames.indices.contains(selIdx) else {
+            lens.isHidden = true
+            return
+        }
+        lens.isHidden = false
+        let target = frames[selIdx]
+        let place = KeelDropWay.Place(middle: target.midX, width: target.width)
+        let rowChanged = abs(lastRowMetrics.y - target.minY) > 0.25 || abs(lastRowMetrics.height - target.height) > 0.25
+        let placeChanged = abs(lens.place.middle - place.middle) > 0.5 || abs(lens.place.width - place.width) > 0.5
+        if !hasPlacedLens || rowChanged || placeChanged {
+            lastRowMetrics = (target.minY, target.height)
+            lens.put(place, y: target.minY, height: target.height)
+            if !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
+                hasPlacedLens = true
+            }
+        }
+    }
+
+    private func syncLens(glide shouldGlide: Bool) {
+        if reorderController.activeDragState != nil {
+            syncLensForDrag()
+            return
+        }
+        let frames = leadingFrames()
+        guard bounds.width > 0, bounds.height > 0,
+              let selIdx = tabs.firstIndex(where: \.isSelected), frames.indices.contains(selIdx) else {
+            lens.isHidden = true
+            return
+        }
+        lens.isHidden = false
+        let target = frames[selIdx]
+        let place = KeelDropWay.Place(middle: target.midX, width: target.width)
+        let rowChanged = abs(lastRowMetrics.y - target.minY) > 0.25 || abs(lastRowMetrics.height - target.height) > 0.25
+        let tabEnd = frames[min(tabs.count - 1, frames.count - 1)].maxX
+        if shouldGlide, !rowChanged, hasPlacedLens, !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
+            lens.glide(to: place, low: frames[0].minX, high: tabEnd)
+        } else {
+            lastRowMetrics = (target.minY, target.height)
+            lens.put(place, y: target.minY, height: target.height)
+            if !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
+                hasPlacedLens = true
+            }
+        }
+    }
+
+    private func syncLensForDrag() {
+        guard let drag = reorderController.activeDragState else {
+            syncLens(glide: true)
+            return
+        }
+        let frames = leadingFrames()
+        // If the carried tab is selected, the lens follows it; otherwise the lens stays under the selected tab as neighbors shift.
+        let trackedIdx = tabs.indices.contains(drag.sourceIndex) && tabs[drag.sourceIndex].isSelected
+            ? drag.sourceIndex
+            : tabs.firstIndex(where: \.isSelected)
+        guard let trackedIdx, frames.indices.contains(trackedIdx) else {
+            lens.isHidden = true
+            return
+        }
+        lens.isHidden = false
+        let shift = reorderController.translation(forItemAt: trackedIdx)
+        let box = frames[trackedIdx].offsetBy(dx: shift, dy: 0)
+        let isCarried = (trackedIdx == drag.sourceIndex)
+        let scale: CGFloat = isCarried && !lens.isPlain && !theme.reduceMotion ? 1.06 : 1
+        lens.hold(at: KeelDropWay.Place(middle: box.midX, width: box.width, height: scale))
     }
 
     private func renameFrame(ofTab index: Int) -> CGRect {
@@ -217,7 +393,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     private func setHovered(_ id: String?) {
         guard hoveredId != id else { return }
         hoveredId = id
-        needsDisplay = true
+        wordsView.needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -312,10 +488,12 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {
+        // Bar, lens, and tab words draw in their own layered subviews.
+    }
+
+    private func drawWords() {
         guard !tabs.isEmpty else { return }
         let capsule = bounds
-        KeelDrawing.fillRoundedRect(capsule, radius: capsule.height * 0.5, color: theme.controlSubtleFill)
-        KeelDrawing.strokeEdgeIfAsked(capsule, radius: capsule.height * 0.5, theme: theme)
 
         let order = tabs.indices.filter { !reorderController.isItemLifted(at: $0) }
             + tabs.indices.filter { reorderController.isItemLifted(at: $0) }
@@ -359,12 +537,15 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         let tab = tabs[index]
         let shift = reorderController.translation(forItemAt: index)
         let box = frame(ofTab: index).offsetBy(dx: shift, dy: 0)
+        let pillRadius = box.height * 0.5
         if reorderController.isItemLifted(at: index) {
-            KeelDrawing.drawLiftedPlate(box, radius: 7, theme: theme)
+            KeelDrawing.drawLiftedPlate(box, radius: pillRadius, theme: theme)
         } else if tab.isSelected {
-            KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.glassSelectedPill)
+            if theme.increaseContrast, let edge = theme.controlEdge {
+                KeelDrawing.strokeRoundedRect(box.insetBy(dx: 0.5, dy: 0.5), radius: max(1, pillRadius - 0.5), color: edge)
+            }
         } else if hoveredId == tab.id {
-            KeelDrawing.fillRoundedRect(box, radius: box.height * 0.5, color: theme.glassHover)
+            KeelDrawing.fillRoundedRect(box, radius: pillRadius, color: theme.glassHover)
         }
         if tab.isRenaming {
             let field = renameFrame(ofTab: index).insetBy(dx: -2, dy: -2)
@@ -402,38 +583,46 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     }
 }
 
-/// `+ Add Symbol 4/16`: a standard small button whose count is a quieter second text (`grid.html` `gr-add`).
+/// `+ Add Symbol 4/16`: a glass capsule button whose count is a quieter second text (`grid.html` `gr-add`).
 @MainActor
 class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     var title: String {
         didSet {
             setAccessibilityLabel(title)
-            needsDisplay = true
+            glassBody.needsDisplay = true
         }
     }
 
     var countText: String {
         didSet {
             setAccessibilityValue(countText)
-            needsDisplay = true
+            glassBody.needsDisplay = true
         }
     }
 
     var isEnabled = true {
         didSet {
             setAccessibilityEnabled(isEnabled)
-            needsDisplay = true
+            glassBody.isUsable = isEnabled
+            glassBody.needsDisplay = true
+            focusOverlay.needsDisplay = true
         }
     }
 
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            glassBody.theme = theme
+            glassBody.needsDisplay = true
+            focusOverlay.needsDisplay = true
+        }
     }
 
     var onAction: (() -> Void)?
 
     private static var titleFont: NSFont { KeelTypography.systemFont(ofSize: 11) }
     private static var countFont: NSFont { KeelTypography.systemFont(ofSize: 11, tabularDigits: true) }
+    private let glassBody: KeelGlassBody
+    private let focusOverlay = ChartsPaintView()
     private var isHovered = false
     private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
@@ -442,10 +631,16 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         self.title = title
         self.countText = countText
         self.theme = theme
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
+        glassBody.onDraw = { [weak self] rect in self?.drawOnGlass(in: rect) }
+        focusOverlay.onDraw = { [weak self] rect in self?.drawGlassFocus(in: rect) }
+        addSubview(glassBody)
+        addSubview(focusOverlay)
     }
 
     @available(*, unavailable)
@@ -456,10 +651,34 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     override var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
     override var canBecomeKeyView: Bool { isEnabled }
 
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func becomeFirstResponder() -> Bool {
+        focusOverlay.needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        focusOverlay.needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        glassBody.frame = bounds
+        focusOverlay.frame = bounds
+    }
+
+    override func layout() {
+        super.layout()
+        glassBody.frame = bounds
+        focusOverlay.frame = bounds
+    }
+
     /// Only `+ 4/16`, for a narrow window; the help tag and VoiceOver keep the words.
     var isCompact = false {
         didSet {
-            if isCompact != oldValue { needsDisplay = true }
+            if isCompact != oldValue { glassBody.needsDisplay = true }
         }
     }
 
@@ -491,22 +710,22 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
-        needsDisplay = true
+        glassBody.needsDisplay = true
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
-        needsDisplay = true
+        glassBody.needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
         isPressed = isEnabled
-        needsDisplay = true
+        glassBody.needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
         isPressed = false
-        needsDisplay = true
+        glassBody.needsDisplay = true
         if bounds.contains(convert(event.locationInWindow, from: nil)) { trigger() }
     }
 
@@ -528,16 +747,22 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let radius = KeelControlSize.small.cornerRadius
-        KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isEnabled ? theme.controlFill : theme.controlSubtleFill)
-        if isEnabled, isPressed || isHovered {
-            KeelDrawing.fillRoundedRect(bounds, radius: radius, color: isPressed ? theme.pressOverlay : theme.hoverOverlay)
+        // Content draws on `glassBody`.
+    }
+
+    private func drawOnGlass(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
+            let color = isPressed && glassBody.isPlain ? theme.pressOverlay : theme.glassGlow
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: color)
         }
-        KeelDrawing.strokeEdgeIfAsked(bounds, radius: radius, theme: theme)
-        if window?.firstResponder === self {
-            KeelDrawing.drawFocusRing(bounds, radius: radius, color: theme.focusRing)
-        }
-        drawContent(ink: isEnabled ? theme.text : theme.muted.withAlphaComponent(0.42))
+        drawContent(ink: isEnabled ? theme.glassInk : theme.muted.withAlphaComponent(0.42))
+    }
+
+    private func drawGlassFocus(in rect: CGRect) {
+        guard window?.firstResponder === self && isEnabled, rect.width > 0, rect.height > 0 else { return }
+        KeelDrawing.drawFocusRing(rect, radius: rect.height * 0.5, color: theme.focusRing)
     }
 
     func drawContent(ink: NSColor) {
@@ -561,7 +786,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
             countText,
             in: CGRect(x: countX(isCompact: isCompact), y: 0, width: countWidth + 2, height: bounds.height),
             font: Self.countFont,
-            color: theme.muted.withAlphaComponent(isEnabled ? 1 : 0.42)
+            color: theme.glassSecondaryInk.withAlphaComponent(isEnabled ? 1 : 0.42)
         )
     }
 }

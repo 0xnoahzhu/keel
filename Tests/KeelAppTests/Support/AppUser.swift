@@ -395,6 +395,30 @@ final class AppUser: ShortInReports {
     /// A picture of the window in a file, for the author of a test.
     func takesPicture(to file: URL) throws {
         let view = try #require(window.contentView)
+        // `cacheDisplay` cannot draw `NSGlassEffectView`, and on macOS 27 any visible glass view in the window leaves
+        // non-layer-backed views transparent. Switch glass bodies and lenses to their plain ground for the capture only.
+        var saved: [(NSView, KeelTheme)] = []
+        @MainActor func switchGlassToPlain(_ node: NSView) {
+            if let body = node as? KeelGlassBody {
+                saved.append((body, body.theme))
+                var plain = body.theme
+                plain.reduceTransparency = true
+                body.theme = plain
+            } else if let lens = node as? KeelGlassLens {
+                saved.append((lens, lens.theme))
+                var plain = lens.theme
+                plain.reduceTransparency = true
+                lens.theme = plain
+            }
+            for child in node.subviews { switchGlassToPlain(child) }
+        }
+        switchGlassToPlain(view)
+        defer {
+            for (node, theme) in saved {
+                if let body = node as? KeelGlassBody { body.theme = theme }
+                else if let lens = node as? KeelGlassLens { lens.theme = theme }
+            }
+        }
         let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: picture)
         try picture.representation(using: .png, properties: [:])?.write(to: file)

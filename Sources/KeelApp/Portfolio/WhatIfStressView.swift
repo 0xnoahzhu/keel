@@ -27,7 +27,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             resetButton.theme = theme
             closeButton.theme = theme
             moveField.theme = theme
-            sliderView.theme = theme
+            sliderView.trackFillColor = theme.tint
             for btn in presetButtons { btn.theme = theme }
             wholeAccountButton.theme = theme
             plotCanvasView.theme = theme
@@ -47,7 +47,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
     private let resetButton: KeelButton
     private let closeButton: KeelButton
     private let moveField: KeelTextField
-    private let sliderView: WhatIfSliderView
+    private let sliderView: NSSlider
     private var presetButtons: [KeelButton] = []
     private let wholeAccountButton: KeelButton
     private let plotCanvasView: WhatIfPlotCanvasView
@@ -87,10 +87,11 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             alignment: .right,
             theme: theme
         )
-        self.sliderView = WhatIfSliderView(
-            progressPercent: viewModel.sliderProgressPercent,
-            theme: theme
-        )
+        self.sliderView = NSSlider(value: viewModel.movePercent, minValue: -20, maxValue: 20, target: nil, action: nil)
+        self.sliderView.neutralValue = 0
+        self.sliderView.isContinuous = true
+        self.sliderView.trackFillColor = theme.tint
+        self.sliderView.setAccessibilityLabel(localizer.string("portfolio.whatif.marketMove"))
         self.wholeAccountButton = KeelButton(
             title: localizer.string("portfolio.whatif.wholeAccount"),
             role: .standard,
@@ -126,9 +127,8 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             self?.onCloseWhatIf?()
         }
         moveField.onStep = { [weak self] direction, isLarge in self?.onNudgeMove?(direction, isLarge) }
-        sliderView.onScrubMovePercent = { [weak self] pct in
-            self?.onChangeMovePercent?(pct)
-        }
+        sliderView.target = self
+        sliderView.action = #selector(sliderChanged(_:))
         plotCanvasView.onScrubMovePercent = { [weak self] pct in
             self?.onChangeMovePercent?(pct)
         }
@@ -143,10 +143,15 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    @objc private func sliderChanged(_ sender: NSSlider) {
+        onChangeMovePercent?(WhatIfEngine.clampMove(sender.doubleValue))
+    }
+
     private func syncLocalizedTitles() {
         resetButton.title = localizer.string("portfolio.whatif.reset")
         closeButton.title = localizer.string("portfolio.whatif.close")
         wholeAccountButton.title = localizer.string("portfolio.whatif.wholeAccount")
+        sliderView.setAccessibilityLabel(localizer.string("portfolio.whatif.marketMove"))
         setAccessibilityLabel(localizer.string("portfolio.whatif.title"))
         syncHelp()
     }
@@ -195,7 +200,9 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         if moveField.text != viewModel.moveInputText {
             moveField.text = viewModel.moveInputText
         }
-        sliderView.progressPercent = viewModel.sliderProgressPercent
+        if abs(sliderView.doubleValue - viewModel.movePercent) > 1e-6 {
+            sliderView.doubleValue = viewModel.movePercent
+        }
         if presetButtons.count != viewModel.presetSteps.count {
             rebuildPresetButtons()
         } else {
@@ -238,7 +245,6 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
 
         moveField.frame = CGRect(x: leftColFrame.maxX - 18 - 72, y: leftColFrame.minY + 26, width: 72, height: rowHeight)
         sliderView.frame = CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 52, width: leftColFrame.width, height: 26)
-            .insetBy(dx: -WhatIfSliderView.overhang, dy: 0)
 
         if !presetButtons.isEmpty {
             let btnGap: CGFloat = 6
@@ -502,80 +508,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
     }
 }
 
-// MARK: - Interactive What-If Slider & Plot Canvas
-
-@MainActor
-private final class WhatIfSliderView: KeelFlippedView, KeelThemeable {
-    /// The knob stands over the end of the track by half its width.
-    static let overhang: CGFloat = 10
-
-    var progressPercent: Double {
-        didSet { needsDisplay = true }
-    }
-
-    var theme: KeelTheme {
-        didSet { needsDisplay = true }
-    }
-
-    var onScrubMovePercent: ((Double) -> Void)?
-
-    init(progressPercent: Double, theme: KeelTheme) {
-        self.progressPercent = progressPercent
-        self.theme = theme
-        super.init(frame: .zero)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.slider)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        scrub(with: event)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        scrub(with: event)
-    }
-
-    private func scrub(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        let pad = Self.overhang
-        let usable = max(1, bounds.width - pad * 2)
-        let frac = min(1.0, max(0.0, Double((pt.x - pad) / usable)))
-        let rawMove = frac * 40.0 - 20.0
-        onScrubMovePercent?(WhatIfEngine.clampMove(rawMove))
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let pad = Self.overhang
-        let trackW = max(10, bounds.width - pad * 2)
-        let trackH: CGFloat = 6
-        let trackRect = CGRect(x: pad, y: bounds.midY - trackH * 0.5, width: trackW, height: trackH)
-
-        KeelDrawing.fillRoundedRect(trackRect, radius: 3, color: theme.controlFill)
-
-        let frac = CGFloat(min(100.0, max(0.0, progressPercent)) / 100.0)
-        let knobCenterX = trackRect.minX + trackRect.width * frac
-        let fillRect = CGRect(x: trackRect.minX, y: trackRect.minY, width: max(0, knobCenterX - trackRect.minX), height: trackH)
-        if fillRect.width > 0.5 {
-            KeelDrawing.fillRoundedRect(fillRect, radius: 3, color: theme.tint)
-        }
-
-        let knob = CGRect(x: knobCenterX - 10, y: bounds.midY - 8, width: 20, height: 16)
-        KeelDrawing.fillRoundedRect(knob.insetBy(dx: -0.5, dy: -0.5), radius: 8.5, color: NSColor.black.withAlphaComponent(0.1))
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
-        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
-        shadow.shadowBlurRadius = 2
-        shadow.set()
-        KeelDrawing.fillRoundedRect(knob, radius: 8, color: .white)
-        NSGraphicsContext.restoreGraphicsState()
-    }
-}
+// MARK: - Interactive What-If Plot Canvas
 
 @MainActor
 private final class WhatIfPlotCanvasView: KeelFlippedView, KeelThemeable {

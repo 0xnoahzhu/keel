@@ -97,16 +97,19 @@ public final class ChartsPageViewController: NSViewController {
         self.intervalSegments = KeelSegmentedControl(
             segments: startModel.toolbarIntervals.map { KeelSegmentItem(id: $0.id, title: $0.label, toolTip: $0.tooltip) },
             selectedId: startModel.activeToolbarInterval.rawValue,
+            visualStyle: .tabs,
             size: .small,
             accessibilityLabel: loc.string("charts.syncInterval"),
             theme: theme
         )
         self.syncButton = KeelPullDownButton(title: loc.string("charts.sync"), size: .small, theme: theme)
         self.syncButton.isTight = true
+        self.syncButton.glass = .regular
         self.lensSwitch = KeelSwitch(isOn: false, labelText: loc.string("charts.lens"), theme: theme)
         self.unpinButton = KeelButton(title: loc.string("chartsPage.unpin"), role: .plain, size: .small, theme: theme)
         self.arrangeButton = KeelPullDownButton(title: startModel.arrangeButtonLabel, size: .small, theme: theme)
         self.arrangeButton.isTight = true
+        self.arrangeButton.glass = .regular
         self.addButton = ChartsAddSymbolButton(title: loc.string("chartsPage.addSymbol"), theme: theme)
         self.popOutButton = ChartsPopOutButton(title: loc.string("charts.popOut"), theme: theme)
         self.replayTag = KeelTagView(text: "", tone: .warning, theme: theme)

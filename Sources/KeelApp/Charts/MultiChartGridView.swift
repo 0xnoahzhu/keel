@@ -317,7 +317,11 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            for control in [openButton, removeButton] { control.theme = theme }
+            actionGlassPlate.theme = theme
+            actionGlassPlate.plainFill = theme.glassFill(for: .popover, isOffscreen: true)
+            let buttonTheme = showsCandles ? theme : theme.onGlass
+            openButton.theme = buttonTheme
+            removeButton.theme = buttonTheme
             intervalButton.theme = theme
             canvas?.theme = theme
             outlineView.theme = theme
@@ -391,6 +395,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     var onHoverBar: ((_ tile: ChartsGridTileViewModel, _ bar: Bar?) -> Void)?
     var onReachOldest: ((ChartsGridTileViewModel) -> Void)?
 
+    let actionGlassPlate: KeelGlassBody
     let openButton: KeelIconButton
     private(set) var removeButton: KeelIconButton
     let intervalButton: KeelButton
@@ -401,14 +406,18 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         self.content = content
         self.localizer = localizer
         self.theme = theme
+        let isCandles = content.tile.renderMode == .detailedCandles
+        let buttonTheme = isCandles ? theme : theme.onGlass
+        self.actionGlassPlate = KeelGlassBody(cornerRadius: nil, isInteractive: false, theme: theme)
+        self.actionGlassPlate.plainFill = theme.glassFill(for: .popover, isOffscreen: true)
         self.openButton = KeelIconButton(
             symbolName: "arrow.up.right",
             accessibilityTitle: localizer.string("chartsPage.openOnTradeTip"),
             sizeStyle: .compact20,
-            isBordered: true,
-            theme: theme
+            isBordered: false,
+            theme: buttonTheme
         )
-        self.removeButton = Self.makeRemoveButton(content.tile, theme: theme)
+        self.removeButton = Self.makeRemoveButton(content.tile, theme: buttonTheme)
         self.intervalButton = KeelButton(title: content.tile.interval.localizedLabel(using: localizer), size: .mini, theme: theme)
         self.outlineView = ChartTileOutlineView(theme: theme)
         super.init(frame: .zero)
@@ -416,6 +425,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         setAccessibilityRole(.button)
 
         addSubview(outlineView)
+        addSubview(actionGlassPlate)
         for control in [openButton, removeButton, intervalButton] as [NSView] { addSubview(control) }
         openButton.onAction = { [weak self] in self.map { $0.onOpen?($0.content.tile) } }
         removeButton.onAction = { [weak self] in self?.remove() }
@@ -473,14 +483,18 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             canvas = nil
         }
         outlineView.isSelected = tile.isSelected
-        // The two buttons of a small tile lie on the line, the one of a tile with candles in its head.
+        // The two buttons of a small tile lie on one piece of glass over the line; the one of a tile with candles lies in its head.
+        let buttonTheme = showsCandles ? theme : theme.onGlass
         if removeButton.isQuiet == showsCandles {
-            let next = Self.makeRemoveButton(tile, theme: theme)
+            let next = Self.makeRemoveButton(tile, theme: buttonTheme)
             next.onAction = { [weak self] in self?.remove() }
             replaceSubview(removeButton, with: next)
             removeButton = next
+        } else {
+            removeButton.theme = buttonTheme
         }
-        removeButton.isBordered = !showsCandles
+        openButton.theme = buttonTheme
+        removeButton.isBordered = false
         intervalButton.title = tile.interval.localizedLabel(using: localizer)
         intervalButton.customToolTip = tile.intervalTooltip
         removeButton.isEnabled = tile.canRemoveFromSet
@@ -522,6 +536,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         let isActive = (isOnPage || showsCandles) && (isPointerInside || (tile.isSelected && !showsCandles))
         openButton.isHidden = showsCandles || !isActive
         removeButton.isHidden = !isActive || (showsCandles && !tile.canRemoveFromSet)
+        actionGlassPlate.isHidden = showsCandles || (openButton.isHidden && removeButton.isHidden)
         // A small tile whose interval follows the tools row shows it as plain text (`grid.css` `gr-iv.fixed`).
         intervalButton.isHidden = !showsCandles && (tile.isIntervalFixedBySync || !isOnPage)
     }
@@ -752,6 +767,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
             )
             openButton.frame = placed(x: tileRect.width - 6 - 44, y: 34, width: 20, height: 20)
             removeButton.frame = placed(x: tileRect.width - 6 - 22, y: 34, width: 20, height: 20)
+            actionGlassPlate.frame = actionPlateRect
         }
     }
 
@@ -988,9 +1004,6 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         if tile.isFrozen, hasFrozenInHead { row.tag(frozenTag) }
 
         for mark in marks { KeelTagView.draw(model: mark.model, in: mark.rect, theme: theme) }
-        if !removeButton.isHidden {
-            KeelDrawing.fillRoundedRect(actionPlateRect, radius: 7, color: theme.panel)
-        }
     }
 
     private func drawCandleHead() {

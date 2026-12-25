@@ -359,24 +359,28 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             size: .small,
             theme: theme
         )
+        self.buyButton.glass = .tinted
         self.sellButton = KeelButton(
             title: loc.string("trade.sell"),
             role: .sell,
             size: .small,
             theme: theme
         )
+        self.sellButton.glass = .tinted
         self.optionsButton = KeelButton(
             title: loc.string("trade.options"),
             role: .standard,
             size: .small,
             theme: theme
         )
+        self.optionsButton.glass = .regular
         self.showProxyButton = KeelButton(
             title: "",
             role: .standard,
             size: .small,
             theme: theme
         )
+        self.showProxyButton.glass = .regular
         self.alertButton = TradeAlertHeaderButton(
             title: loc.string("trade.alertButton"),
             theme: theme
@@ -828,6 +832,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             pinnedStripView.theme = theme
+            toolsStripBody.theme = theme
             moreButton.theme = theme
             indicatorsButton.theme = theme
             measureButton.theme = theme
@@ -841,6 +846,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     }
 
     public let pinnedStripView: CompactPinnedIntervalsView
+    let toolsStripBody: KeelGlassBody
     public let moreButton: CompactToolbarPullDownButton
     public let indicatorsButton: CompactToolbarPullDownButton
     public let measureButton: CompactToolbarPullDownButton
@@ -855,6 +861,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         self.theme = theme
         let loc = store.localizer
         self.pinnedStripView = CompactPinnedIntervalsView(theme: theme)
+        self.toolsStripBody = KeelGlassBody(cornerRadius: nil, isInteractive: false, theme: theme)
         self.moreButton = CompactToolbarPullDownButton(title: loc.string("trade.more"), theme: theme)
         self.indicatorsButton = CompactToolbarPullDownButton(title: loc.string("trade.indicators"), theme: theme)
         self.measureButton = CompactToolbarPullDownButton(title: loc.string("trade.measure"), theme: theme)
@@ -867,11 +874,21 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             size: .small,
             theme: theme
         )
+        self.clearToolButton.glass = .regular
         super.init(frame: .zero)
+        // Lifted above the readout below so glass shadows are never clipped (`INVENTORY.md` §5.15).
+        wantsLayer = true
+        layer?.zPosition = 1
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
 
+        for tool in [moreButton, indicatorsButton, measureButton, patternsButton, extendedHoursButton, overflowButton] as [ChartBarControl] {
+            tool.usesOwnGlass = false
+        }
+        toolsStripBody.onDraw = { [weak self] rect in self?.drawToolsStripSeparator(in: rect) }
+
         addSubview(pinnedStripView)
+        addSubview(toolsStripBody)
         addSubview(moreButton)
         addSubview(indicatorsButton)
         addSubview(measureButton)
@@ -1098,6 +1115,13 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             x += size.width + 6
         }
         toolsEnd = x - 6
+        toolsStripBody.frame = CGRect(
+            x: moreButton.frame.minX,
+            y: cy - ChartButtonLook.height * 0.5,
+            width: max(0, toolsEnd - moreButton.frame.minX),
+            height: ChartButtonLook.height
+        )
+        toolsStripBody.needsDisplay = true
 
         var rightX = bounds.width - 10
         if let badge = replayBadge { rightX -= badge.size.width + 8 }
@@ -1108,17 +1132,19 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    private func drawToolsStripSeparator(in rect: CGRect) {
+        let localX = separatorX - toolsStripBody.frame.minX
+        guard localX > 4, localX < rect.width - 4 else { return }
+        theme.glassDivider.setFill()
+        CGRect(x: localX, y: rect.midY - 6, width: 1, height: 12).fill(using: .sourceOver)
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
 
         guard bounds.width > 40, bounds.height > 0 else { return }
         let cy = bounds.height * 0.5
-
-        // Vertical `1 × 16` separator between `More ⌄` and `Indicators ⌄`
-        let sepRect = CGRect(x: separatorX, y: cy - 8, width: 1, height: 16)
-        theme.line.setFill()
-        sepRect.fill()
 
         guard let vm = displayModel else { return }
         var rightCursor = bounds.width - 10

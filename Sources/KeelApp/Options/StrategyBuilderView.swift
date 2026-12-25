@@ -115,6 +115,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
             size: .medium,
             theme: theme
         )
+        self.reviewButton.glass = .tinted
         self.netInputField = NetLimitFieldView(theme: theme)
         self.documentView = StrategyDocumentView(theme: theme)
         self.footView = StrategyDocumentView(theme: theme)

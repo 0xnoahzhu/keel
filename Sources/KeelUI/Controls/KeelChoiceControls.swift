@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 // MARK: - Segmented Control (`seg`)
 
@@ -33,47 +34,75 @@ public struct KeelSegmentItem: Sendable, Hashable, Identifiable {
 
 /// Value-selection segmented control (`GLASS-KIT.md` §4.3 `seg`, `GLASS-KIT-SPEC.md`).
 ///
-/// On the content layer, fills the active segment with `--tint` (`#3D6DB3`, or semantic rise/fall when configured);
-/// inside a toolbar (`.toolbarGlass`), draws a glass capsule with dividers and a monochrome selected pill so at most
-/// one toolbar item carries accent tint.
+/// On the content layer (`.content`), at rest draws the system's flat track and filled thumb; while held the thumb becomes a
+/// clear glass lens that follows the pointer and settles on the nearest segment on release (or goes home when released more than
+/// 32 pt above or below). In `.tabs` look (time frames of Trade and Charts), a glass capsule bar carries the clear glass lens at
+/// rest and in motion. Inside a toolbar (`.toolbarGlass`), draws a glass capsule with dividers and a monochrome selected pill.
 public final class KeelSegmentedControl: NSView, KeelThemeable {
     public enum VisualStyle: Sendable, Hashable {
         case content
         case toolbarGlass
+        case tabs
     }
 
     public var segments: [KeelSegmentItem] {
         didSet {
+            guard segments != oldValue else { return }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            needsLayout = true
+            syncLensAfterStateChange(glide: false)
+            redrawContent()
         }
     }
 
     public var selectedId: String? {
-        didSet { needsDisplay = true }
+        didSet {
+            guard selectedId != oldValue else { return }
+            syncLensAfterStateChange(glide: grip == nil)
+            redrawContent()
+        }
     }
 
     public var visualStyle: VisualStyle {
         didSet {
+            guard visualStyle != oldValue else { return }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            syncStyleHierarchy()
+            needsLayout = true
+            syncLensAfterStateChange(glide: false)
+            redrawContent()
         }
     }
 
     public var controlSize: KeelControlSize {
         didSet {
+            guard controlSize != oldValue else { return }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            needsLayout = true
+            syncLensAfterStateChange(glide: false)
+            redrawContent()
         }
     }
 
     public var isEnabled: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            guard isEnabled != oldValue else { return }
+            if !isEnabled { cancelGrip() }
+            glassBar.isUsable = isEnabled
+            syncThumbAppearance()
+            redrawContent()
+        }
     }
 
     public var theme: KeelTheme {
         didSet {
-            needsDisplay = true
+            guard theme != oldValue else { return }
+            glassBar.theme = theme
+            glassBar.tint = theme.glassBar
+            glassBar.plainFill = Self.plainBarFill(for: theme)
+            lens.theme = theme
+            syncThumbAppearance()
+            redrawContent()
         }
     }
 
@@ -85,15 +114,41 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     /// The size of the titles where it is not that of the control: 12 in the choices of the order window.
     public var titleSize: CGFloat? {
         didSet {
+            guard titleSize != oldValue else { return }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            needsLayout = true
+            redrawContent()
         }
     }
 
+    private struct Grip {
+        let pressedIndex: Int
+        let startX: CGFloat
+        let offset: CGFloat
+        var moved: Bool
+        var isFar: Bool
+        var liveCenterX: CGFloat
+    }
+
+    let glassBar: KeelGlassBody
+    let lens: KeelGlassLens
+    private let trackView = KeelPaintView()
+    private let wordsView = KeelPaintView()
+    private let thumbHost = KeelPaintView()
+    private let thumbLayer = CALayer()
+    private let overView = KeelPaintView()
+    private let brightView = KeelPaintView()
+    private let openingLayer = CALayer()
+    private let focusView = KeelPaintView()
+
     private var hoveredIndex: Int?
     private var pressedIndex: Int? {
-        didSet { needsDisplay = true }
+        didSet { if pressedIndex != oldValue { redrawContent() } }
     }
+    private var grip: Grip?
+    private(set) var isHeld = false
+    private var hasPlacedLens = false
+    private var lastRowMetrics: (y: CGFloat, height: CGFloat) = (0, 0)
     private var trackingAreaRef: NSTrackingArea?
 
     public init(
@@ -115,12 +170,44 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         self.isEnabled = isEnabled
         self.theme = theme
         self.onSelect = onSelect
+        self.glassBar = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
+        self.lens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
         if let accessibilityLabel {
             setAccessibilityLabel(accessibilityLabel)
         }
+
+        glassBar.plainFill = Self.plainBarFill(for: theme)
+        glassBar.isUsable = isEnabled
+
+        thumbHost.wantsLayer = true
+        thumbHost.layer?.addSublayer(thumbLayer)
+
+        brightView.wantsLayer = true
+        openingLayer.backgroundColor = NSColor.black.cgColor
+        brightView.layer?.mask = openingLayer
+
+        overView.wantsLayer = true
+        wordsView.wantsLayer = true
+        trackView.wantsLayer = true
+        focusView.wantsLayer = true
+
+        trackView.onDraw = { [weak self] _ in self?.drawTrack() }
+        wordsView.onDraw = { [weak self] _ in self?.drawWords(bright: false, aboveLens: false) }
+        thumbHost.onDraw = { [weak self] _ in self?.drawPlainThumbIfOffscreen() }
+        overView.onDraw = { [weak self] _ in self?.drawWords(bright: false, aboveLens: true) }
+        brightView.onDraw = { [weak self] _ in self?.drawWords(bright: true, aboveLens: false) }
+        focusView.onDraw = { [weak self] _ in self?.drawFocusRing() }
+
+        for view in [trackView, wordsView, thumbHost, lens, overView, brightView, focusView] as [NSView] {
+            addSubview(view)
+        }
+        lens.companions = [thumbLayer, openingLayer]
+        syncStyleHierarchy()
+        syncThumbAppearance()
     }
 
     @available(*, unavailable)
@@ -130,6 +217,61 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
+
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override public func becomeFirstResponder() -> Bool {
+        focusView.needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        focusView.needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hasPlacedLens = false }
+        syncThumbAppearance()
+        needsLayout = true
+    }
+
+    override public func viewDidHide() {
+        super.viewDidHide()
+        hasPlacedLens = false
+    }
+
+    override public func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        syncThumbAppearance()
+        redrawContent()
+    }
+
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutParts()
+    }
+
+    override public func layout() {
+        super.layout()
+        layoutParts()
+    }
+
+    override public func viewWillDraw() {
+        super.viewWillDraw()
+        syncOffscreenLayerMasks()
+        if !hasPlacedLens, !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen, bounds.width > 0, !segments.isEmpty {
+            placeLensImmediately()
+            hasPlacedLens = true
+        }
+    }
+
+    private static func plainBarFill(for theme: KeelTheme) -> NSColor {
+        theme.dynamicColor(dark: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: .clear)
+    }
 
     private var resolvedHeight: CGFloat {
         visualStyle == .toolbarGlass ? KeelMetrics.toolbarGroupHeight : controlSize.height
@@ -141,7 +283,24 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         return NSSize(width: ceil(neededWidths().reduce(0, +)) + inset * 2, height: h)
     }
 
-    private var inset: CGFloat { visualStyle == .toolbarGlass ? 4 : 0 }
+    private var inset: CGFloat {
+        switch visualStyle {
+        case .content: 0
+        case .tabs: 2
+        case .toolbarGlass: 4
+        }
+    }
+
+    private var faceRect: CGRect {
+        visualStyle == .toolbarGlass ? bounds : controlSize.face(in: bounds)
+    }
+
+    private var faceRadius: CGFloat {
+        switch visualStyle {
+        case .content: controlSize.cornerRadius
+        case .tabs, .toolbarGlass: faceRect.height * 0.5
+        }
+    }
 
     private var titleFont: NSFont { KeelTypography.systemFont(ofSize: titleSize ?? controlSize.fontSize) }
 
@@ -171,6 +330,160 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         }
     }
 
+    func cellRects() -> [CGRect] {
+        let rect = faceRect
+        guard rect.width > 0, rect.height > 0, !segments.isEmpty else { return [] }
+        let inner = rect.insetBy(dx: inset, dy: inset)
+        guard inner.width > 0, inner.height > 0 else { return [] }
+        return segmentSpans(from: inner.minX, width: inner.width).map {
+            CGRect(x: $0.x, y: inner.minY, width: $0.width, height: inner.height)
+        }
+    }
+
+    private var selectedIndex: Int? {
+        guard let selectedId else { return nil }
+        return segments.firstIndex(where: { $0.id == selectedId })
+    }
+
+    private func syncStyleHierarchy() {
+        if visualStyle == .tabs {
+            if glassBar.superview !== self {
+                addSubview(glassBar, positioned: .below, relativeTo: trackView)
+            }
+            glassBar.isHidden = false
+            trackView.isHidden = true
+            thumbHost.isHidden = true
+            brightView.isHidden = true
+            wordsView.isHidden = true
+            overView.isHidden = false
+            overView.alphaValue = 1
+            lens.alphaValue = 1
+            lens.companions = []
+        } else {
+            glassBar.isHidden = true
+            glassBar.removeFromSuperview()
+            trackView.isHidden = false
+            thumbHost.isHidden = false
+            brightView.isHidden = (visualStyle == .toolbarGlass)
+            wordsView.isHidden = false
+            overView.isHidden = (visualStyle == .toolbarGlass)
+            lens.companions = visualStyle == .content ? [thumbLayer, openingLayer] : []
+            applyHoldOpacity(held: isHeld, animated: false)
+        }
+        syncThumbAppearance()
+    }
+
+    private func layoutParts() {
+        let rect = faceRect
+        glassBar.frame = rect
+        for view in [trackView, wordsView, thumbHost, overView, brightView, focusView] {
+            view.frame = bounds
+        }
+        let cells = cellRects()
+        guard let selIdx = selectedIndex, cells.indices.contains(selIdx) else {
+            lens.isHidden = true
+            thumbLayer.isHidden = true
+            return
+        }
+        lens.isHidden = false
+        thumbLayer.isHidden = (visualStyle == .tabs)
+        let target = cells[selIdx]
+        let place = KeelDropWay.Place(middle: target.midX, width: target.width)
+        let rowChanged = abs(lastRowMetrics.y - target.minY) > 0.25 || abs(lastRowMetrics.height - target.height) > 0.25
+        let placeChanged = abs(lens.place.middle - place.middle) > 0.5 || abs(lens.place.width - place.width) > 0.5
+        if grip == nil, (!hasPlacedLens || rowChanged || placeChanged) {
+            lastRowMetrics = (target.minY, target.height)
+            lens.put(place, y: target.minY, height: target.height)
+            syncThumbGeometry()
+            if !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
+                hasPlacedLens = true
+            }
+        }
+    }
+
+    private func placeLensImmediately() {
+        let cells = cellRects()
+        guard let selIdx = selectedIndex, cells.indices.contains(selIdx) else {
+            lens.isHidden = true
+            thumbLayer.isHidden = true
+            return
+        }
+        lens.isHidden = false
+        thumbLayer.isHidden = (visualStyle == .tabs)
+        let target = cells[selIdx]
+        lastRowMetrics = (target.minY, target.height)
+        lens.put(KeelDropWay.Place(middle: target.midX, width: target.width), y: target.minY, height: target.height)
+        syncThumbGeometry()
+    }
+
+    private func syncLensAfterStateChange(glide shouldGlide: Bool) {
+        let cells = cellRects()
+        guard let selIdx = selectedIndex, cells.indices.contains(selIdx) else {
+            lens.isHidden = true
+            thumbLayer.isHidden = true
+            return
+        }
+        lens.isHidden = false
+        thumbLayer.isHidden = (visualStyle == .tabs)
+        let target = cells[selIdx]
+        let place = KeelDropWay.Place(middle: target.midX, width: target.width)
+        let rowChanged = abs(lastRowMetrics.y - target.minY) > 0.25 || abs(lastRowMetrics.height - target.height) > 0.25
+        if shouldGlide, !rowChanged, hasPlacedLens || isUserSelecting, !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
+            lens.glide(to: place, low: cells[0].minX, high: cells.last!.maxX)
+            hasPlacedLens = true
+        } else {
+            lastRowMetrics = (target.minY, target.height)
+            lens.put(place, y: target.minY, height: target.height)
+            if !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
+                hasPlacedLens = true
+            }
+        }
+        syncThumbGeometry()
+    }
+
+    private func syncThumbGeometry() {
+        let innerRadius = max(2, faceRadius - inset)
+        let glassHeld = isHeld && visualStyle == .content && !lens.isPlain
+        let radius = glassHeld ? faceRect.height * 0.5 : innerRadius
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        thumbLayer.cornerRadius = radius
+        openingLayer.cornerRadius = radius
+        CATransaction.commit()
+    }
+
+    private func syncThumbAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let base = visualStyle == .toolbarGlass ? theme.glassSelectedPill : theme.tint
+            let color = isEnabled ? base : base.faded(by: 0.4)
+            thumbLayer.backgroundColor = color.cgColor
+            CATransaction.commit()
+        }
+        syncThumbGeometry()
+    }
+
+    private func syncOffscreenLayerMasks() {
+        let plainDraw = OffscreenRenderer.isRenderingOffscreen || window == nil
+        if visualStyle == .content {
+            brightView.layer?.mask = plainDraw ? nil : openingLayer
+            thumbLayer.isHidden = plainDraw || selectedIndex == nil
+        }
+    }
+
+    private func redrawContent() {
+        trackView.needsDisplay = true
+        wordsView.needsDisplay = true
+        thumbHost.needsDisplay = true
+        overView.needsDisplay = true
+        brightView.needsDisplay = true
+        focusView.needsDisplay = true
+        glassBar.needsDisplay = true
+    }
+
+    private var isUserSelecting = false
+
     @discardableResult
     public func selectSegment(id: String) -> Bool {
         guard isEnabled,
@@ -178,9 +491,92 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
               item.isEnabled else {
             return false
         }
+        isUserSelecting = true
         selectedId = id
+        isUserSelecting = false
         onSelect?(id)
         return true
+    }
+
+    private var swell: (width: CGFloat, height: CGFloat) {
+        lens.isPlain || theme.reduceMotion ? (0, 1) : (visualStyle == .tabs ? (4, 1.18) : (6, 1.3))
+    }
+
+    private func applyHoldOpacity(held: Bool, animated: Bool) {
+        isHeld = held
+        guard visualStyle == .content else {
+            if visualStyle == .tabs {
+                lens.alphaValue = 1
+                overView.alphaValue = 1
+            } else {
+                lens.alphaValue = 0
+                thumbLayer.opacity = 1
+            }
+            return
+        }
+        let showGlass = held && !lens.isPlain
+        let duration: CFTimeInterval = (!animated || theme.reduceMotion || window == nil) ? 0 : (held ? 0.12 : 0.28)
+        let timing = CAMediaTimingFunction(name: held ? .easeOut : .easeInEaseOut)
+
+        func set(_ layer: CALayer?, key: String, to value: CGFloat) {
+            guard let layer else { return }
+            if duration > 0 {
+                let anim = CABasicAnimation(keyPath: key)
+                anim.fromValue = layer.presentation()?.value(forKeyPath: key) ?? layer.value(forKeyPath: key)
+                anim.duration = duration
+                anim.timingFunction = timing
+                layer.setValue(value, forKeyPath: key)
+                layer.add(anim, forKey: key)
+            } else {
+                layer.removeAnimation(forKey: key)
+                layer.setValue(value, forKeyPath: key)
+            }
+        }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        set(lens.layer, key: "opacity", to: showGlass ? 1 : 0)
+        set(thumbLayer, key: "opacity", to: showGlass ? 0.28 : 1)
+        set(brightView.layer, key: "opacity", to: showGlass ? 0 : 1)
+        set(wordsView.layer, key: "opacity", to: showGlass ? 0 : 1)
+        set(overView.layer, key: "opacity", to: showGlass ? 1 : 0)
+        let targetRadius = showGlass ? faceRect.height * 0.5 : max(2, faceRadius - inset)
+        set(thumbLayer, key: "cornerRadius", to: targetRadius)
+        set(openingLayer, key: "cornerRadius", to: targetRadius)
+        CATransaction.commit()
+        lens.alphaValue = showGlass ? 1 : 0
+        brightView.alphaValue = showGlass ? 0 : 1
+        wordsView.alphaValue = showGlass ? 0 : 1
+        overView.alphaValue = showGlass ? 1 : 0
+        redrawContent()
+    }
+
+    private func cancelGrip() {
+        guard grip != nil else { return }
+        grip = nil
+        pressedIndex = nil
+        applyHoldOpacity(held: false, animated: false)
+        placeLensImmediately()
+    }
+
+    private func interpolatedPlace(at centerX: CGFloat, cells: [CGRect]) -> KeelDropWay.Place {
+        let clamped = min(max(centerX, cells[0].midX), cells.last!.midX)
+        let k = cells.lastIndex { $0.midX <= clamped } ?? 0
+        let next = min(k + 1, cells.count - 1)
+        let share = next == k ? 0 : (clamped - cells[k].midX) / max(1, cells[next].midX - cells[k].midX)
+        let w = cells[k].width + (cells[next].width - cells[k].width) * share
+        return KeelDropWay.Place(middle: clamped, width: w + swell.width, height: swell.height)
+    }
+
+    private func nearestEnabledSegment(to centerX: CGFloat, cells: [CGRect]) -> Int? {
+        let clamped = min(max(centerX, cells[0].midX), cells.last!.midX)
+        return segments.indices
+            .filter { $0 < cells.count && segments[$0].isEnabled }
+            .min { abs(cells[$0].midX - clamped) < abs(cells[$1].midX - clamped) }
+    }
+
+    private func isFarVertically(_ point: CGPoint) -> Bool {
+        point.y < bounds.minY - 32 || point.y > bounds.maxY + 32
     }
 
     override public func updateTrackingAreas() {
@@ -207,26 +603,114 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
             } else {
                 toolTip = nil
             }
-            needsDisplay = true
+            redrawContent()
         }
     }
 
     override public func mouseExited(with event: NSEvent) {
         hoveredIndex = nil
-        needsDisplay = true
+        redrawContent()
     }
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        let cells = cellRects()
+        guard !cells.isEmpty else { return }
         let pt = convert(event.locationInWindow, from: nil)
-        if let idx = indexAtPoint(pt), idx < segments.count {
-            pressedIndex = segments[idx].isEnabled ? idx : nil
-            _ = selectSegment(id: segments[idx].id)
+        guard let idx = indexAtPoint(pt), idx < segments.count, segments[idx].isEnabled else { return }
+        pressedIndex = idx
+        let onCurrent = (idx == selectedIndex)
+        let offset = onCurrent ? cells[idx].midX - pt.x : 0
+        grip = Grip(pressedIndex: idx, startX: pt.x, offset: offset, moved: false, isFar: false, liveCenterX: cells[idx].midX)
+        applyHoldOpacity(held: true, animated: true)
+
+        if !lens.isPlain || visualStyle == .tabs {
+            let target = KeelDropWay.Place(middle: cells[idx].midX, width: cells[idx].width + swell.width, height: swell.height)
+            if onCurrent {
+                lens.hold(at: target)
+            } else {
+                lens.glide(to: target, low: cells[0].minX, high: cells.last!.maxX)
+            }
         }
     }
 
+    override public func mouseDragged(with event: NSEvent) {
+        guard isEnabled, var g = grip else { return }
+        let cells = cellRects()
+        guard !cells.isEmpty else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let far = isFarVertically(pt)
+        if !g.moved, abs(pt.x - g.startX) >= 3 || far {
+            g.moved = true
+        }
+        guard g.moved else { return }
+        g.isFar = far
+        if far {
+            if let selIdx = selectedIndex, cells.indices.contains(selIdx) {
+                g.liveCenterX = cells[selIdx].midX
+                lens.hold(at: KeelDropWay.Place(middle: cells[selIdx].midX, width: cells[selIdx].width, height: 1))
+            }
+        } else {
+            let targetX = pt.x + g.offset
+            g.liveCenterX = targetX
+            lens.hold(at: interpolatedPlace(at: targetX, cells: cells))
+        }
+        grip = g
+        redrawContent()
+    }
+
     override public func mouseUp(with event: NSEvent) {
+        guard let g = grip else {
+            pressedIndex = nil
+            return
+        }
+        grip = nil
         pressedIndex = nil
+        let cells = cellRects()
+        guard !cells.isEmpty else {
+            applyHoldOpacity(held: false, animated: true)
+            return
+        }
+        let pt = convert(event.locationInWindow, from: nil)
+        let far = isFarVertically(pt)
+
+        let chosenIndex: Int?
+        if far {
+            chosenIndex = selectedIndex
+        } else if g.moved {
+            chosenIndex = nearestEnabledSegment(to: pt.x + g.offset, cells: cells) ?? selectedIndex
+        } else {
+            if let hit = indexAtPoint(pt), hit < segments.count, segments[hit].isEnabled {
+                chosenIndex = hit
+            } else if abs(pt.x - g.startX) < 3, g.pressedIndex < segments.count, segments[g.pressedIndex].isEnabled {
+                chosenIndex = g.pressedIndex
+            } else {
+                chosenIndex = selectedIndex
+            }
+        }
+
+        let targetIdx = chosenIndex ?? selectedIndex
+        let oldId = selectedId
+        if !far, let targetIdx, segments.indices.contains(targetIdx), segments[targetIdx].isEnabled {
+            let newId = segments[targetIdx].id
+            let target = cells[targetIdx]
+            let restPlace = KeelDropWay.Place(middle: target.midX, width: target.width)
+            grip = g // suppress duplicate glide inside selectedId.didSet
+            selectedId = newId
+            grip = nil
+            lens.glide(to: restPlace, low: cells[0].minX, high: cells.last!.maxX)
+            hasPlacedLens = true
+            applyHoldOpacity(held: false, animated: true)
+            if newId != oldId {
+                onSelect?(newId)
+            }
+        } else {
+            if let selIdx = selectedIndex, cells.indices.contains(selIdx) {
+                let target = cells[selIdx]
+                lens.glide(to: KeelDropWay.Place(middle: target.midX, width: target.width), low: cells[0].minX, high: cells.last!.maxX)
+            }
+            applyHoldOpacity(held: false, animated: true)
+        }
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -253,7 +737,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     }
 
     override public func accessibilityChildren() -> [Any]? {
-        let spans = segmentSpans(from: 0, width: bounds.width)
+        let spans = segmentSpans(from: inset, width: max(0, bounds.width - inset * 2))
         return segments.enumerated().map { index, segment in
             KeelChoiceElement.make(
                 label: segment.accessibilityLabel ?? (segment.title.isEmpty ? segment.toolTip ?? "" : segment.title),
@@ -271,77 +755,119 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     func indexAtPoint(_ point: CGPoint) -> Int? {
         guard bounds.contains(point), !segments.isEmpty else { return nil }
         guard bounds.width > 0 else { return nil }
-        let raw = segmentSpans(from: 0, width: bounds.width).lastIndex { point.x >= $0.x } ?? 0
+        let raw = segmentSpans(from: inset, width: max(0, bounds.width - inset * 2)).lastIndex { point.x >= $0.x } ?? 0
         return raw
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        let rect = visualStyle == .toolbarGlass ? bounds : controlSize.face(in: bounds)
-        guard rect.width > 0, rect.height > 0 else { return }
-        let radius = visualStyle == .toolbarGlass ? rect.height * 0.5 : controlSize.cornerRadius
+        // Drawing lives in subviews so the glass bar, thumb, and lens layer cleanly without hiding words.
+    }
 
-        KeelDrawing.drawFaded(by: isEnabled ? 1 : 0.4) { drawFace(in: rect, radius: radius) }
-        if window?.firstResponder === self && isEnabled {
-            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
+    private func drawTrack() {
+        let rect = faceRect
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = faceRadius
+        KeelDrawing.drawFaded(by: isEnabled ? 1 : 0.4) {
+            KeelDrawing.fillRoundedRect(
+                rect, radius: radius,
+                color: visualStyle == .toolbarGlass ? theme.glassFill(for: .capsule, isOffscreen: false) : theme.controlFill
+            )
+            if visualStyle == .toolbarGlass {
+                let cells = cellRects()
+                for idx in 1..<cells.count {
+                    theme.glassDivider.setFill()
+                    CGRect(x: cells[idx].minX, y: cells[idx].midY - 7, width: 1, height: 14).fill(using: .sourceOver)
+                }
+            }
+            if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge) }
         }
     }
 
-    private func drawFace(in rect: CGRect, radius: CGFloat) {
-        KeelDrawing.fillRoundedRect(
-            rect, radius: radius, color: visualStyle == .toolbarGlass ? theme.glassFill(for: .capsule, isOffscreen: false) : theme.controlFill
-        )
+    private func drawPlainThumbIfOffscreen() {
+        guard OffscreenRenderer.isRenderingOffscreen || window == nil,
+              visualStyle != .tabs,
+              let selIdx = selectedIndex else { return }
+        let cells = cellRects()
+        guard cells.indices.contains(selIdx) else { return }
+        let segRect = cells[selIdx]
+        let innerRadius = max(2, faceRadius - inset)
+        let pillColor = visualStyle == .toolbarGlass ? theme.glassSelectedPill : theme.tint
+        KeelDrawing.drawFaded(by: isEnabled ? 1 : 0.4) {
+            KeelDrawing.fillRoundedRect(segRect, radius: innerRadius, color: pillColor)
+        }
+    }
 
-        guard !segments.isEmpty else { return }
-        let inner = rect.insetBy(dx: inset, dy: inset)
-        let spans = segmentSpans(from: inner.minX, width: inner.width)
-        let innerRadius = max(2, radius - inset)
+    private func drawWords(bright: Bool, aboveLens: Bool) {
+        let cells = cellRects()
+        guard !cells.isEmpty else { return }
+        let innerRadius = max(2, faceRadius - inset)
 
-        for (logicalIdx, seg) in segments.enumerated() {
-            let segRect = CGRect(
-                x: spans[logicalIdx].x,
-                y: inner.minY,
-                width: spans[logicalIdx].width,
-                height: inner.height
-            )
-            let isSelected = (seg.id == selectedId)
+        if bright, OffscreenRenderer.isRenderingOffscreen || window == nil {
+            guard let selIdx = selectedIndex, cells.indices.contains(selIdx) else { return }
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: cells[selIdx], xRadius: innerRadius, yRadius: innerRadius).addClip()
+            drawSegmentContents(cells: cells, innerRadius: innerRadius, bright: true, aboveLens: aboveLens)
+            NSGraphicsContext.restoreGraphicsState()
+            return
+        }
+        drawSegmentContents(cells: cells, innerRadius: innerRadius, bright: bright, aboveLens: aboveLens)
+    }
 
-            if visualStyle == .toolbarGlass, logicalIdx > 0 {
-                theme.glassDivider.setFill()
-                CGRect(x: segRect.minX, y: segRect.midY - 7, width: 1, height: 14).fill(using: .sourceOver)
-            }
+    private func drawSegmentContents(cells: [CGRect], innerRadius: CGFloat, bright: Bool, aboveLens: Bool) {
+        KeelDrawing.drawFaded(by: isEnabled ? 1 : 0.4) {
+            for (logicalIdx, seg) in segments.enumerated() where logicalIdx < cells.count {
+                let segRect = cells[logicalIdx]
+                let isSelected = (seg.id == selectedId)
 
-            if isSelected {
-                let pillColor = visualStyle == .toolbarGlass ? theme.glassSelectedPill : theme.tint
-                KeelDrawing.fillRoundedRect(segRect, radius: innerRadius, color: pillColor)
-            }
-            if isEnabled, seg.isEnabled {
-                if pressedIndex == logicalIdx {
-                    KeelDrawing.fillRoundedRect(segRect, radius: innerRadius, color: theme.pressOverlay)
-                } else if hoveredIndex == logicalIdx, !isSelected {
-                    KeelDrawing.fillRoundedRect(segRect, radius: innerRadius, color: theme.hoverOverlay)
+                if !bright, isEnabled, seg.isEnabled, grip == nil || lens.isPlain {
+                    if pressedIndex == logicalIdx, visualStyle == .tabs || lens.isPlain {
+                        KeelDrawing.fillRoundedRect(
+                            segRect, radius: innerRadius,
+                            color: visualStyle == .tabs ? theme.glassPress : theme.pressOverlay
+                        )
+                    } else if hoveredIndex == logicalIdx, !isSelected, !isHeld {
+                        KeelDrawing.fillRoundedRect(
+                            segRect, radius: innerRadius,
+                            color: visualStyle == .tabs ? theme.glassHover : theme.hoverOverlay
+                        )
+                    }
+                }
+
+                let font = visualStyle == .toolbarGlass && isSelected
+                    ? KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: .semibold) : titleFont
+                let ink: NSColor
+                if bright {
+                    ink = theme.onTint
+                } else if visualStyle == .tabs || visualStyle == .toolbarGlass {
+                    ink = theme.glassInk
+                } else {
+                    ink = theme.text
+                }
+                // In a control that is dimmed as a whole a part is not dimmed once more.
+                let fg = ink.faded(by: seg.isEnabled || !isEnabled ? 1 : 0.4)
+
+                if let symbol = seg.symbolName, seg.title.isEmpty {
+                    KeelDrawing.drawSymbol(
+                        named: symbol,
+                        in: segRect.insetBy(dx: 4, dy: 4),
+                        pointSize: controlSize.fontSize,
+                        color: fg
+                    )
+                } else {
+                    KeelTypography.drawSingleLine(seg.title, in: segRect.insetBy(dx: 2, dy: 0), font: font, color: fg, alignment: .center)
                 }
             }
 
-            let font = visualStyle == .toolbarGlass && isSelected
-                ? KeelTypography.systemFont(ofSize: controlSize.fontSize, weight: .semibold) : titleFont
-            let ink = visualStyle == .toolbarGlass ? theme.glassInk : isSelected ? theme.onTint : theme.text
-            // In a control that is dimmed as a whole a part is not dimmed once more.
-            let fg = ink.faded(by: seg.isEnabled || !isEnabled ? 1 : 0.4)
-
-            if let symbol = seg.symbolName, seg.title.isEmpty {
-                KeelDrawing.drawSymbol(
-                    named: symbol,
-                    in: segRect.insetBy(dx: 4, dy: 4),
-                    pointSize: controlSize.fontSize,
-                    color: fg
-                )
-            } else {
-                KeelTypography.drawSingleLine(seg.title, in: segRect.insetBy(dx: 2, dy: 0), font: font, color: fg, alignment: .center)
+            if visualStyle == .tabs, theme.increaseContrast, let selIdx = selectedIndex, cells.indices.contains(selIdx), let edge = theme.controlEdge {
+                KeelDrawing.strokeRoundedRect(cells[selIdx].insetBy(dx: 0.5, dy: 0.5), radius: max(1, innerRadius - 0.5), color: edge)
             }
         }
+    }
 
-        // With more contrast every control has an edge, a well of the toolbar too (`LIQUID-GLASS-RULES.md` 14).
-        if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge) }
+    private func drawFocusRing() {
+        let rect = faceRect
+        guard rect.width > 0, rect.height > 0, window?.firstResponder === self && isEnabled else { return }
+        KeelDrawing.drawFocusRing(rect, radius: faceRadius, color: theme.focusRing)
     }
 }
 
@@ -371,6 +897,10 @@ public struct KeelTabItem: Sendable, Hashable, Identifiable {
 }
 
 /// Capsule peer-view tab switcher with tabular counts and optional drag-reorder support (`A13` item 2 & 4, `GLASS-KIT.md` R10).
+///
+/// Built from a glass bar (`KeelGlassBody`), a gliding clear glass lens (`KeelGlassLens`) under the chosen tab, and a paint view
+/// above both for words, counts, hover/press fills, and focus ring. On glass (`theme.isOnGlass`), in snapshots, or with Reduce
+/// Transparency / Increase Contrast, both bar and lens fall back to plain fills that still glide.
 public final class KeelTabBar: NSView, KeelThemeable {
     public enum Style: Sendable, Hashable {
         case content
@@ -379,34 +909,50 @@ public final class KeelTabBar: NSView, KeelThemeable {
 
     public var tabs: [KeelTabItem] {
         didSet {
+            guard tabs != oldValue else { return }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            needsLayout = true
+            syncLens(glide: false)
+            wordsView.needsDisplay = true
         }
     }
 
     public var selectedTabId: String? {
-        didSet { needsDisplay = true }
+        didSet {
+            guard selectedTabId != oldValue else { return }
+            syncLens(glide: true, fromUserAction: isUserSelecting)
+            wordsView.needsDisplay = true
+        }
     }
 
     public var style: Style {
         didSet {
+            guard style != oldValue else { return }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            needsLayout = true
+            syncLens(glide: false)
+            wordsView.needsDisplay = true
         }
     }
 
     public var equalWidths: Bool {
         didSet {
+            guard equalWidths != oldValue else { return }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            needsLayout = true
+            syncLens(glide: false)
+            wordsView.needsDisplay = true
         }
     }
 
     /// A tab without a number keeps the 6 points before it, so that the bar does not get shorter while there is nothing to count.
     public var keepsRoomForCounts = false {
         didSet {
+            guard keepsRoomForCounts != oldValue else { return }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            needsLayout = true
+            syncLens(glide: false)
+            wordsView.needsDisplay = true
         }
     }
 
@@ -416,16 +962,27 @@ public final class KeelTabBar: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             reorderController?.theme = theme
-            needsDisplay = true
+            bar.theme = theme
+            bar.tint = theme.glassBar
+            bar.plainFill = Self.plainBarFill(for: theme)
+            lens.theme = theme
+            wordsView.needsDisplay = true
         }
     }
 
+    let bar: KeelGlassBody
+    let lens: KeelGlassLens
+    private let wordsView = KeelPaintView()
+    private var hasPlacedLens = false
+    private var lastRowMetrics: (y: CGFloat, height: CGFloat) = (0, 0)
+
     private var hoveredIndex: Int? {
-        didSet { if hoveredIndex != oldValue { needsDisplay = true } }
+        didSet { if hoveredIndex != oldValue { wordsView.needsDisplay = true } }
     }
     private var pressedIndex: Int? {
-        didSet { if pressedIndex != oldValue { needsDisplay = true } }
+        didSet { if pressedIndex != oldValue { wordsView.needsDisplay = true } }
     }
     private var trackingAreaRef: NSTrackingArea?
 
@@ -447,12 +1004,20 @@ public final class KeelTabBar: NSView, KeelThemeable {
         self.equalWidths = equalWidths
         self.theme = theme
         self.onSelectTab = onSelectTab
+        self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
+        self.lens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
         setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
         if let accessibilityLabel {
             setAccessibilityLabel(accessibilityLabel)
         }
+        bar.plainFill = Self.plainBarFill(for: theme)
+        wordsView.onDraw = { [weak self] _ in self?.drawWords() }
+        addSubview(bar)
+        addSubview(lens)
+        addSubview(wordsView)
     }
 
     @available(*, unavailable)
@@ -462,6 +1027,103 @@ public final class KeelTabBar: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { !isBeingClicked }
+
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override public func becomeFirstResponder() -> Bool {
+        wordsView.needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        wordsView.needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hasPlacedLens = false }
+        needsLayout = true
+    }
+
+    override public func viewDidHide() {
+        super.viewDidHide()
+        hasPlacedLens = false
+    }
+
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutParts()
+    }
+
+    override public func layout() {
+        super.layout()
+        layoutParts()
+    }
+
+    override public func viewWillDraw() {
+        super.viewWillDraw()
+        if !hasPlacedLens, !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen, bounds.width > 0, !tabs.isEmpty {
+            syncLens(glide: false)
+            hasPlacedLens = true
+        }
+    }
+
+    private static func plainBarFill(for theme: KeelTheme) -> NSColor {
+        theme.dynamicColor(dark: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: .clear)
+    }
+
+    private func layoutParts() {
+        bar.frame = bounds
+        wordsView.frame = bounds
+        let frames = tabFrames()
+        guard let selIdx = tabs.firstIndex(where: { $0.id == selectedTabId }), frames.indices.contains(selIdx) else {
+            lens.isHidden = true
+            return
+        }
+        let activeDrag = reorderController?.activeDragState
+        lens.isHidden = (activeDrag != nil)
+        let target = frames[selIdx]
+        let place = KeelDropWay.Place(middle: target.midX, width: target.width)
+        let rowChanged = abs(lastRowMetrics.y - target.minY) > 0.25 || abs(lastRowMetrics.height - target.height) > 0.25
+        let placeChanged = abs(lens.place.middle - place.middle) > 0.5 || abs(lens.place.width - place.width) > 0.5
+        if !hasPlacedLens || rowChanged || placeChanged {
+            lastRowMetrics = (target.minY, target.height)
+            lens.put(place, y: target.minY, height: target.height)
+            if !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
+                hasPlacedLens = true
+            }
+        }
+    }
+
+    private func syncLens(glide shouldGlide: Bool, fromUserAction: Bool = false) {
+        let frames = tabFrames()
+        guard bounds.width > 0, bounds.height > 0,
+              let selIdx = tabs.firstIndex(where: { $0.id == selectedTabId }),
+              frames.indices.contains(selIdx) else {
+            lens.isHidden = true
+            return
+        }
+        let activeDrag = reorderController?.activeDragState
+        lens.isHidden = (activeDrag != nil)
+        let target = frames[selIdx]
+        let place = KeelDropWay.Place(middle: target.midX, width: target.width)
+        let rowChanged = abs(lastRowMetrics.y - target.minY) > 0.25 || abs(lastRowMetrics.height - target.height) > 0.25
+        let canGlide = shouldGlide && !rowChanged && (hasPlacedLens || fromUserAction)
+            && !isHiddenOrHasHiddenAncestor && window != nil && !OffscreenRenderer.isRenderingOffscreen && activeDrag == nil
+        if canGlide {
+            lens.glide(to: place, low: frames[0].minX, high: frames.last!.maxX)
+            hasPlacedLens = true
+        } else {
+            lastRowMetrics = (target.minY, target.height)
+            lens.put(place, y: target.minY, height: target.height)
+            if !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
+                hasPlacedLens = true
+            }
+        }
+    }
 
     private var barHeight: CGFloat {
         style == .toolbarGlass ? KeelMetrics.toolbarGroupHeight : 28
@@ -534,10 +1196,14 @@ public final class KeelTabBar: NSView, KeelThemeable {
         hoveredIndex = nil
     }
 
+    private var isUserSelecting = false
+
     @discardableResult
     public func selectTab(id: String) -> Bool {
         guard let item = tabs.first(where: { $0.id == id }), item.isEnabled else { return false }
+        isUserSelecting = true
         selectedTabId = id
+        isUserSelecting = false
         onSelectTab?(id)
         return true
     }
@@ -560,7 +1226,8 @@ public final class KeelTabBar: NSView, KeelThemeable {
         reorderController?.axis = .horizontal
         reorderController?.theme = theme
         reorderController?.onStateChanged = { [weak self] _ in
-            self?.needsDisplay = true
+            self?.syncLens(glide: false)
+            self?.wordsView.needsDisplay = true
         }
         reorderController?.onCommitMove = { [weak self] from, to in
             self?.onReorderTabs?(from, to)
@@ -629,11 +1296,12 @@ public final class KeelTabBar: NSView, KeelThemeable {
     }
 
     override public func draw(_ dirtyRect: NSRect) {
+        // Bar, lens, and words draw in their own layered subviews.
+    }
+
+    private func drawWords() {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius = rect.height * 0.5
-
-        KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlSubtleFill)
 
         let frames = tabFrames()
         let activeDrag = reorderController?.activeDragState
@@ -657,8 +1325,8 @@ public final class KeelTabBar: NSView, KeelThemeable {
             if isLifted {
                 KeelDrawing.drawLifted(tabRect, radius: pillRadius, theme: theme)
             } else {
-                if isSelected {
-                    KeelDrawing.fillRoundedRect(tabRect, radius: pillRadius, color: theme.glassSelectedPill)
+                if isSelected, activeDrag != nil {
+                    KeelDrawing.fillRoundedRect(tabRect, radius: pillRadius, color: theme.glassPlainLens)
                 }
                 if item.isEnabled, activeDrag == nil {
                     if pressedIndex == idx {
@@ -667,6 +1335,10 @@ public final class KeelTabBar: NSView, KeelThemeable {
                         KeelDrawing.fillRoundedRect(tabRect, radius: pillRadius, color: theme.glassHover)
                     }
                 }
+            }
+
+            if isSelected, activeDrag == nil, theme.increaseContrast, let edge = theme.controlEdge {
+                KeelDrawing.strokeRoundedRect(tabRect.insetBy(dx: 0.5, dy: 0.5), radius: max(1, pillRadius - 0.5), color: edge)
             }
 
             let titleFont = Self.titleFont
@@ -681,12 +1353,16 @@ public final class KeelTabBar: NSView, KeelThemeable {
                 let titleRect = CGRect(x: startX, y: tabRect.minY, width: titleW + 2, height: tabRect.height)
                 let countRect = CGRect(x: startX + titleW + 6, y: tabRect.minY, width: countW + 2, height: tabRect.height)
                 KeelTypography.drawSingleLine(item.title, in: titleRect, font: titleFont, color: titleColor, alignment: .left)
-                KeelTypography.drawSingleLine(count, in: countRect, font: countFont, color: theme.muted, alignment: .left)
+                KeelTypography.drawSingleLine(count, in: countRect, font: countFont, color: theme.glassSecondaryInk.faded(by: item.isEnabled ? 1 : 0.4), alignment: .left)
             } else {
                 var box = tabRect.insetBy(dx: 6, dy: 0)
                 if keepsRoomForCounts { box.size.width -= 6 }
                 KeelTypography.drawSingleLine(item.title, in: box, font: titleFont, color: titleColor, alignment: .center)
             }
+        }
+
+        if window?.firstResponder === self {
+            KeelDrawing.drawFocusRing(rect, radius: rect.height * 0.5, color: theme.focusRing)
         }
     }
 }
@@ -1053,30 +1729,35 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         didSet {
             if !hasOwnAccessibilityLabel { super.setAccessibilityLabel(title) }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            redrawFace()
         }
     }
 
     public var style: Style {
         didSet {
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            syncGlassBody()
         }
+    }
+
+    public var glass: KeelButtonGlass = .none {
+        didSet { if glass != oldValue { syncGlassBody() } }
     }
 
     public var controlSize: KeelControlSize {
         didSet {
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            needsLayout = true
+            redrawFace()
         }
     }
 
     public var isEnabled: Bool {
-        didSet { needsDisplay = true }
+        didSet { syncGlassBody() }
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet { syncGlassBody() }
     }
 
     public var onPress: ((_ anchorRect: CGRect) -> Void)?
@@ -1084,6 +1765,8 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
     private var isHovered = false
     private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
+    private var glassBody: KeelGlassBody?
+    private var focusOverlay: KeelPaintView?
 
     public init(
         title: String,
@@ -1145,7 +1828,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
 
     private func titleLookChanged() {
         invalidateIntrinsicContentSize()
-        needsDisplay = true
+        redrawFace()
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -1170,24 +1853,115 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
 
     override public func mouseEntered(with event: NSEvent) {
         isHovered = true
-        needsDisplay = true
+        redrawFace()
     }
 
     override public func mouseExited(with event: NSEvent) {
         isHovered = false
-        needsDisplay = true
+        redrawFace()
     }
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         isPressed = true
-        needsDisplay = true
+        redrawFace()
         onPress?(bounds)
     }
 
     override public func mouseUp(with event: NSEvent) {
         isPressed = false
+        redrawFace()
+    }
+
+    override public func becomeFirstResponder() -> Bool {
+        focusOverlay?.needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        focusOverlay?.needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutGlass()
+    }
+
+    override public func layout() {
+        super.layout()
+        layoutGlass()
+    }
+
+    private func layoutGlass() {
+        let face = style == .prominentHeader ? bounds : controlSize.face(in: bounds)
+        glassBody?.frame = face
+        focusOverlay?.frame = bounds
+    }
+
+    private func redrawFace() {
+        if let glassBody {
+            glassBody.needsDisplay = true
+            focusOverlay?.needsDisplay = true
+        } else {
+            needsDisplay = true
+        }
+    }
+
+    private func syncGlassBody() {
+        if glass == .none {
+            glassBody?.removeFromSuperview()
+            focusOverlay?.removeFromSuperview()
+            glassBody = nil
+            focusOverlay = nil
+            needsDisplay = true
+            return
+        }
+        wantsLayer = true
+        if glassBody == nil {
+            let body = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+            body.onDraw = { [weak self] rect in self?.drawOnGlass(in: rect) }
+            let focus = KeelPaintView()
+            focus.onDraw = { [weak self] rect in self?.drawGlassFocus(in: rect) }
+            addSubview(body)
+            addSubview(focus)
+            glassBody = body
+            focusOverlay = focus
+            needsLayout = true
+        }
+        guard let body = glassBody else { return }
+        body.theme = theme
+        body.isUsable = isEnabled
+        body.tint = isEnabled && glass == .tinted && !theme.isWindowInactive ? theme.tint : nil
+        layoutGlass()
+        body.needsDisplay = true
+        focusOverlay?.needsDisplay = true
         needsDisplay = true
+    }
+
+    private func drawGlassFocus(in rect: CGRect) {
+        guard window?.firstResponder === self && isEnabled else { return }
+        let face = style == .prominentHeader ? rect : controlSize.face(in: rect)
+        guard face.width > 0, face.height > 0 else { return }
+        KeelDrawing.drawFocusRing(face, radius: face.height * 0.5, color: theme.focusRing)
+    }
+
+    private func drawOnGlass(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        let strength: CGFloat = isEnabled ? 1 : 0.4
+        if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
+            let color: NSColor
+            if glass == .tinted {
+                color = isPressed ? theme.glassPressOnTint : theme.glassGlowOnTint
+            } else {
+                color = isPressed && glassBody?.isPlain == true ? theme.pressOverlay : theme.glassGlow
+            }
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: color)
+        }
+        let baseInk = glass == .tinted && isEnabled ? theme.onTint : theme.glassInk
+        let fg = baseInk.faded(by: strength)
+        drawTitleAndChevron(in: rect, foreground: fg)
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -1209,6 +1983,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
     }
 
     override public func draw(_ dirtyRect: NSRect) {
+        guard glass == .none else { return }
         let rect = style == .prominentHeader ? bounds : controlSize.face(in: bounds)
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = controlSize.cornerRadius
@@ -1228,6 +2003,10 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         }
 
         let fg = (style == .prominentHeader ? theme.glassInk : theme.text).faded(by: strength)
+        drawTitleAndChevron(in: rect, foreground: fg)
+    }
+
+    private func drawTitleAndChevron(in rect: CGRect, foreground fg: NSColor) {
         let (left, right) = padding
         let textRect = CGRect(x: rect.minX + left, y: rect.minY, width: max(0, rect.width - left - right), height: rect.height)
         KeelTypography.drawSingleLine(title, in: textRect, font: titleFont, color: fg, alignment: .left)
@@ -1244,36 +2023,42 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
 // MARK: - Switch (`sw`) and Checkbox (`chk`)
 
 /// Measured `36 × 16` pt toggle switch (`MACOS27-MEASURED.md` §5, `ticket.css` `.sw.on.tk-bad`).
+/// While held or dragged, its knob becomes a clear glass lens (`KeelGlassLens`) when glass is available.
 public final class KeelSwitch: NSView, KeelThemeable {
     public var isOn: Bool {
         didSet {
             setAccessibilityValue(isOn ? 1 : 0)
             needsDisplay = true
             guard isOn != oldValue else { return }
-            let place: CGFloat = isOn ? 1 : 0
-            guard window?.isVisible == true, theme.switchAnimationDuration > 0 else {
-                knobPlace = place
-                return
-            }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = theme.switchAnimationDuration
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                animator().knobPlace = place
-            }
+            animateKnob(to: isOn ? 1 : 0)
         }
     }
 
     /// Where the knob stands on its way: 0 is off, 1 is on.
     @objc private(set) dynamic var knobPlace: CGFloat = 0 {
-        didSet { needsDisplay = true }
+        didSet {
+            if isHeldWithLens { placeKnobLens() }
+            needsDisplay = true
+        }
     }
 
     override public static func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
         key == "knobPlace" ? CABasicAnimation() : super.defaultAnimation(forKey: key)
     }
 
+    private struct DragState {
+        let startX: CGFloat
+        let startPlace: CGFloat
+        var moved: Bool
+    }
+
+    let knobLens: KeelGlassLens
+    private var dragState: DragState?
     private var isPressed = false {
-        didSet { needsDisplay = true }
+        didSet {
+            syncKnobLensVisibility()
+            needsDisplay = true
+        }
     }
 
     /// True when an active `More from IB` setting conflicts with the current order type (`ticket.css` `.sw.on.tk-bad`).
@@ -1290,14 +2075,28 @@ public final class KeelSwitch: NSView, KeelThemeable {
     }
 
     public var isEnabled: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            if !isEnabled {
+                dragState = nil
+                isPressed = false
+            }
+            needsDisplay = true
+        }
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            knobLens.theme = theme
+            syncKnobLensVisibility()
+            needsDisplay = true
+        }
     }
 
     public var onToggle: ((Bool) -> Void)?
+
+    private static let knobRestSize = CGSize(width: 21, height: 13)
+    private static let knobInset = (KeelMetrics.switchSize.height - knobRestSize.height) * 0.5
+    private static let knobTravel = KeelMetrics.switchSize.width - knobInset * 2 - knobRestSize.width
 
     public init(
         isOn: Bool = false,
@@ -1315,12 +2114,15 @@ public final class KeelSwitch: NSView, KeelThemeable {
         self.isEnabled = isEnabled
         self.theme = theme
         self.onToggle = onToggle
+        self.knobLens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
         setAccessibilityElement(true)
         setAccessibilityRole(.checkBox)
         setAccessibilitySubrole(.switch)
         setAccessibilityLabel(accessibilityLabel ?? labelText ?? "")
         setAccessibilityValue(isOn ? 1 : 0)
+        knobLens.isHidden = true
     }
 
     @available(*, unavailable)
@@ -1330,6 +2132,71 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
+
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncKnobLensVisibility()
+    }
+
+    override public func layout() {
+        super.layout()
+        if isHeldWithLens { placeKnobLens() }
+    }
+
+    private var isHeldWithLens: Bool {
+        isPressed && isEnabled && window != nil && !OffscreenRenderer.isRenderingOffscreen && !theme.isGlassPlain
+    }
+
+    private var trackRect: CGRect {
+        let swSize = KeelMetrics.switchSize
+        return CGRect(
+            x: bounds.minX,
+            y: bounds.midY - swSize.height * 0.5,
+            width: swSize.width,
+            height: swSize.height
+        )
+    }
+
+    private func syncKnobLensVisibility() {
+        if isHeldWithLens {
+            if knobLens.superview !== self { addSubview(knobLens) }
+            knobLens.isHidden = false
+            placeKnobLens()
+        } else {
+            knobLens.isHidden = true
+            knobLens.removeFromSuperview()
+        }
+    }
+
+    private func placeKnobLens() {
+        let track = trackRect
+        let centerX = track.minX + Self.knobInset + Self.knobRestSize.width * 0.5 + Self.knobTravel * knobPlace
+        let widthScale: CGFloat = theme.reduceMotion ? 1 : 1.2
+        let heightScale: CGFloat = theme.reduceMotion ? 1 : 1.34
+        let restY = track.minY + Self.knobInset
+        knobLens.put(
+            KeelDropWay.Place(middle: centerX, width: Self.knobRestSize.width * widthScale),
+            y: restY,
+            height: Self.knobRestSize.height
+        )
+        knobLens.hold(at: KeelDropWay.Place(middle: centerX, width: Self.knobRestSize.width * widthScale, height: heightScale))
+    }
+
+    private func animateKnob(to place: CGFloat) {
+        guard window?.isVisible == true, theme.switchAnimationDuration > 0 else {
+            knobPlace = place
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = theme.switchAnimationDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            animator().knobPlace = place
+        }
+    }
 
     override public var intrinsicContentSize: NSSize {
         let base = KeelMetrics.switchSize
@@ -1357,12 +2224,44 @@ public final class KeelSwitch: NSView, KeelThemeable {
     }
 
     override public func mouseDown(with event: NSEvent) {
-        isPressed = isEnabled
-        _ = toggle()
+        guard isEnabled else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        dragState = DragState(startX: pt.x, startPlace: isOn ? 1 : 0, moved: false)
+        isPressed = true
+    }
+
+    override public func mouseDragged(with event: NSEvent) {
+        guard isEnabled, var drag = dragState else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let dx = pt.x - drag.startX
+        if !drag.moved, abs(dx) >= 3 { drag.moved = true }
+        guard drag.moved else { return }
+        dragState = drag
+        knobPlace = min(1, max(0, drag.startPlace + dx / max(1, Self.knobTravel)))
     }
 
     override public func mouseUp(with event: NSEvent) {
+        guard let drag = dragState else {
+            isPressed = false
+            return
+        }
+        dragState = nil
         isPressed = false
+        let pt = convert(event.locationInWindow, from: nil)
+        let nextOn: Bool
+        if drag.moved {
+            nextOn = knobPlace >= 0.5
+        } else if bounds.insetBy(dx: -8, dy: -8).contains(pt) {
+            nextOn = !isOn
+        } else {
+            nextOn = isOn
+        }
+        if nextOn != isOn {
+            isOn = nextOn
+            onToggle?(isOn)
+        } else {
+            animateKnob(to: isOn ? 1 : 0)
+        }
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -1375,28 +2274,21 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     override public func draw(_ dirtyRect: NSRect) {
         let rect = bounds
-        let swSize = KeelMetrics.switchSize
-        let trackX = rect.minX
-        let trackRect = CGRect(
-            x: trackX,
-            y: rect.midY - swSize.height * 0.5,
-            width: swSize.width,
-            height: swSize.height
-        )
-        let trackRadius = swSize.height * 0.5
+        let track = trackRect
+        let trackRadius = track.height * 0.5
 
-        KeelDrawing.drawFaded(by: isEnabled ? 1 : 0.4) { drawTrackAndKnob(in: trackRect) }
-        if isPressed {
-            KeelDrawing.fillRoundedRect(trackRect, radius: trackRadius, color: .black.withAlphaComponent(0.12))
+        KeelDrawing.drawFaded(by: isEnabled ? 1 : 0.4) { drawTrackAndKnob(in: track) }
+        if isPressed && !isHeldWithLens {
+            KeelDrawing.fillRoundedRect(track, radius: trackRadius, color: .black.withAlphaComponent(0.12))
         }
 
         if window?.firstResponder === self && isEnabled {
-            KeelDrawing.drawFocusRing(trackRect, radius: trackRadius, color: theme.focusRing)
+            KeelDrawing.drawFocusRing(track, radius: trackRadius, color: theme.focusRing)
         }
 
         if let labelText, !labelText.isEmpty {
             // The word stays readable while the switch cannot be used.
-            let x = trackRect.maxX + Self.labelGap
+            let x = track.maxX + Self.labelGap
             let width = rect.maxX - x
             KeelTypography.drawSingleLine(
                 labelText, in: CGRect(x: x, y: rect.minY, width: max(0, width), height: rect.height), font: Self.labelFont,
@@ -1407,14 +2299,16 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     private func drawTrackAndKnob(in trackRect: CGRect) {
         let swSize = trackRect.size, trackRadius = swSize.height * 0.5
-        let trackFill = !isOn ? theme.text.withAlphaComponent(0.16) : isInvalidWhenOn ? theme.dangerFill : theme.tint
+        let effectiveOn = dragState?.moved == true ? (knobPlace >= 0.5) : isOn
+        let trackFill = !effectiveOn ? theme.text.withAlphaComponent(0.16) : isInvalidWhenOn ? theme.dangerFill : theme.tint
         KeelDrawing.fillRoundedRect(trackRect, radius: trackRadius, color: trackFill)
         if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(trackRect, radius: trackRadius, color: edge) }
 
-        let knob = CGSize(width: 21, height: 13)
-        let inset = (swSize.height - knob.height) * 0.5
+        guard !isHeldWithLens else { return }
+        let knob = Self.knobRestSize
+        let inset = Self.knobInset
         let place = OffscreenRenderer.isRenderingOffscreen ? (isOn ? 1 : 0) : knobPlace
-        let way = (swSize.width - inset * 2 - knob.width) * place
+        let way = Self.knobTravel * place
         let knobRect = CGRect(x: trackRect.minX + inset + way, y: trackRect.minY + inset, width: knob.width, height: knob.height)
         NSGraphicsContext.current?.saveGraphicsState()
         let shadow = NSShadow()
