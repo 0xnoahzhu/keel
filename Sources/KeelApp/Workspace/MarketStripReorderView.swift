@@ -173,8 +173,9 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         totalHeight: CGFloat
     ) {
         let padX: CGFloat = 10
-        let topY: CGFloat = 50
-        let lineH: CGFloat = 24
+        let hintH = measuredHintHeight(forWidth: totalWidth)
+        let topY: CGFloat = max(50, 26 + hintH + 10)
+        let lineH: CGFloat = KeelControlSize.small.height
         let availW = max(120, totalWidth - padX * 2)
 
         let chipWidths = chipViews.map { Double($0.intrinsicContentSize.width) }
@@ -196,8 +197,8 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
             return CGRect(x: x, y: y, width: w, height: itemH)
         }
 
-        let chipRects = chipViews.indices.map { rect(at: $0, itemH: 24) }
-        let addRect = rect(at: chipViews.count, itemH: KeelControlSize.small.height)
+        let chipRects = chipViews.indices.map { rect(at: $0, itemH: lineH) }
+        let addRect = rect(at: chipViews.count, itemH: lineH)
 
         let maxBottom = ([topY + lineH] + chipRects.map(\.maxY) + [addRect.maxY]).max() ?? (topY + lineH)
         return (chipRects, addRect, layoutModel, maxBottom + 10)
@@ -239,7 +240,17 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
 
     // MARK: - The Line Below the Title
 
-    private var hintRect: CGRect { CGRect(x: 10, y: 26, width: max(0, bounds.width - 20), height: 14) }
+    private func measuredHintHeight(forWidth totalWidth: CGFloat) -> CGFloat {
+        let text = currentEditor.hint
+        guard !text.isEmpty else { return 14 }
+        let attrs = KeelTypography.attributes(style: .subheadline, color: theme.muted, tabularDigits: false, lineBreakMode: .byWordWrapping)
+        return max(14, PanelLook.height(of: text, attributes: attrs, width: max(120, totalWidth - 20)))
+    }
+
+    private var hintRect: CGRect {
+        let w = max(0, bounds.width - 20)
+        return CGRect(x: 10, y: 26, width: w, height: measuredHintHeight(forWidth: bounds.width))
+    }
 
     /// Where the popover of the search opens.
     public func addButtonAnchor(in targetView: NSView) -> CGRect { convert(addButton.frame, to: targetView) }
@@ -408,10 +419,10 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         let countRect = CGRect(x: titleRect.maxX + 4, y: 8, width: countW, height: 16)
         KeelTypography.drawSingleLine(currentEditor.countText, in: countRect, font: countFont, color: theme.muted, alignment: .left)
 
-        KeelTypography.drawSingleLine(
+        KeelTypography.drawWrapped(
             currentEditor.hint,
             in: hintRect,
-            font: KeelTypography.font(.subheadline, tabularDigits: false),
+            style: .subheadline,
             color: theme.muted,
             alignment: .left
         )

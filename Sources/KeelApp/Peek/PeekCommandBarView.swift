@@ -160,12 +160,13 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     private func recomputeButtonRects() {
         let insetX = CGFloat(PeekPanelMetrics.contentInsetX)
         let rightEdge = max(insetX + 100.0, (bounds.width > 0 ? bounds.width : CGFloat(PeekPanelMetrics.panelWidth)) - insetX)
-        let btnY: CGFloat = (Self.commandBarHeight - 30.0) * 0.5
+        let btnH: CGFloat = 32.0
+        let btnY: CGFloat = (Self.commandBarHeight - btnH) * 0.5
         let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
         let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
 
         if commandBar.hasMoreButton {
-            moreButtonRect = CGRect(x: rightEdge - 30.0, y: btnY, width: 30.0, height: 30.0)
+            moreButtonRect = CGRect(x: rightEdge - btnH, y: btnY, width: btnH, height: btnH)
         } else {
             moreButtonRect = .zero
         }
@@ -175,7 +176,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
             let tw = KeelTypography.measureSingleLine(btn.title, font: titleFont).width
             let keySpace: CGFloat
             if let key = btn.keyCap {
-                let kw = max(17.0, ceil(KeelTypography.measureSingleLine(key, font: keyFont).width + 8.0))
+                let kw = max(18.0, ceil(KeelTypography.measureSingleLine(key, font: keyFont).width + 8.0))
                 keySpace = 8.0 + kw
             } else {
                 keySpace = 0.0
@@ -191,7 +192,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
         for (btn, bw) in zip(commandBar.buttons, widths) {
             guard cursorX + bw <= maxCommandsX + 2.0 else { break }
-            let rect = CGRect(x: cursorX, y: btnY, width: bw, height: 30.0)
+            let rect = CGRect(x: cursorX, y: btnY, width: bw, height: btnH)
             buttonHitRects.append((btn, rect))
             cursorX += bw + gap
         }
@@ -462,12 +463,12 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         )
 
         if let key = btn.keyCap {
-            let kw = max(17.0, ceil(KeelTypography.measureSingleLine(key, font: keyFont).width + 8.0))
+            let kw = max(18.0, ceil(KeelTypography.measureSingleLine(key, font: keyFont).width + 8.0))
             let keyRect = CGRect(
                 x: rect.maxX - 9.0 - kw,
-                y: rect.midY - 8.5,
+                y: rect.midY - 9.0,
                 width: kw,
-                height: 17.0
+                height: 18.0
             )
             KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: theme.controlSubtleFill)
             KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.24 * alpha))
@@ -496,7 +497,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         // The panel that floats never has the keyboard, so none of its buttons shows a ring.
         guard let window, window.canBecomeKey else { return }
         for stop in keyStops.values where window.firstResponder === stop {
-            KeelDrawing.drawFocusRing(stop.frame, radius: 15, color: theme.focusRing)
+            KeelDrawing.drawFocusRing(stop.frame, radius: 16, color: theme.focusRing)
         }
     }
 

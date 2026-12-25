@@ -17,7 +17,8 @@ final class SettingsLoginView: KeelFlippedView, KeelThemeable {
     }
 
     private static let gap: CGFloat = 6
-    private var font: NSFont { KeelTypography.font(.body, tabularDigits: true) }
+    private var labelFont: NSFont { KeelTypography.font(.body, tabularDigits: false) }
+    private var numbersFont: NSFont { KeelTypography.figures(.body) }
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -44,7 +45,7 @@ final class SettingsLoginView: KeelFlippedView, KeelThemeable {
         needsDisplay = true
     }
 
-    private var labelWidth: CGFloat { ceil(KeelTypography.measureSingleLine(label, font: font).width) + 1 }
+    private var labelWidth: CGFloat { ceil(KeelTypography.measureSingleLine(label, font: labelFont).width) + 1 }
 
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: KeelTypography.lineHeight(16)) }
 
@@ -52,7 +53,7 @@ final class SettingsLoginView: KeelFlippedView, KeelThemeable {
         super.layout()
         let size = tagView.intrinsicContentSize
         tagView.frame = CGRect(x: labelWidth + Self.gap, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
-        let isCut = numbersRect.width < KeelTypography.measureSingleLine(numbers, font: font).width
+        let isCut = numbersRect.width < KeelTypography.measureSingleLine(numbers, font: numbersFont).width
         toolTip = isCut ? numbers : nil
     }
 
@@ -62,8 +63,8 @@ final class SettingsLoginView: KeelFlippedView, KeelThemeable {
 
     override func draw(_ dirtyRect: NSRect) {
         KeelTypography.drawSingleLine(
-            label, in: CGRect(x: 0, y: 0, width: labelWidth, height: bounds.height), font: font, color: theme.text, alignment: .left
+            label, in: CGRect(x: 0, y: 0, width: labelWidth, height: bounds.height), font: labelFont, color: theme.text, alignment: .left
         )
-        KeelTypography.drawSingleLine(numbers, in: numbersRect, font: font, color: theme.text, alignment: .left)
+        KeelTypography.drawSingleLine(numbers, in: numbersRect, font: numbersFont, color: theme.text, alignment: .left)
     }
 }

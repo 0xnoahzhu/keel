@@ -255,10 +255,11 @@ final class MakeCardView: KeelFlippedView {
         scroll.autohidesScrollers = true
         status.setAccessibilityElement(true)
         status.setAccessibilityRole(.staticText)
-        // The page lies on the two left corners of the sheet, inside its edge. What cuts them is wider than the page, so that its right
-        // corners cut nothing.
+        // The left card column reaches the two left corners of the sheet with the exact same circular curve (`A155` 5b).
+        // What cuts them is wider than the page so its right corners cut nothing.
         corners.wantsLayer = true
-        corners.layer?.cornerRadius = KeelMetrics.sheetCornerRadius - 1
+        corners.layer?.cornerRadius = KeelMetrics.sheetCornerRadius
+        corners.layer?.cornerCurve = .circular
         corners.layer?.masksToBounds = true
         page.clipsToBounds = true
         corners.addSubview(page)
@@ -362,12 +363,12 @@ final class MakeCardView: KeelFlippedView {
     override func layout() {
         super.layout()
         let x = Self.left + 20, right = bounds.width - 20, caption: CGFloat = 78
-        corners.frame = CGRect(x: 1, y: 1, width: Self.left - 1 + KeelMetrics.sheetCornerRadius, height: bounds.height - 2)
-        page.frame = CGRect(x: 0, y: 0, width: Self.left - 1, height: corners.frame.height)
+        corners.frame = CGRect(x: 0, y: 0, width: Self.left + KeelMetrics.sheetCornerRadius, height: bounds.height)
+        page.frame = CGRect(x: 0, y: 0, width: Self.left, height: bounds.height)
         closeButton.placeInHead()
         let aboutHeight = aboutButton.intrinsicContentSize.height
         aboutButton.frame = CGRect(x: x + caption, y: Self.headHeight + (40 - aboutHeight) / 2, width: right - x - caption, height: aboutHeight)
-        foot.frame = CGRect(x: 12, y: bounds.height - 34, width: Self.left - 24, height: 18)
+        foot.frame = CGRect(x: 12, y: bounds.height - 34, width: Self.left - 24, height: 20)
         let bottom = bounds.height - 68, showing = bottom - 40
         let scrollTop = Self.headHeight + 46
         scroll.frame = CGRect(x: x + caption - 5, y: scrollTop, width: bounds.width - x - caption + 3, height: max(80, showing - 8 - scrollTop))
@@ -406,7 +407,8 @@ final class MakeCardView: KeelFlippedView {
         text(localizer.string("cards.style"), CGRect(x: x, y: Self.headHeight + 48, width: 76, height: 20), theme.muted)
         text(localizer.string("cards.show"), CGRect(x: x, y: amountSwitch.frame.midY - 10, width: 76, height: 20), theme.muted)
         for (control, word) in [(amountSwitch, localizer.string("cards.amount")), (quantitySwitch, quantityWord)] {
-            text(word, CGRect(x: control.frame.maxX + 8, y: control.frame.midY - 10, width: 90, height: 20), control.isEnabled ? theme.text : theme.faint)
+            let maxW = max(20, (control === amountSwitch ? quantitySwitch.frame.minX - 8 : bounds.width - 20) - (control.frame.maxX + 8))
+            text(word, CGRect(x: control.frame.maxX + 8, y: control.frame.midY - 10, width: maxW, height: 20), control.isEnabled ? theme.text : theme.faint)
         }
         if !said.isEmpty {
             let lines = KeelTypography.inTwoLines(said, font: Self.font, width: status.frame.width)

@@ -95,8 +95,8 @@ struct PeekPanelAppTests {
             let pageFrameInRoot = winCtrl.workspaceRootView.convert(pageView.bounds, from: pageView)
             let stripFrameInRoot = winCtrl.workspaceRootView.convert(winCtrl.marketStripView.bounds, from: winCtrl.marketStripView)
 
-            #expect(peekFrameInRoot.width == 520.0)
-            #expect(peekFrameInRoot.minX == 906.0) // 1440 - 520 - 14
+            #expect(peekFrameInRoot.width == 560.0)
+            #expect(peekFrameInRoot.minX == 866.0) // 1440 - 560 - 14
             #expect(pageFrameInRoot.maxX <= peekFrameInRoot.minX, "Docked Peek overlapped \(page) page content")
             #expect(stripFrameInRoot.maxX <= peekFrameInRoot.minX, "Docked Peek overlapped Market Strip on \(page)")
         }
@@ -131,15 +131,15 @@ struct PeekPanelAppTests {
         store.setSelection(.position(id: "NVDA"))
         await syncAndLayout()
         #expect(peek.viewModel.kind == .stockPosition)
-        #expect(peek.preferredPanelHeight == 596.0)
+        #expect(peek.preferredPanelHeight == 610.0)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 1 NVDA Overview")
         let overviewTabFrames = peek.headerAndTabsView.tabHitRects.map(\.rect)
 
         for tab in [PeekTabId.book, .news, .details, .overview] {
             store.selectPeekTab(tab)
             await syncAndLayout()
-            #expect(peek.preferredPanelHeight == 596.0)
-            #expect(peek.cardView.frame.height == 596.0)
+            #expect(peek.preferredPanelHeight == 610.0)
+            #expect(peek.cardView.frame.height == 610.0)
             #expect(peek.headerAndTabsView.tabHitRects.map(\.rect) == overviewTabFrames)
             if tab != .overview {
                 #expect(peek.headerAndTabsView.rightSegmentHitRects.isEmpty)
@@ -260,12 +260,12 @@ struct PeekPanelAppTests {
         // Verify off-screen rendering of the Peek card in Light and Dark without opening any window (Rule 15).
         let lightRep = try OffscreenRenderer.renderBitmap(
             view: peek.cardView,
-            size: CGSize(width: 520, height: peek.preferredPanelHeight),
+            size: CGSize(width: 560, height: peek.preferredPanelHeight),
             appearance: .aqua
         )
         let darkRep = try OffscreenRenderer.renderBitmap(
             view: peek.cardView,
-            size: CGSize(width: 520, height: peek.preferredPanelHeight),
+            size: CGSize(width: 560, height: peek.preferredPanelHeight),
             appearance: .darkAqua
         )
         let lightMetrics = OffscreenRenderer.inspect(bitmap: lightRep)
@@ -296,7 +296,7 @@ struct PeekPanelAppTests {
         let peek = winCtrl.peekContainerController
         #expect(peek.viewModel.isDocked)
         let dockedW1 = winCtrl.portfolioPageViewController.view.bounds.width
-        #expect(dockedW1 == 642.0, "dockedW1=\(dockedW1) frame=\(winCtrl.portfolioPageViewController.view.frame)")
+        #expect(dockedW1 == 570.0, "dockedW1=\(dockedW1) frame=\(winCtrl.portfolioPageViewController.view.frame)")
 
         // Sub-threshold drag (< 3 pt) keeps Peek docked.
         peek.headerAndTabsView.onBeginTitleDrag?()
@@ -305,7 +305,7 @@ struct PeekPanelAppTests {
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
         #expect(peek.viewModel.isDocked)
 
-        // Drag >= 3 pt detaches to float and restores full un-reflowed Portfolio content width (1176 pt).
+        // Drag >= 3 pt detaches to float and restores full un-reflowed Portfolio content width (1144 pt).
         peek.headerAndTabsView.onUpdateTitleDrag?(-320.0, 48.0)
         peek.headerAndTabsView.onEndTitleDrag?()
         winCtrl.syncFromStore()
@@ -313,8 +313,8 @@ struct PeekPanelAppTests {
 
         #expect(peek.viewModel.isFloating)
         let floatW = winCtrl.portfolioPageViewController.view.bounds.width
-        #expect(floatW == 1176.0, "floatW=\(floatW) frame=\(winCtrl.portfolioPageViewController.view.frame)")
-        #expect(peek.view.frame.minX == 586.0) // 906 - 320
+        #expect(floatW == 1144.0, "floatW=\(floatW) frame=\(winCtrl.portfolioPageViewController.view.frame)")
+        #expect(peek.view.frame.minX == 546.0) // 866 - 320
         #expect(peek.view.frame.minY == 114.0) // 66 + 48
 
         // Inspect `PeekFloatingPanel` (`NSPanel`) properties without ever ordering onto screen (Rule 15).
@@ -322,16 +322,16 @@ struct PeekPanelAppTests {
         #expect(panel.isFloatingPanel)
         #expect(!panel.canBecomeKey)
         #expect(!panel.isVisible)
-        #expect(panel.frame.width == 520.0)
+        #expect(panel.frame.width == 560.0)
 
         // Double-click title bar returns Peek to its docked home slot (`R2`).
         peek.headerAndTabsView.onDoubleClickTitleBar?()
         winCtrl.syncFromStore()
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
         #expect(peek.viewModel.isDocked)
-        #expect(peek.view.frame.minX == 906.0)
+        #expect(peek.view.frame.minX == 866.0)
         let dockedW2 = winCtrl.portfolioPageViewController.view.bounds.width
-        #expect(dockedW2 == 642.0, "dockedW2=\(dockedW2) frame=\(winCtrl.portfolioPageViewController.view.frame)")
+        #expect(dockedW2 == 570.0, "dockedW2=\(dockedW2) frame=\(winCtrl.portfolioPageViewController.view.frame)")
 
         // Closing while floating and reopening always starts docked at home (`R2`).
         store.floatPeek(to: PeekPanelPoint(x: 300.0, y: 120.0))

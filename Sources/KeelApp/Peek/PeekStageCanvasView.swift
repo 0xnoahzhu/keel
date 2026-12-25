@@ -570,19 +570,14 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
 
     private func drawSessionHeadersAndTicks(offsetX ox: CGFloat) {
         let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
-        for hdr in stage.sessionHeaders {
-            if hdr.isFullNameVisible {
-                let w = KeelTypography.measureSingleLine(hdr.label, font: font).width + 4.0
-                KeelTypography.drawSingleLine(
-                    hdr.label,
-                    in: CGRect(x: ox + CGFloat(hdr.x), y: 7.0, width: w, height: 14.0),
-                    font: font,
-                    color: theme.muted
-                )
-            } else {
-                let tickRect = CGRect(x: ox + CGFloat(hdr.x) - 0.75, y: 7.0, width: 1.5, height: 8.0)
-                KeelDrawing.fillRoundedRect(tickRect, radius: 0.75, color: theme.muted)
-            }
+        for hdr in stage.sessionHeaders where hdr.isFullNameVisible {
+            let w = KeelTypography.measureSingleLine(hdr.label, font: font).width + 4.0
+            KeelTypography.drawSingleLine(
+                hdr.label,
+                in: CGRect(x: ox + CGFloat(hdr.x), y: 7.0, width: w, height: 14.0),
+                font: font,
+                color: theme.muted
+            )
         }
     }
 
@@ -590,9 +585,9 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
         let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
         for vline in stage.verticalLines where !vline.label.isEmpty {
             let w = ceil(CGFloat(vline.labelWidth))
-            let pillRect = CGRect(x: ox + CGFloat(vline.labelCenterX) - w * 0.5, y: 7.0, width: w, height: 16.0)
-            KeelDrawing.fillRoundedRect(pillRect, radius: 8.0, color: theme.panel)
-            KeelDrawing.strokeRoundedRect(pillRect, radius: 8.0, lineWidth: 1.0, color: seamColor)
+            let pillRect = CGRect(x: ox + CGFloat(vline.labelCenterX) - w * 0.5, y: 7.0, width: w, height: 17.0)
+            KeelDrawing.fillRoundedRect(pillRect, radius: 8.5, color: theme.panel)
+            KeelDrawing.strokeRoundedRect(pillRect, radius: 8.5, lineWidth: 1.0, color: seamColor)
             KeelTypography.drawSingleLine(
                 vline.label,
                 in: pillRect.insetBy(dx: 3, dy: 0),
@@ -642,9 +637,9 @@ public final class PeekStageCanvasView: KeelFlippedView, KeelThemeable {
     private func drawRailEntries(offsetX ox: CGFloat) {
         let minX = ox + CGFloat(stage.geometry.railTextMinX)
         let railW = CGFloat(stage.geometry.railWidth)
-        let priceFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let priceFont = KeelTypography.figures(ofSize: 13, weight: .bold)
         let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
-        let detailFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+        let detailFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
 
         for entry in stage.rail {
             let topY = CGFloat(entry.top)

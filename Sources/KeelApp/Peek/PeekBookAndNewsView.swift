@@ -122,8 +122,8 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
     override public func accessibilityChildren() -> [Any]? {
         guard mode == .book, let book = bookTab else { return super.accessibilityChildren() }
         let inset = CGFloat(PeekPanelMetrics.contentInsetX)
-        let ladder = CGRect(x: inset, y: 0, width: 214, height: 22)
-        let tape = CGRect(x: ladder.maxX + 16, y: 0, width: max(100, bounds.width - 2 * inset - 230), height: 22)
+        let ladder = CGRect(x: inset, y: 0, width: 230, height: 22)
+        let tape = CGRect(x: ladder.maxX + 16, y: 0, width: max(100, bounds.width - 2 * inset - 246), height: 22)
         func lines(_ texts: [(String, String)], below top: CGFloat, height: CGFloat, in column: CGRect) -> [PeekSpokenPart] {
             texts.enumerated().map { index, text in
                 .text(text.0, text.1, rect: CGRect(x: column.minX, y: top + CGFloat(index) * height, width: column.width, height: height))
@@ -161,7 +161,7 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
 
         let insetX = CGFloat(PeekPanelMetrics.contentInsetX)
         let totalW = max(240.0, bounds.width - insetX * 2.0)
-        let ladderW: CGFloat = 214.0
+        let ladderW: CGFloat = 230.0
         let gap: CGFloat = 16.0
         let tapeX = insetX + ladderW + gap
         let tapeW = max(100.0, totalW - ladderW - gap)
@@ -172,10 +172,10 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
 
     private func drawDepthLadder(_ book: PeekBookTabViewModel, minX: CGFloat, width: CGFloat) {
         let titleFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
-        let subFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let subFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
         let colFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
         let venueFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
-        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let numFont = KeelTypography.figures(ofSize: 12, weight: .regular)
 
         // 1. Heading (`height = 22 pt`): `Depth` + `Best 8 of 10 a side` / `Live only`
         let srcW = KeelTypography.measureSingleLine(book.sourceCaption, font: subFont).width + 2.0
@@ -206,9 +206,9 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
 
         guard !book.isLiveOnlyReplayPlaceholder else { return }
 
-        // 2. Column heads (`Venue 52 | Price flex | Size 66`, `height = 18 pt`)
+        // 2. Column heads (`Venue 52 | Price flex | Size 74`, widened for Menlo figures in 230 pt)
         let venueW: CGFloat = 52.0
-        let sizeW: CGFloat = 66.0
+        let sizeW: CGFloat = 74.0
         let priceW = max(36.0, width - venueW - sizeW)
 
         KeelTypography.drawSingleLine(
@@ -350,8 +350,9 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
         let titleFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
         let subFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
         let colFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
-        let mutedPrintFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let mutedWordFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        let timeFont = KeelTypography.figures(ofSize: 11, weight: .regular)
+        let numFont = KeelTypography.figures(ofSize: 12, weight: .regular)
 
         let newest = localizer.string("peek.book.newestFirst")
         let nw = KeelTypography.measureSingleLine(newest, font: subFont).width + 2.0
@@ -371,13 +372,13 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
 
         guard !book.isLiveOnlyReplayPlaceholder else { return }
 
-        // Columns sized so SF Pro tabular numerals and full `NASDAQ` venue names never truncate in `258 pt`
-        let wTime: CGFloat = 68.0
-        let wPrice: CGFloat = 54.0
-        let wSize: CGFloat = 40.0
+        // Columns sized so Menlo numerals and full `NASDAQ` venue names never truncate in `282 pt`
+        let wTime: CGFloat = 72.0
+        let wPrice: CGFloat = 68.0
+        let wSize: CGFloat = 52.0
         let wAt: CGFloat = 28.0
-        let venuePad: CGFloat = 10.0
-        let wVenue = max(44.0, width - wTime - wPrice - wSize - wAt)
+        let venuePad: CGFloat = 8.0
+        let wVenue = max(48.0, width - wTime - wPrice - wSize - wAt)
 
         let xTime = minX
         let xPrice = xTime + wTime
@@ -414,15 +415,15 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
                 // A break between two prints, on a ground of its own across all columns (`A116`).
                 let row = CGRect(x: minX, y: cursorY, width: width, height: 19.0)
                 KeelDrawing.fillRoundedRect(row.insetBy(dx: 0, dy: 1), radius: 5, color: theme.selectedRowOverlay)
-                KeelTypography.drawSingleLine(gap, in: row.insetBy(dx: 4, dy: 0), font: mutedPrintFont, color: theme.muted, alignment: .center)
+                KeelTypography.drawSingleLine(gap, in: row.insetBy(dx: 4, dy: 0), font: mutedWordFont, color: theme.muted, alignment: .center)
                 cursorY += 19.0
                 continue
             }
-            KeelTypography.drawSingleLine(printRow.timeText, in: CGRect(x: xTime, y: cursorY, width: wTime, height: 19.0), font: mutedPrintFont, color: theme.muted)
+            KeelTypography.drawSingleLine(printRow.timeText, in: CGRect(x: xTime, y: cursorY, width: wTime, height: 19.0), font: timeFont, color: theme.muted)
             KeelTypography.drawSingleLine(printRow.priceText, in: CGRect(x: xPrice, y: cursorY, width: wPrice, height: 19.0), font: numFont, color: theme.text, alignment: .right)
             KeelTypography.drawSingleLine(printRow.sizeText, in: CGRect(x: xSize, y: cursorY, width: wSize, height: 19.0), font: numFont, color: theme.text, alignment: .right)
-            KeelTypography.drawSingleLine(printRow.venue, in: CGRect(x: xVenue + venuePad, y: cursorY, width: max(10.0, wVenue - venuePad), height: 19.0), font: mutedPrintFont, color: theme.muted)
-            KeelTypography.drawSingleLine(printRow.sideAtText, in: CGRect(x: xAt, y: cursorY, width: wAt, height: 19.0), font: mutedPrintFont, color: theme.muted, alignment: .right)
+            KeelTypography.drawSingleLine(printRow.venue, in: CGRect(x: xVenue + venuePad, y: cursorY, width: max(10.0, wVenue - venuePad), height: 19.0), font: mutedWordFont, color: theme.muted)
+            KeelTypography.drawSingleLine(printRow.sideAtText, in: CGRect(x: xAt, y: cursorY, width: wAt, height: 19.0), font: mutedWordFont, color: theme.muted, alignment: .right)
             cursorY += 19.0
         }
     }

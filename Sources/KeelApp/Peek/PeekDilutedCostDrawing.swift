@@ -32,30 +32,34 @@ enum PeekDilutedCostDrawing {
 
     static func draw(_ lines: [(line: DilutedCostViewModel.Line, rect: CGRect)], theme: KeelTheme) {
         guard !lines.isEmpty else { return }
-        func font(_ line: DilutedCostViewModel.Line) -> NSFont {
-            KeelTypography.systemFont(ofSize: 12, weight: line.isSum ? .semibold : .regular, tabularDigits: true)
+        func wordFont(_ line: DilutedCostViewModel.Line) -> NSFont {
+            KeelTypography.systemFont(ofSize: 12, weight: line.isSum ? .semibold : .regular, tabularDigits: false)
+        }
+        func figureFont(_ line: DilutedCostViewModel.Line) -> NSFont {
+            KeelTypography.figures(ofSize: 12, weight: line.isSum ? .semibold : .regular)
         }
         // Days of another year name it: then all lines give their days more room, so that the trades stay in one column.
-        let days = max(daysWidth, lines.map { ceil(KeelTypography.measureSingleLine($0.line.days, font: font($0.line)).width) + 1 }.max() ?? 0)
+        let days = max(daysWidth, lines.map { ceil(KeelTypography.measureSingleLine($0.line.days, font: wordFont($0.line)).width) + 1 }.max() ?? 0)
         func room(_ line: DilutedCostViewModel.Line, _ rect: CGRect) -> CGFloat {
-            max(0, rect.width - days - ceil(KeelTypography.measureSingleLine(line.value, font: font(line)).width) - 1 - 2 * gap)
+            max(0, rect.width - days - ceil(KeelTypography.measureSingleLine(line.value, font: figureFont(line)).width) - 1 - 2 * gap)
         }
-        // Where one line is too long for its place all of them are a little smaller: they stay one column.
-        let tradesFont = lines.map { PeekFittingText.font(for: $0.line.text, size: 12, smallest: 9.5, width: room($0.line, $0.rect)) }
+        // Where one line is too long for its place all of them are a little smaller, never below 11 pt: they stay one column.
+        let tradesFont = lines.map { PeekFittingText.font(for: $0.line.text, size: 12, smallest: KeelTypography.minimumPointSize, width: room($0.line, $0.rect)) }
             .min { $0.pointSize < $1.pointSize }
         for (line, rect) in lines {
-            let own = font(line)
-            let valueWidth = ceil(KeelTypography.measureSingleLine(line.value, font: own).width) + 1
+            let ownWord = wordFont(line)
+            let ownFigure = figureFont(line)
+            let valueWidth = ceil(KeelTypography.measureSingleLine(line.value, font: ownFigure).width) + 1
             KeelTypography.drawSingleLine(
-                line.days, in: CGRect(x: rect.minX, y: rect.minY, width: days, height: rect.height), font: own,
+                line.days, in: CGRect(x: rect.minX, y: rect.minY, width: days, height: rect.height), font: ownWord,
                 color: line.isSum ? theme.text : theme.muted
             )
             KeelTypography.drawSingleLine(
                 line.text, in: CGRect(x: rect.minX + days + gap, y: rect.minY, width: room(line, rect), height: rect.height),
-                font: tradesFont ?? own, color: theme.text
+                font: tradesFont ?? ownWord, color: theme.text
             )
             KeelTypography.drawSingleLine(
-                line.value, in: CGRect(x: rect.maxX - valueWidth, y: rect.minY, width: valueWidth, height: rect.height), font: own,
+                line.value, in: CGRect(x: rect.maxX - valueWidth, y: rect.minY, width: valueWidth, height: rect.height), font: ownFigure,
                 color: line.sign == 0 ? theme.text : PeekThemePalette.foreground(for: line.sign > 0 ? .up : .down, theme: theme),
                 alignment: .right
             )

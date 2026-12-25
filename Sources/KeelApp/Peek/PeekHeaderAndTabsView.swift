@@ -186,6 +186,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     public static let titleBarHeight: CGFloat = KeelPanelCloseButton.headHeight
     public static let headHeight: CGFloat = CGFloat(PeekPanelMetrics.headHeight)
     public static let tabRowHeight: CGFloat = CGFloat(PeekPanelMetrics.tabRowHeight)
+    /// Single height constant shared by both the left tabs and the right range/picture capsule (`TEXT-SIZES.md` §3, `GLASS-ALL.md` rule 6).
+    public static let tabAndRangeBarHeight: CGFloat = KeelMetrics.controlHeightLarge
 
     public var titleBar: PeekTitleBarViewModel {
         didSet {
@@ -263,7 +265,9 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     public private(set) var openButtonRect: CGRect = .zero
     public private(set) var tabHitRects: [(id: PeekTabId, rect: CGRect)] = []
     public private(set) var rightSegmentHitRects: [(id: String, rect: CGRect)] = []
-    private var rightSegmentPieceRects: [(id: String, rect: CGRect)] = []
+    /// Most recently drawn answer figure point size and pill visibility (for layout verification tests).
+    internal private(set) var lastDrawnAnswerSize: CGFloat = 30.0
+    internal private(set) var lastDrawnAnswerShowsPill: Bool = false
 
     private enum HoverPart: Equatable {
         case none
@@ -320,8 +324,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     private var rangeDrag: (startX: CGFloat, startIndex: Int, dx: CGFloat, moved: Bool, isFar: Bool)?
     private var rangeLivePlace: KeelDropWay.Place?
 
-    private static let rangeTrackHeight: CGFloat = 28
-    private static var rangeAir: CGFloat { KeelMetrics.segmentLensInset(forCapsuleHeight: rangeTrackHeight) }
+    private static let tabAndRangeAir: CGFloat = 3
     private static let titleBarEdgeInset: CGFloat = 14
 
     private static func tabBarPlainFill(theme: KeelTheme) -> NSColor {
@@ -382,6 +385,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
 
     private func updateRangeColors() {
         rangeBarBody.needsDisplay = true
+        rangeLens.theme = theme
         rangeWordsView.needsDisplay = true
     }
 
@@ -414,7 +418,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
            let selectedHit = rightSegmentHitRects.first(where: { $0.id == selectedSeg.id }) {
             let track = rangeTrackRect
             let localRect = selectedHit.rect.offsetBy(dx: -track.minX, dy: -track.minY)
-            rangeLens.put(.init(middle: localRect.midX, width: localRect.width), y: Self.rangeAir, height: localRect.height)
+            rangeLens.put(.init(middle: localRect.midX, width: localRect.width), y: Self.tabAndRangeAir, height: localRect.height)
         }
         syncGlassControls()
         needsDisplay = true
@@ -488,11 +492,11 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         parts += [
             .text(
                 [head.eyebrowBold, head.eyebrowMuted].filter { !$0.isEmpty }.joined(separator: " "),
-                rect: CGRect(x: inset, y: top + 12, width: leftWidth, height: 16)
+                rect: CGRect(x: inset, y: top + 10, width: leftWidth, height: 16)
             ),
             .text(
                 PeekSpokenPart.joined([head.answerValue, head.answerWord].filter { !$0.isEmpty }.joined(separator: " "), head.pillText),
-                rect: CGRect(x: inset, y: top + 32, width: leftWidth, height: 32)
+                rect: CGRect(x: inset, y: top + 28, width: leftWidth, height: 36)
             ),
             .text(head.sentence, rect: dilutedCostPlace?.sentenceRect ?? CGRect(x: inset, y: top + 68, width: leftWidth, height: 18))
         ]
@@ -568,7 +572,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             let sentenceWidth = KeelTypography.measureSingleLine(sentence, font: sentenceFont).width
             let costWidth = ceil(KeelTypography.measureSingleLine(cost.headText, font: costFont).width) + 1
             // The panel keeps its width: a long line is a little smaller, not cut off.
-            if sentenceWidth + costWidth + chevron > leftWidth, size > 10 {
+            if sentenceWidth + costWidth + chevron > leftWidth, size > KeelTypography.minimumPointSize {
                 size -= 0.5
                 continue
             }
@@ -601,69 +605,80 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             let openLabel = localizer.string("peek.bar.open")
             let openFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
             let openW = max(54.0, ceil(KeelTypography.measureSingleLine(openLabel, font: openFont).width + 24.0))
+            let openH = KeelMetrics.controlHeightMedium
             let openInset = Self.titleBarEdgeInset
             let barRightEdge = max(insetX + 80, bounds.width - openInset)
             openButtonRect = CGRect(
                 x: barRightEdge - openW,
-                y: (Self.titleBarHeight - 24.0) * 0.5,
+                y: (Self.titleBarHeight - openH) * 0.5,
                 width: openW,
-                height: 24.0
+                height: openH
             )
         } else {
             openButtonRect = .zero
         }
 
-        // 3. Tab Row (`y = 134..162`, plus `8 pt` bottom margin to `170`)
+        // 3. Tab Row (`y = 150..180`, plus `8 pt` bottom margin to `188`)
         tabHitRects.removeAll()
         rightSegmentHitRects.removeAll()
-        rightSegmentPieceRects.removeAll()
 
         guard tabRow.isVisible else { return }
         let rowTop = Self.titleBarHeight + Self.headHeight
-        let tabFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
-        let segmentFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-        let rightWidth = tabRow.rightControlKind == .none ? 0
-            : tabRow.rightSegments.reduce(12 as CGFloat) { $0 + segmentWidth($1.title, font: segmentFont) }
+        let air = Self.tabAndRangeAir
+        let cellH = Self.tabAndRangeBarHeight - air * 2.0
+        // Measure at semibold (600) so selecting a tab or range never shifts neighboring labels.
+        let measureFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
+        // Reserve the right capsule's place even on non-chart tabs (`isRightControlHiddenKeepingPlace`) so tab widths never jump.
+        let rightCellWidths: [CGFloat] = tabRow.rightControlKind == .none
+            ? []
+            : tabRow.rightSegments.map { rangeCellWidth($0.title, font: measureFont) }
+        let rightCapsuleWidth = rightCellWidths.reduce(0, +)
+        let rightReserve: CGFloat = rightCapsuleWidth > 0 ? (rightCapsuleWidth + 12.0) : 0.0
 
         if tabRow.hasMultipleTabs, !tabRow.tabs.isEmpty {
-            // `qp-tabs`: a capsule of 28 pt with tabs of one width, 3 pt between them.
-            let widths = tabRow.tabs.map { KeelTypography.measureSingleLine($0.title, font: tabFont).width }
-            let count = CGFloat(widths.count), gaps = 3 * (count - 1) + 6
-            let even = max(62, (widths.max() ?? 0) + 20), room = rightEdge - insetX - rightWidth - gaps
-            // Where they do not fit beside the range each takes what its own name needs.
-            let spare = max(4, min(20, (room - widths.reduce(0, +)) / count))
-            var cursorX = insetX + 3
+            // `qp-tabs`: a capsule of 30 pt with tabs of one width where there is room, 3 pt between them and 3 pt air.
+            let widths = tabRow.tabs.map { KeelTypography.measureSingleLine($0.title, font: measureFont).width }
+            let count = CGFloat(widths.count), gaps = air * (count - 1) + air * 2
+            let even = max(62, ceil((widths.max() ?? 0) + 20))
+            let room = max(0, rightEdge - insetX - rightReserve - gaps)
+            // Where even tabs do not fit beside the range, each takes what its own name needs while keeping >= 12 pt between capsules.
+            let totalTextW = widths.reduce(0, +)
+            let spare = max(0, min(20, (room - totalTextW) / count))
+            let shrink = totalTextW > 0 && totalTextW > room ? (room / totalTextW) : 1.0
+            var cursorX = insetX + air
             for (place, tab) in tabRow.tabs.enumerated() {
-                let width = even * count <= room ? even : widths[place] + spare
-                tabHitRects.append((tab.id, CGRect(x: cursorX, y: rowTop + 3, width: width, height: 22)))
-                cursorX += width + 3
+                let width: CGFloat
+                if even * count <= room {
+                    width = even
+                } else if shrink < 1.0 {
+                    width = floor(widths[place] * shrink)
+                } else {
+                    width = floor(widths[place] + spare)
+                }
+                tabHitRects.append((tab.id, CGRect(x: cursorX, y: rowTop + air, width: width, height: cellH)))
+                cursorX += width + air
             }
         }
 
         if tabRow.rightControlKind != .none,
            !tabRow.isRightControlHiddenKeepingPlace,
            !tabRow.rightSegments.isEmpty {
-            var widths: [CGFloat] = []
-            for seg in tabRow.rightSegments {
-                widths.append(segmentWidth(seg.title, font: segmentFont))
-            }
-            let totalW = widths.reduce(0, +)
-            let air = Self.rangeAir
-            var cursorX = rightEdge - totalW
+            var cellX = rightEdge - rightCapsuleWidth
             for (idx, seg) in tabRow.rightSegments.enumerated() {
-                let w = widths[idx]
-                let piece = CGRect(x: cursorX, y: rowTop, width: w, height: Self.rangeTrackHeight)
-                rightSegmentPieceRects.append((seg.id, piece))
-                rightSegmentHitRects.append((seg.id, piece.insetBy(dx: air, dy: air)))
-                cursorX += w
+                let cellW = rightCellWidths[idx]
+                let lensRect = CGRect(x: cellX + air, y: rowTop + air, width: cellW - air * 2.0, height: cellH)
+                rightSegmentHitRects.append((seg.id, lensRect))
+                cellX += cellW
             }
         }
     }
 
-    private func segmentWidth(_ title: String, font: NSFont) -> CGFloat {
-        let minPiece = KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: Self.rangeTrackHeight)
-        let preferredMin: CGFloat = tabRow.rightSegments.count <= 2 ? max(52, minPiece) : minPiece
-        return max(preferredMin, ceil(KeelTypography.measureSingleLine(title, font: font).width + 16 + Self.rangeAir * 2))
+    private func rangeCellWidth(_ title: String, font: NSFont) -> CGFloat {
+        // `glass.css`: `.seg > .seg-i { min-width: calc(1.5 * var(--sh)) }` (`1.5 * 30 = 45 pt`),
+        // with `tabAndRangeAir` (3 pt) on each side of the lens (`39 × 24` inside a `180 × 30` capsule for `1D 5D 1M 1Y`).
+        let minCellWidth = Self.tabAndRangeBarHeight * 1.5
+        let textWidth = ceil(KeelTypography.measureSingleLine(title, font: font).width)
+        return max(minCellWidth, textWidth + 16.0 + Self.tabAndRangeAir * 2.0)
     }
 
     override public func layout() {
@@ -736,9 +751,10 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             lastSelectedTabId = nil
         }
 
-        // 3. Right segmented control (1D / 5D / 1M / 1Y or Payoff | Price): 28 pt glass capsule with neutral grey lens (`A152`)
-        if tabRow.isVisible, let first = rightSegmentPieceRects.first, let last = rightSegmentPieceRects.last {
-            let track = first.rect.union(last.rect)
+        // 3. Right segmented control (1D / 5D / 1M / 1Y or Payoff | Price): 30 pt glass capsule with 3 pt air and the grey lens.
+        if tabRow.isVisible, !rightSegmentHitRects.isEmpty {
+            let air = Self.tabAndRangeAir
+            let track = rangeTrackRect
             let wasHidden = rangeBarBody.isHidden || rangeContainer.isHidden
             if rangeBarBody.isHidden { rangeBarBody.isHidden = false }
             if rangeContainer.isHidden { rangeContainer.isHidden = false }
@@ -759,12 +775,12 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                 let target = KeelDropWay.Place(middle: localRect.midX, width: localRect.width)
                 let sameTrack = ids == lastRangeIds && lastRangeTrackFrame == track
                 if !sameTrack || lastSelectedRangeId == nil {
-                    rangeLens.put(target, y: Self.rangeAir, height: localRect.height)
+                    rangeLens.put(target, y: air, height: localRect.height)
                     selectionChanged = true
                 } else if selectedSeg.id != lastSelectedRangeId {
                     let from = rangeLivePlace
                     rangeLivePlace = nil
-                    rangeLens.glide(to: target, from: from, low: Self.rangeAir, high: localBounds.width - Self.rangeAir)
+                    rangeLens.glide(to: target, from: from, low: air, high: localBounds.width - air)
                     selectionChanged = true
                 }
                 lastRangeIds = ids
@@ -788,8 +804,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     }
 
     private var rangeTrackRect: CGRect {
-        guard let first = rightSegmentPieceRects.first, let last = rightSegmentPieceRects.last else { return .zero }
-        return first.rect.union(last.rect)
+        guard let first = rightSegmentHitRects.first, let last = rightSegmentHitRects.last else { return .zero }
+        return first.rect.union(last.rect).insetBy(dx: -Self.tabAndRangeAir, dy: -Self.tabAndRangeAir)
     }
 
     private func setRangeHeld(_ on: Bool) {
@@ -855,7 +871,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         for (id, rect) in tabHitRects where rect.contains(point) {
             return .tab(id)
         }
-        for (id, rect) in rightSegmentPieceRects where rect.contains(point) {
+        for (id, rect) in rightSegmentHitRects where rect.insetBy(dx: -Self.tabAndRangeAir, dy: -Self.tabAndRangeAir).contains(point) {
             return .rightSegment(id)
         }
         return .none
@@ -996,7 +1012,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                     let home = cells[min(drag.startIndex, cells.count - 1)]
                     let from = rangeLivePlace
                     rangeLivePlace = nil
-                    rangeLens.glide(to: .init(middle: home.midX, width: home.width), from: from, low: Self.rangeAir, high: rangeContainer.bounds.width - Self.rangeAir)
+                    rangeLens.glide(to: .init(middle: home.midX, width: home.width), from: from, low: Self.tabAndRangeAir, high: rangeContainer.bounds.width - Self.tabAndRangeAir)
                 } else if let live = rangeLivePlace,
                           let nearestIdx = cells.indices.min(by: { abs(cells[$0].midX - live.middle) < abs(cells[$1].midX - live.middle) }),
                           nearestIdx < rightSegmentHitRects.count {
@@ -1004,7 +1020,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                     let target = KeelDropWay.Place(middle: cells[nearestIdx].midX, width: cells[nearestIdx].width)
                     if chosenId == lastSelectedRangeId {
                         rangeLivePlace = nil
-                        rangeLens.glide(to: target, from: live, low: Self.rangeAir, high: rangeContainer.bounds.width - Self.rangeAir)
+                        rangeLens.glide(to: target, from: live, low: Self.tabAndRangeAir, high: rangeContainer.bounds.width - Self.tabAndRangeAir)
                     } else {
                         chooseSegment(chosenId)
                     }
@@ -1013,14 +1029,14 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                 if segId == lastSelectedRangeId, let live = rangeLivePlace, drag.startIndex < cells.count {
                     let home = cells[drag.startIndex]
                     rangeLivePlace = nil
-                    rangeLens.glide(to: .init(middle: home.midX, width: home.width), from: live, low: Self.rangeAir, high: rangeContainer.bounds.width - Self.rangeAir)
+                    rangeLens.glide(to: .init(middle: home.midX, width: home.width), from: live, low: Self.tabAndRangeAir, high: rangeContainer.bounds.width - Self.tabAndRangeAir)
                 } else {
                     chooseSegment(segId)
                 }
             } else if let live = rangeLivePlace, drag.startIndex < cells.count {
                 let home = cells[drag.startIndex]
                 rangeLivePlace = nil
-                rangeLens.glide(to: .init(middle: home.midX, width: home.width), from: live, low: Self.rangeAir, high: rangeContainer.bounds.width - Self.rangeAir)
+                rangeLens.glide(to: .init(middle: home.midX, width: home.width), from: live, low: Self.tabAndRangeAir, high: rangeContainer.bounds.width - Self.tabAndRangeAir)
             }
             setRangeHeld(false)
             needsDisplay = true
@@ -1088,11 +1104,11 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             titleMaxX = openButtonRect.minX - 10.0
         }
 
-        // 3. Title (`**NVDA** · Position`, 13 pt)
+        // 3. Title (`NVDA · Position`: 18 pt semibold `title2` + 13 pt muted kind label on baseline)
         let titleStartX = glyphRect.maxX + 8.0
         let titleWidth = max(0, titleMaxX - titleStartX)
         if titleWidth > 12 {
-            let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+            let titleFont = KeelTypography.font(.title2, tabularDigits: false)
             let mutedFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
@@ -1100,8 +1116,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             let attributed = NSMutableAttributedString(
                 string: titleBar.title,
                 attributes: [
-                    .font: boldFont,
-                    .foregroundColor: theme.muted,
+                    .font: titleFont,
+                    .foregroundColor: theme.text,
                     .paragraphStyle: paragraph
                 ]
             )
@@ -1124,6 +1140,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                 width: titleWidth,
                 height: ceil(textSize.height)
             )
+            DrawnTextRecorder.note(DrawnText(text: attributed.string, availableSize: drawRect.size, neededSize: textSize, isWrapped: false))
             attributed.draw(with: drawRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
     }
@@ -1135,10 +1152,13 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
 
         // Right Column (`qp-hr`: `.quote` or `.side`)
         var rightColumnMinX = rightEdge
+        var quoteAnswerRowMinX = rightEdge
         if let q = head.quoteColumn, head.rightColumnMode != .none {
             switch head.rightColumnMode {
             case .quote:
-                rightColumnMinX = drawHeadStandardQuoteColumn(q, topY: topY, rightEdge: rightEdge)
+                let cols = drawHeadStandardQuoteColumn(q, topY: topY, rightEdge: rightEdge)
+                rightColumnMinX = cols.overallMinX
+                quoteAnswerRowMinX = cols.answerRowMinX
             case .side:
                 rightColumnMinX = drawHeadSideColumn(q, topY: topY, rightEdge: rightEdge)
             case .none:
@@ -1151,9 +1171,9 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             : max(insetX + 140.0, rightColumnMinX - 16.0)
         let leftColWidth = max(40.0, leftColMaxX - insetX)
 
-        // 1. Eyebrow (`qp-eye`, y = topY + 12, height 16)
-        let eyeY = topY + 12.0
-        let eyeBoldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        // 1. Eyebrow (`qp-eye`, y = topY + 10, height 16)
+        let eyeY = topY + 10.0
+        let eyeBoldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
         let eyeMutedFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
         let boldW = min(leftColWidth, KeelTypography.measureSingleLine(head.eyebrowBold, font: eyeBoldFont).width + 1.0)
         KeelTypography.drawSingleLine(
@@ -1172,10 +1192,11 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             )
         }
 
-        // 2. Answer line (`qp-ans`, y = topY + 32, height 32; beside `.quote` may extend 56 pt into the change line gap per `panel.css` line 57)
-        let ansY = topY + 32.0
+        // 2. Answer line (`qp-ans`, y = topY + 28, height 36): beside `.quote`, rows 1 & 2 (`last` + `change`) sit on this band,
+        // while row 3 (`[Session] bid × ask`) sits below on `sayY`, so the answer line uses the full room up to 16 pt before rows 1 & 2.
+        let ansY = topY + 28.0
         let answerMaxX: CGFloat = (head.rightColumnMode == .quote)
-            ? min(rightEdge, leftColMaxX + 56.0)
+            ? max(insetX + 140.0, min(rightEdge, quoteAnswerRowMinX - 16.0))
             : leftColMaxX
         drawAnswerLine(atY: ansY, minX: insetX, maxX: answerMaxX)
 
@@ -1202,21 +1223,60 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     }
 
     private func drawAnswerLine(atY ansY: CGFloat, minX: CGFloat, maxX: CGFloat) {
-        // `Bought 1,200.5 @ 177.20 Sep 15 9:31 AM` stands there whole, and smaller where it has to be.
-        var sizes: (value: CGFloat, word: CGFloat) = (26, 13)
-        func fonts() -> (value: NSFont, word: NSFont) {
-            (KeelTypography.systemFont(ofSize: sizes.value, weight: .semibold, tabularDigits: true),
-             KeelTypography.systemFont(ofSize: sizes.word, weight: .regular, tabularDigits: true))
+        // Large answer starts at 30 pt on 36 pt (Menlo for figures/orders, system font for pure words).
+        // Giving-way order: figure and word shrink together down to (20, 11), then the pill yields,
+        // and only then the figure shrinks further to 17 at the least (`A155`).
+        let useMenlo = PeekStageBuilder.isNumericAnswer(head.answerValue)
+        let lineH: CGFloat = 36.0
+        let availW = max(0.0, maxX - minX)
+        let pillFont: NSFont = {
+            if let pill = head.pillText, PeekStageBuilder.isFigureText(pill) {
+                return KeelTypography.figures(ofSize: 12, weight: .bold)
+            }
+            return KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
+        }()
+        let pillReserve: CGFloat = head.pillText.flatMap {
+            $0.isEmpty ? nil : (8.0 + ceil(KeelTypography.measureSingleLine($0, font: pillFont).width + 14.0))
+        } ?? 0.0
+
+        func fonts(val: CGFloat, word: CGFloat) -> (value: NSFont, word: NSFont) {
+            let valFont = useMenlo
+                ? KeelTypography.figures(ofSize: val, weight: .bold)
+                : KeelTypography.systemFont(ofSize: val, weight: .semibold, tabularDigits: false)
+            let wordFont = KeelTypography.systemFont(ofSize: word, weight: .regular, tabularDigits: false)
+            return (valFont, wordFont)
         }
-        func fits() -> Bool {
-            let fonts = fonts(), word = head.answerWord.isEmpty ? 0 : 9 + ceil((head.answerWord as NSString).size(withAttributes: [.font: fonts.word]).width)
-            return ceil((head.answerValue as NSString).size(withAttributes: [.font: fonts.value]).width) + word <= maxX - minX
+        func neededWidth(val: CGFloat, word: CGFloat, includePill: Bool) -> CGFloat {
+            let f = fonts(val: val, word: word)
+            let vW = ceil((head.answerValue as NSString).size(withAttributes: [.font: f.value]).width) + 1.0
+            let wW = head.answerWord.isEmpty
+                ? 0.0
+                : (8.0 + ceil((head.answerWord as NSString).size(withAttributes: [.font: f.word]).width) + 1.0)
+            let pW = includePill ? pillReserve : 0.0
+            return vW + wW + pW
         }
-        while !fits(), sizes.value > 17 {
-            sizes = (sizes.value - 1, max(11, sizes.word - 0.5))
+
+        var valueSize: CGFloat = 30.0
+        var wordSize: CGFloat = 13.0
+        var showPill = !(head.pillText ?? "").isEmpty
+
+        // Stage 1: shrink figure and word together down to (20, 11) while keeping the pill.
+        while neededWidth(val: valueSize, word: wordSize, includePill: showPill) > availW, valueSize > 20.0 {
+            valueSize = max(20.0, valueSize - 1.0)
+            wordSize = max(KeelTypography.minimumPointSize, 13.0 - (30.0 - valueSize) * 0.2)
         }
-        let (valFont, wordFont) = fonts()
-        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
+        // Stage 2: if it still does not fit at (20, 11), drop the pill.
+        if showPill, neededWidth(val: valueSize, word: wordSize, includePill: true) > availW {
+            showPill = false
+        }
+        // Stage 3: without the pill, shrink figure down to 17 at the least (word stays 11).
+        while neededWidth(val: valueSize, word: wordSize, includePill: false) > availW, valueSize > 17.0 {
+            valueSize = max(17.0, valueSize - 1.0)
+        }
+
+        lastDrawnAnswerSize = valueSize
+        lastDrawnAnswerShowsPill = showPill
+        let (valFont, wordFont) = fonts(val: valueSize, word: wordSize)
 
         // Beside the side column the answer is the price itself.
         let isFrozen = head.isAnswerStanding || head.rightColumnMode == .side && head.quoteColumn?.isFrozen == true
@@ -1226,18 +1286,18 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             theme: theme
         ).withAlphaComponent(isFrozen ? Self.frozenAlpha : 1)
         let valSize = (head.answerValue as NSString).size(withAttributes: [.font: valFont])
-        let valDrawW = min(max(0, maxX - minX), ceil(valSize.width))
-        let valDrawY = ansY + (32.0 - valSize.height) * 0.5
+        let valDrawW = min(availW, ceil(valSize.width) + 1.0)
+        let valDrawY = ansY + (lineH - valSize.height) * 0.5
         KeelTypography.drawSingleLine(
             head.answerValue,
-            in: CGRect(x: minX, y: ansY, width: valDrawW, height: 32.0),
+            in: CGRect(x: minX, y: ansY, width: valDrawW, height: lineH),
             font: valFont,
             color: valColor
         )
 
-        // Match word baseline to the 26 pt answer figure (`display: flex; align-items: baseline`)
+        // Match word baseline to the answer figure (`display: flex; align-items: baseline`)
         let valBaselineY = valDrawY + valFont.ascender
-        var cursorX = minX + valDrawW
+        var cursorX = minX + min(availW, ceil(valSize.width))
 
         if !head.answerWord.isEmpty {
             cursorX += 8.0
@@ -1246,28 +1306,30 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                 colorRole: head.answerWordColorRole,
                 theme: theme
             ).withAlphaComponent(isFrozen ? Self.frozenAlpha : 1)
-            let wordSize = (head.answerWord as NSString).size(withAttributes: [.font: wordFont])
-            let wordW = min(max(0, maxX - cursorX), ceil(wordSize.width) + 1.0)
+            let wordSizeBox = (head.answerWord as NSString).size(withAttributes: [.font: wordFont])
+            let wordW = min(max(0, maxX - cursorX), ceil(wordSizeBox.width) + 1.0)
             if wordW > 4.0 {
                 let wordTopY = valBaselineY - wordFont.ascender
+                let wordRect = CGRect(x: cursorX, y: wordTopY, width: wordW, height: ceil(wordSizeBox.height))
+                DrawnTextRecorder.note(DrawnText(text: head.answerWord, availableSize: wordRect.size, neededSize: wordSizeBox, isWrapped: false))
                 (head.answerWord as NSString).draw(
-                    with: CGRect(x: cursorX, y: wordTopY, width: wordW, height: ceil(wordSize.height)),
+                    with: wordRect,
                     options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                     attributes: [
                         .font: wordFont,
                         .foregroundColor: wordColor
                     ]
                 )
-                cursorX += min(wordW, ceil(wordSize.width))
+                cursorX += min(wordW, ceil(wordSizeBox.width))
             }
         }
 
-        if let pillText = head.pillText, !pillText.isEmpty {
+        if showPill, let pillText = head.pillText, !pillText.isEmpty {
             cursorX += 8.0
             let textW = KeelTypography.measureSingleLine(pillText, font: pillFont).width
             let pillW = ceil(textW + 14.0)
             if cursorX + pillW <= maxX + 2.0 {
-                let pillRect = CGRect(x: cursorX, y: ansY + 6.0, width: pillW, height: 20.0)
+                let pillRect = CGRect(x: cursorX, y: ansY + (lineH - 20.0) * 0.5, width: pillW, height: 20.0)
                 let colors = PeekThemePalette.pillColors(
                     for: head.pillTone,
                     colorRole: head.pillColorRole,
@@ -1292,17 +1354,20 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         _ q: PeekHeadQuoteColumnViewModel,
         topY: CGFloat,
         rightEdge: CGFloat
-    ) -> CGFloat {
-        let lastFont = KeelTypography.systemFont(ofSize: 20, weight: .semibold, tabularDigits: true)
+    ) -> (overallMinX: CGFloat, answerRowMinX: CGFloat) {
+        let lastFont = KeelTypography.figures(ofSize: 20, weight: .bold)
         let qSymFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
-        let chgFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
-        let baFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let chgFont = KeelTypography.figures(ofSize: 12, weight: .regular)
+        let baFont = PeekStageBuilder.isFigureText(q.bidAskOrReplayText)
+            ? KeelTypography.figures(ofSize: 12, weight: .regular)
+            : KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
         let sessFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
 
         var minColX = rightEdge
+        var answerRowMinX = rightEdge
 
-        // Row 1 (`y = topY + 25`, height 24): optional muted symbol prefix + 20 pt last price
-        let row1Y = topY + 25.0
+        // Row 1 (`y = topY + 24`, height 24): optional muted symbol prefix + 20 pt Menlo last price
+        let row1Y = topY + 24.0
         let lastSize = (q.lastText as NSString).size(withAttributes: [.font: lastFont])
         let lastW = ceil(lastSize.width) + 1.0
         let lastX = rightEdge - lastW
@@ -1314,6 +1379,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             alignment: .right
         )
         minColX = min(minColX, lastX)
+        answerRowMinX = min(answerRowMinX, lastX)
 
         if q.hasSymbolPrefix && !q.symbol.isEmpty {
             let symSize = (q.symbol as NSString).size(withAttributes: [.font: qSymFont])
@@ -1326,12 +1392,13 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                 withAttributes: [.font: qSymFont, .foregroundColor: theme.muted]
             )
             minColX = min(minColX, symX)
+            answerRowMinX = min(answerRowMinX, symX)
         }
 
-        // Row 2 (`y = topY + 51`, height 16): signed change & percent
+        // Row 2 (`y = topY + 50`, height 16): signed change & percent
         // With the symbol before it the line of the price is a little higher.
         let lower: CGFloat = q.hasSymbolPrefix && !q.symbol.isEmpty ? 2.5 : 0
-        let row2Y = topY + 51.0 + lower
+        let row2Y = topY + 50.0 + lower
         let chgW = KeelTypography.measureSingleLine(q.changeText, font: chgFont).width + 2.0
         let chgX = rightEdge - chgW
         let chgColor = PeekThemePalette.foreground(
@@ -1347,9 +1414,10 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             alignment: .right
         )
         minColX = min(minColX, chgX)
+        answerRowMinX = min(answerRowMinX, chgX)
 
-        // Row 3 (`y = topY + 70`, height 18): `[Session]` pill + `bid × ask`
-        let row3Y = topY + 70.0 + lower
+        // Row 3 (`y = topY + 68`, height 18): `[Session]` pill + `bid × ask`
+        let row3Y = topY + 68.0 + lower
         let baW = KeelTypography.measureSingleLine(q.bidAskOrReplayText, font: baFont).width + 1.0
         let baX = rightEdge - baW
         KeelTypography.drawSingleLine(
@@ -1376,7 +1444,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             minColX = min(minColX, sessRect.minX)
         }
 
-        return minColX
+        return (minColX, answerRowMinX)
     }
 
     private func drawHeadSideColumn(
@@ -1385,14 +1453,16 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         rightEdge: CGFloat
     ) -> CGFloat {
         let keyFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-        let valFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let timeFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let timeFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
         let sessFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
 
         var minColX = rightEdge
-        var cursorY = topY + 24.0
+        var cursorY = topY + 22.0
 
         for row in q.sideRows {
+            let valFont = PeekStageBuilder.isFigureText(row.value)
+                ? KeelTypography.figures(ofSize: 12, weight: .regular)
+                : KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
             let valW = KeelTypography.measureSingleLine(row.value, font: valFont).width + 1.0
             let valX = rightEdge - valW
             KeelTypography.drawSingleLine(
@@ -1464,8 +1534,10 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
 
     private func drawTabWords(in rect: CGRect) {
         guard let first = tabHitRects.first, let last = tabHitRects.last else { return }
-        let origin = first.rect.union(last.rect).insetBy(dx: -3, dy: -3).origin
-        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+        let air = Self.tabAndRangeAir
+        let origin = first.rect.union(last.rect).insetBy(dx: -air, dy: -air).origin
+        let regularFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+        let selectedFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
         let ink = theme.glassInk
         for item in tabRow.tabs {
             guard let hit = tabHitRects.first(where: { $0.id == item.id }) else { continue }
@@ -1473,14 +1545,15 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             if !item.isSelected, hoveredPart == .tab(item.id), !theme.isWindowInactive {
                 KeelDrawing.fillRoundedRect(localRect, radius: localRect.height * 0.5, color: theme.glassHover)
             }
-            KeelTypography.drawSingleLine(item.title, in: localRect, font: font, color: ink, alignment: .center)
+            KeelTypography.drawSingleLine(item.title, in: localRect, font: item.isSelected ? selectedFont : regularFont, color: ink, alignment: .center)
         }
     }
 
     private func drawRangeWords(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
         let track = rangeTrackRect
-        let font = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+        let regularFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+        let selectedFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
         let ink = theme.glassInk
         for seg in tabRow.rightSegments {
             guard let hit = rightSegmentHitRects.first(where: { $0.id == seg.id }) else { continue }
@@ -1499,7 +1572,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                     KeelDrawing.strokeRoundedRect(insetRect, radius: max(1, pillRadius - 0.5), color: edge)
                 }
             }
-            KeelTypography.drawSingleLine(seg.title, in: local, font: font, color: ink, alignment: .center)
+            KeelTypography.drawSingleLine(seg.title, in: local, font: seg.isSelected ? selectedFont : regularFont, color: ink, alignment: .center)
         }
     }
 }

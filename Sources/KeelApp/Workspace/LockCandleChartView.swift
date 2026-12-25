@@ -43,6 +43,8 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
 
     /// Last rendered `LockChart` geometry for deterministic unit-test inspection.
     public private(set) var lastRenderedChart: LockChart?
+    /// Actual right price gutter width used on the last draw (`>= Self.priceGutterWidth`), growing for wide Menlo prices.
+    public private(set) var activePriceGutterWidth: CGFloat = LockCandleChartView.priceGutterWidth
 
     public init(theme: KeelTheme = .default) {
         self.theme = theme
@@ -66,20 +68,51 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
     }
 
     public var plotRect: CGRect {
+        plotRect(gutterWidth: activePriceGutterWidth)
+    }
+
+    private func plotRect(gutterWidth: CGFloat) -> CGRect {
         CGRect(
             x: 0,
             y: 0,
-            width: max(120, bounds.width - Self.priceGutterWidth),
+            width: max(120, bounds.width - gutterWidth),
             height: max(120, bounds.height - Self.timeAxisHeight)
         )
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        let plot = plotRect
-        guard plot.width > 0, plot.height > 0, let nowDate = currentDateProvider?() else { return }
+    private func requiredPriceGutter(for chart: LockChart) -> CGFloat {
+        let priceFont = Self.priceAxisFont
+        let wordFont = Self.axisWordFont
+        let tagFont = Self.lastTagFont
+        var needed = Self.priceGutterWidth
+        for mark in chart.prices where !mark.text.isEmpty {
+            needed = max(needed, ceil(KeelTypography.measureSingleLine(mark.text, font: priceFont).width) + 15)
+        }
+        if let last = chart.lastPrice, !last.text.isEmpty {
+            needed = max(needed, ceil(KeelTypography.measureSingleLine(last.text, font: tagFont).width) + 14)
+        }
+        if let word = chart.standingWord, !word.isEmpty {
+            needed = max(needed, ceil(KeelTypography.measureSingleLine(word, font: wordFont).width) + 14)
+        }
+        return min(needed, max(Self.priceGutterWidth, bounds.width - 120))
+    }
 
-        let chart = chartModelProvider?(Double(plot.width), Double(plot.height))
-            ?? LockChart(bars: [], lastPrice: nil, now: nowDate, width: Double(plot.width), height: Double(plot.height))
+    override public func draw(_ dirtyRect: NSRect) {
+        let initialPlot = plotRect(gutterWidth: activePriceGutterWidth)
+        guard initialPlot.width > 0, initialPlot.height > 0, let nowDate = currentDateProvider?() else { return }
+
+        var chart = chartModelProvider?(Double(initialPlot.width), Double(initialPlot.height))
+            ?? LockChart(bars: [], lastPrice: nil, now: nowDate, width: Double(initialPlot.width), height: Double(initialPlot.height))
+        let gutter = requiredPriceGutter(for: chart)
+        let plot: CGRect
+        if abs(gutter - activePriceGutterWidth) > 0.5 {
+            activePriceGutterWidth = gutter
+            plot = plotRect(gutterWidth: gutter)
+            chart = chartModelProvider?(Double(plot.width), Double(plot.height))
+                ?? LockChart(bars: [], lastPrice: nil, now: nowDate, width: Double(plot.width), height: Double(plot.height))
+        } else {
+            plot = initialPlot
+        }
         lastRenderedChart = chart
         tellStanding(chart.standingHelp)
 
@@ -191,28 +224,30 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
             }
         }
 
-        // 5. Right Y-axis price labels & neutral high-contrast last-price pill (`.lk-yt`, `.lk-px`)
-        let axisFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-        let wordRect = chart.standingWord == nil ? nil : chart.lastPrice.map { standingWordRect(below: lastTagRect($0, plot: plot), plot: plot) }
+        // 5. Right Y-axis price labels (Menlo 11) & neutral high-contrast last-price pill (Menlo 12 bold, 22 pt high)
+        let priceFont = Self.priceAxisFont
+        let wordFont = Self.axisWordFont
+        let gutterW = activePriceGutterWidth
+        let wordRect = chart.standingWord == nil ? nil : chart.lastPrice.map { standingWordRect(below: lastTagRect($0, plot: plot, gutterWidth: gutterW), plot: plot, gutterWidth: gutterW) }
         for mark in chart.prices where !mark.text.isEmpty {
             let labelRect = CGRect(
                 x: plot.maxX + 7,
                 y: CGFloat(mark.position) - 7,
-                width: Self.priceGutterWidth - 8,
+                width: max(16, gutterW - 8),
                 height: 14
             )
             // No half price above or below the word (A117).
             if let wordRect, wordRect.intersects(labelRect) { continue }
-            KeelTypography.drawSingleLine(mark.text, in: labelRect, font: axisFont, color: theme.muted, alignment: .left)
+            KeelTypography.drawSingleLine(mark.text, in: labelRect, font: priceFont, color: theme.muted, alignment: .left)
         }
 
         if let lastMark = chart.lastPrice, !lastMark.text.isEmpty {
             let tagFont = Self.lastTagFont
-            let tagRect = lastTagRect(lastMark, plot: plot)
+            let tagRect = lastTagRect(lastMark, plot: plot, gutterWidth: gutterW)
             // A price that stands still is paler, as in the chain.
             KeelDrawing.fillRoundedRect(tagRect, radius: 5, color: chart.isStanding ? theme.muted : theme.text)
             if let word = chart.standingWord, let wordRect {
-                KeelTypography.drawSingleLine(word, in: wordRect.insetBy(dx: 6, dy: 0), font: axisFont, color: theme.muted, alignment: .left)
+                KeelTypography.drawSingleLine(word, in: wordRect.insetBy(dx: 6, dy: 0), font: wordFont, color: theme.muted, alignment: .left)
             }
             KeelTypography.drawSingleLine(
                 lastMark.text,
@@ -223,46 +258,50 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
             )
         }
 
-        // 6. Time-only X-axis labels & `Now` clock pill (`.ch-xt`, `.lk-now`)
+        // 6. Time-only X-axis labels (system font 11) & `Now` clock pill (Menlo 18 bold + system font 11 semibold, 32 pt high)
         for mark in chart.hours where !mark.text.isEmpty {
+            let labelW = max(64, ceil(KeelTypography.measureSingleLine(mark.text, font: wordFont).width) + 4)
             let labelRect = CGRect(
-                x: CGFloat(mark.position) - 32,
+                x: CGFloat(mark.position) - labelW * 0.5,
                 y: plot.maxY + 11,
-                width: 64,
+                width: labelW,
                 height: 14
             )
-            KeelTypography.drawSingleLine(mark.text, in: labelRect, font: axisFont, color: theme.muted, alignment: .center)
+            KeelTypography.drawSingleLine(mark.text, in: labelRect, font: wordFont, color: theme.muted, alignment: .center)
         }
 
         // Where the charts of the pages have theirs.
         shownNote = noteProvider?()
         if let shownNote {
-            let rect = CGRect(x: 12, y: plot.maxY - 24, width: max(0, plot.width - 24), height: 14)
+            let rect = CGRect(x: 12, y: plot.maxY - 24, width: max(0, plot.width - 24), height: 15)
             KeelTypography.drawSingleLine(
                 shownNote, in: rect, font: KeelTypography.systemFont(ofSize: 12, weight: .semibold), color: theme.text, alignment: .left
             )
         }
 
-        drawNowClockPill(atX: CGFloat(chart.now.position), topY: plot.maxY + 3, date: nowDate, plotMaxX: plot.maxX)
+        drawNowClockPill(atX: CGFloat(chart.now.position), topY: plot.maxY + 2, date: nowDate, plotMaxX: plot.maxX)
     }
 
-    private static var lastTagFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true) }
+    private static var priceAxisFont: NSFont { KeelTypography.figures(ofSize: 11, weight: .regular) }
+    private static var axisWordFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false) }
+    private static var lastTagFont: NSFont { KeelTypography.figures(ofSize: 12, weight: .bold) }
 
-    private func lastTagRect(_ mark: LockChart.Mark, plot: CGRect) -> CGRect {
+    private func lastTagRect(_ mark: LockChart.Mark, plot: CGRect, gutterWidth: CGFloat) -> CGRect {
         let width = ceil(KeelTypography.measureSingleLine(mark.text, font: Self.lastTagFont).width + 12)
-        return CGRect(x: plot.maxX + 1, y: (CGFloat(mark.position) - 10).rounded(), width: min(Self.priceGutterWidth - 1, width), height: 20)
+        let tagH: CGFloat = 22
+        return CGRect(x: plot.maxX + 1, y: (CGFloat(mark.position) - tagH * 0.5).rounded(), width: min(gutterWidth - 1, width), height: tagH)
     }
 
     /// Under the tag, or above it at the foot of the chart: the prices of the axis give way.
-    private func standingWordRect(below tag: CGRect, plot: CGRect) -> CGRect {
+    private func standingWordRect(below tag: CGRect, plot: CGRect, gutterWidth: CGFloat) -> CGRect {
         let isAtFoot = tag.maxY + 15 > plot.maxY
-        return CGRect(x: tag.minX, y: isAtFoot ? tag.minY - 15 : tag.maxY + 1, width: Self.priceGutterWidth - 1, height: 14)
+        return CGRect(x: tag.minX, y: isAtFoot ? tag.minY - 15 : tag.maxY + 1, width: gutterWidth - 1, height: 14)
     }
 
     private func drawNowClockPill(atX centerX: CGFloat, topY: CGFloat, date: Date, plotMaxX: CGFloat) {
         let clock = LockClockDisplay.format(date: date)
         let mainTime = "\(clock.twoDigitHour):\(clock.twoDigitMinute)"
-        let mainFont = KeelTypography.systemFont(ofSize: 17, weight: .semibold, tabularDigits: true)
+        let mainFont = KeelTypography.figures(ofSize: 18, weight: .bold)
         let periodFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
 
         let mainSize = KeelTypography.measureSingleLine(mainTime, font: mainFont)
@@ -270,7 +309,7 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
         let periodSize = periodText.isEmpty ? .zero : KeelTypography.measureSingleLine(periodText, font: periodFont)
         let innerGap: CGFloat = periodText.isEmpty ? 0 : 4
         let pillW = ceil(mainSize.width + innerGap + periodSize.width + 20)
-        let pillH: CGFloat = 30
+        let pillH: CGFloat = 32
 
         let clampedX = min(max(4, (centerX - pillW * 0.5).rounded()), max(4, plotMaxX - pillW + 12))
         let pillRect = CGRect(x: clampedX, y: topY, width: pillW, height: pillH)
@@ -283,9 +322,9 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
         if !periodText.isEmpty {
             let periodRect = CGRect(
                 x: contentStartX + mainSize.width + innerGap,
-                y: pillRect.minY + 2,
+                y: pillRect.minY + 3,
                 width: periodSize.width + 2,
-                height: pillH - 2
+                height: pillH - 3
             )
             KeelTypography.drawSingleLine(
                 periodText,

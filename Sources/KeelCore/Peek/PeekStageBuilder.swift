@@ -809,10 +809,91 @@ public enum PeekStageBuilder: Sendable {
         return out
     }
 
+    private static func isFullWidthScalar(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x2E80...0x2EFF, 0x3000...0x303F, 0x3040...0x30FF, 0x3400...0x4DBF,
+             0x4E00...0x9FFF, 0xF900...0xFAFF, 0xFF00...0xFFEF:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// True when `text` is a figure, price, quantity, percentage, ratio, or dash that should be set in Menlo
+    /// rather than the system font (which is used for words, Greek letters such as `Θ`/`Δ`, venues, sessions, and sentences).
+    public static func isFigureText(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed == KeelFormat.emDash || trimmed == "-" || trimmed == "\u{2212}" { return true }
+        var hasDigit = false
+        var prevWasDigit = false
+        for scalar in trimmed.unicodeScalars {
+            if isFullWidthScalar(scalar) { return false }
+            if scalar >= "0" && scalar <= "9" {
+                hasDigit = true
+                prevWasDigit = true
+                continue
+            }
+            if (scalar >= "A" && scalar <= "Z") || (scalar >= "a" && scalar <= "z") {
+                // Allow a single compact magnitude/multiplier suffix right after a digit (e.g. `171.81M`, `804.8K`, `1.97x`).
+                if prevWasDigit && (scalar == "K" || scalar == "M" || scalar == "B" || scalar == "T" || scalar == "x" || scalar == "X") {
+                    prevWasDigit = false
+                    continue
+                }
+                return false
+            }
+            // Any other alphabetic letter (including Greek `Θ`, `Δ`, `σ`) belongs in the system font, not Menlo.
+            if scalar.properties.isAlphabetic { return false }
+            prevWasDigit = false
+        }
+        return hasDigit
+    }
+
+    /// True when the Preview head's main answer carries figures or an order price (`+4,746.00`, `184.11`, `Sold 50 @ 222.80`),
+    /// as opposed to a pure word status such as `Rejected`.
+    public static func isNumericAnswer(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed == KeelFormat.emDash { return true }
+        return trimmed.unicodeScalars.contains { $0 >= "0" && $0 <= "9" }
+    }
+
+    /// Measured system-font width in points for Latin and CJK text at `size` (`KeelTypography.systemFont`).
+    public static func measuredSystemTextWidth(_ text: String, size: Double = 11.0, bold: Bool = false) -> Double {
+        let scale = size / 11.0
+        let weightFactor = bold ? 1.03 : 1.0
+        var total = 0.0
+        for scalar in text.unicodeScalars {
+            if isFullWidthScalar(scalar) {
+                total += size
+            } else {
+                total += HorizontalAxisTag.estimatedWidth(for: String(scalar), horizontalPadding: 0.0) * scale * weightFactor
+            }
+        }
+        return total
+    }
+
+    /// Measured Menlo figure-font width in points at `size` (`KeelTypography.figures`).
+    /// Menlo monospace glyphs have an exact advance of `1233 / 2048 ≈ 0.60205 * size`; CJK fallback glyphs are `~1.0 * size`.
+    public static func measuredFiguresWidth(_ text: String, size: Double, bold: Bool = false) -> Double {
+        _ = bold
+        let monoAdvance = 0.60205078125 * size
+        var total = 0.0
+        for scalar in text.unicodeScalars {
+            if isFullWidthScalar(scalar) {
+                total += size
+            } else if scalar == "\u{25B2}" || scalar == "\u{25BC}" {
+                total += 0.90 * size
+            } else {
+                total += monoAdvance
+            }
+        }
+        return total
+    }
+
     /// Measured 11 pt SF Pro Text width in points (`QP.textW(text, bold)`).
     public static func measuredTagTextWidth(_ text: String, bold: Bool = false) -> Double {
-        let raw = HorizontalAxisTag.estimatedWidth(for: text, horizontalPadding: 0.0)
-        return bold ? (raw * 1.022) : raw
+        measuredSystemTextWidth(text, size: 11.0, bold: bold)
     }
 
     /// The decimals of a price, as everywhere in Keel.
@@ -1082,7 +1163,7 @@ public enum PeekStageBuilder: Sendable {
         var kept: [KeptTick] = []
         for (idx, tick) in domainCov.ticks.enumerated() {
             let x = tick.position * W
-            let w = Double(tick.label.count) * 6.2
+            let w = measuredSystemTextWidth(tick.label, size: 11.0)
             let isFirst = (idx == 0)
             let isLast = (idx == domainCov.ticks.count - 1)
             let leftPx = isFirst ? x : (isLast ? (x - w) : (x - w / 2.0))
@@ -1454,7 +1535,7 @@ public enum PeekStageBuilder: Sendable {
                 } else {
                     tip = label
                 }
-                let minNameWidth = max(44.0, Double(label.count) * 6.1 + 12.0)
+                let minNameWidth = max(44.0, ceil(measuredSystemTextWidth(label, size: 11.0)) + 12.0)
                 if width >= minNameWidth {
                     sessionHeaders.append(
                         PeekStageSessionHeaderMark(
@@ -1921,13 +2002,14 @@ public enum PeekStageBuilder: Sendable {
             )
 
             let railBoxWidth = max(80.0, geometry.stageWidth - geometry.railTextMinX)
-            let swatchExtra = (spec.legendSwatch != nil ? 16.0 : 0.0) + (spec.iconName != nil ? 14.0 : 0.0)
-            let line1Px = swatchExtra
-                + measuredTagTextWidth(spec.label, bold: isLast) * (12.0 / 11.0)
-                + 6.0
-                + measuredTagTextWidth(spec.priceText, bold: true) * (13.0 / 11.0)
-            let line2Px = measuredTagTextWidth(spec.line2)
-            let line3Px = spec.line3.map { measuredTagTextWidth($0) } ?? 0.0
+            let swatchExtra = (spec.legendSwatch != nil ? 23.0 : 0.0) + (spec.iconName != nil ? 16.0 : 0.0)
+            let labelPx = isLast
+                ? ceil(measuredSystemTextWidth(spec.label, size: 11.0, bold: true) + 12.0)
+                : measuredSystemTextWidth(spec.label, size: 12.0, bold: false)
+            let pricePx = measuredFiguresWidth(spec.priceText, size: 13.0, bold: true)
+            let line1Px = swatchExtra + labelPx + 5.0 + pricePx
+            let line2Px = measuredSystemTextWidth(spec.line2, size: 11.0)
+            let line3Px = spec.line3.map { measuredSystemTextWidth($0, size: 11.0) } ?? 0.0
             let exceedsRailWidth = (line1Px > railBoxWidth + 2.0)
                 || (line2Px > railBoxWidth + 2.0)
                 || (line3Px > railBoxWidth + 2.0)

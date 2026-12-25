@@ -275,14 +275,13 @@ final class AnotherMacSheetView: KeelFlippedView {
     }
 
     private func places(forWidth width: CGFloat) -> Places {
-        var places = Places(), y: CGFloat = 46
+        var places = Places(), y: CGFloat = KeelPanelCloseButton.headHeight
         let inner = width - Self.edge * 2
         if !content.subtitle.isEmpty {
-            let line = block(content.subtitle, .callout, theme.muted, x: Self.edge, y: 50, width: inner)
+            let line = block(content.subtitle, .callout, theme.muted, x: Self.edge, y: y, width: inner)
             places.blocks.append(line)
-            y = line.rect.maxY
+            y = line.rect.maxY + 10
         }
-        y += 8
         if content.file != nil {
             places.box = CGRect(x: Self.edge, y: y, width: inner, height: 58)
             y = places.box.maxY
@@ -339,7 +338,10 @@ final class AnotherMacSheetView: KeelFlippedView {
 
     // MARK: Drawing
 
-    private var titleRect: CGRect { CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: KeelTextStyle.title2.lineHeight) }
+    private var titleRect: CGRect {
+        let titleH = KeelTextStyle.title2.lineHeight
+        return CGRect(x: Self.edge, y: (KeelPanelCloseButton.headHeight - titleH) * 0.5, width: bounds.width - Self.edge * 2, height: titleH)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let places = places(forWidth: bounds.width)

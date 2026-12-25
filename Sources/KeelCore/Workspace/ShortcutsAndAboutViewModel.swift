@@ -8,7 +8,7 @@ import KeelStorage
 @MainActor
 public final class ShortcutsViewModel {
     public static let width: Double = 800
-    public static let height: Double = 600
+    public static let height: Double = 716
     public static let columnCount = 3
 
     public let store: KeelStore

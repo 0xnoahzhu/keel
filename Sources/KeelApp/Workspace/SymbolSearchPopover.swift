@@ -110,16 +110,16 @@ public final class SymbolSearchPopoverContentView: KeelFlippedView, KeelThemeabl
     }
 
     public var preferredBodySize: CGSize {
-        let fieldH = KeelMetrics.controlHeightLarge
-        return CGSize(width: CGFloat(SymbolSearchViewModel.width), height: 10 + fieldH + 8 + SymbolSearchRowsView.visibleHeight(of: viewModel.state) + 10)
+        let searchH = KeelMetrics.searchFieldSidebarHeight
+        return CGSize(width: CGFloat(SymbolSearchViewModel.width), height: 10 + searchH + 8 + SymbolSearchRowsView.visibleHeight(of: viewModel.state) + 10)
     }
 
     override public func layout() {
         super.layout()
         let w = bounds.width
-        let fieldH = KeelMetrics.controlHeightLarge
-        searchField.frame = CGRect(x: 0, y: 0, width: w, height: fieldH)
-        let listY: CGFloat = fieldH + 8
+        let searchH = KeelMetrics.searchFieldSidebarHeight
+        searchField.frame = CGRect(x: 0, y: 0, width: w, height: searchH)
+        let listY: CGFloat = searchH + 8
         let listH = max(0, bounds.height - listY)
         scrollView.frame = CGRect(x: 0, y: listY, width: w, height: listH)
 

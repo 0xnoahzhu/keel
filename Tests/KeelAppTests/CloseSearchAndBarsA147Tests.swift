@@ -605,7 +605,7 @@ struct CloseSearchAndBarsA147Tests {
             let shortcutsSearch = user.controller.shortcutsWindowController.searchField
             #expect(shortcutsSearch.glassBody?.isPlain == false && containsGlassEffectView(shortcutsSearch))
             #expect(shortcutsSearch.glassBody?.isInteractive == false)
-            #expect(abs(shortcutsSearch.frame.height - KeelMetrics.controlHeightLarge) <= 0.01)
+            #expect(abs(shortcutsSearch.frame.height - 30.0) <= 0.01)
             await user.press(.escape)
             await user.turns(to: mainWindow)
 
@@ -622,7 +622,7 @@ struct CloseSearchAndBarsA147Tests {
             let symPop = try #require(user.sight.views(of: SymbolSearchPopoverContentView.self).first as? SymbolSearchPopoverContentView)
             #expect(symPop.searchField.glassBody?.isPlain == false && containsGlassEffectView(symPop.searchField))
             #expect(symPop.searchField.glassBody?.isInteractive == false)
-            #expect(abs(symPop.searchField.frame.height - KeelMetrics.controlHeightLarge) <= 0.01)
+            #expect(abs(symPop.searchField.frame.height - 30.0) <= 0.01)
             await user.press(.escape)
             await user.press(.escape)
             await user.turns(to: mainWindow)

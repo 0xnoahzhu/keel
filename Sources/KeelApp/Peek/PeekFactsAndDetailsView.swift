@@ -25,21 +25,27 @@ internal enum PeekFactGridRenderer {
         return KeelTypography.measureSingleLine(row.label, font: KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)).width + 2
     }
 
+    private static func valueFont(for text: String, size: CGFloat = 13) -> NSFont {
+        PeekStageBuilder.isFigureText(text)
+            ? KeelTypography.figures(ofSize: size, weight: .regular)
+            : KeelTypography.systemFont(ofSize: size, weight: .regular, tabularDigits: false)
+    }
+
     /// Whether label, value and note stand whole in one line.
     private static func fitsInOneLine(_ row: PeekFactRowViewModel, width: CGFloat) -> Bool {
         guard case .text(let value, _, _, let note, _) = row.kind, !row.isTall else { return true }
         let label = labelWidth(of: row)
         guard label <= width * 0.58 else { return false }
         let room = width - (row.hasLabel ? label + 10 : 0)
-        let words = KeelTypography.measureSingleLine(value, font: KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)).width + 1
+        let words = KeelTypography.measureSingleLine(value, font: valueFont(for: value, size: 13)).width + 1
         guard let note, !note.isEmpty else { return words <= room }
-        let addition = KeelTypography.measureSingleLine(note, font: KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)).width + 1
+        let addition = KeelTypography.measureSingleLine(note, font: valueFont(for: note, size: 12)).width + 1
         return addition <= room * 0.62 && words + 7 + addition <= room
     }
 
-    private static func wrappedAttributes(isNote: Bool, color: NSColor) -> [NSAttributedString.Key: Any] {
+    private static func wrappedAttributes(for text: String, isNote: Bool, color: NSColor) -> [NSAttributedString.Key: Any] {
         var attributes = KeelTypography.attributes(style: .body, color: color, alignment: .right, lineBreakMode: .byWordWrapping)
-        attributes[.font] = KeelTypography.systemFont(ofSize: isNote ? 12 : 13, weight: .regular, tabularDigits: true)
+        attributes[.font] = valueFont(for: text, size: isNote ? 12 : 13)
         return attributes
     }
 
@@ -48,7 +54,7 @@ internal enum PeekFactGridRenderer {
         let room = max(40, width - (row.hasLabel ? min(width * 0.58, labelWidth(of: row)) + 10 : 0))
         var lines = 0
         let heights = wrappedLines(of: row).map { part in
-            let attributes = wrappedAttributes(isNote: part.isNote, color: .black)
+            let attributes = wrappedAttributes(for: part.text, isNote: part.isNote, color: .black)
             let height = ceil((part.text as NSString).boundingRect(
                 with: CGSize(width: room, height: 400), options: [.usesLineFragmentOrigin], attributes: attributes
             ).height)
@@ -70,7 +76,7 @@ internal enum PeekFactGridRenderer {
             let place = CGRect(x: rect.minX + labelRoom, y: y, width: rect.width - labelRoom, height: height)
             let color = part.isNote ? theme.muted : PeekThemePalette.foreground(for: tone, colorRole: colorRole, theme: theme)
             DrawnTextRecorder.note(DrawnText(text: part.text, availableSize: place.size, neededSize: place.size, isWrapped: true))
-            (part.text as NSString).draw(with: place, options: [.usesLineFragmentOrigin], attributes: wrappedAttributes(isNote: part.isNote, color: color))
+            (part.text as NSString).draw(with: place, options: [.usesLineFragmentOrigin], attributes: wrappedAttributes(for: part.text, isNote: part.isNote, color: color))
             y += height
         }
     }
@@ -261,9 +267,9 @@ internal enum PeekFactGridRenderer {
                 return
             }
 
-            let valFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-            let noteFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-            let markFont = KeelTypography.systemFont(ofSize: 10, weight: .semibold, tabularDigits: false)
+            let valFont = valueFont(for: value, size: 13)
+            let noteFont = note.map { valueFont(for: $0, size: 12) } ?? KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+            let markFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
 
             var rightCursor = valueMaxX
             if let note, !note.isEmpty {
@@ -309,7 +315,7 @@ internal enum PeekFactGridRenderer {
             }
 
         case .range(let lowText, let highText, let dotPercent, let tickPercent):
-            let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+            let numFont = KeelTypography.figures(ofSize: 12, weight: .regular)
             let hiW = KeelTypography.measureSingleLine(highText, font: numFont).width + 1.0
             let loW = KeelTypography.measureSingleLine(lowText, font: numFont).width + 1.0
             let gap: CGFloat = 6.0
@@ -355,7 +361,7 @@ internal enum PeekFactGridRenderer {
             }
 
         case .meter(let valueText, let fillPercent):
-            let valFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+            let valFont = valueFont(for: valueText, size: 13)
             let vw = KeelTypography.measureSingleLine(valueText, font: valFont).width + 1.0
             let vx = valueMaxX - vw
             KeelTypography.drawSingleLine(
@@ -387,7 +393,7 @@ internal enum PeekFactGridRenderer {
             let hasIcon = !iconName.isEmpty
             let iconSpace: CGFloat = hasIcon ? 16.0 : 0.0
             // `Sell limit 1,184.3562 \u{00D7} 100` is longer than half of the panel.
-            let chipFont = PeekFittingText.font(for: text, size: 12, smallest: 10, weight: .medium, width: availW - iconSpace - 16.0)
+            let chipFont = PeekFittingText.font(for: text, size: 12, smallest: 11, weight: .medium, width: availW - iconSpace - 16.0)
             let textW = KeelTypography.measureSingleLine(text, font: chipFont).width
             let chipW = min(availW, ceil(textW + iconSpace + 16.0))
             let chipRect = CGRect(x: valueMaxX - chipW, y: rect.midY - 11.0, width: chipW, height: 22.0)
@@ -421,8 +427,8 @@ internal enum PeekFactGridRenderer {
             )
 
         case .twoLine(let value, let subtitle, let tone, let colorRole):
-            let valFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-            let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+            let valFont = valueFont(for: value, size: 13)
+            let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
             let valColor = PeekThemePalette.foreground(for: tone, colorRole: colorRole, theme: theme)
             KeelTypography.drawSingleLine(
                 value,
@@ -753,12 +759,12 @@ private struct PeekSeveralColumns {
     let netLiq: CGRect
 
     static func compute(in totalWidth: CGFloat, minX: CGFloat) -> PeekSeveralColumns {
-        // `--cols: 1fr 66px 84px 94px 58px` with `8 pt` column gaps (`4 * 8 = 32 pt`)
+        // Widened numeric columns for Menlo figures inside the 528 pt content width (`4 * 8 = 32 pt` gaps).
         let gap: CGFloat = 8.0
-        let wNet: CGFloat = 58.0
-        let wUnr: CGFloat = 94.0
-        let wDayPnL: CGFloat = 84.0
-        let wDay: CGFloat = 66.0
+        let wNet: CGFloat = 62.0
+        let wUnr: CGFloat = 104.0
+        let wDayPnL: CGFloat = 94.0
+        let wDay: CGFloat = 72.0
         let wSym = max(48.0, totalWidth - (wDay + wDayPnL + wUnr + wNet + gap * 4.0))
 
         let xSym = minX
@@ -823,8 +829,8 @@ private final class PeekSeveralRowsDocumentView: KeelFlippedView, KeelThemeable 
 
     override func draw(_ dirtyRect: NSRect) {
         let cols = PeekSeveralColumns.compute(in: bounds.width, minX: 0)
-        let symFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
-        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let symFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
+        let numFont = KeelTypography.figures(ofSize: 12, weight: .regular)
 
         for (idx, row) in rows.enumerated() {
             let rowY = CGFloat(idx) * 26.0

@@ -746,8 +746,8 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
     }
 
     private func rowRect(at index: Int) -> CGRect {
-        let y: CGFloat = 51 + CGFloat(index) * 32
-        return CGRect(x: 9, y: y, width: max(0, bounds.width - 19), height: 30)
+        let y: CGFloat = 51 + CGFloat(index) * 33
+        return CGRect(x: 9, y: y, width: max(0, bounds.width - 19), height: 32)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -880,12 +880,21 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
             KeelChoiceElement.make(label: option.title, rect: cardSlotRect(at: index), in: self, isSelected: option.isSelected) { [weak self] in
                 self?.onSelect(option.change)
             }
-        } + [KeelChoiceElement.text(helpText, rect: CGRect(x: 14, y: 90, width: max(0, bounds.width - 28), height: 14), in: self)]
+        } + [KeelChoiceElement.text(helpText, rect: helpRect(forWidth: bounds.width), in: self)]
+    }
+
+    private func helpHeight(forWidth width: CGFloat) -> CGFloat {
+        let availW = max(120, width - 28)
+        let attrs = KeelTypography.attributes(style: .subheadline, color: theme.muted, tabularDigits: false, lineBreakMode: .byWordWrapping)
+        return max(14, PanelLook.height(of: helpText, attributes: attrs, width: availW))
+    }
+
+    private func helpRect(forWidth width: CGFloat) -> CGRect {
+        CGRect(x: 14, y: 90, width: max(0, width - 28), height: helpHeight(forWidth: width))
     }
 
     func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        _ = width
-        return 116
+        max(116, 90 + helpHeight(forWidth: width) + 12)
     }
 
     private func cardSlotRect(at index: Int) -> CGRect {
@@ -958,10 +967,10 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
             )
         }
 
-        KeelTypography.drawSingleLine(
+        KeelTypography.drawWrapped(
             helpText,
-            in: CGRect(x: 14, y: 90, width: max(0, rect.width - 28), height: 14),
-            font: KeelTypography.font(.subheadline, tabularDigits: false),
+            in: helpRect(forWidth: rect.width),
+            style: .subheadline,
             color: theme.muted,
             alignment: .left
         )
@@ -1157,7 +1166,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                     segments: segItems,
                     selectedId: selectedIdx,
                     visualStyle: .content,
-                    size: .small,
+                    size: .medium,
                     accessibilityLabel: row.label,
                     theme: theme,
                     onSelect: { [weak self] selectedId in self?.choose(selectedId, inRow: rowIndex) }
@@ -1213,7 +1222,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                     placeholder: row.placeholder,
                     errorText: fieldState.isValid ? nil : " ",
                     accessibilityLabel: row.label,
-                    size: .small,
+                    size: .medium,
                     alignment: .right,
                     theme: theme,
                     onTextChanged: { [weak self] text in
@@ -1229,6 +1238,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                         }
                     }
                 )
+                tf.usesFiguresFont = (fieldState.field != .gatewayHost)
                 tf.onLeave = { [weak self] _ in
                     Task { @MainActor in await self?.viewModel.commitField(fieldState.field) }
                 }
@@ -1256,7 +1266,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 let btn = KeelButton(
                     title: spec.title,
                     role: .standard,
-                    size: .small,
+                    size: .medium,
                     isEnabled: spec.offReason == nil,
                     disabledReason: spec.offReason,
                     theme: theme,
@@ -1333,8 +1343,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
         switch entry.row.control {
         case .meter: return 8
         case .toggle: return 20
-        case .field, .connection: return KeelControlSize.small.height
-        case .popUp: return 21
+        case .field, .connection, .popUp: return KeelControlSize.medium.height
         default: return view.intrinsicContentSize.height
         }
     }
@@ -1440,7 +1449,9 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
             var trailingLimitX: CGFloat = rect.width - 10 - (ctlW > 0 ? ctlW + gap : 0)
 
             if let secText = entry.secondaryInfoText, !secText.isEmpty {
-                let secFont = KeelTypography.font(.body)
+                let secFont = PeekStageBuilder.isFigureText(secText)
+                    ? KeelTypography.figures(.body)
+                    : KeelTypography.font(.body, tabularDigits: false)
                 let secW = ceil(KeelTypography.measureSingleLine(secText, font: secFont).width) + 2
                 let secRect: CGRect
                 secRect = CGRect(x: trailingLimitX - secW, y: rRect.minY, width: secW, height: rRect.height)

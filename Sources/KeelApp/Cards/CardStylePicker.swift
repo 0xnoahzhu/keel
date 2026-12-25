@@ -89,7 +89,7 @@ final class CardStylePicker: KeelFlippedView {
 @MainActor
 final class CardStyleCell: KeelFlippedView {
     /// With four points around it for the ring.
-    static let height: CGFloat = 4 + 119 + 7 + 14 + 4
+    static let height: CGFloat = 4 + 119 + 7 + 15 + 4
 
     let style: CardStyle
     var theme: KeelTheme { didSet { needsDisplay = true } }
@@ -152,7 +152,7 @@ final class CardStyleCell: KeelFlippedView {
         theme.line.setStroke()
         shape.stroke()
         KeelTypography.drawSingleLine(
-            name, in: CGRect(x: -6, y: 130, width: bounds.width + 12, height: 14),
+            name, in: CGRect(x: -6, y: 130, width: bounds.width + 12, height: 15),
             font: KeelTypography.systemFont(ofSize: 11, weight: isChosen ? .semibold : .regular),
             color: reason != nil ? theme.faint : isChosen ? theme.text : theme.muted, alignment: .center
         )

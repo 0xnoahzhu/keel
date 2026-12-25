@@ -275,8 +275,10 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
             .font: KeelTypography.font(.callout, tabularDigits: false), .foregroundColor: theme.text, .paragraphStyle: style, .baselineOffset: 1
         ]
         let descH = PanelLook.height(of: viewModel.text, attributes: words, width: innerW)
+        let descRect = CGRect(x: innerX, y: 177, width: innerW, height: descH)
+        DrawnTextRecorder.note(DrawnText(text: viewModel.text, availableSize: descRect.size, neededSize: CGSize(width: innerW, height: descH), isWrapped: true))
         (viewModel.text as NSString).draw(
-            with: CGRect(x: innerX, y: 177, width: innerW, height: descH), options: .usesLineFragmentOrigin, attributes: words
+            with: descRect, options: .usesLineFragmentOrigin, attributes: words
         )
 
         if let accountText = viewModel.accountText, !accountText.isEmpty {

@@ -124,8 +124,8 @@ final class ImportStatementView: KeelFlippedView {
         self.model = model
         self.localizer = localizer
         self.theme = theme
-        portalButton = KeelButton(title: "", size: .small, theme: theme)
-        chooseButton = KeelButton(title: "", role: .primary, size: .small, theme: theme)
+        portalButton = KeelButton(title: "", size: .medium, theme: theme)
+        chooseButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
         cancelButton = KeelButton(title: "", size: .medium, theme: theme)
         super.init(frame: .zero)
         for button in [portalButton, chooseButton, cancelButton] { addSubview(button) }
@@ -192,8 +192,13 @@ final class ImportStatementView: KeelFlippedView {
         ])
     }
 
+    private var titleRect: CGRect {
+        let titleH = KeelTextStyle.title2.lineHeight
+        return CGRect(x: Self.edge, y: (KeelPanelCloseButton.headHeight - titleH) * 0.5, width: bounds.width - Self.edge * 2, height: titleH)
+    }
+
     private func places(forWidth width: CGFloat) -> Places {
-        var places = Places(), y: CGFloat = 54
+        var places = Places(), y: CGFloat = KeelPanelCloseButton.headHeight
         for step in 1...3 {
             let height = max(30, height(of: text(ofStep: step), width: textWidth(ofStep: step, in: width)) + 10)
             places.steps.append(CGRect(x: Self.edge - 8, y: y, width: width - (Self.edge - 8) * 2, height: height))
@@ -236,7 +241,7 @@ final class ImportStatementView: KeelFlippedView {
     override func draw(_ dirtyRect: NSRect) {
         let places = places(forWidth: bounds.width)
         KeelTypography.drawSingleLine(
-            localizer.string("import.title"), in: CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: KeelTextStyle.title2.lineHeight),
+            localizer.string("import.title"), in: titleRect,
             font: KeelTypography.font(.title2, tabularDigits: false), color: theme.text, alignment: .left
         )
         for (place, rect) in places.steps.enumerated() {
@@ -291,7 +296,7 @@ final class ImportStatementView: KeelFlippedView {
 
     override func accessibilityChildren() -> [Any]? {
         let places = places(forWidth: bounds.width)
-        var texts: [(String, CGRect)] = [(localizer.string("import.title"), CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: KeelTextStyle.title2.lineHeight))]
+        var texts: [(String, CGRect)] = [(localizer.string("import.title"), titleRect)]
         texts += places.steps.enumerated().map { ("\(localizer.format("import.step.label", $0 + 1)). \(text(ofStep: $0 + 1).string)", $1) }
         texts.append((localizer.string(model.isReading ? "import.reading" : "import.drop"), places.drop))
         if let problem = model.problem { texts.append((problem, places.problem)) }

@@ -370,11 +370,11 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
             width: LockPinCellsView.size.width,
             height: LockPinCellsView.size.height
         )
-        messageView.frame = CGRect(x: 24, y: msgY, width: max(0, rect.width - 48), height: 16)
+        messageView.frame = CGRect(x: 24, y: msgY, width: max(0, rect.width - 48), height: 18)
         let fSize = forgotPinButton.intrinsicContentSize
         forgotPinButton.frame = CGRect(
             x: ((rect.width - fSize.width) * 0.5).rounded(),
-            y: msgY + 16 + 8,
+            y: msgY + 18 + 8,
             width: fSize.width,
             height: fSize.height
         )
@@ -1446,7 +1446,7 @@ private final class LockPickerDropdownView: KeelFlippedView, KeelThemeable {
         for item in items {
             widestName = max(widestName, KeelTypography.measureSingleLine(item.name, font: nameFont).width)
         }
-        let w = max(254, min(330, ceil(30 + 54 + 10 + widestName + 18)))
+        let w = max(254, min(380, ceil(30 + 54 + 10 + widestName + 18)))
         return CGSize(width: w, height: min(maxHeight, docH + 10))
     }
 

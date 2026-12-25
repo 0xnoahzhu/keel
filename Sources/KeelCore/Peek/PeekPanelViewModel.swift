@@ -625,14 +625,21 @@ internal struct PeekBuildContext: Sendable {
         let localizedWord = localizer.language == .english ? answerWord : translatePeekTerm(answerWord)
         let localizedPill = pillText.map { localizer.language == .english ? $0 : translatePeekTerm($0) }
 
-        // Answer-line pixel width estimate (`PANEL.md` §W.5: 22 px bold figure ~2.0× 11 px table, 14 px word ~1.27×, 11 px pill + 16 px padding + 7 px gaps).
-        let figW = PeekStageBuilder.measuredTagTextWidth(answerValue, bold: true) * (22.0 / 11.0) * 0.96
+        // Answer-line pixel width estimate for the 30 pt Menlo/system answer, 13 pt word, and 12 pt pill (`TEXT-SIZES.md` §3).
+        let figW = PeekStageBuilder.isNumericAnswer(answerValue)
+            ? PeekStageBuilder.measuredFiguresWidth(answerValue, size: 30.0, bold: true)
+            : PeekStageBuilder.measuredSystemTextWidth(answerValue, size: 30.0, bold: true)
         let wordW = localizedWord.isEmpty
             ? 0.0
-            : (7.0 + PeekStageBuilder.measuredTagTextWidth(localizedWord, bold: false) * (14.0 / 11.0))
+            : (8.0 + PeekStageBuilder.measuredSystemTextWidth(localizedWord, size: 13.0, bold: false))
         let trimmedPill = localizedPill?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedPill = (trimmedPill?.isEmpty == false) ? trimmedPill : nil
-        let pillW = resolvedPill.map { 7.0 + PeekStageBuilder.measuredTagTextWidth($0, bold: true) + 16.0 } ?? 0.0
+        let pillW = resolvedPill.map { pill -> Double in
+            let textW = PeekStageBuilder.isFigureText(pill)
+                ? PeekStageBuilder.measuredFiguresWidth(pill, size: 12.0, bold: true)
+                : PeekStageBuilder.measuredSystemTextWidth(pill, size: 12.0, bold: true)
+            return 8.0 + ceil(textW + 14.0)
+        } ?? 0.0
         let estimatedWidth = ((figW + wordW + pillW) * 10.0).rounded() / 10.0
 
         return PeekHeadViewModel(

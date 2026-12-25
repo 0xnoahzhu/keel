@@ -178,12 +178,28 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     private var fieldHeight: CGFloat { KeelMetrics.controlHeightMedium }
     private var rowPitch: CGFloat { fieldHeight + 12 }
 
+    private func explanationHeight(forCardWidth cardW: CGFloat) -> CGFloat {
+        let attrs = KeelTypography.attributes(style: .callout, color: theme.muted, tabularDigits: false, lineBreakMode: .byWordWrapping)
+        return max(16, PanelLook.height(of: form.explanation, attributes: attrs, width: max(80, cardW - 40)))
+    }
+
+    private func rowsTopOffset(forCardWidth cardW: CGFloat) -> CGFloat {
+        KeelPanelCloseButton.headHeight + explanationHeight(forCardWidth: cardW) + 14
+    }
+
+    private func messageHeight(forCardWidth cardW: CGFloat) -> CGFloat {
+        guard let msg = form.message, !msg.isEmpty else { return 0 }
+        let attrs = KeelTypography.attributes(style: .callout, color: theme.danger, tabularDigits: false, lineBreakMode: .byWordWrapping)
+        return max(18, PanelLook.height(of: msg, attributes: attrs, width: max(80, cardW - 40))) + 4
+    }
+
     public var cardFrame: CGRect {
         let cardW: CGFloat = min(380, max(280, bounds.width - 40))
         let rowsCount = form.asksCurrentPIN ? 3 : 2
-        let msgH: CGFloat = (form.message?.isEmpty == false) ? 22 : 0
-        // The title and the explanation, the rows, the message, the foot.
-        let cardH: CGFloat = 106 + CGFloat(rowsCount) * rowPitch - 12 + msgH + 20 + KeelControlSize.largeCapsule.height + 20
+        let rowsTop = rowsTopOffset(forCardWidth: cardW)
+        let msgH = messageHeight(forCardWidth: cardW)
+        // The 52 pt head, explanation, rows, optional message, and footer.
+        let cardH: CGFloat = rowsTop + CGFloat(rowsCount) * rowPitch - 12 + msgH + 20 + KeelControlSize.largeCapsule.height + 20
         return CGRect(
             x: ((bounds.width - cardW) * 0.5).rounded(),
             y: ((bounds.height - cardH) * 0.5).rounded(),
@@ -193,7 +209,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     }
 
     private func fieldBoxRect(rowIndex: Int, in card: CGRect) -> CGRect {
-        let y = card.minY + 106 + CGFloat(rowIndex) * rowPitch
+        let y = card.minY + rowsTopOffset(forCardWidth: card.width) + CGFloat(rowIndex) * rowPitch
         let x = card.maxX - 20 - 140
         return CGRect(x: x, y: y, width: 140, height: fieldHeight)
     }
@@ -233,7 +249,8 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     /// The explanation and the reason why a PIN was refused are drawn; VoiceOver reads them here.
     override public func accessibilityChildren() -> [Any]? {
         let card = cardFrame
-        let explanation = CGRect(x: card.minX + 20, y: card.minY + 44, width: card.width - 40, height: 52)
+        let expH = explanationHeight(forCardWidth: card.width)
+        let explanation = CGRect(x: card.minX + 20, y: card.minY + KeelPanelCloseButton.headHeight, width: card.width - 40, height: expH)
         let texts = [KeelChoiceElement.text(form.explanation, rect: explanation, in: self)]
             + (form.message.map { [KeelChoiceElement.text($0, rect: messageRect(in: card), in: self)] } ?? [])
         return texts + (super.accessibilityChildren() ?? [])
@@ -250,7 +267,9 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     }
 
     private func messageRect(in card: CGRect) -> CGRect {
-        CGRect(x: card.minX + 20, y: card.minY + 106 + CGFloat(form.asksCurrentPIN ? 3 : 2) * rowPitch - 6, width: card.width - 40, height: 18)
+        let msgH = max(18, messageHeight(forCardWidth: card.width) - 4)
+        let y = card.minY + rowsTopOffset(forCardWidth: card.width) + CGFloat(form.asksCurrentPIN ? 3 : 2) * rowPitch - 6
+        return CGRect(x: card.minX + 20, y: y, width: card.width - 40, height: msgH)
     }
 
     /// The whole box of a field takes the click, not only the line of text in it.
@@ -306,17 +325,19 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         let card = cardFrame
         KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
+        let titleH = KeelTextStyle.title2.lineHeight
         KeelTypography.drawSingleLine(
             form.title,
-            in: CGRect(x: card.minX + 20, y: card.minY + 20, width: card.width - 40, height: KeelTextStyle.title2.lineHeight),
+            in: CGRect(x: card.minX + 20, y: card.minY + (KeelPanelCloseButton.headHeight - titleH) * 0.5, width: card.width - 40, height: titleH),
             font: KeelTypography.font(.title2, tabularDigits: false),
             color: theme.text,
             alignment: .left
         )
 
+        let expH = explanationHeight(forCardWidth: card.width)
         KeelTypography.drawWrapped(
             form.explanation,
-            in: CGRect(x: card.minX + 20, y: card.minY + 50, width: card.width - 40, height: 52),
+            in: CGRect(x: card.minX + 20, y: card.minY + KeelPanelCloseButton.headHeight, width: card.width - 40, height: expH),
             style: .callout,
             color: theme.muted,
             alignment: .left
@@ -339,10 +360,10 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         }
 
         if let msg = form.message, !msg.isEmpty {
-            KeelTypography.drawSingleLine(
+            KeelTypography.drawWrapped(
                 msg,
                 in: messageRect(in: card),
-                font: KeelTypography.font(.callout, tabularDigits: false),
+                style: .callout,
                 color: theme.danger,
                 alignment: .left
             )

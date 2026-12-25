@@ -745,14 +745,18 @@ final class PeekCardShadowView: KeelFlippedView, KeelThemeable {
               ) else { return nil }
         let radius = PeekCardSurfaceView.cornerRadius
         let outline = CGPath(roundedRect: card, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        // Only outside of the card, so that the black that casts the shadow is not in the picture.
+        // Cast the shadow from an off-canvas copy of `outline` so no solid black fill pixels ever touch the rounded
+        // card edge (avoiding 1x anti-aliasing staircase blocks along curved corners at high backing scales).
+        let offscreenX = bounds.width + 200
+        var shift = CGAffineTransform(translationX: offscreenX, y: 0)
+        let caster = outline.copy(using: &shift) ?? outline
         context.addRect(bounds)
         context.addPath(outline)
         context.clip(using: .evenOdd)
         context.setFillColor(.black)
         for (down, blur, strength) in [(24, 56, isDark ? 0.34 : 0.17), (4, 14, isDark ? 0.14 : 0.07)] as [(CGFloat, CGFloat, CGFloat)] {
-            context.setShadow(offset: CGSize(width: 0, height: -down), blur: blur, color: NSColor.black.withAlphaComponent(strength).cgColor)
-            context.addPath(outline)
+            context.setShadow(offset: CGSize(width: -offscreenX, height: -down), blur: blur, color: NSColor.black.withAlphaComponent(strength).cgColor)
+            context.addPath(caster)
             context.fillPath()
         }
         guard let picture = context.makeImage() else { return nil }
@@ -776,8 +780,15 @@ final class PeekCardShadowView: KeelFlippedView, KeelThemeable {
             NSImage(cgImage: shadows, size: bounds.size)
                 .draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
-        context.addPath(outline)
-        context.setLineWidth(1)
+        // Stroke purely outside `card` (`0..0.5 pt` outward) so the rounded curve stays smooth without even-odd clip aliasing.
+        let edgePath = CGPath(
+            roundedRect: card.insetBy(dx: -0.25, dy: -0.25),
+            cornerWidth: radius + 0.25,
+            cornerHeight: radius + 0.25,
+            transform: nil
+        )
+        context.addPath(edgePath)
+        context.setLineWidth(0.5)
         let edge = theme.increaseContrast ? theme.sheetEdge : NSColor.black.withAlphaComponent(isDark ? 0.92 : 0.28)
         context.setStrokeColor(edge.cgColor)
         context.strokePath()

@@ -282,6 +282,14 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     /// A picture that somebody else may see does not show what is typed here (`KeelTextField.cover`).
     public var isPrivate = false
 
+    /// When `true`, typed figures use Menlo while placeholders keep the system font (`TEXT-SIZES.md` §1).
+    public var usesFiguresFont = false {
+        didSet {
+            guard usesFiguresFont != oldValue else { return }
+            updateFieldStyling()
+        }
+    }
+
     public var onTextChanged: ((String) -> Void)?
     /// Return, and nothing else.
     public var onCommit: ((String) -> Void)?
@@ -381,10 +389,9 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     }
 
     private func updateFieldStyling() {
-        let size = textSize ?? controlSize.fontSize
-        let font = usesFiguresFont
-            ? KeelTypography.figures(ofSize: size, weight: .regular)
-            : KeelTypography.systemFont(ofSize: size, weight: .regular)
+        let pointSize = textSize ?? controlSize.fontSize
+        let placeholderFont = KeelTypography.systemFont(ofSize: pointSize, weight: .regular)
+        let font = usesFiguresFont ? KeelTypography.figures(ofSize: pointSize, weight: .regular) : placeholderFont
         let disabledInk = theme.faint.faded(by: 0.6)
         inputField.keepsEditing {
             inputField.applyLook(
@@ -392,7 +399,8 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
                 color: isEnabled ? theme.glassInk : disabledInk,
                 alignment: textAlignment,
                 placeholder: placeholder,
-                placeholderColor: isEnabled ? theme.glassSecondaryInk : disabledInk
+                placeholderColor: isEnabled ? theme.glassSecondaryInk : disabledInk,
+                placeholderFont: placeholderFont
             )
         }
     }

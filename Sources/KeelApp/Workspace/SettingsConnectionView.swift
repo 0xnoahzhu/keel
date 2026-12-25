@@ -26,7 +26,7 @@ final class SettingsConnectionView: KeelFlippedView, KeelThemeable, KeelPrivateP
     init(theme: KeelTheme, onConnect: @escaping () -> Void) {
         self.theme = theme
         loginView = SettingsLoginView(theme: theme)
-        connectButton = KeelButton(title: "", role: .primary, size: .small, theme: theme, onAction: onConnect)
+        connectButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme, onAction: onConnect)
         super.init(frame: .zero)
         addSubview(loginView)
         addSubview(connectButton)
@@ -71,7 +71,7 @@ final class SettingsConnectionView: KeelFlippedView, KeelThemeable, KeelPrivateP
     override func layout() {
         super.layout()
         loginView.frame = labelRect
-        let size = CGSize(width: connectButton.intrinsicContentSize.width, height: KeelControlSize.small.height)
+        let size = CGSize(width: connectButton.intrinsicContentSize.width, height: KeelControlSize.medium.height)
         connectButton.frame = CGRect(x: bounds.width - size.width, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
     }
 

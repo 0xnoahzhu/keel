@@ -369,23 +369,22 @@ struct PeekFloatingGlassAndCloseTests {
             #expect(abs(openRightDist - 14.0) <= 0.01, "Peek Open right=\(openRightDist)")
             #expect(abs(openInCard.midY - 26.0) <= 0.01, "Peek Open midY=\(openInCard.midY)")
 
-            // 1D / 5D / 1M / 1Y row height matches Overview / Book / News / Details with 3 pt inset neutral grey lens (A152).
+            // 1D / 5D / 1M / 1Y row height matches Overview / Book / News / Details (30 pt) with 3 pt air on all sides (`A155`).
             let tabsTrack = header.tabBarBody.frame
             let rangeTrack = header.rangeBarBody.frame
-            let expectedInset = KeelMetrics.segmentLensInset(forCapsuleHeight: rangeTrack.height)
-            #expect(abs(tabsTrack.height - 28.0) <= 0.01)
-            #expect(abs(rangeTrack.height - 28.0) <= 0.01, "range track height=\(rangeTrack.height)")
+            #expect(abs(tabsTrack.height - 30.0) <= 0.01)
+            #expect(abs(rangeTrack.height - 30.0) <= 0.01, "range track height=\(rangeTrack.height)")
             #expect(abs(rangeTrack.minY - tabsTrack.minY) <= 0.01, "range minY != tabs minY")
             #expect(containsGlassEffectView(header.rangeBarBody))
             #expect(containsGlassEffectView(header.rangeLens))
             let rangeFirst = try #require(header.rightSegmentHitRects.first?.rect)
             let rangeLast = try #require(header.rightSegmentHitRects.last?.rect)
             let rangeInner = rangeFirst.union(rangeLast)
-            #expect(abs(rangeInner.height - (rangeTrack.height - expectedInset * 2)) <= 0.01)
-            #expect(abs((rangeInner.minY - rangeTrack.minY) - expectedInset) <= 0.01)
-            #expect(abs((rangeTrack.maxY - rangeInner.maxY) - expectedInset) <= 0.01)
-            #expect(abs((rangeInner.minX - rangeTrack.minX) - expectedInset) <= 0.01)
-            #expect(abs((rangeTrack.maxX - rangeInner.maxX) - expectedInset) <= 0.01)
+            #expect(abs(rangeInner.height - 24.0) <= 0.01)
+            #expect(abs((rangeInner.minY - rangeTrack.minY) - 3.0) <= 0.01)
+            #expect(abs((rangeTrack.maxY - rangeInner.maxY) - 3.0) <= 0.01)
+            #expect(abs((rangeInner.minX - rangeTrack.minX) - 3.0) <= 0.01)
+            #expect(abs((rangeTrack.maxX - rangeInner.maxX) - 3.0) <= 0.01)
 
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(PeekHeaderAndTabsView.self)))
@@ -531,13 +530,13 @@ struct PeekFloatingGlassAndCloseTests {
         #expect(!cancelBody.isPlain && cancelBody.tint != nil, "Cancel Order… must carry red glass tint when active")
         #expect(orderShot.width == Int(cardSize.width * 2))
 
-        // 2. Option contract (`Payoff | Price`): 28 pt glass capsule matching left tabs height.
+        // 2. Option contract (`Payoff | Price`): 30 pt glass capsule matching left tabs height.
         let callContract = try CanonicalMarket.optionContract(underlying: "NVDA", expiry: "20261218", strike: 185.0, right: .call)
         _ = try await capture("option-contract") {
             store.previewOptionContract(callContract)
             store.selectPeekTab(.overview)
         }
-        #expect(abs(peek.headerAndTabsView.rangeBarBody.frame.height - 28.0) <= 0.01)
+        #expect(abs(peek.headerAndTabsView.rangeBarBody.frame.height - 30.0) <= 0.01)
         #expect(!peek.headerAndTabsView.rangeBarBody.isPlain && containsGlassEffectView(peek.headerAndTabsView.rangeBarBody))
         store.previewOptionContract(nil)
 
@@ -583,11 +582,19 @@ struct PeekFloatingGlassAndCloseTests {
         store.selectPeekTab(.overview)
         await store.settlePeek()
 
-        // 4. Inactive window: both NSWindow inactive AND `theme.isWindowInactive = true` -> neutral glass lens matches tab lens.
+        // 4. Inactive window: both NSWindow inactive AND `theme.isWindowInactive = true` -> range capsule & lens visibly flatten.
+        let activePositionShot = try await capture("position-active") {}
+        let rangeRect = peek.headerAndTabsView.convert(peek.headerAndTabsView.rangeBarBody.frame, to: peek.cardView)
+        let lensRect = peek.headerAndTabsView.rangeLens.convert(peek.headerAndTabsView.rangeLens.bounds, to: peek.cardView)
         host.setActive(false)
         peek.theme = KeelTheme(isWindowInactive: true)
-        _ = try await capture("inactive-window") {}
-        #expect(peek.headerAndTabsView.rangeLens.isPlain == peek.headerAndTabsView.tabLens.isPlain)
+        let inactiveShot = try await capture("inactive-window") {}
+        #expect(containsGlassEffectView(peek.headerAndTabsView.rangeBarBody))
+        #expect(containsGlassEffectView(peek.headerAndTabsView.rangeLens))
+        let inactiveRangeRim = rimDifference(activePositionShot, inactiveShot, rect: rangeRect)
+        let inactiveLensDiff = activePositionShot.maxDifference(from: inactiveShot, in: lensRect)
+        #expect(inactiveRangeRim.peak >= 6.0, "\(word) range capsule did not visually flatten when inactive: \(inactiveRangeRim)")
+        #expect(inactiveLensDiff >= 6.0, "\(word) range lens did not visually dim/flatten when inactive: peak=\(inactiveLensDiff)")
         host.setActive(true)
 
         // 5. Reduce Transparency & Increase Contrast: plain ground, no NSGlassEffectView.
@@ -700,10 +707,10 @@ struct PeekFloatingGlassAndCloseTests {
             let header = peek.headerAndTabsView
             let disc = header.closeButton.convert(header.closeButton.discFrame, to: peek.cardView)
             #expect(abs(disc.minX - 19.0) <= 0.01 && abs(disc.minY - 19.0) <= 0.01)
-            #expect(header.tabBarBody.frame.maxX < header.rangeBarBody.frame.minX,
-                    "\(language) tabs and range bar overlap in narrow window")
-            #expect(abs(header.tabBarBody.frame.height - 28.0) <= 0.01)
-            #expect(abs(header.rangeBarBody.frame.height - 28.0) <= 0.01)
+            #expect(header.rangeBarBody.frame.minX - header.tabBarBody.frame.maxX >= 12.0,
+                    "\(language) tabs and range bar gap < 12 pt in narrow window (gap=\(header.rangeBarBody.frame.minX - header.tabBarBody.frame.maxX))")
+            #expect(abs(header.tabBarBody.frame.height - 30.0) <= 0.01)
+            #expect(abs(header.rangeBarBody.frame.height - 30.0) <= 0.01)
 
             // Drag to float inside narrow window, confirm panel stays in bounds and Escape still closes it.
             let titleSpot = Spot.at(peek.view.frame.minX + 180, peek.view.frame.minY + 20)

@@ -129,8 +129,7 @@ struct OneSizeAndMenloTests {
             "Sources/KeelApp/Options/OptionsLook.swift",
             "Sources/KeelApp/Trade/ChartToolbarView.swift",
             "Sources/KeelApp/Trading/OrderLeftChartAndBookView.swift",
-            "Sources/KeelApp/Trading/OrderFormView.swift",
-            "Sources/KeelApp/Peek/PeekFactsAndDetailsView.swift"
+            "Sources/KeelApp/Trading/OrderFormView.swift"
         ]
         let repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

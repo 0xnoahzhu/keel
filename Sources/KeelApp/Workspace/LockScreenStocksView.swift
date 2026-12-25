@@ -116,23 +116,51 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
         return texts + (super.accessibilityChildren() ?? [])
     }
 
-    private var builtInSectionHeight: CGFloat { 52 }
+    private func builtInTextHeight(forWidth width: CGFloat) -> CGFloat {
+        let attrs = KeelTypography.attributes(style: .callout, color: theme.muted, tabularDigits: false, lineBreakMode: .byWordWrapping)
+        return max(15, PanelLook.height(of: viewModel.builtInText, attributes: attrs, width: max(120, width - 20)))
+    }
+
+    private func builtInSectionHeight(forWidth width: CGFloat) -> CGFloat {
+        max(52, 28 + builtInTextHeight(forWidth: width) + 9)
+    }
+
+    private var builtInSectionHeight: CGFloat {
+        builtInSectionHeight(forWidth: bounds.width > 0 ? bounds.width : 480)
+    }
+
     private var ownHeaderHeight: CGFloat { 33 }
     private var bottomBarHeight: CGFloat { 32 }
 
-    private var statusLineHeight: CGFloat {
-        viewModel.line == nil ? 0 : 34
+    private func statusLineHeight(forWidth width: CGFloat) -> CGFloat {
+        guard let line = viewModel.line, !line.isEmpty else { return 0 }
+        let attrs = KeelTypography.attributes(style: .callout, color: theme.text, tabularDigits: false, lineBreakMode: .byWordWrapping)
+        return max(34, 16 + PanelLook.height(of: line, attributes: attrs, width: max(120, width - 20)))
     }
 
-    private var footerHeight: CGFloat { 22 }
+    private var statusLineHeight: CGFloat {
+        statusLineHeight(forWidth: bounds.width > 0 ? bounds.width : 480)
+    }
+
+    private func footerHeight(forWidth width: CGFloat) -> CGFloat {
+        let attrs = KeelTypography.attributes(style: .subheadline, color: theme.muted, tabularDigits: false, lineBreakMode: .byWordWrapping)
+        return max(22, 8 + PanelLook.height(of: viewModel.footer, attributes: attrs, width: max(120, width)))
+    }
+
+    private var footerHeight: CGFloat {
+        footerHeight(forWidth: bounds.width > 0 ? bounds.width : 480)
+    }
+
+    private func cardHeight(forWidth width: CGFloat) -> CGFloat {
+        builtInSectionHeight(forWidth: width) + ownHeaderHeight + listBoxView.preferredHeight + bottomBarHeight + statusLineHeight(forWidth: width)
+    }
 
     private var cardHeight: CGFloat {
-        builtInSectionHeight + ownHeaderHeight + listBoxView.preferredHeight + bottomBarHeight + statusLineHeight
+        cardHeight(forWidth: bounds.width > 0 ? bounds.width : 480)
     }
 
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        _ = width
-        return cardHeight + footerHeight
+        cardHeight(forWidth: width) + footerHeight(forWidth: width)
     }
 
     /// Returns the `+` button anchor rectangle in `targetView` coordinates for placing the add-symbol popover.
@@ -169,10 +197,10 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
             color: theme.text,
             alignment: .left
         )
-        KeelTypography.drawSingleLine(
+        KeelTypography.drawWrapped(
             viewModel.builtInText,
-            in: CGRect(x: 10, y: 28, width: max(0, w - 20), height: 15),
-            font: KeelTypography.font(.callout),
+            in: CGRect(x: 10, y: 28, width: max(0, w - 20), height: builtInTextHeight(forWidth: w)),
+            style: .callout,
             color: theme.muted,
             alignment: .left
         )
@@ -216,20 +244,20 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
             let lineTop = barY + bottomBarHeight
             PanelLook.drawSeparator(atY: lineTop, width: w, theme: theme)
 
-            KeelTypography.drawSingleLine(
+            KeelTypography.drawWrapped(
                 statusLine,
-                in: CGRect(x: 10, y: lineTop + 8, width: max(0, w - 20), height: 16),
-                font: KeelTypography.font(.callout, tabularDigits: false),
+                in: CGRect(x: 10, y: lineTop + 8, width: max(0, w - 20), height: max(16, statusLineHeight(forWidth: w) - 16)),
+                style: .callout,
                 color: theme.text,
                 alignment: .left
             )
         }
 
         // 5. Group footnote below the card
-        KeelTypography.drawSingleLine(
+        KeelTypography.drawWrapped(
             viewModel.footer,
-            in: CGRect(x: 0, y: cardHeight + 8, width: w, height: 14),
-            font: KeelTypography.font(.subheadline, tabularDigits: false),
+            in: CGRect(x: 0, y: cardHeight + 8, width: w, height: max(14, footerHeight(forWidth: w) - 8)),
+            style: .subheadline,
             color: theme.muted,
             alignment: .left
         )

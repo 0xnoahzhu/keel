@@ -224,7 +224,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
         if !isInOwnWindow { PanelLook.drawCloseButton() }
 
         let titleH = KeelTextStyle.title2.lineHeight
-        let titleRect = CGRect(x: 92, y: (KeelMetrics.toolbarHeight - titleH) * 0.5, width: max(0, searchField.frame.minX - 14 - 92), height: titleH)
+        let titleRect = CGRect(x: 43, y: (KeelMetrics.toolbarHeight - titleH) * 0.5, width: max(0, searchField.frame.minX - 14 - 43), height: titleH)
         KeelTypography.drawSingleLine(
             viewModel.title,
             in: titleRect,
@@ -261,7 +261,8 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
 
     private let horizontalPadding: CGFloat = 20
     private let columnGap: CGFloat = 24
-    private let groupTitleHeight: CGFloat = 24
+    private let groupTitleHeight: CGFloat = 20
+    private let groupGap: CGFloat = 8
 
     private func columnWidth(forTotalWidth totalWidth: CGFloat, colCount: Int) -> CGFloat {
         let count = max(1, colCount)
@@ -275,16 +276,20 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
         return max(18, ceil(w + 8))
     }
 
-    private func rowHeight(row: ShortcutCheatSheetRow, colWidth: CGFloat) -> CGFloat {
+    private func descHeight(row: ShortcutCheatSheetRow, colWidth: CGFloat) -> CGFloat {
         let capW = keycapWidth(for: row.keys)
         let descW = max(56, colWidth - capW - 8)
         let attrs = KeelTypography.attributes(style: .callout, color: theme.text, tabularDigits: false, lineBreakMode: .byWordWrapping)
-        let textH = ceil((row.actionDescription as NSString).boundingRect(
-            with: CGSize(width: descW, height: 80),
+        return ceil((row.actionDescription as NSString).boundingRect(
+            with: CGSize(width: descW, height: 120),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs
         ).height)
-        return max(22, textH)
+    }
+
+    private func rowHeight(row: ShortcutCheatSheetRow, colWidth: CGFloat) -> CGFloat {
+        let textH = descHeight(row: row, colWidth: colWidth)
+        return textH <= 18 ? 21 : max(36, textH + 6)
     }
 
     func preferredHeight(forWidth totalWidth: CGFloat) -> CGFloat {
@@ -295,14 +300,16 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
         var maxH: CGFloat = 0
         for col in nonEmptyCols {
             var y: CGFloat = 4
-            for group in col {
+            for (groupIndex, group) in col.enumerated() {
                 y += groupTitleHeight
                 for row in group.rows {
                     y += rowHeight(row: row, colWidth: colW)
                 }
-                y += 12
+                if groupIndex + 1 < col.count {
+                    y += groupGap
+                }
             }
-            maxH = max(maxH, y + 16)
+            maxH = max(maxH, y + 12)
         }
         return maxH
     }
@@ -317,15 +324,17 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
         for (index, groups) in columns.enumerated() where index < ShortcutsViewModel.columnCount {
             let x = horizontalPadding + CGFloat(index) * (colW + columnGap)
             var y: CGFloat = 4
-            for group in groups {
-                spoken.append(.text(group.title, rect: CGRect(x: x, y: y + 6, width: colW, height: 14), in: self))
+            for (groupIndex, group) in groups.enumerated() {
+                spoken.append(.text(group.title, rect: CGRect(x: x, y: y + 3, width: colW, height: 14), in: self))
                 y += groupTitleHeight
                 for row in group.rows {
                     let height = rowHeight(row: row, colWidth: colW)
                     spoken.append(.text(row.actionDescription, value: row.keys, rect: CGRect(x: x, y: y, width: colW, height: height), in: self))
                     y += height
                 }
-                y += 12
+                if groupIndex + 1 < groups.count {
+                    y += groupGap
+                }
             }
         }
         return spoken
@@ -356,10 +365,10 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
             let colX: CGFloat = horizontalPadding + CGFloat(colIdx) * (colW + columnGap)
             var y: CGFloat = 4
 
-            for group in groups {
+            for (groupIndex, group) in groups.enumerated() {
                 KeelTypography.drawSingleLine(
                     group.title,
-                    in: CGRect(x: colX, y: y + 6, width: colW, height: 14),
+                    in: CGRect(x: colX, y: y + 3, width: colW, height: 14),
                     font: headerFont,
                     color: theme.muted,
                     alignment: .left
@@ -367,14 +376,12 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
                 y += groupTitleHeight
 
                 for row in group.rows {
+                    let textH = descHeight(row: row, colWidth: colW)
                     let rH = rowHeight(row: row, colWidth: colW)
                     let capW = keycapWidth(for: row.keys)
                     let capH: CGFloat = 18
-                    let capRect: CGRect
-                    let descRect: CGRect
-
-                    capRect = CGRect(x: colX + colW - capW, y: y + (rH - capH) * 0.5, width: capW, height: capH)
-                    descRect = CGRect(x: colX, y: y, width: max(0, colW - capW - 8), height: rH)
+                    let capRect = CGRect(x: colX + colW - capW, y: y + (rH - capH) * 0.5, width: capW, height: capH)
+                    let descW = max(0, colW - capW - 8)
 
                     KeelDrawing.fillRoundedRect(capRect, radius: 5, color: theme.controlSubtleFill)
                     KeelDrawing.strokeRoundedRect(
@@ -382,18 +389,19 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
                     )
                     KeelTypography.drawSingleLine(row.keys, in: capRect, font: capFont, color: theme.glassSecondaryInk, alignment: .center)
 
-                    if rH <= 24 {
+                    if textH <= 18 {
                         KeelTypography.drawSingleLine(
                             row.actionDescription,
-                            in: CGRect(x: descRect.minX, y: y, width: descRect.width, height: rH),
+                            in: CGRect(x: colX, y: y, width: descW, height: rH),
                             font: KeelTypography.font(.callout, tabularDigits: false),
                             color: theme.text,
                             alignment: .left
                         )
                     } else {
+                        let wrappedRect = CGRect(x: colX, y: y + (rH - textH) * 0.5, width: descW, height: textH)
                         KeelTypography.drawWrapped(
                             row.actionDescription,
-                            in: descRect,
+                            in: wrappedRect,
                             style: .callout,
                             color: theme.text,
                             alignment: .left
@@ -401,7 +409,9 @@ private final class ShortcutsColumnsDocumentView: KeelFlippedView, KeelThemeable
                     }
                     y += rH
                 }
-                y += 12
+                if groupIndex + 1 < groups.count {
+                    y += groupGap
+                }
             }
         }
     }
