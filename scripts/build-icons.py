@@ -6,13 +6,14 @@ Reads:
   - design/icon/icon-{light,dark}-512.png    (512x512, the tile cut out along its own round corners)
 
 Writes into --document-dir:
-  - AppIcon.icon, a document of Icon Composer. scripts/make-app.sh compiles it with actool into Assets.car: the icon that the Dock,
-    the Finder and the notices of macOS draw while Keel is closed. Each appearance is one finished picture without glass, shadow or
-    highlight of the system; only the outline and the hairline at its edge are those of macOS.
+  - AppIcon.icon, a document of Icon Composer. scripts/make-app.sh compiles it with actool into Assets.car: the icon that the notices of
+    macOS and the Finder always draw, and the Dock while Keel is closed. It is the white one in light and in dark alike (the owner,
+    2026-12-24); only the tinted look, which macOS colours itself, takes the black one. Each is one finished picture without glass,
+    shadow or highlight of the system; only the outline and the hairline at its edge are those of macOS.
 
 Writes into --output-dir (Contents/Resources):
   - AppIcon.icns (light, also the fallback of the bundle and the icon of .keel files) and AppIconDark.icns: what the running app hands to
-    the Dock (LiveDockIcon). They are the document as Icon Composer draws it, with the margin and the shadow of a macOS icon, so that the
+    the Dock (LiveDockIcon), where the black one still goes with the dark look. They are drawn by Icon Composer in the same form, with the margin and the shadow of a macOS icon, so that the
     icon neither moves nor changes its size when Keel opens or quits.
   - icon-light-512.png and icon-dark-512.png for the About window.
 """
@@ -84,8 +85,9 @@ def full_square(source: Image.Image, cutout: Image.Image) -> Image.Image:
     return result.convert("RGB")
 
 
-def write_document(squares: Dict[str, Image.Image], document: str) -> None:
-    """The form of Icon Composer 27.3. With an "image-name" beside the specializations it would show the light picture everywhere."""
+def write_document(squares: Dict[str, Image.Image], document: str, in_dark: str) -> None:
+    """The form of Icon Composer 27.3. With an "image-name" beside the specializations it would show the light picture everywhere, the
+    tinted look included. `in_dark` names the picture of the dark appearance; left out, macOS would make one of its own."""
     if os.path.isdir(document):
         shutil.rmtree(document)
     os.makedirs(os.path.join(document, "Assets"))
@@ -100,7 +102,7 @@ def write_document(squares: Dict[str, Image.Image], document: str) -> None:
                         "glass": False,
                         "image-name-specializations": [
                             {"value": "light.png"},
-                            {"appearance": "dark", "value": "dark.png"},
+                            {"appearance": "dark", "value": f"{in_dark}.png"},
                             {"appearance": "tinted", "value": "dark.png"},
                         ],
                         "name": "Keel",
@@ -197,14 +199,17 @@ def main(argv: List[str]) -> int:
     for look in LOOKS:
         source = open_checked(os.path.join(args.source_dir, f"icon-{look}-source.png"), 1024)
         squares[look] = full_square(source, open_checked(os.path.join(args.source_dir, f"icon-{look}-512.png"), 512))
-    write_document(squares, document)
+    write_document(squares, document, in_dark="light")
 
-    for look, name in (("light", "AppIcon.icns"), ("dark", "AppIconDark.icns")):
-        with open(os.path.join(args.output_dir, name), "wb") as f:
-            f.write(pack_icns(on_canvas(draw_document(document, look))))
-        shutil.copyfile(
-            os.path.join(args.source_dir, f"icon-{look}-512.png"), os.path.join(args.output_dir, f"icon-{look}-512.png")
-        )
+    with tempfile.TemporaryDirectory(prefix="keel-icon") as folder:
+        pair = os.path.join(folder, "Pair.icon")
+        write_document(squares, pair, in_dark="dark")
+        for look, name in (("light", "AppIcon.icns"), ("dark", "AppIconDark.icns")):
+            with open(os.path.join(args.output_dir, name), "wb") as f:
+                f.write(pack_icns(on_canvas(draw_document(pair, look))))
+            shutil.copyfile(
+                os.path.join(args.source_dir, f"icon-{look}-512.png"), os.path.join(args.output_dir, f"icon-{look}-512.png")
+            )
     return 0
 
 

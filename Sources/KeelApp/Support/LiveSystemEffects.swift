@@ -345,7 +345,7 @@ public struct LivePasteboardOutput: PasteboardOutput, Sendable {
 }
 
 /// The picture of the running app in the Dock, in the switcher and in the panels of macOS that show the icon of Keel (`PLAN.md` A86).
-/// macOS goes back to the icon of the bundle by itself when Keel quits. The number on the badge is a thing of its own and stays.
+/// macOS goes back to the icon of the bundle, the white one, by itself when Keel quits. The number on the badge is a thing of its own and stays.
 public struct LiveDockIcon: DockIconOutput {
     private let resources: Bundle
 

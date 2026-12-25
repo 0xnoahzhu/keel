@@ -353,7 +353,8 @@ struct BundlePackagingCheckTests {
         #expect(layers[0]["glass"] as? Bool == false)
         let pictures = try #require(layers[0]["image-name-specializations"] as? [[String: String]])
         #expect(pictures.map { $0["appearance"] } == [nil, "dark", "tinted"])
-        #expect(pictures.map { $0["value"] } == ["light.png", "dark.png", "dark.png"])
+        // The default icon is the white one, in the dark appearance as well: that is the one in Notification Center (the owner, 2026-12-24).
+        #expect(pictures.map { $0["value"] } == ["light.png", "light.png", "dark.png"])
         for name in ["light.png", "dark.png"] {
             let dims = try Self.parsePNGDimensions(from: Data(contentsOf: document.appendingPathComponent("Assets/\(name)")))
             #expect(dims.width == 1024 && dims.height == 1024)
@@ -415,10 +416,21 @@ struct BundlePackagingCheckTests {
         #expect(Set(icons.compactMap { $0["Appearance"] as? String }).isSuperset(of: ["NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"]))
         let pictures = entries.filter { $0["AssetType"] as? String == "Image" }.compactMap { $0["Name"] as? String }
         #expect(Set(pictures) == ["AppIcon_Assets/light", "AppIcon_Assets/dark"])
-        #expect(try tile(of: NSWorkspace.shared.icon(forFile: appURL.path)) == tileOfMacOS)
+        let drawnByMacOS = NSWorkspace.shared.icon(forFile: appURL.path)
+        #expect(try tile(of: drawnByMacOS) == tileOfMacOS)
+        #expect(try ground(of: drawnByMacOS) > 0.9)
     }
 
-    @Test("The packaged app holds the icon compiled in both appearances, and macOS draws it with the margin of a macOS icon")
+    /// Takes an app out of the list macOS keeps by the id. Whatever was started stands in it, and of several with one id macOS takes any for
+    /// the icon of a notice: a copy that was built for a check must not lend its picture to the Keel of the person.
+    private static func forget(_ appURL: URL, logDirectory: URL) async throws {
+        let services = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+        _ = try await runCommand(executable: services, arguments: ["-u", appURL.path], currentDirectory: repoRootURL, logDirectory: logDirectory)
+        let known = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: "app.nevorix.keel").map(\.standardizedFileURL.path)
+        #expect(!known.contains(appURL.standardizedFileURL.path))
+    }
+
+    @Test("The packaged app holds the icon compiled for both appearances, and macOS draws the white one with the margin of a macOS icon")
     func packagedAppHoldsTheCompiledIcon() async throws {
         let tempDir = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a86-icon")
         defer { try? FileManager.default.removeItem(at: tempDir) }
@@ -572,6 +584,7 @@ struct BundlePackagingCheckTests {
                 #expect(drawn.status == 0, "Keel.app --snapshot exited with \(drawn.status): \(drawn.stderr)")
             }
         }
+        try await Self.forget(appURL, logDirectory: tempDir)
 
         for (index, screenName) in expectedScreenNames.enumerated() {
             let folder = folders[index % folders.count]

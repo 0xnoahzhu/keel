@@ -3,7 +3,9 @@
 # Sources/KeelApp/Resources/Info.plist, the icon in both looks from design/icon/ (scripts/build-icons.py and
 # actool: Xcode has to be there), and the .lproj folders of both languages.
 #
-# Usage: zsh scripts/make-app.sh [--debug | --release] [--output <path/to/Keel.app>] [--bin-dir <prebuilt-bin-dir>]
+# Usage: zsh scripts/make-app.sh [--debug | --release] [--output <path/to/Keel.app>] [--bin-dir <prebuilt-bin-dir>] [--build <number>]
+# --build gives the app a build number of its own, for the Keel a person uses: of several apps with one id macOS takes the one with the
+# highest number, for the icon of a notice too. Copies made for a check keep the 1 of the Info.plist.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,6 +13,7 @@ cd "$REPO_ROOT"
 
 APP_DIR="$REPO_ROOT/build/Keel.app"
 PREBUILT_BIN_DIR=""
+BUILD_NUMBER=""
 BUILD_CONFIG="release"
 
 while [ $# -gt 0 ]; do
@@ -37,6 +40,16 @@ while [ $# -gt 0 ]; do
         exit 2
       fi
       PREBUILT_BIN_DIR="$2"
+      shift 2
+      ;;
+    --build)
+      case "${2:-}" in
+        "" | *[!0-9]*)
+          echo "--build wants a whole number" >&2
+          exit 2
+          ;;
+      esac
+      BUILD_NUMBER="$2"
       shift 2
       ;;
     *)
@@ -108,7 +121,7 @@ for lang in en zh-Hans; do
 done
 
 # The icon (A86): build-icons.py writes the .icns of both looks and a document of Icon Composer, and actool compiles that into
-# Assets.car with both appearances. The .icns that actool makes besides has only the light look and few sizes: it is left out.
+# Assets.car: the white one for light and dark alike. The .icns that actool makes besides has only few sizes: it is left out.
 ICON_DIR="$(mktemp -d "${TMPDIR:-/tmp}/keel-icon.XXXXXX")"
 trap '/bin/rm -rf "$ICON_DIR"' EXIT
 python3 "$REPO_ROOT/scripts/build-icons.py" \
@@ -131,6 +144,9 @@ if [ ! -f "$INFO_PLIST_SRC" ]; then
   exit 1
 fi
 cp "$INFO_PLIST_SRC" "$CONTENTS_DIR/Info.plist"
+if [ -n "$BUILD_NUMBER" ]; then
+  /usr/bin/plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$CONTENTS_DIR/Info.plist"
+fi
 /usr/bin/plutil -lint "$CONTENTS_DIR/Info.plist" >/dev/null
 
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
