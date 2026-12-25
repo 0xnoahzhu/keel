@@ -136,21 +136,6 @@ public enum RiseAndFallColorChoice: String, Sendable, Hashable, Codable, CaseIte
     public var isSwapped: Bool { self == .redUp }
 }
 
-/// Interface text density scale (`Small / Default / Large`, `settings.js` line 92).
-public enum TextSizeChoice: String, Sendable, Hashable, Codable, CaseIterable {
-    case small = "small"
-    case `default` = "default"
-    case large = "large"
-
-    public var label: String {
-        switch self {
-        case .small: return "Small"
-        case .default: return "Default"
-        case .large: return "Large"
-        }
-    }
-}
-
 /// Order wording density in tables and summaries (`Long` vs `Short`, `settings.js` line 107).
 public enum OrderWordingChoice: String, Sendable, Hashable, Codable, CaseIterable {
     case long = "long"
@@ -381,7 +366,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
     public var language: AppLanguageChoice
     public var candleStyle: CandleStyleChoice
     public var riseAndFall: RiseAndFallColorChoice
-    public var textSize: TextSizeChoice
     public var showMarketStrip: Bool
     public var showMarketStripMiniChart: Bool
     public var marketStripSymbols: [String]
@@ -438,7 +422,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         language: AppLanguageChoice = .system,
         candleStyle: CandleStyleChoice = .hollowRising,
         riseAndFall: RiseAndFallColorChoice = .greenUp,
-        textSize: TextSizeChoice = .default,
         showMarketStrip: Bool = true,
         showMarketStripMiniChart: Bool = false,
         marketStripSymbols: [String] = KeelSettings.defaultMarketStripSymbols,
@@ -480,7 +463,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         self.language = language
         self.candleStyle = candleStyle
         self.riseAndFall = riseAndFall
-        self.textSize = textSize
         self.showMarketStrip = showMarketStrip
         self.showMarketStripMiniChart = showMarketStripMiniChart
         self.marketStripSymbols = Self.sanitizeMarketStripSymbols(marketStripSymbols)
@@ -543,7 +525,6 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             language: try container.decodeIfPresent(AppLanguageChoice.self, forKey: .language) ?? .system,
             candleStyle: try container.decodeIfPresent(CandleStyleChoice.self, forKey: .candleStyle) ?? .hollowRising,
             riseAndFall: try container.decodeIfPresent(RiseAndFallColorChoice.self, forKey: .riseAndFall) ?? .greenUp,
-            textSize: try container.decodeIfPresent(TextSizeChoice.self, forKey: .textSize) ?? .default,
             showMarketStrip: try container.decodeIfPresent(Bool.self, forKey: .showMarketStrip) ?? true,
             showMarketStripMiniChart: try container.decodeIfPresent(Bool.self, forKey: .showMarketStripMiniChart) ?? false,
             marketStripSymbols: try container.decodeIfPresent([String].self, forKey: .marketStripSymbols) ?? Self.defaultMarketStripSymbols,
@@ -730,15 +711,6 @@ public actor SettingsStore {
             keyPath: \.riseAndFall,
             newValue: polarity,
             noteText: "Rise and fall: \(polarity.label)."
-        )
-    }
-
-    @discardableResult
-    public func setTextSize(_ size: TextSizeChoice) async throws(StorageError) -> KeelSettings {
-        try await mutateField(
-            keyPath: \.textSize,
-            newValue: size,
-            noteText: "Text size: \(size.label)."
         )
     }
 

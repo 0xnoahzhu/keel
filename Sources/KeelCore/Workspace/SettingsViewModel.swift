@@ -11,7 +11,6 @@ public enum SettingChange: Sendable, Hashable {
     case language(AppLanguageChoice)
     case candles(CandleStyleChoice)
     case riseAndFall(RiseAndFallColorChoice)
-    case textSize(TextSizeChoice)
     case showMarketStrip(Bool)
     case showMiniChart(Bool)
     case tradingHours(TradingHoursChoice)
@@ -519,10 +518,7 @@ public final class SettingsViewModel {
                 ) { .candles($0) })),
                 row("riseFall", .segments(options(
                     RiseAndFallColorChoice.allCases, selected: settings.riseAndFall, title: { text("riseFall.\($0.rawValue)") }
-                ) { .riseAndFall($0) })),
-                row("textSize", .segments(options(
-                    TextSizeChoice.allCases, selected: settings.textSize, title: { text("textSize.\($0.rawValue)") }
-                ) { .textSize($0) }))
+                ) { .riseAndFall($0) }))
             ]),
             section("strip", [
                 row("strip.show", toggle(settings.showMarketStrip) { .showMarketStrip($0) }),

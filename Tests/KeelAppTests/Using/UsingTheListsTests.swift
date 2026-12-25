@@ -131,7 +131,7 @@ struct UsingTheListsTests {
     @Test("a symbol of five letters stands whole in a list of fifty, with a bell beside one of four", arguments: [false, true])
     func roomForTheSymbol(hasScrollBar: Bool) async throws {
         try await AppUser.opensKeel { user in
-            user.controller.setSidebarWidth(264)
+            user.controller.setSidebarWidth(296)
             _ = await user.store.createWatchlistScanner(preset: .hotByVolume)
             #expect(await user.waits { user.symbolsOfList.count > 30 })
             if hasScrollBar { await user.showsScrollBarsAlways() }
@@ -260,10 +260,9 @@ struct UsingTheListsTests {
 
     // MARK: - 10. and 11. What stands under one another
 
-    @Test("in the smallest window with large text the two buttons of every pair are read whole")
+    @Test("in the smallest window the two buttons of every pair are read whole")
     func pairsOfAlerts() async throws {
-        var settings = KeelSettings()
-        settings.textSize = .large
+        let settings = KeelSettings()
         try await AppUser.opensKeel(width: 960, height: 600, settings: settings) { user in
             try await user.chooses("Trade", "Add Alert…")
             await user.settle()

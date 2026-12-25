@@ -21,7 +21,7 @@ struct KeptFontTests {
 
     @Test("The kept fonts are the ones AppKit gives")
     func fontsAreAppKits() {
-        #expect(KeelTypography.font(.monospaced) == NSFont.monospacedSystemFont(ofSize: 12, weight: .regular))
+        #expect(KeelTypography.font(.monospaced) == KeelTypography.figures(ofSize: 12, weight: .regular))
         #expect(KeelTypography.systemFont(ofSize: 42.5, weight: .medium) == NSFont.monospacedDigitSystemFont(ofSize: 42.5, weight: .medium))
         #expect(KeelTypography.systemFont(ofSize: 42.5, weight: .medium, tabularDigits: false) == NSFont.systemFont(ofSize: 42.5, weight: .medium))
     }

@@ -157,4 +157,69 @@ struct FilesOfEarlierVersionsTests {
         clock.advance(by: .seconds(21))
         #expect(try await lock.enterText("123456", capsLock: false).isLocked == false)
     }
+
+    @Test("A150: earlier settings, export files with textSize, and former 264 sidebar width migrate silently")
+    func textSizeAndFormerSidebarWidthFromEarlierVersions() async throws {
+        // 1. Settings file with `textSize` reads without error and re-encodes without `textSize`
+        let oldSettingsJSON = #"{"schemaVersion":1,"textSize":"large","theme":"dark"}"#
+        let decodedSettings = try JSONDecoder().decode(KeelSettings.self, from: Data(oldSettingsJSON.utf8))
+        #expect(decodedSettings.theme == .dark)
+        let reencoded = String(decoding: try JSONEncoder().encode(decodedSettings), as: UTF8.self)
+        #expect(!reencoded.contains("textSize"))
+
+        // 2. Settings General pane no longer exposes a textSize row
+        let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a150-old-files")
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Former default sidebar width `264` in config/layout.json migrates to `296`; dragged width stays.
+        let layoutURL = root.appendingPathComponent("config/layout.json")
+        try FileManager.default.createDirectory(at: layoutURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let oldLayout = #"{"chartMode":"candles","chartsArrangeMode":"list","chartsIsCrosshairSynced":true,"chartsIsIntervalSynced":true,"chartsToolbarInterval":"5m","enabledMovingAverages":[20,50],"pinnedIntervals":["1m","5m","15m","1h","D"],"portfolioDisplayMode":"list","schemaVersion":1,"showExtendedHours":true,"showVolume":true,"sidebarWidth":264,"tradeDisplayMode":"list"}"#
+        try Data(oldLayout.utf8).write(to: layoutURL)
+
+        let (store, _) = try await KeelStore.makeInMemoryTestStore(rootDirectory: root)
+        try await store.start()
+        #expect(store.watchlistUIState.sidebarWidth == WatchlistColumnLayout.defaultSidebarWidth)
+        #expect(store.watchlistUIState.sidebarWidth == 296)
+        #expect(await store.diskStore.takeKeptFileNotices().isEmpty)
+
+        // Once saved by this version, dragging back to exactly 264 stays 264 across restarts (migrated only once per file).
+        store.setWatchlistSidebarWidth(264)
+        await store.shutdown()
+        let (restarted, _) = try await KeelStore.makeInMemoryTestStore(rootDirectory: root)
+        try await restarted.start()
+        #expect(restarted.watchlistUIState.sidebarWidth == 264)
+        await restarted.shutdown()
+
+        let general = SettingsViewModel(store: store)
+        general.choosePane(.general)
+        let rowIds = general.sections.flatMap { section -> [String] in
+            if case .rows(let rows) = section.content { return rows.map(\.id) }
+            return []
+        }
+        #expect(!rowIds.contains("textSize"))
+
+        // 3. Another-Mac export file containing `textSize` reads cleanly with empty `leftOut` and writes without `textSize`
+        let baseState = PersonState(untouched: PersonData(settings: [.theme: .text("dark"), .sidebarWidth: .number(264)]))
+        let baseFile = MacFile(
+            keelVersion: "1.0",
+            macName: "Older Mac",
+            mac: MacNumber(7),
+            savedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            state: baseState
+        )
+        let rawEncoded = String(decoding: try baseFile.encoded(), as: UTF8.self)
+        let injected = rawEncoded.replacingOccurrences(
+            of: #""theme":{"value":"dark"}"#,
+            with: #""textSize":{"value":"large"},"theme":{"value":"dark"}"#
+        )
+        #expect(injected.contains("textSize"))
+        let sealedOld = MacFile.sealed(Data(injected.utf8))
+        let parsed = try MacFile.read(sealedOld)
+        #expect(parsed.leftOut.isEmpty, "Unexpected leftOut when reading export with retired textSize: \(parsed.leftOut)")
+        #expect(parsed.state.settings[.theme]?.value == .text("dark"))
+        let rewritten = String(decoding: try parsed.encoded(), as: UTF8.self)
+        #expect(!rewritten.contains("textSize"))
+
+        await store.shutdown()
+    }
 }

@@ -10,7 +10,7 @@ extension KeelSettings {
     public var personSettings: [PersonSetting: SettingValue] {
         var values: [PersonSetting: SettingValue] = [
             .theme: .text(theme.rawValue), .launchPage: .text(launchPage.rawValue), .language: .text(language.rawValue),
-            .candleStyle: .text(candleStyle.rawValue), .riseAndFall: .text(riseAndFall.rawValue), .textSize: .text(textSize.rawValue),
+            .candleStyle: .text(candleStyle.rawValue), .riseAndFall: .text(riseAndFall.rawValue),
             .showsMarketStrip: .flag(showMarketStrip), .showsMarketStripCharts: .flag(showMarketStripMiniChart),
             .marketStripSymbols: .texts(marketStripSymbols),
             .tradingHours: .text(defaultTradingHours.rawValue), .quantityMode: .text(defaultQuantityMode.rawValue),
@@ -66,7 +66,6 @@ extension KeelSettings {
         choice(.language, \.language)
         choice(.candleStyle, \.candleStyle)
         choice(.riseAndFall, \.riseAndFall)
-        choice(.textSize, \.textSize)
         flag(.showsMarketStrip, \.showMarketStrip)
         flag(.showsMarketStripCharts, \.showMarketStripMiniChart)
         if let symbols = values[.marketStripSymbols]?.texts { marketStripSymbols = Self.sanitizeMarketStripSymbols(symbols) }

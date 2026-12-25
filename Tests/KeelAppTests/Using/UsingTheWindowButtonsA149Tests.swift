@@ -655,12 +655,11 @@ struct UsingTheWindowButtonsA149Tests {
     }
 
     @Test(
-        "Settings, About, and Shortcuts keep >= 8 pt clearance from the red close button at every text size and in Chinese",
-        arguments: TextSizeChoice.allCases, [AppLanguageChoice.english, .simplifiedChinese]
+        "Settings, About, and Shortcuts keep >= 8 pt clearance from the red close button in English and Chinese",
+        arguments: [AppLanguageChoice.english, .simplifiedChinese]
     )
-    func auxiliaryWindowsRedButtonClearance(textSize: TextSizeChoice, language: AppLanguageChoice) async throws {
-        var settings = KeelSettings(language: language)
-        settings.textSize = textSize
+    func auxiliaryWindowsRedButtonClearance(language: AppLanguageChoice) async throws {
+        let settings = KeelSettings(language: language)
         try await AppUser.opensKeel(settings: settings) { user in
             let forbidden = CGRect(
                 x: WindowHeadChrome.closeButtonOrigin.x - 8,
@@ -705,7 +704,7 @@ struct UsingTheWindowButtonsA149Tests {
                 await user.settle()
                 let close = Self.topLeftRect(of: try #require(win.standardWindowButton(.closeButton)), in: win)
                 #expect(abs(close.minX - 19) <= 0.5 && abs(close.minY - 19) <= 0.5)
-                try checkRedButtonZoneIsFlat(win, label: "Settings \(pane) (\(textSize), \(language))")
+                try checkRedButtonZoneIsFlat(win, label: "Settings \(pane) (\(language))")
                 for thing in user.sight.things() where !thing.name.isEmpty && thing.role != "Window" && thing.role != "Group" && thing.role != "RadioGroup" {
                     #expect(!thing.frame.intersects(forbidden), "Settings \(pane) element '\(thing.name)' (\(thing.role)) at \(thing.frame) too close to red button")
                 }
@@ -716,14 +715,14 @@ struct UsingTheWindowButtonsA149Tests {
             let aboutWin = try #require(await user.opensWindow("settings.about"))
             await user.turns(to: aboutWin)
             await user.settle()
-            try checkRedButtonZoneIsFlat(aboutWin, label: "About (\(textSize), \(language))")
+            try checkRedButtonZoneIsFlat(aboutWin, label: "About (\(language))")
 
             // Keyboard Shortcuts
             user.store.openAuxiliaryWindow("settings.shortcuts")
             let shortcutsWin = try #require(await user.opensWindow("settings.shortcuts"))
             await user.turns(to: shortcutsWin)
             await user.settle()
-            try checkRedButtonZoneIsFlat(shortcutsWin, label: "Shortcuts (\(textSize), \(language))")
+            try checkRedButtonZoneIsFlat(shortcutsWin, label: "Shortcuts (\(language))")
             let searchRect = Self.topLeftRect(of: user.controller.shortcutsWindowController.searchField, in: shortcutsWin)
             #expect(!searchRect.intersects(forbidden))
         }

@@ -131,10 +131,9 @@ struct UsingTheSecondListTests {
         }
     }
 
-    @Test("17: beside the docked preview the buttons of the selected row cover none of its figures", arguments: [(TextSizeChoice.default, 1440.0), (.large, 1440), (.large, 1320), (.large, 1100)])
-    func buttonsBesideThePreview(size: TextSizeChoice, width: Double) async throws {
-        var settings = KeelSettings()
-        settings.textSize = size
+    @Test("17: beside the docked preview the buttons of the selected row cover none of its figures", arguments: [1440.0, 1320.0, 1100.0])
+    func buttonsBesideThePreview(width: Double) async throws {
+        let settings = KeelSettings()
         try await AppUser.opensKeel(width: width, settings: settings) { user in
             let table = user.controller.portfolioPageViewController.tableView
             try await user.click(.row("AAPL", in: PortfolioTableView.self))

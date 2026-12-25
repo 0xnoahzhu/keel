@@ -61,6 +61,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     private var computedTileRects: [AccountFigureId: CGRect] = [:]
     private var computedStampRect: CGRect = .zero
     private var computedDetailItemsLayout: [(item: AccountDetailFigureViewModel, rect: CGRect)] = []
+    private var computedGrid: GridPlan?
     private var hoveredTileId: AccountFigureId?
     private var trackingAreaRef: NSTrackingArea?
 
@@ -135,24 +136,89 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         computedTileRects[figureId]
     }
 
-    /// Computes exact height needed for `width` (`76 pt` tiles in single row, or wrapped 3-up beside Docked Peek, + detail lines).
-    private static func figureFont(isHero: Bool) -> NSFont {
-        isHero
-            ? KeelTypography.systemFont(ofSize: 22, weight: .semibold, tabularDigits: true)
-            : KeelTypography.systemFont(ofSize: 17, weight: .medium, tabularDigits: true)
+    /// Common horizontal lines shared by every tile in one row of the account header (`A150`).
+    struct RowLines: Equatable {
+        let tileIds: [AccountFigureId]
+        let rect: CGRect
+        let captionY: CGFloat
+        let figureTopY: CGFloat
+        let figureBandHeight: CGFloat
+        let figureBaselineY: CGFloat
+        let subLineY: CGFloat?
+        let scenarioY: CGFloat?
     }
 
-    private static var subtitleFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true) }
+    private struct GridPlan {
+        let columns: Int
+        let heroSize: CGFloat
+        let regularSize: CGFloat
+        let tileRects: [AccountFigureId: CGRect]
+        let rows: [RowLines]
+        let rowByTile: [AccountFigureId: Int]
+        let stampRect: CGRect
+        let stampLineCount: Int
+        let tilesHeight: CGFloat
+    }
 
-    /// Beside the line of `.ac-t` stand 12 points on both sides; the first tile has no line and begins at 4.
+    private static let heroTrackingEm: CGFloat = -0.02
+    private static let captionHeight: CGFloat = 14
+    private static let subLineHeight: CGFloat = 14
+    private static let scenarioHeight: CGFloat = 15
+    private static let detailStep: CGFloat = 18
+
+    private static func figureFont(isHero: Bool, heroSize: CGFloat, regularSize: CGFloat) -> NSFont {
+        isHero
+            ? KeelTypography.figures(ofSize: heroSize, weight: .semibold)
+            : KeelTypography.figures(ofSize: regularSize, weight: .medium)
+    }
+
+    private static func heroLetterSpacing(for pointSize: CGFloat) -> CGFloat {
+        heroTrackingEm * pointSize
+    }
+
+    private static func figureBoxHeight(isHero: Bool, heroSize: CGFloat, regularSize: CGFloat) -> CGFloat {
+        if isHero {
+            return heroSize >= 32 ? 38 : (heroSize >= 28 ? 32 : ceil(heroSize * 1.15))
+        }
+        return regularSize >= 18 ? 21 : ceil(regularSize * 1.2)
+    }
+
+    private static var subtitleFont: NSFont { KeelTypography.figures(ofSize: 12, weight: .regular) }
+    private static var detailCaptionFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false) }
+    private static var detailValueFont: NSFont { KeelTypography.figures(ofSize: 12, weight: .regular) }
+
+    /// Beside the line of `.ac-t` stand 12 points on both sides; the first tile of a row has no line and begins at 4.
     private static func padding(isLeading: Bool) -> (left: CGFloat, right: CGFloat) { (isLeading ? 4 : 12.5, 12) }
-    private static let stampWidth: CGFloat = 112
-    private static let detailStep: CGFloat = 20
 
-    private static func neededWidth(of tile: AccountHeroTileViewModel, isLeading: Bool) -> CGFloat {
-        let figure = KeelTypography.measureSingleLine(tile.formattedValue, font: figureFont(isHero: tile.isHero)).width
-        let side = tile.subtitle.map { $0.isEmpty ? 0 : 6 + KeelTypography.measureSingleLine($0, font: subtitleFont).width + 1 } ?? 0
-        return ceil((isLeading ? 4 : 12) + figure + side + 8)
+    private static func measureFigure(_ text: String, isHero: Bool, heroSize: CGFloat, regularSize: CGFloat) -> CGFloat {
+        let font = figureFont(isHero: isHero, heroSize: heroSize, regularSize: regularSize)
+        let kern = isHero ? heroLetterSpacing(for: heroSize) : 0
+        return KeelTypography.measureSingleLine(text, font: font, letterSpacing: kern).width
+    }
+
+    private func neededWidth(
+        of tile: AccountHeroTileViewModel,
+        isLeading: Bool,
+        heroSize: CGFloat,
+        regularSize: CGFloat
+    ) -> CGFloat {
+        let pad = Self.padding(isLeading: isLeading)
+        let capW = KeelTypography.measureSingleLine(tile.caption, font: KeelTypography.font(.subheadline, tabularDigits: false)).width
+        let figW = Self.measureFigure(tile.formattedValue, isHero: tile.isHero, heroSize: heroSize, regularSize: regularSize)
+        let subW = tile.subtitle.map { $0.isEmpty ? 0 : KeelTypography.measureSingleLine($0, font: Self.subtitleFont).width + 2 } ?? 0
+        let scenW = tile.scenarioProjectionText.map {
+            $0.isEmpty ? 0 : KeelTypography.measureSingleLine($0, font: KeelTypography.figures(ofSize: 12, weight: .medium)).width + 2
+        } ?? 0
+        let meterW: CGFloat
+        if hasMeter(tile) {
+            let wordW = tile.cushionBandWord.map {
+                KeelTypography.measureSingleLine($0, font: KeelTypography.font(.subheadline, tabularDigits: false)).width
+            } ?? 0
+            meterW = 48 + (wordW > 0 ? 8 + wordW : 0)
+        } else {
+            meterW = 0
+        }
+        return ceil(pad.left + max(capW, figW, subW, scenW, meterW) + pad.right)
     }
 
     /// The tiles share the row by their weight. One whose figure would not fit gets what the others have to spare.
@@ -164,61 +230,271 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         return zip(shares, needed).map { $0 < $1 ? $0 + ($1 - $0) * min(1, spare / missing) : $0 - ($0 - $1) * part }
     }
 
+    private func hasMeter(_ tile: AccountHeroTileViewModel) -> Bool { tile.id == .excessLiquidity && !cushionMeterView.isHidden }
+
+    private func computeGrid(forWidth width: CGFloat) -> GridPlan {
+        let padX: CGFloat = 14
+        let innerW = max(200, width - padX * 2)
+        let tiles = viewModel.tiles
+        let count = tiles.count
+
+        // 1. Choose column count and font sizes so every figure fits whole across the full width
+        //    (the `as of` freshness stamp stands on its own full-width line directly below the tiles,
+        //    matching the 09:15 prototype).
+        var cols = max(1, count)
+        var heroSize: CGFloat = 32
+        var regularSize: CGFloat = 18
+
+        func fitsInOneRow(hero: CGFloat, regular: CGFloat) -> Bool {
+            guard count > 0 else { return true }
+            let sum = tiles.enumerated().reduce(CGFloat(0)) { acc, pair in
+                acc + neededWidth(of: pair.element, isLeading: pair.offset == 0, heroSize: hero, regularSize: regular)
+            }
+            return sum <= innerW
+        }
+
+        if count > 0, innerW >= 820, fitsInOneRow(hero: 32, regular: 18) {
+            cols = count
+            heroSize = 32
+            regularSize = 18
+        } else if count > 0, innerW >= 820, fitsInOneRow(hero: 28, regular: 18) {
+            cols = count
+            heroSize = 28
+            regularSize = 18
+        } else {
+            // Wrapped grid: 3 columns x 2 rows when roomy (e.g. 960-1000 wide undocked),
+            // 2 columns x 3 rows beside the docked 560 pt preview or when 7-digit figures need room.
+            heroSize = 28
+            regularSize = 18
+            func fitsWrapped(columns: Int, hero: CGFloat, regular: CGFloat) -> Bool {
+                let colW = floor(innerW / CGFloat(columns))
+                return tiles.enumerated().allSatisfy { idx, tile in
+                    neededWidth(of: tile, isLeading: idx % columns == 0, heroSize: hero, regularSize: regular) <= colW + 2
+                }
+            }
+            if innerW >= 590, fitsWrapped(columns: 3, hero: 28, regular: 18) {
+                cols = 3
+            } else if fitsWrapped(columns: 2, hero: 28, regular: 18) {
+                cols = 2
+            } else {
+                cols = innerW >= 320 ? 2 : 1
+                for (h, r) in [(CGFloat(26), CGFloat(17)), (24, 16), (22, 15), (20, 14), (18, 13), (16, 12)] {
+                    heroSize = h
+                    regularSize = r
+                    if fitsWrapped(columns: cols, hero: h, regular: r) { break }
+                }
+            }
+        }
+
+        // 2. Build rows with exact shared lines (captionY, figureBaselineY, subLineY, scenarioY).
+        var tileRects: [AccountFigureId: CGRect] = [:]
+        var rows: [RowLines] = []
+        var rowByTile: [AccountFigureId: Int] = [:]
+        let isSingleRow = (cols == count && count > 0)
+
+        let tilesBottom: CGFloat
+
+        if isSingleRow {
+            let needed = tiles.enumerated().map { idx, tile in
+                neededWidth(of: tile, isLeading: idx == 0, heroSize: heroSize, regularSize: regularSize)
+            }
+            let tilesAvailW = innerW
+
+            let weights: [CGFloat] = tiles.enumerated().map { idx, _ in idx == 0 ? 1.45 : 1.0 }
+            let pads: [CGFloat] = tiles.indices.map { idx in
+                let p = Self.padding(isLeading: idx == 0)
+                return p.left + p.right
+            }
+            let unit = max(0, tilesAvailW - pads.reduce(0, +)) / max(1.0, weights.reduce(0, +))
+            let shares = zip(weights, pads).map { $0 * unit + $1 }
+            let resolvedW = Self.widths(shares, needed: needed)
+
+            let rowHasHero = tiles.contains(where: \.isHero)
+            let rowHasSub = tiles.contains { hasMeter($0) || ($0.subtitle?.isEmpty == false) }
+            let rowHasScen = tiles.contains { $0.scenarioProjectionText?.isEmpty == false }
+
+            let topPad: CGFloat = 8
+            let bottomPad: CGFloat = 6
+            let captionY = topPad
+            let figureTopY = captionY + Self.captionHeight + 4
+            let figureBandH = Self.figureBoxHeight(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize)
+            let refFont = Self.figureFont(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize)
+            let baselineY = KeelTypography.baselineY(
+                in: CGRect(x: 0, y: figureTopY, width: 100, height: figureBandH),
+                font: refFont
+            )
+            let subLineY: CGFloat? = rowHasSub ? (figureTopY + figureBandH + 2) : nil
+            let scenarioY: CGFloat? = rowHasScen ? ((subLineY.map { $0 + Self.subLineHeight + 2 }) ?? (figureTopY + figureBandH + 2)) : nil
+            let contentBottom = (scenarioY.map { $0 + Self.scenarioHeight })
+                ?? (subLineY.map { $0 + Self.subLineHeight })
+                ?? (figureTopY + figureBandH)
+            let rowH = contentBottom + bottomPad
+
+            var x = padX
+            for (idx, tile) in tiles.enumerated() {
+                let w = (idx == tiles.count - 1)
+                    ? max(40, padX + tilesAvailW - x)
+                    : PortfolioLook.half(resolvedW[idx])
+                tileRects[tile.id] = CGRect(x: x, y: 0, width: w, height: rowH)
+                rowByTile[tile.id] = 0
+                x += w
+            }
+            rows.append(RowLines(
+                tileIds: tiles.map(\.id),
+                rect: CGRect(x: padX, y: 0, width: tilesAvailW, height: rowH),
+                captionY: captionY,
+                figureTopY: figureTopY,
+                figureBandHeight: figureBandH,
+                figureBaselineY: baselineY,
+                subLineY: subLineY,
+                scenarioY: scenarioY
+            ))
+            tilesBottom = rowH + 2
+        } else {
+            let colW = floor(innerW / CGFloat(cols))
+            let rowCount = max(1, (count + cols - 1) / cols)
+            var yCursor: CGFloat = 4
+
+            for r in 0..<rowCount {
+                let start = r * cols
+                let end = min(count, start + cols)
+                let rowTiles = Array(tiles[start..<end])
+                let rowHasHero = rowTiles.contains(where: \.isHero)
+                let rowHasSub = rowTiles.contains { hasMeter($0) || ($0.subtitle?.isEmpty == false) }
+                let rowHasScen = rowTiles.contains { $0.scenarioProjectionText?.isEmpty == false }
+
+                let topPad: CGFloat = 2
+                let bottomPad: CGFloat = 3
+                let captionY = yCursor + topPad
+                let figureTopY = captionY + Self.captionHeight + 2
+                let figureBandH = Self.figureBoxHeight(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize)
+                let refFont = Self.figureFont(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize)
+                let baselineY = KeelTypography.baselineY(
+                    in: CGRect(x: 0, y: figureTopY, width: 100, height: figureBandH),
+                    font: refFont
+                )
+                let subLineY: CGFloat? = rowHasSub ? (figureTopY + figureBandH + 1) : nil
+                let scenarioY: CGFloat? = rowHasScen ? ((subLineY.map { $0 + Self.subLineHeight + 1 }) ?? (figureTopY + figureBandH + 1)) : nil
+                let contentBottom = (scenarioY.map { $0 + Self.scenarioHeight })
+                    ?? (subLineY.map { $0 + Self.subLineHeight })
+                    ?? (figureTopY + figureBandH)
+                let rowH = (contentBottom - yCursor) + bottomPad
+
+                for (c, tile) in rowTiles.enumerated() {
+                    let w = (c == cols - 1) ? (innerW - colW * CGFloat(cols - 1)) : colW
+                    tileRects[tile.id] = CGRect(x: padX + CGFloat(c) * colW, y: yCursor, width: w, height: rowH)
+                    rowByTile[tile.id] = r
+                }
+                rows.append(RowLines(
+                    tileIds: rowTiles.map(\.id),
+                    rect: CGRect(x: padX, y: yCursor, width: innerW, height: rowH),
+                    captionY: captionY,
+                    figureTopY: figureTopY,
+                    figureBandHeight: figureBandH,
+                    figureBaselineY: baselineY,
+                    subLineY: subLineY,
+                    scenarioY: scenarioY
+                ))
+                yCursor += rowH + 2
+            }
+            tilesBottom = yCursor
+        }
+
+        // 3. Full-width freshness stamp below the tiles (1 line at 1440/2560, at most 2 lines when narrow).
+        let stampW = max(1, innerW - 8)
+        let wrappedH = viewModel.freshnessStamp.isEmpty
+            ? 0
+            : min(KeelTextStyle.subheadline.lineHeight * 2, PortfolioLook.wrappedHeight(viewModel.freshnessStamp, style: .subheadline, width: stampW))
+        let stampH = viewModel.freshnessStamp.isEmpty ? 0 : max(KeelTextStyle.subheadline.lineHeight, wrappedH)
+        let stampRect = CGRect(x: padX + 4, y: tilesBottom, width: stampW, height: stampH)
+        let stampLineCount = viewModel.freshnessStamp.isEmpty
+            ? 0
+            : max(1, Int((wrappedH / KeelTextStyle.subheadline.lineHeight).rounded()))
+        let tilesHeight = tilesBottom + (viewModel.freshnessStamp.isEmpty ? 0 : stampH + 2)
+
+        return GridPlan(
+            columns: cols,
+            heroSize: heroSize,
+            regularSize: regularSize,
+            tileRects: tileRects,
+            rows: rows,
+            rowByTile: rowByTile,
+            stampRect: stampRect,
+            stampLineCount: stampLineCount,
+            tilesHeight: tilesHeight
+        )
+    }
+
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         let innerW = max(240, width - 28)
-        let isCompactWrap = innerW < 760
-        let tilesH: CGFloat = isCompactWrap ? Self.wrappedHeight + roomForScenario + roomForScenarioOverMeter : 76
-
+        let grid = computeGrid(forWidth: width)
         let detailH: CGFloat
         if viewModel.isDetailsExpanded {
             let rows = measureDetailRows(availableWidth: innerW)
-            detailH = 4 + CGFloat(max(1, rows.rowCount)) * Self.detailStep - 2 + 8
+            detailH = 2 + CGFloat(max(1, rows.rowCount)) * Self.detailStep + 4
         } else {
             detailH = 22
         }
-
-        return tilesH + detailH
-    }
-
-    /// Beside the docked preview: two rows of 50 and 56 with 6 between them, 8 above them, then the line of the stamp (`.pk-dock .pk-tiles`).
-    private static let wrappedHeight: CGFloat = 8 + 50 + 6 + 56 + 6 + 14 + 4
-    private func wrappedRowHeight(_ row: Int) -> CGFloat { row == 0 ? 50 + roomForScenario : 56 }
-
-    /// In the first of two rows the line of the stress test would stand on the captions below it (A111).
-    private var roomForScenario: CGFloat { viewModel.tiles.contains { $0.scenarioProjectionText != nil } ? 15 : 0 }
-
-    private func hasMeter(_ tile: AccountHeroTileViewModel) -> Bool { tile.id == .excessLiquidity && !cushionMeterView.isHidden }
-
-    /// Three lines and the bar need more than a row of the two holds.
-    private var roomForScenarioOverMeter: CGFloat {
-        viewModel.tiles.contains { hasMeter($0) && $0.scenarioProjectionText != nil } ? 15 : 0
-    }
-
-    private static func figureHeight(of tile: AccountHeroTileViewModel) -> CGFloat { tile.isHero ? 26 : 22 }
-
-    /// Where the lines of a tile begin; the bar of `Excess liquidity` hangs on them. The captions of a row stand at one height: the
-    /// tile with the most lines says where.
-    private func contentTop(of tile: AccountHeroTileViewModel, in rect: CGRect) -> CGFloat {
-        let row = viewModel.tiles.filter { computedTileRects[$0.id]?.minY == rect.minY }
-        return (row.isEmpty ? [tile] : row).map { tile in
-            var height: CGFloat = 14 + 2 + Self.figureHeight(of: tile)
-            if tile.scenarioProjectionText != nil { height += 15 }
-            if hasMeter(tile) { height += 2 + 16 }
-            return rect.minY + max(hasMeter(tile) ? 0 : 4, floor((rect.height - height) * 0.5))
-        }.min() ?? rect.minY
+        return grid.tilesHeight + detailH
     }
 
     /// Where the captions stand, in the order of the figures.
     var captionTops: [CGFloat] {
-        viewModel.tiles.compactMap { tile in computedTileRects[tile.id].map { contentTop(of: tile, in: $0) } }
+        guard let grid = computedGrid else { return [] }
+        return viewModel.tiles.compactMap { tile in
+            grid.rowByTile[tile.id].map { grid.rows[$0].captionY }
+        }
     }
+
+    /// Common line geometry for each row of tiles (for layout verification tests).
+    var layoutRows: [RowLines] { computedGrid?.rows ?? [] }
+
+    /// Exact baseline Y of every figure drawn in the account header (for layout verification tests).
+    var tileFigureBaselines: [AccountFigureId: CGFloat] {
+        guard let grid = computedGrid else { return [:] }
+        var out: [AccountFigureId: CGFloat] = [:]
+        for tile in viewModel.tiles {
+            guard let rowIdx = grid.rowByTile[tile.id] else { continue }
+            let row = grid.rows[rowIdx]
+            let font = Self.figureFont(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let boxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let minY = KeelTypography.boxMinY(forBaseline: row.figureBaselineY, boxHeight: boxH, font: font)
+            out[tile.id] = KeelTypography.baselineY(in: CGRect(x: 0, y: minY, width: 100, height: boxH), font: font)
+        }
+        return out
+    }
+
+    /// Sub-line frame (Day P&L percentage or Excess Liquidity cushion meter) per tile.
+    var tileSubLineFrames: [AccountFigureId: CGRect] {
+        guard let grid = computedGrid else { return [:] }
+        var out: [AccountFigureId: CGRect] = [:]
+        for (idx, tile) in viewModel.tiles.enumerated() {
+            guard let rect = grid.tileRects[tile.id],
+                  let rowIdx = grid.rowByTile[tile.id],
+                  let subY = grid.rows[rowIdx].subLineY else { continue }
+            let isLeading = idx % grid.columns == 0
+            let leadPad = Self.padding(isLeading: isLeading).left
+            if tile.id == .excessLiquidity, !cushionMeterView.isHidden {
+                out[tile.id] = cushionMeterView.frame
+            } else if let sub = tile.subtitle, !sub.isEmpty {
+                out[tile.id] = CGRect(x: rect.minX + leadPad, y: subY, width: max(0, rect.width - leadPad - 8), height: Self.subLineHeight)
+            }
+        }
+        return out
+    }
+
+    /// Number of wrapped lines used by the freshness stamp at the current width.
+    var stampLineCount: Int { computedGrid?.stampLineCount ?? 0 }
+
+    /// Active font size of the Net Liquidation hero figure.
+    var heroFontPointSize: CGFloat { computedGrid?.heroSize ?? 32 }
 
     private func measureDetailRows(availableWidth: CGFloat) -> (
         placements: [(item: AccountDetailFigureViewModel, rect: CGRect)],
         rowCount: Int
     ) {
-        let capFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-        let valFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let capFont = Self.detailCaptionFont
+        let valFont = Self.detailValueFont
         var placements: [(item: AccountDetailFigureViewModel, rect: CGRect)] = []
         var cursorX: CGFloat = 0
         var rowIndex = 0
@@ -245,86 +521,54 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         super.layout()
         let padX: CGFloat = 14
         let innerW = max(200, bounds.width - padX * 2)
-        let isCompactWrap = innerW < 760
+        let grid = computeGrid(forWidth: bounds.width)
+        computedGrid = grid
+        computedTileRects = grid.tileRects
+        computedStampRect = grid.stampRect
 
-        computedTileRects.removeAll()
         let tiles = viewModel.tiles
-
-        var yCursor: CGFloat = 0
-        if isCompactWrap {
-            // Docked Peek 3-column wrap (`Q-Peek.src.html` `.pk-dock .pk-tiles`)
-            let cols = 3
-            let colW = floor(innerW / CGFloat(cols))
-            let topPad: CGFloat = 8
-            let meterRow = roomForScenarioOverMeter > 0 ? tiles.firstIndex(where: hasMeter).map { $0 / cols } : nil
-            for (idx, tile) in tiles.enumerated() {
-                let r = idx / cols
-                let c = idx % cols
-                let w = (c == cols - 1) ? (innerW - colW * CGFloat(cols - 1)) : colW
-                let above = (0..<r).reduce(CGFloat(0)) { $0 + wrappedRowHeight($1) + 6 }
-                let rect = CGRect(
-                    x: padX + CGFloat(c) * colW,
-                    y: topPad + above + (meterRow.map { r > $0 } == true ? roomForScenarioOverMeter : 0),
-                    width: w,
-                    height: wrappedRowHeight(r) + (r == meterRow ? roomForScenarioOverMeter : 0)
-                )
-                computedTileRects[tile.id] = rect
-            }
-            let rowsUsed = max(1, (tiles.count + cols - 1) / cols)
-            let stampY = topPad + (0..<rowsUsed).reduce(CGFloat(0)) { $0 + wrappedRowHeight($1) + 6 } + roomForScenarioOverMeter
-            computedStampRect = CGRect(x: padX + 4, y: stampY, width: innerW - 8, height: 14)
-            yCursor = Self.wrappedHeight + roomForScenario + roomForScenarioOverMeter
-        } else {
-            let stampW = Self.stampWidth
-            let tilesAvailW = max(180, innerW - stampW)
-            // What is left beside the padding goes to the tiles by their weight, as in a flex row of the prototype.
-            let weights: [CGFloat] = tiles.enumerated().map { idx, _ in idx == 0 ? 1.25 : 1.0 }
-            let pads: [CGFloat] = tiles.indices.map { idx in
-                let padding = Self.padding(isLeading: idx == 0)
-                return padding.left + padding.right
-            }
-            let unit = max(0, tilesAvailW - pads.reduce(0, +)) / max(1.0, weights.reduce(0, +))
-            let widths = Self.widths(zip(weights, pads).map { $0 * unit + $1 }, needed: tiles.enumerated().map { idx, tile in
-                Self.neededWidth(of: tile, isLeading: idx == 0)
-            })
-            var x = padX
-            for (idx, tile) in tiles.enumerated() {
-                let w = (idx == tiles.count - 1)
-                    ? max(40, padX + tilesAvailW - x)
-                    : PortfolioLook.half(widths[idx])
-                let rect = CGRect(x: x, y: 0, width: w, height: 76)
-                computedTileRects[tile.id] = rect
-                x += w
-            }
-            computedStampRect = CGRect(x: padX + tilesAvailW, y: 0, width: stampW, height: 76)
-            yCursor = 76
-        }
-
-        if let tile = tiles.first(where: hasMeter), let exRect = computedTileRects[.excessLiquidity] {
-            let meterY = contentTop(of: tile, in: exRect) + 16 + Self.figureHeight(of: tile) + 2
-                + (tile.scenarioProjectionText == nil ? 0 : 15)
-            // The bar is at most 90 wide, the word 6 behind it (the meter itself keeps 8).
-            let word = tile.cushionBandWord.map { KeelTypography.measureSingleLine($0, font: KeelTypography.font(.subheadline)).width } ?? 0
-            let padding = Self.padding(isLeading: false)
+        if let tile = tiles.first(where: hasMeter),
+           let exRect = computedTileRects[.excessLiquidity],
+           let exIdx = tiles.firstIndex(where: { $0.id == .excessLiquidity }),
+           let rowIdx = grid.rowByTile[.excessLiquidity],
+           let meterY = grid.rows[rowIdx].subLineY {
+            let word = tile.cushionBandWord.map {
+                KeelTypography.measureSingleLine($0, font: KeelTypography.font(.subheadline, tabularDigits: false)).width
+            } ?? 0
+            let padding = Self.padding(isLeading: exIdx % grid.columns == 0)
             let free = exRect.width - padding.left - padding.right
             let bar = min(90, max(24, free - 6 - word))
-            cushionMeterView.frame = CGRect(x: exRect.minX + padding.left, y: meterY, width: bar + (word > 0 ? 8 + word : 0), height: 16)
+            cushionMeterView.frame = CGRect(
+                x: exRect.minX + padding.left,
+                y: meterY,
+                width: bar + (word > 0 ? 8 + word : 0),
+                height: Self.subLineHeight
+            )
         }
 
-        if let day = computedTileRects[.dayPnL], onMakeCard != nil, let tile = tiles.first(where: { $0.id == .dayPnL }) {
-            // Right behind the figure and its percentage, on their line (`.cd-day`).
-            let isLeading = isCompactWrap && tiles.firstIndex { $0.id == .dayPnL }.map { $0 % 3 == 0 } == true
-            let figure = KeelTypography.measureSingleLine(tile.formattedValue, font: Self.figureFont(isHero: tile.isHero)).width
-            let side = tile.subtitle.map { $0.isEmpty ? 0 : 6 + KeelTypography.measureSingleLine($0, font: Self.subtitleFont).width } ?? 0
-            let x = day.minX + Self.padding(isLeading: isLeading).left + figure + side + 4
+        if let day = computedTileRects[.dayPnL],
+           onMakeCard != nil,
+           let tile = tiles.first(where: { $0.id == .dayPnL }),
+           let dayIdx = tiles.firstIndex(where: { $0.id == .dayPnL }),
+           let rowIdx = grid.rowByTile[.dayPnL] {
+            let isLeading = dayIdx % grid.columns == 0
+            let row = grid.rows[rowIdx]
+            let font = Self.figureFont(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let boxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let figY = KeelTypography.boxMinY(forBaseline: row.figureBaselineY, boxHeight: boxH, font: font)
+            let figureW = Self.measureFigure(tile.formattedValue, isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let x = day.minX + Self.padding(isLeading: isLeading).left + figureW + 6
             makeCardButton.frame = CGRect(
-                x: min(x, day.maxX - 18), y: contentTop(of: tile, in: day) + 16 + 1, width: 20, height: 20
+                x: min(x, day.maxX - 20),
+                y: (figY + (boxH - 20) * 0.5).rounded(),
+                width: 20,
+                height: 20
             )
         }
         showMakeCardButton()
 
         // Detail figures row(s)
-        let detailStartY = yCursor + 4
+        let detailStartY = grid.tilesHeight + 2
         if viewModel.isDetailsExpanded {
             let measured = measureDetailRows(availableWidth: innerW)
             computedDetailItemsLayout = measured.placements.map { entry in
@@ -333,10 +577,8 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
                     entry.rect.offsetBy(dx: padX, dy: detailStartY)
                 )
             }
-            yCursor = detailStartY + CGFloat(max(1, measured.rowCount)) * Self.detailStep - 2 + 8
         } else {
             computedDetailItemsLayout = []
-            yCursor = detailStartY + 18
         }
     }
 
@@ -443,14 +685,16 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         theme.background.setFill()
         bounds.fill()
 
-        let isCompactWrap = (bounds.width - 28) < 760
+        let grid = computedGrid ?? computeGrid(forWidth: bounds.width)
         let capFont = KeelTypography.font(.subheadline, tabularDigits: false)
-        let scenFont = KeelTypography.systemFont(ofSize: 12, weight: .medium, tabularDigits: true)
+        let scenFont = KeelTypography.figures(ofSize: 12, weight: .medium)
         let subFont = Self.subtitleFont
 
         for (idx, tile) in viewModel.tiles.enumerated() {
-            guard let rect = computedTileRects[tile.id] else { continue }
-            let isLeadingColumn = isCompactWrap ? (idx % 3 == 0) : (idx == 0)
+            guard let rect = computedTileRects[tile.id],
+                  let rowIdx = grid.rowByTile[tile.id] else { continue }
+            let row = grid.rows[rowIdx]
+            let isLeadingColumn = (idx % grid.columns == 0)
 
             let isActivePopoverAnchor = viewModel.marginOutlook.isOpen && tile.id == .excessLiquidity
             if hoveredTileId == tile.id || isActivePopoverAnchor {
@@ -466,49 +710,47 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             let innerX = rect.minX + leadPad
             let innerW = max(0, rect.width - leadPad - 8)
 
-            let figFont = Self.figureFont(isHero: tile.isHero)
-            let figLineH = Self.figureHeight(of: tile)
-            var y = contentTop(of: tile, in: rect)
+            // 1. Common caption line for this row
             KeelTypography.drawSingleLine(
                 tile.caption,
-                in: CGRect(x: innerX, y: y, width: innerW, height: 14),
+                in: CGRect(x: innerX, y: row.captionY, width: innerW, height: Self.captionHeight),
                 font: capFont,
                 color: theme.muted,
                 alignment: .left
             )
-            y += 16
 
+            // 2. Common baseline for every figure in this row (hero total and secondary tiles alike)
+            let figFont = Self.figureFont(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let figBoxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let figMinY = KeelTypography.boxMinY(forBaseline: row.figureBaselineY, boxHeight: figBoxH, font: figFont)
             let figColor = resolvedValueColor(for: tile.valueTone, isDimmed: tile.isDimmedWhenFrozen)
-            let figW = KeelTypography.measureSingleLine(tile.formattedValue, font: figFont).width
+            let kern = tile.isHero ? Self.heroLetterSpacing(for: grid.heroSize) : 0
             KeelTypography.drawSingleLine(
                 tile.formattedValue,
-                in: CGRect(x: innerX, y: y, width: min(innerW, figW + 4), height: figLineH),
+                in: CGRect(x: innerX, y: figMinY, width: innerW, height: figBoxH),
                 font: figFont,
                 color: figColor,
-                alignment: .left
+                alignment: .left,
+                letterSpacing: kern
             )
 
-            if let sub = tile.subtitle, !sub.isEmpty {
-                // Only the figure is dimmed without a connection (`.ac-dim`), as in the prototype.
+            // 3. Common sub-line below figures (Day P&L percentage stands on the same line as Excess Liquidity's meter)
+            if let sub = tile.subtitle, !sub.isEmpty, let subY = row.subLineY {
                 let subColor = resolvedValueColor(for: tile.subtitleTone, isDimmed: false)
-                let subX = innerX + figW + 6
-                // A part of a percentage is a wrong percentage: it is shown whole or not at all.
-                if KeelTypography.fits(sub, font: subFont, width: innerX + innerW - subX) {
-                    KeelTypography.drawSingleLine(
-                        sub,
-                        in: CGRect(x: subX, y: y + (tile.isHero ? 5 : 3), width: max(0, innerX + innerW - subX), height: 16),
-                        font: subFont,
-                        color: subColor,
-                        alignment: .left
-                    )
-                }
+                KeelTypography.drawSingleLine(
+                    sub,
+                    in: CGRect(x: innerX, y: subY, width: innerW, height: Self.subLineHeight),
+                    font: subFont,
+                    color: subColor,
+                    alignment: .left
+                )
             }
-            y += figLineH
 
-            if let scen = tile.scenarioProjectionText, !scen.isEmpty {
+            // 4. Optional What-If scenario projection line below the sub-line
+            if let scen = tile.scenarioProjectionText, !scen.isEmpty, let scenY = row.scenarioY {
                 KeelTypography.drawSingleLine(
                     scen,
-                    in: CGRect(x: innerX, y: y, width: innerW, height: 15),
+                    in: CGRect(x: innerX, y: scenY, width: innerW, height: Self.scenarioHeight),
                     font: scenFont,
                     color: theme.accent,
                     alignment: .left
@@ -516,34 +758,22 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             }
         }
 
-        // Trailing `as of` freshness stamp
-        if computedStampRect.width > 20 {
+        // Full-width `as of` freshness stamp directly below the tiles (2 lines at most)
+        if computedStampRect.width > 20, !viewModel.freshnessStamp.isEmpty {
             let stampColor = viewModel.isFrozen ? theme.warning : theme.muted
-            if isCompactWrap {
-                KeelTypography.drawSingleLine(
-                    viewModel.freshnessStamp,
-                    in: computedStampRect,
-                    font: capFont,
-                    color: stampColor,
-                    alignment: .left
-                )
-            } else {
-                // In the middle of the height, and its line is as high as its words.
-                let width = max(0, computedStampRect.width - 12.5)
-                let height = min(computedStampRect.height, PortfolioLook.wrappedHeight(viewModel.freshnessStamp, style: .subheadline, width: width))
-                let text = CGRect(
-                    x: computedStampRect.minX + 12.5, y: PortfolioLook.half(computedStampRect.midY - height * 0.5), width: width, height: height
-                )
-                theme.line.setFill()
-                CGRect(x: computedStampRect.minX, y: text.minY, width: 0.5, height: height).fill()
-                KeelTypography.drawWrapped(viewModel.freshnessStamp, in: text, style: .subheadline, color: stampColor, alignment: .left)
-            }
+            KeelTypography.drawWrapped(
+                viewModel.freshnessStamp,
+                in: computedStampRect,
+                style: .subheadline,
+                color: stampColor,
+                alignment: .left
+            )
         }
 
         // Collapsible 7 detail figures (`Cash (margin loan)`, `Stock value`, `Option value`, `Initial margin`, `Maintenance margin`, `Leverage`, `Accrued dividends`)
         if viewModel.isDetailsExpanded {
-            let detCapFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-            let detValFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+            let detCapFont = Self.detailCaptionFont
+            let detValFont = Self.detailValueFont
             for (item, rect) in computedDetailItemsLayout {
                 let capW = KeelTypography.measureSingleLine(item.caption, font: detCapFont).width
                 KeelTypography.drawSingleLine(

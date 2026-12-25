@@ -712,15 +712,11 @@ struct GlassAllA142UITests {
             #expect(l && r && t && b, "\(mode) \(name) clipped focus ring: L=\(l) R=\(r) T=\(t) B=\(b)")
         }
 
-        // Check all 3 text sizes adjust intrinsic widths cleanly without NaN or zero height
-        for step in [CGFloat(-1), 0, 3] {
-            KeelTypography.$textSizeScope.withValue(KeelTextSizeScope(step: step)) {
-                for v in [std, plain, pri, seg, pop, pull, chip] as [NSView] {
-                    v.measureTextsAgain()
-                    let s = v.intrinsicContentSize
-                    #expect(s.width > 0 && s.height > 0 && s.width.isFinite && s.height.isFinite)
-                }
-            }
+        // Check intrinsic sizes are valid without NaN or zero height
+        for v in [std, plain, pri, seg, pop, pull, chip] as [NSView] {
+            v.invalidateIntrinsicContentSize()
+            let s = v.intrinsicContentSize
+            #expect(s.width > 0 && s.height > 0 && s.width.isFinite && s.height.isFinite)
         }
     }
 }

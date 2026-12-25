@@ -161,8 +161,8 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
         .symbol, .quantity, .averageCost, .dilutedCost, .last, .dayPnL, .unrealized, .marketValue, .percentOfNetLiq, .earnings
     ]
 
-    /// Which of them stay away when there is no room for all, the first one first.
-    public static let firstToLeave: [PortfolioColumnId] = [.earnings, .dilutedCost]
+    /// Which of them stay away when there is no room for all, the first one first (`A150` / `TEXT-SIZES.md` §6).
+    public static let firstToLeave: [PortfolioColumnId] = [.earnings, .percentOfNetLiq, .marketValue, .dilutedCost]
 
     /// Maximum width in points permitted when dragging a column's right edge (`FEATURE-SPEC.md` §2).
     public static let maxColumnWidth: Double = 640
@@ -171,8 +171,8 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
     /// The English name, as the notes of the app are written.
     public var label: String { traits.label }
     public var group: PortfolioColumnGroup { traits.group }
-    /// Default (and minimum) column width in points.
-    public var defaultWidth: Double { traits.width }
+    /// Default (and minimum) column width in points (`1.16×` wider on figure columns for Menlo, `A150`).
+    public var defaultWidth: Double { isNumeric ? (traits.width * 1.16).rounded() : traits.width }
     /// Symbol is permanently pinned first (`FEATURE-SPEC.md` §2).
     public var isPinnedFirst: Bool { self == .symbol }
     /// Figures stand at the right of their column, words at the left.
@@ -232,7 +232,7 @@ public enum PortfolioColumnId: String, Sendable, Hashable, Codable, CaseIterable
     private static let table = Dictionary(uniqueKeysWithValues: list.map { ($0.column, $0) })
     private static let list: [Traits] = [
         // Position
-        .init(.symbol, .position, "Symbol", 150, [.text]),
+        .init(.symbol, .position, "Symbol", 176, [.text]),
         .init(.name, .position, "Name", 170, [.text]),
         .init(.type, .position, "Type", 60, [.text]),
         .init(.quantity, .position, "Position", 60),

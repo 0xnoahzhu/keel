@@ -204,20 +204,15 @@ public enum SnapshotHarness {
         _ snapshotCase: SnapshotCase,
         outputDirectory: URL,
         language: AppLanguageChoice = .english,
-        textSize: TextSizeChoice = .default,
         scale: CGFloat = 2.0
     ) async throws -> SnapshotRunRecord {
-        // A picture keeps its text size to itself: others may be drawn in between.
-        try await KeelTypography.$textSizeScope.withValue(KeelTextSizeScope()) {
-            try await render(snapshotCase, outputDirectory: outputDirectory, language: language, textSize: textSize, scale: scale)
-        }
+        try await render(snapshotCase, outputDirectory: outputDirectory, language: language, scale: scale)
     }
 
     private static func render(
         _ snapshotCase: SnapshotCase,
         outputDirectory: URL,
         language: AppLanguageChoice,
-        textSize: TextSizeChoice,
         scale: CGFloat
     ) async throws -> SnapshotRunRecord {
         OffscreenRenderer.prepareHeadlessApplication()
@@ -228,7 +223,7 @@ public enum SnapshotHarness {
             broker: broker,
             simulationControl: snapshotCase.isLikeGateway ? nil : broker,
             clock: clock,
-            initialSettings: KeelSettings(language: language, textSize: textSize),
+            initialSettings: KeelSettings(language: language),
             firstStart: snapshotCase.hasDemoContent ? DemoContent.sampleDay : .empty,
             waitsForFirstAnswers: true,
             keepsMarketsApart: snapshotCase.keepsMarketsApart,

@@ -49,7 +49,7 @@ struct UsingTheWindowTests {
             await user.press(.space)
             #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
             #expect(await user.nowMisses(list))
-            #expect(pageWidth() >= 420)
+            #expect(pageWidth() >= 380)
             #expect(user.store.settings.showSidebar)
 
             // All tabs of Portfolio stand whole in what is left.
@@ -115,9 +115,9 @@ struct UsingTheWindowTests {
         }
     }
 
-    @Test("N95: with large text the lines under the order book are whole", arguments: [AppLanguageChoice.english, .simplifiedChinese], [900, 878, 840])
+    @Test("N95: the lines under the order book are whole", arguments: [AppLanguageChoice.english, .simplifiedChinese], [900, 878, 840])
     func linesUnderTheBook(language: AppLanguageChoice, height: Int) async throws {
-        try await AppUser.opensKeel(height: CGFloat(height), settings: KeelSettings(language: language, textSize: .large)) { user in
+        try await AppUser.opensKeel(height: CGFloat(height), settings: KeelSettings(language: language)) { user in
             await user.press("2", .command)
             #expect(await user.nowSees(.kind(OrderBookPaneView.self)))
             let book = try #require(try await user.finds(.kind(OrderBookPaneView.self)).view as? OrderBookPaneView)
@@ -284,7 +284,8 @@ struct UsingTheWindowTests {
             try await user.click(.named("Change %", in: ListPaneView.self))
             #expect(user.listSort == .init(column: .changePercent, order: .descending))
             #expect(user.listFigures(2) == user.listFigures(2).sorted(by: >))
-            try await user.click(user.inListPane(224, 47))
+            let chgPctX = try #require(user.controller.sidebarViewController.listPaneView.columnHeaderFrames.last?.midX)
+            try await user.click(user.inListPane(chgPctX, 47))
             #expect(user.listSort == .init(column: .changePercent, order: .ascending))
             #expect(user.listFigures(2) == user.listFigures(2).sorted(by: <))
         }
@@ -321,7 +322,10 @@ struct UsingTheWindowTests {
     @Test("S25: however short the press is, the head that was pressed sorts")
     func shortPressSortsByThisHead() async throws {
         try await AppUser.opensKeel { user in
-            for (column, x) in [(ListPaneView.SortColumn.last, CGFloat(120)), (.change, 172), (.changePercent, 224), (.last, 120)] {
+            let frames = user.controller.sidebarViewController.listPaneView.columnHeaderFrames
+            try #require(frames.count == 4)
+            let lastX = frames[1].midX, chgX = frames[2].midX, chgPctX = frames[3].midX
+            for (column, x) in [(ListPaneView.SortColumn.last, lastX), (.change, chgX), (.changePercent, chgPctX), (.last, lastX)] {
                 user.tapsWithoutATurn(user.placeInList(x, AppUser.headsOfList))
                 #expect(user.listSort?.column == column, "\(column), before the disk has answered")
                 await user.settle()
@@ -517,32 +521,9 @@ struct UsingTheWindowTests {
         }
     }
 
-    @Test("A5: a text size that is chosen while Keel is open gives the window that opens with this size", arguments: [TextSizeChoice.large, .small])
-    func textSizeAtOnce(size: TextSizeChoice) async throws {
-        var changed: [String: CGSize] = [:]
-        var before: [String: CGSize] = [:]
-        try await AppUser.opensKeel { user in
-            before = user.drawnSizes()
-            try await user.store.changeSetting(.textSize(size))
-            await user.settle()
-            changed = user.drawnSizes()
-        }
-        var settings = KeelSettings()
-        settings.textSize = size
-        try await AppUser.opensKeel(settings: settings) { user in
-            let opened = user.drawnSizes()
-            let both = Set(opened.keys).intersection(changed.keys)
-            #expect(both.count > 60)
-            #expect(both.filter { opened[$0] != changed[$0] }.isEmpty)
-            let resized = both.filter { before[$0] != nil && before[$0] != changed[$0] }
-            #expect(resized.count > both.count / 2, "only \(resized.count) of \(both.count) texts have another size")
-        }
-    }
-
-    @Test("A5: with large texts no figure of the account and no row of the positions is cut off", arguments: [1440.0, 1280.0])
+    @Test("A5: no figure of the account and no row of the positions is cut off", arguments: [1440.0, 1280.0])
     func largeTextIsWhole(width: Double) async throws {
-        var settings = KeelSettings()
-        settings.textSize = .large
+        let settings = KeelSettings()
         try await AppUser.opensKeel(width: width, settings: settings) { user in
             let cut = user.drawnTexts().filter(\.isCutOff).map(\.text)
             #expect(cut.isEmpty)
@@ -668,7 +649,7 @@ struct UsingTheWindowTests {
         }
     }
 
-    @Test("S23: in a list longer than the sidebar every column and its head end beside the scroll bar", arguments: [264, 212])
+    @Test("S23: in a list longer than the sidebar every column and its head end beside the scroll bar", arguments: [WatchlistColumnLayout.defaultSidebarWidth, WatchlistColumnLayout.minSidebarWidth])
     func longListBesideScrollBar(width: Int) async throws {
         try await AppUser.opensKeel { user in
             user.controller.setSidebarWidth(CGFloat(width))
@@ -682,7 +663,7 @@ struct UsingTheWindowTests {
             #expect(scroll.documentView?.frame.width == scroll.contentSize.width)
             let last = try #require(list.columnHeaderFrames.last)
             #expect(last.maxX <= scroll.contentSize.width)
-            #expect(list.columnHeaderFrames.count == (width == 264 ? 4 : 3))
+            #expect(list.columnHeaderFrames.count == (width == WatchlistColumnLayout.defaultSidebarWidth ? 4 : 3))
         }
     }
 }

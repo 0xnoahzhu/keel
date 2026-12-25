@@ -54,8 +54,8 @@ public final class KeelSheetOverlayView: KeelGroundView, KeelThemeable {
     private let headPaint = KeelPaintView()
     private var hasToOpen = false
 
-    /// A sheet with a title or buttons of its own: 20 above the title, 20 around the buttons, no lines.
-    private static let headHeight: CGFloat = 48
+    /// A sheet with a title or buttons of its own: title centered in a 52 pt head, 20 around the buttons, no lines.
+    private static let headHeight: CGFloat = KeelPanelCloseButton.headHeight
     private static let footHeight: CGFloat = 20 + KeelMetrics.controlHeightMedium + 20
 
     public init(
@@ -221,10 +221,11 @@ public final class KeelSheetOverlayView: KeelGroundView, KeelThemeable {
 
     private func drawTitle() {
         guard let sheetTitle, !sheetTitle.isEmpty else { return }
+        let titleH = KeelTextStyle.title2.lineHeight
         KeelTypography.drawSingleLine(
             sheetTitle,
-            in: CGRect(x: 20, y: 20, width: max(0, headPaint.bounds.width - 40), height: 16),
-            font: KeelTypography.font(.headline),
+            in: CGRect(x: 20, y: (Self.headHeight - titleH) * 0.5, width: max(0, headPaint.bounds.width - 40), height: titleH),
+            font: KeelTypography.font(.title2, tabularDigits: false),
             color: theme.text,
             alignment: .left
         )

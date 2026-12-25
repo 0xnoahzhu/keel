@@ -435,15 +435,22 @@ struct CostAuditA138Tests {
             await user.settle()
             Self.flushWindowLayoutAndDisplay(user.window)
 
-            // Now change text size (affects AccountSummaryView & WhatIf preferredHeight without flipping isDetailsExpanded/whatIf.isOpen).
-            let beforeSummaryH = pf.accountSummaryView.frame.height
-            try await user.store.changeSetting(.textSize(.large))
+            // The head stands at a height that is no longer its own; no flag of the structure says so, only the next quote.
+            let rightH = pf.accountSummaryView.frame.height
+            pf.accountSummaryView.frame.size.height = rightH - 24
+            let nvda = try #require(user.store.knownContract(forSymbol: "NVDA"))
+            let basePx = user.store.quote(for: nvda)?.last ?? 185.0
+            user.broker.publishForTests([
+                .quoteUpdated(contractId: nvda.id, quote: Quote(symbol: "NVDA", last: basePx + 0.25, bid: basePx + 0.24, ask: basePx + 0.26, previousClose: 180.0, lastTradeTimestamp: user.clock.now))
+            ])
+            await user.store.flushBrokerEvents(cycles: 2)
+            pf.syncFromStore()
             await user.settle()
             Self.flushWindowLayoutAndDisplay(user.window)
 
             let expectedH = pf.accountSummaryView.preferredHeight(forWidth: pf.view.bounds.width)
-            #expect(abs(pf.accountSummaryView.frame.height - expectedH) <= 1.0, "AccountSummaryView frame height \(pf.accountSummaryView.frame.height) must match preferredHeight \(expectedH) after text size change")
-            #expect(pf.accountSummaryView.frame.height > beforeSummaryH)
+            #expect(abs(pf.accountSummaryView.frame.height - expectedH) <= 1.0, "AccountSummaryView frame height \(pf.accountSummaryView.frame.height) must match preferredHeight \(expectedH) after the next quote")
+            #expect(pf.accountSummaryView.frame.height == rightH)
         }
     }
 

@@ -18,9 +18,9 @@ final class NotificationReaderView: AlertsSurfaceView {
 
     private(set) var reader: NotificationReader?
 
-    private let glyph: NotificationGlyphView
-    private let kindLabel: AlertsTextView
-    private let actionTag: KeelTagView
+    let glyph: NotificationGlyphView
+    let kindLabel: AlertsTextView
+    let actionTag: KeelTagView
     let whenLink: AlertsLinkView
     let titleLabel: AlertsTextView
     let textLabel: AlertsTextView
@@ -52,9 +52,10 @@ final class NotificationReaderView: AlertsSurfaceView {
         quote = NotificationQuoteView(style: .quote, theme: theme)
         guidance = NotificationQuoteView(style: .guidance, theme: theme)
         readButton = KeelButton(title: "", size: .small, theme: theme)
-        deleteButton = KeelIconButton(symbolName: "trash", accessibilityTitle: "", sizeStyle: .compact20, isBordered: true, theme: theme)
+        deleteButton = KeelIconButton(symbolName: "trash", accessibilityTitle: "", sizeStyle: .regular24, isBordered: true, theme: theme)
         deleteButton.isDestructive = true
         levelField = KeelTextField(alignment: .right, theme: theme)
+        levelField.usesFiguresFont = true
         saveLevelButton = KeelButton(title: "", role: .primary, theme: theme)
         cancelLevelButton = KeelButton(title: "", theme: theme)
         sparkline = NotificationSparklineView(theme: theme)
@@ -194,19 +195,40 @@ final class NotificationReaderView: AlertsSurfaceView {
             return top + 100
         }
 
-        // Kind, tag and time stand on one line.
+        // Kind, tag and time stand on one line when there is room; otherwise time moves onto its own line below.
         let middle = top + 12
         place(glyph, CGRect(x: left, y: top, width: 24, height: 24))
         var x = left + 24 + 8
-        place(kindLabel, CGRect(x: x, y: middle - 8, width: kindLabel.fittingWidth, height: 16))
-        x += kindLabel.fittingWidth + 8
+        let kindWidth = min(kindLabel.fittingWidth, max(0, left + inner - x))
+        place(kindLabel, CGRect(x: x, y: middle - 8, width: kindWidth, height: 16))
+        var leftEnd = x + kindWidth
+        var headBottom = top + 24
+        var tagWrapped = false
         if !actionTag.isHidden {
             let size = actionTag.intrinsicContentSize
-            place(actionTag, CGRect(x: x, y: (middle - size.height * 0.5).rounded(), width: size.width, height: size.height))
+            let tagX = leftEnd + 8
+            if tagX + size.width <= left + inner {
+                place(actionTag, CGRect(x: tagX, y: (middle - size.height * 0.5).rounded(), width: size.width, height: size.height))
+                leftEnd = tagX + size.width
+            } else {
+                let tagW = min(size.width, inner)
+                let wrapX = left + 32 + tagW <= left + inner ? left + 32 : left
+                place(actionTag, CGRect(x: wrapX, y: headBottom + 4, width: tagW, height: size.height))
+                headBottom += 4 + size.height
+                tagWrapped = true
+            }
         }
         let whenSize = whenLink.intrinsicContentSize
-        place(whenLink, CGRect(x: left + inner - whenSize.width, y: middle - 10, width: whenSize.width, height: 20))
-        top += 24 + Self.gap + 2
+        let whenWidth = min(whenSize.width, inner)
+        let whenX = left + inner - whenWidth
+        if !tagWrapped, leftEnd + 8 <= whenX {
+            place(whenLink, CGRect(x: whenX, y: middle - 10, width: whenWidth, height: 20))
+            top = headBottom + Self.gap + 2
+        } else {
+            let line2X = left + 32 + whenWidth <= left + inner ? left + 32 : left
+            place(whenLink, CGRect(x: line2X, y: headBottom + 2, width: min(whenWidth, max(0, left + inner - line2X)), height: 20))
+            top = headBottom + 2 + 20 + Self.gap
+        }
 
         func block(_ view: NSView, height: CGFloat, above: CGFloat = 0) {
             guard !view.isHidden, height > 0 else { return }
@@ -223,7 +245,7 @@ final class NotificationReaderView: AlertsSurfaceView {
             let levelH = KeelMetrics.controlHeightMedium
             x = left
             for (view, viewWidth) in [
-                (levelField as NSView, CGFloat(108)),
+                (levelField as NSView, CGFloat(122)),
                 (saveLevelButton as NSView, saveLevelButton.intrinsicContentSize.width),
                 (cancelLevelButton as NSView, cancelLevelButton.intrinsicContentSize.width)
             ] {
@@ -244,7 +266,7 @@ final class NotificationReaderView: AlertsSurfaceView {
     /// The buttons wrap into another line in a narrow column; read and delete stay at the trailing end of the last one.
     private func arrangeButtons(left: CGFloat, width: CGFloat, top: CGFloat, place: (NSView, CGRect) -> Void) -> CGFloat {
         let gap: CGFloat = 8
-        let rowHeight: CGFloat = 24
+        let rowHeight: CGFloat = KeelMetrics.controlHeightMedium
         var x: CGFloat = 0
         var y: CGFloat = 0
         for button in actionButtons {
@@ -378,7 +400,7 @@ final class NotificationFactsView: AlertsSurfaceView {
     private func rowHeights(forWidth width: CGFloat) -> [CGFloat] {
         let columns = columns(forWidth: width)
         return zip(labels, values).map { label, value in
-            max(28, 8 + max(label.height(forWidth: columns.label), value.height(forWidth: columns.value)))
+            max(KeelMetrics.tableRowHeight, 8 + max(label.height(forWidth: columns.label), value.height(forWidth: columns.value)))
         }
     }
 
@@ -433,7 +455,7 @@ final class NotificationTimelineView: AlertsSurfaceView {
             guard steps != oldValue else { return }
             (times + texts).forEach { $0.removeFromSuperview() }
             times = steps.map { step in
-                let label = AlertsTextView(size: 12, lineHeight: 16, ink: .muted, theme: theme)
+                let label = AlertsTextView(size: 12, lineHeight: 16, ink: .muted, usesFiguresFont: true, theme: theme)
                 label.text = step.timeText
                 return label
             }

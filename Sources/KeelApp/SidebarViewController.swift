@@ -394,9 +394,9 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
         var badgeReserve: CGFloat = 10
         if item.badgeCount > 0 {
             let countText = "\(item.badgeCount)"
-            let bFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true)
-            let bW = max(16, ceil(KeelTypography.measureSingleLine(countText, font: bFont).width + 10))
-            let bH: CGFloat = 16
+            let bFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+            let bH = KeelMetrics.controlHeightMini
+            let bW = max(bH, ceil(KeelTypography.measureSingleLine(countText, font: bFont).width + 10))
             let bX = rect.maxX - 10 - bW
             let bRect = CGRect(x: bX, y: rect.midY - bH * 0.5, width: bW, height: bH)
             KeelDrawing.fillRoundedRect(bRect, radius: bH * 0.5, color: theme.controlFill)
@@ -404,11 +404,7 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
             badgeReserve = 10 + bW + 8
         }
 
-        let titleFont = KeelTypography.systemFont(
-            ofSize: 13,
-            weight: item.isSelected ? .semibold : .regular,
-            tabularDigits: false
-        )
+        let titleFont = KeelTypography.font(.title3, emphasized: item.isSelected, tabularDigits: false)
         let titleX: CGFloat = 36.5
         let titleW = max(0, rect.width - 36.5 - badgeReserve)
         let titleRect = CGRect(x: titleX, y: 0, width: titleW, height: rect.height)

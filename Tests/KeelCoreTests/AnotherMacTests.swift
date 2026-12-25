@@ -445,7 +445,8 @@ struct AnotherMacTests {
         try await onTwoMacs { one, two in
             for mac in [one, two] {
                 _ = try await mac.store.settingsStore.setTheme(mac === one ? .dark : .light)
-                _ = try await mac.store.settingsStore.setTextSize(mac === one ? .small : .large)
+                if mac === two { _ = try await mac.store.settingsStore.setRiseAndFall(.redUp) }
+                _ = try await mac.store.settingsStore.setRiseAndFall(mac === one ? .redUp : .greenUp)
                 two.clock.advance(by: .seconds(600))
             }
             #expect(try row("settings", try await two.takeIn(try await one.export())).text == "Appearance was changed on both Macs: the one here is newer and stays.")

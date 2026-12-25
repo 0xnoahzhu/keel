@@ -461,7 +461,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let subtitleW = KeelTypography.measureSingleLine(least, font: subFont).width + 2
         let accountW = max(0, accountSize.width - 5)
         let titleW = KeelTypography.measureSingleLine(
-            currentStatus.pageTitle, font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
+            currentStatus.pageTitle, font: KeelTypography.font(.title2, tabularDigits: false)
         ).width + 2
         var searchFrame = Self.searchFrame(
             contentStart: sideVisible ? sidebarWidth : 0,
@@ -493,12 +493,12 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
 
         // 4. The texts of the title, up to the field
         let titleMaxX = max(titleStartX, searchFrame.minX - 12)
-        let titleFrame = CGRect(x: titleStartX, y: 9.5, width: max(0, titleMaxX - titleStartX), height: 17)
+        let titleFrame = CGRect(x: titleStartX, y: 6, width: max(0, titleMaxX - titleStartX), height: KeelTextStyle.title2.lineHeight)
         // The text begins under the title; the room around it lights up under the pointer.
-        let accountFrame = CGRect(x: titleStartX - 5, y: 24, width: accountSize.width, height: accountSize.height)
+        let accountFrame = CGRect(x: titleStartX - 5, y: 28, width: accountSize.width, height: accountSize.height)
         // As long as no account was ever named the hours stand there alone, without a gap before them.
         let subX = accountSize.width > 0 ? accountFrame.maxX : titleStartX
-        let subtitleFrame = CGRect(x: subX, y: 26, width: max(0, titleMaxX - subX), height: 16)
+        let subtitleFrame = CGRect(x: subX, y: 29, width: max(0, titleMaxX - subX), height: 16)
 
         return ToolbarLayoutMetrics(
             sidebarToggleFrame: sidebarToggleFrame,
@@ -607,7 +607,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         KeelTypography.drawSingleLine(
             currentStatus.pageTitle,
             in: titleTextFrame,
-            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
+            font: KeelTypography.font(.title2, tabularDigits: false),
             color: titleColor,
             alignment: .left
         )

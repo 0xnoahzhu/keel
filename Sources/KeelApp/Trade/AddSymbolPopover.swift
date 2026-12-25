@@ -39,7 +39,7 @@ public struct AddSymbolCandidateDisplayItem: Sendable, Hashable, Identifiable {
 @MainActor
 public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
     public static let preferredWidth: CGFloat = 300
-    public static let rowHeight: CGFloat = 28
+    public static let rowHeight: CGFloat = KeelMetrics.tableRowHeight
 
     public let store: KeelStore
 

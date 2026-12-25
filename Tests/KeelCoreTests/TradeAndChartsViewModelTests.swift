@@ -22,9 +22,9 @@ struct TradeAndChartsViewModelTests {
         let initial = await store.watchlistViewModel()
         #expect(initial.listId == "mine")
         #expect(initial.columnHeaders.map(\.id) == [.symbol, .last, .change, .changePercent])
-        #expect(initial.columnHeaders.first(where: { $0.id == .last })?.width == 60)
-        #expect(initial.columnHeaders.first(where: { $0.id == .change })?.width == 50)
-        #expect(initial.columnHeaders.first(where: { $0.id == .changePercent })?.width == 54)
+        #expect(initial.columnHeaders.first(where: { $0.id == .last })?.width == 66)
+        #expect(initial.columnHeaders.first(where: { $0.id == .change })?.width == 54)
+        #expect(initial.columnHeaders.first(where: { $0.id == .changePercent })?.width == 60)
         #expect((initial.columnHeaders.first(where: { $0.id == .symbol })?.width ?? 0) >= 72)
 
         // Manage Lists sheet has no New List button (`ANSWERS.md`).
@@ -154,8 +154,8 @@ struct TradeAndChartsViewModelTests {
         let scannerWarn = store.undoSnapshot.note(for: .lists)?.text ?? ""
         #expect(scannerWarn == "IB\u{2019}s scanner ranks Most active: its order cannot be changed.")
 
-        // Narrow sidebar (< 248 pt): omits `Chg` normally, or omits `Chg %` when `Chg`/`scannerFigure` sorts the list!
-        store.setWatchlistSidebarWidth(224)
+        // Narrow sidebar (< 276 pt): omits `Chg` normally, or omits `Chg %` when `Chg`/`scannerFigure` sorts the list!
+        store.setWatchlistSidebarWidth(WatchlistColumnLayout.minSidebarWidth)
         let narrowDefault = await store.watchlistViewModel()
         #expect(narrowDefault.resolvedColumnLayout.omittedColumn == .change)
         #expect(narrowDefault.columnHeaders.map(\.id) == [.symbol, .last, .changePercent])
@@ -164,7 +164,7 @@ struct TradeAndChartsViewModelTests {
         let narrowSortedByFig = await store.watchlistViewModel()
         #expect(narrowSortedByFig.resolvedColumnLayout.omittedColumn == .changePercent)
         #expect(narrowSortedByFig.columnHeaders.map(\.id) == [.symbol, .last, .change])
-        store.setWatchlistSidebarWidth(264)
+        store.setWatchlistSidebarWidth(WatchlistColumnLayout.defaultSidebarWidth)
 
         // Hidden lists keep their places when visible lists are reordered.
         await store.setWatchlistHidden(id: "macro", isHidden: true)

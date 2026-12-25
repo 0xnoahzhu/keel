@@ -111,8 +111,8 @@ struct AppShellAndSnapshotTests {
         #expect(!winCtrl.peekContainerController.view.isHidden)
         let peekFrame = winCtrl.peekContainerController.view.frame
         let pageWidth = winCtrl.portfolioPageViewController.view.frame.width
-        #expect(peekFrame.width == 520)
-        #expect(264 + pageWidth <= peekFrame.minX)
+        #expect(peekFrame.width == 560)
+        #expect(296 + pageWidth <= peekFrame.minX)
         _ = await store.dispatchCommand(.quickLook)
         #expect(winCtrl.peekContainerController.view.isHidden)
 
@@ -183,15 +183,15 @@ struct AppShellAndSnapshotTests {
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
 
         let listPane = winCtrl.sidebarViewController.listPaneView
-        #expect(winCtrl.sidebarWidth == 264)
+        #expect(winCtrl.sidebarWidth == KeelMetrics.sidebarDefaultWidth)
         #expect(listPane.visibleColumns == [.symbol, .last, .change, .changePercent])
 
-        // Clamp below 212 -> 212 pt; narrower than 248 pt omits `Chg` (`ANSWERS.md`).
+        // Clamp below sidebarMinWidth -> sidebarMinWidth; narrower than narrowOmitThreshold omits `Chg` (`ANSWERS.md`).
         winCtrl.setSidebarWidth(160)
-        #expect(winCtrl.sidebarWidth == 212)
+        #expect(winCtrl.sidebarWidth == KeelMetrics.sidebarMinWidth)
         #expect(listPane.visibleColumns == [.symbol, .last, .changePercent])
 
-        // While sorted by `Chg`, narrow `< 248 pt` omits `Chg %` instead so the sorting column always stays visible (`ANSWERS.md`).
+        // While sorted by `Chg`, narrow omits `Chg %` instead so the sorting column always stays visible (`ANSWERS.md`).
         listPane.cycleSort(on: .change)
         #expect(listPane.sortStateByListId[listPane.activeList.id]?.order == .descending)
         #expect(listPane.visibleColumns == [.symbol, .last, .change])
@@ -202,9 +202,9 @@ struct AppShellAndSnapshotTests {
         listPane.cycleSort(on: .change)
         #expect(listPane.sortStateByListId[listPane.activeList.id] == nil)
 
-        // Clamp above 340 -> 340 pt.
+        // Clamp above sidebarMaxWidth -> sidebarMaxWidth.
         winCtrl.setSidebarWidth(480)
-        #expect(winCtrl.sidebarWidth == 340)
+        #expect(winCtrl.sidebarWidth == KeelMetrics.sidebarMaxWidth)
         #expect(listPane.visibleColumns == [.symbol, .last, .change, .changePercent])
 
         // `⇧⌘L` (`switchTheme`) flips resolved Light/Dark appearance cleanly.

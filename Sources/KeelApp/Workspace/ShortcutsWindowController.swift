@@ -178,7 +178,8 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
         guard rect.width > 0, rect.height > 0 else { return }
 
         let searchW: CGFloat = 220
-        searchField.frame = CGRect(x: max(220, rect.width - 14 - searchW), y: 12, width: searchW, height: 28)
+        let searchH = KeelMetrics.searchFieldSidebarHeight
+        searchField.frame = CGRect(x: max(220, rect.width - 14 - searchW), y: (KeelMetrics.toolbarHeight - searchH) * 0.5, width: searchW, height: searchH)
 
         let bodyY: CGFloat = 52
         scrollView.frame = CGRect(x: 0, y: bodyY, width: rect.width, height: max(0, rect.height - bodyY))
@@ -222,7 +223,8 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
 
         if !isInOwnWindow { PanelLook.drawCloseButton() }
 
-        let titleRect = CGRect(x: 92, y: 16, width: max(0, searchField.frame.minX - 14 - 92), height: 20)
+        let titleH = KeelTextStyle.title2.lineHeight
+        let titleRect = CGRect(x: 92, y: (KeelMetrics.toolbarHeight - titleH) * 0.5, width: max(0, searchField.frame.minX - 14 - 92), height: titleH)
         KeelTypography.drawSingleLine(
             viewModel.title,
             in: titleRect,

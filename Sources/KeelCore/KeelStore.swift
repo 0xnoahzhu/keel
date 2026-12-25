@@ -5353,7 +5353,6 @@ public final class KeelStore {
         case .language(let value): updated = try await settingsStore.setLanguage(value)
         case .candles(let value): updated = try await settingsStore.setCandleStyle(value)
         case .riseAndFall(let value): updated = try await settingsStore.setRiseAndFall(value)
-        case .textSize(let value): updated = try await settingsStore.setTextSize(value)
         case .showMarketStrip(let value): updated = try await settingsStore.setShowMarketStrip(value)
         case .showMiniChart(let value): updated = try await settingsStore.setShowMarketStripMiniChart(value)
         case .tradingHours(let value): updated = try await settingsStore.setDefaultTradingHours(value)
@@ -5660,6 +5659,8 @@ public final class KeelStore {
         var chainColumns: [String]?
         // A151: lower half height of Trade; an older file without it keeps the standard 312 pt.
         var tradeDetailHeight: Int?
+        // A150: written once the former default sidebar width (264 -> 296) has migrated, so a user dragging back to 264 keeps it.
+        var sidebarWidthMigrated: Bool?
 
         /// What of it goes along to another Mac (A50): not the places of windows, nor which set is on show.
         var personSettings: [PersonSetting: SettingValue] {
@@ -5685,7 +5686,10 @@ public final class KeelStore {
             func choice<Choice: RawRepresentable<String>>(_ setting: PersonSetting, _ path: WritableKeyPath<Self, Choice>) {
                 if case .text(let name)? = values[setting], let choice = Choice(rawValue: name) { self[keyPath: path] = choice }
             }
-            if let width = values[.sidebarWidth]?.wholeNumber { sidebarWidth = WatchlistColumnLayout.clampSidebarWidth(width) }
+            if let width = values[.sidebarWidth]?.wholeNumber {
+                sidebarWidth = WatchlistColumnLayout.clampSidebarWidth(width)
+                sidebarWidthMigrated = true
+            }
             choice(.portfolioView, \.portfolioDisplayMode)
             choice(.tradeView, \.tradeDisplayMode)
             if let intervals = values[.pinnedIntervals]?.texts, !intervals.isEmpty { pinnedIntervals = intervals }
@@ -5781,7 +5785,8 @@ public final class KeelStore {
             isQuickLookHintClosed: isQuickLookHintClosed ? true : nil,
             tradeInterval: tradeChartState.instance().intervalId,
             chainColumns: optionChainColumns.map(\.rawValue),
-            tradeDetailHeight: Self.clampTradeDetailHeight(tradeDetailHeight)
+            tradeDetailHeight: Self.clampTradeDetailHeight(tradeDetailHeight),
+            sidebarWidthMigrated: true
         )
     }
 
@@ -5795,7 +5800,9 @@ public final class KeelStore {
     }
 
     private func applyWorkspaceLayout(_ loaded: WorkspaceLayoutRecord) {
-        watchlistUIState.sidebarWidth = WatchlistColumnLayout.clampSidebarWidth(loaded.sidebarWidth)
+        watchlistUIState.sidebarWidth = loaded.sidebarWidthMigrated == true
+            ? WatchlistColumnLayout.clampSidebarWidth(loaded.sidebarWidth)
+            : WatchlistColumnLayout.migratedSidebarWidth(loaded.sidebarWidth)
         navigation.portfolioDisplayMode = loaded.portfolioDisplayMode
         navigation.tradeDisplayMode = loaded.tradeDisplayMode
         tradeChartState.pinnedIntervals = loaded.pinnedIntervals
@@ -5876,7 +5883,8 @@ public final class KeelStore {
         chartWindowFrames: [:],
         tradeInterval: ChartInstanceState().intervalId,
         chainColumns: OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue),
-        tradeDetailHeight: defaultTradeDetailHeight
+        tradeDetailHeight: defaultTradeDetailHeight,
+        sidebarWidthMigrated: true
     )
 
     private func persistWorkspaceLayoutIfModified() async {

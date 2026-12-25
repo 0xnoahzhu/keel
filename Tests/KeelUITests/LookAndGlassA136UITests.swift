@@ -296,42 +296,38 @@ struct LookAndGlassA136UITests {
     @Test("K7: Off-scale last-price arrow tag for shares > 1,000 fits full text without truncation in .full, .tile, and .order",
           arguments: [ChartStyle.full, .tile, .order], [1_240.50, 6_151.40])
     func offScaleLastPriceAbove1000FitsWithoutTruncation(style: ChartStyle, price: Double) throws {
-        for textStep in [CGFloat(0), 3] {
-            try KeelTypography.$textSizeScope.withValue(KeelTextSizeScope(step: textStep)) {
-                let day = TradeDate(year: 2026, month: 12, day: 22)
-                let start = day.easternDate(hour: 9, minute: 30)
-                let lowBars = (0..<40).map { i -> Bar in
-                    let c = price - 80 + Double(i % 4) * 0.5
-                    return Bar(timestamp: start.addingTimeInterval(Double(i) * 300), open: c - 0.3, high: c + 0.6, low: c - 0.6, close: c, volume: 1_000, interval: .minute5)
-                }
-                let highBars = (0..<40).map { i -> Bar in
-                    let c = price + Double(i % 3) * 0.25
-                    return Bar(timestamp: start.addingTimeInterval(Double(40 + i) * 300), open: c - 0.2, high: c + 0.5, low: c - 0.5, close: c, volume: 1_000, interval: .minute5)
-                }
-                var model = ChartCanvasModel(
-                    bars: lowBars + highBars,
-                    interval: .minute5,
-                    lastPrice: price,
-                    countdownText: style == .order ? nil : "02:15"
-                )
-                model.part = ChartPart(left: 0, count: 30)
-                let canvas = ChartCanvasView(frame: CGRect(x: 0, y: 0, width: 640, height: 320), model: model, style: style, theme: .default)
-                canvas.layoutSubtreeIfNeeded()
-                let pill = try #require(canvas.currentOverlayPlan.priceAxisPills.first { $0.id == "axis-last-price" })
-                let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
-                let neededTextWidth = KeelTypography.measureSingleLine(pill.primaryText, font: font).width
-                let hasSecondary = pill.secondaryText?.isEmpty == false
-                let innerWidth = pill.rect.width - (hasSecondary ? 6.0 : 6.5)
-                #expect(innerWidth >= neededTextWidth - 0.25, "\(style) step=\(textStep) pill '\(pill.primaryText)' innerWidth \(innerWidth) < textWidth \(neededTextWidth) (pillRect=\(pill.rect))")
+        let day = TradeDate(year: 2026, month: 12, day: 22)
+        let start = day.easternDate(hour: 9, minute: 30)
+        let lowBars = (0..<40).map { i -> Bar in
+            let c = price - 80 + Double(i % 4) * 0.5
+            return Bar(timestamp: start.addingTimeInterval(Double(i) * 300), open: c - 0.3, high: c + 0.6, low: c - 0.6, close: c, volume: 1_000, interval: .minute5)
+        }
+        let highBars = (0..<40).map { i -> Bar in
+            let c = price + Double(i % 3) * 0.25
+            return Bar(timestamp: start.addingTimeInterval(Double(40 + i) * 300), open: c - 0.2, high: c + 0.5, low: c - 0.5, close: c, volume: 1_000, interval: .minute5)
+        }
+        var model = ChartCanvasModel(
+            bars: lowBars + highBars,
+            interval: .minute5,
+            lastPrice: price,
+            countdownText: style == .order ? nil : "02:15"
+        )
+        model.part = ChartPart(left: 0, count: 30)
+        let canvas = ChartCanvasView(frame: CGRect(x: 0, y: 0, width: 640, height: 320), model: model, style: style, theme: .default)
+        canvas.layoutSubtreeIfNeeded()
+        let pill = try #require(canvas.currentOverlayPlan.priceAxisPills.first { $0.id == "axis-last-price" })
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        let neededTextWidth = KeelTypography.measureSingleLine(pill.primaryText, font: font).width
+        let hasSecondary = pill.secondaryText?.isEmpty == false
+        let innerWidth = pill.rect.width - (hasSecondary ? 6.0 : 6.5)
+        #expect(innerWidth >= neededTextWidth - 0.25, "\(style) pill '\(pill.primaryText)' innerWidth \(innerWidth) < textWidth \(neededTextWidth) (pillRect=\(pill.rect))")
 
-                if textStep == 0, price == 6_151.40 {
-                    let dir = ".build/pictures-of-mine/a136-camera"
-                    if FileManager.default.fileExists(atPath: dir) {
-                        for dark in [true, false] {
-                            let data = try OffscreenRenderer.renderPNGData(view: canvas, size: canvas.bounds.size, appearance: dark ? .darkAqua : .aqua, scale: 2)
-                            try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("offscale-\(style)-\(dark ? "dark" : "light").png"))
-                        }
-                    }
+        if price == 6_151.40 {
+            let dir = ".build/pictures-of-mine/a136-camera"
+            if FileManager.default.fileExists(atPath: dir) {
+                for dark in [true, false] {
+                    let data = try OffscreenRenderer.renderPNGData(view: canvas, size: canvas.bounds.size, appearance: dark ? .darkAqua : .aqua, scale: 2)
+                    try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("offscale-\(style)-\(dark ? "dark" : "light").png"))
                 }
             }
         }

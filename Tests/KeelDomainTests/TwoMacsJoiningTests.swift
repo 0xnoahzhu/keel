@@ -252,11 +252,11 @@ struct TwoMacsJoiningTests {
         #expect(news.settings == [.theme] && news.lists == [.deleted(PersonList(id: "mine", name: "Mine"))])
         #expect(old.take(try TestMac(3).file()).isNothingNew)
         // A setting that a new version of Keel brings is no change of the person.
-        fresh.change { $0.settings[.textSize] = .text("default") }
-        old.change { $0.settings[.textSize] = .text("large") }
-        old.change { $0.settings[.textSize] = .text("small") }
+        fresh.change { $0.settings[.candleStyle] = .text("hollow") }
+        old.change { $0.settings[.candleStyle] = .text("filled") }
+        old.change { $0.settings[.candleStyle] = .text("hollow") }
         fresh.take(try old.file())
-        #expect(fresh.data.settings[.textSize] == .text("small"))
+        #expect(fresh.data.settings[.candleStyle] == .text("hollow"))
     }
 
     @Test("A clock that was set back changes nothing about what is newer")

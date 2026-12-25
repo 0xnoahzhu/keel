@@ -227,13 +227,9 @@ struct UsingStepA129Tests {
 
     // MARK: 3c — Filled at 960 wide with six-figure day sum vs Today (from IBKR)
 
-    @Test("3c: in Filled at 960 wide, a six-figure day sum never lies under Today (from IBKR)", arguments: [
-        (false, TextSizeChoice.default),
-        (true, TextSizeChoice.default),
-        (true, TextSizeChoice.large)
-    ])
-    func filledSixFiguresAt960(withDockedPreview: Bool, textSize: TextSizeChoice) async throws {
-        try await AppUser.opensKeel(width: 960, height: 900, settings: KeelSettings(textSize: textSize)) { user in
+    @Test("3c: in Filled at 960 wide, a six-figure day sum never lies under Today (from IBKR)", arguments: [false, true])
+    func filledSixFiguresAt960(withDockedPreview: Bool) async throws {
+        try await AppUser.opensKeel(width: 960, height: 900, settings: KeelSettings()) { user in
             let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
             let bigFill = try OrderExecution(
                 execId: "exec-big-a129",
@@ -288,9 +284,9 @@ struct UsingStepA129Tests {
 
     // MARK: 4a — PRF-outage-9: five-digit total of Day P&L in Positions
 
-    @Test("4a (PRF-outage-9): five-digit Day P&L total in Positions is drawn whole at 1440", arguments: [TextSizeChoice.default, .large])
-    func dayPnLTotalFiveDigits(textSize: TextSizeChoice) async throws {
-        try await AppUser.opensKeel(width: 1440, height: 900, settings: KeelSettings(textSize: textSize)) { user in
+    @Test("4a (PRF-outage-9): five-digit Day P&L total in Positions is drawn whole at 1440")
+    func dayPnLTotalFiveDigits() async throws {
+        try await AppUser.opensKeel(width: 1440, height: 900, settings: KeelSettings()) { user in
             let nvdaPos = try #require(user.store.livePositions.first { $0.contract.symbol == "NVDA" && $0.contract.kind == .stock })
             let aaplPos = try #require(user.store.livePositions.first { $0.contract.symbol == "AAPL" && $0.contract.kind == .stock })
             // Push NVDA and AAPL day P&L so their sum crosses 5 digits while individual rows stay 4 digits.

@@ -119,7 +119,7 @@ final class ProblemSheetView: KeelFlippedView {
     private var localizer: Localizer
 
     private static let edge: CGFloat = 20
-    private static let textTop: CGFloat = 48
+    private static let textTop: CGFloat = 54
     private static let textHeight: CGFloat = 74
     private static let textCornerRadius: CGFloat = 14
 
@@ -232,8 +232,8 @@ final class ProblemSheetView: KeelFlippedView {
     override func draw(_ dirtyRect: NSRect) {
         let places = places(forWidth: bounds.width)
         KeelTypography.drawSingleLine(
-            localizer.string("problem.title"), in: CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16),
-            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false), color: theme.text, alignment: .left
+            localizer.string("problem.title"), in: CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: KeelTextStyle.title2.lineHeight),
+            font: KeelTypography.font(.title2, tabularDigits: false), color: theme.text, alignment: .left
         )
         KeelTypography.drawSingleLine(
             localizer.string("problem.pictures"),
@@ -248,7 +248,7 @@ final class ProblemSheetView: KeelFlippedView {
     override func accessibilityChildren() -> [Any]? {
         let places = places(forWidth: bounds.width)
         var texts = [
-            (localizer.string("problem.title"), CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16)),
+            (localizer.string("problem.title"), CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: KeelTextStyle.title2.lineHeight)),
             (localizer.string("problem.note"), places.note)
         ]
         if let problem { texts.append((localizer.string(problem), places.problem)) }

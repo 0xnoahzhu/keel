@@ -5,17 +5,22 @@ import KeelUI
 /// not cut off (`PLAN.md` A30, point 8).
 @MainActor
 enum PeekFittingText {
-    /// The largest size from `size` down to `smallest`, in half points, in which the whole text fits into `width`.
+    /// The largest size from `size` down to `smallest` (floored at 11 pt), in half points, in which the whole text fits into `width`.
     static func font(
-        for text: String, size: CGFloat, smallest: CGFloat, weight: NSFont.Weight = .regular, width: CGFloat
+        for text: String, size: CGFloat, smallest: CGFloat, weight: NSFont.Weight = .regular, figures: Bool = false, width: CGFloat
     ) -> NSFont {
-        var candidate = size
-        while candidate > smallest {
-            let font = KeelTypography.systemFont(ofSize: candidate, weight: weight, tabularDigits: true)
+        let floor = max(KeelTypography.minimumPointSize, smallest)
+        var candidate = max(floor, size)
+        while candidate > floor {
+            let font = figures
+                ? KeelTypography.figures(ofSize: candidate, weight: weight)
+                : KeelTypography.systemFont(ofSize: candidate, weight: weight, tabularDigits: true)
             if KeelTypography.measureSingleLine(text, font: font).width <= width { return font }
             candidate -= 0.5
         }
-        return KeelTypography.systemFont(ofSize: smallest, weight: weight, tabularDigits: true)
+        return figures
+            ? KeelTypography.figures(ofSize: floor, weight: weight)
+            : KeelTypography.systemFont(ofSize: floor, weight: weight, tabularDigits: true)
     }
 
     /// `Sell stop limit × 100` at a line of the chart. Where even the smallest size has no room for all of it, the size of the order

@@ -998,18 +998,19 @@ public struct PeekFittedPositionsTableSpec: Sendable, Hashable, Codable {
     ) -> PeekFittedPositionsTableSpec {
         let compactWidths: [PortfolioColumnId: Double] = [
             .symbol: 150.0,
-            .quantity: 54.0,
-            .last: 54.0,
-            .dayPnL: 76.0,
-            .averageCost: 60.0,
-            .marketValue: 86.0,
-            .percentOfNetLiq: 58.0,
-            .unrealized: 126.0
+            .quantity: 63.0,
+            .last: 63.0,
+            .dayPnL: 88.0,
+            .averageCost: 70.0,
+            .dilutedCost: 100.0,
+            .marketValue: 102.0,
+            .percentOfNetLiq: 68.0,
+            .unrealized: 146.0
         ]
         let visible = layout.visibleColumns
         func width(of col: PortfolioColumnId, trimmedUnrealized: Bool) -> Double {
             if col == .unrealized && trimmedUnrealized {
-                return 90.0
+                return 104.0
             }
             if let cw = compactWidths[col] {
                 return cw
@@ -1019,8 +1020,9 @@ public struct PeekFittedPositionsTableSpec: Sendable, Hashable, Codable {
 
         let corePriority: [PortfolioColumnId] = [.symbol, .quantity, .last, .unrealized]
             .filter { visible.contains($0) }
+        // Optional column give-way order (`TEXT-SIZES.md` §6): Earnings first, then % of net liq, then Value; Diluted cost last.
         let additionalPriority: [PortfolioColumnId] = (
-            [.dayPnL, .averageCost, .marketValue, .percentOfNetLiq] + visible
+            [.dayPnL, .averageCost, .dilutedCost, .marketValue, .percentOfNetLiq] + visible
         )
 
         let dedicatedActions = !isTight && !isWhatIfOpen
@@ -1030,7 +1032,7 @@ public struct PeekFittedPositionsTableSpec: Sendable, Hashable, Codable {
         var used = corePriority.reduce(0.0) { $0 + width(of: $1, trimmedUnrealized: false) }
         let trimUnrealized = !isWhatIfOpen && kept.contains(.unrealized) && (used > availableTableWidth)
         if trimUnrealized {
-            used -= (126.0 - 90.0)
+            used -= (146.0 - 104.0)
         }
 
         for col in additionalPriority where !kept.contains(col) && visible.contains(col) {
@@ -1062,7 +1064,7 @@ public struct PeekFittedPositionsTableSpec: Sendable, Hashable, Codable {
 public struct PeekLayoutGeometry: Sendable, Hashable, Codable {
     public static let defaultWindowWidth: Double = 1_440.0
     public static let defaultWindowHeight: Double = 876.0
-    public static let defaultSidebarWidth: Double = 264.0
+    public static let defaultSidebarWidth: Double = Double(WatchlistColumnLayout.defaultSidebarWidth)
     public static let toolbarHeight: Double = 52.0
     public static let dragThresholdPoints: Double = 3.0
 

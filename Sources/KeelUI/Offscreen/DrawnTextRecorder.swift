@@ -9,12 +9,15 @@ public struct DrawnText: Sendable, Hashable {
     /// Room the whole text needs in its font.
     public let neededSize: CGSize
     public let isWrapped: Bool
+    /// Rectangle where the text was drawn, in the drawing view's coordinates.
+    public let frame: CGRect
 
-    public init(text: String, availableSize: CGSize, neededSize: CGSize, isWrapped: Bool) {
+    public init(text: String, availableSize: CGSize, neededSize: CGSize, isWrapped: Bool, frame: CGRect = .zero) {
         self.text = text
         self.availableSize = availableSize
         self.neededSize = neededSize
         self.isWrapped = isWrapped
+        self.frame = frame
     }
 
     /// True when the reader sees less than the whole text.

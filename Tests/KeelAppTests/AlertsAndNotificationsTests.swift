@@ -637,16 +637,17 @@ struct AlertsAndNotificationsTests {
         }
     }
 
-    @Test("Mark All Read stands beside the chips, and below them in a language that needs the room")
+    @Test("Mark All Read stands beside the grey-lens filter bar, and below it in a language that needs the room")
     func chipsLine() async throws {
         try await withApp { app in
             app.openBell()
+            let bar = app.popover.filterBar
             let mark = app.popover.markAllButton
-            #expect(app.popover.chips.allSatisfy { $0.frame.midY == mark.frame.midY })
+            #expect(bar.frame.midY == mark.frame.midY)
             for language in AppLanguageChoice.allCases {
                 try await app.store.setLanguage(language)
                 app.show()
-                let controls: [NSView] = app.popover.chips + [mark]
+                let controls: [NSView] = [bar, mark]
                 for (index, control) in controls.enumerated() {
                     #expect(app.popover.bounds.contains(control.frame), "\(language)")
                     #expect(controls[(index + 1)...].allSatisfy { !$0.frame.intersects(control.frame) }, "\(language)")
@@ -657,13 +658,13 @@ struct AlertsAndNotificationsTests {
         }
     }
 
-    @Test("The chips filter the list, Mark All Read clears the badge, and a row's time replays its moment")
+    @Test("The grey-lens filter bar filters the list, Mark All Read clears the badge, and a row's time replays its moment")
     func popoverList() async throws {
         try await withApp { app in
             app.openBell()
             let all = app.popover.list.groups.flatMap(\.rows)
-            #expect(app.popover.chips.map(\.title) == ["All", "Unread", "Trading", "Connection"])
-            app.popover.chips[1].onSelect?()
+            #expect(app.popover.filterBar.itemTitles == ["All", "Unread", "Trading", "Connection"])
+            app.popover.filterBar.select(id: .unread)
             app.show()
             let unread = app.popover.list.groups.flatMap(\.rows)
             #expect(unread.count == 3 && all.count > unread.count)
@@ -675,7 +676,7 @@ struct AlertsAndNotificationsTests {
             #expect(app.popover.list.emptyLabel.text == "Everything is read.")
             #expect(!app.popover.markAllButton.isEnabled)
 
-            app.popover.chips[0].onSelect?()
+            app.popover.filterBar.select(id: .all)
             app.show()
             let fill = try #require(all.first { $0.kind == .fill })
             app.popover.list.rowView(fill.id)?.timeLink.onPress?()

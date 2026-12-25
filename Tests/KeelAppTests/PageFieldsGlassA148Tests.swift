@@ -1514,7 +1514,7 @@ struct PageFieldsGlassA148Tests {
             await user.settle()
             #expect(pinSheet.newPinGlass.isFocused && pinSheet.newPinField.stringValue == "6543", "Change PIN lost focus ring or text on light->dark")
 
-            // Increase Contrast on & off, plus text-size / width change that calls setFrameSize & font update on the secure field
+            // Increase Contrast on & off, plus a width change that calls setFrameSize on the secure field
             pinSheet.theme = KeelTheme(increaseContrast: true)
             await user.settle()
             #expect(pinSheet.newPinGlass.isFocused && pinSheet.newPinField.stringValue == "6543", "Change PIN lost focus ring or text on Increase Contrast")
@@ -1529,15 +1529,7 @@ struct PageFieldsGlassA148Tests {
             await user.settle()
             #expect(pinSheet.newPinGlass.isFocused && pinSheet.newPinField.stringValue == "6543", "Change PIN lost focus ring or text when Settings window returned to front")
 
-            // Text-size change (updates font & field height while editing)
-            try await user.store.changeSetting(.textSize(.large))
-            await user.settle()
-            #expect(pinSheet.newPinGlass.isFocused && pinSheet.newPinField.stringValue == "6543", "Change PIN lost focus ring or text on text-size change")
-            try await user.store.changeSetting(.textSize(.default))
-            await user.settle()
-            #expect(pinSheet.newPinGlass.isFocused && pinSheet.newPinField.stringValue == "6543", "Change PIN lost focus ring or text after returning text-size")
-
-            // Field size / font change while editing (e.g. text-size step change)
+            // Field size change while editing
             let savedFieldSize = pinSheet.newPinField.frame.size
             pinSheet.newPinField.setFrameSize(CGSize(width: savedFieldSize.width - 6, height: savedFieldSize.height))
             pinSheet.newPinField.setFrameSize(savedFieldSize)

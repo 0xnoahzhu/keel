@@ -94,16 +94,10 @@ final class AppUser: ShortInReports {
     ) async throws {
         await AppUserTurn.take()
         defer { AppUserTurn.give() }
-        // The size of the texts belongs to the whole process: each user has one of its own. macOS lays the window out from the run
-        // loop, outside this task, and reads the one of the process there: it follows the user as long as the user is at work.
-        let ofProcess = KeelTypography.textSizeScope
-        defer { ofProcess.textStep = 0 }
-        try await KeelTypography.$textSizeScope.withValue(KeelTextSizeScope()) {
-            try await worksInKeel(
-                width: width, height: height, settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-                longExpiry: longExpiry, gateway: gateway, run: run, likeGateway: likeGateway, login: login, log: log, ofProcess, work
-            )
-        }
+        try await worksInKeel(
+            width: width, height: height, settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
+            longExpiry: longExpiry, gateway: gateway, run: run, likeGateway: likeGateway, login: login, log: log, work
+        )
     }
 
     private static func worksInKeel(
@@ -120,12 +114,11 @@ final class AppUser: ShortInReports {
         likeGateway: Bool,
         login: [AccountNumber],
         log: LogWriter?,
-        _ sizeOfTexts: KeelTextSizeScope,
         _ work: @MainActor (AppUser) async throws -> Void
     ) async throws {
         let user = try await AppUser(
             size: CGSize(width: width, height: height), settings: settings, mac: mac, folder: folder, secrets: secrets, held: held,
-            longExpiry: longExpiry, gateway: gateway, run: run, likeGateway: likeGateway, log: log, sizeOfTexts
+            longExpiry: longExpiry, gateway: gateway, run: run, likeGateway: likeGateway, log: log
         )
         do {
             if !login.isEmpty {
@@ -144,8 +137,7 @@ final class AppUser: ShortInReports {
     private init(
         size: CGSize, settings: KeelSettings?, mac: SlowMac?, folder shared: URL?, secrets: (any SecretStore)?,
         held: [String: Decimal], longExpiry: LongExpiry?, gateway: SimulatedBroker.GatewayMishap?, run: GatewayRun?, likeGateway: Bool,
-        log: LogWriter?,
-        _ sizeOfTexts: KeelTextSizeScope
+        log: LogWriter?
     ) async throws {
         OffscreenRenderer.prepareHeadlessApplication()
         AppUserStage.prepared
@@ -184,7 +176,6 @@ final class AppUser: ShortInReports {
             try await store.start()
         }
         menuController = MenuController(store: store)
-        sizeOfTexts.textStep = AppearanceAndAccessibilityApplier.textStep(for: store.settings.textSize)
         controller = MainWindowController(store: store, createLiveWindow: true)
         controller.menuBar = { [menuController] in menuController.mainMenu }
         window = try #require(controller.window)
@@ -203,7 +194,6 @@ final class AppUser: ShortInReports {
         observer = store.addObserver { [weak self] in
             guard let self else { return }
             self.shownVersion = self.store.stateVersion
-            sizeOfTexts.textStep = AppearanceAndAccessibilityApplier.textStep(for: self.store.settings.textSize)
             self.refreshCount += 1
         }
         if gateway != nil { Task { [store] in await store.connect() } }

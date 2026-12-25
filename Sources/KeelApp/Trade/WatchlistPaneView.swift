@@ -152,9 +152,9 @@ public struct WatchlistPickerRowDisplayItem: Sendable, Hashable, Identifiable {
 
 @MainActor
 public final class WatchlistPickerPopover: KeelFlippedView, KeelThemeable {
-    public static let preferredWidth: CGFloat = 236
-    public static let rowHeight: CGFloat = 28
-    public static let footerHeight: CGFloat = 13 + 3 * 28
+    public static let preferredWidth: CGFloat = 300
+    public static let rowHeight: CGFloat = KeelMetrics.tableRowHeight
+    public static let footerHeight: CGFloat = 13 + 3 * KeelMetrics.tableRowHeight
 
     public let store: KeelStore
 

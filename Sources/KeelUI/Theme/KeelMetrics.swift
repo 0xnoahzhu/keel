@@ -42,8 +42,8 @@ public enum KeelControlSize: String, Sendable, Hashable, Codable, CaseIterable {
 
     public var fontSize: CGFloat {
         switch self {
-        case .mini: return 10
-        case .small: return 11
+        case .mini: return 12
+        case .small: return 13
         case .medium: return 13
         case .largeCapsule: return 13
         case .extraLargeCapsule: return 13
@@ -65,20 +65,21 @@ public enum KeelMetrics {
     public static let stickyPocketHeight: CGFloat = 80
 
     // Panes & Sheets
-    public static let sidebarDefaultWidth: CGFloat = 264
-    public static let sidebarMinWidth: CGFloat = 212
-    public static let sidebarMaxWidth: CGFloat = 340
+    public static let sidebarDefaultWidth: CGFloat = 296
+    public static let sidebarMinWidth: CGFloat = 244
+    public static let sidebarMaxWidth: CGFloat = 380
     public static let inspectorDefaultWidth: CGFloat = 270
-    public static let peekPanelWidth: CGFloat = 520
-    public static let orderWindowSize = CGSize(width: 1040, height: 680)
+    public static let peekPanelWidth: CGFloat = 560
+    public static let peekFloatingHeight: CGFloat = 610
+    public static let orderWindowSize = CGSize(width: 1040, height: 706)
     public static let alertWindowSize = CGSize(width: 1180, height: 744)
 
     // Controls
-    public static let controlHeightMini: CGFloat = 16
-    public static let controlHeightSmall: CGFloat = 20
-    public static let controlHeightMedium: CGFloat = 24
-    public static let controlHeightLarge: CGFloat = 28
-    public static let controlHeightXL: CGFloat = 36
+    public static let controlHeightMini: CGFloat = 18
+    public static let controlHeightSmall: CGFloat = 24
+    public static let controlHeightMedium: CGFloat = 26
+    public static let controlHeightLarge: CGFloat = 30
+    public static let controlHeightXL: CGFloat = 38
 
     public static let controlRadiusMini: CGFloat = 4
     public static let controlRadiusSmall: CGFloat = 5
@@ -97,18 +98,18 @@ public enum KeelMetrics {
     public static let switchSize = CGSize(width: 36, height: 16)
     public static let checkboxSize: CGFloat = 16
     public static let checkboxRadius: CGFloat = 5
-    public static let searchFieldSidebarHeight: CGFloat = 28
+    public static let searchFieldSidebarHeight: CGFloat = 30
     public static let minClickableSize: CGFloat = 20
     public static let defaultClickableSize: CGFloat = 28
 
     // Tables & Lists
-    public static let tableHeaderHeight: CGFloat = 28
-    public static let tableRowHeight: CGFloat = 28
-    public static let compactRowHeight: CGFloat = 24
-    public static let sidebarRowHeight: CGFloat = 32
+    public static let tableHeaderHeight: CGFloat = 32
+    public static let tableRowHeight: CGFloat = 30
+    public static let compactRowHeight: CGFloat = 26
+    public static let sidebarRowHeight: CGFloat = 36
     public static let sidebarSectionHeaderHeight: CGFloat = 28
-    public static let groupBannerHeight: CGFloat = 30
-    public static let tableFooterHeight: CGFloat = 34
+    public static let groupBannerHeight: CGFloat = 32
+    public static let tableFooterHeight: CGFloat = 36
     public static let rowCornerRadius: CGFloat = 7
     public static let rowHorizontalInset: CGFloat = 4
 
@@ -199,7 +200,7 @@ public enum KeelDrawing {
         }
         if let edge = theme.controlEdge { strokeRoundedRect(rect, radius: KeelMetrics.controlRadiusSmall, color: edge) }
         KeelTypography.drawSingleLine(
-            title, in: rect.insetBy(dx: 3, dy: 0), font: KeelTypography.systemFont(ofSize: 11),
+            title, in: rect.insetBy(dx: 3, dy: 0), font: KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize),
             color: !isEnabled ? theme.faint : isDestructive ? theme.destructiveInk : theme.text, alignment: .center
         )
     }

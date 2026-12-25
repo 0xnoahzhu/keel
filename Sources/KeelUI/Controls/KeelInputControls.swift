@@ -261,6 +261,14 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         }
     }
 
+    /// Uses Menlo (`KeelTypography.figures`) for numeric inputs typed into this field (`A150`).
+    public var usesFiguresFont = false {
+        didSet {
+            guard usesFiguresFont != oldValue else { return }
+            updateFieldStyling()
+        }
+    }
+
     /// Only the text, for a field that lies in something with a ground of its own.
     public var isBare = false {
         didSet {
@@ -373,7 +381,10 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     }
 
     private func updateFieldStyling() {
-        let font = KeelTypography.systemFont(ofSize: textSize ?? controlSize.fontSize, weight: .regular)
+        let size = textSize ?? controlSize.fontSize
+        let font = usesFiguresFont
+            ? KeelTypography.figures(ofSize: size, weight: .regular)
+            : KeelTypography.systemFont(ofSize: size, weight: .regular)
         let disabledInk = theme.faint.faded(by: 0.6)
         inputField.keepsEditing {
             inputField.applyLook(
@@ -710,7 +721,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     }
 
     private func updateStyling() {
-        let font = KeelTypography.systemFont(ofSize: controlSize.fontSize, tabularDigits: true)
+        let font = KeelTypography.figures(ofSize: controlSize.fontSize)
         let disabledInk = theme.faint.faded(by: 0.6)
         inputField.keepsEditing {
             inputField.applyLook(
@@ -1141,7 +1152,9 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         NSSize(width: isInToolbar ? 440 : 180, height: fieldHeight)
     }
 
-    private var resolvedTextSize: CGFloat { textSize ?? (hasSmallText ? 11 : 13) }
+    private var resolvedTextSize: CGFloat {
+        textSize ?? (hasSmallText ? KeelControlSize.mini.fontSize : KeelControlSize.medium.fontSize)
+    }
 
     /// The icon in its box, and where the words begin.
     private var iconLook: (x: CGFloat, box: CGFloat, textX: CGFloat) {

@@ -55,10 +55,10 @@ struct StorageAndUndoTests {
         let initial = try await watchlistStore.load()
         #expect(initial.selectedListId == "mine")
         #expect(initial.lists.map(\.id) == ["all", "held", "mine", "macro", "semis", "etfs", "alerts"])
-        #expect(WatchlistColumnId.last.defaultWidth == 60)
-        #expect(WatchlistColumnId.change.defaultWidth == 50)
-        #expect(WatchlistColumnId.changePercent.defaultWidth == 54)
-        #expect(WatchlistColumnId.changePercent.minWidth == 48)
+        #expect(WatchlistColumnId.last.defaultWidth == 66)
+        #expect(WatchlistColumnId.change.defaultWidth == 54)
+        #expect(WatchlistColumnId.changePercent.defaultWidth == 60)
+        #expect(WatchlistColumnId.changePercent.minWidth == 54)
         #expect(WatchlistColumnId.symbol.minWidth == 72)
 
         // Automatic lists resolve live held positions & active alerts dynamically, and `All` appends held symbols not in user lists.
@@ -168,17 +168,17 @@ struct StorageAndUndoTests {
         #expect(try await watchlistStore.snapshot().selectedListId == "mine")
         #expect(await undoStack.note(for: .lists)?.text == "List \u{201C}Breakouts\u{201D} deleted.")
 
-        // 6. Watchlist column bounds (`Symbol` pinned first, bounded widths, `< 248 pt` omission) and `.columns` note isolation.
+        // 6. Watchlist column bounds (`Symbol` pinned first, bounded widths, `< 276 pt` omission) and `.columns` note isolation.
         var colLayout = WatchlistColumnLayout()
         colLayout = colLayout.movingColumn(.symbol, to: 3)
         #expect(colLayout.columns.first == .symbol)
-        #expect(colLayout.resolved(forContainerWidth: 240, activeSortField: .myOrder).omittedColumn == .change)
-        #expect(colLayout.resolved(forContainerWidth: 240, activeSortField: .change).omittedColumn == .changePercent)
-        #expect(colLayout.resolved(forContainerWidth: 240, activeSortField: .scannerFigure).omittedColumn == .changePercent)
+        #expect(colLayout.resolved(forContainerWidth: 260, activeSortField: .myOrder).omittedColumn == .change)
+        #expect(colLayout.resolved(forContainerWidth: 260, activeSortField: .change).omittedColumn == .changePercent)
+        #expect(colLayout.resolved(forContainerWidth: 260, activeSortField: .scannerFigure).omittedColumn == .changePercent)
         colLayout = colLayout.movingColumn(.changePercent, to: 1).settingWidth(300, for: .last).settingWidth(10, for: .change)
         #expect(colLayout.columns == [.symbol, .changePercent, .last, .change])
-        #expect(colLayout.width(for: .last) == 132)
-        #expect(colLayout.width(for: .change) == 44)
+        #expect(colLayout.width(for: .last) == WatchlistColumnId.last.maxWidth)
+        #expect(colLayout.width(for: .change) == WatchlistColumnId.change.minWidth)
         _ = try await watchlistStore.updateColumnLayout(colLayout, noteText: "Moved Chg %.")
         // `.columns` note coexists independently alongside `.lists` note!
         #expect(await undoStack.note(for: .columns)?.text == "Moved Chg %.")
@@ -790,8 +790,8 @@ struct StorageAndUndoTests {
         #expect(repairedSnap.lists.first?.symbols == ["BRK B", "NVDA"])
         #expect(repairedSnap.selectedListId == "custom")
         #expect(repairedSnap.columnLayout.columns == [.symbol, .last, .change, .changePercent])
-        #expect(repairedSnap.columnLayout.width(for: .last) == 132)
-        #expect(repairedSnap.columnLayout.width(for: .change) == 44)
+        #expect(repairedSnap.columnLayout.width(for: .last) == 154)
+        #expect(repairedSnap.columnLayout.width(for: .change) == 48)
         #expect(repairedSnap.sortByListId["custom"] == WatchlistSortState(field: .myOrder, ascending: true))
         #expect(repairedSnap.nextListSequence == 1)
 

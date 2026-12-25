@@ -1522,7 +1522,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
 
         // Leading title + subtitle + vertical divider + live quote cluster
         let maxLeadX = rect.maxX - padX - trailingTotalW - 16
-        let titleFont = KeelTypography.systemFont(ofSize: 17, weight: .bold, tabularDigits: true)
+        let titleFont = KeelTypography.font(.title2, tabularDigits: false)
         let titleColor: NSColor
         switch headerTitleTone {
         case .up: titleColor = theme.riseFill

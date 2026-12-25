@@ -350,8 +350,8 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
 
         let titleX = markBox.maxX + 10
         let titleW = max(0, pickerButton.frame.minX - 16 - titleX)
-        titleView.frame = CGRect(x: titleX, y: 11, width: titleW, height: 16)
-        dateView.frame = CGRect(x: titleX, y: 27, width: titleW, height: 14)
+        titleView.frame = CGRect(x: titleX, y: 7, width: titleW, height: KeelTextStyle.title2.lineHeight)
+        dateView.frame = CGRect(x: titleX, y: 29, width: titleW, height: 15)
 
         let chartTop: CGFloat = 68
         let stripTop = max(chartTop + 180, rect.height - bottomStripHeight)
@@ -457,7 +457,7 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
     private func syncLabels() {
         titleView.show(
             viewModel.title,
-            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
+            font: KeelTypography.font(.title2, tabularDigits: false),
             color: resolvedTheme.text,
             alignment: .left
         )

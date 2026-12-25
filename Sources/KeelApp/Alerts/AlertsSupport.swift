@@ -204,7 +204,10 @@ final class AlertsTextView: NSView, KeelThemeable {
 
     private let weight: NSFont.Weight
     private let nominalLineHeight: CGFloat
-    var font: NSFont { KeelTypography.systemFont(ofSize: size, weight: weight) }
+    let usesFiguresFont: Bool
+    var font: NSFont {
+        usesFiguresFont ? KeelTypography.figures(ofSize: size, weight: weight) : KeelTypography.systemFont(ofSize: size, weight: weight)
+    }
     var lineHeight: CGFloat { KeelTypography.lineHeight(nominalLineHeight) }
     let wraps: Bool
     let placement: Placement
@@ -216,6 +219,7 @@ final class AlertsTextView: NSView, KeelThemeable {
         ink: AlertsInk = .text,
         wraps: Bool = false,
         placement: Placement = .leading,
+        usesFiguresFont: Bool = false,
         theme: KeelTheme
     ) {
         self.text = ""
@@ -225,6 +229,7 @@ final class AlertsTextView: NSView, KeelThemeable {
         self.ink = ink
         self.wraps = wraps
         self.placement = placement
+        self.usesFiguresFont = usesFiguresFont
         self.theme = theme
         super.init(frame: .zero)
         setAccessibilityElement(false)

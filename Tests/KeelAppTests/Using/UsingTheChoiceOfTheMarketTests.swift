@@ -160,12 +160,12 @@ struct UsingTheChoiceOfTheMarketTests {
         }
     }
 
-    @Test("The note is as high as the line it stands for in both languages and with small and large text", arguments: [
+    @Test("The note is as high as the line it stands for in both languages", arguments: [
         AppLanguageChoice.english, .simplifiedChinese
-    ], TextSizeChoice.allCases)
-    func nothingMovesAnywhere(_ language: AppLanguageChoice, _ size: TextSizeChoice) async throws {
+    ])
+    func nothingMovesAnywhere(_ language: AppLanguageChoice) async throws {
         var settings = KeelSettings()
-        (settings.language, settings.textSize) = (language, size)
+        settings.language = language
         try await AppUser.opensKeel(settings: settings, run: GatewayRun(choice: Self.onGateway, control: StandInGateway()), likeGateway: true) { user in
             try await opensConnection(user)
             let words = user.store.localizer

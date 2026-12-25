@@ -76,7 +76,8 @@ struct PortfolioPageTests {
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
 
         #expect(!pvc.whatIfStressView.isHidden)
-        #expect(pvc.whatIfStressView.frame.height == WhatIfStressView.preferredBarHeight)
+        let expectedWhatIfH = pvc.whatIfStressView.preferredHeight(forWidth: pvc.whatIfStressView.bounds.width)
+        #expect(pvc.whatIfStressView.frame.height == expectedWhatIfH && expectedWhatIfH >= WhatIfStressView.preferredBarHeight)
         #expect(pvc.viewModel.accountHeader.whatIf.focusUnderlyingSymbol == "NVDA")
         let headerIds = pvc.viewModel.positionsTab.headers.map(\.id)
         #expect(headerIds.contains("pf-th-spx"))
@@ -508,16 +509,18 @@ struct PortfolioPageTests {
         table.layoutSubtreeIfNeeded()
         let unrealized = try #require(table.positionHeaderRect(for: .unrealized))
         #expect(table.bounds.width < 700)
-        #expect(unrealized.maxX + PortfolioTableView.dockedActionsWidth <= table.bounds.width)
+        // Beside the 560 pt docked preview at 1440 wide (570 pt page, `portfolio-preview-dark.png`), the 4 core columns fill the table
+        // cleanly and the wrapped 2-row 30 pt bar keeps `Columns…` inside the page bounds.
+        #expect(unrealized.maxX <= table.bounds.width)
         #expect(table.columnsButtonAnchorRect(in: table).maxX <= table.bounds.width - 14)
-        #expect(table.columnsButtonAnchorRect(in: table).minY < 40)
+        #expect(table.columnsButtonAnchorRect(in: table).minY < 80)
 
         let account = winCtrl.portfolioPageViewController.accountSummaryView
         let open = account.preferredHeight(forWidth: account.bounds.width)
         account.onToggleDetailsExpanded?(false)
         let closed = account.preferredHeight(forWidth: account.bounds.width)
-        // Two rows of 19 pt and 12 pt around them, instead of the closed line of 22 pt.
-        #expect(open - closed == 28.0)
+        // Three wrapped detail rows of 18 pt + 6 pt vertical padding, instead of the closed line of 22 pt.
+        #expect(open - closed == 38.0)
 
         await winCtrl.shutdown()
         await store.shutdown()

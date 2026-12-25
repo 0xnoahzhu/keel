@@ -25,7 +25,7 @@ extension WindowSight {
             guard let rows = Self.stored("rows", of: view) as? [ListRowDisplayItem] else { return [] }
             drawn = rows.enumerated().map { index, row in
                 ("Row", row.symbol, "\(row.formattedLast) \(row.formattedThird) \(row.formattedChangePercent)",
-                 CGRect(x: 0, y: CGFloat(index) * 28, width: view.bounds.width, height: 28), true)
+                 CGRect(x: 0, y: CGFloat(index) * ListPaneView.rowHeight, width: view.bounds.width, height: ListPaneView.rowHeight), true)
             }
         }
         return shown(drawn, in: view)

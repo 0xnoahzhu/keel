@@ -45,8 +45,6 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     public var showBorders: Bool
     public var reduceMotion: Bool
     public var isWindowInactive: Bool
-    /// Points added to every text (`KeelTypography.textStep`). Part of the theme so that a change measures and draws everything again.
-    public var textStep: CGFloat = 0
     /// What stands on a popover, a menu or a question is written in the ink of the glass (`--ink`), white in dark.
     public private(set) var isOnGlass = false
 
@@ -683,7 +681,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
                 dark: srgb(0x1D, 0x1D, 0x24, alpha: alpha),
                 light: opaque ? srgb(0xEA, 0xED, 0xEA) : srgb(0xEB, 0xEE, 0xEB, alpha: alpha),
                 highContrastDark: srgb(0x0E, 0x0E, 0x10, alpha: 1.0),
-                highContrastLight: srgb(0xFA, 0xFA, 0xFC, alpha: 1.0)
+                highContrastLight: srgb(0xF4, 0xF6, 0xF4, alpha: 1.0)
             )
         case .menu, .popover, .alert:
             // Over the blurred page the glass is thin. A picture has no blur: there it is the tone that comes out over the page,
@@ -968,17 +966,6 @@ extension NSView {
         let inside = self is any KeelGlassGround ? theme.onGlass : theme
         for child in subviews {
             child.applyKeelTheme(inside)
-        }
-    }
-
-    /// Lets every view of the subtree measure its texts, lay out and draw again, after the size of all texts has changed.
-    @MainActor
-    public func measureTextsAgain() {
-        invalidateIntrinsicContentSize()
-        needsLayout = true
-        needsDisplay = true
-        for child in subviews {
-            child.measureTextsAgain()
         }
     }
 }

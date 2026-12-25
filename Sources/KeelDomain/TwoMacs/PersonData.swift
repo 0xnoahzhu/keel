@@ -164,7 +164,7 @@ public enum SettingValue: Sendable, Hashable, Codable {
 /// connection and of the data budget, the last page, the chosen list, the places of windows.
 public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     // General
-    case theme, launchPage, language, candleStyle, riseAndFall, textSize
+    case theme, launchPage, language, candleStyle, riseAndFall
     case showsMarketStrip, showsMarketStripCharts, marketStripSymbols
     // Trading; the risk per trade has its place beside the settings, because each account has its own
     case tradingHours, quantityMode, timeInForce, orderWording
@@ -194,7 +194,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
             .flag
         case .notificationDays, .alertQuietMinutes, .alertsPerMinute, .sidebarWidth, .tradeDetailHeight:
             .number
-        case .theme, .launchPage, .language, .candleStyle, .riseAndFall, .textSize, .tradingHours, .quantityMode, .timeInForce,
+        case .theme, .launchPage, .language, .candleStyle, .riseAndFall, .tradingHours, .quantityMode, .timeInForce,
              .orderWording, .bracketStopDistance, .bracketTargetDistance, .bracketStopType, .alertRepeat, .portfolioView, .tradeView,
              .chartMode, .chartsInterval, .chartsArrangement, .chartInterval:
             .text
@@ -212,6 +212,9 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
             .table(.text)
         }
     }
+
+    /// Setting names written by earlier versions of Keel that no longer exist: ignored silently on read and omitted on write.
+    static let retiredNames: Set<String> = ["textSize"]
 
     /// Whether `value` can be one of this setting. Whether Keel knows the choice that a text names, only its settings can say.
     public func accepts(_ value: SettingValue) -> Bool { value.has(form) }

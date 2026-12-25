@@ -687,7 +687,8 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
 
         let mainX: CGFloat = sidebarW
         let mainW = max(0, rect.width - sidebarW)
-        let titleRect = CGRect(x: mainX + 20, y: 16, width: max(0, mainW - 40), height: 20)
+        let titleH = KeelTextStyle.title2.lineHeight
+        let titleRect = CGRect(x: mainX + 20, y: (KeelMetrics.toolbarHeight - titleH) * 0.5, width: max(0, mainW - 40), height: titleH)
         KeelTypography.drawSingleLine(
             viewModel.title,
             in: titleRect,

@@ -52,23 +52,21 @@ struct CloseSearchAndBarsA147Tests {
 
     // MARK: - 1. Round Close Button: Geometry, Distances, Hit Area, Drag Prevention, 3x GlassCamera, Own Windows
 
-    @Test("A147-1a: Round close is 14 pt circle at 19/19 in a 52 pt head across all four panels and every form they take, with exact neighbor gaps and preserved Preview body height",
-          arguments: TextSizeChoice.allCases)
-    func closeMeasuresAndPositionsAllFourPlaces(textSize: TextSizeChoice) async throws {
-        var settings = KeelSettings()
-        settings.textSize = textSize
+    @Test("A147-1a: Round close is 14 pt circle at 19/19 in a 52 pt head across all four panels and every form they take, with exact neighbor gaps and preserved Preview body height")
+    func closeMeasuresAndPositionsAllFourPlaces() async throws {
+        let settings = KeelSettings()
         try await AppUser.opensKeel(settings: settings) { user in
             #expect(KeelPanelCloseButton.discSize == 14)
             #expect(KeelPanelCloseButton.edgeInset == 19)
             #expect(KeelPanelCloseButton.headHeight == 52)
             #expect(KeelPanelCloseButton.hitSize == 28)
             #expect(PeekPanelMetrics.titleBarHeight == 52)
-            #expect(PeekPanelMetrics.referenceHeightWithFoot == 596)
-            #expect(PeekPanelMetrics.referenceHeightWithoutFoot == 568)
+            #expect(PeekPanelMetrics.referenceHeightWithFoot == 610)
+            #expect(PeekPanelMetrics.referenceHeightWithoutFoot == 580)
             #expect(PeekHeaderAndTabsView.titleBarHeight == KeelPanelCloseButton.headHeight)
 
-            // 1. Preview: docked (with foot = 596, without foot = 568), floating, narrow (960x600 checked in 1b-narrow);
-            //    head 52 -> close at 19/19; kind glyph 8 pt from circle; Open 14 from right centered in 52; body height 336 preserved.
+            // 1. Preview: docked (with foot = 610, without foot = 580), floating, narrow (960x600 checked in 1b-narrow);
+            //    head 52 -> close at 19/19; kind glyph 8 pt from circle; Open 14 from right centered in 52; body height preserved.
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.nowSees(.kind(PeekHeaderAndTabsView.self)))
@@ -81,33 +79,33 @@ struct CloseSearchAndBarsA147Tests {
             #expect(abs(peekClose.bounds.width - 28.0) <= 0.01 && abs(peekClose.bounds.height - 28.0) <= 0.01)
             #expect(!peekClose.mouseDownCanMoveWindow)
             #expect(abs(peekDisc.minX - 19.0) <= 0.01 && abs(peekDisc.minY - 19.0) <= 0.01,
-                    "\(textSize) Preview docked close at (\(peekDisc.minX), \(peekDisc.minY))")
+                    "Preview docked close at (\(peekDisc.minX), \(peekDisc.minY))")
             #expect(abs(header.kindGlyphRect.minX - header.closeButtonRect.maxX - 8.0) <= 0.01,
-                    "\(textSize) Preview kind glyph gap = \(header.kindGlyphRect.minX - header.closeButtonRect.maxX)")
-            #expect(abs(peek.preferredPanelHeight - 596.0) <= 0.01 && abs(peek.cardView.frame.height - 596.0) <= 0.01)
+                    "Preview kind glyph gap = \(header.kindGlyphRect.minX - header.closeButtonRect.maxX)")
+            #expect(abs(peek.preferredPanelHeight - 610.0) <= 0.01 && abs(peek.cardView.frame.height - 610.0) <= 0.01)
             #expect(abs(peek.middleScrollView.frame.height - CGFloat(PeekPanelMetrics.bodyHeight)) <= 0.5,
-                    "Preview body height must stay 336 when window has room")
+                    "Preview body height must stay \(PeekPanelMetrics.bodyHeight) when window has room")
 
             let openInCard = header.convert(header.openButtonRect, to: peek.cardView)
             #expect(abs((peek.cardView.bounds.width - openInCard.maxX) - 14.0) <= 0.01,
-                    "\(textSize) Preview Open right = \(peek.cardView.bounds.width - openInCard.maxX)")
-            #expect(abs(openInCard.midY - 26.0) <= 0.01, "\(textSize) Preview Open midY = \(openInCard.midY)")
+                    "Preview Open right = \(peek.cardView.bounds.width - openInCard.maxX)")
+            #expect(abs(openInCard.midY - 26.0) <= 0.01, "Preview Open midY = \(openInCard.midY)")
 
-            // Preview floating form: still 19/19 in 52 pt head and 596 pt height.
+            // Preview floating form: still 19/19 in 52 pt head and 610 pt height.
             let titleSpot = Spot.at(peek.view.frame.minX + 180, peek.view.frame.minY + 26)
             try await user.drag(titleSpot, by: CGVector(dx: -80, dy: 40))
             #expect(user.store.overlays.isPeekFloating)
             let floatDisc = peekClose.convert(peekClose.discFrame, to: peek.cardView)
             #expect(abs(floatDisc.minX - 19.0) <= 0.01 && abs(floatDisc.minY - 19.0) <= 0.01,
-                    "\(textSize) Preview floating close at (\(floatDisc.minX), \(floatDisc.minY))")
-            #expect(abs(peek.cardView.frame.height - 596.0) <= 0.01)
+                    "Preview floating close at (\(floatDisc.minX), \(floatDisc.minY))")
+            #expect(abs(peek.cardView.frame.height - 610.0) <= 0.01)
             user.store.dockPeekHome()
             await user.settle()
 
             // Preview on a symbol kind (Kind 3 AMZN): still 19/19 in 52 pt head and matches expected height for footer presence.
             user.store.setSelection(.symbol("AMZN"))
             await user.settle()
-            let expectedSymH: CGFloat = peek.viewModel.footer.isVisible ? 596.0 : 568.0
+            let expectedSymH: CGFloat = peek.viewModel.footer.isVisible ? 610.0 : 580.0
             #expect(abs(peek.preferredPanelHeight - expectedSymH) <= 0.01)
             let symDisc = peekClose.convert(peekClose.discFrame, to: peek.cardView)
             #expect(abs(symDisc.minX - 19.0) <= 0.01 && abs(symDisc.minY - 19.0) <= 0.01)
@@ -130,7 +128,7 @@ struct CloseSearchAndBarsA147Tests {
             #expect(abs((orderDisc.minX - orderCardMinX) - 19.0) <= 0.01)
             #expect(abs((orderDisc.minY - orderCardMinY) - 19.0) <= 0.01)
             #expect(abs((orderCtrl.headerTitleLeadingX - orderDisc.maxX) - 10.0) <= 0.01,
-                    "\(textSize) Order title gap = \(orderCtrl.headerTitleLeadingX - orderDisc.maxX)")
+                    "Order title gap = \(orderCtrl.headerTitleLeadingX - orderDisc.maxX)")
 
             try await user.click("Review\u{2026}")
             #expect(await user.waits { user.store.isOrderReviewOpen })
@@ -175,9 +173,9 @@ struct CloseSearchAndBarsA147Tests {
             let alertDisc = alertClose.convert(alertClose.discFrame, to: alertBody)
             #expect(abs(alertDisc.width - 14.0) <= 0.01 && abs(alertDisc.height - 14.0) <= 0.01)
             #expect(abs(alertDisc.minX - 19.0) <= 0.01 && abs(alertDisc.minY - 19.0) <= 0.01,
-                    "\(textSize) New Alert close at (\(alertDisc.minX), \(alertDisc.minY))")
+                    "New Alert close at (\(alertDisc.minX), \(alertDisc.minY))")
             #expect(abs((alertBody.titleLabel.frame.minX - alertDisc.maxX) - 10.0) <= 0.5,
-                    "\(textSize) New Alert title gap = \(alertBody.titleLabel.frame.minX - alertDisc.maxX)")
+                    "New Alert title gap = \(alertBody.titleLabel.frame.minX - alertDisc.maxX)")
             #expect(alertClose.accessibilityLabel() == user.store.localizer.string("panel.close"))
             #expect(alertClose.accessibilityPerformPress())
             #expect(await user.nowMisses(.kind(AlertWindowBodyView.self)))
@@ -548,20 +546,20 @@ struct CloseSearchAndBarsA147Tests {
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(CommandPalettePopover.self)))
 
-            // 3. Columns popover ("Find a column" -> now KeelSearchField on glass, height 28, non-interactive)
+            // 3. Columns popover ("Find a column" -> now KeelSearchField on glass, height 30, non-interactive)
             try await user.click("Columns\u{2026}")
             #expect(await user.nowSees(.kind(ColumnChooserPopover.self)))
             let colPop = user.controller.portfolioPageViewController.columnChooserPopover
             let colSearch = try #require(findViews(of: KeelSearchField.self, in: colPop).first)
             #expect(colSearch.glassBody?.isPlain == false && containsGlassEffectView(colSearch))
             #expect(colSearch.glassBody?.isInteractive == false)
-            #expect(abs(colSearch.frame.height - 28.0) <= 0.01)
+            #expect(abs(colSearch.frame.height - KeelMetrics.controlHeightLarge) <= 0.01)
             await user.type("beta")
             #expect(colSearch.text == "beta")
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(ColumnChooserPopover.self)))
 
-            // 4. Sidebar "+" add symbol field ("Add to …" -> now KeelSearchField on glass, height 28, non-interactive; Esc & leaving work)
+            // 4. Sidebar "+" add symbol field ("Add to …" -> now KeelSearchField on glass, height 30, non-interactive; Esc & leaving work)
             let listPane = user.controller.sidebarViewController.listPaneView
             let plusBtn = try #require(findViews(of: KeelIconButton.self, in: listPane).first { $0.symbolName == "plus" })
             try await user.click(.view(plusBtn))
@@ -569,7 +567,7 @@ struct CloseSearchAndBarsA147Tests {
             let addSearch = try #require(findViews(of: KeelSearchField.self, in: listPane).first)
             #expect(addSearch.glassBody?.isPlain == false && containsGlassEffectView(addSearch))
             #expect(addSearch.glassBody?.isInteractive == false)
-            #expect(abs(addSearch.frame.height - 28.0) <= 0.01)
+            #expect(abs(addSearch.frame.height - KeelMetrics.searchFieldSidebarHeight) <= 0.01)
             await user.type("NV")
             #expect(addSearch.text == "NV")
             await user.press(.escape)
@@ -581,13 +579,13 @@ struct CloseSearchAndBarsA147Tests {
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             #expect(await user.waits { findViews(of: KeelSearchField.self, in: listPane).isEmpty })
 
-            // 5. History page search field ("Symbol" -> on glass, height 28, non-interactive)
+            // 5. History page search field ("Symbol" -> on glass, height 30, non-interactive)
             await user.press("4", .command)
             #expect(await user.nowSees(.kind(HistoryView.self)))
             let historyView = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
             #expect(historyView.search.glassBody?.isPlain == false && containsGlassEffectView(historyView.search))
             #expect(historyView.search.glassBody?.isInteractive == false)
-            #expect(abs(historyView.search.frame.height - 28.0) <= 0.01)
+            #expect(abs(historyView.search.frame.height - KeelMetrics.controlHeightLarge) <= 0.01)
 
             // 6. Charts Add Symbol popover search field (on glass, height 28, non-interactive)
             await user.press("3", .command)
@@ -600,14 +598,14 @@ struct CloseSearchAndBarsA147Tests {
             #expect(abs(chartsPop.searchField.frame.height - 28.0) <= 0.01)
             await user.press(.escape)
 
-            // 7. Keyboard Shortcuts window search field (on glass, height 28, non-interactive)
+            // 7. Keyboard Shortcuts window search field (on glass, height 30, non-interactive)
             try await user.chooses("Help", "Keyboard Shortcuts")
             let shortcutsWin = try #require(await user.opensWindow("settings.shortcuts"))
             await user.turns(to: shortcutsWin)
             let shortcutsSearch = user.controller.shortcutsWindowController.searchField
             #expect(shortcutsSearch.glassBody?.isPlain == false && containsGlassEffectView(shortcutsSearch))
             #expect(shortcutsSearch.glassBody?.isInteractive == false)
-            #expect(abs(shortcutsSearch.frame.height - 28.0) <= 0.01)
+            #expect(abs(shortcutsSearch.frame.height - KeelMetrics.controlHeightLarge) <= 0.01)
             await user.press(.escape)
             await user.turns(to: mainWindow)
 
@@ -624,7 +622,7 @@ struct CloseSearchAndBarsA147Tests {
             let symPop = try #require(user.sight.views(of: SymbolSearchPopoverContentView.self).first as? SymbolSearchPopoverContentView)
             #expect(symPop.searchField.glassBody?.isPlain == false && containsGlassEffectView(symPop.searchField))
             #expect(symPop.searchField.glassBody?.isInteractive == false)
-            #expect(abs(symPop.searchField.frame.height - 28.0) <= 0.01)
+            #expect(abs(symPop.searchField.frame.height - KeelMetrics.controlHeightLarge) <= 0.01)
             await user.press(.escape)
             await user.press(.escape)
             await user.turns(to: mainWindow)
@@ -902,24 +900,25 @@ struct CloseSearchAndBarsA147Tests {
 
     // MARK: - 3. One Row, One Height: Portfolio Bar & History Bar in All States, Languages, Large Text, Narrow Window
 
-    @Test("A147-3a: Portfolio bar keeps every control 28 pt high across Positions, Orders, Filled, Cancelled, and Gallery heads, with bar height 36 when there is room")
+    @Test("A147-3a: Portfolio bar keeps every control 30 pt high across Positions, Orders, Filled, Cancelled, and Gallery heads, with bar height 38 when there is room")
     func portfolioBarUnifiedHeightAllStates() async throws {
         try await AppUser.opensKeel { user in
             let page = user.controller.portfolioPageViewController
             let table = page.tableView
             let gallery = page.galleryView
             let tools = try #require(findViews(of: PortfolioPageTools.self, in: page.view).first)
+            let ctlH = KeelMetrics.controlHeightLarge
 
             // 1. Positions tab (List)
             let tabBar = try #require(findViews(of: KeelTabBar.self, in: table).first)
             let filter = try #require(findViews(of: KeelSegmentedControl.self, in: table).first)
             let colsBtn = try #require(findViews(of: KeelButton.self, in: table).first { !$0.isHidden && $0.title.contains("Columns") })
-            #expect(abs(tabBar.frame.height - 28.0) <= 0.01)
-            #expect(abs(filter.frame.height - 28.0) <= 0.01)
-            #expect(abs(colsBtn.frame.height - 28.0) <= 0.01)
-            #expect(abs(tools.modes.frame.height - 28.0) <= 0.01)
-            #expect(abs(tools.eye.frame.height - 28.0) <= 0.01)
-            #expect(abs(tools.frame.height - 36.0) <= 0.01, "bar height stays 36 when there is room")
+            #expect(abs(tabBar.frame.height - ctlH) <= 0.01)
+            #expect(abs(filter.frame.height - ctlH) <= 0.01)
+            #expect(abs(colsBtn.frame.height - ctlH) <= 0.01)
+            #expect(abs(tools.modes.frame.height - ctlH) <= 0.01)
+            #expect(abs(tools.eye.frame.height - ctlH) <= 0.01)
+            #expect(abs(tools.frame.height - PortfolioPageTools.rowHeight) <= 0.01, "bar height stays 38 when there is room")
             #expect(abs(tabBar.frame.minY - filter.frame.minY) <= 0.01 && abs(tabBar.frame.minY - colsBtn.frame.minY) <= 0.01)
 
             // 2. Orders tab with symbol filter chip + Cancel All...
@@ -927,19 +926,19 @@ struct CloseSearchAndBarsA147Tests {
             await user.settle()
             let chip = try #require(findViews(of: KeelChip.self, in: table).first { !$0.isHidden })
             let cancelAll = try #require(findViews(of: KeelButton.self, in: table).first { !$0.isHidden && $0.role == .destructive })
-            #expect(abs(tabBar.frame.height - 28.0) <= 0.01)
-            #expect(abs(chip.frame.height - 28.0) <= 0.01)
-            #expect(abs(cancelAll.frame.height - 28.0) <= 0.01)
-            #expect(abs(tools.modes.frame.height - 28.0) <= 0.01)
-            #expect(abs(tools.eye.frame.height - 28.0) <= 0.01)
+            #expect(abs(tabBar.frame.height - ctlH) <= 0.01)
+            #expect(abs(chip.frame.height - ctlH) <= 0.01)
+            #expect(abs(cancelAll.frame.height - ctlH) <= 0.01)
+            #expect(abs(tools.modes.frame.height - ctlH) <= 0.01)
+            #expect(abs(tools.eye.frame.height - ctlH) <= 0.01)
 
             // 3. Filled & Cancelled tabs
             for tab in [PortfolioTabId.filled, .cancelled] {
                 user.store.selectPortfolioTab(tab)
                 await user.settle()
-                #expect(abs(tabBar.frame.height - 28.0) <= 0.01)
-                #expect(abs(tools.modes.frame.height - 28.0) <= 0.01)
-                #expect(abs(tools.eye.frame.height - 28.0) <= 0.01)
+                #expect(abs(tabBar.frame.height - ctlH) <= 0.01)
+                #expect(abs(tools.modes.frame.height - ctlH) <= 0.01)
+                #expect(abs(tools.eye.frame.height - ctlH) <= 0.01)
             }
 
             // 4. Gallery heads (Positions & Orders with symbol filter chip)
@@ -948,55 +947,56 @@ struct CloseSearchAndBarsA147Tests {
             await user.settle()
             let galTabs = try #require(findViews(of: KeelTabBar.self, in: gallery).first)
             let galFilter = try #require(findViews(of: KeelSegmentedControl.self, in: gallery).first)
-            #expect(abs(galTabs.frame.height - 28.0) <= 0.01)
-            #expect(abs(galFilter.frame.height - 28.0) <= 0.01)
-            #expect(abs(tools.modes.frame.height - 28.0) <= 0.01)
-            #expect(abs(tools.eye.frame.height - 28.0) <= 0.01)
+            #expect(abs(galTabs.frame.height - ctlH) <= 0.01)
+            #expect(abs(galFilter.frame.height - ctlH) <= 0.01)
+            #expect(abs(tools.modes.frame.height - ctlH) <= 0.01)
+            #expect(abs(tools.eye.frame.height - ctlH) <= 0.01)
             #expect(abs(galTabs.frame.minY - galFilter.frame.minY) <= 0.01)
 
             user.store.selectPortfolioTab(.orders, symbolFilter: "NVDA")
             await user.settle()
             let galChip = try #require(findViews(of: KeelChip.self, in: gallery).first { !$0.isHidden })
-            #expect(abs(galChip.frame.height - 28.0) <= 0.01)
+            #expect(abs(galChip.frame.height - ctlH) <= 0.01)
         }
     }
 
-    @Test("A147-3b: History bar keeps every control 28 pt high across default, Custom two days, multi-account, and marked range, with bar height 44 when there is room")
+    @Test("A147-3b: History bar keeps every control 30 pt high across default, Custom two days, multi-account, and marked range, with bar height 44 when there is room")
     func historyBarUnifiedHeightAllStates() async throws {
         try await AppUser.opensKeel { user in
             await user.press("4", .command)
             #expect(await user.nowSees(.kind(HistoryView.self)))
             let page = try #require(user.sight.views(of: HistoryView.self).first as? HistoryView)
+            let ctlH = KeelMetrics.controlHeightLarge
 
-            // Default state: search, periodButton, statementsButton, cardButton, importButton all 28 pt on one row of height 44.
+            // Default state: search, periodButton, statementsButton, cardButton, importButton all 30 pt on one row of height 44.
             for view in [page.search, page.periodButton, page.cardButton, page.importButton] as [NSView] {
                 #expect(!view.isHidden)
-                #expect(abs(view.frame.height - 28.0) <= 0.01, "\(view) height=\(view.frame.height)")
+                #expect(abs(view.frame.height - ctlH) <= 0.01, "\(view) height=\(view.frame.height)")
             }
             if !page.statementsButton.isHidden {
-                #expect(abs(page.statementsButton.frame.height - 28.0) <= 0.01)
+                #expect(abs(page.statementsButton.frame.height - ctlH) <= 0.01)
             }
-            // Bar stays 44 pt high on one row at default width (controls centered vertically at y = 8).
-            #expect(abs(page.search.frame.minY - 8.0) <= 0.01)
-            #expect(abs(page.importButton.frame.minY - 8.0) <= 0.01)
+            // Bar stays 44 pt high on one row at default width (30 pt controls centered vertically at y = 7).
+            #expect(abs(page.search.frame.minY - 7.0) <= 0.01)
+            #expect(abs(page.importButton.frame.minY - 7.0) <= 0.01)
 
-            // Custom period -> the two days (28 pt drawn field boxes)
+            // Custom period -> the two days (30 pt drawn field boxes)
             user.store.tradeHistory.choose(.dates(
                 TradeDate(year: 2025, month: 1, day: 2)...TradeDate(year: 2026, month: 12, day: 4)
             ))
             await user.settle()
             #expect(!page.firstDay.isHidden && !page.lastDay.isHidden)
-            #expect(abs(page.firstDayRect.height - 28.0) <= 0.01, "firstDay box height=\(page.firstDayRect.height)")
-            #expect(abs(page.lastDayRect.height - 28.0) <= 0.01, "lastDay box height=\(page.lastDayRect.height)")
+            #expect(abs(page.firstDayRect.height - ctlH) <= 0.01, "firstDay box height=\(page.firstDayRect.height)")
+            #expect(abs(page.lastDayRect.height - ctlH) <= 0.01, "lastDay box height=\(page.lastDayRect.height)")
 
-            // Marked piece of time in the curve -> markChip is 28 pt high and stands on real glass.
+            // Marked piece of time in the curve -> markChip is 30 pt high and stands on real glass.
             user.store.tradeHistory.mark(TradeDate(year: 2025, month: 4, day: 9)...TradeDate(year: 2025, month: 9, day: 14))
             await user.settle()
             #expect(!page.markChip.isHidden)
-            #expect(abs(page.markChip.frame.height - 28.0) <= 0.01, "markChip height=\(page.markChip.frame.height)")
+            #expect(abs(page.markChip.frame.height - ctlH) <= 0.01, "markChip height=\(page.markChip.frame.height)")
             #expect(!page.markChip.glassBody.isPlain && containsGlassEffectView(page.markChip))
 
-            // Multi-account -> accountButton is 28 pt high.
+            // Multi-account -> accountButton is 30 pt high.
             let extraData = StatementWriter(
                 account: "U0000000",
                 period: "December 1, 2026 - December 3, 2026",
@@ -1009,23 +1009,21 @@ struct CloseSearchAndBarsA147Tests {
             user.store.tradeHistory.closeNote()
             await user.settle()
             #expect(!page.accountButton.isHidden)
-            #expect(abs(page.accountButton.frame.height - 28.0) <= 0.01, "accountButton height=\(page.accountButton.frame.height)")
+            #expect(abs(page.accountButton.frame.height - ctlH) <= 0.01, "accountButton height=\(page.accountButton.frame.height)")
         }
     }
 
-    @Test("A147-3c: Portfolio and History bars keep 28 pt height and fold cleanly without overlap in Chinese, Large text, and narrowest window (960x600)",
+    @Test("A147-3c: Portfolio and History bars keep controlHeightLarge height and fold cleanly without overlap in Chinese and narrowest window (960x600)",
           arguments: [
-            (language: AppLanguageChoice.english, textSize: TextSizeChoice.default, width: 960.0),
-            (language: .simplifiedChinese, textSize: .default, width: 1440.0),
-            (language: .simplifiedChinese, textSize: .large, width: 960.0),
-            (language: .english, textSize: .large, width: 960.0)
+            (language: AppLanguageChoice.english, width: 960.0),
+            (language: .simplifiedChinese, width: 1440.0),
+            (language: .simplifiedChinese, width: 960.0)
           ])
     func barsInChineseLargeTextAndNarrowWindow(
-        config: (language: AppLanguageChoice, textSize: TextSizeChoice, width: Double)
+        config: (language: AppLanguageChoice, width: Double)
     ) async throws {
         var settings = KeelSettings()
         settings.language = config.language
-        settings.textSize = config.textSize
         try await AppUser.opensKeel(width: config.width, height: 600, settings: settings) { user in
             let page = user.controller.portfolioPageViewController
             let table = page.tableView
@@ -1037,7 +1035,7 @@ struct CloseSearchAndBarsA147Tests {
                 + (findViews(of: KeelSegmentedControl.self, in: table) as [NSView])
                 + (findViews(of: KeelButton.self, in: table).filter { !$0.isHidden } as [NSView])
             for c in listControls where !c.isHidden {
-                #expect(abs(c.frame.height - 28.0) <= 0.01)
+                #expect(abs(c.frame.height - KeelMetrics.controlHeightLarge) <= 0.01)
                 #expect(table.bounds.contains(c.frame), "\(config) portfolio list control out of bounds: \(c.frame)")
             }
             let toolsInTable = table.convert(tools.bounds, from: tools)
@@ -1058,7 +1056,7 @@ struct CloseSearchAndBarsA147Tests {
                 + (findViews(of: KeelSegmentedControl.self, in: gallery) as [NSView])
             let toolsInGallery = gallery.convert(tools.bounds, from: tools)
             for c in galControls where !c.isHidden {
-                #expect(abs(c.frame.height - 28.0) <= 0.01)
+                #expect(abs(c.frame.height - KeelMetrics.controlHeightLarge) <= 0.01)
                 #expect(gallery.bounds.contains(c.frame), "\(config) gallery control out of bounds: \(c.frame)")
                 #expect(!c.frame.intersects(toolsInGallery), "\(config) gallery control overlaps tools: \(c.frame) vs \(toolsInGallery)")
             }
@@ -1084,7 +1082,7 @@ struct CloseSearchAndBarsA147Tests {
                 ("import", history.importButton.frame)
             ] + (history.statementsButton.isHidden ? [] : [("statements", history.statementsButton.frame)])
             for (name, rect) in histFrames {
-                #expect(abs(rect.height - 28.0) <= 0.01, "\(config) History \(name) height=\(rect.height)")
+                #expect(abs(rect.height - KeelMetrics.controlHeightLarge) <= 0.01, "\(config) History \(name) height=\(rect.height)")
                 #expect(history.bounds.contains(rect), "\(config) History \(name) out of bounds: \(rect)")
             }
             for i in 0..<histFrames.count {

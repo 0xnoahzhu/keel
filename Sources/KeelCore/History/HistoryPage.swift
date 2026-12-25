@@ -182,6 +182,10 @@ public struct HistoryViewModel: Sendable {
     public let namesOptions: Bool
     /// The widest text of the column Qty.
     public let longestQuantity: String
+    /// The widest formatted figure in each numeric trade column, so no figure is ever cut.
+    public let longestFigures: [HistoryPageState.TradeColumn: String]
+    /// The widest formatted figure in each numeric stock summary column.
+    public let longestStockFigures: [HistoryPageState.StockColumn: String]
     public let steps: [Step]
     private let totals: [Decimal]
     private let stepDays: [TradeDate]
@@ -278,6 +282,48 @@ public struct HistoryViewModel: Sendable {
         let quantities = Set(own.map { sums.trades[$0].quantity }), whole = quantities.filter { $0.exponent >= 0 }.max()
         longestQuantity = (quantities.filter { $0.exponent < 0 } + [whole].compactMap(\.self)).map { KeelFormat.exact($0, digits: 0...4) }
             .max { $0.count < $1.count } ?? ""
+        var maxStockPrice: RecordedTrade?, maxOptionPrice: RecordedTrade?, subDollarPrice: RecordedTrade?
+        var maxAmount: Decimal?, minCommission: Decimal?, maxCommission: Decimal?, minRealized: Decimal?, maxRealized: Decimal?
+        for place in own {
+            let trade = sums.trades[place]
+            if trade.optionEnd == nil {
+                if trade.contract.option != nil {
+                    if maxOptionPrice.map({ trade.price > $0.price }) ?? true { maxOptionPrice = trade }
+                } else {
+                    if maxStockPrice.map({ trade.price > $0.price }) ?? true { maxStockPrice = trade }
+                }
+                if trade.price > 0, trade.price < 1, subDollarPrice == nil { subDollarPrice = trade }
+                let amt = abs(trade.amount)
+                if maxAmount.map({ amt > $0 }) ?? true { maxAmount = amt }
+            }
+            if !(trade.optionEnd != nil && trade.commission == 0) {
+                let comm = -trade.commission
+                if minCommission.map({ comm < $0 }) ?? true { minCommission = comm }
+                if maxCommission.map({ comm > $0 }) ?? true { maxCommission = comm }
+            }
+            if let realizedValue = trade.realizedProfit {
+                if minRealized.map({ realizedValue < $0 }) ?? true { minRealized = realizedValue }
+                if maxRealized.map({ realizedValue > $0 }) ?? true { maxRealized = realizedValue }
+            }
+        }
+        var tradeFigures: [HistoryPageState.TradeColumn: String] = [:]
+        if !longestQuantity.isEmpty { tradeFigures[.quantity] = longestQuantity }
+        if let longestPrice = [maxStockPrice, maxOptionPrice, subDollarPrice].compactMap({ $0.map(words.price) }).max(by: { $0.count < $1.count }) {
+            tradeFigures[.price] = longestPrice
+        }
+        if let maxAmount { tradeFigures[.amount] = KeelFormat.money(maxAmount) }
+        if let longestCommission = [minCommission, maxCommission].compactMap({ $0.map { KeelFormat.money($0) } }).max(by: { $0.count < $1.count }) {
+            tradeFigures[.commission] = longestCommission
+        }
+        if let longestRealized = [minRealized, maxRealized].compactMap({ $0.map { KeelFormat.money($0, signed: true) } }).max(by: { $0.count < $1.count }) {
+            tradeFigures[.realized] = longestRealized
+        }
+        longestFigures = tradeFigures
+        var stockFigures: [HistoryPageState.StockColumn: String] = [:]
+        if let t = stocks.map(\.trades).max(by: { $0.count < $1.count }) { stockFigures[.trades] = t }
+        if let c = stocks.map(\.commission).max(by: { $0.count < $1.count }) { stockFigures[.commission] = c }
+        if let r = stocks.map(\.realized).max(by: { $0.count < $1.count }) { stockFigures[.realized] = r }
+        longestStockFigures = stockFigures
         let sum = sums.sum(of: own)
         tiles = [
             Tile(

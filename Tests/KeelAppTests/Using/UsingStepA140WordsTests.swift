@@ -133,10 +133,10 @@ struct UsingStepA140WordsTests {
 
     // MARK: 4 — Narrowest window (960x600) + Large Text audit in both languages
 
-    @Test("Every main page, Settings pane, and Shortcuts fits at 960x600 with Large Text in both languages",
+    @Test("Every main page, Settings pane, and Shortcuts fits at 960x600 in both languages",
           arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func narrowestWindowLargeText(_ language: AppLanguageChoice) async throws {
-        try await AppUser.opensKeel(width: 960, height: 600, settings: KeelSettings(language: language, textSize: .large)) { user in
+        try await AppUser.opensKeel(width: 960, height: 600, settings: KeelSettings(language: language)) { user in
             var cutOffs: [String] = []
             @MainActor func check(_ label: String, in view: NSView) {
                 let cut = user.drawnTexts(in: view)

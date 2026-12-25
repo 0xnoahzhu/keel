@@ -377,8 +377,8 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
     }
 
     /// The title and the sentence stand above the box of the lists, the button below it.
-    private static let boxTop: CGFloat = 71
-    private static let footHeight: CGFloat = 64
+    private static let boxTop: CGFloat = 77
+    private static let footHeight: CGFloat = 20 + KeelMetrics.controlHeightMedium + 20
 
     private var heightOfLine: CGFloat { quietLine.map { $0.preferredHeight(forWidth: Self.cardWidth - 40) + 8 } ?? 0 }
 
@@ -442,7 +442,7 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
             if row.isRenaming, let renameField {
                 let trailingReserve: CGFloat = row.isAutomatic ? 124 : 96
                 let nameX: CGFloat = 34
-                let fieldH = renameField.controlSize.height
+                let fieldH = renameField.intrinsicContentSize.height
                 renameField.frame = CGRect(
                     x: nameX,
                     y: rowRect.midY - fieldH * 0.5,
@@ -527,16 +527,23 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
         KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
         let loc = store.localizer
-        let titleRect = CGRect(x: card.minX + 20, y: card.minY + 20, width: max(0, card.width - 40), height: 16)
+        // Centered vertically in the 52 pt head (middle line at y = 26, per `TEXT-SIZES.md` §3).
+        let titleH = KeelTextStyle.title2.lineHeight
+        let titleRect = CGRect(
+            x: card.minX + 20,
+            y: card.minY + ((KeelMetrics.toolbarHeight - titleH) * 0.5).rounded(),
+            width: max(0, card.width - 40),
+            height: titleH
+        )
         KeelTypography.drawSingleLine(
             loc.string("watchlist.manageTitle"),
             in: titleRect,
-            font: KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false),
+            font: KeelTypography.font(.title2, tabularDigits: false),
             color: theme.text,
             alignment: .left
         )
 
-        let capRect = CGRect(x: card.minX + 20, y: card.minY + 48, width: max(0, card.width - 40), height: 15)
+        let capRect = CGRect(x: card.minX + 20, y: card.minY + 52, width: max(0, card.width - 40), height: KeelTextStyle.callout.lineHeight)
         KeelTypography.drawSingleLine(
             loc.string("watchlist.manageCaption"),
             in: capRect,

@@ -93,13 +93,17 @@ struct UsingPositionsPreviewsAndHistoryTests {
             await user.settle()
             let narrow = try Self.drawn(by: table)
             #expect(narrow.contains { $0.text == cancel && !$0.isCutOff } && narrow.filter(\.isCutOff).map(\.text).isEmpty, "\(narrow.filter(\.isCutOff))")
-            // Nor half a price: it stands in the words of the selected order. In English its cell has no room beside the buttons,
-            // in Chinese both are there whole.
+            // Nor half a price: beside the 560 pt preview at 960 wide, the separate Price cell drops when every order's own words
+            // already name its price whole (both English and Chinese). Verify every working order's price is still read whole.
             user.window.setContentSize(NSSize(width: 960, height: 640))
             await user.settle()
             let narrowest = try Self.drawn(by: table), price = KeelFormat.price(first.limitPrice ?? first.auxPrice)
             #expect(narrowest.contains { $0.text.contains(price) && $0.text != price && !$0.isCutOff })
-            #expect(narrowest.contains { $0.text == price } == (look.language == .simplifiedChinese), "\(narrowest.map(\.text).sorted())")
+            for order in user.store.liveOpenOrders {
+                guard let orderPrice = order.limitPrice ?? order.auxPrice else { continue }
+                let words = KeelFormat.price(orderPrice, isOption: order.contract.kind == .option)
+                #expect(narrowest.contains { $0.text.contains(words) && !$0.isCutOff }, "\(words) missing in \(narrowest.map(\.text).sorted())")
+            }
             #expect(narrowest.filter(\.isCutOff).map(\.text).isEmpty)
         }
     }

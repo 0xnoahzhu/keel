@@ -91,7 +91,7 @@ final class HistoryHeadView: KeelFlippedView, KeelThemeable {
             let isChosen = column.id == sortedBy
             KeelTypography.drawSingleLine(
                 isChosen ? "\(column.title) \(isAscending ? "\u{25B4}" : "\u{25BE}")" : column.title, in: textRect(of: column),
-                font: KeelTypography.font(.callout, emphasized: isChosen, tabularDigits: false), color: isChosen ? theme.text : theme.muted,
+                font: KeelTypography.font(.subheadline, emphasized: isChosen, tabularDigits: false), color: isChosen ? theme.text : theme.muted,
                 alignment: column.isNumber ? .right : .left
             )
         }
@@ -352,10 +352,14 @@ class HistoryRowsTableView: NSTableView, NSTableViewDataSource, NSTableViewDeleg
     var hasLines: Bool { true }
 
     /// A name that has not enough room is a little smaller rather than cut: strike and right stand at its end (A111).
-    static func font(for cell: Cell, width: CGFloat) -> NSFont {
-        let usual = KeelTypography.systemFont(ofSize: 13, weight: cell.isBold ? .semibold : .regular, tabularDigits: true)
+    /// Numeric columns use Menlo; symbols use bold UI font; date & side words use regular UI font (`TEXT-SIZES.md` §1–2).
+    static func font(for cell: Cell, isNumber: Bool = false, width: CGFloat) -> NSFont {
+        if isNumber {
+            return KeelTypography.figures(ofSize: 13)
+        }
+        let usual = KeelTypography.systemFont(ofSize: 13, weight: cell.isBold ? .bold : .regular, tabularDigits: true)
         guard cell.isBold, !KeelTypography.fits(cell.text, font: usual, width: width) else { return usual }
-        return KeelTypography.systemFont(ofSize: 11.5, weight: .semibold, tabularDigits: true)
+        return KeelTypography.systemFont(ofSize: 11, weight: .bold, tabularDigits: true)
     }
 
     private func drawCells(of row: Int, in rect: CGRect) {
@@ -376,7 +380,7 @@ class HistoryRowsTableView: NSTableView, NSTableViewDataSource, NSTableViewDeleg
             case .fall: theme.fall
             }
             var area = CGRect(x: column.x + 5, y: rect.minY, width: column.width - 10, height: rect.height)
-            let font = Self.font(for: cell, width: area.width)
+            let font = Self.font(for: cell, isNumber: column.isNumber, width: area.width)
             if isRefused, column.id == HistoryPageState.TradeColumn.symbol.rawValue {
                 let width = min(area.width - 16, ceil(KeelTypography.measureSingleLine(cell.text, font: font).width) + 1)
                 KeelDrawing.drawSymbol(
@@ -395,65 +399,99 @@ class HistoryRowsTableView: NSTableView, NSTableViewDataSource, NSTableViewDeleg
 /// The trades on the right.
 @MainActor
 final class HistoryTableView: HistoryRowsTableView {
-    static let height: CGFloat = 27
+    static let height: CGFloat = 29
     /// The words of the heads and the widths, beside the stocks and without them. What is free goes to the symbols: a long name of an
-    /// option is shortened before any figure is.
+    /// option is shortened before any figure is. Every figure column is at least as wide as its widest formatted text (`A150`).
     private static func kinds(
-        _ localizer: Localizer, quantity: CGFloat
-    ) -> [(id: HistoryPageState.TradeColumn, title: String, wide: CGFloat, narrow: CGFloat, isNumber: Bool)] { [
-        // The day of the longest time in Chinese is wider than in English.
-        (.date, "history.col.date", localizer.language == .english ? 130 : 142, localizer.language == .english ? 122 : 138, false), (.symbol, "history.col.symbol", 120, 66, false), (.side, "history.col.side", 64, 60, false),
-        (.quantity, "history.col.quantity", max(52, quantity), max(46, quantity), true), (.price, "history.col.price", 80, 68, true), (.amount, "history.col.amount", 100, 0, true),
-        (.commission, "history.col.commission", 84, 80, true), (.realized, "history.stocks.realized", 98, 88, true)
-    ] }
+        _ localizer: Localizer, figures: [HistoryPageState.TradeColumn: CGFloat]
+    ) -> [(id: HistoryPageState.TradeColumn, title: String, wide: CGFloat, narrow: CGFloat, isNumber: Bool)] {
+        let isEnglish = localizer.language == .english
+        func fig(_ column: HistoryPageState.TradeColumn, _ base: CGFloat) -> CGFloat {
+            max(base, figures[column] ?? 0)
+        }
+        return [
+            // `TEXT-SIZES.md` §5 (10:00): date column 128 pt (136 pt in Chinese for full month/day AM/PM timestamps).
+            (.date, "history.col.date", isEnglish ? 128 : 136, isEnglish ? 128 : 136, false),
+            (.symbol, "history.col.symbol", 92, 56, false),
+            (.side, "history.col.side", isEnglish ? 62 : 50, isEnglish ? 60 : 50, false),
+            (.quantity, "history.col.quantity", fig(.quantity, 48), fig(.quantity, 46), true),
+            (.price, "history.col.price", fig(.price, 72), fig(.price, 68), true),
+            (.amount, "history.col.amount", fig(.amount, 94), 0, true),
+            (.commission, "history.col.commission", fig(.commission, isEnglish ? 82 : 72), fig(.commission, isEnglish ? 80 : 68), true),
+            (.realized, "history.stocks.realized", fig(.realized, 92), fig(.realized, 86), true)
+        ]
+    }
 
     /// The widths of the prototype, as soon as the name of an option still has its room.
     private static let roomy: [HistoryPageState.TradeColumn: CGFloat] = [
-        .date: 148, .symbol: 140, .side: 74, .quantity: 52, .price: 80, .amount: 104, .commission: 84, .realized: 98
+        .date: 134, .symbol: 148, .side: 64, .quantity: 56, .price: 82, .amount: 108, .commission: 84, .realized: 100
     ]
 
     /// With the column Amount, or the narrow list without it.
     func smallestWidth(withAmount hasAmount: Bool, localizer: Localizer) -> CGFloat {
-        KeelTypography.columnWidth(Self.kinds(localizer, quantity: quantityWidth).map { hasAmount ? $0.wide : $0.narrow }.reduce(0, +)) + HistoryColumn.margin * 2
+        let figures = figureWidths()
+        return KeelTypography.columnWidth(Self.kinds(localizer, figures: figures).map { hasAmount ? $0.wide : $0.narrow }.reduce(0, +)) + HistoryColumn.margin * 2
     }
 
     /// The longest quantity of the trades on show: a fraction of a share is shown whole.
     var longestQuantity = ""
+    /// The widest formatted text of every numeric column on show so no figure is ever cut.
+    var longestFigures: [HistoryPageState.TradeColumn: String] = [:]
     /// With options among the trades the free room goes to their names, not to the figures (A111).
     var namesOptions = false
 
-    /// What the column needs for it, in the measure of the widths above, which grow with the size of the text.
-    private var quantityWidth: CGFloat {
-        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        return ceil((KeelTypography.measureSingleLine(longestQuantity, font: font).width + 12) * 100 / KeelTypography.columnWidth(100))
+    /// What each numeric column needs for its widest figure, measured in Menlo 13 (`A150`).
+    private func figureWidths() -> [HistoryPageState.TradeColumn: CGFloat] {
+        let font = KeelTypography.figures(ofSize: 13)
+        let scale = 100 / KeelTypography.columnWidth(100)
+        var widths: [HistoryPageState.TradeColumn: CGFloat] = [:]
+        for column in [HistoryPageState.TradeColumn.quantity, .price, .amount, .commission, .realized] {
+            let text = column == .quantity ? (longestFigures[.quantity] ?? longestQuantity) : (longestFigures[column] ?? "")
+            guard !text.isEmpty else { continue }
+            // Cell draws inside `column.width - 10`; +12 guarantees zero truncation for Menlo figures.
+            widths[column] = ceil((KeelTypography.measureSingleLine(text, font: font).width + 12) * scale)
+        }
+        return widths
     }
 
     init() { super.init(rowHeight: KeelTypography.lineHeight(Self.height)) }
 
     func fit(width: CGFloat, localizer: Localizer) {
-        let quantity = quantityWidth
-        let hasAmount = width >= smallestWidth(withAmount: true, localizer: localizer)
-        // Beside the preview in the smallest window: what the preview says anyway goes, one after the other.
-        var kinds = Self.kinds(localizer, quantity: quantity).filter { hasAmount || $0.id != .amount }
-        for next in [HistoryPageState.TradeColumn.commission, .side, .price] where !hasAmount {
+        let figures = figureWidths()
+        let allKinds = Self.kinds(localizer, figures: figures)
+        // `TEXT-SIZES.md` §5 (10:00): under 680 pt Amount goes; under 560 pt Commission too; under 440 pt Side and Qty too.
+        let wideMin = KeelTypography.columnWidth(allKinds.map(\.wide).reduce(0, +)) + HistoryColumn.margin * 2
+        let hasAmount = width >= max(680, wideMin)
+        var kinds = allKinds.filter { hasAmount || $0.id != .amount }
+        if width < 560 {
+            kinds.removeAll { $0.id == .commission }
+        }
+        if width < 440 {
+            kinds.removeAll { $0.id == .side || $0.id == .quantity }
+        }
+        // If wide figures still exceed `width`, drop optional columns in order so no figure is cut or overflows.
+        for next in [HistoryPageState.TradeColumn.amount, .commission, .side, .quantity, .price] where !hasAmount {
             guard KeelTypography.columnWidth(kinds.map(\.narrow).reduce(0, +)) + HistoryColumn.margin * 2 > width else { break }
             kinds.removeAll { $0.id == next }
         }
-        // A long quantity takes more than its usual column: without counting it the last column would end outside of the page (A111).
-        let roomyWidth = Self.roomy.values.reduce(0, +) + max(0, quantity - (Self.roomy[.quantity] ?? 0))
+        // Long figures take more than their usual columns: without counting them the last column would end outside of the page (A111).
+        let roomyExtra = figures.reduce(CGFloat(0)) { total, item in
+            total + max(0, item.value - (Self.roomy[item.key] ?? 0))
+        }
+        let roomyWidth = Self.roomy.values.reduce(0, +) + roomyExtra
         let isRoomy = !(namesOptions && hasAmount) && width >= KeelTypography.columnWidth(roomyWidth) + HistoryColumn.margin * 2
         lay(HistoryColumn.placed(kinds.map {
             // The name of an option in Chinese is long: day, side, price and commission still have their room in the narrow widths.
             let givesWay = namesOptions && [.date, .side, .price, .commission].contains($0.id)
             let usual = (isRoomy ? Self.roomy[$0.id] : nil) ?? (hasAmount && !givesWay ? $0.wide : $0.narrow)
-            let own = $0.id == .quantity ? max(usual, quantity) : usual
+            let own = $0.isNumber ? max(usual, figures[$0.id] ?? 0) : usual
             return ($0.id.rawValue, localizer.string($0.title), own, $0.id == .symbol ? 1 : 0, $0.isNumber)
         }, in: width), width: width)
     }
 
     /// The whole name, or the one without the year where it has no room.
     private static func name(of row: HistoryViewModel.Row, in width: CGFloat) -> String {
-        KeelTypography.fits(row.instrument, font: KeelTypography.systemFont(ofSize: 13, weight: .semibold), width: width - 10)
+        KeelTypography.fits(row.instrument, font: KeelTypography.systemFont(ofSize: 13, weight: .bold), width: width - 10)
             ? row.instrument : row.shortInstrument
     }
 
@@ -478,21 +516,33 @@ final class HistoryTableView: HistoryRowsTableView {
 /// All, and every stock of the period.
 @MainActor
 final class HistoryStocksTableView: HistoryRowsTableView {
-    static let height: CGFloat = 28
+    static let height: CGFloat = 30
     static let kinds: [(id: HistoryPageState.StockColumn, title: String, smallest: CGFloat, share: CGFloat, isNumber: Bool)] = [
-        (.symbol, "history.col.symbol", 78, 1, false), (.trades, "history.tile.trades", 52, 0, true),
-        (.commission, "history.col.commission", 86, 0, true), (.realized, "history.stocks.realized", 98, 0, true)
+        (.symbol, "history.col.symbol", 80, 1, false), (.trades, "history.tile.trades", 54, 0, true),
+        (.commission, "history.col.commission", 92, 0, true), (.realized, "history.stocks.realized", 106, 0, true)
     ]
 
     static var smallestWidth: CGFloat { KeelTypography.columnWidth(kinds.map(\.smallest).reduce(0, +)) + HistoryColumn.margin * 2 }
+
+    /// The widest formatted text of each numeric stock summary column so no figure is cut.
+    var longestFigures: [HistoryPageState.StockColumn: String] = [:]
 
     override var hasLines: Bool { false }
 
     init() { super.init(rowHeight: KeelTypography.lineHeight(Self.height)) }
 
     func fit(width: CGFloat, localizer: Localizer) {
+        let font = KeelTypography.figures(ofSize: 13)
+        let scale = 100 / KeelTypography.columnWidth(100)
+        var measured: [HistoryPageState.StockColumn: CGFloat] = [:]
+        for (column, text) in longestFigures where !text.isEmpty {
+            measured[column] = ceil((KeelTypography.measureSingleLine(text, font: font).width + 12) * scale)
+        }
+        let numWidths = Self.kinds.filter(\.isNumber).map { max($0.smallest, measured[$0.id] ?? 0) }.reduce(0, +)
+        let symbolMin = min(CGFloat(80), max(52, (width - HistoryColumn.margin * 2) * scale - numWidths))
         lay(HistoryColumn.placed(Self.kinds.map {
-            ($0.id.rawValue, localizer.string($0.title), $0.smallest, $0.share, $0.isNumber)
+            let own = $0.isNumber ? max($0.smallest, measured[$0.id] ?? 0) : symbolMin
+            return ($0.id.rawValue, localizer.string($0.title), own, $0.share, $0.isNumber)
         }, in: width), width: width)
     }
 

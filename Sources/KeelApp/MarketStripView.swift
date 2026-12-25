@@ -105,7 +105,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
 
     private func measureCellWidth(_ item: MarketStripItemViewModel) -> CGFloat {
         let symFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
-        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let numFont = KeelTypography.figures(ofSize: 12, weight: .regular)
         var w: CGFloat = 16
         w += KeelTypography.measureSingleLine(item.displaySymbol, font: symFont).width
         if let tagText = item.tagText, !tagText.isEmpty {
@@ -233,7 +233,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
         bottomRule.stroke()
 
         let symFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
-        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let numFont = KeelTypography.figures(ofSize: 12, weight: .regular)
         let isFrozen = viewModel.isFrozen
 
         for (item, cellRect) in cellRects {

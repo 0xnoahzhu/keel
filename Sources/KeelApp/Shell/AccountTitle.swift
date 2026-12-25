@@ -29,7 +29,7 @@ final class AccountTitleView: KeelFlippedView, KeelThemeable {
     private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
 
-    static let height: CGFloat = 20
+    static let height: CGFloat = 18
     private static let inset: CGFloat = 5
     private static let gap: CGFloat = 5
     private static let chevronWidth: CGFloat = 10
@@ -182,7 +182,7 @@ final class AccountTitleView: KeelFlippedView, KeelThemeable {
         }
         let ink = theme.muted.withAlphaComponent(theme.muted.alphaComponent * (theme.isWindowInactive ? 0.5 : 1))
         KeelTypography.drawSingleLine(
-            numberText, in: CGRect(x: Self.inset, y: 2, width: numberWidth, height: 16), font: font, color: ink, alignment: .left
+            numberText, in: CGRect(x: Self.inset, y: 0, width: numberWidth, height: bounds.height), font: font, color: ink, alignment: .left
         )
         guard isButton else { return }
         KeelDrawing.drawChevron(

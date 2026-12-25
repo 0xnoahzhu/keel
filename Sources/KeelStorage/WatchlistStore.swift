@@ -296,27 +296,27 @@ public enum WatchlistColumnId: String, Sendable, Hashable, Codable, CaseIterable
     public var minWidth: Int {
         switch self {
         case .symbol: return 72
-        case .last: return 48
-        case .change: return 44
-        case .changePercent: return 48
+        case .last: return 54
+        case .change: return 48
+        case .changePercent: return 54
         }
     }
 
     public var maxWidth: Int {
         switch self {
-        case .symbol: return 160
-        case .last: return 132
-        case .change: return 120
-        case .changePercent: return 120
+        case .symbol: return 180
+        case .last: return 154
+        case .change: return 140
+        case .changePercent: return 140
         }
     }
 
     public var defaultWidth: Int {
         switch self {
         case .symbol: return 72
-        case .last: return 60
-        case .change: return 50
-        case .changePercent: return 54
+        case .last: return 66
+        case .change: return 54
+        case .changePercent: return 60
         }
     }
 
@@ -413,10 +413,11 @@ public struct WatchlistResolvedColumnLayout: Sendable, Hashable, Codable {
 
 /// Persisted Watchlist table column order and custom widths (`Symbol` pinned first).
 public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
-    public static let defaultSidebarWidth = 264
-    public static let minSidebarWidth = 212
-    public static let maxSidebarWidth = 340
-    public static let narrowOmitThreshold = 248
+    public static let formerDefaultSidebarWidth = 264
+    public static let defaultSidebarWidth = 296
+    public static let minSidebarWidth = 244
+    public static let maxSidebarWidth = 380
+    public static let narrowOmitThreshold = 276
     public static let horizontalPadding = 24
 
     public let columns: [WatchlistColumnId]
@@ -468,6 +469,13 @@ public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
         min(maxSidebarWidth, max(minSidebarWidth, rawWidth))
     }
 
+    /// Migrates the former standard sidebar width (`264`) in a saved layout to the current standard (`296`),
+    /// leaving any width the user dragged intact within bounds (`A150`).
+    public static func migratedSidebarWidth(_ rawWidth: Int) -> Int {
+        let adjusted = (rawWidth == formerDefaultSidebarWidth) ? defaultSidebarWidth : rawWidth
+        return clampSidebarWidth(adjusted)
+    }
+
     public func width(for column: WatchlistColumnId) -> Int {
         if column != .symbol, let custom = customWidths[column] {
             return column.clampWidth(custom)
@@ -476,7 +484,7 @@ public struct WatchlistColumnLayout: Sendable, Hashable, Codable {
     }
 
     /// Resolves visible columns and dynamic `Symbol` width for `containerWidth` (`ANSWERS.md`, `watchlist.js` `layoutCols`):
-    /// - Below `248 pt`, `Chg` is left out unless `Chg` or `scannerFigure` actively sorts the list, in which case `Chg %` is left out instead so the sorting column header always shows.
+    /// - Below `276 pt` (`narrowOmitThreshold`), `Chg` is left out unless `Chg` or `scannerFigure` actively sorts the list, in which case `Chg %` is left out instead so the sorting column header always shows.
     public func resolved(
         forContainerWidth rawContainerWidth: Int = WatchlistColumnLayout.defaultSidebarWidth,
         activeSortField: WatchlistSortField = .myOrder

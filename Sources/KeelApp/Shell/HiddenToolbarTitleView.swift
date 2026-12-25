@@ -11,7 +11,7 @@ final class HiddenToolbarTitleView: KeelFlippedView, KeelThemeable {
 
     let accountTitle: AccountTitleView
     private(set) var titleText = ""
-    private static let font = KeelTypography.systemFont(ofSize: 13, weight: .semibold)
+    private static let font = KeelTypography.font(.title2, tabularDigits: false)
     /// The close button and its neighbors, when the sidebar is hidden.
     var leadingRoom: CGFloat = 0 { didSet { if leadingRoom != oldValue { needsLayout = true } } }
     private var titleRect: CGRect = .zero
@@ -52,7 +52,8 @@ final class HiddenToolbarTitleView: KeelFlippedView, KeelThemeable {
         let gap: CGFloat = account.width > 0 ? 3 : 0
         let total = titleWidth + gap + account.width
         let x = max(leadingRoom, ((bounds.width - total) / 2).rounded())
-        titleRect = CGRect(x: x, y: ((bounds.height - 18) / 2).rounded(), width: titleWidth, height: 18)
+        let titleH = KeelTextStyle.title2.lineHeight
+        titleRect = CGRect(x: x, y: ((bounds.height - titleH) / 2).rounded(), width: titleWidth, height: titleH)
         accountTitle.frame = CGRect(
             x: titleRect.maxX + gap, y: ((bounds.height - account.height) / 2).rounded(), width: account.width, height: account.height
         )

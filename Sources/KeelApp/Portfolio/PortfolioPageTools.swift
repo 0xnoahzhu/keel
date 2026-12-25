@@ -8,7 +8,7 @@ import KeelUI
 /// button of its own to close it.
 @MainActor
 final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
-    static let rowHeight: CGFloat = 36
+    static let rowHeight: CGFloat = 38
 
     var theme: KeelTheme {
         didSet {
@@ -25,7 +25,7 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
         self.store = store
         self.theme = theme
         modes = KeelSegmentedControl(segments: [], size: .largeCapsule, theme: theme)
-        eye = KeelIconButton(symbolName: "eye", accessibilityTitle: "", sizeStyle: .toolbar28, isBordered: true, theme: theme)
+        eye = KeelIconButton(symbolName: "eye", accessibilityTitle: "", sizeStyle: .bar30, isBordered: true, theme: theme)
         eye.usesCapsuleIconSize = true
         super.init(frame: .zero)
         addSubview(modes)

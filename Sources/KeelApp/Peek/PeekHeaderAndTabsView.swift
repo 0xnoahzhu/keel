@@ -237,10 +237,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             rangeBarBody.plainFill = Self.tabBarPlainFill(theme: theme)
             rangeLens.theme = theme
             updateRangeColors()
-            if theme.textStep != oldValue.textStep {
-                recomputeHitRects()
-                needsLayout = true
-            }
             syncGlassControls(openChanged: true, tabsChanged: true, rangeChanged: true)
             needsDisplay = true
         }

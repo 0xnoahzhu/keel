@@ -347,7 +347,7 @@ private extension PersonSetting {
     /// The part of Settings or of the window it belongs to, as the import names it.
     var areaKey: String {
         switch self {
-        case .theme, .candleStyle, .riseAndFall, .textSize: "appearance"
+        case .theme, .candleStyle, .riseAndFall: "appearance"
         case .language: "language"
         case .showsMarketStrip, .showsMarketStripCharts, .marketStripSymbols: "strip"
         case .launchPage: "launch"

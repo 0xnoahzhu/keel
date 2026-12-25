@@ -918,10 +918,6 @@
 "settings.riseFall" = "Rise and fall";
 "settings.riseFall.greenUp" = "Green up";
 "settings.riseFall.redUp" = "Red up";
-"settings.textSize" = "Text size";
-"settings.textSize.small" = "Small";
-"settings.textSize.default" = "Default";
-"settings.textSize.large" = "Large";
 "settings.strip.show" = "Show the market strip";
 "settings.strip.mini" = "Mini chart";
 "settings.strip.mini.help" = "Each symbol costs one IB history request when Keel starts, from the same budget as the charts.";

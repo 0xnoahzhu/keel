@@ -193,7 +193,7 @@ final class ImportStatementView: KeelFlippedView {
     }
 
     private func places(forWidth width: CGFloat) -> Places {
-        var places = Places(), y: CGFloat = 48
+        var places = Places(), y: CGFloat = 54
         for step in 1...3 {
             let height = max(30, height(of: text(ofStep: step), width: textWidth(ofStep: step, in: width)) + 10)
             places.steps.append(CGRect(x: Self.edge - 8, y: y, width: width - (Self.edge - 8) * 2, height: height))
@@ -207,7 +207,7 @@ final class ImportStatementView: KeelFlippedView {
             places.problem = CGRect(x: Self.edge, y: y + 10, width: width - Self.edge * 2, height: height)
             y += 10 + height
         }
-        places.foot = CGRect(x: Self.edge, y: y + 20, width: width - Self.edge * 2, height: 24)
+        places.foot = CGRect(x: Self.edge, y: y + 20, width: width - Self.edge * 2, height: KeelMetrics.controlHeightMedium)
         return places
     }
 
@@ -236,8 +236,8 @@ final class ImportStatementView: KeelFlippedView {
     override func draw(_ dirtyRect: NSRect) {
         let places = places(forWidth: bounds.width)
         KeelTypography.drawSingleLine(
-            localizer.string("import.title"), in: CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16),
-            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false), color: theme.text, alignment: .left
+            localizer.string("import.title"), in: CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: KeelTextStyle.title2.lineHeight),
+            font: KeelTypography.font(.title2, tabularDigits: false), color: theme.text, alignment: .left
         )
         for (place, rect) in places.steps.enumerated() {
             let step = place + 1
@@ -291,7 +291,7 @@ final class ImportStatementView: KeelFlippedView {
 
     override func accessibilityChildren() -> [Any]? {
         let places = places(forWidth: bounds.width)
-        var texts: [(String, CGRect)] = [(localizer.string("import.title"), CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16))]
+        var texts: [(String, CGRect)] = [(localizer.string("import.title"), CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: KeelTextStyle.title2.lineHeight))]
         texts += places.steps.enumerated().map { ("\(localizer.format("import.step.label", $0 + 1)). \(text(ofStep: $0 + 1).string)", $1) }
         texts.append((localizer.string(model.isReading ? "import.reading" : "import.drop"), places.drop))
         if let problem = model.problem { texts.append((problem, places.problem)) }

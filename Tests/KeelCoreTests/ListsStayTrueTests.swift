@@ -248,14 +248,14 @@ struct ListsStayTrueTests {
 
     @Test("beside a scroll bar the air in the columns of figures goes to the symbol, a width of the user stays")
     func roomForTheSymbol() {
-        let layout = WatchlistColumnLayout().resolved(forContainerWidth: 264)
-        let needed: [WatchlistColumnId: Int] = [.last: 46, .change: 42, .changePercent: 48]
-        #expect(layout.giving(symbol: 66, within: 240, needed: needed, fixed: []) == layout, "there is room")
-        let given = layout.giving(symbol: 66, within: 225, needed: needed, fixed: [])
+        let layout = WatchlistColumnLayout().resolved(forContainerWidth: WatchlistColumnLayout.defaultSidebarWidth)
+        let needed: [WatchlistColumnId: Int] = [.last: 56, .change: 48, .changePercent: 54]
+        #expect(layout.giving(symbol: 76, within: 272, needed: needed, fixed: []) == layout, "there is room")
+        let given = layout.giving(symbol: 76, within: 255, needed: needed, fixed: [])
         #expect(given.visibleColumns == layout.visibleColumns)
-        #expect(given.symbolWidth == 66)
+        #expect(given.symbolWidth == 76)
         for (column, need) in needed { #expect((given.widthsByColumn[column] ?? 0) >= need) }
-        let fixed = layout.giving(symbol: 66, within: 225, needed: needed, fixed: [.last])
+        let fixed = layout.giving(symbol: 76, within: 255, needed: needed, fixed: [.last])
         #expect(fixed.widthsByColumn[.last] == layout.widthsByColumn[.last])
     }
 

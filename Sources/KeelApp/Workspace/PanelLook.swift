@@ -6,8 +6,8 @@ import KeelUI
 enum PanelLook {
     static let boxRadius: CGFloat = 11
 
-    /// The title of a pane of Settings and of the shortcuts: 15, bold. The style `title3` is semibold.
-    static var titleFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .bold, tabularDigits: false) }
+    /// The title of a pane of Settings and of Keyboard Shortcuts: 18 pt semibold (`title2`).
+    static var titleFont: NSFont { KeelTypography.font(.title2, tabularDigits: false) }
 
     /// Draws the ground of a group. Its edge shows only for somebody who asked macOS for borders or more contrast.
     static func drawBox(_ rect: CGRect, theme: KeelTheme) {

@@ -186,6 +186,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             alignment: .right,
             theme: theme
         )
+        self.priceField.usesFiguresFont = true
         self.quantityField = KeelTextField(
             text: viewModel.quantityInputText,
             accessibilityLabel: localizer.string("portfolio.modify.quantity"),
@@ -193,6 +194,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             alignment: .right,
             theme: theme
         )
+        self.quantityField.usesFiguresFont = true
         self.cancelButton = KeelButton(
             title: localizer.string("portfolio.modify.cancel"),
             role: .standard,
@@ -303,7 +305,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
     override func layout() {
         super.layout()
         let w = bounds.width
-        let fieldW: CGFloat = 108
+        let fieldW: CGFloat = 125
         var y = firstRow
 
         if viewModel.showsPriceField {

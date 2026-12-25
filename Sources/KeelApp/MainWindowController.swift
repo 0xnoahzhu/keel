@@ -100,7 +100,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private weak var ownerBehindMenu: NSView?
     private var tooltipOverlayView: KeelTooltipView?
     private var observerToken: UUID?
-    private var textSizeObserver: UUID?
     private var displayOptionsObserver: (any NSObjectProtocol)?
     private var lastAppliedTheme: KeelTheme?
     private var lastAppliedAppearanceChoice: AppearanceThemeChoice?
@@ -133,12 +132,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         self.store = store
         let initialTheme = Self.makeTheme(from: store)
         self.theme = initialTheme
-        // A31: before the first view measures a text, and later before any view hears of a new size.
-        KeelTypography.textStep = initialTheme.textStep
-        textSizeObserver = store.addObserver(restsWithMainWindow: false) { [weak store] in
-            guard let store else { return }
-            KeelTypography.textStep = AppearanceAndAccessibilityApplier.textStep(for: store.settings.textSize)
-        }
 
         self.sidebarViewController = SidebarViewController(store: store, theme: initialTheme)
         self.sidebarResizeHandleView = KeelSplitDividerView(orientation: .vertical, theme: initialTheme)
@@ -321,8 +314,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
     /// Cleanly stops child background tasks and detaches store observers before tearing down an offscreen or live window hierarchy.
     public func shutdown() async {
-        if let textSizeObserver { store.removeObserver(textSizeObserver) }
-        textSizeObserver = nil
         if let token = observerToken {
             store.removeObserver(token)
             observerToken = nil
@@ -591,8 +582,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     public func syncFromStore() {
         let nextTheme = AppearanceAndAccessibilityApplier.resolveTheme(from: store)
         theme = nextTheme
-        let hasNewTextSize = lastAppliedTheme.map { $0.textStep != nextTheme.textStep } ?? false
-        KeelTypography.textStep = nextTheme.textStep
 
         // Prices leave the theme alone; a changed theme, display option of macOS or language draws everything again.
         let language = store.localizer.language
@@ -640,11 +629,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 for card in [settingsWindowController.embeddedCardView, shortcutsWindowController.embeddedCardView, aboutWindowController.embeddedCardView] {
                     card.applyKeelTheme(front)
                 }
-            }
-            if hasNewTextSize {
-                rootView.measureTextsAgain()
-                auxiliaryWindows?.cards.forEach { $0.measureTextsAgain() }
-                otherOpenWindows.forEach { $0.contentView?.measureTextsAgain() }
             }
         }
 

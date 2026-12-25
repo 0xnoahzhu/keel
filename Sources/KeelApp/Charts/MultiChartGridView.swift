@@ -334,7 +334,6 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             intervalButton.theme = theme
             canvas?.theme = theme
             outlineView.theme = theme
-            if theme.textStep != oldValue.textStep { needsLayout = true }
             needsDisplay = true
         }
     }

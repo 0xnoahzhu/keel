@@ -43,8 +43,8 @@ public final class KeelChip: NSView, KeelThemeable {
         }
     }
 
-    /// Height of the chip capsule (defaults to 22 pt; set to 28 pt in 28 pt page bars).
-    public var preferredHeight: CGFloat = 22 {
+    /// Height of the chip capsule (defaults to `KeelMetrics.controlHeightSmall`; set to `KeelMetrics.controlHeightLarge` in page bars).
+    public var preferredHeight: CGFloat = KeelMetrics.controlHeightSmall {
         didSet {
             guard preferredHeight != oldValue else { return }
             invalidateIntrinsicContentSize()
@@ -250,8 +250,10 @@ public final class KeelChip: NSView, KeelThemeable {
         focusOverlay?.needsDisplay = true
     }
 
+    private static var chipFont: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize) }
+
     override public var intrinsicContentSize: NSSize {
-        let textW = KeelTypography.measureSingleLine(title, font: KeelTypography.font(.callout)).width
+        let textW = KeelTypography.measureSingleLine(title, font: Self.chipFont).width
         return NSSize(width: ceil(10 + textW + (showsRemoveButton ? Self.crossRoom : 10)), height: preferredHeight)
     }
 
@@ -382,7 +384,7 @@ public final class KeelChip: NSView, KeelThemeable {
     }
 
     private func drawChipForeground(in rect: CGRect, ink: NSColor) {
-        let font = KeelTypography.font(.callout)
+        let font = Self.chipFont
         let cross: CGFloat = showsRemoveButton ? Self.crossRoom : 10
         let textX: CGFloat = 10
         let textRect = CGRect(x: textX, y: 0, width: max(0, rect.width - textX - cross), height: rect.height)
@@ -553,11 +555,19 @@ public final class KeelTagView: NSView, KeelThemeable {
         init(_ model: KeelTagModel) {
             spacing = model.tone == .orderChip ? 0 : 0.2
             if model.tone == .orderChip {
-                (font, height, padding, radius) = (KeelTypography.systemFont(ofSize: 11, weight: .medium), 20, 6, 5)
+                (font, height, padding, radius) = (
+                    KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize, weight: .medium),
+                    KeelMetrics.controlHeightSmall,
+                    6,
+                    KeelMetrics.controlRadiusSmall
+                )
             } else {
                 let isNarrow = model.isCompact || model.tone == .scannerIB
                 (font, height, padding, radius) = (
-                    KeelTypography.systemFont(ofSize: 10, weight: .semibold), isNarrow ? 15 : 16, isNarrow ? 3 : 5, 4
+                    KeelTypography.font(.subheadline, emphasized: true),
+                    isNarrow ? 16 : KeelMetrics.controlHeightMini,
+                    isNarrow ? 4 : 6,
+                    KeelMetrics.controlRadiusMini
                 )
             }
         }
@@ -673,14 +683,18 @@ public final class KeelBadgeView: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
 
+    private static var countFont: NSFont {
+        KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize, weight: .semibold)
+    }
+
     override public var intrinsicContentSize: NSSize {
         switch style {
         case .statusDot:
             return NSSize(width: 8, height: 8)
         case .neutralCount(let text), .urgentRedCount(let text):
-            let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
-            let w = max(16, KeelTypography.measureSingleLine(text, font: font).width + 10)
-            return NSSize(width: ceil(w), height: 16)
+            let h = KeelMetrics.controlHeightMini
+            let w = max(h, KeelTypography.measureSingleLine(text, font: Self.countFont).width + 10)
+            return NSSize(width: ceil(w), height: h)
         }
     }
 
@@ -694,12 +708,10 @@ public final class KeelBadgeView: NSView, KeelThemeable {
             KeelDrawing.fillRoundedRect(dotRect, radius: d * 0.5, color: theme.color(for: tone))
         case .neutralCount(let text):
             KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.controlFill)
-            let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
-            KeelTypography.drawSingleLine(text, in: rect, font: font, color: theme.text, alignment: .center)
+            KeelTypography.drawSingleLine(text, in: rect, font: Self.countFont, color: theme.text, alignment: .center)
         case .urgentRedCount(let text):
             KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.urgentBadgeRed)
-            let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
-            KeelTypography.drawSingleLine(text, in: rect, font: font, color: .white, alignment: .center)
+            KeelTypography.drawSingleLine(text, in: rect, font: Self.countFont, color: .white, alignment: .center)
         }
     }
 }
@@ -943,7 +955,7 @@ public final class KeelFlashingValueLabel: NSView, KeelThemeable {
     override public var intrinsicContentSize: NSSize {
         let font = KeelTypography.font(textStyle, emphasized: emphasized, tabularDigits: true)
         let size = KeelTypography.measureSingleLine(text, font: font)
-        return NSSize(width: size.width + 8, height: max(20, textStyle.lineHeight + 4))
+        return NSSize(width: size.width + 8, height: max(KeelMetrics.controlHeightMini, textStyle.lineHeight + 4))
     }
 
     /// Updates `text` and triggers a tick flash (unless `direction == .unchanged` or `theme.reduceMotion` is true).
@@ -1308,7 +1320,9 @@ public final class KeelEmptyStateView: NSView, KeelThemeable {
     private static let gap: CGFloat = 6
     private static let iconHeight: CGFloat = 22
 
-    private var titleHeight: CGFloat { KeelTypography.lineHeight(titleStyle == .large ? 20 : 16) }
+    private var titleHeight: CGFloat {
+        titleStyle == .large ? KeelTextStyle.title3.lineHeight : KeelTextStyle.headline.lineHeight
+    }
 
     private func subtitleHeight(forWidth width: CGFloat) -> CGFloat {
         guard !subtitle.isEmpty, width > 0 else { return 0 }

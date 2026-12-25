@@ -235,7 +235,13 @@ final class NotificationsPageView: AlertsSurfaceView {
     // MARK: Layout
 
     private var categoriesColumnWidth: CGFloat { isNarrow ? 0 : Self.categoriesWidth }
-    private var listColumnWidth: CGFloat { isNarrow ? Self.narrowListWidth : Self.listWidth }
+    private var listColumnWidth: CGFloat {
+        guard isNarrow else { return Self.listWidth }
+        if bounds.width > 0, bounds.width < 520 {
+            return min(Self.narrowListWidth, max(190, (bounds.width * 0.48).rounded()))
+        }
+        return Self.narrowListWidth
+    }
     private var readerColumnWidth: CGFloat { max(0, bounds.width - categoriesColumnWidth - listColumnWidth) }
 
     override func layout() {
@@ -378,7 +384,7 @@ final class NotificationCategoriesView: AlertsSurfaceView {
 
 @MainActor
 final class NotificationCategoryRowView: AlertsSurfaceView {
-    static let height: CGFloat = 28
+    static let height: CGFloat = KeelMetrics.tableRowHeight
 
     var onPress: ((NotificationPageCategory) -> Void)?
     private var isHovered = false { didSet { needsDisplay = true } }

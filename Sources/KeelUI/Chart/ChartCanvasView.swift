@@ -580,7 +580,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         if let tool = state.plan.toolDrawing, let rect = tool.clearButtonRect {
             showsClearToolButton = true
             clearToolButton.isHidden = false
-            clearToolButton.show(title: tool.clearButtonTitle, fontSize: 10, toolTip: model.clearToolTooltip, theme: theme)
+            clearToolButton.show(title: tool.clearButtonTitle, fontSize: 11, toolTip: model.clearToolTooltip, theme: theme)
             if clearToolButton.frame != rect { clearToolButton.frame = rect }
         } else if showsClearToolButton {
             showsClearToolButton = false

@@ -395,7 +395,13 @@ final class MakeCardView: KeelFlippedView {
         func text(_ text: String, _ place: CGRect, _ color: NSColor, font: NSFont = MakeCardView.font) {
             KeelTypography.drawSingleLine(text, in: place, font: font, color: color, alignment: .left)
         }
-        text(localizer.string("cards.title"), CGRect(x: x, y: (Self.headHeight - 24) * 0.5, width: 260, height: 24), theme.text, font: KeelTypography.systemFont(ofSize: 15, weight: .bold))
+        let titleH = KeelTextStyle.title2.lineHeight
+        text(
+            localizer.string("cards.title"),
+            CGRect(x: x, y: (Self.headHeight - titleH) * 0.5, width: 260, height: titleH),
+            theme.text,
+            font: KeelTypography.font(.title2, tabularDigits: false)
+        )
         text(localizer.string("cards.about"), CGRect(x: x, y: aboutButton.frame.midY - 10, width: 76, height: 20), theme.muted)
         text(localizer.string("cards.style"), CGRect(x: x, y: Self.headHeight + 48, width: 76, height: 20), theme.muted)
         text(localizer.string("cards.show"), CGRect(x: x, y: amountSwitch.frame.midY - 10, width: 76, height: 20), theme.muted)

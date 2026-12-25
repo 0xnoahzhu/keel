@@ -175,10 +175,10 @@ struct UsingAccountsTests {
         }
     }
 
-    @Test("In Chinese the menu, the line and the kept order are Chinese, and nothing is cut off", arguments: [TextSizeChoice.default, .large])
-    func inChinese(_ size: TextSizeChoice) async throws {
+    @Test("In Chinese the menu, the line and the kept order are Chinese, and nothing is cut off")
+    func inChinese() async throws {
         var settings = KeelSettings()
-        (settings.language, settings.textSize) = (.simplifiedChinese, size)
+        settings.language = .simplifiedChinese
         try await AppUser.opensKeel(settings: settings, likeGateway: true, login: [Self.live, Self.third]) { user in
             let words = user.store.localizer
             #expect(user.title.toolTip == words.format("account.help.several.live", "2"))

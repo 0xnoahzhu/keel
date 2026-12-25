@@ -56,7 +56,7 @@ final class PortfolioMessageView: KeelGroundView, KeelThemeable {
     }
 
     private var messageRect: CGRect {
-        let top = toolsBarY + 36
+        let top = toolsBarY + 38
         return CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
     }
 
@@ -68,7 +68,7 @@ final class PortfolioMessageView: KeelGroundView, KeelThemeable {
         let fitsOneLine = roomForTools == 0 || 24 + size.width <= toolsRightLimit
         let nextToolsBarY: CGFloat = fitsOneLine ? 0 : 34
         let tabMaxWidth = fitsOneLine ? max(0, toolsRightLimit - 24) : max(0, barEnd - 24)
-        tabBar.frame = CGRect(x: 24, y: (36 - size.height) / 2, width: min(size.width, tabMaxWidth), height: size.height)
+        tabBar.frame = CGRect(x: 24, y: (38 - size.height) / 2, width: min(size.width, tabMaxWidth), height: size.height)
         if nextToolsBarY != toolsBarY {
             toolsBarY = nextToolsBarY
             onToolsBarYChanged?()

@@ -72,28 +72,31 @@ struct UsingTheDilutedCostTests {
         }
     }
 
-    @Test("Without room the column goes first; when the window is wide again it is back; Columns… hides it and offers it")
+    @Test("Without room Diluted cost is the last optional column to go; when wide again it is back; Columns… hides it and offers it")
     func room() async throws {
         try await AppUser.opensKeel(width: 1_240) { user in
-            #expect(heads(user) == ["Symbol", "Position", "Avg cost", "Last", "Day P&L", "Unrl. P&L", "Value", "% of net liq"])
+            #expect(heads(user) == ["Symbol", "Position", "Avg cost", "Last", "Day P&L", "Unrl. P&L"])
+        }
+        try await AppUser.opensKeel(width: 1_340) { user in
+            #expect(heads(user) == ["Symbol", "Position", "Avg cost", "Diluted cost", "Last", "Day P&L", "Unrl. P&L"])
         }
         try await AppUser.opensKeel { user in
             #expect(heads(user).contains("Diluted cost"))
             try await user.click("Columns…")
             #expect(await user.nowSees(.kind(ColumnChooserPopover.self)))
             let place = try #require(heads(user).firstIndex(of: "Diluted cost"))
-            try await user.click(line(27 * CGFloat(place) + 13, fromRight: 14, of: "ShownColumnsDocumentView", user))
+            try await user.click(line(29 * CGFloat(place) + 14, fromRight: 14, of: "ShownColumnsDocumentView", user))
             #expect(await user.waits { !heads(user).contains("Diluted cost") })
 
             var y: CGFloat = 0
             groups: for group in user.controller.portfolioPageViewController.viewModel.columnChooser.addableGroups {
-                y += 21
+                y += 20
                 for item in group.items {
                     if item.id == .dilutedCost { break groups }
-                    y += 27
+                    y += 29
                 }
             }
-            try await user.click(line(y + 10, fromRight: 14, of: "AddableColumnsDocumentView", user))
+            try await user.click(line(y + 12, fromRight: 14, of: "AddableColumnsDocumentView", user))
             #expect(await user.waits { heads(user).contains("Diluted cost") })
         }
     }

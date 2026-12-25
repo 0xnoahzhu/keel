@@ -43,11 +43,10 @@ struct LookAndGlassA136AppTests {
     // MARK: - K2: Bell popover Alerts tab footer uncut & zero tab-switch jump
 
     @Test("K2: Bell popover Alerts tab shows its entire footer without clipping and never jumps height between tabs",
-          arguments: [AppLanguageChoice.english, .simplifiedChinese], [TextSizeChoice.default, .large])
-    func bellPopoverAlertsFooterUncutAndNoTabJump(language: AppLanguageChoice, textSize: TextSizeChoice) async throws {
+          arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func bellPopoverAlertsFooterUncutAndNoTabJump(language: AppLanguageChoice) async throws {
         var settings = KeelSettings()
         settings.language = language
-        settings.textSize = textSize
         try await AppUser.opensKeel(width: 1440, height: 900, settings: settings) { user in
             let bell = user.controller.toolbarController.bellButtonAnchor(in: user.controller.workspaceRootView)
             try await user.click(.at(bell.midX, bell.midY))
@@ -62,14 +61,12 @@ struct LookAndGlassA136AppTests {
             await user.settle()
             #expect(pop.frame == frameOnNotifications, "Bell popover jumped from \(frameOnNotifications) to \(pop.frame)")
 
-            // On default text size, the full sample Alerts tab (including the last sentence) must fit completely above Do Not Disturb without clipping.
+            // The full sample Alerts tab (including the last sentence) must fit completely above Do Not Disturb without clipping.
             let scroll = body.alertsScroll
             let docHeight = scroll.documentView?.bounds.height ?? 0
-            if textSize == .default {
-                #expect(docHeight <= scroll.bounds.height + 0.5,
-                        "\(language) Alerts tab content height \(docHeight) exceeds visible scroll height \(scroll.bounds.height) by \(docHeight - scroll.bounds.height) pt")
-            }
-            // In every text size, scrolling to the bottom keeps quietBar uncut and non-overlapping.
+            #expect(docHeight <= scroll.bounds.height + 0.5,
+                    "\(language) Alerts tab content height \(docHeight) exceeds visible scroll height \(scroll.bounds.height) by \(docHeight - scroll.bounds.height) pt")
+            // Scrolling to the bottom keeps quietBar uncut and non-overlapping.
             let quietRect = body.convert(body.alertsTab.quietBar.bounds, from: body.alertsTab.quietBar)
             let scrollRect = body.convert(scroll.bounds, from: scroll)
             #expect(scrollRect.maxY <= quietRect.minY + 0.5)
@@ -78,17 +75,11 @@ struct LookAndGlassA136AppTests {
 
     // MARK: - K3: What If at 960x600 with docked preview keeps positions in sight
 
-    @Test("K3: What If at 960x600 with docked preview keeps at least two rows of positions visible in English, Chinese, and Large Text",
-          arguments: [
-            (AppLanguageChoice.english, TextSizeChoice.default),
-            (.simplifiedChinese, .default),
-            (.english, .large),
-            (.simplifiedChinese, .large)
-          ])
-    func whatIfAt960x600WithDockedPreviewKeepsPositionsInSight(language: AppLanguageChoice, textSize: TextSizeChoice) async throws {
+    @Test("K3: What If at 960x600 with docked preview keeps at least two rows of positions visible in English and Chinese",
+          arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func whatIfAt960x600WithDockedPreviewKeepsPositionsInSight(language: AppLanguageChoice) async throws {
         var settings = KeelSettings()
         settings.language = language
-        settings.textSize = textSize
         try await AppUser.opensKeel(width: 960, height: 600, settings: settings) { user in
             _ = await user.store.dispatchCommand(.whatIf)
             await user.settle()
@@ -112,7 +103,7 @@ struct LookAndGlassA136AppTests {
             // Table must sit inside the visible 600 pt window with room for tabs + header + at least 2 position rows (~150 pt).
             let visibleTableHeight = surface.bounds.maxY - table.frame.minY
             #expect(visibleTableHeight >= 150,
-                    "\(language) \(textSize): only \(visibleTableHeight) pt left for Portfolio table below What If (surfaceH=\(surface.bounds.height), whatIfH=\(whatIf.frame.height), tableY=\(table.frame.minY))")
+                    "\(language): only \(visibleTableHeight) pt left for Portfolio table below What If (surfaceH=\(surface.bounds.height), whatIfH=\(whatIf.frame.height), tableY=\(table.frame.minY))")
         }
     }
 
@@ -532,12 +523,11 @@ struct LookAndGlassA136AppTests {
 
     // MARK: - N8: AlertNumberTokenView under Large Text & 2560 wide / 960x600 sweep
 
-    @Test("N8: AlertNumberTokenView input height fits its font under Large Text, and pages fit cleanly at 960x600 and 2560x1440")
+    @Test("N8: AlertNumberTokenView input height fits its font, and pages fit cleanly at 960x600 and 2560x1440")
     func largeTextAlertInputAndWideWindowSweep() async throws {
-        // 1. AlertNumberTokenView under Large Text
-        var large = KeelSettings()
-        large.textSize = .large
-        try await AppUser.opensKeel(settings: large) { user in
+        // 1. AlertNumberTokenView input fits its font
+        let settings = KeelSettings()
+        try await AppUser.opensKeel(settings: settings) { user in
             try await user.chooses("View", "Trade")
             try await user.chooses("Trade", "Add Alert\u{2026}")
             #expect(await user.nowSees(.kind(AlertFormView.self)))

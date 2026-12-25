@@ -928,12 +928,12 @@ private final class TableBodyDocumentView: NSView {
 
     fileprivate func actionRects(for row: KeelTableRow, rowRect: CGRect, theme: KeelTheme) -> [(action: KeelTableRowAction, rect: CGRect)] {
         guard !row.hoverActions.isEmpty else { return [] }
-        let font = KeelTypography.systemFont(ofSize: 11)
+        let font = KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize)
         var cursorX = rowRect.maxX - KeelMetrics.rowHorizontalInset - TableHeaderSurfaceView.cellPadding
         var result: [(KeelTableRowAction, CGRect)] = []
         for action in row.hoverActions.reversed() {
             let w = ceil(KeelTypography.measureSingleLine(action.title, font: font).width + 10)
-            let h: CGFloat = 20
+            let h = min(rowRect.height - 4, KeelMetrics.controlHeightSmall)
             cursorX -= w
             let r = CGRect(x: cursorX, y: rowRect.midY - h * 0.5, width: w, height: h)
             result.append((action, r))
@@ -1111,7 +1111,7 @@ private final class TableBodyDocumentView: NSView {
 
         if let notice = owner.bottomOverlayNoticeText, !notice.isEmpty {
             let vis = enclosingScrollView?.contentView.bounds ?? bounds
-            let pillH: CGFloat = 24
+            let pillH = KeelMetrics.controlHeightSmall
             let pillRect = CGRect(
                 x: vis.minX + 10,
                 y: max(4, vis.maxY - pillH - 6),

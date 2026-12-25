@@ -197,17 +197,17 @@ struct GlassAllA142Tests {
             user.marketMoves = false
             let mainWindow = user.window
 
-            // Bell Popover (KeelLayerSurfaceView): tabs, filter chips, settings icon, see all, mark all read -> all live glass!
+            // Bell Popover (KeelLayerSurfaceView): tabs, grey-lens filter capsule, settings icon, see all, mark all read -> all live glass!
             let bell = user.controller.toolbarController.bellButtonAnchor(in: user.controller.workspaceRootView)
             try await user.click(.at(bell.midX, bell.midY))
             #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
             let pop = user.controller.bellPopoverController.popoverView
             let popButtons = user.sight.views(of: KeelButton.self, in: pop).compactMap { $0 as? KeelButton }
-            let popChips = user.sight.views(of: KeelChip.self, in: pop).compactMap { $0 as? KeelChip }
+            let popFilters = try #require(user.sight.views(of: BellFilterBarView.self, in: pop).first as? BellFilterBarView)
             let popTabs = try #require(user.sight.views(of: KeelTabBar.self, in: pop).first as? KeelTabBar)
             #expect(!popTabs.bar.isPlain && !popTabs.lens.isPlain)
+            #expect(!popFilters.bar.isPlain && !popFilters.lens.isPlain)
             #expect(!popButtons.isEmpty && popButtons.allSatisfy { $0.glass != .none })
-            #expect(!popChips.isEmpty && popChips.allSatisfy { $0.usesGlass })
             await user.press(.escape)
 
             // Confirmation Alert (KeelLayerSurfaceView): buttons keep live glass like on a page
@@ -259,9 +259,8 @@ struct GlassAllA142Tests {
             await user.turns(to: mainWindow)
         }
 
-        // 2. Narrow window (960x600) with Large text size: shared glass controls stay unclipped & finite
-        var narrowSettings = KeelSettings()
-        narrowSettings.textSize = .large
+        // 2. Narrow window (960x600): shared glass controls stay unclipped & finite
+        let narrowSettings = KeelSettings()
         try await AppUser.opensKeel(width: 960, height: 600, settings: narrowSettings) { user in
             user.marketMoves = false
             for page in [CommandId.portfolio, .trade] {

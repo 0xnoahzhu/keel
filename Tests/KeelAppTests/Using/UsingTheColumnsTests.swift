@@ -16,12 +16,15 @@ struct UsingTheColumnsTests {
 
     private func heads(_ user: AppUser) -> [String] { table(user).positionsTableView.tableColumns.map(\.title) }
 
-    @Test("The start: ten columns with room for them; in a narrow window the earnings go first, then the diluted cost, and they come back")
+    @Test("The start: ten columns with room for them; in narrower windows Earnings -> % of net liq -> Value -> Diluted cost give way, and they come back")
     func start() async throws {
         let all = ["Symbol", "Position", "Avg cost", "Diluted cost", "Last", "Day P&L", "Unrl. P&L", "Value", "% of net liq", "Earnings"]
         try await AppUser.opensKeel(width: 1_700) { user in #expect(heads(user) == all) }
+        try await AppUser.opensKeel(width: 1_440) { user in
+            #expect(heads(user) == all.filter { $0 != "% of net liq" && $0 != "Earnings" })
+        }
         try await AppUser.opensKeel(width: 1_240) { user in
-            #expect(heads(user) == all.filter { $0 != "Diluted cost" && $0 != "Earnings" })
+            #expect(heads(user) == all.filter { !["Earnings", "% of net liq", "Value", "Diluted cost"].contains($0) })
             // Somebody who chooses gets what was chosen, whatever the width: the table scrolls sideways.
             await user.store.setPortfolioColumnVisible(.beta, isVisible: true)
             #expect(await user.waits { heads(user) == all + ["Beta"] })

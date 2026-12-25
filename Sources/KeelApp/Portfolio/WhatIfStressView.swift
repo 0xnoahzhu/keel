@@ -28,7 +28,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             closeButton.theme = theme
             moveField.theme = theme
             sliderView.theme = theme
-            for btn in presetButtons { btn.theme = theme }
+            presetControl.theme = theme
             wholeAccountButton.theme = theme
             plotCanvasView.theme = theme
             needsDisplay = true
@@ -48,7 +48,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
     private let closeButton: KeelButton
     private let moveField: KeelTextField
     private let sliderView: KeelSlider
-    private var presetButtons: [KeelButton] = []
+    let presetControl: KeelSegmentedControl
     private let wholeAccountButton: KeelButton
     private let plotCanvasView: WhatIfPlotCanvasView
 
@@ -88,10 +88,21 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             alignment: .right,
             theme: theme
         )
+        self.moveField.usesFiguresFont = true
         self.sliderView = KeelSlider(value: viewModel.movePercent, minValue: -20, maxValue: 20, theme: theme)
         self.sliderView.neutralValue = 0
         self.sliderView.isContinuous = true
         self.sliderView.setAccessibilityLabel(localizer.string("portfolio.whatif.marketMove"))
+        self.presetControl = KeelSegmentedControl(
+            segments: Self.presetSegments(from: viewModel.presetSteps),
+            selectedId: Self.selectedPresetId(from: viewModel.presetSteps),
+            visualStyle: .content,
+            size: .small,
+            fitsTitles: false,
+            accessibilityLabel: localizer.string("portfolio.whatif.marketMove"),
+            theme: theme
+        )
+        self.presetControl.selectedId = Self.selectedPresetId(from: viewModel.presetSteps)
         self.wholeAccountButton = KeelButton(
             title: localizer.string("portfolio.whatif.wholeAccount"),
             role: .standard,
@@ -110,12 +121,18 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         addSubview(closeButton)
         addSubview(moveField)
         addSubview(sliderView)
+        addSubview(presetControl)
         addSubview(wholeAccountButton)
         addSubview(plotCanvasView)
 
         resetButton.onAction = { [weak self] in self?.onResetMove?() }
         closeButton.onAction = { [weak self] in self?.onCloseWhatIf?() }
         wholeAccountButton.onAction = { [weak self] in self?.onSelectWholeAccount?() }
+        presetControl.onSelect = { [weak self] id in
+            guard let self,
+                  let step = self.viewModel.presetSteps.first(where: { Self.presetId($0.movePercent) == id }) else { return }
+            self.onChangeMovePercent?(step.movePercent)
+        }
 
         moveField.onTextChanged = { [weak self] txt in
             self?.onTypeMoveText?(txt)
@@ -134,7 +151,6 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             self?.onChangeMovePercent?(pct)
         }
 
-        rebuildPresetButtons()
         syncHelp()
         syncFromViewModel()
     }
@@ -153,6 +169,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         closeButton.title = localizer.string("portfolio.whatif.close")
         wholeAccountButton.title = localizer.string("portfolio.whatif.wholeAccount")
         sliderView.setAccessibilityLabel(localizer.string("portfolio.whatif.marketMove"))
+        presetControl.setAccessibilityLabel(localizer.string("portfolio.whatif.marketMove"))
         setAccessibilityLabel(localizer.string("portfolio.whatif.title"))
         syncHelp()
     }
@@ -179,23 +196,22 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         return [localizer.string("portfolio.whatif.tip.margin"), note].compactMap(\.self).joined(separator: "\n")
     }
 
-    private func rebuildPresetButtons() {
-        for btn in presetButtons { btn.removeFromSuperview() }
-        presetButtons.removeAll()
-        for step in viewModel.presetSteps {
-            let moveVal = step.movePercent
-            let btn = KeelButton(
+    private static func presetId(_ movePercent: Double) -> String {
+        String(format: "%.1f", movePercent)
+    }
+
+    private static func presetSegments(from steps: [WhatIfPresetButtonViewModel]) -> [KeelSegmentItem] {
+        steps.map { step in
+            KeelSegmentItem(
+                id: presetId(step.movePercent),
                 title: step.label,
-                role: step.isSelected ? .primary : .standard,
-                size: .small,
-                theme: theme,
-                onAction: { [weak self] in
-                    self?.onChangeMovePercent?(moveVal)
-                }
+                accessibilityLabel: step.label
             )
-            addSubview(btn)
-            presetButtons.append(btn)
         }
+    }
+
+    private static func selectedPresetId(from steps: [WhatIfPresetButtonViewModel]) -> String? {
+        steps.first(where: \.isSelected).map { presetId($0.movePercent) }
     }
 
     private func syncFromViewModel() {
@@ -205,14 +221,15 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         if abs(sliderView.doubleValue - viewModel.movePercent) > 1e-6 {
             sliderView.doubleValue = viewModel.movePercent
         }
-        if presetButtons.count != viewModel.presetSteps.count {
-            rebuildPresetButtons()
-        } else {
-            for (idx, step) in viewModel.presetSteps.enumerated() {
-                presetButtons[idx].title = step.label
-                presetButtons[idx].role = step.isSelected ? .primary : .standard
-            }
+        let segments = Self.presetSegments(from: viewModel.presetSteps)
+        if presetControl.segments != segments {
+            presetControl.segments = segments
         }
+        let chosen = Self.selectedPresetId(from: viewModel.presetSteps)
+        if presetControl.selectedId != chosen {
+            presetControl.selectedId = chosen
+        }
+        presetControl.isHidden = viewModel.presetSteps.isEmpty
         wholeAccountButton.isHidden = (viewModel.focusUnderlyingSymbol == nil)
         plotCanvasView.viewModel = viewModel
         needsLayout = true
@@ -250,22 +267,26 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         let gap: CGFloat = 16
         let innerW = max(180, width - padX * 2)
 
+        let contribCount = CGFloat(viewModel.topContributors.count)
+        let metricCount = CGFloat(viewModel.afterAccountMetrics.count)
+
         if innerW >= 632 {
-            // Wide 3-column layout: chart takes half the spare room, columns a quarter each up to 300 pt.
-            let totalH = availableHeight ?? Self.preferredBarHeight
-            let innerH = max(120, totalH - padY * 2)
+            // Wide 3-column layout (`TEXT-SIZES.md` §5 10:00): panel is as high as its content so the last line is never cut.
+            let pitch: CGFloat = 24
             let spare = innerW - gap * 2 - (240 + 260 + 220)
             let leftW = min(300, max(210, 240 + spare / 4)).rounded(.down)
             let rightW = min(300, max(210, 220 + (spare - (leftW - 240)) / 3)).rounded(.down)
             let midW = max(180, innerW - leftW - rightW - gap * 2)
+            let leftH = 132 + provenanceHeight(forWidth: leftW) + 4
+            let rightH = 42 + contribCount * pitch + 8 + 16 + metricCount * pitch + 2
+            let naturalH = ceil(max(Self.preferredBarHeight, max(leftH, rightH) + padY * 2))
+            let totalH = availableHeight ?? naturalH
+            let innerH = max(120, totalH - padY * 2)
             let left = CGRect(x: padX, y: padY, width: leftW, height: innerH)
             let mid = CGRect(x: left.maxX + gap, y: padY, width: midW, height: innerH)
             let right = CGRect(x: mid.maxX + gap, y: padY, width: rightW, height: innerH)
-            return LayoutGeometry(left: left, mid: mid, right: right, rightRowPitch: 24, totalHeight: Self.preferredBarHeight)
+            return LayoutGeometry(left: left, mid: mid, right: right, rightRowPitch: pitch, totalHeight: naturalH)
         }
-
-        let contribCount = CGFloat(viewModel.topContributors.count)
-        let metricCount = CGFloat(viewModel.afterAccountMetrics.count)
 
         if innerW >= 436 {
             // Medium 2-row layout (e.g. beside docked preview): controls + summary/contributors on top, chart full width below.
@@ -273,7 +294,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             let pitch: CGFloat = 22
             let rightW = min(300, max(220, floor((innerW - colGap) * 0.52)))
             let leftW = max(180, innerW - colGap - rightW)
-            let leftH = 130 + provenanceHeight(forWidth: leftW) + 4
+            let leftH = 132 + provenanceHeight(forWidth: leftW) + 4
             let rightH = 42 + contribCount * pitch + 8 + 16 + metricCount * pitch
             let topH = ceil(max(leftH, rightH))
             let midH: CGFloat = 122
@@ -285,7 +306,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
 
         // Narrow stacked layout (e.g. 960 wide beside docked preview): every band stays strictly inside `innerW`.
         let pitch: CGFloat = 20
-        let leftH = ceil(130 + provenanceHeight(forWidth: innerW) + 2)
+        let leftH = ceil(132 + provenanceHeight(forWidth: innerW) + 2)
         let midH: CGFloat = 104
         let rightH = ceil(42 + contribCount * pitch + 6 + 16 + metricCount * pitch)
         let left = CGRect(x: padX, y: padY, width: innerW, height: leftH)
@@ -312,19 +333,10 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         closeButton.frame = CGRect(x: leftColFrame.maxX - closeSize.width, y: leftColFrame.minY, width: closeSize.width, height: rowHeight)
         resetButton.frame = CGRect(x: closeButton.frame.minX - 6 - resetSize.width, y: leftColFrame.minY, width: resetSize.width, height: rowHeight)
 
-        moveField.frame = CGRect(x: leftColFrame.maxX - 18 - 72, y: leftColFrame.minY + rowHeight + 6, width: 72, height: rowHeight)
-        sliderView.frame = CGRect(x: leftColFrame.minX, y: moveField.frame.maxY + 6, width: leftColFrame.width, height: 26)
-
-        if !presetButtons.isEmpty {
-            let btnGap: CGFloat = 6
-            let btnW = floor((leftColFrame.width - btnGap * CGFloat(presetButtons.count - 1)) / CGFloat(presetButtons.count))
-            var bx = leftColFrame.minX
-            for (idx, btn) in presetButtons.enumerated() {
-                let w = (idx == presetButtons.count - 1) ? max(36, leftColFrame.maxX - bx) : btnW
-                btn.frame = CGRect(x: bx, y: leftColFrame.minY + 104, width: w, height: rowHeight)
-                bx += w + btnGap
-            }
-        }
+        let moveFieldW: CGFloat = 84
+        moveField.frame = CGRect(x: leftColFrame.maxX - 18 - moveFieldW, y: leftColFrame.minY + 30, width: moveFieldW, height: rowHeight)
+        sliderView.frame = CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 58, width: leftColFrame.width, height: 24)
+        presetControl.frame = CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 102, width: leftColFrame.width, height: rowHeight)
 
         // Middle column chart
         if !wholeAccountButton.isHidden {
@@ -415,9 +427,9 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         let headFont = KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
         let bodyFont = KeelTypography.font(.body, tabularDigits: false)
         let calloutFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-        let subFont = KeelTypography.font(.subheadline, tabularDigits: true)
-        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let bigNumFont = KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true)
+        let subNumFont = KeelTypography.figures(ofSize: 11)
+        let numFont = KeelTypography.figures(ofSize: 13)
+        let bigNumFont = KeelTypography.figures(ofSize: 15, weight: .semibold)
 
         // Left Column labels
         let titleMaxX = max(leftColFrame.minX, resetButton.frame.minX - 6)
@@ -430,14 +442,14 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         )
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.whatif.marketMove"),
-            in: CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 26, width: max(0, moveField.frame.minX - leftColFrame.minX - 6), height: rowHeight),
+            in: CGRect(x: leftColFrame.minX, y: leftColFrame.minY + 30, width: max(0, moveField.frame.minX - leftColFrame.minX - 6), height: rowHeight),
             font: bodyFont,
             color: theme.text,
             alignment: .left
         )
         KeelTypography.drawSingleLine(
             "%",
-            in: CGRect(x: moveField.frame.maxX + 6, y: leftColFrame.minY + 26, width: 14, height: rowHeight),
+            in: CGRect(x: moveField.frame.maxX + 6, y: leftColFrame.minY + 30, width: 14, height: rowHeight),
             font: bodyFont,
             color: theme.muted,
             alignment: .left
@@ -445,16 +457,16 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
 
         // Slider tick labels (`−20%`, `0`, `+20%`)
         let ticksY = leftColFrame.minY + 84
-        KeelTypography.drawSingleLine("\(KeelFormat.minusSign)20%", in: CGRect(x: leftColFrame.minX, y: ticksY, width: 44, height: 14), font: subFont, color: theme.muted, alignment: .left)
-        KeelTypography.drawSingleLine("0", in: CGRect(x: leftColFrame.midX - 16, y: ticksY, width: 32, height: 14), font: subFont, color: theme.muted, alignment: .center)
-        KeelTypography.drawSingleLine("+20%", in: CGRect(x: leftColFrame.maxX - 44, y: ticksY, width: 44, height: 14), font: subFont, color: theme.muted, alignment: .right)
+        KeelTypography.drawSingleLine("\(KeelFormat.minusSign)20%", in: CGRect(x: leftColFrame.minX, y: ticksY, width: 48, height: 14), font: subNumFont, color: theme.muted, alignment: .left)
+        KeelTypography.drawSingleLine("0", in: CGRect(x: leftColFrame.midX - 16, y: ticksY, width: 32, height: 14), font: subNumFont, color: theme.muted, alignment: .center)
+        KeelTypography.drawSingleLine("+20%", in: CGRect(x: leftColFrame.maxX - 48, y: ticksY, width: 48, height: 14), font: subNumFont, color: theme.muted, alignment: .right)
 
         // Provenance caption
         let provRect = CGRect(
             x: leftColFrame.minX,
-            y: leftColFrame.minY + 130,
+            y: leftColFrame.minY + 132,
             width: leftColFrame.width,
-            height: max(0, leftColFrame.maxY - (leftColFrame.minY + 130))
+            height: max(0, leftColFrame.maxY - (leftColFrame.minY + 132))
         )
         KeelTypography.drawWrapped(
             localizer.string("portfolio.whatif.provenance"),
@@ -477,7 +489,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
         )
 
         let bottomAxisY = plotCanvasView.frame.maxY + 4
-        KeelTypography.drawSingleLine("\(KeelFormat.minusSign)20%", in: CGRect(x: midColFrame.minX, y: bottomAxisY, width: 48, height: 14), font: subFont, color: theme.muted, alignment: .left)
+        KeelTypography.drawSingleLine("\(KeelFormat.minusSign)20%", in: CGRect(x: midColFrame.minX, y: bottomAxisY, width: 52, height: 14), font: subNumFont, color: theme.muted, alignment: .left)
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.whatif.marketMove"),
             in: CGRect(x: midColFrame.midX - 60, y: bottomAxisY, width: 120, height: 14),
@@ -485,7 +497,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             color: theme.muted,
             alignment: .center
         )
-        KeelTypography.drawSingleLine("+20%", in: CGRect(x: midColFrame.maxX - 48, y: bottomAxisY, width: 48, height: 14), font: subFont, color: theme.muted, alignment: .right)
+        KeelTypography.drawSingleLine("+20%", in: CGRect(x: midColFrame.maxX - 52, y: bottomAxisY, width: 52, height: 14), font: subNumFont, color: theme.muted, alignment: .right)
 
         // Right Column summary, Largest contributors, & Margin after
         let pnlAtText = localizer.format("portfolio.whatif.pnlAt", viewModel.formattedMoveLabel)
@@ -521,7 +533,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
                 KeelDrawing.fillRoundedRect(rowRect, radius: 5, color: theme.hoverOverlay)
             }
 
-            let shareW: CGFloat = 42 + 6
+            let shareW: CGFloat = 48 + 6
             let pnlW = KeelTypography.measureSingleLine(contrib.formattedPnL, font: numFont).width + 6
             let labelW = max(0, rowRect.width - 8 - shareW - pnlW - 8)
             KeelTypography.drawSingleLine(
@@ -684,24 +696,24 @@ private final class WhatIfPlotCanvasView: KeelFlippedView, KeelThemeable {
         }
 
         // Y-axis bounds (`yHighLabel`, `yLowLabel`)
-        let boundFont = KeelTypography.font(.subheadline, tabularDigits: true)
+        let boundFont = KeelTypography.figures(ofSize: 11)
         KeelTypography.drawSingleLine(
             viewModel.yHighLabel,
-            in: CGRect(x: rect.width - 76, y: 4, width: 70, height: 14),
+            in: CGRect(x: rect.width - 102, y: 4, width: 96, height: 14),
             font: boundFont,
             color: theme.muted,
             alignment: .right
         )
         KeelTypography.drawSingleLine(
             viewModel.yLowLabel,
-            in: CGRect(x: rect.width - 76, y: rect.height - 18, width: 70, height: 14),
+            in: CGRect(x: rect.width - 102, y: rect.height - 18, width: 96, height: 14),
             font: boundFont,
             color: theme.muted,
             alignment: .right
         )
 
         // Bottom current P&L pill (`ac-curl`)
-        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let pillFont = KeelTypography.figures(ofSize: 12)
         let pillTextW = KeelTypography.measureSingleLine(viewModel.currentCurvePnLText, font: pillFont).width
         let pillW = pillTextW + 8
         let pillX = min(max(4, curX - pillW * 0.5), max(4, rect.width - pillW - 4))

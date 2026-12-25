@@ -245,7 +245,9 @@ final class HistoryCurveView: KeelFlippedView, KeelThemeable {
         guard let model, bounds.width > 20, bounds.height > 40, let context = NSGraphicsContext.current?.cgContext else { return }
         let figure = figure.flatMap { $0.size == bounds.size ? $0 : nil } ?? makeFigure(model)
         self.figure = figure
-        let foot = bounds.height - footHeight, small = KeelTypography.font(.subheadline, tabularDigits: true)
+        let foot = bounds.height - footHeight
+        let axisFigureFont = KeelTypography.figures(ofSize: 11)
+        let axisWordFont = KeelTypography.font(.subheadline, tabularDigits: false)
 
         context.saveGState()
         NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).addClip()
@@ -271,14 +273,15 @@ final class HistoryCurveView: KeelFlippedView, KeelThemeable {
             context.addEllipse(in: circle)
             context.drawPath(using: .fillStroke)
         }
+        // Y-axis values are figures (Menlo); X-axis months/years are words (system UI font, per `TEXT-SIZES.md` §1 & `notes/keel.txt`).
         for line in figure.grid {
             KeelTypography.drawSingleLine(
-                line.text, in: CGRect(x: 8, y: line.y - 16, width: 120, height: 14), font: small, color: theme.muted, alignment: .left
+                line.text, in: CGRect(x: 8, y: line.y - 16, width: 120, height: 14), font: axisFigureFont, color: theme.muted, alignment: .left
             )
         }
         for tick in figure.ticks {
             KeelTypography.drawSingleLine(
-                tick.text, in: CGRect(x: tick.x + 6, y: foot + 2, width: 100, height: footHeight - 6), font: small, color: theme.muted, alignment: .left
+                tick.text, in: CGRect(x: tick.x + 6, y: foot + 2, width: 100, height: footHeight - 6), font: axisWordFont, color: theme.muted, alignment: .left
             )
         }
         drawPointer(model, foot: foot)
@@ -331,37 +334,85 @@ final class HistoryTilesView: KeelFlippedView, KeelThemeable {
     private struct Style {
         let size: CGFloat, padding: CGFloat, gap: CGFloat
         static let usual = Style(size: 18, padding: 12, gap: 8)
-        static let narrow = [15, 14, 13].map { Style(size: $0, padding: 9, gap: 6) }
+        static let wrapped = Style(size: 15, padding: 9, gap: 6)
+        static let narrow: [Style] = [
+            Style(size: 16, padding: 10, gap: 6),
+            Style(size: 15, padding: 9, gap: 6),
+            Style(size: 14, padding: 9, gap: 6),
+            Style(size: 13, padding: 9, gap: 6)
+        ]
     }
 
-    /// Smaller figures first, then a second row: nothing is cut.
-    private func arrangement(in width: CGFloat) -> (columns: Int, style: Style) {
-        guard !tiles.isEmpty else { return (1, .usual) }
-        func columns(_ style: Style) -> Int {
-            let widest = tiles.map { max(Self.measure($0.value, valueFont(style.size)), Self.measure($0.title, titleFont)) }.max() ?? 0
-            return max(1, Int((width + style.gap) / (widest + style.padding * 2 + style.gap)))
+    private func naturalWidths(for style: Style) -> [CGFloat] {
+        tiles.map {
+            max(Self.measure($0.value, valueFont(style.size)), Self.measure($0.title, titleFont)) + style.padding * 2
         }
-        for style in [Style.usual] + Style.narrow where columns(style) >= tiles.count { return (tiles.count, style) }
-        return (min(tiles.count, columns(Style.narrow[0])), Style.narrow[0])
+    }
+
+    /// Content-sized tiles on one row when they fit (stepping figure size down first); wraps into balanced rows only when narrower.
+    private func plan(in width: CGFloat) -> (style: Style, rows: [[(index: Int, minWidth: CGFloat)]]) {
+        guard !tiles.isEmpty else { return (.usual, []) }
+        for style in [Style.usual] + Style.narrow {
+            let widths = naturalWidths(for: style)
+            let needed = widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * style.gap
+            if needed <= width + 0.5 {
+                return (style, [widths.enumerated().map { ($0.offset, $0.element) }])
+            }
+        }
+        let style = Style.wrapped
+        let widths = naturalWidths(for: style)
+        var rows: [[(index: Int, minWidth: CGFloat)]] = []
+        var current: [(index: Int, minWidth: CGFloat)] = []
+        var used: CGFloat = 0
+        for (index, tileWidth) in widths.enumerated() {
+            let nextUsed = current.isEmpty ? tileWidth : used + style.gap + tileWidth
+            if !current.isEmpty, nextUsed > width + 0.5 {
+                rows.append(current)
+                current = [(index, tileWidth)]
+                used = tileWidth
+            } else {
+                current.append((index, tileWidth))
+                used = nextUsed
+            }
+        }
+        if !current.isEmpty { rows.append(current) }
+        return (style, rows)
     }
 
     private static func measure(_ text: String, _ font: NSFont) -> CGFloat { ceil(KeelTypography.measureSingleLine(text, font: font).width) }
-    private var titleFont: NSFont { KeelTypography.font(.body, tabularDigits: false) }
-    private func valueFont(_ size: CGFloat) -> NSFont { KeelTypography.systemFont(ofSize: size, weight: .semibold, tabularDigits: true) }
-    private var tileHeight: CGFloat { KeelTypography.lineHeight(17) + KeelTypography.lineHeight(24) + 14 }
+    private var titleFont: NSFont { KeelTypography.font(.callout, tabularDigits: false) }
+    private func valueFont(_ size: CGFloat) -> NSFont { KeelTypography.figures(ofSize: size, weight: .semibold) }
+    private var tileHeight: CGFloat { KeelTypography.lineHeight(16) + KeelTypography.lineHeight(24) + 14 }
 
     func height(forWidth width: CGFloat) -> CGFloat {
-        let (columns, style) = arrangement(in: width), rows = CGFloat((tiles.count + columns - 1) / columns)
-        return rows * tileHeight + max(0, rows - 1) * style.gap
+        let layout = plan(in: width)
+        let rowCount = CGFloat(max(1, layout.rows.count))
+        return rowCount * tileHeight + max(0, rowCount - 1) * layout.style.gap
     }
 
     private func frames() -> [CGRect] {
-        let (columns, style) = arrangement(in: bounds.width), gap = style.gap, width = (bounds.width - CGFloat(columns - 1) * gap) / CGFloat(columns)
-        return tiles.indices.map { place in
-            CGRect(
-                x: CGFloat(place % columns) * (width + gap), y: CGFloat(place / columns) * (tileHeight + gap), width: width, height: tileHeight
-            )
+        let layout = plan(in: bounds.width)
+        let gap = layout.style.gap
+        var result = Array(repeating: CGRect.zero, count: tiles.count)
+        for (rowIndex, row) in layout.rows.enumerated() {
+            let y = CGFloat(rowIndex) * (tileHeight + gap)
+            let gaps = CGFloat(max(0, row.count - 1)) * gap
+            let minSum = row.reduce(CGFloat(0)) { $0 + $1.minWidth }
+            let extra = max(0, bounds.width - gaps - minSum) / CGFloat(max(1, row.count))
+            let scale: CGFloat = minSum + gaps > bounds.width && minSum > 0
+                ? max(0, bounds.width - gaps) / minSum : 1
+            var x: CGFloat = 0
+            for (pos, item) in row.enumerated() {
+                let w: CGFloat = if pos == row.count - 1 {
+                    max(0, bounds.width - x)
+                } else {
+                    ((item.minWidth * scale) + extra).rounded()
+                }
+                result[item.index] = CGRect(x: x, y: y, width: w, height: tileHeight)
+                x += w + gap
+            }
         }
+        return result
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -378,11 +429,11 @@ final class HistoryTilesView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let style = arrangement(in: bounds.width).style
+        let style = plan(in: bounds.width).style
         for (tile, frame) in zip(tiles, frames()) {
             KeelDrawing.fillRoundedRect(frame, radius: 9, color: theme.panel)
             KeelDrawing.strokeRoundedRect(frame, radius: 9, lineWidth: 0.5, color: theme.line)
-            let inner = frame.insetBy(dx: style.padding, dy: 7), titleHeight = KeelTypography.lineHeight(17)
+            let inner = frame.insetBy(dx: style.padding, dy: 7), titleHeight = KeelTypography.lineHeight(16)
             KeelTypography.drawSingleLine(
                 tile.title, in: CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: titleHeight), font: titleFont, color: theme.muted, alignment: .left
             )

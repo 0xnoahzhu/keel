@@ -74,8 +74,8 @@ final class HistoryStatementsListView: KeelFlippedView {
     private var statements: [HistoryViewModel.Statement] = []
     private var localizer = Localizer.english
 
-    private static let headHeight: CGFloat = 20
-    private static let rowHeight: CGFloat = 40
+    private static let headHeight: CGFloat = 22
+    private static let rowHeight: CGFloat = 42
 
     init(theme: KeelTheme) {
         self.theme = theme

@@ -116,89 +116,87 @@ struct OffScaleLastPriceTests {
         #expect(pagedBack.currentLayout.priceAxisRect.width == whole.currentLayout.priceAxisRect.width)
     }
 
-    @Test("A128 (9:05 PM): paged back, the lowest price label keeps clear of average and order tags at the left edge across all places", arguments: [CGFloat(0), 3])
-    func pagedBackLowestLabelClearsLeftEdgeTags(textStep: CGFloat) throws {
-        KeelTypography.$textSizeScope.withValue(KeelTextSizeScope(step: textStep)) {
-            let start = Self.day.easternDate(hour: 9, minute: 30)
-            let stackedLines = [
-                ChartTaggedLine(id: "avg", price: 170.0, label: "Avg 170.00 \u{00B7} 300", tone: .averageCost),
-                ChartTaggedLine(id: "buy", price: 171.0, label: "Buy 100 LMT 171.00", tone: .buyOrder),
-                ChartTaggedLine(id: "sell", price: 172.0, label: "Sell 100 STP 172.00", tone: .sellOrder),
-                ChartTaggedLine(id: "alert", price: 173.0, label: "Alert 173.00", tone: .alert)
-            ]
-            var movedAboveTag = false
-            // Sweep every visible candle index in a 40-bar paged-back window (total 120 bars, viewing 20..<60).
-            for lowOffset in 0..<40 {
-                let lowIdx = 20 + lowOffset
-                let bars = (0..<120).map { index in
-                    let base = 180.0 + Double(index % 4) * 0.4
-                    let low = index == lowIdx ? 176.25 : base - 0.5
-                    return Bar(
-                        timestamp: start.addingTimeInterval(Double(index) * 300),
-                        open: base, high: base + 0.6, low: low, close: base + 0.1, volume: 1_000, interval: .minute5
-                    )
-                }
-                for lines in [[stackedLines[0]], Array(stackedLines.prefix(2)), stackedLines] {
-                    var model = ChartCanvasModel(
-                        bars: bars,
-                        interval: .minute5,
-                        lastPrice: 181.20,
-                        lines: lines
-                    )
-                    model.part = ChartPart(left: 20.0, count: 40.0)
-                    let canvas = ChartCanvasView(frame: CGRect(x: 0, y: 0, width: 520, height: 340), model: model, style: .full, theme: .default)
-                    canvas.layoutSubtreeIfNeeded()
-                    let plan = canvas.currentOverlayPlan
-                    let plotTags = plan.placedTags.filter { $0.category == .plotLineTag }
-                    #expect(plotTags.count == lines.count)
-                    // Confirm tags are indeed at the left edge because the chart is paged back.
-                    #expect(plotTags.allSatisfy { $0.frame.minX < 20.0 })
-
-                    guard let lowCallout = plan.extremeCallouts.first(where: { $0.id == "extreme-low" }) else {
-                        Issue.record("Missing extreme-low at lowOffset \(lowOffset) with \(lines.count) lines")
-                        continue
-                    }
-                    #expect(lowCallout.text == "176.25", "Lowest price label vanished at candle \(lowOffset) with \(lines.count) left tags")
-                    for tag in plotTags {
-                        // Include the 1 pt outer ring drawn around each tag.
-                        #expect(!lowCallout.textRect.intersects(tag.frame.insetBy(dx: -1, dy: -1)),
-                                "extreme-low \(lowCallout.textRect) overlaps left tag '\(tag.text)' \(tag.frame) at candle \(lowOffset)")
-                    }
-                    let topTagMinY = plotTags.map(\.frame.minY).min() ?? 0
-                    if lowCallout.textRect.maxY <= topTagMinY {
-                        movedAboveTag = true
-                    }
-                }
-            }
-            // A moving average on the right side must not push extreme-low onto a left-edge tag on the other side.
-            let maBars = (0..<120).map { index in
+    @Test("A128 (9:05 PM): paged back, the lowest price label keeps clear of average and order tags at the left edge across all places")
+    func pagedBackLowestLabelClearsLeftEdgeTags() throws {
+        let start = Self.day.easternDate(hour: 9, minute: 30)
+        let stackedLines = [
+            ChartTaggedLine(id: "avg", price: 170.0, label: "Avg 170.00 \u{00B7} 300", tone: .averageCost),
+            ChartTaggedLine(id: "buy", price: 171.0, label: "Buy 100 LMT 171.00", tone: .buyOrder),
+            ChartTaggedLine(id: "sell", price: 172.0, label: "Sell 100 STP 172.00", tone: .sellOrder),
+            ChartTaggedLine(id: "alert", price: 173.0, label: "Alert 173.00", tone: .alert)
+        ]
+        var movedAboveTag = false
+        // Sweep every visible candle index in a 40-bar paged-back window (total 120 bars, viewing 20..<60).
+        for lowOffset in 0..<40 {
+            let lowIdx = 20 + lowOffset
+            let bars = (0..<120).map { index in
                 let base = 180.0 + Double(index % 4) * 0.4
-                let low = index == 32 ? 176.25 : base - 0.5
+                let low = index == lowIdx ? 176.25 : base - 0.5
                 return Bar(
                     timestamp: start.addingTimeInterval(Double(index) * 300),
                     open: base, high: base + 0.6, low: low, close: base + 0.1, volume: 1_000, interval: .minute5
                 )
             }
-            let rightMA = (0..<120).map { $0 > 32 ? 176.10 : nil as Double? }
-            var maModel = ChartCanvasModel(
-                bars: maBars,
-                interval: .minute5,
-                lastPrice: 181.20,
-                averages: [.custom(id: "ma", values: rightMA)],
-                lines: [stackedLines[0], stackedLines[1]]
-            )
-            maModel.part = ChartPart(left: 20.0, count: 40.0)
-            let maCanvas = ChartCanvasView(frame: CGRect(x: 0, y: 0, width: 520, height: 340), model: maModel, style: .full, theme: .default)
-            maCanvas.layoutSubtreeIfNeeded()
-            if let callout = maCanvas.currentOverlayPlan.extremeCallouts.first(where: { $0.id == "extreme-low" }) {
-                #expect(callout.text == "176.25")
-                for tag in maCanvas.currentOverlayPlan.placedTags where tag.category == .plotLineTag {
-                    #expect(!callout.textRect.intersects(tag.frame.insetBy(dx: -1, dy: -1)))
+            for lines in [[stackedLines[0]], Array(stackedLines.prefix(2)), stackedLines] {
+                var model = ChartCanvasModel(
+                    bars: bars,
+                    interval: .minute5,
+                    lastPrice: 181.20,
+                    lines: lines
+                )
+                model.part = ChartPart(left: 20.0, count: 40.0)
+                let canvas = ChartCanvasView(frame: CGRect(origin: .zero, size: CGSize(width: 520, height: 340)), model: model, style: .full, theme: .default)
+                canvas.layoutSubtreeIfNeeded()
+                let plan = canvas.currentOverlayPlan
+                let plotTags = plan.placedTags.filter { $0.category == .plotLineTag }
+                #expect(plotTags.count == lines.count)
+                // Confirm tags are indeed at the left edge because the chart is paged back.
+                #expect(plotTags.allSatisfy { $0.frame.minX < 20.0 })
+
+                guard let lowCallout = plan.extremeCallouts.first(where: { $0.id == "extreme-low" }) else {
+                    Issue.record("Missing extreme-low at lowOffset \(lowOffset) with \(lines.count) lines")
+                    continue
                 }
-            } else {
-                Issue.record("Missing extreme-low with left tags and right MA")
+                #expect(lowCallout.text == "176.25", "Lowest price label vanished at candle \(lowOffset) with \(lines.count) left tags")
+                for tag in plotTags {
+                    // Include the 1 pt outer ring drawn around each tag.
+                    #expect(!lowCallout.textRect.intersects(tag.frame.insetBy(dx: -1, dy: -1)),
+                            "extreme-low \(lowCallout.textRect) overlaps left tag '\(tag.text)' \(tag.frame) at candle \(lowOffset)")
+                }
+                let topTagMinY = plotTags.map(\.frame.minY).min() ?? 0
+                if lowCallout.textRect.maxY <= topTagMinY {
+                    movedAboveTag = true
+                }
             }
-            #expect(movedAboveTag, "Expected lowest label to climb above stacked left-edge tags at least once")
         }
+        // A moving average on the right side must not push extreme-low onto a left-edge tag on the other side.
+        let maBars = (0..<120).map { index in
+            let base = 180.0 + Double(index % 4) * 0.4
+            let low = index == 32 ? 176.25 : base - 0.5
+            return Bar(
+                timestamp: start.addingTimeInterval(Double(index) * 300),
+                open: base, high: base + 0.6, low: low, close: base + 0.1, volume: 1_000, interval: .minute5
+            )
+        }
+        let rightMA = (0..<120).map { $0 > 32 ? 176.10 : nil as Double? }
+        var maModel = ChartCanvasModel(
+            bars: maBars,
+            interval: .minute5,
+            lastPrice: 181.20,
+            averages: [.custom(id: "ma", values: rightMA)],
+            lines: [stackedLines[0], stackedLines[1]]
+        )
+        maModel.part = ChartPart(left: 20.0, count: 40.0)
+        let maCanvas = ChartCanvasView(frame: CGRect(origin: .zero, size: CGSize(width: 520, height: 340)), model: maModel, style: .full, theme: .default)
+        maCanvas.layoutSubtreeIfNeeded()
+        if let callout = maCanvas.currentOverlayPlan.extremeCallouts.first(where: { $0.id == "extreme-low" }) {
+            #expect(callout.text == "176.25")
+            for tag in maCanvas.currentOverlayPlan.placedTags where tag.category == .plotLineTag {
+                #expect(!callout.textRect.intersects(tag.frame.insetBy(dx: -1, dy: -1)))
+            }
+        } else {
+            Issue.record("Missing extreme-low with left tags and right MA")
+        }
+        #expect(movedAboveTag, "Expected lowest label to climb above stacked left-edge tags at least once")
     }
 }

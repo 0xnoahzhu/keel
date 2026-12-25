@@ -179,16 +179,16 @@ public enum KeelPanelHeadMetrics: Sendable {
 
 /// Exact coordinate & height constants of the 520 pt Peek panel (`PANEL.md` §2 & §W.4 `QP.G`).
 public enum PeekPanelMetrics: Sendable {
-    public static let panelWidth: Double = 520.0
+    public static let panelWidth: Double = 560.0
     public static let dockedGutter: Double = 14.0
     public static let contentInsetX: Double = 16.0
-    public static let contentWidth: Double = 488.0
+    public static let contentWidth: Double = 528.0
     public static let titleBarHeight: Double = KeelPanelHeadMetrics.headHeight
-    public static let headHeight: Double = 94.0
-    public static let tabRowHeight: Double = 36.0
-    public static let bodyHeight: Double = 336.0
-    public static let commandBarHeight: Double = 50.0
-    public static let footHeight: Double = 28.0
+    public static let headHeight: Double = 98.0
+    public static let tabRowHeight: Double = 38.0
+    public static let bodyHeight: Double = 340.0
+    public static let commandBarHeight: Double = 52.0
+    public static let footHeight: Double = 30.0
     public static let referenceHeightWithFoot: Double =
         titleBarHeight + headHeight + tabRowHeight + bodyHeight + commandBarHeight + footHeight
     public static let referenceHeightWithoutFoot: Double =
@@ -196,14 +196,14 @@ public enum PeekPanelMetrics: Sendable {
     public static let maxPanelHeight: Double = referenceHeightWithFoot + 18.0
 
     // Answer-line pixel width budgets (`PANEL.md` §W.5)
-    public static let answerWidthBudgetBesideQuote: Double = 368.0
-    public static let answerWidthBudgetFullWidth: Double = 488.0
-    public static let answerWidthBudgetBesideStockSide: Double = 315.0
-    public static let answerWidthBudgetBesideIndexSide: Double = 266.0
+    public static let answerWidthBudgetBesideQuote: Double = 404.0
+    public static let answerWidthBudgetFullWidth: Double = 528.0
+    public static let answerWidthBudgetBesideStockSide: Double = 351.0
+    public static let answerWidthBudgetBesideIndexSide: Double = 302.0
 
-    /// Stage coordinate metrics (`488 × 232`, `plot` `320 × 178` at `y = 26..204`, `24 pt` leaders `320..344`, rail `350..488`).
+    /// Stage coordinate metrics (`528 × 232`, `plot` `320 × 178` at `y = 26..204`, `24 pt` leaders `320..344`, rail `350..528`).
     public static let stageGeometry = PeekStageGeometry(
-        stageWidth: 488.0,
+        stageWidth: 528.0,
         stageHeight: 232.0,
         plot: ChartBox(x: 0.0, y: 26.0, width: 320.0, height: 178.0),
         leaderWidth: 24.0,
@@ -220,7 +220,7 @@ public enum PeekPanelMetrics: Sendable {
     )
 
     public static let wellMinX: Double = -8.0
-    public static let wellWidth: Double = 504.0
+    public static let wellWidth: Double = 544.0
     public static let wellHeight: Double = 232.0
     public static let wellCornerRadius: Double = 12.0
     public static let sessionNameTopY: Double = 7.0

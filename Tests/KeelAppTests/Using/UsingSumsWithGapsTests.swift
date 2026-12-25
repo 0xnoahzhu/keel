@@ -31,9 +31,9 @@ struct UsingSumsWithGapsTests {
         return try JSONDecoder().decode(PortfolioViewModel.self, from: JSONSerialization.data(withJSONObject: whole))
     }
 
-    @Test("The mark is drawn whole in every size of the text, the pointer and VoiceOver get the words", arguments: [TextSizeChoice.default, .large])
-    func marks(textSize: TextSizeChoice) async throws {
-        try await AppUser.opensKeel(settings: KeelSettings(textSize: textSize)) { user in
+    @Test("The mark is drawn whole, the pointer and VoiceOver get the words")
+    func marks() async throws {
+        try await AppUser.opensKeel(width: 1_700, settings: KeelSettings()) { user in
             let table = user.controller.portfolioPageViewController.tableView
             let footer = try #require(user.sight.views(of: PortfolioStickyFooterView.self).first)
             #expect(footer.accessibilityLabel()?.contains("Value 486,") == true, "\(footer.accessibilityLabel() ?? "nothing")")

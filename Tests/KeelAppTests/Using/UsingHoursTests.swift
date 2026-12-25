@@ -22,9 +22,9 @@ struct UsingHoursTests {
         await user.settle()
     }
 
-    private static func settings(_ language: AppLanguageChoice, _ size: TextSizeChoice = .default) -> KeelSettings {
+    private static func settings(_ language: AppLanguageChoice) -> KeelSettings {
         var settings = KeelSettings(autoLockTimeout: .never)
-        (settings.language, settings.textSize) = (language, size)
+        settings.language = language
         return settings
     }
 
@@ -166,10 +166,9 @@ struct UsingHoursTests {
         }
     }
 
-    @Test("In the smallest window the head of the hours says that the day closes early, and nothing lies on it",
-          arguments: [TextSizeChoice.default, .large])
-    func headOnADayThatClosesEarly(size: TextSizeChoice) async throws {
-        try await AppUser.opensKeel(width: 960, height: 600, settings: Self.settings(.english, size)) { user in
+    @Test("In the smallest window the head of the hours says that the day closes early, and nothing lies on it")
+    func headOnADayThatClosesEarly() async throws {
+        try await AppUser.opensKeel(width: 960, height: 600, settings: Self.settings(.english)) { user in
             let noon = TradeDate(year: 2026, month: 12, day: 24).easternDate(minuteOfDay: 762)
             while user.clock.now < noon {
                 user.clock.setNow(min(noon, user.clock.now.addingTimeInterval(7_200)))
@@ -183,11 +182,8 @@ struct UsingHoursTests {
             let places = head.places(width: head.bounds.width)
             let early = try #require(places.early)
             #expect(head.closesEarlyText == "Closes early" && places.title.maxX + 7 <= early.minX && early.maxX <= head.bounds.width)
-            if let date = places.date {
-                #expect(date.text == "Thu, Dec 24" && early.maxX + 7 <= date.rect.minX && date.rect.maxX <= head.bounds.width)
-            } else {
-                #expect(size == .large, "with the usual texts there is room for the date")
-            }
+            let date = try #require(places.date)
+            #expect(date.text == "Thu, Dec 24" && early.maxX + 7 <= date.rect.minX && date.rect.maxX <= head.bounds.width)
         }
     }
 }

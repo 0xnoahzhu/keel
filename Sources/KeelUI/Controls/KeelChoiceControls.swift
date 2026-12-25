@@ -982,7 +982,7 @@ public final class KeelTabBar: NSView, KeelThemeable {
     }
 
     private var barHeight: CGFloat {
-        style == .toolbarGlass ? KeelMetrics.toolbarGroupHeight : 28
+        style == .toolbarGlass ? KeelMetrics.toolbarGroupHeight : KeelMetrics.controlHeightLarge
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -995,11 +995,11 @@ public final class KeelTabBar: NSView, KeelThemeable {
     private var inset: CGFloat { style == .toolbarGlass ? 4 : 3 }
     private var gap: CGFloat { style == .toolbarGlass ? 5 : 3 }
 
-    private static var titleFont: NSFont { KeelTypography.systemFont(ofSize: 13) }
+    private static var titleFont: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.largeCapsule.fontSize) }
 
     private func naturalTabWidths() -> [CGFloat] {
         guard !tabs.isEmpty else { return [] }
-        let countFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        let countFont = KeelTypography.font(.subheadline)
         let raw = tabs.map { item -> CGFloat in
             var w = KeelTypography.measureSingleLine(item.title, font: Self.titleFont).width + 20
             if let count = item.countText, !count.isEmpty {
@@ -1215,7 +1215,7 @@ public final class KeelTabBar: NSView, KeelThemeable {
             let titleColor = theme.glassInk.faded(by: item.isEnabled ? 1 : 0.4)
 
             if let count = item.countText, !count.isEmpty {
-                let countFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+                let countFont = KeelTypography.font(.subheadline)
                 let titleW = KeelTypography.measureSingleLine(item.title, font: titleFont).width
                 let countW = KeelTypography.measureSingleLine(count, font: countFont).width
                 let totalW = titleW + 6 + countW
@@ -1838,7 +1838,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
 
     override public var intrinsicContentSize: NSSize {
         let textW = KeelTypography.measureSingleLine(title, font: titleFont).width
-        let h = style == .prominentHeader ? 26 : controlSize.height
+        let h = style == .prominentHeader ? KeelMetrics.controlHeightMedium : controlSize.height
         let around = padding.left + padding.right
         return NSSize(width: ceil(textW + around), height: h)
     }

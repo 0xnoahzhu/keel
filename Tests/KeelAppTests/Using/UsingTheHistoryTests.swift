@@ -286,13 +286,14 @@ struct UsingTheHistoryTests {
         }
     }
 
-    @Test("Beside the docked preview, in the smallest window and with the largest text the stocks and the amounts give way, and no figure is cut", arguments: [
-        (width: 1440.0, height: 900.0, text: TextSizeChoice.default, language: AppLanguageChoice.english),
-        (width: 1440.0, height: 900.0, text: .default, language: .simplifiedChinese), (width: 960.0, height: 600.0, text: .default, language: .english),
-        (width: 960.0, height: 600.0, text: .large, language: .english), (width: 960.0, height: 600.0, text: .large, language: .simplifiedChinese)
+    @Test("Beside the docked preview and in the smallest window the stocks and the amounts give way, and no figure is cut", arguments: [
+        (width: 1440.0, height: 900.0, language: AppLanguageChoice.english),
+        (width: 1440.0, height: 900.0, language: .simplifiedChinese),
+        (width: 960.0, height: 600.0, language: .english),
+        (width: 960.0, height: 600.0, language: .simplifiedChinese)
     ])
-    func narrow(_ window: (width: Double, height: Double, text: TextSizeChoice, language: AppLanguageChoice)) async throws {
-        try await AppUser.opensKeel(width: window.width, height: window.height, settings: KeelSettings(language: window.language, textSize: window.text)) { user in
+    func narrow(_ window: (width: Double, height: Double, language: AppLanguageChoice)) async throws {
+        try await AppUser.opensKeel(width: window.width, height: window.height, settings: KeelSettings(language: window.language)) { user in
             await user.press("4", .command)
             let page = try Self.page(user)
             #expect(await user.waits { page.table.count == 102 })
@@ -449,7 +450,7 @@ struct UsingTheHistoryTests {
     @Test("In a narrow window the menu of the accounts and the buttons of the bar all have their place", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func otherAccountInANarrowWindow(_ language: AppLanguageChoice) async throws {
         var settings = KeelSettings()
-        (settings.language, settings.textSize) = (language, .large)
+        settings.language = language
         try await AppUser.opensKeel(width: 1024, height: 700, settings: settings, likeGateway: true) { user in
             await user.store.navigate(to: .history)
             let file = try Self.statement(Self.twoTrades, account: "U0000000")

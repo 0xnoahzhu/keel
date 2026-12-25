@@ -275,10 +275,10 @@ final class AnotherMacSheetView: KeelFlippedView {
     }
 
     private func places(forWidth width: CGFloat) -> Places {
-        var places = Places(), y: CGFloat = 40
+        var places = Places(), y: CGFloat = 46
         let inner = width - Self.edge * 2
         if !content.subtitle.isEmpty {
-            let line = block(content.subtitle, .callout, theme.muted, x: Self.edge, y: 44, width: inner)
+            let line = block(content.subtitle, .callout, theme.muted, x: Self.edge, y: 50, width: inner)
             places.blocks.append(line)
             y = line.rect.maxY
         }
@@ -313,10 +313,10 @@ final class AnotherMacSheetView: KeelFlippedView {
             places.problem = text.rect
             y = text.rect.maxY
         }
-        places.buttons = CGRect(x: Self.edge, y: y + 20, width: inner, height: 24)
+        places.buttons = CGRect(x: Self.edge, y: y + 20, width: inner, height: KeelMetrics.controlHeightMedium)
         if let foot = content.foot {
             var text = block(foot, .callout, theme.muted, x: Self.edge, y: 0, width: inner - footWidth - 8)
-            places.buttons.size.height = max(24, text.rect.height)
+            places.buttons.size.height = max(KeelMetrics.controlHeightMedium, text.rect.height)
             text = Block(text: text.text, rect: text.rect.offsetBy(dx: 0, dy: places.buttons.midY - text.rect.height / 2))
             places.blocks.append(text)
         }
@@ -339,12 +339,12 @@ final class AnotherMacSheetView: KeelFlippedView {
 
     // MARK: Drawing
 
-    private var titleRect: CGRect { CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: 16) }
+    private var titleRect: CGRect { CGRect(x: Self.edge, y: 20, width: bounds.width - Self.edge * 2, height: KeelTextStyle.title2.lineHeight) }
 
     override func draw(_ dirtyRect: NSRect) {
         let places = places(forWidth: bounds.width)
         KeelTypography.drawSingleLine(
-            content.title, in: titleRect, font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false), color: theme.text, alignment: .left
+            content.title, in: titleRect, font: KeelTypography.font(.title2, tabularDigits: false), color: theme.text, alignment: .left
         )
         if content.file != nil {
             KeelDrawing.fillRoundedRect(places.box, radius: 10, color: theme.sunk)

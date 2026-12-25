@@ -114,7 +114,7 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
     public let keepOnTopButton: KeelButton
     public let backButton: KeelButton
     public let gridView: MultiChartGridView
-    let titleLabel = PageLabelView(font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false), alignment: .center)
+    let titleLabel = PageLabelView(font: KeelTypography.font(.title2, tabularDigits: false), alignment: .center)
     let menuOverlay: PageMenuOverlayView
     /// The set has its own window, so the menu is not one of the main window's popovers.
     var menuRows: ((ChartsGridTileViewModel) -> [KeelMenuView.Row])?

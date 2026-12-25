@@ -2276,12 +2276,12 @@ extension KeelStore {
         var headers: [PortfolioPositionsHeaderCellViewModel] = []
         if scenario != nil {
             let scenDefs: [(String, PortfolioColumnId?, String, Double, Bool)] = [
-                ("sym", .symbol, PortfolioColumnId.symbol.localizedLabel(using: localizer), 150 + contractNameRoom, false),
+                ("sym", .symbol, PortfolioColumnId.symbol.localizedLabel(using: localizer), PortfolioColumnId.symbol.defaultWidth + contractNameRoom, false),
                 ("qty", .quantity, PortfolioColumnId.quantity.localizedLabel(using: localizer), PortfolioColumnId.quantity.defaultWidth, true),
-                ("last", .last, PortfolioColumnId.last.localizedLabel(using: localizer), 58, true),
-                ("spx", nil, localizer.string("portfolio.col.scenarioPrice"), 100, true),
-                ("spnl", nil, localizer.string("portfolio.col.scenarioPnL"), 100, true),
-                ("share", nil, localizer.string("portfolio.col.shareOfMove"), 116, true)
+                ("last", .last, PortfolioColumnId.last.localizedLabel(using: localizer), PortfolioColumnId.last.defaultWidth, true),
+                ("spx", nil, localizer.string("portfolio.col.scenarioPrice"), 112, true),
+                ("spnl", nil, localizer.string("portfolio.col.scenarioPnL"), 112, true),
+                ("share", nil, localizer.string("portfolio.col.shareOfMove"), 128, true)
             ]
             for (idx, item) in scenDefs.enumerated() {
                 headers.append(

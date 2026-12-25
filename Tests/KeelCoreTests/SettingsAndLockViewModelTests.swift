@@ -86,7 +86,7 @@ struct SettingsAndLockViewModelTests {
                     tried[pane, default: 0] += 1
                 }
             }
-            #expect(tried[.general] == 12)
+            #expect(tried[.general] == 10)
             #expect(tried[.trading] == 7)
             // Eight kinds in three channels without the fixed one, the alert defaults, and the two switches of macOS.
             #expect(tried[.notifications] == 23 + 12 + 2)
@@ -1001,7 +1001,7 @@ struct SettingsAndLockViewModelTests {
     @Test("Reset Keel needs the word RESET, clears the PIN and the settings, and keeps lists, alerts, and notifications")
     func resettingKeel() async throws {
         try await Support.withStore { store in
-            try await store.changeSetting(.textSize(.large))
+            try await store.changeSetting(.riseAndFall(.redUp))
             let kept = (store.alertEngineState.rules.map(\.id), store.notificationEntries.count, store.watchlists.count)
             let lock = LockScreenViewModel(store: store)
             #expect(await store.lockWorkspace())
@@ -1024,7 +1024,7 @@ struct SettingsAndLockViewModelTests {
             #expect(await lock.confirmReset())
             #expect(!store.isLocked)
             #expect(store.lockState?.hasPIN == false)
-            #expect(store.settings.textSize == KeelSettings().textSize)
+            #expect(store.settings.riseAndFall == KeelSettings().riseAndFall)
             #expect(store.watchlists.count == kept.2)
             // The notices about the orders of the account come back with the account.
             #expect(store.notificationEntries.allSatisfy { $0.owner == .everyone })

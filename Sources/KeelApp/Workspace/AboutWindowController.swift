@@ -254,8 +254,8 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
 
         KeelTypography.drawSingleLine(
             viewModel.name,
-            in: CGRect(x: innerX, y: 127, width: innerW, height: 22),
-            font: KeelTypography.font(.title2, emphasized: true, tabularDigits: false),
+            in: CGRect(x: innerX, y: 127, width: innerW, height: KeelTextStyle.title2.lineHeight),
+            font: KeelTypography.font(.title2, tabularDigits: false),
             color: theme.text,
             alignment: .center
         )

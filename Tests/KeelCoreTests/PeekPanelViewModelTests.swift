@@ -48,8 +48,8 @@ struct PeekPanelViewModelTests {
         let nvdaVM = await store.settledPeekPanel()
         #expect(nvdaVM.isOpen == true)
         #expect(nvdaVM.kind == .stockPosition)
-        #expect(nvdaVM.panelWidth == 520.0)
-        #expect(nvdaVM.panelHeight <= 600.0)
+        #expect(nvdaVM.panelWidth == 560.0)
+        #expect(nvdaVM.panelHeight <= 610.0)
         #expect(nvdaVM.titleBar.hasPager == false)
         #expect(nvdaVM.titleBar.title == "NVDA")
         #expect(nvdaVM.titleBar.kindLabel == "Position")
@@ -396,13 +396,13 @@ struct PeekPanelViewModelTests {
         defer { try? FileManager.default.removeItem(at: rootURL) }
         try await store.start()
 
-        // R1: Docked home at 1440 pt reserves 534 pt (`520 + 14`), zero content overlap, fitted `Positions` columns
+        // R1: Docked home at 1440 pt reserves 574 pt (`560 + 14`), zero content overlap, fitted `Positions` columns
         store.setSelection(.position(id: "NVDA"))
         store.openPeek()
         let dockedVM = await store.settledPeekPanel(windowWidth: 1_440.0, windowHeight: 876.0)
         #expect(dockedVM.isDocked == true)
         #expect(dockedVM.isFloating == false)
-        #expect(dockedVM.layout.dockedReservationWidth == 534.0)
+        #expect(dockedVM.layout.dockedReservationWidth == 574.0)
         #expect(dockedVM.layout.overlapsContentWhileDocked == false)
         #expect(dockedVM.layout.contentRect.x + dockedVM.layout.contentRect.width <= dockedVM.layout.panelRect.x)
         let fitted = try #require(dockedVM.layout.fittedPositionsTable)
@@ -431,8 +431,8 @@ struct PeekPanelViewModelTests {
         // Floating, closing (`Esc`), and reopening (`Space`) always starts docked at home (`R2`)
         store.floatPeek(to: PeekPanelPoint(x: 2_000.0, y: 900.0))
         let clampedFloat = await store.settledPeekPanel()
-        #expect(clampedFloat.layout.panelRect.x == 912.0)
-        #expect(clampedFloat.layout.panelRect.y == 272.0)
+        #expect(clampedFloat.layout.panelRect.x == 872.0)
+        #expect(clampedFloat.layout.panelRect.y == 258.0)
         #expect(await store.handlePeekKeyEvent(KeyInputEvent(key: .escape)) == true)
         #expect(store.overlays.isPeekOpen == false)
         #expect(await store.handlePeekKeyEvent(KeyInputEvent(key: .space)) == true)

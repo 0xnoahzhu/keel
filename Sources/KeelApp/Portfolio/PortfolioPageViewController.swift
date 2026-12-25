@@ -236,6 +236,11 @@ public final class PortfolioPageViewController: NSViewController {
         if structureChanged {
             surfaceView.needsLayout = true
             surfaceView.needsDisplay = true
+            // The new height of the head at once, not one frame later (A150).
+            if surfaceView.bounds.width > 0, surfaceView.bounds.height > 0,
+               summaryHeightChanged || wasAccountHidden != accountSummaryView.isHidden || nextVM.accountHeader.whatIf.isOpen != wasWhatIfOpen {
+                layoutPortfolioSurface()
+            }
         }
     }
 

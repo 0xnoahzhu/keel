@@ -11,6 +11,7 @@ public typealias WatchlistPaneView = ListPaneView
 /// in the `300 pt` leading column of the `Trade` page (`ANSWERS.md`, `PLAN.md` A01 & A03, `watchlist.html`, `watchlist.css`, `watchlist.js`).
 @MainActor
 public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAccessibilityHitContainer {
+    public static let rowHeight: CGFloat = KeelMetrics.sidebarRowHeight
     public var keyStop: KeelKeyStop { .itselfAndContents }
 
     public enum SortColumn: String, Sendable, Hashable, CaseIterable {
@@ -429,7 +430,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
 
     private var containerWidthInt: Int {
         let raw = bounds.width > 1 ? Int(bounds.width.rounded()) : (isEmbeddedInSidebar ? store.watchlistUIState.sidebarWidth : 300)
-        return max(212, min(340, raw))
+        return WatchlistColumnLayout.clampSidebarWidth(raw)
     }
 
     /// Synchronizes asynchronously with `WatchlistStore` actor and `store.watchlistViewModel(containerWidth:)`.
@@ -611,7 +612,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
     }
 
     public func addFieldAnchorInRoot(_ rootView: NSView) -> CGRect {
-        let rect = addSymbolField?.frame ?? CGRect(x: 10, y: 6, width: max(120, bounds.width - 66), height: 28)
+        let rect = addSymbolField?.frame ?? CGRect(x: 10, y: 5, width: max(120, bounds.width - 66), height: KeelMetrics.searchFieldSidebarHeight)
         return convert(rect, to: rootView)
     }
 
@@ -661,8 +662,9 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         toIndex: Int,
         cancelWithEscape: Bool = false
     ) async {
-        let startY = Double(fromIndex) * 28.0 + 14.0
-        let endY = Double(toIndex) * 28.0 + 14.0
+        let pitch = Double(Self.rowHeight)
+        let startY = Double(fromIndex) * pitch + pitch * 0.5
+        let endY = Double(toIndex) * pitch + pitch * 0.5
         await store.beginWatchlistSymbolPress(atRowIndex: fromIndex, startY: startY)
         await store.updateWatchlistReorderDrag(currentY: endY)
         await store.endWatchlistReorderDrag(cancelled: cancelWithEscape)
@@ -909,7 +911,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
                                 self?.applySyncedState()
                             }
                         )
-                        created.textSize = 12
                         created.cancelsAtOnce = true
                         created.onLeave = { [weak self] _ in
                             Task { @MainActor in
@@ -1513,7 +1514,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         scrollView.frame = CGRect(x: 0, y: yCursor, width: bounds.width, height: listHeight)
 
         let headsBefore = visibleColumns
-        scrollView.fitDocument { _ in CGFloat(rowsView.rows.count) * 28.0 + 12.0 }
+        scrollView.fitDocument { _ in CGFloat(rowsView.rows.count) * Self.rowHeight + 12.0 }
         if visibleColumns != headsBefore { syncHeaderButtons(with: columnHeaderModels) }
         layOutHeaderButtons()
         reportRowsInSight()
@@ -1536,8 +1537,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
     /// The symbols whose rows can be seen, whole or in part: a replay asks for their past prices only.
     var symbolsInSight: [String] {
         let shown = scrollView.contentView.bounds
-        let first = max(0, Int((shown.minY / 28).rounded(.down)))
-        let last = min(rowsView.rows.count, Int((shown.maxY / 28).rounded(.up)))
+        let first = max(0, Int((shown.minY / Self.rowHeight).rounded(.down)))
+        let last = min(rowsView.rows.count, Int((shown.maxY / Self.rowHeight).rounded(.up)))
         return first < last ? rowsView.rows[first..<last].map(\.symbol) : []
     }
 
@@ -1694,7 +1695,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
             guard let self, await self.store.handleWatchlistKeyEvent(keyInput) else { return false }
             await self.refreshAsyncState()
             if let row = self.rowsView.rows.firstIndex(where: \.isSelected) {
-                self.rowsView.scrollToVisible(CGRect(x: 0, y: CGFloat(row) * 28, width: 1, height: 28))
+                self.rowsView.scrollToVisible(CGRect(x: 0, y: CGFloat(row) * Self.rowHeight, width: 1, height: Self.rowHeight))
             }
             return true
         }
@@ -2116,7 +2117,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         didSet {
             guard rows != oldValue else { return }
             if rows.count == oldValue.count && !rows.isEmpty {
-                let rowH: CGFloat = 28.0
+                let rowH = Self.rowHeight
                 for (idx, (old, new)) in zip(oldValue, rows).enumerated() where old != new {
                     setNeedsDisplay(CGRect(x: 0, y: CGFloat(idx) * rowH, width: bounds.width, height: rowH))
                 }
@@ -2133,13 +2134,13 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         didSet { if isEmbeddedInSidebar != oldValue { needsDisplay = true } }
     }
 
-    private static var symbolFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false) }
-    private static var lastFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
-    private static var changeFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true) }
+    private static var rowHeight: CGFloat { ListPaneView.rowHeight }
+    private static var symbolFont: NSFont { KeelTypography.systemFont(ofSize: 14, weight: .semibold, tabularDigits: false) }
+    private static var lastFont: NSFont { KeelTypography.figures(ofSize: 14, weight: .regular) }
+    private static var changeFont: NSFont { KeelTypography.figures(ofSize: 12, weight: .regular) }
 
     private struct ColumnTexts: Equatable {
         let texts: [[String]]
-        let textStep: CGFloat
     }
 
     private var measuredTexts: ColumnTexts?
@@ -2147,14 +2148,13 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     private var measuredSymbolRoom = 72
 
     /// What the texts of the rows need, with 4 points of air, and the width in which a symbol of up to five letters stands whole, and a
-    /// bell beside one of up to four. Measured again only when a text or the size of the texts changed.
+    /// bell beside one of up to four. Measured again only when a text changes.
     func neededRoom() -> (columns: [WatchlistColumnId: Int], symbol: Int) {
         let texts = ColumnTexts(
             texts: [
                 rows.map(\.symbol), rows.map(\.formattedLast), rows.map(\.formattedThird), rows.map(\.formattedChangePercent),
                 rows.filter { $0.hasActiveAlert && $0.symbol.count <= 4 }.map(\.symbol) + ["AAPL"]
-            ],
-            textStep: KeelTypography.textStep
+            ]
         )
         if texts != measuredTexts {
             measuredTexts = texts
@@ -2229,7 +2229,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
             PageAccessibilityElement.make(
                 label: row.symbol,
                 value: spokenValue?(row),
-                rect: CGRect(x: 0, y: CGFloat(index) * 28, width: bounds.width, height: 28),
+                rect: CGRect(x: 0, y: CGFloat(index) * Self.rowHeight, width: bounds.width, height: Self.rowHeight),
                 in: self,
                 isSelected: row.isSelected,
                 onPress: { [weak self] in self?.onChoose?(row.symbol) }
@@ -2239,7 +2239,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        let idx = Int(pt.y / 28.0)
+        let idx = Int(pt.y / Self.rowHeight)
         guard rows.indices.contains(idx) else { return }
         if event.modifierFlags.contains(.control) {
             onContextMenu?(idx, pt)
@@ -2275,7 +2275,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
 
     override func rightMouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        let idx = Int(pt.y / 28.0)
+        let idx = Int(pt.y / Self.rowHeight)
         guard rows.indices.contains(idx) else { return }
         onContextMenu?(idx, pt)
     }
@@ -2294,15 +2294,15 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         var tips: [Tip] = []
         let symbolFrame = columnFramesProvider?(bounds.width).first { $0.column == .symbol }?.rect
         for (index, row) in rows.enumerated() {
-            let y = CGFloat(index) * 28
+            let y = CGFloat(index) * Self.rowHeight
             if let refusal = row.refusal {
-                tips.append(Tip(rect: CGRect(x: 0, y: y, width: 10_000, height: 28), symbol: row.symbol, mark: nil, refusal: refusal))
+                tips.append(Tip(rect: CGRect(x: 0, y: y, width: 10_000, height: Self.rowHeight), symbol: row.symbol, mark: nil, refusal: refusal))
             } else if let symbolFrame {
-                let cell = CGRect(x: 6 + symbolFrame.minX, y: y, width: symbolFrame.width, height: 28)
+                let cell = CGRect(x: 6 + symbolFrame.minX, y: y, width: symbolFrame.width, height: Self.rowHeight)
                 tips += marks(of: row, in: cell).map { Tip(rect: $0.rect.insetBy(dx: -1, dy: -4), symbol: row.symbol, mark: $0.mark, refusal: nil) }
                 if let standing = row.standing {
                     // Over the figures it is about; the marks beside the symbol keep their own.
-                    tips.append(Tip(rect: CGRect(x: cell.maxX, y: y, width: 10_000, height: 28), symbol: row.symbol, mark: nil, refusal: standing))
+                    tips.append(Tip(rect: CGRect(x: cell.maxX, y: y, width: 10_000, height: Self.rowHeight), symbol: row.symbol, mark: nil, refusal: standing))
                 }
             }
         }
@@ -2332,7 +2332,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
             colors = (theme.riseLight.cgColor, theme.fallLight.cgColor)
         }
         for (index, row) in rows.enumerated() {
-            let cell = CGRect(x: 6 + column.minX, y: CGFloat(index) * 28 + 6, width: column.width + 1, height: 16)
+            let cell = CGRect(x: 6 + column.minX, y: CGFloat(index) * Self.rowHeight + 8, width: column.width + 1, height: 20)
             guard let isUp = moved[row.symbol], !row.isLiftedForDrag, !isStrong(row), shown.intersects(cell) else { continue }
             let light = CALayer()
             light.frame = cell
@@ -2436,8 +2436,8 @@ private final class ListRowsContentView: NSView, KeelThemeable {
                     continue
                 }
                 let numAlpha: CGFloat = isFrozen || row.standing != nil ? 0.55 : 1.0
-                let y = CGFloat(idx) * 28.0 + row.dragTranslationY
-                let rowBox = CGRect(x: 6, y: y, width: max(0, bounds.width - 12), height: 28)
+                let y = CGFloat(idx) * Self.rowHeight + row.dragTranslationY
+                let rowBox = CGRect(x: 6, y: y, width: max(0, bounds.width - 12), height: Self.rowHeight)
 
                 let showStrongSelection = isStrong(row)
 

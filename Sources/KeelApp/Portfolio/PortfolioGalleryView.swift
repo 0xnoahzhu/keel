@@ -87,7 +87,6 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
             size: .largeCapsule,
             theme: theme
         )
-        self.assetFilterSegment.titleSize = 12
         self.symbolFilterChip = KeelChip(
             title: "",
             isSelected: true,
@@ -215,11 +214,11 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
     /// Where the hint of the header stands: only whole, in what the filters beside the tabs leave free (C20).
     var hintRect: CGRect? {
         let visible = headerControls.filter { !$0.isHidden }
-        guard toolsBarY == 0, visible.allSatisfy({ $0.frame.maxY <= 36 }) else { return nil }
+        guard toolsBarY == 0, visible.allSatisfy({ $0.frame.maxY <= 38 }) else { return nil }
         let width = ceil(KeelTypography.measureSingleLine(portfolioViewModel.gallery.footerGuidanceNote, font: Self.hintFont).width)
         let headerEnd = visible.map(\.frame.maxX).max() ?? 0
         let start = bounds.width - (roomForTools > 0 ? 32 : 24) - roomForTools - width
-        return start >= headerEnd + 12 ? CGRect(x: start, y: 0, width: width, height: 36) : nil
+        return start >= headerEnd + 12 ? CGRect(x: start, y: 0, width: width, height: 38) : nil
     }
 
     override public func layout() {
@@ -227,7 +226,7 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
         // The note of the header depends on the places given here.
         needsDisplay = true
         let padX: CGFloat = 14
-        let headerH: CGFloat = 36
+        let headerH: CGFloat = 38
         let rowStep: CGFloat = 34
         let startX = padX + 10
         let barEnd = bounds.width - startX
@@ -566,9 +565,12 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let numBodyFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let bodyFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let numBodyFont = KeelTypography.figures(ofSize: 13)
         let rowFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let numRowFont = KeelTypography.figures(ofSize: 12)
         let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+        let numSubFont = KeelTypography.figures(ofSize: 11)
 
         for (idx, tile) in gallery.tiles.enumerated() where idx < tileFrames.count {
             let card = tileFrames[idx]
@@ -608,14 +610,15 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 rightEdge -= 6
             }
             if !tile.headerRightText.isEmpty {
-                let rw = ceil(KeelTypography.measureSingleLine(tile.headerRightText, font: numBodyFont).width)
+                let rightFont = tile.kind == .fillTradeDay ? bodyFont : numBodyFont
+                let rw = ceil(KeelTypography.measureSingleLine(tile.headerRightText, font: rightFont).width)
                 // Where no change follows it, the text ends 6 before the edge, as in the prototype.
                 rightEdge -= rw + (tile.kind == .fillTradeDay || tile.kind == .cancelledOrder ? 6 : 0)
                 let rColor = (tile.kind == .fillTradeDay || tile.kind == .cancelledOrder) ? theme.muted : theme.text.withAlphaComponent(frozenAlpha)
                 KeelTypography.drawSingleLine(
                     tile.headerRightText,
                     in: CGRect(x: rightEdge, y: y, width: rw, height: 18),
-                    font: numBodyFont,
+                    font: rightFont,
                     color: rColor,
                     alignment: .right
                 )
@@ -664,12 +667,13 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                             tile.statusOrPnLText, in: tag, font: tagFont, color: isWarning ? theme.warning : theme.text, alignment: .center
                         )
                     } else {
-                        trailW = ceil(KeelTypography.measureSingleLine(tile.statusOrPnLText, font: rowFont).width) + 1
+                        let statusFont = tile.kind == .fillTradeDay ? rowFont : numRowFont
+                        trailW = ceil(KeelTypography.measureSingleLine(tile.statusOrPnLText, font: statusFont).width) + 1
                         let stColor = (tile.kind == .fillTradeDay) ? theme.muted : color(for: tile.statusOrPnLTone)
                         KeelTypography.drawSingleLine(
                             tile.statusOrPnLText,
                             in: CGRect(x: innerX + innerW - trailW, y: y, width: trailW, height: 16),
-                            font: rowFont,
+                            font: statusFont,
                             color: stColor,
                             alignment: .right
                         )
@@ -684,13 +688,13 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 } else {
                     subColor = theme.muted
                 }
-                // `100, limit 1,184.3562` beside the state is longer than the row: a little smaller rather than cut.
+                // `100, limit 1,184.3562` beside the state is longer than the row: a little smaller (never below 11 pt) rather than cut.
                 let subWidth = max(0, innerX + innerW - trailW - leadX - 4)
                 KeelTypography.drawSingleLine(
                     tile.subtitleText,
                     in: CGRect(x: leadX, y: y, width: subWidth, height: 16),
                     font: KeelTypography.measureSingleLine(tile.subtitleText, font: rowFont).width <= subWidth
-                        ? rowFont : PeekFittingText.font(for: tile.subtitleText, size: 12, smallest: 9, width: subWidth),
+                        ? rowFont : PeekFittingText.font(for: tile.subtitleText, size: 12, smallest: 11, width: subWidth),
                     color: subColor,
                     alignment: .left
                 )
@@ -743,8 +747,8 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 let avgWordW = KeelTypography.measureSingleLine(avgPrefix, font: subFont).width
                 KeelTypography.drawSingleLine(avgPrefix, in: CGRect(x: innerX + 6, y: y, width: avgWordW + 2, height: 14), font: subFont, color: theme.muted, alignment: .left)
                 let avgValX = innerX + 6 + avgWordW + 3
-                let avgValW = KeelTypography.measureSingleLine(avgLabel, font: subFont).width
-                KeelTypography.drawSingleLine(avgLabel, in: CGRect(x: avgValX, y: y, width: avgValW + 4, height: 14), font: subFont, color: theme.text, alignment: .left)
+                let avgValW = KeelTypography.measureSingleLine(avgLabel, font: numSubFont).width
+                KeelTypography.drawSingleLine(avgLabel, in: CGRect(x: avgValX, y: y, width: avgValW + 4, height: 14), font: numSubFont, color: theme.text, alignment: .left)
 
                 if tile.hasNoProtectiveStopWarning {
                     let nsX = avgValX + avgValW + 10
@@ -780,22 +784,23 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                     lx += 8
                 }
                 if let tm = line.timePrefix, !tm.isEmpty {
-                    let tw = max(50, ceil(KeelTypography.measureSingleLine(tm, font: subFont).width))
+                    let tw = max(56, ceil(KeelTypography.measureSingleLine(tm, font: numSubFont).width))
                     KeelTypography.drawSingleLine(
-                        tm, in: CGRect(x: lx, y: y, width: tw, height: 16), font: subFont,
+                        tm, in: CGRect(x: lx, y: y, width: tw, height: 16), font: numSubFont,
                         color: line.isSelected ? theme.onTint : theme.muted, alignment: .right
                     )
                     lx += tw + 5
                 }
                 var rw: CGFloat = 0
                 if let rv = line.rightValueText, !rv.isEmpty {
-                    rw = ceil(KeelTypography.measureSingleLine(rv, font: rowFont).width) + 1
+                    let rightValFont = (tile.kind == .underlyingPosition || tile.kind == .fillTradeDay) ? numRowFont : rowFont
+                    rw = ceil(KeelTypography.measureSingleLine(rv, font: rightValFont).width) + 1
                     let rColor = line.isSelected ? theme.onTint
                         : tile.kind == .workingOrder ? theme.muted : tile.kind == .fillTradeDay ? theme.text : color(for: line.tone)
                     KeelTypography.drawSingleLine(
                         rv,
                         in: CGRect(x: innerX + innerW - rw, y: y, width: rw, height: 16),
-                        font: rowFont,
+                        font: rightValFont,
                         color: rColor,
                         alignment: .right
                     )

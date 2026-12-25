@@ -2,17 +2,13 @@ import AppKit
 import CoreText
 import Synchronization
 
-/// Standard macOS 27 text styles with tabular figures and zero custom letter-spacing (`GLASS-KIT.md` §4.7, `MACOS27-MEASURED.md` §8).
+/// Standard macOS 27 text styles with tabular figures and zero custom letter-spacing (`GLASS-KIT.md` §4.7, `MACOS27-MEASURED.md` §8, `A150`).
 public enum KeelTextStyle: String, Sendable, Hashable, Codable, CaseIterable {
-    /// `t-large` 26 / 32
-    case largeTitle
-    /// `t-title1` 22 / 26
-    case title1
-    /// `t-title2` 17 / 22
+    /// `t-title2` 18 / 22 semibold — the title of every page, window, and sheet
     case title2
     /// `t-title3` 15 / 20
     case title3
-    /// `t-head` 13 / 16 semibold/bold
+    /// `t-head` 13 / 16 bold
     case headline
     /// `t-body` 13 / 16
     case body
@@ -20,90 +16,61 @@ public enum KeelTextStyle: String, Sendable, Hashable, Codable, CaseIterable {
     case callout
     /// `t-sub` 11 / 14
     case subheadline
-    /// `t-foot` 10 / 13
+    /// `t-foot` 11 / 14
     case footnote
-    /// `mono` 12 / 16
+    /// `mono` figures 12 / 16
     case monospaced
 
     public var pointSize: CGFloat {
         switch self {
-        case .largeTitle: return 26
-        case .title1: return 22
-        case .title2: return 17
+        case .title2: return 18
         case .title3: return 15
         case .headline: return 13
         case .body: return 13
         case .callout: return 12
         case .subheadline: return 11
-        case .footnote: return 10
+        case .footnote: return 11
         case .monospaced: return 12
         }
     }
 
-    public var lineHeight: CGFloat { KeelTypography.lineHeight(defaultLineHeight) }
-
-    private var defaultLineHeight: CGFloat {
+    public var lineHeight: CGFloat {
         switch self {
-        case .largeTitle: return 32
-        case .title1: return 26
         case .title2: return 22
         case .title3: return 20
         case .headline: return 16
         case .body: return 16
         case .callout: return 15
         case .subheadline: return 14
-        case .footnote: return 13
+        case .footnote: return 14
         case .monospaced: return 16
         }
     }
 
     public func defaultWeight(emphasized: Bool) -> NSFont.Weight {
         switch self {
+        case .title2:
+            return .semibold
         case .headline:
             return .bold
-        case .largeTitle, .title1, .title2:
-            return emphasized ? .bold : .regular
-        case .title3:
-            return emphasized ? .semibold : .regular
-        case .body, .callout, .subheadline, .footnote, .monospaced:
+        case .title3, .body, .callout, .subheadline, .footnote, .monospaced:
             return emphasized ? .semibold : .regular
         }
     }
 }
 
-/// Where the size of the texts is kept. The app has one; a test that changes the size works with one of its own.
-public final class KeelTextSizeScope: Sendable {
-    private let step: Mutex<CGFloat>
-
-    public init(step: CGFloat = 0) {
-        self.step = Mutex(step)
-    }
-
-    public var textStep: CGFloat {
-        get { step.withLock { $0 } }
-        set { step.withLock { $0 = newValue } }
-    }
-}
-
-/// Tabular-figure system font and text attribution utilities (`LIQUID-GLASS-RULES.md` §7, `FORMAT.md`).
+/// System word font, Menlo figure font, and text attribution utilities (`LIQUID-GLASS-RULES.md` §7, `FORMAT.md`, `A150`).
 public enum KeelTypography {
-    @TaskLocal public static var textSizeScope = KeelTextSizeScope()
+    /// Minimum font size across the interface: requests below this size receive 11 pt (`A150`).
+    public static let minimumPointSize: CGFloat = 11
 
-    /// Points that Settings > General > Text size adds to every text: -1, 0 or 1. The sizes that views ask for are those
-    /// of the design; the step is added here, so no view can forget it. `KeelTheme.textStep` tells the views to measure again.
-    public static var textStep: CGFloat {
-        get { textSizeScope.textStep }
-        set { textSizeScope.textStep = newValue }
-    }
+    /// Plain line height; kept as identity while callers transition from the removed text-size scale.
+    public static func lineHeight(_ height: CGFloat) -> CGFloat { height }
 
-    /// The height of a line that the design gives as `height`, with the user's text size.
-    public static func lineHeight(_ height: CGFloat) -> CGFloat { height + textStep }
+    /// Plain column width; kept as identity while callers transition from the removed text-size scale.
+    public static func columnWidth(_ width: CGFloat) -> CGFloat { width }
 
-    /// The width of a table column that has `width` at the usual text size. A smaller text keeps the place it has.
-    public static func columnWidth(_ width: CGFloat) -> CGFloat { width * columnScale }
-    public static var columnScale: CGFloat { textStep > 0 ? 1 + textStep / 12 : 1 }
-
-    /// Returns the macOS system font with fixed-width tabular digits (`monospacedDigitSystemFont`) and natural system tracking.
+    /// Returns the macOS system font for `style`, or the Menlo figure font for `.monospaced`.
     public static func font(
         _ style: KeelTextStyle,
         emphasized: Bool = false,
@@ -111,12 +78,12 @@ public enum KeelTypography {
     ) -> NSFont {
         let weight = style.defaultWeight(emphasized: emphasized)
         if style == .monospaced {
-            return keptFont(.monospaced, size: style.pointSize, weight: weight)
+            return figures(ofSize: style.pointSize, weight: weight)
         }
         return systemFont(ofSize: style.pointSize, weight: weight, tabularDigits: tabularDigits)
     }
 
-    /// Returns a system font of arbitrary `size` and `weight` with tabular figures enabled by default.
+    /// Returns a system font of arbitrary `size` (floored at 11 pt) and `weight` with tabular figures enabled by default.
     public static func systemFont(
         ofSize size: CGFloat,
         weight: NSFont.Weight = .regular,
@@ -125,16 +92,34 @@ public enum KeelTypography {
         keptFont(tabularDigits ? .monospacedDigits : .plain, size: size, weight: weight)
     }
 
+    /// Returns the figure font (Menlo) of `size` (floored at 11 pt) and `weight`: Menlo-Regular below `.semibold`,
+    /// Menlo-Bold from `.semibold` on, falling back to the system's monospaced font if Menlo is unavailable.
+    public static func figures(
+        ofSize size: CGFloat,
+        weight: NSFont.Weight = .regular
+    ) -> NSFont {
+        keptFont(.figures, size: size, weight: weight)
+    }
+
+    /// Returns the figure font (Menlo) matching a `KeelTextStyle`.
+    public static func figures(
+        _ style: KeelTextStyle,
+        emphasized: Bool = false
+    ) -> NSFont {
+        figures(ofSize: style.pointSize, weight: style.defaultWeight(emphasized: emphasized))
+    }
+
     // MARK: - Fonts are kept
 
     private enum FontKind: Hashable {
-        case plain, monospacedDigits, monospaced
+        case plain, monospacedDigits, monospaced, figures
 
-        var request: Selector {
+        var request: Selector? {
             switch self {
             case .plain: return #selector(NSFont.systemFont(ofSize:weight:))
             case .monospacedDigits: return #selector(NSFont.monospacedDigitSystemFont(ofSize:weight:))
             case .monospaced: return #selector(NSFont.monospacedSystemFont(ofSize:weight:))
+            case .figures: return nil
             }
         }
     }
@@ -147,17 +132,30 @@ public enum KeelTypography {
 
     private static let keptFonts = Mutex<[FontKey: NSFont]>([:])
 
-    /// Gives a system font and keeps it for the life of the process.
+    /// Gives a font and keeps it for the life of the process.
     ///
     /// AppKit itself keeps its fonts only weakly. When the last user of one lets go of it on another thread just as the
     /// next one asks for it, the answer is nothing, although AppKit declares that it always gives a font; text drawn with
     /// it ends the program. On macOS 27.3 this happened in about one of ten runs that drew the examples of the command
     /// palette. A font that is kept cannot go away, and drawing no longer makes a new one for every word.
     private static func keptFont(_ kind: FontKind, size: CGFloat, weight: NSFont.Weight) -> NSFont {
-        let size = size + textStep
-        let key = FontKey(kind: kind, size: size, weight: weight.rawValue)
+        let size = max(minimumPointSize, size)
+        let keyWeight: CGFloat
+        if kind == .figures {
+            keyWeight = isFiguresBold(weight) ? NSFont.Weight.bold.rawValue : NSFont.Weight.regular.rawValue
+        } else {
+            keyWeight = weight.rawValue
+        }
+        let key = FontKey(kind: kind, size: size, weight: keyWeight)
         return keptFonts.withLock { fonts in
             if let font = fonts[key] { return font }
+            if kind == .figures {
+                let font = resolveFiguresFont(size: size, weight: weight) { name, pt in
+                    NSFont(name: name, size: pt)
+                }
+                fonts[key] = font
+                return font
+            }
             for _ in 0..<1_000 {
                 if let font = requestFont(kind, size: size, weight: weight) {
                     fonts[key] = font
@@ -168,12 +166,37 @@ public enum KeelTypography {
         }
     }
 
+    private static func isFiguresBold(_ weight: NSFont.Weight) -> Bool {
+        weight.rawValue >= NSFont.Weight.semibold.rawValue
+    }
+
+    /// Resolves Menlo-Regular/Menlo-Bold or falls back to the system's monospaced font when Menlo is absent.
+    static func resolveFiguresFont(
+        size: CGFloat,
+        weight: NSFont.Weight,
+        menloLookup: (String, CGFloat) -> NSFont?
+    ) -> NSFont {
+        let clamped = max(minimumPointSize, size)
+        let bold = isFiguresBold(weight)
+        if let menlo = menloLookup(bold ? "Menlo-Bold" : "Menlo-Regular", clamped) {
+            return menlo
+        }
+        let fallbackWeight: NSFont.Weight = bold ? .bold : .regular
+        for _ in 0..<1_000 {
+            if let font = requestFont(.monospaced, size: clamped, weight: fallbackWeight) {
+                return font
+            }
+        }
+        return NSFont.preferredFont(forTextStyle: .body)
+    }
+
     /// Asks AppKit for the font by a function whose type admits that there may be no answer.
     private static func requestFont(_ kind: FontKind, size: CGFloat, weight: NSFont.Weight) -> NSFont? {
+        guard let selector = kind.request else { return nil }
         typealias Request = @convention(c) (AnyClass, Selector, CGFloat, CGFloat) -> NSFont?
-        guard let method = class_getClassMethod(NSFont.self, kind.request) else { return nil }
+        guard let method = class_getClassMethod(NSFont.self, selector) else { return nil }
         let request = unsafeBitCast(method_getImplementation(method), to: Request.self)
-        return request(NSFont.self, kind.request, size, weight.rawValue)
+        return request(NSFont.self, selector, size, weight.rawValue)
     }
 
     /// Builds an `NSParagraphStyle` enforcing exact style line height, alignment, and truncation.
@@ -246,12 +269,14 @@ public enum KeelTypography {
         return size
     }
 
-    /// Measures single-line advance size for `text` in `font`.
-    public static func measureSingleLine(_ text: String, font: NSFont) -> CGSize {
+    /// Measures single-line advance size for `text` in `font` (with optional `letterSpacing` kern).
+    public static func measureSingleLine(_ text: String, font: NSFont, letterSpacing: CGFloat = 0) -> CGSize {
         guard !text.isEmpty else {
             return CGSize(width: 0, height: ceil(font.ascender - font.descender + font.leading))
         }
-        let size = lineSize(text, font: font)
+        let size = letterSpacing == 0
+            ? lineSize(text, font: font)
+            : (text as NSString).size(withAttributes: [.font: font, .kern: letterSpacing])
         return CGSize(width: ceil(size.width), height: ceil(size.height))
     }
 
@@ -265,16 +290,50 @@ public enum KeelTypography {
         return [whole.substring(to: first), whole.substring(from: first)].map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    /// The same font in another size. `NSFont.withSize` drops the figures of equal width, and a price would jump with every tick.
+    /// The same font in another size (floored at 11 pt). `NSFont.withSize` drops the figures of equal width, and a price would jump with every tick.
     public static func resized(_ font: NSFont, to size: CGFloat) -> NSFont {
-        NSFont(descriptor: font.fontDescriptor, size: size) ?? font
+        NSFont(descriptor: font.fontDescriptor, size: max(minimumPointSize, size)) ?? font
     }
 
     /// Whether `drawSingleLine` shows all of `text` in a place of this width.
     public static func fits(_ text: String, font: NSFont, width: CGFloat) -> Bool {
-        let step = max(0, textStep)
-        return measureSingleLine(text, font: font).width <= width
-            || step > 0 && measureSingleLine(text, font: resized(font, to: font.pointSize - step)).width <= width
+        measureSingleLine(text, font: font).width <= width
+    }
+
+    private struct KeptShift: @unchecked Sendable {
+        let font: NSFont
+        let shift: CGFloat
+    }
+
+    private static let keptBaselineShifts = Mutex<[ObjectIdentifier: KeptShift]>([:])
+
+    /// Vertical adjustment so a figure font (Menlo) drawn in `drawSingleLine` shares the baseline
+    /// of system-font letters of the same point size inside the same box.
+    public static func baselineShift(for font: NSFont) -> CGFloat {
+        let key = ObjectIdentifier(font)
+        if let kept = keptBaselineShifts.withLock({ $0[key]?.shift }) { return kept }
+        let reference = systemFont(ofSize: font.pointSize, weight: .regular, tabularDigits: false)
+        let refHeight = lineSize("0", font: reference).height
+        let fontHeight = lineSize("0", font: font).height
+        let shift = (fontHeight - refHeight) * 0.5 + (reference.ascender.rounded() - font.ascender.rounded())
+        let kept = KeptShift(font: font, shift: shift)
+        keptBaselineShifts.withLock { shifts in
+            if shifts.count >= 1_000 { shifts.removeAll(keepingCapacity: true) }
+            shifts[key] = kept
+        }
+        return shift
+    }
+
+    /// Y coordinate of the glyph baseline when `drawSingleLine` draws `font` inside `rect`.
+    public static func baselineY(in rect: CGRect, font: NSFont) -> CGFloat {
+        let height = lineSize("0", font: font).height
+        let drawY = rect.minY + (rect.height - height) * 0.5 + baselineShift(for: font)
+        return drawY + font.ascender.rounded()
+    }
+
+    /// Top `minY` for a box of `boxHeight` so `drawSingleLine` places `font`'s baseline at `targetBaselineY`.
+    public static func boxMinY(forBaseline targetBaselineY: CGFloat, boxHeight: CGFloat, font: NSFont) -> CGFloat {
+        targetBaselineY - baselineY(in: CGRect(x: 0, y: 0, width: 100, height: boxHeight), font: font)
     }
 
     private static let tightest: CGFloat = 0.45
@@ -302,8 +361,8 @@ public enum KeelTypography {
         return result
     }
 
-    /// Draws `text` vertically centered inside `rect` with horizontal `alignment` and tail truncation. A place has a fixed width:
-    /// a large text that does not fit is drawn at the usual size, so what is whole there is never cut off at the large one.
+    /// Draws `text` vertically centered inside `rect` with horizontal `alignment` and tail truncation.
+    /// Aligns figure-font baselines with system-font letters of the same point size inside the same box.
     public static func drawSingleLine(
         _ text: String,
         in rect: CGRect,
@@ -326,11 +385,6 @@ public enum KeelTypography {
         var measured = lineSize(text, font: font)
         if letterSpacing != 0 {
             attrs[.kern] = letterSpacing
-            measured.width += letterSpacing * CGFloat(text.count)
-        }
-        let step = textStep
-        if step > 0, measured.width > rect.width {
-            attrs[.font] = resized(font, to: font.pointSize - step)
             measured = (text as NSString).size(withAttributes: attrs)
         }
         let excess = measured.width - rect.width
@@ -339,15 +393,15 @@ public enum KeelTypography {
             attrs[.kern] = -(excess + 0.5) / CGFloat(text.count)
             measured = (text as NSString).size(withAttributes: attrs)
         }
-        DrawnTextRecorder.note(
-            DrawnText(text: text, availableSize: rect.size, neededSize: measured, isWrapped: false)
-        )
-        let drawY = rect.minY + (rect.height - measured.height) * 0.5
+        let drawY = rect.minY + (rect.height - measured.height) * 0.5 + baselineShift(for: font)
         let drawRect = CGRect(
             x: rect.minX,
             y: drawY,
             width: rect.width,
             height: ceil(measured.height)
+        )
+        DrawnTextRecorder.note(
+            DrawnText(text: text, availableSize: rect.size, neededSize: measured, isWrapped: false, frame: drawRect)
         )
         (text as NSString).draw(
             with: drawRect,
@@ -377,7 +431,7 @@ public enum KeelTypography {
             lineBreakMode: .byWordWrapping
         )
         if let lineHeight, let lines = (attrs[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
-            (lines.minimumLineHeight, lines.maximumLineHeight) = (self.lineHeight(lineHeight), self.lineHeight(lineHeight))
+            (lines.minimumLineHeight, lines.maximumLineHeight) = (lineHeight, lineHeight)
             attrs[.paragraphStyle] = lines
             // The room of a higher line lies above the letters; half of it belongs below.
             let letters = font(style, emphasized: emphasized)
@@ -398,7 +452,8 @@ public enum KeelTypography {
                     options: .usesLineFragmentOrigin,
                     attributes: attrs
                 ).size,
-                isWrapped: true
+                isWrapped: true,
+                frame: rect
             )
         )
         (text as NSString).draw(

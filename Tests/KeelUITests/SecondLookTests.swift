@@ -59,10 +59,10 @@ struct SecondLookTests {
         #expect(plainBeside.frame.minY == 100)
     }
 
-    @Test("The search fields: 28 pt glass capsules on pages, popovers, sheets and sidebar; only where it is asked for is there no cross")
+    @Test("The search fields: 30 pt glass capsules on pages, popovers, sheets and sidebar; only where it is asked for is there no cross")
     func searchFields() {
         let content = KeelSearchField()
-        #expect(content.intrinsicContentSize.height == 28)
+        #expect(content.intrinsicContentSize.height == 30)
         #expect(content.offersToClear)
         let toolbar = KeelSearchField(surfaceStyle: .toolbar)
         #expect(toolbar.intrinsicContentSize.height == 36)
@@ -77,11 +77,11 @@ struct SecondLookTests {
             return try #require(view.subviews.first { $0 is KeelButton }).frame
         }
         let one = try button(under: "Add one.")
-        #expect(one.height == 20)
-        // 20 + 6 + 16 + 6 + 20 in the middle of 300.
-        #expect(one.maxY == 184)
+        #expect(one.height == 24)
+        // 20 + 6 + 16 + 6 + 24 in the middle of 300.
+        #expect(one.maxY == 186)
         let long = try button(under: "One line.\nAnother line.")
-        #expect(long.maxY == 192)
+        #expect(long.maxY == 194)
     }
 
     @Test("A smaller font keeps its figures of equal width: a price does not jump")
@@ -104,12 +104,14 @@ struct SecondLookTests {
         #expect(image.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil)
     }
 
-    @Test("The choices of the order window have words of 12, the control keeps its height")
+    @Test("Larger words in a segmented control widen it while the control keeps its height")
     func largerWordsInSegments() {
         let control = KeelSegmentedControl(segments: [KeelSegmentItem(id: "a", title: "Shares"), KeelSegmentItem(id: "b", title: "Risk $")], size: .small)
         let usual = control.intrinsicContentSize
-        control.titleSize = 12
+        control.titleSize = 14
         #expect(control.intrinsicContentSize.height == usual.height)
         #expect(control.intrinsicContentSize.width > usual.width)
+        control.titleSize = 12
+        #expect(control.intrinsicContentSize.height == usual.height)
     }
 }

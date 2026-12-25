@@ -19,7 +19,7 @@ public enum WatchlistReorderDragKind: String, Sendable, Hashable, Codable, CaseI
 public struct WatchlistReorderDragSession: Sendable, Hashable, Codable {
     public static let dragThresholdPoints: Double = 4.0
     public static let standardMakeRoomDurationSeconds: Double = 0.16
-    public static let defaultRowPitchPoints: Double = 28.0
+    public static let defaultRowPitchPoints: Double = 36.0
 
     public let kind: WatchlistReorderDragKind
     public let listId: String
@@ -253,11 +253,11 @@ public struct WatchlistScannerMenuOption: Sendable, Hashable, Codable, Identifia
     public var id: String { preset.rawValue }
 }
 
-/// Popover of Lists (`popover id: "watchlist.pick"`, `236 pt` wide, `28 pt` rows, `13.5` visible rows when `> 14` lists, scrolled to current list).
+/// Popover of Lists (`popover id: "watchlist.pick"`, `300 pt` wide, `30 pt` rows, `13.5` visible rows when `> 14` lists, scrolled to current list).
 public struct WatchlistPickerPopoverViewModel: Sendable, Hashable, Codable {
     public static let popoverId = "watchlist.pick"
-    public static let widthPoints: Double = 236.0
-    public static let rowHeightPoints: Double = 28.0
+    public static let widthPoints: Double = 300.0
+    public static let rowHeightPoints: Double = 30.0
     public static let maxUnscrolledRows: Int = 14
     public static let scrolledVisibleRowSlots: Double = 13.5
 

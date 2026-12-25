@@ -178,9 +178,10 @@ final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
 
         let headFont = KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
         let bodyFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
-        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let numFont = KeelTypography.figures(ofSize: 13)
         let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
-        let subNumFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let subWordFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+        let subNumFont = KeelTypography.figures(ofSize: 12)
 
         var y: CGFloat = 0
 
@@ -309,7 +310,7 @@ final class MarginOutlookBodyView: KeelFlippedView, KeelThemeable {
         let days = Self.shownDays(viewModel.upcomingDayTrades, unlimited: localizer.string("account.dayTrades.unlimited"))
         if days.isEmpty, let word = viewModel.upcomingDayTrades.first?.countText {
             KeelTypography.drawSingleLine(
-                word, in: CGRect(x: w * 0.48, y: y, width: w * 0.52, height: 14), font: subNumFont, color: theme.glassInk, alignment: .right
+                word, in: CGRect(x: w * 0.48, y: y, width: w * 0.52, height: 14), font: subWordFont, color: theme.glassInk, alignment: .right
             )
         }
         for item in days.reversed() {

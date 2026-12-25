@@ -265,7 +265,8 @@ struct UsingPortfolioTests {
         try await AppUser.opensKeel { user in
             try await user.click("Filled 3")
             try await user.click("Show as a gallery of tiles")
-            try await user.click(.at(340, 264))
+            let firstTitle = try #require(user.portfolio.galleryView.portfolioViewModel.gallery.tiles.first?.titleText)
+            try await user.click(.row(firstTitle, in: PortfolioGalleryView.self).part(0.5, 0.12))
             await user.press(.space)
             #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
             let peek = user.controller.peekContainerController
@@ -565,7 +566,7 @@ struct UsingPortfolioTests {
 
     @Test("P28: the name of the sorted column stands whole beside its arrow", arguments: [AppLanguageChoice.english, .simplifiedChinese])
     func sortedHeadIsWhole(language: AppLanguageChoice) async throws {
-        try await AppUser.opensKeel(settings: KeelSettings(language: language)) { user in
+        try await AppUser.opensKeel(width: 1_700, settings: KeelSettings(language: language)) { user in
             for head in user.portfolio.viewModel.positionsTab.headers where !head.isPinnedFirst {
                 let id = try #require(head.columnId)
                 let column = try #require(user.portfolio.tableView.positionHeaderRect(for: id))

@@ -217,7 +217,6 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             accessibilityLabel: localizer.string("portfolio.columns.find"),
             theme: theme
         )
-        self.findField.textSize = 12
         self.findField.cancelsAtOnce = true
         self.shownListView = ShownColumnsDocumentView(
             rows: viewModel.shownColumns,
@@ -283,7 +282,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
     }
 
     var preferredHeight: CGFloat {
-        let around: CGFloat = 20 + 8 + 8 + 14
+        let around: CGFloat = KeelMetrics.controlHeightSmall + 8 + 8 + 14
         return around + min(430, max(160, roomForHeight - around))
     }
 
@@ -322,15 +321,16 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         let w = bounds.width
         let doneSize = doneButton.intrinsicContentSize
         let resetSize = resetButton.intrinsicContentSize
-        let doneFrame = CGRect(x: w - doneSize.width, y: 0, width: doneSize.width, height: 20)
+        let headH = KeelMetrics.controlHeightSmall
+        let doneFrame = CGRect(x: w - doneSize.width, y: 0, width: doneSize.width, height: doneSize.height)
         if doneButton.frame != doneFrame { doneButton.frame = doneFrame }
-        let resetFrame = CGRect(x: doneFrame.minX - 8 - resetSize.width, y: 0, width: resetSize.width, height: 20)
+        let resetFrame = CGRect(x: doneFrame.minX - 8 - resetSize.width, y: 0, width: resetSize.width, height: resetSize.height)
         if resetButton.frame != resetFrame { resetButton.frame = resetFrame }
 
         let gap: CGFloat = 12
         let colW = floor((w - gap * 2) * 0.5)
         let footerY = bounds.height - 14
-        let colsTop: CGFloat = 28
+        let colsTop: CGFloat = headH + 8
         let colsH = max(80, footerY - 8 - colsTop)
 
         let shownFrame = CGRect(x: 0, y: colsTop + 15, width: colW, height: max(60, colsH - 15))
@@ -350,12 +350,14 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
     override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width
+        let headH = KeelMetrics.controlHeightSmall
+        let colsTop = headH + 8
         let headFont = KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
         let subFont = KeelTypography.font(.subheadline, tabularDigits: false)
 
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.chooser.title"),
-            in: CGRect(x: 0, y: 0, width: max(0, resetButton.frame.minX - 8), height: 20),
+            in: CGRect(x: 0, y: 0, width: max(0, resetButton.frame.minX - 8), height: headH),
             font: headFont,
             color: theme.glassInk,
             alignment: .left
@@ -363,7 +365,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.chooser.shownInOrder"),
-            in: CGRect(x: 0, y: 28, width: shownScrollView.frame.width, height: 14),
+            in: CGRect(x: 0, y: colsTop, width: shownScrollView.frame.width, height: 14),
             font: subFont,
             color: theme.glassSecondaryInk,
             alignment: .left
@@ -372,7 +374,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         // Vertical divider between left & right columns
         let sepX = shownScrollView.frame.maxX + 12
         theme.line.setFill()
-        CGRect(x: sepX, y: 28, width: 0.5, height: max(0, addableScrollView.frame.maxY - 28)).fill(using: .sourceOver)
+        CGRect(x: sepX, y: colsTop, width: 0.5, height: max(0, addableScrollView.frame.maxY - colsTop)).fill(using: .sourceOver)
 
         let footerY = bounds.height - 14
         KeelTypography.drawSingleLine(
@@ -473,17 +475,17 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable, Ke
     }
 
     var totalHeight: CGFloat {
-        CGFloat(rows.count) * 27 + 2
+        CGFloat(rows.count) * 29 + 2
     }
 
     func rowFrames() -> [CGRect] {
         rows.indices.map { idx in
-            CGRect(x: 0, y: CGFloat(idx) * 27, width: bounds.width, height: 26)
+            CGRect(x: 0, y: CGFloat(idx) * 29, width: bounds.width, height: 28)
         }
     }
 
     private func hideHitRect(for rowRect: CGRect) -> CGRect {
-        CGRect(x: max(0, rowRect.maxX - 24), y: rowRect.minY + 3, width: 20, height: 20)
+        CGRect(x: max(0, rowRect.maxX - 24), y: (rowRect.midY - 10).rounded(), width: 20, height: 20)
     }
 
     override func updateTrackingAreas() {
@@ -708,7 +710,7 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
     var onShowColumn: ((PortfolioColumnId) -> Void)?
 
     private static let headHeight: CGFloat = 20
-    private static let pitch: CGFloat = 27
+    private static let pitch: CGFloat = 29
 
     private enum Entry {
         case header(String, CGRect)

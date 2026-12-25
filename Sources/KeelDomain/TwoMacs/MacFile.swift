@@ -309,7 +309,7 @@ extension PersonState: Codable {
         state.lockOrder = try container.decode(Stamped<[String]>.self, forKey: .lockOrder)
 
         let settings = try readEach(Stamped<SettingValue>.self, from: container.superDecoder(forKey: .settings)) { name, setting in
-            PersonSetting(rawValue: name)?.accepts(setting.value) ?? false
+            PersonSetting.retiredNames.contains(name) || (PersonSetting(rawValue: name)?.accepts(setting.value) ?? false)
         }
         for (name, setting) in settings.values { PersonSetting(rawValue: name).map { state.settings[$0] = setting } }
         leftOut[.settings] = settings.leftOut

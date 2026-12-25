@@ -30,10 +30,9 @@ struct UsingTheToolbarTests {
         }
     }
 
-    @Test("Lock and unlock by a click on one spot, in every text size", arguments: [TextSizeChoice.small, .default, .large])
-    func oneSpot(textSize: TextSizeChoice) async throws {
-        var settings = KeelSettings()
-        settings.textSize = textSize
+    @Test("Lock and unlock by a click on one spot")
+    func oneSpot() async throws {
+        let settings = KeelSettings()
         try await AppUser.opensKeel(settings: settings) { user in
             let place = user.place(of: user.bar.lockGroup), spot = Spot.at(place.midX, place.midY)
             for _ in 0..<2 {

@@ -44,10 +44,6 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
-            if theme.textStep != oldValue.textStep {
-                recomputeButtonRects()
-                needsLayout = true
-            }
             syncGlassBodies(forceRedraw: true)
             needsDisplay = true
         }

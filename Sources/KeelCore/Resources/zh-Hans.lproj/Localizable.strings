@@ -918,10 +918,6 @@
 "settings.riseFall" = "涨跌颜色";
 "settings.riseFall.greenUp" = "绿涨红跌";
 "settings.riseFall.redUp" = "红涨绿跌";
-"settings.textSize" = "文字大小";
-"settings.textSize.small" = "小";
-"settings.textSize.default" = "默认";
-"settings.textSize.large" = "大";
 "settings.strip.show" = "显示大盘条";
 "settings.strip.mini" = "迷你图";
 "settings.strip.mini.help" = "Keel 启动时每个代码占用一次 IB 历史请求，与图表共用额度。";

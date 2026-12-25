@@ -2392,7 +2392,7 @@ internal enum ChartOverlays {
         let ruleFont = KeelTypography.systemFont(ofSize: 12, weight: .regular)
         let clearW: CGFloat
         if let clearTitle, !clearTitle.isEmpty {
-            clearW = KeelTypography.measureSingleLine(clearTitle, font: KeelTypography.systemFont(ofSize: 10, weight: .regular)).width + 14.0
+            clearW = KeelTypography.measureSingleLine(clearTitle, font: KeelTypography.systemFont(ofSize: 11, weight: .regular)).width + 14.0
         } else {
             clearW = 20.0
         }

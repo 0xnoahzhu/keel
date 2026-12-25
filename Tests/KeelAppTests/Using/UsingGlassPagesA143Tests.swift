@@ -847,15 +847,11 @@ struct UsingGlassPagesA143Tests {
 
     // MARK: - 8. Bilingual, Large Text, Extra Large Text, and Narrow Window (960x600) Sweep
 
-    @Test("Custom-drawn glass controls fit cleanly in narrow windows, both languages, and all three text sizes",
-          arguments: zip(
-            [AppLanguageChoice.english, .english, .simplifiedChinese, .english, .simplifiedChinese],
-            [TextSizeChoice.small, .default, .default, .large, .large]
-          ))
-    func narrowWindowLanguagesAndTextSizesSweep(language: AppLanguageChoice, textSize: TextSizeChoice) async throws {
+    @Test("Custom-drawn glass controls fit cleanly in narrow windows and both languages",
+          arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func narrowWindowLanguagesAndTextSizesSweep(language: AppLanguageChoice) async throws {
         var settings = KeelSettings()
         settings.language = language
-        settings.textSize = textSize
         try await AppUser.opensKeel(width: 960, height: 600, settings: settings) { user in
             user.marketMoves = false
             // 1. Portfolio chosen row overlay stays within table bounds.

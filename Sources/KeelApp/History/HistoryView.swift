@@ -95,18 +95,12 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         firstDayGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, theme: theme)
         lastDayGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, theme: theme)
         search = KeelSearchField(theme: theme)
-        search.textSize = 12
         periodButton = KeelPopUpButton(options: [], size: .largeCapsule, theme: theme)
-        periodButton.titleSize = 12
         accountButton = KeelPopUpButton(options: [], size: .largeCapsule, theme: theme)
-        accountButton.titleSize = 12
         markChip = HistoryMarkChip(theme: theme)
         statementsButton = KeelPullDownButton(title: "", style: .plain, size: .largeCapsule, theme: theme)
-        statementsButton.titleSize = 12
         importButton = KeelButton(title: "", size: .largeCapsule, theme: theme)
-        importButton.titleSize = 12
         cardButton = KeelButton(title: "", size: .largeCapsule, theme: theme)
-        cardButton.titleSize = 12
         emptyButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
         stockHead = HistoryHeadView(theme: theme)
         tradeHead = HistoryHeadView(theme: theme)
@@ -277,8 +271,10 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         tiles.show(next.tiles)
         curve.show(next, isNew: isNew)
         let stock = history.page.stock
+        stocks.longestFigures = next.longestStockFigures
         stocks.show(count: next.stocks.count, note: nil, isNew: isNew, chosen: next.stocks.firstIndex { $0.symbol == stock })
         table.longestQuantity = next.longestQuantity
+        table.longestFigures = next.longestFigures
         table.namesOptions = next.namesOptions
         table.show(count: next.rowCount, note: next.missingText, isNew: isNew, chosen: store.selection.flatMap(next.row))
         // What IB has said about a symbol meanwhile.
@@ -312,7 +308,7 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         let locale = Locale(identifier: localizer.language == .english ? "en_US" : "zh_Hans_CN")
         for (field, day, label) in [(firstDay, dates.first, "history.per.from"), (lastDay, dates.last, "history.per.to")] {
             if field.locale != locale { field.locale = locale }
-            field.font = KeelTypography.font(.callout, tabularDigits: true)
+            field.font = KeelTypography.figures(ofSize: 13)
             // No first and last day for the field itself: it would change the first digit of a month before the second one is typed.
             // The day somebody is typing is not taken away.
             if TradeDate(easternCalendarDateOf: field.dateValue) != day { field.dateValue = day.easternDate(minuteOfDay: 720) }
@@ -403,8 +399,8 @@ final class HistoryView: KeelGroundView, KeelThemeable {
             place(accountButton, width: account.width, height: account.height)
         }
         if !firstDay.isHidden {
-            let boxSize = CGSize(width: KeelTypography.columnWidth(138), height: KeelMetrics.controlHeightLarge)
-            let pickerH = min(boxSize.height, KeelTypography.lineHeight(18))
+            let boxSize = CGSize(width: KeelTypography.columnWidth(158), height: KeelMetrics.controlHeightLarge)
+            let pickerH = min(boxSize.height, KeelTypography.lineHeight(20))
             let inset = KeelFieldGlassView.textFieldFrameInset(forHeight: boxSize.height)
             let word = ceil(KeelTypography.measureSingleLine(localizer.string("history.per.between"), font: KeelTypography.font(.callout)).width) + 18 // 9 on both sides of the glass fields
             // Both dates stay in one row.
@@ -448,16 +444,16 @@ final class HistoryView: KeelGroundView, KeelThemeable {
     }
 
     private func layBody(_ body: CGRect) {
-        // The stocks and the column Amount give way first when it gets narrow; the figures stay whole.
-        let gap: CGFloat = 26, least = table.smallestWidth(withAmount: false, localizer: localizer) + 2, usual = KeelTypography.columnWidth(326)
+        // The stocks and the column Amount give way first when it gets narrow; the figures stay whole (`TEXT-SIZES.md` §5: 340 pt).
+        let gap: CGFloat = 18, least = table.smallestWidth(withAmount: false, localizer: localizer) + 2, usual = KeelTypography.columnWidth(340)
         let left = min(usual, body.width - gap - least)
         showsStocks = left >= HistoryStocksTableView.smallestWidth
         for part in [stockHead, stockScroll] as [NSView] { part.hide(!showsStocks) }
         syncSearch()
         var right = body
-        let headHeight = KeelTypography.lineHeight(26)
+        let headHeight = KeelMetrics.tableHeaderHeight
         if showsStocks {
-            let footHeight = KeelTypography.lineHeight(26)
+            let footHeight: CGFloat = 30
             stockHead.frame = CGRect(x: body.minX, y: body.minY, width: left, height: headHeight)
             stockScroll.frame = CGRect(x: body.minX, y: stockHead.frame.maxY, width: left, height: max(0, body.height - headHeight - footHeight))
             footRect = CGRect(x: body.minX, y: stockScroll.frame.maxY, width: left, height: footHeight)
@@ -665,7 +661,7 @@ final class HistoryMarkChip: KeelFlippedView, KeelThemeable, KeelAccessibilityHi
         button.toolTip = help
     }
 
-    private var font: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
+    private var font: NSFont { KeelTypography.systemFont(ofSize: 13, tabularDigits: true) }
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: ceil(KeelTypography.measureSingleLine(text, font: font).width) + 36, height: KeelMetrics.controlHeightLarge)

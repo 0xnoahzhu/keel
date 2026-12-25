@@ -183,7 +183,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
         let rowsCount = form.asksCurrentPIN ? 3 : 2
         let msgH: CGFloat = (form.message?.isEmpty == false) ? 22 : 0
         // The title and the explanation, the rows, the message, the foot.
-        let cardH: CGFloat = 100 + CGFloat(rowsCount) * rowPitch - 12 + msgH + 20 + KeelControlSize.largeCapsule.height + 20
+        let cardH: CGFloat = 106 + CGFloat(rowsCount) * rowPitch - 12 + msgH + 20 + KeelControlSize.largeCapsule.height + 20
         return CGRect(
             x: ((bounds.width - cardW) * 0.5).rounded(),
             y: ((bounds.height - cardH) * 0.5).rounded(),
@@ -193,7 +193,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     }
 
     private func fieldBoxRect(rowIndex: Int, in card: CGRect) -> CGRect {
-        let y = card.minY + 100 + CGFloat(rowIndex) * rowPitch
+        let y = card.minY + 106 + CGFloat(rowIndex) * rowPitch
         let x = card.maxX - 20 - 140
         return CGRect(x: x, y: y, width: 140, height: fieldHeight)
     }
@@ -250,7 +250,7 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
     }
 
     private func messageRect(in card: CGRect) -> CGRect {
-        CGRect(x: card.minX + 20, y: card.minY + 100 + CGFloat(form.asksCurrentPIN ? 3 : 2) * rowPitch - 6, width: card.width - 40, height: 18)
+        CGRect(x: card.minX + 20, y: card.minY + 106 + CGFloat(form.asksCurrentPIN ? 3 : 2) * rowPitch - 6, width: card.width - 40, height: 18)
     }
 
     /// The whole box of a field takes the click, not only the line of text in it.
@@ -308,15 +308,15 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
 
         KeelTypography.drawSingleLine(
             form.title,
-            in: CGRect(x: card.minX + 20, y: card.minY + 20, width: card.width - 40, height: 16),
-            font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false),
+            in: CGRect(x: card.minX + 20, y: card.minY + 20, width: card.width - 40, height: KeelTextStyle.title2.lineHeight),
+            font: KeelTypography.font(.title2, tabularDigits: false),
             color: theme.text,
             alignment: .left
         )
 
         KeelTypography.drawWrapped(
             form.explanation,
-            in: CGRect(x: card.minX + 20, y: card.minY + 44, width: card.width - 40, height: 52),
+            in: CGRect(x: card.minX + 20, y: card.minY + 50, width: card.width - 40, height: 52),
             style: .callout,
             color: theme.muted,
             alignment: .left

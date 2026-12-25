@@ -727,12 +727,14 @@ public final class KeelIconButton: NSView, KeelThemeable {
         case compact20
         case regular24
         case toolbar28
+        case bar30
 
         public var dimension: CGFloat {
             switch self {
             case .compact20: return 20
             case .regular24: return 24
             case .toolbar28: return 28
+            case .bar30: return KeelMetrics.controlHeightLarge
             }
         }
 
@@ -741,6 +743,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
             case .compact20: return 5
             case .regular24: return 6
             case .toolbar28: return 14
+            case .bar30: return KeelMetrics.controlHeightLarge * 0.5
             }
         }
 
@@ -749,6 +752,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
             case .compact20: return 11.5
             case .regular24: return 13
             case .toolbar28: return 17
+            case .bar30: return 13
             }
         }
 
@@ -758,6 +762,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
             case .compact20: return 13
             case .regular24: return 16
             case .toolbar28: return 22
+            case .bar30: return 18
             }
         }
     }
@@ -1258,10 +1263,11 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     static func drawBadge(_ badgeText: String, urgent: Bool, for rect: CGRect, theme: KeelTheme) {
         // It stands out of the corner of the button, and with it out of the well of the toolbar.
-        let font = KeelTypography.systemFont(ofSize: 10.5, weight: .bold)
-        let w = max(16, KeelTypography.measureSingleLine(badgeText, font: font).width + 6)
-        let badgeRect = CGRect(x: rect.maxX + 6 - w, y: rect.minY - 5, width: w, height: 16)
-        KeelDrawing.fillRoundedRect(badgeRect, radius: 8, color: urgent ? theme.urgentBadgeRed : theme.muted)
+        let font = KeelTypography.systemFont(ofSize: 11, weight: .bold)
+        let h = KeelMetrics.controlHeightMini
+        let w = max(h, KeelTypography.measureSingleLine(badgeText, font: font).width + 6)
+        let badgeRect = CGRect(x: rect.maxX + 6 - w, y: rect.minY - 5, width: w, height: h)
+        KeelDrawing.fillRoundedRect(badgeRect, radius: h * 0.5, color: urgent ? theme.urgentBadgeRed : theme.muted)
         KeelTypography.drawSingleLine(
             badgeText, in: badgeRect, font: font, color: urgent ? .white : theme.background, alignment: .center
         )
