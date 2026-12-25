@@ -189,39 +189,43 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
 
     public var titleBar: PeekTitleBarViewModel {
         didSet {
+            guard titleBar != oldValue else { return }
             recomputeHitRects()
-            syncGlassControls()
-            needsDisplay = true
+            syncGlassControls(openChanged: true)
+            setNeedsDisplay(CGRect(x: 0, y: 0, width: bounds.width, height: Self.titleBarHeight))
         }
     }
 
     public var head: PeekHeadViewModel {
         didSet {
-            recomputeHitRects()
-            syncGlassControls()
-            needsDisplay = true
+            guard head != oldValue else { return }
+            dilutedCostPlace = placeDilutedCost(leftWidth: headLeftWidth ?? (bounds.width - 2 * CGFloat(PeekPanelMetrics.contentInsetX)) * 0.6)
+            setNeedsDisplay(CGRect(x: 0, y: Self.titleBarHeight, width: bounds.width, height: Self.headHeight))
         }
     }
 
     public var tabRow: PeekTabRowViewModel {
         didSet {
+            guard tabRow != oldValue else { return }
             recomputeHitRects()
-            syncGlassControls()
-            needsDisplay = true
+            syncGlassControls(tabsChanged: true, rangeChanged: true)
+            setNeedsDisplay(CGRect(x: 0, y: Self.titleBarHeight + Self.headHeight, width: bounds.width, height: Self.tabRowHeight))
         }
     }
 
     public var localizer: Localizer {
         didSet {
+            guard localizer.language != oldValue.language else { return }
             closeButton.spokenTitle = localizer.string("panel.close")
             recomputeHitRects()
-            syncGlassControls()
+            syncGlassControls(openChanged: true, tabsChanged: true, rangeChanged: true)
             needsDisplay = true
         }
     }
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             closeButton.theme = theme
             openBody.theme = theme
             tabBarBody.theme = theme
@@ -233,7 +237,11 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             rangeBarBody.plainFill = Self.tabBarPlainFill(theme: theme)
             rangeLens.theme = theme
             updateRangeColors()
-            syncGlassControls()
+            if theme.textStep != oldValue.textStep {
+                recomputeHitRects()
+                needsLayout = true
+            }
+            syncGlassControls(openChanged: true, tabsChanged: true, rangeChanged: true)
             needsDisplay = true
         }
     }
@@ -310,6 +318,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     private var lastRangeIds: [String] = []
     private var lastSelectedRangeId: String?
     private var lastRangeTrackFrame: CGRect = .zero
+    private var lastSyncedOffscreen: Bool?
+    private var lastLaidOutWidth: CGFloat = -1
     private var isRangeHeld = false
     private var rangeDrag: (startX: CGFloat, startIndex: Int, dx: CGFloat, moved: Bool, isFar: Bool)?
     private var rangeLivePlace: KeelDropWay.Place?
@@ -662,47 +672,70 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
 
     override public func layout() {
         super.layout()
+        let resized = bounds.width != lastLaidOutWidth
+        lastLaidOutWidth = bounds.width
         recomputeHitRects()
-        syncGlassControls()
+        syncGlassControls(openChanged: resized, tabsChanged: resized, rangeChanged: resized)
     }
 
-    private func syncGlassControls() {
+    override public func viewWillDraw() {
+        super.viewWillDraw()
+        if lastSyncedOffscreen != OffscreenRenderer.isRenderingOffscreen {
+            recomputeHitRects()
+            syncGlassControls(openChanged: true, tabsChanged: true, rangeChanged: true)
+        }
+    }
+
+    private func syncGlassControls(openChanged: Bool = false, tabsChanged: Bool = false, rangeChanged: Bool = false) {
+        let offscreen = OffscreenRenderer.isRenderingOffscreen
+        let offscreenChanged = lastSyncedOffscreen != offscreen
+        lastSyncedOffscreen = offscreen
+
         // 1. Open capsule button
-        openBody.isHidden = !titleBar.hasOpenButton || openButtonRect.isEmpty
-        if !openBody.isHidden {
-            if openBody.frame != openButtonRect { openBody.frame = openButtonRect }
-            openBody.needsDisplay = true
+        let openHidden = !titleBar.hasOpenButton || openButtonRect.isEmpty
+        if openBody.isHidden != openHidden { openBody.isHidden = openHidden }
+        if !openHidden {
+            let resized = openBody.frame != openButtonRect
+            if resized { openBody.frame = openButtonRect }
+            if openChanged || offscreenChanged || resized { openBody.needsDisplay = true }
         }
 
         // 2. Tabs bar + clear glass lens + words overlay
         if tabRow.isVisible, let first = tabHitRects.first, let last = tabHitRects.last {
             let track = first.rect.union(last.rect).insetBy(dx: -3, dy: -3)
-            tabBarBody.isHidden = false
-            tabLens.isHidden = false
-            tabWordsOverlay.isHidden = false
-            if tabBarBody.frame != track { tabBarBody.frame = track }
+            let wasHidden = tabBarBody.isHidden
+            if tabBarBody.isHidden { tabBarBody.isHidden = false }
+            if tabLens.isHidden { tabLens.isHidden = false }
+            if tabWordsOverlay.isHidden { tabWordsOverlay.isHidden = false }
+            let trackChanged = tabBarBody.frame != track
+            if trackChanged { tabBarBody.frame = track }
             if tabWordsOverlay.frame != track { tabWordsOverlay.frame = track }
 
             let ids = tabHitRects.map(\.id)
+            var selectionChanged = false
             if let selectedItem = tabRow.tabs.first(where: \.isSelected),
                let selectedHit = tabHitRects.first(where: { $0.id == selectedItem.id }) {
                 let target = KeelDropWay.Place(middle: selectedHit.rect.midX, width: selectedHit.rect.width)
                 let sameSet = ids == lastTabIds && abs(lastTabRowWidth - bounds.width) <= 0.5
                 if !sameSet || lastSelectedTabId == nil {
                     tabLens.put(target, y: selectedHit.rect.minY, height: selectedHit.rect.height)
+                    selectionChanged = true
                 } else if selectedItem.id != lastSelectedTabId {
                     tabLens.glide(to: target, low: first.rect.minX, high: last.rect.maxX)
+                    selectionChanged = true
                 }
                 lastTabIds = ids
                 lastSelectedTabId = selectedItem.id
                 lastTabRowWidth = bounds.width
             }
-            tabBarBody.needsDisplay = true
-            tabWordsOverlay.needsDisplay = true
+            if tabsChanged || wasHidden || trackChanged || selectionChanged || offscreenChanged {
+                tabBarBody.needsDisplay = true
+                tabWordsOverlay.needsDisplay = true
+            }
         } else {
-            tabBarBody.isHidden = true
-            tabLens.isHidden = true
-            tabWordsOverlay.isHidden = true
+            if !tabBarBody.isHidden { tabBarBody.isHidden = true }
+            if !tabLens.isHidden { tabLens.isHidden = true }
+            if !tabWordsOverlay.isHidden { tabWordsOverlay.isHidden = true }
             lastTabIds = []
             lastSelectedTabId = nil
         }
@@ -710,16 +743,19 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         // 3. Right segmented control (1D / 5D / 1M / 1Y or Payoff | Price): 28 pt glass capsule with neutral grey lens (`A152`)
         if tabRow.isVisible, let first = rightSegmentPieceRects.first, let last = rightSegmentPieceRects.last {
             let track = first.rect.union(last.rect)
-            rangeBarBody.isHidden = false
-            rangeContainer.isHidden = false
-            rangeLens.isHidden = false
-            rangeWordsView.isHidden = false
+            let wasHidden = rangeBarBody.isHidden || rangeContainer.isHidden
+            if rangeBarBody.isHidden { rangeBarBody.isHidden = false }
+            if rangeContainer.isHidden { rangeContainer.isHidden = false }
+            if rangeLens.isHidden { rangeLens.isHidden = false }
+            if rangeWordsView.isHidden { rangeWordsView.isHidden = false }
+            let trackChanged = rangeBarBody.frame != track || rangeContainer.frame != track
             if rangeBarBody.frame != track { rangeBarBody.frame = track }
             if rangeContainer.frame != track { rangeContainer.frame = track }
             let localBounds = rangeContainer.bounds
             if rangeWordsView.frame != localBounds { rangeWordsView.frame = localBounds }
 
             let ids = rightSegmentHitRects.map(\.id)
+            var selectionChanged = false
             if rangeDrag == nil,
                let selectedSeg = tabRow.rightSegments.first(where: \.isSelected),
                let selectedHit = rightSegmentHitRects.first(where: { $0.id == selectedSeg.id }) {
@@ -728,20 +764,24 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                 let sameTrack = ids == lastRangeIds && lastRangeTrackFrame == track
                 if !sameTrack || lastSelectedRangeId == nil {
                     rangeLens.put(target, y: Self.rangeAir, height: localRect.height)
+                    selectionChanged = true
                 } else if selectedSeg.id != lastSelectedRangeId {
                     let from = rangeLivePlace
                     rangeLivePlace = nil
                     rangeLens.glide(to: target, from: from, low: Self.rangeAir, high: localBounds.width - Self.rangeAir)
+                    selectionChanged = true
                 }
                 lastRangeIds = ids
                 lastSelectedRangeId = selectedSeg.id
                 lastRangeTrackFrame = track
             }
-            rangeBarBody.needsDisplay = true
-            rangeWordsView.needsDisplay = true
+            if rangeChanged || wasHidden || trackChanged || selectionChanged || offscreenChanged {
+                rangeBarBody.needsDisplay = true
+                rangeWordsView.needsDisplay = true
+            }
         } else {
-            rangeBarBody.isHidden = true
-            rangeContainer.isHidden = true
+            if !rangeBarBody.isHidden { rangeBarBody.isHidden = true }
+            if !rangeContainer.isHidden { rangeContainer.isHidden = true }
             rangeDrag = nil
             rangeLivePlace = nil
             isRangeHeld = false
@@ -1017,8 +1057,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     // MARK: - Drawing
 
     override public func draw(_ dirtyRect: NSRect) {
-        recomputeHitRects()
-        syncGlassControls()
         sessionBadgeRect = .zero
         drawTitleBar()
         drawHead()

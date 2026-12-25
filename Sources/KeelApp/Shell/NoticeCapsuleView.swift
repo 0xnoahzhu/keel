@@ -982,6 +982,9 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
     func announce(_ notice: Notice) {
         guard let window else { return }
         announcedMessages.append(notice.spoken)
+        if announcedMessages.count > 32 {
+            announcedMessages.removeFirst(announcedMessages.count - 32)
+        }
         let priority: NSAccessibilityPriorityLevel = notice.isGrave ? .high : .medium
         NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
             .announcement: notice.spoken, .priority: priority.rawValue

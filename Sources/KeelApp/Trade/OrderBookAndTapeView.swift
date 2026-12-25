@@ -12,6 +12,7 @@ public final class OrderBookAndTapeView: KeelGroundView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             bookPane.theme = theme
             tapePane.theme = theme
             needsLayout = true
@@ -21,6 +22,7 @@ public final class OrderBookAndTapeView: KeelGroundView, KeelThemeable {
 
     public var isSideBySide = true {
         didSet {
+            guard isSideBySide != oldValue else { return }
             needsLayout = true
             needsDisplay = true
         }
@@ -162,13 +164,14 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
+            guard localizer.language != oldValue.language else { return }
             cachedTitleWidth = nil
             needsDisplay = true
         }
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet { if theme != oldValue { needsDisplay = true } }
     }
 
     override public var isOpaque: Bool { true }
@@ -676,6 +679,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
+            guard localizer.language != oldValue.language else { return }
             cachedColumnWidthsKey = nil
             cachedLegendItems = nil
             cachedTitleWidth = nil
@@ -686,7 +690,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet { if theme != oldValue { needsDisplay = true } }
     }
 
     override public var isOpaque: Bool { true }

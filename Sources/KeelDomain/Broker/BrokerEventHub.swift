@@ -272,24 +272,34 @@ public struct BrokerStateSnapshot: Sendable, Hashable, Codable {
 ///    with the current `BrokerStateSnapshot` (`connection`, `gatewayInfo`, `account`, `positions`, `orders`),
 ///    so no event can fall between an initial read and the stream.
 /// 2. Connection, gateway, account, position, order, and execution events are never dropped.
-/// 3. For a slow reader, unread `quoteUpdated`, `depthUpdated`, and `optionGreeksUpdated` events are merged
-///    in `O(1)` amortized time to at most one newest waiting event per `Contract.id`, keeping memory bounded.
-/// 4. A reader that watches alerts (`feed()`) also gets the prices and deltas at which the course turned while it did not read,
-///    at most `mostTurns` for each contract: a level that was crossed and left again meanwhile is not lost.
+/// 3. For a slow reader, unread `quoteUpdated`, `depthUpdated`, `optionGreeksUpdated`, `accountPnLUpdated`,
+///    and `positionPnLUpdated` events are merged in `O(1)` amortized time to at most one newest waiting event per key,
+///    preserving any optional PnL fields from replaced events and keeping memory bounded.
+/// 4. A reader that watches alerts (`feed()`) also gets the prices, deltas, and P&L values at which the course turned
+///    while it did not read, at most `mostTurns` for each key: a level that was crossed and left again meanwhile is not lost.
 public final class BrokerEventHub: Sendable {
     private enum CoalesceKey: Hashable, Sendable {
         case quote(contractId: String)
         case depth(contractId: String)
         case greeks(contractId: String)
+        case accountPnL(accountId: AccountNumber)
+        case positionPnL(accountId: AccountNumber, positionId: String)
     }
 
     /// How many turns of one contract wait at most. Beyond that the smallest move goes, never the highest or the lowest.
     private static let mostTurns = 16
+    /// Maximum remembered last-read values per subscriber queue so long sessions with many opened symbols stay bounded.
+    private static let maxRememberedValues = 512
 
     private struct SubscriberQueue: Sendable {
         struct Slot: Sendable {
             let seq: UInt64
             let event: BrokerEvent
+        }
+
+        struct MetricPair: Sendable {
+            let first: Double?
+            let second: Double?
         }
 
         var keepsTurns: Bool = false
@@ -305,7 +315,7 @@ public final class BrokerEventHub: Sendable {
         var indexByCoalesceKey: [CoalesceKey: Int] = [:]
         /// The waiting turns before the newest event of a key, oldest first.
         private var turnsByKey: [CoalesceKey: [Int]] = [:]
-        private var lastValueRead: [CoalesceKey: Double] = [:]
+        private var lastValueRead: [CoalesceKey: MetricPair] = [:]
 
         /// Nothing waits, and what was taken last has been worked off: the reader has come back for more.
         var isRead: Bool { liveCount == 0 && (waitingConsumer != nil || isTerminated) }
@@ -318,29 +328,76 @@ public final class BrokerEventHub: Sendable {
                 return .depth(contractId: contractId)
             case .optionGreeksUpdated(let contract, _):
                 return .greeks(contractId: contract.id)
+            case .accountPnLUpdated(let accountId, _):
+                return .accountPnL(accountId: accountId)
+            case .positionPnLUpdated(let accountId, let positionId, _, _, _, _):
+                return .positionPnL(accountId: accountId, positionId: positionId)
             default:
                 return nil
             }
         }
 
-        /// What alerts measure on an event that is merged. A book has none.
-        private static func value(of event: BrokerEvent?) -> Double? {
+        /// Merges optional fields from an older waiting event into a newer event of the same key so partial PnL ticks never drop fields.
+        private static func mergingOptionalFields(older: BrokerEvent?, into newer: BrokerEvent) -> BrokerEvent {
+            switch (older, newer) {
+            case (.accountPnLUpdated(_, let oldPnL)?, .accountPnLUpdated(let accountId, let newPnL)):
+                let merged = LiveAccountPnLUpdate(
+                    dayPnL: newPnL.dayPnL ?? oldPnL.dayPnL,
+                    unrealizedPnL: newPnL.unrealizedPnL ?? oldPnL.unrealizedPnL,
+                    realizedPnL: newPnL.realizedPnL ?? oldPnL.realizedPnL
+                )
+                return .accountPnLUpdated(accountId: accountId, pnl: merged)
+            case (.positionPnLUpdated(_, _, let oldPrice, let oldDay, let oldUnreal, let oldReal)?,
+                  .positionPnLUpdated(let accountId, let positionId, let newPrice, let newDay, let newUnreal, let newReal)):
+                return .positionPnLUpdated(
+                    accountId: accountId,
+                    positionId: positionId,
+                    marketPrice: newPrice ?? oldPrice,
+                    dayPnL: newDay ?? oldDay,
+                    unrealizedPnL: newUnreal ?? oldUnreal,
+                    realizedPnL: newReal ?? oldReal
+                )
+            default:
+                return newer
+            }
+        }
+
+        /// What alerts measure on an event that is merged. A book has none; position PnL alerts watch both day and unrealized P&L.
+        private static func values(of event: BrokerEvent?) -> MetricPair {
             switch event {
             case .quoteUpdated(let contractId, let quote):
-                Contract.isOptionId(contractId) ? quote.midpoint ?? quote.last : quote.last ?? quote.midpoint
+                MetricPair(first: Contract.isOptionId(contractId) ? quote.midpoint ?? quote.last : quote.last ?? quote.midpoint, second: nil)
             case .optionGreeksUpdated(_, let greeks):
-                greeks.delta
+                MetricPair(first: greeks.delta, second: nil)
+            case .accountPnLUpdated(_, let pnl):
+                MetricPair(first: pnl.dayPnL, second: nil)
+            case .positionPnLUpdated(_, _, _, let dayPnL, let unrealizedPnL, _):
+                MetricPair(first: dayPnL, second: unrealizedPnL)
             default:
-                nil
+                MetricPair(first: nil, second: nil)
             }
+        }
+
+        private static func value(of event: BrokerEvent?) -> Double? {
+            let pair = values(of: event)
+            return pair.first ?? pair.second
+        }
+
+        private static func metricTurned(before: Double?, here: Double?, after: Double?) -> Bool {
+            guard let here, let after else { return false }
+            guard let before else { return here != after }
+            return (here - before) * (after - here) < 0
         }
 
         /// Whether the course turned at the waiting event `idx`, seen from the one before it and from `next`.
         private func isTurn(at idx: Int, of key: CoalesceKey, before next: BrokerEvent) -> Bool {
-            guard keepsTurns, let here = Self.value(of: slots[idx]?.event), let after = Self.value(of: next) else { return false }
-            let before = turnsByKey[key]?.last.flatMap { Self.value(of: slots[$0]?.event) } ?? lastValueRead[key]
-            guard let before else { return here != after }
-            return (here - before) * (after - here) < 0
+            guard keepsTurns else { return false }
+            let here = Self.values(of: slots[idx]?.event)
+            let after = Self.values(of: next)
+            let beforeSlot = turnsByKey[key]?.last.flatMap { Self.values(of: slots[$0]?.event) }
+            let before = beforeSlot ?? lastValueRead[key]
+            return Self.metricTurned(before: before?.first, here: here.first, after: after.first)
+                || Self.metricTurned(before: before?.second, here: here.second, after: after.second)
         }
 
         private mutating func keepTurn(at idx: Int, of key: CoalesceKey, before next: BrokerEvent) {
@@ -364,13 +421,15 @@ public final class BrokerEventHub: Sendable {
         mutating func enqueue(_ event: BrokerEvent) {
             guard !isTerminated else { return }
             let key = Self.coalesceKey(for: event)
+            var effectiveEvent = event
             if let key,
                let oldIdx = indexByCoalesceKey[key],
                oldIdx >= head,
                oldIdx < slots.count,
-               slots[oldIdx] != nil {
-                if isTurn(at: oldIdx, of: key, before: event) {
-                    keepTurn(at: oldIdx, of: key, before: event)
+               let oldSlot = slots[oldIdx] {
+                effectiveEvent = Self.mergingOptionalFields(older: oldSlot.event, into: event)
+                if isTurn(at: oldIdx, of: key, before: effectiveEvent) {
+                    keepTurn(at: oldIdx, of: key, before: effectiveEvent)
                 } else {
                     slots[oldIdx] = nil
                     liveCount -= 1
@@ -379,7 +438,7 @@ public final class BrokerEventHub: Sendable {
 
             nextSeq &+= 1
             let newIdx = slots.count
-            slots.append(Slot(seq: nextSeq, event: event))
+            slots.append(Slot(seq: nextSeq, event: effectiveEvent))
             liveCount += 1
             if let key {
                 indexByCoalesceKey[key] = newIdx
@@ -400,8 +459,24 @@ public final class BrokerEventHub: Sendable {
                         indexByCoalesceKey.removeValue(forKey: key)
                     }
                     if keepsTurns {
-                        if turnsByKey[key]?.first == idx { turnsByKey[key]?.removeFirst() }
-                        lastValueRead[key] = Self.value(of: event)
+                        if var turns = turnsByKey[key], turns.first == idx {
+                            turns.removeFirst()
+                            turnsByKey[key] = turns.isEmpty ? nil : turns
+                        }
+                        let pair = Self.values(of: event)
+                        if pair.first != nil || pair.second != nil {
+                            if let prev = lastValueRead[key] {
+                                lastValueRead[key] = MetricPair(
+                                    first: pair.first ?? prev.first,
+                                    second: pair.second ?? prev.second
+                                )
+                            } else {
+                                lastValueRead[key] = pair
+                            }
+                            if lastValueRead.count > BrokerEventHub.maxRememberedValues {
+                                pruneRememberedValues()
+                            }
+                        }
                     }
                 }
                 lastPoppedSeq = liveCount == 0 ? max(lastPoppedSeq, nextSeq) : max(lastPoppedSeq, slot.seq)
@@ -409,6 +484,7 @@ public final class BrokerEventHub: Sendable {
                     slots.removeAll(keepingCapacity: true)
                     head = 0
                     indexByCoalesceKey.removeAll(keepingCapacity: true)
+                    turnsByKey.removeAll(keepingCapacity: true)
                 } else {
                     maybeCompact()
                 }
@@ -418,7 +494,18 @@ public final class BrokerEventHub: Sendable {
             head = 0
             liveCount = 0
             indexByCoalesceKey.removeAll(keepingCapacity: true)
+            turnsByKey.removeAll(keepingCapacity: true)
             return nil
+        }
+
+        private mutating func pruneRememberedValues() {
+            let keep = Set(indexByCoalesceKey.keys).union(turnsByKey.keys)
+            for key in Array(lastValueRead.keys) where !keep.contains(key) {
+                lastValueRead.removeValue(forKey: key)
+                if lastValueRead.count <= BrokerEventHub.maxRememberedValues / 2 {
+                    break
+                }
+            }
         }
 
         private mutating func maybeCompact() {

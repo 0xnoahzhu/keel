@@ -145,7 +145,11 @@ public final class AnotherMac {
     /// Writes the file into a folder of Keel's own, for the Share menu of macOS. The one of the last time goes: it holds account numbers.
     public func fileToShare() async -> URL? {
         guard let store else { return nil }
-        removeSharedFile()
+        if let pending = pendingShareRemoval {
+            pendingShareRemoval = nil
+            await pending.value
+        }
+        await store.diskStore.removeItemIfPresent(at: sharedFolder(of: store))
         let place = sharedFolder(of: store).appendingPathComponent(fileName, isDirectory: false)
         return await write(to: place) ? place : nil
     }
@@ -156,9 +160,20 @@ public final class AnotherMac {
         store?.closeSheet(Self.exportSheetId)
     }
 
+    private var pendingShareRemoval: Task<Void, Never>?
+
     public func removeSharedFile() {
         guard let store else { return }
-        try? FileManager.default.removeItem(at: sharedFolder(of: store))
+        let diskStore = store.diskStore
+        let folder = sharedFolder(of: store)
+        if let previous = pendingShareRemoval {
+            pendingShareRemoval = Task {
+                await previous.value
+                await diskStore.scheduleRemoveItemIfPresent(at: folder).value
+            }
+        } else {
+            pendingShareRemoval = diskStore.scheduleRemoveItemIfPresent(at: folder)
+        }
     }
 
     private func sharedFolder(of store: KeelStore) -> URL {
@@ -176,19 +191,9 @@ public final class AnotherMac {
         }
         do throws(AnotherMacProblem) {
             let file = try await makeFile()
-            let isWritten = await store.diskStore.withTrackedWrite { @Sendable in
-                await Task.detached(priority: .userInitiated) { () -> Bool in
-                    guard let data = try? file.encoded() else { return false }
-                    do {
-                        try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        try data.write(to: place, options: .atomic)
-                        // Nobody else who uses this Mac reads the account numbers.
-                        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: place.path(percentEncoded: false))
-                        return true
-                    } catch {
-                        return false
-                    }
-                }.value
+            let isWritten = await store.diskStore.withTrackedWrite { @Sendable [diskStore = store.diskStore] in
+                guard let data = try? file.encoded() else { return false }
+                return await diskStore.writeProtectedData(data, to: place)
             }
             if !isWritten { problem = .notWritten }
         } catch {

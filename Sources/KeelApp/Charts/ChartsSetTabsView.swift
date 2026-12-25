@@ -595,6 +595,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     var title: String {
         didSet {
+            guard title != oldValue else { return }
             setAccessibilityLabel(title)
             glassBody.needsDisplay = true
         }
@@ -602,6 +603,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 
     var countText: String {
         didSet {
+            guard countText != oldValue else { return }
             setAccessibilityValue(countText)
             glassBody.needsDisplay = true
         }
@@ -609,6 +611,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 
     var isEnabled = true {
         didSet {
+            guard isEnabled != oldValue else { return }
             if !isEnabled { cancelPointerState(clearHover: true) }
             setAccessibilityEnabled(isEnabled)
             glassBody.isUsable = isEnabled
@@ -619,6 +622,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             glassBody.theme = theme
             glassBody.needsDisplay = true
             focusOverlay.needsDisplay = true

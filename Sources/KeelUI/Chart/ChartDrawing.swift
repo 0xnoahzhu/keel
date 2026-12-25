@@ -249,19 +249,35 @@ public struct ChartResolvedLayout: Sendable, Hashable {
         var allIncluded = included
         if let bollingerCurves, !model.bars.isEmpty {
             let range = resolvedFromTo(barsCount: model.bars.count, visibleRange: model.part.map(Self.candles) ?? model.visibleRange)
+            var bollMin = Double.infinity
+            var bollMax = -Double.infinity
+            let display = bollingerCurves.spec.display
             for idx in range where bollingerCurves.points.indices.contains(idx) {
-                if let pt = bollingerCurves.points[idx] {
-                    switch bollingerCurves.spec.display {
-                    case .allBands:
-                        allIncluded.append(pt.upper)
-                        allIncluded.append(pt.lower)
-                    case .upperOnly:
-                        allIncluded.append(pt.upper)
-                    case .lowerOnly:
-                        allIncluded.append(pt.lower)
+                guard let pt = bollingerCurves.points[idx] else { continue }
+                switch display {
+                case .allBands:
+                    if pt.upper.isFinite {
+                        if pt.upper < bollMin { bollMin = pt.upper }
+                        if pt.upper > bollMax { bollMax = pt.upper }
+                    }
+                    if pt.lower.isFinite {
+                        if pt.lower < bollMin { bollMin = pt.lower }
+                        if pt.lower > bollMax { bollMax = pt.lower }
+                    }
+                case .upperOnly:
+                    if pt.upper.isFinite {
+                        if pt.upper < bollMin { bollMin = pt.upper }
+                        if pt.upper > bollMax { bollMax = pt.upper }
+                    }
+                case .lowerOnly:
+                    if pt.lower.isFinite {
+                        if pt.lower < bollMin { bollMin = pt.lower }
+                        if pt.lower > bollMax { bollMax = pt.lower }
                     }
                 }
             }
+            if bollMin.isFinite { allIncluded.append(bollMin) }
+            if bollMax.isFinite, bollMax != bollMin { allIncluded.append(bollMax) }
         }
 
         let frame: ChartFrame
@@ -784,7 +800,11 @@ internal struct ChartStaticLayerContent: Hashable {
         previousClose = layout.isCompactSparkTile ? model.previousClose : nil
         isUpLine = layout.isCompactSparkTile && model.seriesMode == .line ? model.lastPriceIsUp ?? frame.lastMark.isUp : nil
         shadedZones = model.shadedZones
-        averages = layout.averages.map { ComputedAverageCurve(spec: $0.spec, values: past($0.values)) }
+        averages = layout.averages.map { curve in
+            var spec = curve.spec
+            spec.customValues = nil
+            return ComputedAverageCurve(spec: spec, values: past(curve.values))
+        }
         bollinger = layout.bollinger.map { ComputedBollingerCurves(spec: $0.spec, points: past($0.points)) }
         comparisonSeries = model.comparisonSeries
         volumeProfile = layout.volumeProfile
@@ -813,7 +833,7 @@ struct CandleGrid {
     /// Pixels in a point.
     private let scale: Double
     /// The width between the middles of the edges of a body; the line around it is one point wide.
-    private let width: Double
+    let width: Double
 
     init(_ ctx: CGContext, frame: ChartFrame) {
         self.frame = frame
@@ -1059,6 +1079,7 @@ internal enum ChartDrawing {
         drawVolumeBars(
             in: ctx,
             frame: frame,
+            onlyIndex: lastIdx,
             indexFilter: { $0 == lastIdx },
             theme: theme
         )
@@ -1072,6 +1093,7 @@ internal enum ChartDrawing {
                 fillStyle: model.candleFillStyle,
                 isFrozen: model.isFrozen,
                 groundColor: layout.ground(theme),
+                onlyIndex: lastIdx,
                 indexFilter: { $0 == lastIdx },
                 theme: theme
             )
@@ -1252,6 +1274,7 @@ internal enum ChartDrawing {
     private static func drawVolumeBars(
         in ctx: CGContext,
         frame: ChartFrame,
+        onlyIndex: Int? = nil,
         indexFilter: (Int) -> Bool,
         theme: KeelTheme
     ) {
@@ -1260,23 +1283,52 @@ internal enum ChartDrawing {
         defer { ctx.restoreGState() }
         clipSideways(ctx, to: frame.plot)
 
-        let upFill = theme.riseFill.withAlphaComponent(0.30)
-        upFill.setFill()
         let grid = CandleGrid(ctx, frame: frame)
-        for bar in frame.paths.volumeUpBars where indexFilter(bar.index) {
-            let rect = grid.column(bar.index, top: bar.y, height: bar.height)
-            if rect.width > 0, rect.height > 0 {
-                ctx.fill(rect)
+        let upFill = theme.riseFill.withAlphaComponent(0.30).cgColor
+        let downFill = theme.fallFill.withAlphaComponent(0.30).cgColor
+
+        if let target = onlyIndex {
+            ctx.setFillColor(upFill)
+            for bar in frame.paths.volumeUpBars.reversed() {
+                if bar.index == target {
+                    let rect = grid.column(bar.index, top: bar.y, height: bar.height)
+                    if rect.width > 0, rect.height > 0 { ctx.fill(rect) }
+                    return
+                }
+                if bar.index < target { break }
             }
+            ctx.setFillColor(downFill)
+            for bar in frame.paths.volumeDownBars.reversed() {
+                if bar.index == target {
+                    let rect = grid.column(bar.index, top: bar.y, height: bar.height)
+                    if rect.width > 0, rect.height > 0 { ctx.fill(rect) }
+                    return
+                }
+                if bar.index < target { break }
+            }
+            return
         }
 
-        let downFill = theme.fallFill.withAlphaComponent(0.30)
-        downFill.setFill()
+        var upRects: [CGRect] = []
+        upRects.reserveCapacity(frame.paths.volumeUpBars.count)
+        for bar in frame.paths.volumeUpBars where indexFilter(bar.index) {
+            let rect = grid.column(bar.index, top: bar.y, height: bar.height)
+            if rect.width > 0, rect.height > 0 { upRects.append(rect) }
+        }
+        if !upRects.isEmpty {
+            ctx.setFillColor(upFill)
+            ctx.fill(upRects)
+        }
+
+        var downRects: [CGRect] = []
+        downRects.reserveCapacity(frame.paths.volumeDownBars.count)
         for bar in frame.paths.volumeDownBars where indexFilter(bar.index) {
             let rect = grid.column(bar.index, top: bar.y, height: bar.height)
-            if rect.width > 0, rect.height > 0 {
-                ctx.fill(rect)
-            }
+            if rect.width > 0, rect.height > 0 { downRects.append(rect) }
+        }
+        if !downRects.isEmpty {
+            ctx.setFillColor(downFill)
+            ctx.fill(downRects)
         }
     }
 
@@ -1292,6 +1344,7 @@ internal enum ChartDrawing {
         fillStyle: ChartCandleFillStyle,
         isFrozen: Bool,
         groundColor: NSColor,
+        onlyIndex: Int? = nil,
         indexFilter: (Int) -> Bool,
         theme: KeelTheme
     ) {
@@ -1305,6 +1358,41 @@ internal enum ChartDrawing {
         let downColor = theme.fallFill
 
         let grid = CandleGrid(ctx, frame: frame)
+        if let target = onlyIndex {
+            // Fast O(1) tail lookup for live-tick forming candle (`A138`).
+            for (wicks, color) in [(frame.paths.upWicks, upColor), (frame.paths.downWicks, downColor)] {
+                for wick in wicks.reversed() {
+                    if wick.index == target {
+                        ctx.setFillColor(color.cgColor)
+                        ctx.fill(CGRect(x: grid.wick(wick.index) - 0.5, y: ChartMath.cg(wick.y0), width: 1, height: ChartMath.cg(wick.y1 - wick.y0)))
+                        break
+                    }
+                    if wick.index < target { break }
+                }
+            }
+            ctx.setLineWidth(1.0)
+            for (bodies, color, fill) in [
+                (frame.paths.upBodies, upColor, fillStyle == .hollow ? groundColor : upColor),
+                (frame.paths.downBodies, downColor, downColor)
+            ] {
+                for body in bodies.reversed() {
+                    if body.index == target {
+                        let rect = grid.body(body.index, top: body.y, height: body.height)
+                        if rect.width > 0, rect.height > 0 {
+                            ctx.setStrokeColor(color.cgColor)
+                            ctx.setFillColor(fill.cgColor)
+                            ctx.fill(rect)
+                            ctx.stroke(rect)
+                        }
+                        break
+                    }
+                    if body.index < target { break }
+                }
+            }
+            ctx.restoreGState()
+            return
+        }
+
         // Rectangles of one point: for thousands of candles they cost a third of what stroking a path costs.
         for (wicks, color) in [(frame.paths.upWicks, upColor), (frame.paths.downWicks, downColor)] {
             ctx.setFillColor(color.cgColor)
@@ -1316,17 +1404,49 @@ internal enum ChartDrawing {
         ctx.setLineWidth(1.0)
 
         // Bodies reach half a point past their own edge on each side, so that neighbours nearly touch and a quiet bar is still seen.
-        // Rising ones are filled with the ground when they are hollow.
-        for (bodies, color, fill) in [
-            (frame.paths.upBodies, upColor, fillStyle == .hollow ? groundColor : upColor), (frame.paths.downBodies, downColor, downColor)
-        ] {
-            ctx.setStrokeColor(color.cgColor)
-            fill.setFill()
-            for body in bodies where indexFilter(body.index) {
-                let rect = grid.body(body.index, top: body.y, height: body.height)
-                guard rect.width > 0, rect.height > 0 else { continue }
-                ctx.fill(rect)
-                ctx.stroke(rect)
+        // Batch solid fills (and non-overlapping or hairline hollow bodies) so 4,000 candles take 2 CG calls instead of 8,000 (`A138`).
+        let groups = [
+            (bodies: frame.paths.upBodies, color: upColor, isHollow: fillStyle == .hollow),
+            (bodies: frame.paths.downBodies, color: downColor, isHollow: false)
+        ]
+        for (bodies, color, isHollow) in groups {
+            guard !bodies.isEmpty else { continue }
+            if !isHollow || grid.width <= 0.01 {
+                var solidRects: [CGRect] = []
+                solidRects.reserveCapacity(bodies.count)
+                for body in bodies where indexFilter(body.index) {
+                    let rect = grid.body(body.index, top: body.y, height: body.height)
+                    guard rect.width > 0, rect.height > 0 else { continue }
+                    solidRects.append(rect.insetBy(dx: -0.5, dy: -0.5))
+                }
+                if !solidRects.isEmpty {
+                    ctx.setFillColor(color.cgColor)
+                    ctx.fill(solidRects)
+                }
+            } else if frame.step >= grid.width + 1.0 {
+                var rects: [CGRect] = []
+                rects.reserveCapacity(bodies.count)
+                for body in bodies where indexFilter(body.index) {
+                    let rect = grid.body(body.index, top: body.y, height: body.height)
+                    guard rect.width > 0, rect.height > 0 else { continue }
+                    rects.append(rect)
+                }
+                if !rects.isEmpty {
+                    ctx.setFillColor(groundColor.cgColor)
+                    ctx.fill(rects)
+                    ctx.setStrokeColor(color.cgColor)
+                    ctx.addRects(rects)
+                    ctx.strokePath()
+                }
+            } else {
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setFillColor(groundColor.cgColor)
+                for body in bodies where indexFilter(body.index) {
+                    let rect = grid.body(body.index, top: body.y, height: body.height)
+                    guard rect.width > 0, rect.height > 0 else { continue }
+                    ctx.fill(rect)
+                    ctx.stroke(rect)
+                }
             }
         }
 
@@ -1790,17 +1910,31 @@ internal enum ChartDrawing {
         ctx.saveGState()
         ctx.clip(to: subPane.plotRect)
 
-        // MACD histogram bars
-        for bar in subPane.histogramBars where bar.barIndex >= lo && bar.barIndex <= hi {
-            let rect = ChartMath.safeRect(
-                x: bar.x,
-                y: bar.y0,
-                width: bar.width,
-                height: max(1.0, bar.y1 - bar.y0)
-            )
-            let fill = (bar.isPositive ? theme.riseFill : theme.fallFill).withAlphaComponent(0.42)
-            fill.setFill()
-            ctx.fill(rect)
+        // MACD histogram bars (batched by sign so thousands of bars take 2 CG calls instead of 4,000, `A138`)
+        var posRects: [CGRect] = []
+        var negRects: [CGRect] = []
+        if lo == hi {
+            for bar in subPane.histogramBars.reversed() {
+                if bar.barIndex == lo {
+                    let rect = ChartMath.safeRect(x: bar.x, y: bar.y0, width: bar.width, height: max(1.0, bar.y1 - bar.y0))
+                    if bar.isPositive { posRects.append(rect) } else { negRects.append(rect) }
+                    break
+                }
+                if bar.barIndex < lo { break }
+            }
+        } else {
+            for bar in subPane.histogramBars where bar.barIndex >= lo && bar.barIndex <= hi {
+                let rect = ChartMath.safeRect(x: bar.x, y: bar.y0, width: bar.width, height: max(1.0, bar.y1 - bar.y0))
+                if bar.isPositive { posRects.append(rect) } else { negRects.append(rect) }
+            }
+        }
+        if !posRects.isEmpty {
+            ctx.setFillColor(theme.riseFill.withAlphaComponent(0.42).cgColor)
+            ctx.fill(posRects)
+        }
+        if !negRects.isEmpty {
+            ctx.setFillColor(theme.fallFill.withAlphaComponent(0.42).cgColor)
+            ctx.fill(negRects)
         }
 
         // Oscillator polylines

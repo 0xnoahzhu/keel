@@ -1177,12 +1177,94 @@ extension KeelStore {
     private func buildChartsGridViewModel(
         box: ChartBox,
         explicitTabsWidth: Double?,
-        watchlistSnapshot: WatchlistWorkspaceSnapshot
+        watchlistSnapshot: WatchlistWorkspaceSnapshot,
+        includeMainPage: Bool = true
     ) -> ChartsGridViewModel {
         viewModelBuildCount &+= 1
         let cleanW = max(200.0, floor(box.width))
         let cleanH = max(160.0, floor(box.height))
         let allResolvedSets = resolveResolvedSets(from: watchlistSnapshot)
+        let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
+
+        // Popped-out windows
+        let popOutVMs: [ChartsPopOutWindowViewModel] = chartsGridState.poppedOutWindows.enumerated().map { idx, win in
+            let set = allResolvedSets.first(where: { $0.id == win.setId })
+            let setSyms = Array(arrangeGridSymbols(set?.symbols ?? []).prefix(ChartsGridViewModel.maxTiles))
+            let popArea = ChartBox(
+                x: 0.0,
+                y: 0.0,
+                width: max(80.0, win.width - 16.0),
+                height: max(80.0, win.height - 60.0)
+            )
+            let popCells = GridLayout.cells(count: setSyms.count, box: popArea, gap: 6.0)
+            let popTiles: [ChartsGridTileViewModel] = zip(setSyms.indices, popCells).map { tIdx, cell in
+                buildGridTile(
+                    hostId: win.setId,
+                    set: set,
+                    symbol: setSyms[tIdx],
+                    tileIndex: tIdx,
+                    cell: cell,
+                    totalCount: setSyms.count,
+                    lensFocusIndex: nil,
+                    leastCandleCell: ChartsGridViewModel.leastCandleCellInWindow,
+                    isFrozen: isFrozen
+                )
+            }
+            let setName = set?.localizedDisplayName(using: localizer) ?? localizer.string("charts.setWord")
+            let isTopmost = (idx == chartsGridState.poppedOutWindows.count - 1)
+            return ChartsPopOutWindowViewModel(
+                setId: win.setId,
+                setName: setName,
+                windowTitle: localizer.format("charts.windowTitle", setName),
+                frame: win.frameRect,
+                isFrontmostPopOut: isTopmost,
+                keepOnTop: win.keepOnTop,
+                keepOnTopButtonLabel: win.keepOnTop
+                    ? localizer.string("charts.keepOnTopOn")
+                    : localizer.string("charts.keepOnTop"),
+                backToMainWindowButtonLabel: localizer.string("charts.backToMainWindow"),
+                tiles: popTiles
+            )
+        }
+
+        if !includeMainPage {
+            return ChartsGridViewModel(
+                activeSetId: nil,
+                activeSetName: localizer.string("charts.setWord"),
+                activeSetKind: .user,
+                visibleTabSets: [],
+                overflowSets: [],
+                hasOverflowMenu: false,
+                overflowButtonLabel: nil,
+                toolbarIntervals: [],
+                activeToolbarInterval: chartsGridState.toolbarInterval,
+                isIntervalSynced: chartsGridState.isIntervalSynced,
+                isCrosshairSynced: chartsGridState.isCrosshairSynced,
+                isLensEnabled: chartsGridState.isLensEnabled,
+                isLensAvailable: false,
+                isLensPinned: false,
+                lensTooltip: "",
+                arrangeMode: chartsGridState.arrangeMode,
+                arrangeButtonLabel: chartsGridState.arrangeMode.localizedLabel(using: localizer),
+                availableArrangeModes: GridArrangeMode.allCases,
+                tileCount: 0,
+                tileCounterText: "0/\(ChartsGridViewModel.maxTiles)",
+                canAddSymbol: false,
+                addSymbolTooltip: "",
+                addPopover: buildAddSymbolPopover(activeSet: nil, currentTileCount: 0),
+                canPopOutActiveSet: false,
+                isActiveSetPoppedOut: false,
+                popOutButtonTooltip: "",
+                gridAreaBox: ChartBox(x: 0, y: 0, width: cleanW, height: cleanH),
+                tiles: [],
+                isEmpty: true,
+                emptyMessage: nil,
+                isReplaying: replayEngine.isReplaying,
+                replayBannerText: nil,
+                poppedOutWindows: popOutVMs
+            )
+        }
+
         let visibleSets = allResolvedSets.filter { !$0.isHidden }
         let activeSet = chartsSet(among: visibleSets)
             ?? visibleSets.first(where: { $0.id == watchlistSnapshot.selectedListId })
@@ -1283,7 +1365,6 @@ extension KeelStore {
             lensFactor: GridLayout.chartsPageLensFactor
         )
 
-        let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
         let tiles: [ChartsGridTileViewModel] = zip(cappedSymbols.indices, cells).map { idx, cell in
             buildGridTile(
                 hostId: Self.chartsPageHostId,
@@ -1363,47 +1444,6 @@ extension KeelStore {
             )
         } else {
             replayBanner = nil
-        }
-
-        // Popped-out windows
-        let popOutVMs: [ChartsPopOutWindowViewModel] = chartsGridState.poppedOutWindows.enumerated().map { idx, win in
-            let set = allResolvedSets.first(where: { $0.id == win.setId })
-            let setSyms = Array(arrangeGridSymbols(set?.symbols ?? []).prefix(ChartsGridViewModel.maxTiles))
-            let popArea = ChartBox(
-                x: 0.0,
-                y: 0.0,
-                width: max(80.0, win.width - 16.0),
-                height: max(80.0, win.height - 60.0)
-            )
-            let popCells = GridLayout.cells(count: setSyms.count, box: popArea, gap: 6.0)
-            let popTiles: [ChartsGridTileViewModel] = zip(setSyms.indices, popCells).map { tIdx, cell in
-                buildGridTile(
-                    hostId: win.setId,
-                    set: set,
-                    symbol: setSyms[tIdx],
-                    tileIndex: tIdx,
-                    cell: cell,
-                    totalCount: setSyms.count,
-                    lensFocusIndex: nil,
-                    leastCandleCell: ChartsGridViewModel.leastCandleCellInWindow,
-                    isFrozen: isFrozen
-                )
-            }
-            let setName = set?.localizedDisplayName(using: localizer) ?? localizer.string("charts.setWord")
-            let isTopmost = (idx == chartsGridState.poppedOutWindows.count - 1)
-            return ChartsPopOutWindowViewModel(
-                setId: win.setId,
-                setName: setName,
-                windowTitle: localizer.format("charts.windowTitle", setName),
-                frame: win.frameRect,
-                isFrontmostPopOut: isTopmost,
-                keepOnTop: win.keepOnTop,
-                keepOnTopButtonLabel: win.keepOnTop
-                    ? localizer.string("charts.keepOnTopOn")
-                    : localizer.string("charts.keepOnTop"),
-                backToMainWindowButtonLabel: localizer.string("charts.backToMainWindow"),
-                tiles: popTiles
-            )
         }
 
         let isActivePopped = activeSet.map { poppedIds.contains($0.id) } ?? false
@@ -1850,12 +1890,14 @@ extension KeelStore {
     /// The Charts page from the lists the store holds, without waiting for the list store (`ChartsPageViewController`).
     public func chartsGridViewModelImmediate(
         box: ChartBox,
-        availableTabsWidth: Double? = nil
+        availableTabsWidth: Double? = nil,
+        includeMainPage: Bool = true
     ) -> ChartsGridViewModel {
         buildChartsGridViewModel(
             box: box,
             explicitTabsWidth: availableTabsWidth,
-            watchlistSnapshot: WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId)
+            watchlistSnapshot: WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId),
+            includeMainPage: includeMainPage
         )
     }
 

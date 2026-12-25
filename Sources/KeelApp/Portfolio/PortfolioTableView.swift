@@ -15,14 +15,16 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
     public var portfolioViewModel: PortfolioViewModel {
         didSet {
-            syncFromViewModel()
+            guard portfolioViewModel != oldValue else { return }
+            syncFromViewModel(previous: oldValue)
         }
     }
 
     public var localizer: Localizer {
         didSet {
+            guard localizer.language != oldValue.language else { return }
             syncLocalizedControls()
-            syncFromViewModel()
+            syncFromViewModel(previous: nil)
         }
     }
 
@@ -50,6 +52,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 tv.syncRowActionsOverlay()
                 tv.needsDisplay = true
             }
+            if theme.textStep != oldValue.textStep { needsLayout = true }
             needsDisplay = true
         }
     }
@@ -412,7 +415,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         cancelAllButton.title = localizer.string("portfolio.cancelAllEllipsis")
     }
 
-    private func syncFromViewModel() {
+    private func syncFromViewModel(previous: PortfolioViewModel? = nil) {
         let vm = portfolioViewModel
         let tab = vm.activeTab
 
@@ -487,17 +490,38 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         cancelledScrollView.hide(tab != .cancelled)
         stickyFooterView.isHidden = (tab != .positions)
 
+        let prevTracks = positionsTracks
         rebuildColumnTracks()
-        reloadActiveTableData()
+        let cellsOnly = reloadActiveTableData()
         for tv in [positionsTableView, ordersTableView, filledTableView, cancelledTableView] where tv.tabKind != tab {
             tv.clearRowActionsOverlay()
         }
         syncInlineCellEditor()
 
-        needsLayout = true
-        stickyHeaderView.needsDisplay = true
-        stickyFooterView.needsDisplay = true
-        needsDisplay = true
+        let controlsChanged = previous == nil
+            || previous?.activeTab != vm.activeTab
+            || previous?.tabs != vm.tabs
+            || previous?.positionsTab.filters != vm.positionsTab.filters
+            || previous?.positionsTab.headers != vm.positionsTab.headers
+            || previous?.positionsTab.isColumnsButtonEnabled != vm.positionsTab.isColumnsButtonEnabled
+            || previous?.ordersTab.symbolFilter != vm.ordersTab.symbolFilter
+            || previous?.ordersTab.canCancelAll != vm.ordersTab.canCancelAll
+            || previous?.ordersTab.cancelAllDisabledReason != vm.ordersTab.cancelAllDisabledReason
+            || previous?.ordersTab.workingRows.isEmpty != vm.ordersTab.workingRows.isEmpty
+            || previous?.isFrozen != vm.isFrozen
+            || previous?.frozenText != vm.frozenText
+            || previous?.isReplaying != vm.isReplaying
+            || previous?.replayBannerText != vm.replayBannerText
+            || prevTracks != positionsTracks
+
+        if !cellsOnly || controlsChanged {
+            needsLayout = true
+            stickyHeaderView.needsDisplay = true
+            stickyFooterView.needsDisplay = true
+            needsDisplay = true
+        } else if previous?.positionsTab.totalFooterRow != vm.positionsTab.totalFooterRow {
+            stickyFooterView.needsDisplay = true
+        }
     }
 
     /// The width that the longest quantity with a part of a share takes; 0 when all are whole ones, which fit as they are.
@@ -1064,7 +1088,8 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         }
     }
 
-    private func reloadActiveTableData() {
+    @discardableResult
+    private func reloadActiveTableData() -> Bool {
         let tv: PortfolioCanvasNSTableView
         switch portfolioViewModel.activeTab {
         case .positions: tv = positionsTableView
@@ -1080,7 +1105,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             selected.formUnion(IndexSet(portfolioViewModel.positionsTab.rows.indices.filter { portfolioViewModel.positionsTab.rows[$0].isMultiSelected }))
         }
         // Rows marked otherwise than the store has them are put right with the next quote.
-        guard !redrawsChangedCells(of: tv) || tv.selectedRowIndexes != selected else { return }
+        guard !redrawsChangedCells(of: tv) || tv.selectedRowIndexes != selected else { return true }
         placesDrawnAgain = nil
         tv.reloadData()
         tv.keyboardRow = first
@@ -1092,6 +1117,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             tv.selectRowIndexes(selected, byExtendingSelection: false)
         }
         tv.syncRowActionsOverlay()
+        return false
     }
 
     @objc private func positionsClipBoundsDidChange(_ notification: Notification) {
@@ -1347,6 +1373,33 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             sizeTables()
             activeScrollView.tile()
             if activeScrollView.contentSize == free { break }
+        }
+        if portfolioViewModel.activeTab == .positions, let prev = drawnPositions {
+            let laidOutFrame = DrawnFrame(
+                tracks: positionsTracks,
+                fitted: positionsFittedColumnIndices,
+                twoLines: twoLinePositionRows,
+                dropsPercent: positionsDropPercent,
+                tableRows: positionsTableView.numberOfRows
+            )
+            if prev.frame != laidOutFrame {
+                if prev.frame.tableRows != laidOutFrame.tableRows {
+                    positionsTableView.reloadData()
+                } else if prev.frame.twoLines != laidOutFrame.twoLines {
+                    positionsTableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<positionsTableView.numberOfRows))
+                }
+                drawnPositions = (
+                    prev.rows,
+                    DrawnFrame(
+                        tracks: positionsTracks,
+                        fitted: positionsFittedColumnIndices,
+                        twoLines: twoLinePositionRows,
+                        dropsPercent: positionsDropPercent,
+                        tableRows: positionsTableView.numberOfRows
+                    )
+                )
+                positionsTableView.needsDisplay = true
+            }
         }
         keepSelectionInSight()
         syncInlineCellEditor()

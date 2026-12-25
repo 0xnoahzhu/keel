@@ -15,6 +15,7 @@ that app instead of the bare program.
 A test that fails while the computer is busy runs once more, alone, after all others. When it passes then, the run counts as good
 and names it as "unsteady": somebody has to look at it. More than three failed tests, a crash and a part that hangs get no second
 try."""
+import ctypes
 import argparse
 import collections
 import ctypes

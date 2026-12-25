@@ -679,6 +679,23 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         applySyncedState()
     }
 
+    private var lastSyncedLayoutSignature: (
+        listId: String,
+        listDisplayName: String,
+        language: SupportedLanguage,
+        isRenaming: Bool,
+        isAdding: Bool,
+        isGallery: Bool,
+        tilesHidden: Bool,
+        stateLineHidden: Bool,
+        stateLineText: String,
+        isHoldingOrder: Bool,
+        headerCount: Int,
+        rowCount: Int,
+        widths: [WatchlistColumnId: Int]
+    )?
+    private var lastStateLineText: String = ""
+
     private func applySyncedState() {
         let list = activeList
         let loc = store.localizer
@@ -690,15 +707,18 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         let listDisplayName = list.localizedDisplayName(using: loc)
         plusButton.accessibilityTitle = loc.string("menu.item.addSymbol")
         plusButton.isEnabled = list.canEditSymbols
-        plusButton.toolTip = list.canEditSymbols
+        let plusTip = list.canEditSymbols
             ? loc.format("watchlist.addSymbolToTip", listDisplayName)
             : (list.fillReason.map(store.explained) ?? loc.string("menu.item.addSymbol"))
+        if plusButton.toolTip != plusTip { plusButton.toolTip = plusTip }
 
         let isGallery = store.navigation.tradeDisplayMode == .gallery
-        tilesButton.isHidden = store.navigation.page != .trade || store.navigation.tradeSubView != .chart
+        let tilesHidden = store.navigation.page != .trade || store.navigation.tradeSubView != .chart
+        if tilesButton.isHidden != tilesHidden { tilesButton.isHidden = tilesHidden }
         tilesButton.isToggled = isGallery
         tilesButton.accessibilityTitle = loc.string("watchlist.asTiles")
-        tilesButton.toolTip = loc.string(isGallery ? "watchlist.backToOneSymbol" : "watchlist.asTiles")
+        let tilesTip = loc.string(isGallery ? "watchlist.backToOneSymbol" : "watchlist.asTiles")
+        if tilesButton.toolTip != tilesTip { tilesButton.toolTip = tilesTip }
 
         syncTitleFields(list: list, listDisplayName: listDisplayName, isRenaming: isRenaming, isAdding: isAdding)
 
@@ -719,24 +739,65 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         rowsView.isFrozen = !store.connectionState.isConnected && !store.replayEngine.isReplaying
         rowsView.emptyText = store.emptyText(of: list)
 
-        setAccessibilityLabel(listDisplayName)
-        rowsView.setAccessibilityLabel(listDisplayName)
+        if accessibilityLabel() != listDisplayName { setAccessibilityLabel(listDisplayName) }
+        if rowsView.accessibilityLabel() != listDisplayName { rowsView.setAccessibilityLabel(listDisplayName) }
         syncTitleGlassBody()
-        needsLayout = true
-        needsDisplay = true
+
+        let nextSig = (
+            listId: list.id,
+            listDisplayName: listDisplayName,
+            language: loc.language,
+            isRenaming: isRenaming,
+            isAdding: isAdding,
+            isGallery: isGallery,
+            tilesHidden: tilesHidden,
+            stateLineHidden: stateLine.isHidden,
+            stateLineText: lastStateLineText,
+            isHoldingOrder: isHoldingOrderOverlayVisible,
+            headerCount: headers.count,
+            rowCount: rows.count,
+            widths: Dictionary(uniqueKeysWithValues: headers.map { ($0.id, $0.width) })
+        )
+        let structureChanged: Bool
+        if let prev = lastSyncedLayoutSignature {
+            structureChanged = prev.listId != nextSig.listId
+                || prev.listDisplayName != nextSig.listDisplayName
+                || prev.language != nextSig.language
+                || prev.isRenaming != nextSig.isRenaming
+                || prev.isAdding != nextSig.isAdding
+                || prev.isGallery != nextSig.isGallery
+                || prev.tilesHidden != nextSig.tilesHidden
+                || prev.stateLineHidden != nextSig.stateLineHidden
+                || prev.stateLineText != nextSig.stateLineText
+                || prev.isHoldingOrder != nextSig.isHoldingOrder
+                || prev.headerCount != nextSig.headerCount
+                || prev.rowCount != nextSig.rowCount
+                || prev.widths != nextSig.widths
+        } else {
+            structureChanged = true
+        }
+        lastSyncedLayoutSignature = nextSig
+        if structureChanged {
+            needsLayout = true
+            needsDisplay = true
+        }
     }
 
     private func syncStateLine() {
         let loc = store.localizer
         stateLine.isHidden = !isShowingFrozenLine && !isShowingReplayLine
         if isShowingFrozenLine {
-            stateLine.show(store.frozenLine(), isWarning: true, tip: loc.string("watchlist.frozenTip"))
+            let text = store.frozenLine()
+            lastStateLineText = text
+            stateLine.show(text, isWarning: true, tip: loc.string("watchlist.frozenTip"))
         } else if isShowingReplayLine {
             let moment = store.replayEngine.moment
             let day = WorkspaceDayNames(language: loc.language).translated(moment.calendarDate.shortLabel)
-            stateLine.show(
-                loc.format("watchlist.replayAsOf", day, KeelFormat.timeOfDay(minute: moment.calendarMinuteET)), isWarning: false, tip: nil
-            )
+            let text = loc.format("watchlist.replayAsOf", day, KeelFormat.timeOfDay(minute: moment.calendarMinuteET))
+            lastStateLineText = text
+            stateLine.show(text, isWarning: false, tip: nil)
+        } else {
+            lastStateLineText = ""
         }
     }
 
@@ -1762,6 +1823,7 @@ final class HeldOrderPill: KeelFlippedView {
 final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
     var model: ListPaneView.ColumnHeaderItem {
         didSet {
+            guard model != oldValue else { return }
             setAccessibilityLabel(model.accessibilityLabel)
             toolTip = model.tooltip
             needsDisplay = true
@@ -1769,13 +1831,13 @@ final class WatchlistColumnHeaderButtonView: KeelFlippedView, KeelThemeable {
     }
 
     var isEmbeddedInSidebar: Bool {
-        didSet { needsDisplay = true }
+        didSet { if isEmbeddedInSidebar != oldValue { needsDisplay = true } }
     }
 
     var resizeGripToolTip: String = ""
 
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet { if theme != oldValue { needsDisplay = true } }
     }
 
     var onSortClicked: ((WatchlistColumnId) -> Void)?
@@ -2052,7 +2114,15 @@ struct ListRowDisplayItem: Sendable, Hashable {
 private final class ListRowsContentView: NSView, KeelThemeable {
     var rows: [ListRowDisplayItem] = [] {
         didSet {
-            needsDisplay = true
+            guard rows != oldValue else { return }
+            if rows.count == oldValue.count && !rows.isEmpty {
+                let rowH: CGFloat = 28.0
+                for (idx, (old, new)) in zip(oldValue, rows).enumerated() where old != new {
+                    setNeedsDisplay(CGRect(x: 0, y: CGFloat(idx) * rowH, width: bounds.width, height: rowH))
+                }
+            } else {
+                needsDisplay = true
+            }
             updateTips()
         }
     }
@@ -2060,7 +2130,7 @@ private final class ListRowsContentView: NSView, KeelThemeable {
     var columnFramesProvider: ((CGFloat) -> [(column: ListPaneView.SortColumn, rect: CGRect)])?
 
     var isEmbeddedInSidebar: Bool = true {
-        didSet { needsDisplay = true }
+        didSet { if isEmbeddedInSidebar != oldValue { needsDisplay = true } }
     }
 
     private static var symbolFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false) }
@@ -2108,23 +2178,23 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         didSet { if oldValue != isSelectionPreviewed { needsDisplay = true } }
     }
     var isListFocused: Bool = false {
-        didSet { needsDisplay = true }
+        didSet { if isListFocused != oldValue { needsDisplay = true } }
     }
 
     var contextMenuHighlightedSymbol: String? {
-        didSet { needsDisplay = true }
+        didSet { if contextMenuHighlightedSymbol != oldValue { needsDisplay = true } }
     }
 
     var isFrozen: Bool = false {
-        didSet { needsDisplay = true }
+        didSet { if isFrozen != oldValue { needsDisplay = true } }
     }
 
     var emptyText: String = "" {
-        didSet { needsDisplay = true }
+        didSet { if emptyText != oldValue { needsDisplay = true } }
     }
 
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet { if theme != oldValue { needsDisplay = true } }
     }
 
     var onPressStart: ((Int, CGFloat) -> Void)?

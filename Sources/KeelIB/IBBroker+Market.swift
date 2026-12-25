@@ -268,7 +268,7 @@ extension IBBroker {
 
     private func lookUpRefused(_ id: String, _ target: IBSubscriptionTarget) async {
         guard let line = quoteLines[id], line.target?.key == target.key else { return }
-        quoteLines[id]?.target = nil
+        clearTarget(of: id)
         quoteLines[id]?.held = []
         for role in line.held { try? await client.unsubscribeMarketData(target: target, role: role) }
         await settle([.quote(id)])
@@ -289,7 +289,10 @@ extension IBBroker {
             guard let now = quoteLines[id], now.held.contains(role), now.readers[role, default: 0] == 0 else { continue }
             quoteLines[id]?.held.remove(role)
             // Out of the list first: a reader that comes from now on finds a new line.
-            if now.held.count == 1 { if now.isWanted { quoteLines[id]?.target = nil } else { quoteLines[id] = nil } }
+            if now.held.count == 1 {
+                clearTarget(of: id)
+                if !now.isWanted { quoteLines[id] = nil }
+            }
             try? await client.unsubscribeMarketData(target: target, role: role)
         }
     }
@@ -301,7 +304,7 @@ extension IBBroker {
         log.write(.line, "changes-exchange", LogFields(contract: line.contract).with(["to": quoteVenue(for: line.contract) ?? "SMART"]))
         standStill(id)
         quoteLines[id]?.snapshot = IBLiveQuoteSnapshot()
-        quoteLines[id]?.target = nil
+        clearTarget(of: id)
         quoteLines[id]?.held = []
         quoteLines[id]?.hasLine = true
         quoteLines[id]?.hasFigures = false
@@ -327,7 +330,7 @@ extension IBBroker {
                 target = IBSubscriptionTarget(wireContract: wire, contractId: known.id)
             }
             // The same instrument may be open under another name: its line has said everything already.
-            if let twin = quoteLines.values.first(where: { $0.target?.key == target.key }) {
+            if let twin = quoteIds(of: target).first.flatMap({ quoteLines[$0] }) {
                 quoteLines[id]?.snapshot = twin.snapshot
                 quoteLines[id]?.isCurrent = twin.isCurrent
                 quoteLines[id]?.before = twin.before
@@ -342,11 +345,11 @@ extension IBBroker {
                 quoteLines[id]?.statistics = twin.statistics
                 quoteLines[id]?.columnFigures = twin.columnFigures
                 quoteLines[id]?.hasLine = twin.hasLine
-                quoteLines[id]?.target = target
+                giveTarget(target, to: id)
                 if twin.published != nil { publishQuote(id) }
                 if !twin.hasLine { hub.publish(.marketLineChanged(contractId: id, line: .quote, hasLine: false)) }
             }
-            quoteLines[id]?.target = target
+            giveTarget(target, to: id)
         }
         let asks = quoteLines[id].map { now in IBQuoteConsumerRole.allCases.contains { now.readers[$0, default: 0] > 0 && !now.held.contains($0) } } == true
         let turn = asks ? await takeTurn(id) : nil
@@ -364,15 +367,40 @@ extension IBBroker {
                 break
             }
         }
-        if quoteLines[id]?.held.isEmpty == true { quoteLines[id]?.target = nil }
+        if quoteLines[id]?.held.isEmpty == true { clearTarget(of: id) }
         guard quoteLines[id]?.claimsLine == true else { return }
         quoteLines[id]?.claimsLine = false
         if quoteLines[id]?.hasLine == false { try? await client.claimMarketData(target: target) }
     }
 
+    private func giveTarget(_ target: IBSubscriptionTarget, to id: String) {
+        if let oldKey = quoteLines[id]?.target?.key, oldKey != target.key {
+            removeTargetIndex(id: id, key: oldKey)
+        }
+        quoteLines[id]?.target = target
+        quoteIdsByTarget[target.key, default: []].insert(id)
+    }
+
+    private func clearTarget(of id: String) {
+        if let oldKey = quoteLines[id]?.target?.key {
+            removeTargetIndex(id: id, key: oldKey)
+        }
+        quoteLines[id]?.target = nil
+    }
+
+    private func removeTargetIndex(id: String, key: String) {
+        guard var ids = quoteIdsByTarget[key] else { return }
+        ids.remove(id)
+        quoteIdsByTarget[key] = ids.isEmpty ? nil : ids
+    }
+
+    /// Every message of a quote asks for this: only the lines that once got this target are looked at, not all there are.
     func quoteIds(of target: IBSubscriptionTarget) -> [String] {
         // One instrument may have two names here: an ETF, and the same symbol before IB said that it is one.
-        quoteLines.filter { $0.value.target?.key == target.key }.map(\.key)
+        guard let once = quoteIdsByTarget[target.key] else { return [] }
+        let now = once.filter { quoteLines[$0]?.target?.key == target.key }
+        if now.count < once.count { quoteIdsByTarget[target.key] = now.isEmpty ? nil : now }
+        return Array(now)
     }
 
     func quoteChanged(_ target: IBSubscriptionTarget, _ snapshot: IBLiveQuoteSnapshot) {
@@ -941,7 +969,7 @@ extension IBBroker {
         if all {
             // The client begins anew and counts nobody.
             for id in quoteLines.keys {
-                quoteLines[id]?.target = nil
+                clearTarget(of: id)
                 quoteLines[id]?.held = []
                 quoteLines[id]?.hasLine = true
                 quoteLines[id]?.hasBidOrAsk = false

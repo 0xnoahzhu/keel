@@ -136,10 +136,15 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     }
 
     func showEmptyState(title: String, message: String?, action: String?) {
+        let nextHidden = message == nil
+        let nextSub = message ?? ""
+        if emptyText == message && emptyView.isHidden == nextHidden && emptyView.title == title && emptyView.subtitle == nextSub && emptyView.actionTitle == action {
+            return
+        }
         emptyText = message
-        emptyView.isHidden = message == nil
+        emptyView.isHidden = nextHidden
         emptyView.title = title
-        emptyView.subtitle = message ?? ""
+        emptyView.subtitle = nextSub
         emptyView.actionTitle = action
         needsLayout = true
     }
@@ -307,16 +312,19 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
 
     var content: ChartTileContent {
         didSet {
-            if oldValue != content { applyContent() }
+            if oldValue != content { applyContent(previous: oldValue) }
         }
     }
 
     var localizer: Localizer {
-        didSet { applyTexts() }
+        didSet {
+            if localizer.language != oldValue.language { applyTexts() }
+        }
     }
 
     var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             actionGlassPlate.theme = theme
             actionGlassPlate.plainFill = theme.glassFill(for: .popover, isOffscreen: true)
             let buttonTheme = showsCandles ? theme : theme.onGlass
@@ -325,6 +333,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             intervalButton.theme = theme
             canvas?.theme = theme
             outlineView.theme = theme
+            if theme.textStep != oldValue.textStep { needsLayout = true }
             needsDisplay = true
         }
     }
@@ -464,8 +473,9 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         ChartGeometry.readout(bars: tile.bars, at: bar, closeBefore: tile.closeBefore, decimals: tile.frame.decimals, schedule: content.context.schedule)
     }
 
-    private func applyContent() {
+    private func applyContent(previous: ChartTileContent? = nil) {
         if let hoveredBar, !tile.bars.indices.contains(hoveredBar) { self.hoveredBar = nil }
+        let hadCanvas = canvas != nil
         if showsCandles {
             if canvas == nil {
                 let view = ChartCanvasView(model: canvasModel(), style: .tile, theme: theme)
@@ -484,7 +494,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             canvas?.removeFromSuperview()
             canvas = nil
         }
-        outlineView.isSelected = tile.isSelected
+        if outlineView.isSelected != tile.isSelected { outlineView.isSelected = tile.isSelected }
         // The two buttons of a small tile lie on one piece of glass over the line; the one of a tile with candles lies in its head.
         let buttonTheme = showsCandles ? theme : theme.onGlass
         if removeButton.isQuiet == showsCandles {
@@ -501,9 +511,37 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         intervalButton.customToolTip = tile.intervalTooltip
         removeButton.isEnabled = tile.canRemoveFromSet
         applyTexts()
-        applyActionVisibility()
-        needsLayout = true
-        needsDisplay = true
+        let prevTile = previous?.tile
+        let expectedIntervalX = min(8 + candleHead.width, max(8, tileRect.width - 6 - 26 - intervalWidth))
+        let intervalMoved = showsCandles && bounds.width > 0
+            && abs((tileRect.minX + expectedIntervalX) - intervalButton.frame.minX) > 0.5
+        let structureChanged = prevTile == nil
+            || hadCanvas != (canvas != nil)
+            || intervalMoved
+            || prevTile?.renderMode != tile.renderMode
+            || prevTile?.cell.width != tile.cell.width
+            || prevTile?.cell.height != tile.cell.height
+            || prevTile?.symbol != tile.symbol
+            || prevTile?.interval != tile.interval
+            || prevTile?.isIntervalFixedBySync != tile.isIntervalFixedBySync
+            || prevTile?.isSelected != tile.isSelected
+            || prevTile?.canRemoveFromSet != tile.canRemoveFromSet
+            || prevTile?.isFrozen != tile.isFrozen
+            || prevTile?.isDelayed != tile.isDelayed
+            || prevTile?.frozenStatusText != tile.frozenStatusText
+            || prevTile?.isReadOnlyIndex != tile.isReadOnlyIndex
+            || prevTile?.isLensPinned != tile.isLensPinned
+            || prevTile?.isLensFocused != tile.isLensFocused
+        if structureChanged {
+            applyActionVisibility()
+            needsLayout = true
+            needsDisplay = true
+        } else if showsCandles {
+            let headH = Self.candleHeadHeight + (showsReadoutRow ? Self.readoutHeight : 0) + Self.outset
+            setNeedsDisplay(CGRect(x: 0, y: 0, width: bounds.width, height: min(bounds.height, headH)))
+        } else {
+            needsDisplay = true
+        }
     }
 
     private func remove() { onRemove?(tile) }

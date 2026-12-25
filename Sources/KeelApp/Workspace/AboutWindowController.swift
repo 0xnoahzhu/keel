@@ -48,14 +48,14 @@ public final class AboutWindowController: NSWindowController {
         self.embeddedCardView = card
         super.init(window: nil)
 
-        var lastAboutKey: (AccountNumber?, SupportedLanguage)?
+        var lastAboutKey: (AccountNumber?, SupportedLanguage, String?)?
         observerToken = store.addObserver(isVisible: { [weak store] in
             guard let store else { return false }
             return !store.isLocked && store.auxiliaryWindow("settings.about") != nil
         }, restsWithMainWindow: false) { [weak self] in
             guard let self else { return }
-            let key = (self.store.shownAccount, self.store.localizer.language)
-            if let prev = lastAboutKey, prev.0 == key.0, prev.1 == key.1 {
+            let key = (self.store.shownAccount, self.store.localizer.language, self.viewModel.accountText)
+            if let prev = lastAboutKey, prev.0 == key.0, prev.1 == key.1, prev.2 == key.2 {
                 return
             }
             lastAboutKey = key
@@ -73,6 +73,18 @@ public final class AboutWindowController: NSWindowController {
         store.viewModelBuildCount &+= 1
         cardView.reloadFromViewModel()
     }
+
+    /// Resets the shared icon cache (and optionally installs an async loader) for deterministic unit tests (`A138`).
+    internal static func resetIconCacheForTests(loader: (@Sendable (String) async -> Data?)? = nil) {
+        AboutWindowCardView.resetIconCacheForTests(loader: loader)
+    }
+
+    internal static func waitForIconLoadForTests() async {
+        await AboutWindowCardView.waitForIconLoadForTests()
+    }
+
+    internal var iconLoadInvalidationCountForTests: Int { cardView.iconLoadInvalidationCount }
+    internal var drawCountForTests: Int { cardView.drawCount }
 }
 
 @MainActor
@@ -93,9 +105,93 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
     }
 
     var onUserActivity: (() -> Void)?
+    private(set) var iconLoadInvalidationCount: Int = 0
+    private(set) var drawCount: Int = 0
 
-    private static let darkIconImage: NSImage? = loadBundledOrRepoIcon(named: "icon-dark-512")
-    private static let lightIconImage: NSImage? = loadBundledOrRepoIcon(named: "icon-light-512")
+    private enum IconLoadState {
+        case idle
+        case loading
+        case loaded
+    }
+
+    private struct WeakCardRef {
+        weak var view: AboutWindowCardView?
+    }
+
+    private static var darkIconImage: NSImage?
+    private static var lightIconImage: NSImage?
+    private static var iconLoadState: IconLoadState = .idle
+    private static var waitingViews: [WeakCardRef] = []
+    private static var iconLoadGeneration: UInt64 = 0
+    private static var testIconLoader: (@Sendable (String) async -> Data?)?
+    private static var iconLoadTask: Task<Void, Never>?
+
+    static func resetIconCacheForTests(loader: (@Sendable (String) async -> Data?)? = nil) {
+        iconLoadGeneration &+= 1
+        iconLoadTask?.cancel()
+        iconLoadTask = nil
+        darkIconImage = nil
+        lightIconImage = nil
+        iconLoadState = .idle
+        waitingViews.removeAll()
+        testIconLoader = loader
+    }
+
+    static func waitForIconLoadForTests() async {
+        await iconLoadTask?.value
+    }
+
+    private func registerWaitingView() {
+        Self.waitingViews.removeAll { $0.view == nil }
+        if !Self.waitingViews.contains(where: { $0.view === self }) {
+            Self.waitingViews.append(WeakCardRef(view: self))
+        }
+    }
+
+    private func ensureIconsLoaded() {
+        if OffscreenRenderer.isRenderingOffscreen && Self.iconLoadState == .idle && Self.testIconLoader == nil {
+            Self.iconLoadState = .loaded
+            Self.darkIconImage = Self.loadBundledOrRepoIcon(named: "icon-dark-512")
+            Self.lightIconImage = Self.loadBundledOrRepoIcon(named: "icon-light-512")
+            return
+        }
+        switch Self.iconLoadState {
+        case .loaded:
+            return
+        case .loading:
+            registerWaitingView()
+            return
+        case .idle:
+            Self.iconLoadState = .loading
+            registerWaitingView()
+            let generation = Self.iconLoadGeneration
+            let customLoader = Self.testIconLoader
+            Self.iconLoadTask = Task { @MainActor in
+                let (darkData, lightData): (Data?, Data?)
+                if let customLoader {
+                    darkData = await customLoader("icon-dark-512")
+                    lightData = await customLoader("icon-light-512")
+                } else {
+                    (darkData, lightData) = await Task.detached(priority: .utility) {
+                        (Self.loadBundledOrRepoIconData(named: "icon-dark-512"), Self.loadBundledOrRepoIconData(named: "icon-light-512"))
+                    }.value
+                }
+                guard Self.iconLoadGeneration == generation else { return }
+                if let darkData { Self.darkIconImage = NSImage(data: darkData) }
+                if let lightData { Self.lightIconImage = NSImage(data: lightData) }
+                Self.iconLoadState = .loaded
+                Self.iconLoadTask = nil
+                let waiting = Self.waitingViews
+                Self.waitingViews.removeAll()
+                for ref in waiting {
+                    if let view = ref.view {
+                        view.iconLoadInvalidationCount += 1
+                        view.needsDisplay = true
+                    }
+                }
+            }
+        }
+    }
 
     init(viewModel: AboutViewModel, theme: KeelTheme) {
         self.viewModel = viewModel
@@ -136,6 +232,7 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        drawCount += 1
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
@@ -204,6 +301,9 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
     }
 
     private func drawAppIcon(in rect: CGRect) {
+        ensureIconsLoaded()
+        // While bundled icons load on a background thread, leave the icon box blank instead of flashing the stand-in (`A138`).
+        guard Self.iconLoadState == .loaded else { return }
         let candidate = isDarkAppearance ? Self.darkIconImage : Self.lightIconImage
         if let image = candidate ?? Self.darkIconImage {
             image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
@@ -237,16 +337,20 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
         KeelDrawing.fillRoundedRect(map(675.52, 331.7, 103.5, 234), radius: 20.6 * scale, color: blueCandleColor)
     }
 
-    private static func loadBundledOrRepoIcon(named baseName: String) -> NSImage? {
+    private nonisolated static func loadBundledOrRepoIconData(named baseName: String) -> Data? {
         if let bundledURL = Bundle.main.url(forResource: baseName, withExtension: "png"),
-           let img = NSImage(contentsOf: bundledURL) {
-            return img
+           let data = try? Data(contentsOf: bundledURL) {
+            return data
         }
         let relativeURL = URL(fileURLWithPath: "design/icon/\(baseName).png")
         if FileManager.default.fileExists(atPath: relativeURL.path),
-           let img = NSImage(contentsOf: relativeURL) {
-            return img
+           let data = try? Data(contentsOf: relativeURL) {
+            return data
         }
         return nil
+    }
+
+    private static func loadBundledOrRepoIcon(named baseName: String) -> NSImage? {
+        loadBundledOrRepoIconData(named: baseName).flatMap(NSImage.init(data:))
     }
 }

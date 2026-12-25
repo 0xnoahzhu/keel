@@ -293,6 +293,9 @@ public final class PeekContainerController: NSViewController {
         } else {
             if let fp = floatingPanel {
                 liveHostSafeDetach(fp)
+                if !store.overlays.isPeekOpen {
+                    floatingPanel = nil
+                }
             }
             if cardView.superview !== rootHostView {
                 cardView.removeFromSuperview()
@@ -451,36 +454,56 @@ public final class PeekContainerController: NSViewController {
             now: store.clock.now
         )
         watchContinuity()
+        let previousVM = viewModel
         viewModel = nextVM
         let loc = store.localizer
 
-        cardView.setAccessibilityLabel(nextVM.accessibilityLabel)
+        if cardView.accessibilityLabel() != nextVM.accessibilityLabel {
+            cardView.setAccessibilityLabel(nextVM.accessibilityLabel)
+        }
 
         headerAndTabsView.localizer = loc
         headerAndTabsView.titleBar = nextVM.titleBar
         headerAndTabsView.head = nextVM.head
         headerAndTabsView.tabRow = nextVM.tabRow
 
-        stageCanvasView.stage = nextVM.stage
+        if stageCanvasView.stage != nextVM.stage {
+            stageCanvasView.stage = nextVM.stage
+        }
 
-        overviewLowerView.localizer = loc
-        overviewLowerView.optionTimeLeftStrip = nextVM.optionTimeLeftStrip
-        overviewLowerView.facts = nextVM.overviewFacts
-        overviewLowerView.severalTable = nextVM.severalTable
+        let overviewHidden = !nextVM.isOverviewVisible
+        if overviewContainerView.isHidden != overviewHidden { overviewContainerView.isHidden = overviewHidden }
+        if !overviewHidden {
+            overviewLowerView.localizer = loc
+            if overviewLowerView.optionTimeLeftStrip != nextVM.optionTimeLeftStrip {
+                overviewLowerView.optionTimeLeftStrip = nextVM.optionTimeLeftStrip
+            }
+            if overviewLowerView.facts != nextVM.overviewFacts {
+                overviewLowerView.facts = nextVM.overviewFacts
+            }
+            if overviewLowerView.severalTable != nextVM.severalTable {
+                overviewLowerView.severalTable = nextVM.severalTable
+            }
+        }
 
-        overviewContainerView.isHidden = !nextVM.isOverviewVisible
+        let bookOrNewsHidden = !(nextVM.isBookVisible || nextVM.isNewsVisible)
+        if bookAndNewsView.isHidden != bookOrNewsHidden { bookAndNewsView.isHidden = bookOrNewsHidden }
+        if !bookOrNewsHidden {
+            bookAndNewsView.localizer = loc
+            let nextMode: PeekBookAndNewsView.Mode = nextVM.isNewsVisible ? .news : .book
+            if bookAndNewsView.mode != nextMode { bookAndNewsView.mode = nextMode }
+            if bookAndNewsView.bookTab != nextVM.bookTab { bookAndNewsView.bookTab = nextVM.bookTab }
+            if bookAndNewsView.newsItems != nextVM.newsItems { bookAndNewsView.newsItems = nextVM.newsItems }
+            if bookAndNewsView.newsSourceCaption != nextVM.newsSourceCaption { bookAndNewsView.newsSourceCaption = nextVM.newsSourceCaption }
+        }
 
-        bookAndNewsView.localizer = loc
-        bookAndNewsView.mode = nextVM.isNewsVisible ? .news : .book
-        bookAndNewsView.bookTab = nextVM.bookTab
-        bookAndNewsView.newsItems = nextVM.newsItems
-        bookAndNewsView.newsSourceCaption = nextVM.newsSourceCaption
-        bookAndNewsView.isHidden = !(nextVM.isBookVisible || nextVM.isNewsVisible)
-
-        detailsScrollView.localizer = loc
-        detailsScrollView.subject = nextVM.target
-        detailsScrollView.groups = nextVM.detailGroups
-        detailsScrollView.isHidden = !nextVM.isDetailsVisible
+        let detailsHidden = !nextVM.isDetailsVisible
+        if detailsScrollView.isHidden != detailsHidden { detailsScrollView.isHidden = detailsHidden }
+        if !detailsHidden {
+            detailsScrollView.localizer = loc
+            if detailsScrollView.subject != nextVM.target { detailsScrollView.subject = nextVM.target }
+            if detailsScrollView.groups != nextVM.detailGroups { detailsScrollView.groups = nextVM.detailGroups }
+        }
 
         commandBarView.localizer = loc
         commandBarView.commandBar = nextVM.commandBar
@@ -488,11 +511,33 @@ public final class PeekContainerController: NSViewController {
 
         syncMoreMenuOverlay(commandBar: nextVM.commandBar)
 
-        middleScrollView.isHidden = nextVM.isDetailsVisible
-        rootHostView.cardHeight = fittedPanelHeight
-        rootHostView.needsLayout = true
-        rootHostView.needsDisplay = true
-        cardView.needsDisplay = true
+        if middleScrollView.isHidden != nextVM.isDetailsVisible { middleScrollView.isHidden = nextVM.isDetailsVisible }
+        let nextHeight = fittedPanelHeight
+        let structureChanged = rootHostView.cardHeight != nextHeight
+            || previousVM.target != nextVM.target
+            || previousVM.isFloating != nextVM.isFloating
+            || previousVM.isOverviewVisible != nextVM.isOverviewVisible
+            || previousVM.isBookVisible != nextVM.isBookVisible
+            || previousVM.isNewsVisible != nextVM.isNewsVisible
+            || previousVM.isDetailsVisible != nextVM.isDetailsVisible
+            || previousVM.tabRow.isVisible != nextVM.tabRow.isVisible
+            || previousVM.footer.isVisible != nextVM.footer.isVisible
+            || previousVM.overviewFacts.count != nextVM.overviewFacts.count
+            || previousVM.severalTable?.rows.count != nextVM.severalTable?.rows.count
+            || previousVM.bookTab?.asks.count != nextVM.bookTab?.asks.count
+            || previousVM.bookTab?.bids.count != nextVM.bookTab?.bids.count
+            || previousVM.bookTab?.prints.count != nextVM.bookTab?.prints.count
+            || previousVM.newsItems.count != nextVM.newsItems.count
+            || previousVM.detailGroups.count != nextVM.detailGroups.count
+            || previousVM.optionTimeLeftStrip != nextVM.optionTimeLeftStrip
+            || previousVM.stage.geometry != nextVM.stage.geometry
+            || previousVM.commandBar.isMoreMenuOpen != nextVM.commandBar.isMoreMenuOpen
+        if structureChanged {
+            rootHostView.cardHeight = nextHeight
+            rootHostView.needsLayout = true
+            rootHostView.needsDisplay = true
+            cardView.needsDisplay = true
+        }
         // Not left to the next layout of the main window: behind another window it may have none.
         if floatingPanel?.parent != nil { syncLiveFloatingWindowIfApplicable(hostWindow: rootHostView.window) }
     }

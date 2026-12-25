@@ -11,7 +11,9 @@ import KeelDomain
 @MainActor
 public final class SeriesStore {
     private struct SeriesRecord {
-        var key: MarketBarSeriesKey
+        var key: MarketBarSeriesKey { didSet { contractId = key.contract.id } }
+        /// The id of the contract, which is put together each time that a contract is asked for it.
+        private(set) var contractId: String
         var reading: MarketReading<[Bar]>
         var isNeeded: Bool
         var hasReachedEarliestHistory: Bool
@@ -22,27 +24,66 @@ public final class SeriesStore {
         var answeredAt: Date?
         /// When the last candle came, or moved (`A110`).
         var cameAt: Date?
+
+        init(
+            key: MarketBarSeriesKey,
+            reading: MarketReading<[Bar]>,
+            isNeeded: Bool,
+            hasReachedEarliestHistory: Bool,
+            lastTouchedSequence: UInt64,
+            kept: [Bar] = [],
+            answeredAt: Date? = nil,
+            cameAt: Date? = nil
+        ) {
+            self.key = key
+            self.contractId = key.contract.id
+            self.reading = reading
+            self.isNeeded = isNeeded
+            self.hasReachedEarliestHistory = hasReachedEarliestHistory
+            self.lastTouchedSequence = lastTouchedSequence
+            self.kept = kept
+            self.answeredAt = answeredAt
+            self.cameAt = cameAt
+        }
     }
 
     private struct TradeTapeRecord {
         var prints: [TradePrint]
         var lastUpdatedAt: Date?
         var refusal: BrokerError?
+        var lastTouchedSequence: UInt64 = 0
     }
 
     public private(set) var maxUnneededSeries: Int
     public private(set) var maxTradesPerContract: Int
+    public private(set) var maxTrackedTradeContracts: Int
 
     private var seriesByKey: [MarketBarSeriesKey: SeriesRecord] = [:]
+    /// Index of current non-live series keys (`!key.isLive && key.tradeDate == nil`) by `Contract.id` for `O(1)` quote updates.
+    private var nonLiveKeysByContractId: [String: Set<MarketBarSeriesKey>] = [:]
     private var tradesByContractId: [String: TradeTapeRecord] = [:]
     private var touchCounter: UInt64 = 0
 
     public init(
         maxUnneededSeries: Int = 60,
-        maxTradesPerContract: Int = 500
+        maxTradesPerContract: Int = 500,
+        maxTrackedTradeContracts: Int = 80
     ) {
         self.maxUnneededSeries = max(0, maxUnneededSeries)
         self.maxTradesPerContract = max(1, maxTradesPerContract)
+        self.maxTrackedTradeContracts = max(1, maxTrackedTradeContracts)
+    }
+
+    private func indexSeries(_ key: MarketBarSeriesKey, contractId: String) {
+        guard !key.isLive, key.tradeDate == nil else { return }
+        nonLiveKeysByContractId[contractId, default: []].insert(key)
+    }
+
+    private func unindexSeries(_ key: MarketBarSeriesKey, contractId: String) {
+        guard !key.isLive, key.tradeDate == nil else { return }
+        guard var set = nonLiveKeysByContractId[contractId] else { return }
+        set.remove(key)
+        nonLiveKeysByContractId[contractId] = set.isEmpty ? nil : set
     }
 
     // MARK: - Bar Series Lifecycle & Reading
@@ -120,9 +161,10 @@ public final class SeriesStore {
     /// Every series of a contract but `key`: they are asked for again, or forgotten.
     func forgetBars(ofContract contractId: String, except key: MarketBarSeriesKey) -> [MarketBarSeriesKey] {
         var needed: [MarketBarSeriesKey] = []
-        for (other, var record) in seriesByKey where other.contract.id == contractId && other != key {
+        for (other, var record) in seriesByKey where record.contractId == contractId && other != key {
             guard record.isNeeded else {
                 seriesByKey[other] = nil
+                unindexSeries(other, contractId: record.contractId)
                 continue
             }
             record.reading = .waiting
@@ -163,13 +205,15 @@ public final class SeriesStore {
                 }
                 seriesByKey[needed] = existing
             } else {
-                seriesByKey[needed] = SeriesRecord(
+                let created = SeriesRecord(
                     key: needed,
                     reading: .waiting,
                     isNeeded: true,
                     hasReachedEarliestHistory: false,
                     lastTouchedSequence: touchCounter
                 )
+                seriesByKey[needed] = created
+                indexSeries(needed, contractId: created.contractId)
             }
         }
 
@@ -194,7 +238,7 @@ public final class SeriesStore {
         let cleaned = Self.deduplicatedSortedBars(incoming)
         touchCounter &+= 1
         let wasNeeded = seriesByKey[key]?.isNeeded ?? false
-        seriesByKey[key] = SeriesRecord(
+        let created = SeriesRecord(
             key: key,
             reading: .ready(cleaned, asOf: asOf),
             isNeeded: wasNeeded,
@@ -203,6 +247,8 @@ public final class SeriesStore {
             answeredAt: answeredAt,
             cameAt: answeredAt ?? asOf
         )
+        seriesByKey[key] = created
+        indexSeries(key, contractId: created.contractId)
         evictOverflowUnneededSeries()
     }
 
@@ -272,13 +318,15 @@ public final class SeriesStore {
             record.lastTouchedSequence = touchCounter
             seriesByKey[key] = record
         } else {
-            seriesByKey[key] = SeriesRecord(
+            let created = SeriesRecord(
                 key: key,
                 reading: .refused(error),
                 isNeeded: false,
                 hasReachedEarliestHistory: false,
                 lastTouchedSequence: touchCounter
             )
+            seriesByKey[key] = created
+            indexSeries(key, contractId: created.contractId)
             evictOverflowUnneededSeries()
         }
     }
@@ -341,21 +389,18 @@ public final class SeriesStore {
         }
 
         var didChange = false
-        // The name of an option is put together from its strike each time: only where it can be the one.
-        let isOption = Contract.isOptionId(contractId)
-        for (key, var record) in seriesByKey {
-            guard !key.isLive,
-                  key.tradeDate == nil,
-                  (key.contract.option != nil) == isOption,
-                  key.contract.id == contractId,
+        // Without the time of the trade nobody knows which candle the price belongs to.
+        guard let tradeTime = quote.lastTradeTimestamp else { return false }
+        // Every quote comes through here: look up only the non-live series of this contract in O(1).
+        guard let keys = nonLiveKeysByContractId[contractId], !keys.isEmpty else { return false }
+        for key in keys {
+            guard var record = seriesByKey[key],
                   case .ready(var bars, _) = record.reading,
                   let lastIdx = bars.indices.last else {
                 continue
             }
 
             let last = bars[lastIdx]
-            // Without the time of the trade nobody knows which candle the price belongs to.
-            guard let tradeTime = quote.lastTradeTimestamp else { continue }
             let tradeSession = SessionSchedule.usEquities.session(at: tradeTime)
             // A trade outside regular hours says nothing about a series of regular hours, and neither about the candle of a day.
             if !key.extendedHours || !key.interval.isIntraday, tradeSession != .regular {
@@ -465,7 +510,9 @@ public final class SeriesStore {
         unneeded.sort { $0.seq < $1.seq }
         let excessCount = unneeded.count - maxUnneededSeries
         for item in unneeded.prefix(excessCount) {
-            seriesByKey.removeValue(forKey: item.key)
+            if let removed = seriesByKey.removeValue(forKey: item.key) {
+                unindexSeries(item.key, contractId: removed.contractId)
+            }
         }
     }
 
@@ -487,6 +534,7 @@ public final class SeriesStore {
         print: TradePrint,
         asOf: Date
     ) {
+        touchCounter &+= 1
         var tape = tradesByContractId[contractId] ?? TradeTapeRecord(prints: [], lastUpdatedAt: nil, refusal: nil)
         tape.prints.insert(print, at: 0)
         if tape.prints.count > maxTradesPerContract {
@@ -494,7 +542,25 @@ public final class SeriesStore {
         }
         tape.lastUpdatedAt = asOf
         tape.refusal = nil
+        tape.lastTouchedSequence = touchCounter
         tradesByContractId[contractId] = tape
+        evictOverflowTradeTapes()
+    }
+
+    private func evictOverflowTradeTapes() {
+        guard tradesByContractId.count > maxTrackedTradeContracts else { return }
+        let excess = tradesByContractId.count - maxTrackedTradeContracts
+        let victims = tradesByContractId
+            .sorted { $0.value.lastTouchedSequence < $1.value.lastTouchedSequence }
+            .prefix(excess)
+        for (cid, _) in victims {
+            tradesByContractId.removeValue(forKey: cid)
+        }
+    }
+
+    /// Number of contracts currently holding trade prints in memory (bounded by `maxTrackedTradeContracts`).
+    public var trackedTradeContractCount: Int {
+        tradesByContractId.count
     }
 
     /// Marks `contractId`'s trade stream as refused (for example when evicted by a 6th concurrent stream),

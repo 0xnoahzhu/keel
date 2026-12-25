@@ -88,6 +88,10 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
     private let contents: [Content]
     private weak var mainWindow: NSWindow?
     private(set) var windows: [String: AuxiliaryWindow] = [:]
+    /// Remembers the last user-positioned origin so reopening an auxiliary window restores its place without retaining a closed `NSWindow`.
+    private var lastOrigins: [String: CGPoint] = [:]
+    /// Pending 1-second delayed teardown tasks after closing so fade-out finishes and quick reopen reuses the same window (`A138`).
+    private var closingTasks: [String: Task<Void, Never>] = [:]
     /// The windows that are open and not hidden by the lock.
     private(set) var shownIds: Set<String> = []
     private var lastFrontId: String?
@@ -111,7 +115,10 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
     func stop() {
         keyObserver.map(NotificationCenter.default.removeObserver)
         keyObserver = nil
+        for task in closingTasks.values { task.cancel() }
+        closingTasks.removeAll()
         for window in windows.values {
+            window.delegate = nil
             window.orderOut(nil)
             window.contentView = nil
         }
@@ -132,11 +139,20 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         let front = store.isLocked ? nil : store.overlays.auxiliaryWindow?.id
         for content in contents {
             let isOpen = store.auxiliaryWindow(content.id) != nil
-            guard isOpen || windows[content.id] != nil else { continue }
+            if !isOpen {
+                if let existing = windows[content.id] {
+                    lastOrigins[content.id] = existing.frame.origin
+                    shownIds.remove(content.id)
+                    existing.orderOut(nil)
+                    scheduleRelease(of: content.id)
+                }
+                continue
+            }
+            closingTasks.removeValue(forKey: content.id)?.cancel()
             let window = windows[content.id] ?? makeWindow(for: content)
             window.title = content.title()
             window.appearance = appearance
-            if !isOpen || store.isLocked {
+            if store.isLocked {
                 // The lock hides them, Settings shows the account; unlocking brings them back.
                 if shownIds.remove(content.id) != nil { window.orderOut(nil) }
             } else if front == content.id, lastFrontId != front || !shownIds.contains(content.id) {
@@ -147,6 +163,25 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
             }
         }
         lastFrontId = front
+    }
+
+    private func scheduleRelease(of id: String) {
+        guard closingTasks[id] == nil else { return }
+        let clock = store.clock
+        closingTasks[id] = Task { @MainActor [weak self] in
+            do {
+                try await clock.sleep(for: .seconds(1))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.closingTasks.removeValue(forKey: id)
+            guard self.store.auxiliaryWindow(id) == nil,
+                  let existing = self.windows.removeValue(forKey: id) else { return }
+            self.lastOrigins[id] = existing.frame.origin
+            existing.delegate = nil
+            existing.contentView = nil
+        }
     }
 
     private func makeWindow(for content: Content) -> AuxiliaryWindow {
@@ -169,7 +204,9 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         window.closeInnermost = content.closeInnermost
         window.answers = store.keyAnswers
         window.onUserActivity = content.onUserActivity
-        if let main = mainWindow?.frame {
+        if let saved = lastOrigins[content.id] {
+            window.setFrameOrigin(saved)
+        } else if let main = mainWindow?.frame {
             window.setFrameOrigin(CGPoint(x: (main.midX - size.width / 2).rounded(), y: (main.midY - size.height / 2).rounded()))
         } else {
             window.center()

@@ -226,6 +226,8 @@ public actor IBBroker: KeelBroker {
 
     // Lines
     var quoteLines: [String: QuoteLine] = [:]
+    /// The lines that got a target, by its key. Some of them may have lost it since: `quoteIds(of:)` looks.
+    var quoteIdsByTarget: [String: Set<String>] = [:]
     var depthLines: [String: DepthLine] = [:]
     var tapeLines: [String: TapeLine] = [:]
     /// The time of the newest print the app has of a contract, also after its tape was closed (`A116`).

@@ -1258,6 +1258,40 @@ public actor DiskStore {
         date.formatted(fractionalISOStyle)
     }
 
+    /// Checks whether a file or directory exists at `url` off the main thread (`A138`).
+    public func fileExists(at url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+    }
+
+    /// Removes `url` if present off the main thread, serialized on `DiskStore` (`A138`).
+    public func removeItemIfPresent(at url: URL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Schedules removal of `url` on `DiskStore`, registering the tracked write scope synchronously so
+    /// `waitForPendingWrites()` and subsequent `DiskStore` operations observe it without a race (`A138`).
+    @discardableResult
+    public nonisolated func scheduleRemoveItemIfPresent(at url: URL) -> Task<Void, Never> {
+        let token = beginWriteScope()
+        return Task {
+            defer { endWriteScope(token) }
+            await self.removeItemIfPresent(at: url)
+        }
+    }
+
+    /// Atomically writes `data` to `url` with `0o600` permissions, serialized on `DiskStore` (`A138`).
+    public func writeProtectedData(_ data: Data, to url: URL) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+            // Nobody else who uses this Mac reads the account numbers.
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path(percentEncoded: false))
+            return true
+        } catch {
+            return false
+        }
+    }
+
     internal static func makeJSONEncoder(prettyPrinted: Bool) -> JSONEncoder {
         let encoder = JSONEncoder()
         var formatting: JSONEncoder.OutputFormatting = [.sortedKeys]

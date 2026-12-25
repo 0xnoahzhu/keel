@@ -825,9 +825,14 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
     let reviewCancelButton: KeelButton
     let confirmButton: KeelButton
     private let confirmFace: ConfirmFaceView
+    private let headerStripView = OrderStripPaintView()
+    private let footerImpactStripView = OrderStripPaintView()
+    private let footerSentenceStripView = OrderStripPaintView()
 
     var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
+            lastTicketLayoutKey = nil
             clearButton.theme = theme
             panelCloseButton.theme = theme
             discardButton.theme = theme
@@ -835,6 +840,9 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
             reviewCancelButton.theme = theme
             confirmButton.theme = theme
             confirmFace.theme = theme
+            headerStripView.needsDisplay = true
+            footerImpactStripView.needsDisplay = true
+            footerSentenceStripView.needsDisplay = true
             needsLayout = true
             needsDisplay = true
         }
@@ -911,6 +919,41 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
 
+        headerStripView.onDraw = { [weak self] _ in
+            guard let self, let ctx = NSGraphicsContext.current?.cgContext else { return }
+            let card = self.sheetCardFrame
+            let head = CGRect(x: card.minX, y: card.minY, width: card.width, height: Self.headerHeight)
+            let strip = self.headerStripView.frame
+            ctx.saveGState()
+            ctx.translateBy(x: -strip.minX, y: -strip.minY)
+            self.drawHeader(in: head)
+            ctx.restoreGState()
+        }
+        footerImpactStripView.onDraw = { [weak self] _ in
+            guard let self, let ctx = NSGraphicsContext.current?.cgContext else { return }
+            let card = self.sheetCardFrame
+            let footerH = self.footHeight
+            let foot = CGRect(x: card.minX, y: card.maxY - footerH, width: card.width, height: footerH)
+            let strip = self.footerImpactStripView.frame
+            ctx.saveGState()
+            ctx.translateBy(x: -strip.minX, y: -strip.minY)
+            self.drawFooterImpact(in: foot)
+            ctx.restoreGState()
+        }
+        footerSentenceStripView.onDraw = { [weak self] _ in
+            guard let self, let ctx = NSGraphicsContext.current?.cgContext else { return }
+            let card = self.sheetCardFrame
+            let footerH = self.footHeight
+            let foot = CGRect(x: card.minX, y: card.maxY - footerH, width: card.width, height: footerH)
+            let strip = self.footerSentenceStripView.frame
+            ctx.saveGState()
+            ctx.translateBy(x: -strip.minX, y: -strip.minY)
+            self.drawFooterSentence(in: foot)
+            ctx.restoreGState()
+        }
+        addSubview(headerStripView)
+        addSubview(footerImpactStripView)
+        addSubview(footerSentenceStripView)
         addSubview(leftColumnView)
         addSubview(formView)
         addSubview(reviewView)
@@ -1052,8 +1095,47 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
             formView.priceField?.takeKeyboard()
         }
 
-        needsLayout = true  // which also draws what changed
+        let card = sheetCardFrame
+        let nextImpactLayout = ImpactLayout(
+            cells: showsImpactRow ? impactCells : [], width: max(0, card.width - 40 - Self.impactTitleWidth)
+        )
+        let nextLayoutKey = TicketLayoutKey(
+            size: bounds.size,
+            isReviewMode: false,
+            showsImpactRow: showsImpactRow,
+            impactExtraHeight: nextImpactLayout.extraHeight,
+            clearHidden: clearButton.isHidden,
+            clearTitle: clearButton.title,
+            discardHidden: discardButton.isHidden,
+            discardTitle: discardButton.title,
+            reviewHidden: reviewButton.isHidden,
+            reviewTitle: reviewButton.title
+        )
+        if bounds.width > 0, bounds.height > 0, nextLayoutKey == lastTicketLayoutKey {
+            impactLayout = nextImpactLayout
+            let footerH = footHeight
+            drawsWhatChanged(
+                head: CGRect(x: card.minX, y: card.minY, width: card.width, height: Self.headerHeight),
+                foot: CGRect(x: card.minX, y: card.maxY - footerH, width: card.width, height: footerH)
+            )
+        } else {
+            needsLayout = true  // which also draws what changed
+        }
     }
+
+    private struct TicketLayoutKey: Equatable {
+        let size: CGSize
+        let isReviewMode: Bool
+        let showsImpactRow: Bool
+        let impactExtraHeight: CGFloat
+        let clearHidden: Bool
+        let clearTitle: String
+        let discardHidden: Bool
+        let discardTitle: String
+        let reviewHidden: Bool
+        let reviewTitle: String
+    }
+    private var lastTicketLayoutKey: TicketLayoutKey?
 
     private func tellQuoteHelp(_ quote: Quote?, localizer: Localizer) {
         lastHelp = localizer.string("ticket.tip.last")
@@ -1175,6 +1257,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         )
         speak(review)
 
+        lastTicketLayoutKey = nil
         needsLayout = true  // which also draws what changed
     }
 
@@ -1222,13 +1305,22 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
     /// What stood in the head and at the foot when they were drawn last.
     private struct Strips {
         let head: CGRect, foot: CGRect
-        let headContent: [AnyHashable], footContent: [AnyHashable]
+        let headContent: [AnyHashable], impactContent: [AnyHashable], sentenceContent: [AnyHashable]
     }
     private var strips: Strips?
     /// How often all of the card was drawn, its shadow included.
     fileprivate private(set) var timesDrawnWhole = 0
 
-    /// Every key and every price comes through here: only a strip that changed is drawn again.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        headerStripView.needsDisplay = true
+        footerImpactStripView.needsDisplay = true
+        footerSentenceStripView.needsDisplay = true
+    }
+
+    /// Every key and every price comes through here: only a strip that changed is drawn again,
+    /// and each strip sits strictly outside every Liquid Glass button so quote ticks never force
+    /// glass backdrop re-blurring (`A138`).
     private func drawsWhatChanged(head: CGRect, foot: CGRect) {
         let now = Strips(
             head: head, foot: foot,
@@ -1236,16 +1328,63 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
                 headerTitle, headerTitleTone, headerSubtitle, lastPriceText, changeOrSpotText, changeTone, bidTimesAskLabel, bidAskValueText,
                 headerMarks, modeTagText, isLiveAccount, isDemoAccount, accountText, sizesHelp,
             ],
-            footContent: [
-                isReviewMode, showsImpactRow, impactTitle, impactCells, impactChanges, impactEmptyText, footerSentenceText,
-                footerSentenceIsError, reviewLeadingHintText, reviewStatusText,
+            impactContent: [
+                showsImpactRow, impactTitle, impactCells, impactChanges, impactEmptyText,
+            ],
+            sentenceContent: [
+                isReviewMode, footerSentenceText, footerSentenceIsError, reviewLeadingHintText, reviewStatusText,
             ] + [clearButton, discardButton, reviewButton, reviewCancelButton, confirmButton].map { NSStringFromRect($0.frame) as AnyHashable }
         )
         let last = strips
         strips = now
-        guard let last, last.head == head, last.foot == foot else { return needsDisplay = true }
-        if last.headContent != now.headContent { setNeedsDisplay(head.insetBy(dx: 0, dy: -1)) }
-        if last.footContent != now.footContent { setNeedsDisplay(foot.insetBy(dx: 0, dy: -1)) }
+
+        let headMinX = floor(headerTitleLeadingX)
+        let headRect = CGRect(
+            x: headMinX, y: head.minY, width: max(0, head.maxX - headMinX), height: max(0, head.height - 1)
+        ).integral
+        let impactRect = showsImpactRow
+            ? CGRect(x: foot.minX, y: foot.minY + 1, width: foot.width, height: max(0, foot.height - 57)).integral
+            : .zero
+        let sentenceRect: CGRect
+        if !isReviewMode {
+            let leftEdge = ([clearButton, discardButton].filter { !$0.isHidden }.map(\.frame.maxX).max() ?? foot.minX) + 16
+            let rightEdge = reviewButton.frame.minX - 16
+            sentenceRect = CGRect(
+                x: floor(leftEdge), y: foot.maxY - 56, width: max(0, ceil(rightEdge) - floor(leftEdge)), height: 56
+            ).integral
+        } else {
+            let leadX = foot.minX + 20
+            let leadMaxX = reviewCancelButton.frame.minX - 16
+            sentenceRect = CGRect(
+                x: floor(leadX), y: foot.maxY - 56, width: max(0, ceil(leadMaxX) - floor(leadX)), height: 56
+            ).integral
+        }
+
+        if headerStripView.frame != headRect {
+            headerStripView.frame = headRect
+            headerStripView.needsDisplay = true
+        }
+        if footerImpactStripView.isHidden != !showsImpactRow {
+            footerImpactStripView.isHidden = !showsImpactRow
+        }
+        if footerImpactStripView.frame != impactRect {
+            footerImpactStripView.frame = impactRect
+            footerImpactStripView.needsDisplay = true
+        }
+        if footerSentenceStripView.frame != sentenceRect {
+            footerSentenceStripView.frame = sentenceRect
+            footerSentenceStripView.needsDisplay = true
+        }
+        guard let last, last.head == head, last.foot == foot else {
+            headerStripView.needsDisplay = true
+            footerImpactStripView.needsDisplay = true
+            footerSentenceStripView.needsDisplay = true
+            needsDisplay = true
+            return
+        }
+        if last.headContent != now.headContent { headerStripView.needsDisplay = true }
+        if showsImpactRow, last.impactContent != now.impactContent { footerImpactStripView.needsDisplay = true }
+        if last.sentenceContent != now.sentenceContent { footerSentenceStripView.needsDisplay = true }
     }
 
     override func layout() {
@@ -1261,19 +1400,21 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         let leftW = min(OrderLeftChartAndBookView.columnWidth, floor(card.width * 0.44))
         let rightW = max(0, card.width - leftW)
 
-        leftColumnView.frame = CGRect(x: card.minX, y: bodyY, width: leftW, height: bodyH)
+        let leftFrame = CGRect(x: card.minX, y: bodyY, width: leftW, height: bodyH)
+        if leftColumnView.frame != leftFrame { leftColumnView.frame = leftFrame }
         let rightFrame = CGRect(x: card.minX + leftW, y: bodyY, width: rightW, height: bodyH)
-        formView.frame = rightFrame
-        reviewView.frame = rightFrame
+        if formView.frame != rightFrame { formView.frame = rightFrame }
+        if reviewView.frame != rightFrame { reviewView.frame = rightFrame }
 
         panelCloseButton.placeInHead(origin: card.origin)
 
         let actionsCenterY = card.maxY - 28
         func place(_ button: KeelButton, width: CGFloat, fromLeading leading: CGFloat) {
             let height = button.controlSize.height
-            button.frame = CGRect(
+            let nextFrame = CGRect(
                 x: card.minX + leading, y: actionsCenterY - height * 0.5, width: width, height: height
             )
+            if button.frame != nextFrame { button.frame = nextFrame }
         }
         if !isReviewMode {
             var leading: CGFloat = 20
@@ -1284,12 +1425,25 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
             }
             let width = max(104, reviewButton.intrinsicContentSize.width)
             place(reviewButton, width: width, fromLeading: card.width - 20 - width)
+            lastTicketLayoutKey = TicketLayoutKey(
+                size: bounds.size,
+                isReviewMode: false,
+                showsImpactRow: showsImpactRow,
+                impactExtraHeight: impactLayout.extraHeight,
+                clearHidden: clearButton.isHidden,
+                clearTitle: clearButton.title,
+                discardHidden: discardButton.isHidden,
+                discardTitle: discardButton.title,
+                reviewHidden: reviewButton.isHidden,
+                reviewTitle: reviewButton.title
+            )
         } else {
             let confirmW = max(96, confirmButton.intrinsicContentSize.width)
             let cancelW = reviewCancelButton.intrinsicContentSize.width
             place(confirmButton, width: confirmW, fromLeading: card.width - 20 - confirmW)
             place(reviewCancelButton, width: cancelW, fromLeading: card.width - 28 - confirmW - cancelW)
-            confirmFace.frame = confirmButton.frame
+            if confirmFace.frame != confirmButton.frame { confirmFace.frame = confirmButton.frame }
+            lastTicketLayoutKey = nil
         }
         drawsWhatChanged(
             head: CGRect(x: card.minX, y: card.minY, width: card.width, height: headerH),
@@ -1325,14 +1479,15 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
     override var paintedParts: [CGRect] { [KeelLayerCard.reach(of: sheetCardFrame)] }
 
     override func paint(_ dirtyRect: CGRect) {
-        // Centered `1040 × 680` opaque Graphite sheet card (`theme.panel`, never glass per `LIQUID-GLASS-RULES.md`)
+        // Centered `1040 × 680` opaque Graphite sheet card (`theme.panel`, never glass per `LIQUID-GLASS-RULES.md`).
+        // Static hairlines paint on the card backdrop while dynamic header and footer text paint in non-overlapping
+        // strip subviews clear of every Liquid Glass control (`A138`).
         let card = sheetCardFrame
         if dirtyRect.contains(KeelLayerCard.reach(of: card).intersection(bounds)) { timesDrawnWhole += 1 }
         KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
-
-        drawHeader(in: CGRect(x: card.minX, y: card.minY, width: card.width, height: Self.headerHeight))
-        let footerH = footHeight
-        drawFooter(in: CGRect(x: card.minX, y: card.maxY - footerH, width: card.width, height: footerH))
+        theme.separator.setFill()
+        CGRect(x: card.minX, y: card.minY + Self.headerHeight - 0.5, width: card.width, height: 0.5).fill()
+        CGRect(x: card.minX, y: card.maxY - footHeight, width: card.width, height: 0.5).fill()
     }
 
     var headerTitleLeadingX: CGFloat {
@@ -1342,8 +1497,6 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
     private func drawHeader(in rect: CGRect) {
         let padX: CGFloat = 20
 
-        theme.separator.setFill()
-        CGRect(x: rect.minX, y: rect.maxY - 0.5, width: rect.width, height: 0.5).fill()
         headTips = []
 
         // Trailing `PAPER` / `LIVE` tag + `Account DU0000000`
@@ -1496,70 +1649,69 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         headTips.first { $0.rect.contains(point) }?.text ?? ""
     }
 
-    private func drawFooter(in rect: CGRect) {
+    private func drawFooterImpact(in rect: CGRect) {
         let padX: CGFloat = 20
 
-        // Top hairline separating body (`512 pt`) from footer (`112 pt`)
-        theme.separator.setFill()
-        CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 0.5).fill()
-
         // 1. Upper `56 pt`: `"If it fills"` / `"Change"` impact strip
-        if showsImpactRow {
-            let impY = rect.minY + 11
-            let capW = Self.impactTitleWidth
-            let capX = rect.minX + padX
+        guard showsImpactRow else { return }
+        let impY = rect.minY + 11
+        let capW = Self.impactTitleWidth
+        let capX = rect.minX + padX
+        KeelTypography.drawSingleLine(
+            impactTitle,
+            in: CGRect(x: capX, y: impactCells.isEmpty ? impY + 11 : impY, width: capW, height: 15),
+            font: KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false),
+            color: theme.muted,
+            alignment: .left
+        )
+
+        let cellsStartX = rect.minX + padX + capW
+        let cellsTotalW = max(0, rect.width - padX * 2 - capW)
+
+        if !impactCells.isEmpty {
+            let columns = impactLayout.columns
+            for (idx, cell) in impactCells.enumerated() where columns.indices.contains(idx) {
+                let column = columns[idx]
+                let colW = column.width
+                let cx = cellsStartX + column.x
+                theme.separator.setFill()
+                CGRect(x: cx, y: impY, width: 0.5, height: 45 + impactLayout.extraHeight).fill()
+
+                let inner = CGRect(x: cx + 9, y: impY, width: max(0, colW - 18), height: 45)
+                let valColor: NSColor
+                switch cell.tone {
+                case .up: valColor = theme.rise
+                case .down: valColor = theme.fall
+                case .neutral: valColor = cell.isLater ? theme.muted : theme.text
+                }
+                func draw(_ line: String, y: CGFloat, height: CGFloat, font: NSFont, color: NSColor) {
+                    let box = CGRect(x: inner.minX, y: inner.minY + y, width: inner.width, height: height)
+                    KeelTypography.drawSingleLine(line, in: box, font: font, color: color, alignment: .left)
+                }
+                let small = ImpactLayout.smallFont
+                for (row, line) in column.title.enumerated() {
+                    draw(line, y: CGFloat(row) * ImpactLayout.lineHeight, height: 14, font: small, color: theme.muted)
+                }
+                let valueY = 14 + impactLayout.extraTitleHeight
+                draw(cell.value, y: valueY, height: 17, font: ImpactLayout.valueFont, color: valColor)
+                for (row, line) in column.detail.enumerated() {
+                    draw(line, y: valueY + 17 + CGFloat(row) * ImpactLayout.lineHeight, height: 13, font: small, color: theme.muted)
+                }
+            }
+        } else {
+            let changes = impactChanges.map { "\($0.label) \($0.before) \u{2192} \($0.after)" }.joined(separator: " \u{00B7} ")
             KeelTypography.drawSingleLine(
-                impactTitle,
-                in: CGRect(x: capX, y: impactCells.isEmpty ? impY + 11 : impY, width: capW, height: 15),
-                font: KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false),
+                changes.isEmpty ? impactEmptyText : changes,
+                in: CGRect(x: cellsStartX, y: impY + 11, width: cellsTotalW, height: 16),
+                font: KeelTypography.systemFont(ofSize: 12, tabularDigits: true),
                 color: theme.muted,
                 alignment: .left
             )
-
-            let cellsStartX = rect.minX + padX + capW
-            let cellsTotalW = max(0, rect.width - padX * 2 - capW)
-
-            if !impactCells.isEmpty {
-                let columns = impactLayout.columns
-                for (idx, cell) in impactCells.enumerated() where columns.indices.contains(idx) {
-                    let column = columns[idx]
-                    let colW = column.width
-                    let cx = cellsStartX + column.x
-                    theme.separator.setFill()
-                    CGRect(x: cx, y: impY, width: 0.5, height: 45 + impactLayout.extraHeight).fill()
-
-                    let inner = CGRect(x: cx + 9, y: impY, width: max(0, colW - 18), height: 45)
-                    let valColor: NSColor
-                    switch cell.tone {
-                    case .up: valColor = theme.rise
-                    case .down: valColor = theme.fall
-                    case .neutral: valColor = cell.isLater ? theme.muted : theme.text
-                    }
-                    func draw(_ line: String, y: CGFloat, height: CGFloat, font: NSFont, color: NSColor) {
-                        let box = CGRect(x: inner.minX, y: inner.minY + y, width: inner.width, height: height)
-                        KeelTypography.drawSingleLine(line, in: box, font: font, color: color, alignment: .left)
-                    }
-                    let small = ImpactLayout.smallFont
-                    for (row, line) in column.title.enumerated() {
-                        draw(line, y: CGFloat(row) * ImpactLayout.lineHeight, height: 14, font: small, color: theme.muted)
-                    }
-                    let valueY = 14 + impactLayout.extraTitleHeight
-                    draw(cell.value, y: valueY, height: 17, font: ImpactLayout.valueFont, color: valColor)
-                    for (row, line) in column.detail.enumerated() {
-                        draw(line, y: valueY + 17 + CGFloat(row) * ImpactLayout.lineHeight, height: 13, font: small, color: theme.muted)
-                    }
-                }
-            } else {
-                let changes = impactChanges.map { "\($0.label) \($0.before) \u{2192} \($0.after)" }.joined(separator: " \u{00B7} ")
-                KeelTypography.drawSingleLine(
-                    changes.isEmpty ? impactEmptyText : changes,
-                    in: CGRect(x: cellsStartX, y: impY + 11, width: cellsTotalW, height: 16),
-                    font: KeelTypography.systemFont(ofSize: 12, tabularDigits: true),
-                    color: theme.muted,
-                    alignment: .left
-                )
-            }
         }
+    }
+
+    private func drawFooterSentence(in rect: CGRect) {
+        let padX: CGFloat = 20
 
         // 2. Lower `56 pt`: sentence / arming status text beside action buttons
         let actionsY = rect.maxY - 56
@@ -1756,4 +1908,24 @@ struct ImpactLayout {
 
 private extension NSEvent {
     var isRepeatedKey: Bool { type == .keyDown && isARepeat }
+}
+
+/// Transparent strip view that paints the Order Window's dynamic header or footer without dirtying the card backdrop behind form glass (`A138`).
+@MainActor
+private final class OrderStripPaintView: KeelFlippedView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var isOpaque: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(dirtyRect) }
 }

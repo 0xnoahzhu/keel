@@ -154,7 +154,9 @@ public final class KeelButton: NSView, KeelThemeable {
 
     /// Set by `KeelGlassCapsuleGroup` when the group owns the glass body, hover glow, and focus ring.
     var suppressesOwnGround = false {
-        didSet { needsDisplay = true }
+        didSet {
+            if suppressesOwnGround != oldValue { needsDisplay = true }
+        }
     }
 
     var onHoverOrPressChanged: ((Bool, Bool) -> Void)?
@@ -863,16 +865,17 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     /// Set by `KeelGlassCapsuleGroup` when the group owns the glass body, badge overlay, and focus ring.
     var suppressesOwnGround = false {
-        didSet { needsDisplay = true }
+        didSet { if suppressesOwnGround != oldValue { needsDisplay = true } }
     }
     var hidesOwnBadge = false {
         didSet {
+            guard hidesOwnBadge != oldValue else { return }
             syncOverlayVisibility()
             needsDisplay = true
         }
     }
     var hidesOwnFocusRing = false {
-        didSet { needsDisplay = true }
+        didSet { if hidesOwnFocusRing != oldValue { needsDisplay = true } }
     }
     var onHoverOrPressChanged: ((Bool, Bool) -> Void)?
     var onFocusChanged: (() -> Void)?

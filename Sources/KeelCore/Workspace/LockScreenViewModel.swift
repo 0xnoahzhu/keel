@@ -189,8 +189,12 @@ public final class LockScreenViewModel {
     private var needsSeriesUpdate = false
     private var isAskingTouchID = false
     private var lastActivity: Date?
+    private var lastActivityUptime: TimeInterval?
     private var timer: Task<Void, Never>?
     private var observerId: UUID?
+    private var seenObserverId: UUID?
+    private var isRunning = false
+    private var lastObservedScheduleKey: (isLocked: Bool, isSeen: Bool, hasPIN: Bool, timeout: AutoLockTimeoutChoice, lockout: Int)?
 
     public init(store: KeelStore) {
         self.store = store
@@ -211,33 +215,138 @@ public final class LockScreenViewModel {
     // MARK: Time
 
     /// Follows the lock and the clock until `stop()`.
+    /// Sleeps only until the next real deadline (idle-lock timeout, minute boundary on a visible lock screen, or lockout tick).
     public func start() {
-        guard timer == nil else { return }
-        observerId = store.addObserver { [weak self] in
-            guard let self, self.store.isLocked != (self.series != nil) || self.hasBarsToKeep else { return }
-            Task { await self.updateSeries() }
+        guard !isRunning else { return }
+        isRunning = true
+        observerId = store.addObserver(isVisible: { true }, restsWithMainWindow: false) { [weak self] in
+            guard let self else { return }
+            let wantsSeries = self.store.isLocked && self.store.isMainWindowSeen
+            if (wantsSeries && (self.series == nil || self.series?.symbol != self.state?.activeSymbol || self.hasBarsToKeep))
+                || (!self.store.isLocked && self.series != nil) {
+                Task { await self.updateSeries() }
+            }
+            let key = self.currentScheduleKey()
+            let prev = self.lastObservedScheduleKey
+            if prev.map({ $0 != key }) ?? true {
+                // Unlocking or setting an initial PIN resets LockManager.lastActivityAt; keep the idle deadline in sync.
+                if (prev?.isLocked == true && !key.isLocked) || (prev?.hasPIN == false && key.hasPIN) {
+                    self.lastActivityUptime = self.store.clock.uptime
+                }
+                self.lastObservedScheduleKey = key
+                self.rescheduleTimer(immediateTickIfVisibleLock: key.isLocked && key.isSeen)
+            }
         }
+        seenObserverId = store.addMainWindowSeenObserver { [weak self] isSeen in
+            self?.mainWindowSeenChanged(isSeen)
+        }
+        lastActivityUptime = store.clock.uptime
+        lastObservedScheduleKey = currentScheduleKey()
+        rescheduleTimer(immediateTickIfVisibleLock: store.isLocked && store.isMainWindowSeen)
+    }
+
+    public func stop() async {
+        isRunning = false
+        timer?.cancel()
+        timer = nil
+        lastObservedScheduleKey = nil
+        observerId.map(store.removeObserver)
+        observerId = nil
+        seenObserverId.map(store.removeMainWindowSeenObserver)
+        seenObserverId = nil
+        releaseSeries()
+    }
+
+    /// Reacts synchronously when the main window hides or returns into sight so the lock screen's very first frame
+    /// shows fresh clock, lockout countdown, and kept candles immediately (`A138`).
+    private func mainWindowSeenChanged(_ isSeen: Bool) {
+        let key = currentScheduleKey()
+        lastObservedScheduleKey = key
+        guard store.isLocked else {
+            rescheduleTimer(immediateTickIfVisibleLock: false)
+            return
+        }
+        if isSeen {
+            if series != nil, series?.symbol == state?.activeSymbol {
+                needSeries()
+            } else {
+                Task { await self.updateSeries() }
+            }
+            onChange?()
+            rescheduleTimer(immediateTickIfVisibleLock: true)
+        } else {
+            // Release live broker subscriptions while hidden, but keep `series` and its cached bars in memory for instant return.
+            store.market.release(.lockScreen)
+            timer?.cancel()
+            timer = nil
+        }
+    }
+
+    private var liveRemainingLockoutSeconds: Int {
+        guard let until = state?.lockoutUntil else { return 0 }
+        return max(0, Int(ceil(until.timeIntervalSince(store.clock.now))))
+    }
+
+    private func currentScheduleKey() -> (isLocked: Bool, isSeen: Bool, hasPIN: Bool, timeout: AutoLockTimeoutChoice, lockout: Int) {
+        (
+            isLocked: store.isLocked,
+            isSeen: store.isMainWindowSeen,
+            hasPIN: state?.hasPIN ?? false,
+            timeout: state?.autoLockTimeout ?? store.settings.autoLockTimeout,
+            lockout: liveRemainingLockoutSeconds
+        )
+    }
+
+    /// Computes when the lock timer genuinely needs to wake next, or `nil` when nothing is moving.
+    private func nextWakeDelay() -> Duration? {
+        if store.isLocked {
+            // While locked and hidden/occluded, nothing on screen needs a clock tick or chart poll.
+            guard store.isMainWindowSeen else { return nil }
+            if liveRemainingLockoutSeconds > 0 {
+                return .seconds(1)
+            }
+            let nowEpoch = store.clock.now.timeIntervalSince1970
+            let secondsIntoMinute = Int(floor(nowEpoch)) % 60
+            let waitSecs = max(1, 60 - (secondsIntoMinute < 0 ? secondsIntoMinute + 60 : secondsIntoMinute))
+            return .seconds(waitSecs)
+        }
+        guard let s = state, s.hasPIN, let timeoutSecs = s.autoLockTimeout.durationSeconds else {
+            return nil
+        }
+        let elapsed = lastActivityUptime.map { max(0, store.clock.uptime - $0) } ?? 0
+        let remaining = max(1.0, timeoutSecs - elapsed)
+        return .seconds(remaining)
+    }
+
+    private func rescheduleTimer(immediateTickIfVisibleLock: Bool) {
+        timer?.cancel()
+        timer = nil
+        guard isRunning else { return }
         let clock = store.clock
         timer = Task { [weak self] in
-            while !Task.isCancelled {
+            if immediateTickIfVisibleLock {
                 guard await self?.tick() != nil else { return }
-                try? await clock.sleep(for: .seconds(1))
+            }
+            while !Task.isCancelled {
+                guard let self else { return }
+                guard let delay = self.nextWakeDelay() else { return }
+                do {
+                    try await clock.sleep(for: delay)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                await self.tick()
             }
         }
     }
 
-    public func stop() async {
-        timer?.cancel()
-        timer = nil
-        observerId.map(store.removeObserver)
-        observerId = nil
-        releaseSeries()
-    }
-
-    /// Once a second: the time, the wait after wrong PINs, the idle lock, and the candles.
+    /// Checks the clock, lockout countdown, idle auto-lock, and lock-screen candles when due.
     public func tick() async {
         await store.updateLock { try await $0.state() }
-        await updateSeries()
+        if store.isLocked && store.isMainWindowSeen {
+            await updateSeries()
+        }
     }
 
     /// A key press or a movement of the pointer in the open app: the idle time starts again.
@@ -245,9 +354,13 @@ public final class LockScreenViewModel {
         let now = store.clock.now
         if let lastActivity, (0..<1).contains(now.timeIntervalSince(lastActivity)) { return }
         lastActivity = now
+        lastActivityUptime = store.clock.uptime
         await store.updateLock { lock in
             try await lock.recordUserActivity()
             return try await lock.state()
+        }
+        if isRunning, !store.isLocked {
+            rescheduleTimer(immediateTickIfVisibleLock: false)
         }
     }
 
@@ -271,7 +384,13 @@ public final class LockScreenViewModel {
 
     public var cells: [LockPinCellState] { state?.cells ?? [] }
     /// True while the places take nothing: during the wait, and while Touch ID asks.
-    public var areCellsInert: Bool { state?.areCellsInert ?? true }
+    public var areCellsInert: Bool {
+        guard let state else { return true }
+        if state.lockoutUntil != nil, liveRemainingLockoutSeconds == 0 {
+            return state.isAuthenticatingBiometrics || isAskingTouchID || state.isPINUnreadable
+        }
+        return state.areCellsInert
+    }
     /// True after a wrong PIN until `endShake()` or the next character.
     public var isShaking: Bool { state?.isShaking ?? false }
     public var cellsLabel: String { text("message.prompt") }
@@ -284,12 +403,20 @@ public final class LockScreenViewModel {
         await change { try await $0.clearShakeAnimation() }
     }
 
-    /// The one line under the places.
+    /// The one line under the places (evaluates lockout countdown live against `store.clock.now` for fresh first frames).
     public var message: LockMessageLine {
         let message = state?.message ?? .prompt
         let line: String
+        var tone = message.tone
         switch message {
-        case .lockout(let seconds): line = text("message.lockout", ["t": LockMessage.formatCountdown(seconds)])
+        case .lockout:
+            let remaining = liveRemainingLockoutSeconds
+            if remaining > 0 {
+                line = text("message.lockout", ["t": LockMessage.formatCountdown(remaining)])
+            } else {
+                line = text("message.prompt")
+                tone = LockMessage.prompt.tone
+            }
         case .incorrectPIN: line = text("message.incorrect")
         case .capsLockOn: line = text("message.capsLock")
         case .spacesNotAllowed: line = text("message.spaces")
@@ -298,7 +425,7 @@ public final class LockScreenViewModel {
         case .unreadable: line = text("message.unreadable")
         case .notReset: line = text("message.notReset")
         }
-        return LockMessageLine(text: line, tone: message.tone)
+        return LockMessageLine(text: line, tone: tone)
     }
 
     /// Every key while Keel is locked. Characters go to the places wherever the keyboard focus is.
@@ -489,10 +616,15 @@ public final class LockScreenViewModel {
         isUpdatingSeries = false
     }
 
-    /// Needs the candles of the chosen stock while Keel is locked, and gives them back when it is not.
+    /// Needs the candles of the chosen stock while Keel is locked and visible; pauses live broker needs when covered
+    /// while preserving `series` in memory so returning into sight draws immediately (`A138`).
     private func matchSeriesToLock() async {
-        guard let wanted = store.isLocked ? state?.activeSymbol : nil else {
+        guard store.isLocked, let wanted = state?.activeSymbol else {
             releaseSeries()
+            return
+        }
+        guard store.isMainWindowSeen else {
+            store.market.release(.lockScreen)
             return
         }
         if series?.symbol != wanted {
@@ -502,6 +634,8 @@ public final class LockScreenViewModel {
             series = Series(symbol: wanted, contract: store.lockStockContract(forSymbol: wanted), keptBars: kept?.bars ?? [])
             needSeries()
             onChange?()
+        } else {
+            needSeries()
         }
         askAgainAfterRefusal()
         await keepBars()

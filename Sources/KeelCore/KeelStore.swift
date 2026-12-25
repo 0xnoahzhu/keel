@@ -431,7 +431,9 @@ public final class KeelStore {
 
     // Appearance & Simulate visual flags (`GLASS-KIT.md` §3 & §6)
     public var systemIsLightAppearance: Bool = false {
-        didSet { bumpVersion() }
+        didSet {
+            if systemIsLightAppearance != oldValue { bumpVersion() }
+        }
     }
     public private(set) var glassLevel: LiquidGlassLevel = .default
     public private(set) var reduceTransparency: Bool = false
@@ -512,12 +514,24 @@ public final class KeelStore {
     /// Unmet suggested symbols asked of the broker layer once (`PLAN.md` A130).
     internal var suggestedSymbolCache = SuggestedSymbolCache()
     public private(set) var liveQuotesByContractId: [String: Quote] = [:]
-    public private(set) var liveDepthByContractId: [String: OrderBookSnapshot] = [:]
-    public private(set) var livePrintsByContractId: [String: [TradePrint]] = [:]
-    public private(set) var liveGreeksByContractId: [String: OptionGreeks] = [:]
     public private(set) var liveBarsBySeries: [AlertBarSeriesKey: [Bar]] = [:]
     public private(set) var liveHeadlines: [NewsHeadline] = []
     public private(set) var liveBulletins: [ExchangeBulletin] = []
+
+    // Cache caps & hysteresis thresholds (`A138`)
+    private static let liveQuotesCacheCap = 2_000
+    private static let contractsCacheCap = 4_000
+    private static let liveBarsCacheCap = 80
+    private static let fastMoveWindowsCacheCap = 2_000
+
+    private var nextQuotesPruneAt = liveQuotesCacheCap
+    private var nextContractsPruneAt = contractsCacheCap
+    private var nextBarsPruneAt = liveBarsCacheCap
+    private var nextFastMovePruneAt = fastMoveWindowsCacheCap
+    internal private(set) var pinnedSetBuildCount = 0
+
+    private var mainWindowSeenObservers: [UUID: @MainActor (Bool) -> Void] = [:]
+    private var mainWindowSeenObserverOrder: [UUID] = []
 
     // Watchlists, Alerts & Notifications
     public private(set) var watchlists: [WatchlistSet] = []
@@ -991,12 +1005,13 @@ public final class KeelStore {
         contractsById = [:]
         equityAndIndexContractIdsBySymbol = [:]
         liveQuotesByContractId = [:]
-        liveDepthByContractId = [:]
-        livePrintsByContractId = [:]
-        liveGreeksByContractId = [:]
         liveBarsBySeries = [:]
         liveHeadlines = []
         liveBulletins = []
+        nextQuotesPruneAt = Self.liveQuotesCacheCap
+        nextContractsPruneAt = Self.contractsCacheCap
+        nextBarsPruneAt = Self.liveBarsCacheCap
+        nextFastMovePruneAt = Self.fastMoveWindowsCacheCap
 
         _ = replayEngine.returnToLive()
         replayEngine.source = nil
@@ -1145,6 +1160,21 @@ public final class KeelStore {
     public func removeObserver(_ id: UUID) {
         if observers.removeValue(forKey: id) != nil {
             observerOrder.removeAll { $0 == id }
+        }
+    }
+
+    /// Registers a synchronous callback notified whenever `isMainWindowSeen` transitions (`A138`).
+    @discardableResult
+    public func addMainWindowSeenObserver(_ observer: @escaping @MainActor (Bool) -> Void) -> UUID {
+        let id = UUID()
+        mainWindowSeenObserverOrder.append(id)
+        mainWindowSeenObservers[id] = observer
+        return id
+    }
+
+    public func removeMainWindowSeenObserver(_ id: UUID) {
+        if mainWindowSeenObservers.removeValue(forKey: id) != nil {
+            mainWindowSeenObserverOrder.removeAll { $0 == id }
         }
     }
 
@@ -1470,6 +1500,7 @@ public final class KeelStore {
 
         heldReturn.end()
         // Close transient menus on command invocation.
+        let closedMenu = overlays.openMenuId != nil || overlays.contextMenu != nil
         overlays.openMenuId = nil
         overlays.contextMenu = nil
 
@@ -1493,20 +1524,26 @@ public final class KeelStore {
         // Keel
         case .about:
             openAuxiliaryWindow("settings.about")
+            return true
         case .settings:
             openSettings(pane: .general)
+            return true
         case .lock:
             return await lockWorkspace()
 
         // File
         case .search:
             togglePopover("palette")
+            return true
         case .addSymbol:
             togglePopover("watchlist.add")
+            return true
         case .newList:
             openSheet("watchlist.lists", argument: "new")
+            if !isReviewBeingSent { return true }
         case .manageLists:
             openSheet("watchlist.lists")
+            if !isReviewBeingSent { return true }
         case .popOut:
             return await popOutChartsSet()
 
@@ -1520,41 +1557,63 @@ public final class KeelStore {
                 await effects.pasteboard.copyText(text)
             }
         case .find:
-            if findOnPage?() != true { togglePopover("palette") }
+            if findOnPage?() != true {
+                togglePopover("palette")
+                return true
+            }
 
         // View
         case .portfolio:
+            let willChange = navigation.page != .portfolio
             await navigate(to: .portfolio)
+            if willChange { return true }
         case .trade:
+            let hasSymbol = !navigation.activeSymbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             await selectSymbol(navigation.activeSymbol, page: .trade, tradeSubView: .chart)
+            if hasSymbol { return true }
         case .charts:
+            let willChange = navigation.page != .charts
             await navigate(to: .charts)
+            if willChange { return true }
         case .history:
+            let willChange = navigation.page != .history
             await navigate(to: .history)
+            if willChange { return true }
         case .notifications:
+            let willChange = navigation.page != .notifications
             await navigate(to: .notifications)
+            if willChange { return true }
         case .asList:
             setDisplayMode(.list)
+            if !closedMenu { return true }
         case .asGallery:
             setDisplayMode(.gallery)
+            if !closedMenu { return true }
         case .quickLook:
             toggleQuickLook()
         case .sidebar:
             await setSidebarVisible(!isSidebarVisible)
+            return true
         case .strip:
-            await log.attempt("set show market strip") { try await setShowMarketStrip(!settings.showMarketStrip) }
+            if (await log.attempt("set show market strip") { try await setShowMarketStrip(!settings.showMarketStrip) }) != nil {
+                return true
+            }
         case .themeAuto:
-            await log.attempt("set theme") { try await setTheme(.auto) }
+            if (await log.attempt("set theme") { try await setTheme(.auto) }) != nil { return true }
         case .themeLight:
-            await log.attempt("set theme") { try await setTheme(.light) }
+            if (await log.attempt("set theme") { try await setTheme(.light) }) != nil { return true }
         case .themeDark:
-            await log.attempt("set theme") { try await setTheme(.dark) }
+            if (await log.attempt("set theme") { try await setTheme(.dark) }) != nil { return true }
         case .switchTheme:
-            await log.attempt("set theme") { try await setTheme(isResolvedLightAppearance ? .dark : .light) }
+            if (await log.attempt("set theme") { try await setTheme(isResolvedLightAppearance ? .dark : .light) }) != nil {
+                return true
+            }
         case .vap:
             await setVolumeProfileVisible(!settings.showVolumeProfile)
+            return true
         case .ma:
             await setMovingAveragesVisible(!settings.showMovingAverages)
+            return true
         case .hollow:
             let nextStyle: CandleStyleChoice = (settings.candleStyle == .hollowRising) ? .allFilled : .hollowRising
             if let updated = (await log.attempt("set candle style") { try await settingsStore.setCandleStyle(nextStyle) }) {
@@ -1563,8 +1622,10 @@ public final class KeelStore {
             }
         case .details:
             await setTradeDetailsVisible(!settings.showTradeDetails)
+            return true
         case .timeline:
             await setReplayTimelineCollapsed(!replayEngine.isCollapsed)
+            return true
         case .toolbar:
             isToolbarVisible.toggle()
 
@@ -1581,7 +1642,9 @@ public final class KeelStore {
         case .cancelAll:
             return askCancelAllOrders()
         case .chain:
+            let hasSymbol = !effectiveTradeSymbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             await selectSymbol(effectiveTradeSymbol, page: .trade, tradeSubView: .optionChain)
+            if hasSymbol { return true }
         case .book:
             await selectSymbol(effectiveTradeSymbol, page: .trade, tradeSubView: .chart)
             setDisplayMode(.list, for: .trade)
@@ -1597,14 +1660,19 @@ public final class KeelStore {
             isWhatIfOpen = !isShown
         case .alert:
             openSheet("alertwin", argument: effectiveTradeSymbol)
+            if !isReviewBeingSent { return true }
         case .replayDay:
             togglePopover("timeline.calendar")
+            return true
         case .prevDay:
-            stepReplayDay(-1)
+            _ = stepReplayDay(-1)
+            return true
         case .nextDay:
-            stepReplayDay(1)
+            _ = stepReplayDay(1)
+            return true
         case .today:
-            returnToLive()
+            _ = returnToLive()
+            return true
         case .reconnect:
             await reconnectNow()
 
@@ -1613,6 +1681,7 @@ public final class KeelStore {
             overlays.auxiliaryWindow = nil
         case .shortcuts:
             openAuxiliaryWindow("settings.shortcuts")
+            return true
         case .noteProblem:
             openProblemSheet()
         case .makeCard:
@@ -1647,10 +1716,12 @@ public final class KeelStore {
             await setSimulatedReadOnly(!isReadOnlyAPI)
         case .hold:
             await setHoldPrices(!holdPrices)
+            return true
         case .tick:
             await stepSimulatedTick()
         case .reset:
             await resetSimulationToCanonicalMoment()
+            return true
 
         // AppKit's own commands, the text commands (the field that is edited has them), a submenu, and what has no design.
         case .hide, .hideOthers, .showAll, .quit, .closeWindow, .fullScreen, .minimize, .zoom,
@@ -1824,26 +1895,29 @@ public final class KeelStore {
         case .cancelledAlert:
             overlays.confirmationAlert = nil
         case .blockedByLock, .none:
-            break
+            return outcome
         case .cancelledOrderReview:
             // The order is on its way: the review stays until IBKR has answered, as Cancel does.
-            guard !isReviewBeingSent else { break }
+            guard !isReviewBeingSent else { return outcome }
             if trading.review != nil {
                 cancelReview()
-            } else {
-                isOrderReviewOpen = false
-                if activeOrderDraft != nil {
-                    overlays.sheet = SheetOverlay(id: "orderWindow")
-                } else if overlays.sheet?.id == "review" {
-                    overlays.sheet = nil
-                }
+                return outcome
+            }
+            isOrderReviewOpen = false
+            if activeOrderDraft != nil {
+                overlays.sheet = SheetOverlay(id: "orderWindow")
+            } else if overlays.sheet?.id == "review" {
+                overlays.sheet = nil
             }
         case .closedSheet(let sheetId):
             if watchlistUIState.manageRenamingListId != nil {
                 // A name that is being edited in Manage Lists goes first; the sheet stays.
+                let wasFocused = overlays.isTextInputFocused
                 cancelManageListsRename()
+                if wasFocused { return outcome }
             } else if sheetId == "orderWindow" {
                 closeOrderWindowParkingDraft()
+                return outcome
             } else {
                 overlays.sheet = nil
             }
@@ -1853,15 +1927,18 @@ public final class KeelStore {
             overlays.isTextInputFocused = false
         case .clearedTransientTool:
             // The chart of Trade forgets its tool, its drag or its pinned candle, and with it the mark.
-            if overlays.activeTransientToolId != "trade.chart" || !handleTradeChartEscape() {
-                overlays.activeTransientToolId = nil
+            if overlays.activeTransientToolId == "trade.chart" && handleTradeChartEscape() {
+                return outcome
             }
+            overlays.activeTransientToolId = nil
         case .stoppedReplayPlayback:
             pauseReplayPlayback()
+            return outcome
         case .closedPeekMoreMenu:
             overlays.isPeekMoreMenuOpen = false
         case .closedPeekPanel:
             closeQuickLook()
+            return outcome
         case .clearedSelection:
             selection = nil
             multiSelectedPositionIds.removeAll()
@@ -2468,10 +2545,13 @@ public final class KeelStore {
 
     public func pauseReplayPlayback() {
         let act = LoggedAct(log, "pause-replay-playback"); defer { act.end() }
+        let wasPlaying = replayPlaybackTask != nil || replayEngine.isPlaying
         replayPlaybackTask?.cancel()
         replayPlaybackTask = nil
-        _ = replayEngine.pause()
-        bumpVersion()
+        let paused = replayEngine.pause()
+        if wasPlaying || paused {
+            bumpVersion()
+        }
     }
 
     private func restartReplayTimerLoop() {
@@ -3538,6 +3618,7 @@ public final class KeelStore {
                 }
             }
             liveCompletedOrders = completed
+            pruneOrdersCameAt()
             alertWatch.haveOrdersCome = true
             ordersCame()
             for order in open + completed.map(\.order) { orderThreads.statusCame(order) }
@@ -3664,6 +3745,7 @@ public final class KeelStore {
                 return
             }
             liveQuotesByContractId[contractId] = quote
+            if liveQuotesByContractId.count > nextQuotesPruneAt { pruneStaleMarketCaches() }
             if quote.hasPrice { priceCame() }
             alertWatch.contractsWithLiveQuote.insert(contractId)
             alertWatch.contractsBeforeOutage.remove(contractId)
@@ -3684,18 +3766,8 @@ public final class KeelStore {
                 return
             }
 
-        case .depthUpdated(let contractId, let book):
-            liveDepthByContractId[contractId] = book
-            recordCollectedNumberChange()
-            return
-
-        case .tradePrint(let contractId, let print):
-            var list = livePrintsByContractId[contractId] ?? []
-            list.insert(print, at: 0)
-            if list.count > 200 {
-                list.removeLast(list.count - 200)
-            }
-            livePrintsByContractId[contractId] = list
+        case .depthUpdated, .tradePrint:
+            // Depth books and tape prints live in `MarketHub`; `KeelStore` only coalesces the tick notification (`A138`).
             recordCollectedNumberChange()
             return
 
@@ -3713,8 +3785,12 @@ public final class KeelStore {
                 bars[lastIdx] = bar
             } else {
                 bars.append(bar)
+                if bars.count > 4_000 {
+                    bars.removeFirst(bars.count - 4_000)
+                }
             }
             liveBarsBySeries[key] = bars
+            if liveBarsBySeries.count > nextBarsPruneAt { pruneStaleMarketCaches() }
             let sounded = await runLiveAlertEvaluation(onlySymbol: contract.symbol)
             if !sounded {
                 recordCollectedNumberChange()
@@ -3723,7 +3799,6 @@ public final class KeelStore {
 
         case .optionGreeksUpdated(let contract, let greeks):
             registerContract(contract)
-            liveGreeksByContractId[contract.id] = greeks
             if let idx = livePositions.firstIndex(where: { $0.contract.id == contract.id }) {
                 let old = livePositions[idx]
                 if let updated = (log.attempt("build position") { try Position(
@@ -3802,15 +3877,23 @@ public final class KeelStore {
         bars: [AlertBarSeriesKey: [Bar]]? = nil,
         alsoSeen: Set<String> = []
     ) -> AlertMarketSnapshot {
-        let liveQuotes = liveQuotesByContractId.filter { alertWatch.contractsWithLiveQuote.contains($0.key) || alsoSeen.contains($0.key) }
+        var liveQuotes: [String: Quote] = [:]
         var quotesBySym: [String: Quote] = [:]
         if !onlyAccount {
             if let onlySymbol {
+                for (cid, q) in liveQuotesByContractId where q.symbol == onlySymbol
+                    && (alertWatch.contractsWithLiveQuote.contains(cid) || alsoSeen.contains(cid)) {
+                    liveQuotes[cid] = q
+                }
                 if let cid = equityAndIndexContractIdsBySymbol[onlySymbol],
                    let q = liveQuotes[cid] {
                     quotesBySym[onlySymbol] = q
                 }
             } else {
+                liveQuotes.reserveCapacity(liveQuotesByContractId.count)
+                for (cid, q) in liveQuotesByContractId where alertWatch.contractsWithLiveQuote.contains(cid) || alsoSeen.contains(cid) {
+                    liveQuotes[cid] = q
+                }
                 for (sym, cid) in equityAndIndexContractIdsBySymbol {
                     if let q = liveQuotes[cid] {
                         quotesBySym[sym] = q
@@ -3906,6 +3989,9 @@ public final class KeelStore {
                 : (changedQuote.last ?? changedQuote.midpoint)
             cidWin.record(price: price, timestamp: clock.now, feedKind: changedQuote.feedKind)
             alertEngineState.fastMoveWindows[changedContractId] = cidWin
+            if alertEngineState.fastMoveWindows.count > nextFastMovePruneAt {
+                pruneFastMoveWindows()
+            }
         }
 
         guard !alertEngineState.rules.isEmpty else { return false }
@@ -4051,7 +4137,9 @@ public final class KeelStore {
                 )
             )
         }
-        await refreshNotificationsAndUndoState()
+        if isInKeel {
+            await refreshNotificationsAndUndoState()
+        }
         tellOfEntry(item, orderId: orderId, isKept: isInKeel)
     }
 
@@ -4153,10 +4241,179 @@ public final class KeelStore {
         if contract.kind != .option {
             equityAndIndexContractIdsBySymbol[contract.symbol] = contract.id
         }
+        if contractsById.count > nextContractsPruneAt {
+            pruneStaleMarketCaches()
+        }
+    }
+
+    /// Contract IDs and symbols currently pinned by positions, working orders, watchlists, market strip,
+    /// active surfaces in `MarketHub` (Peek, option chain, scanner, Charts tiles/pop-outs, lock screen),
+    /// alerts, or drafts (`A138`).
+    private func pinnedContractIdsAndSymbols() -> (contractIds: Set<String>, symbols: Set<String>) {
+        pinnedSetBuildCount += 1
+        let hubPinned = market.activePinnedContractIdsAndSymbols()
+        var cids = hubPinned.contractIds
+        var syms = hubPinned.symbols
+        syms.insert(navigation.activeSymbol)
+
+        for pos in livePositions {
+            cids.insert(pos.contract.id)
+            syms.insert(pos.contract.symbol)
+        }
+        for ord in liveOpenOrders {
+            cids.insert(ord.contract.id)
+            syms.insert(ord.contract.symbol)
+        }
+        for list in watchlists {
+            syms.formUnion(list.symbols)
+        }
+        syms.formUnion(settings.marketStripSymbols)
+
+        // Open Peek selection/target, Charts sets (main + pop-outs), lock screen symbols, and active drafts/orders.
+        if overlays.isPeekOpen {
+            switch selection {
+            case .symbol(let sym), .index(let sym):
+                syms.insert(sym)
+            case .position(let id):
+                if let pos = livePositions.first(where: { $0.id == id }) {
+                    cids.insert(pos.contract.id)
+                    syms.insert(pos.contract.symbol)
+                }
+            case .order(let id):
+                if let ord = liveOpenOrders.first(where: { $0.id == id }) {
+                    cids.insert(ord.contract.id)
+                    syms.insert(ord.contract.symbol)
+                }
+            default:
+                break
+            }
+        }
+        if let selectedTileSym = chartsGridState.selectedTileSymbol {
+            syms.insert(selectedTileSym)
+        }
+        let activeChartSetIds = Set([chartsGridState.activeSetId] + chartsGridState.poppedOutWindows.map(\.setId))
+        for list in watchlists where activeChartSetIds.contains(list.id) {
+            syms.formUnion(list.symbols)
+        }
+        if let lockSym = lockState?.activeSymbol {
+            syms.insert(lockSym)
+        }
+        if let lockSnap = lockSymbols {
+            syms.insert(lockSnap.activeSymbol)
+            for entry in lockSnap.builtInSymbols { syms.insert(entry.symbol) }
+            for entry in lockSnap.userSymbols { syms.insert(entry.symbol) }
+        }
+        if let draft = activeOrderDraft {
+            cids.insert(draft.contract.id)
+            syms.insert(draft.contract.symbol)
+        }
+        if let changing = orderInChange {
+            cids.insert(changing.contract.id)
+            syms.insert(changing.contract.symbol)
+        }
+        for parked in parkedOrderDraftsByKey.values {
+            cids.insert(parked.contract.id)
+            syms.insert(parked.contract.symbol)
+        }
+        for rule in alertEngineState.rules where rule.isEnabled {
+            if let cid = rule.subject.contract?.id { cids.insert(cid) }
+            if let sym = rule.subject.underlyingSymbol { syms.insert(sym) }
+        }
+        for sym in syms {
+            if let cid = equityAndIndexContractIdsBySymbol[sym] { cids.insert(cid) }
+        }
+        return (cids, syms)
+    }
+
+    private func pruneOrdersCameAt() {
+        guard ordersCameAt.count > 100 else { return }
+        let openIds = Set(liveOpenOrders.map(\.id))
+        for id in Array(ordersCameAt.keys) where !openIds.contains(id) {
+            ordersCameAt.removeValue(forKey: id)
+        }
+    }
+
+    private func pruneFastMoveWindows() {
+        let cap = Self.fastMoveWindowsCacheCap
+        guard alertEngineState.fastMoveWindows.count > cap else {
+            nextFastMovePruneAt = cap
+            return
+        }
+        let pinned = pinnedContractIdsAndSymbols()
+        let evictable = alertEngineState.fastMoveWindows
+            .filter { !pinned.contractIds.contains($0.key) && !pinned.symbols.contains($0.key) }
+            .sorted { ($0.value.samples.last?.timestamp ?? .distantPast) < ($1.value.samples.last?.timestamp ?? .distantPast) }
+        let excess = alertEngineState.fastMoveWindows.count - (cap * 3 / 4)
+        for (key, _) in evictable.prefix(max(0, excess)) {
+            alertEngineState.fastMoveWindows.removeValue(forKey: key)
+        }
+        nextFastMovePruneAt = max(cap, alertEngineState.fastMoveWindows.count + max(1, cap / 4))
+    }
+
+    /// Keeps in-memory market caches bounded over long sessions while never dropping pinned active/held/watched/alerted contracts
+    /// and advancing each map's prune threshold by a quarter of its cap so pinned bursts stay off the hot path (`A138`).
+    private func pruneStaleMarketCaches() {
+        let pinned = pinnedContractIdsAndSymbols()
+
+        func trim<V>(_ map: inout [String: V], cap: Int, isPinned: (String, V) -> Bool, timestamp: (V) -> Date?) -> Int {
+            guard map.count > cap else { return cap }
+            let target = cap * 3 / 4
+            let evictable = map.keys
+                .filter { key in
+                    guard let value = map[key] else { return false }
+                    return !isPinned(key, value)
+                }
+                .sorted { (map[$0].flatMap(timestamp) ?? .distantPast) < (map[$1].flatMap(timestamp) ?? .distantPast) }
+            let removeCount = map.count - target
+            for key in evictable.prefix(max(0, removeCount)) {
+                map.removeValue(forKey: key)
+            }
+            return max(cap, map.count + max(1, cap / 4))
+        }
+
+        nextQuotesPruneAt = trim(
+            &liveQuotesByContractId,
+            cap: Self.liveQuotesCacheCap,
+            isPinned: { cid, quote in pinned.contractIds.contains(cid) || pinned.symbols.contains(quote.symbol) },
+            timestamp: { $0.lastTradeTimestamp }
+        )
+
+        if liveBarsBySeries.count > Self.liveBarsCacheCap {
+            let target = Self.liveBarsCacheCap * 3 / 4
+            for key in Array(liveBarsBySeries.keys) where alertBarFeeds[key] == nil {
+                liveBarsBySeries.removeValue(forKey: key)
+                if liveBarsBySeries.count <= target { break }
+            }
+            nextBarsPruneAt = max(Self.liveBarsCacheCap, liveBarsBySeries.count + max(1, Self.liveBarsCacheCap / 4))
+        } else {
+            nextBarsPruneAt = Self.liveBarsCacheCap
+        }
+
+        if contractsById.count > Self.contractsCacheCap {
+            let target = Self.contractsCacheCap * 3 / 4
+            let keepCids = pinned.contractIds.union(liveQuotesByContractId.keys)
+            for cid in Array(contractsById.keys) {
+                if keepCids.contains(cid) { continue }
+                if let c = contractsById[cid], pinned.symbols.contains(c.symbol) { continue }
+                if let removed = contractsById.removeValue(forKey: cid),
+                   equityAndIndexContractIdsBySymbol[removed.symbol] == cid,
+                   !pinned.symbols.contains(removed.symbol) {
+                    equityAndIndexContractIdsBySymbol.removeValue(forKey: removed.symbol)
+                }
+                if contractsById.count <= target { break }
+            }
+            nextContractsPruneAt = max(Self.contractsCacheCap, contractsById.count + max(1, Self.contractsCacheCap / 4))
+        } else {
+            nextContractsPruneAt = Self.contractsCacheCap
+        }
     }
 
     private func upsertOpenOrder(_ order: Order) {
-        if order.status.isTerminal { noticeDesk.ended = noticeDesk.ended.suffix(19) + [order] }
+        if order.status.isTerminal {
+            noticeDesk.ended = noticeDesk.ended.suffix(19) + [order]
+            ordersCameAt.removeValue(forKey: order.id)
+        }
+        if ordersCameAt.count > 100 { pruneOrdersCameAt() }
         if let idx = liveOpenOrders.firstIndex(where: { $0.id == order.id }) {
             if order.status.isTerminal {
                 liveOpenOrders.remove(at: idx)
@@ -4255,7 +4512,6 @@ public final class KeelStore {
     /// For what Keel tells: a message of the broker that brings a word with it calls the surfaces once, not twice.
     func bumpVersionOncePerMessage() {
         guard isProcessingBrokerEvent else { return bumpVersion() }
-        stateVersion &+= 1
         owesShowing = true
     }
 
@@ -4334,6 +4590,9 @@ public final class KeelStore {
         guard isSeen != isMainWindowSeen else { return }
         isMainWindowSeen = isSeen
         market.repeatScans()
+        for id in mainWindowSeenObserverOrder {
+            mainWindowSeenObservers[id]?(isSeen)
+        }
         if isSeen { refreshNewlyVisibleObservers() }
     }
 
@@ -5209,6 +5468,27 @@ public final class KeelStore {
     private func adoptLockState(_ updated: LockState) async {
         guard updated != lockState, !isResettingKeel else { return }
         let wasLocked = isLocked
+        if !wasLocked && !updated.isLocked, let prev = lockState {
+            // While unlocked, only clockDisplay rolling over on the hidden lock screen must not wake observers.
+            let prevWithoutClock = LockState(
+                isLocked: prev.isLocked, hasPIN: prev.hasPIN, lockReason: prev.lockReason,
+                typedPinCount: prev.typedPinCount, cells: prev.cells, areCellsInert: prev.areCellsInert,
+                isShaking: prev.isShaking, failedAttempts: prev.failedAttempts,
+                remainingLockoutSeconds: prev.remainingLockoutSeconds, lockoutUntil: prev.lockoutUntil,
+                isCapsLockOn: prev.isCapsLockOn, message: prev.message, showTouchIDButton: prev.showTouchIDButton,
+                isTouchIDEnabled: prev.isTouchIDEnabled, isAuthenticatingBiometrics: prev.isAuthenticatingBiometrics,
+                focusedControl: prev.focusedControl, activeSymbol: prev.activeSymbol,
+                activeSymbolName: prev.activeSymbolName, isPickerMenuOpen: prev.isPickerMenuOpen,
+                highlightedPickerIndex: prev.highlightedPickerIndex, pickerItems: prev.pickerItems,
+                resetDialog: prev.resetDialog, clockDisplay: updated.clockDisplay,
+                unlockMethod: prev.unlockMethod, autoLockTimeout: prev.autoLockTimeout,
+                lockSoundEnabled: prev.lockSoundEnabled, isPINUnreadable: prev.isPINUnreadable
+            )
+            if prevWithoutClock == updated {
+                lockState = updated
+                return
+            }
+        }
         lockState = updated
         if wasLocked && !updated.isLocked {
             await completeWorkspaceUnlock()
@@ -5602,7 +5882,7 @@ public final class KeelStore {
     private func persistWorkspaceLayoutIfModified() async {
         await layoutWrite?.value
         let record = currentWorkspaceLayoutRecord()
-        let layoutExists = FileManager.default.fileExists(atPath: diskStore.layoutFileURL.path(percentEncoded: false))
+        let layoutExists = await diskStore.fileExists(at: diskStore.layoutFileURL)
         guard layoutExists || record != Self.defaultWorkspaceLayoutRecord else { return }
         await log.attempt("write a file") { try await diskStore.writeJSON(record, to: diskStore.layoutFileURL) }
         await diskStore.noteLayout(record.personSettings)
@@ -5657,7 +5937,7 @@ public final class KeelStore {
     /// (`JN4-F5`). What it told of last stands in its folder until the next start on that market.
     private func takeBackNoticesOfTheDemo() async {
         let folder = diskStore.sampleDayDirectory
-        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
+        guard await diskStore.fileExists(at: folder) else { return }
         await log.attempt("take back the notices of the simulated market") {
             let store = NotificationStore(diskStore: try DiskStore(rootDirectory: folder, clock: clock, log: diskStore.log))
             let ids = try await store.allIdentifiers()

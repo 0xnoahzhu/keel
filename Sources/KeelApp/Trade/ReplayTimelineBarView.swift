@@ -237,6 +237,8 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
 
     // MARK: - Store
 
+    private var lastSyncedLanguage: SupportedLanguage?
+
     public func syncFromStore() {
         let isShown = store.navigation.page == .trade
             && store.navigation.tradeSubView == .chart
@@ -249,12 +251,38 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         let ownsPopover = popoverId == Self.calendarPopoverId || popoverId == Self.eventMenuPopoverId
         guard isShown || ownsPopover || calendarPopover.superview != nil || eventMenu.superview != nil else { return }
 
+        let prevVM = viewModel
+        let prevSaysLive = saysLive
+        let prevLiveTagText = liveTag.text
+        let prevTimeW = timeLabel.measuredWidth
+        let prevPnlW = pnlLabel.measuredWidth
+        let lang = store.localizer.language
+        let languageChanged = lastSyncedLanguage != lang
+        lastSyncedLanguage = lang
         rebuildViewModel()
         if popoverId == Self.calendarPopoverId {
             syncCalendarModel()
         }
-        needsLayout = true
-        needsDisplay = true
+        let layoutChanged = languageChanged
+            || viewModel.isCollapsed != prevVM.isCollapsed
+            || viewModel.moment.isLive != prevVM.moment.isLive
+            || viewModel.dateLabel != prevVM.dateLabel
+            || viewModel.speed != prevVM.speed
+            || viewModel.isDayPnLKnown != prevVM.isDayPnLKnown
+            || saysLive != prevSaysLive
+            || liveTag.text != prevLiveTagText
+            || abs(timeLabel.measuredWidth - prevTimeW) > 0.5
+            || abs(pnlLabel.measuredWidth - prevPnlW) > 0.5
+            || popoverId == Self.calendarPopoverId
+            || popoverId == Self.eventMenuPopoverId
+            || calendarPopover.superview != nil
+            || eventMenu.superview != nil
+        if layoutChanged {
+            needsLayout = true
+            needsDisplay = true
+        } else if viewModel != prevVM {
+            needsDisplay = true
+        }
     }
 
     private func rebuildViewModel() {

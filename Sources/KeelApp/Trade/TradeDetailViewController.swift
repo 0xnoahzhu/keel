@@ -285,6 +285,8 @@ public final class TradeDetailViewController: NSViewController {
         store.navigation.page == .trade && store.settings.showTradeDetails
     }
 
+    private var lastSyncedLanguage: SupportedLanguage?
+
     public func syncFromStore() {
         guard !isSyncing else { return }
         isSyncing = true
@@ -294,8 +296,14 @@ public final class TradeDetailViewController: NSViewController {
         store.syncTradeDetailNeeds(isVisible: Self.canBeSeen(in: store))
         syncReaderMarker()
         guard isOnShow || menuOverlay.superview != nil else { return }
+        let prevVM = viewModel
+        let lang = store.localizer.language
+        let langChanged = lastSyncedLanguage != lang
+        lastSyncedLanguage = lang
         rebuildViewModel()
-        surfaceView.needsLayout = true
+        if langChanged || viewModel.activeTab != prevVM.activeTab || viewModel.tabs != prevVM.tabs || viewModel.title != prevVM.title || menuOverlay.superview != nil || openMenuRows() != nil {
+            surfaceView.needsLayout = true
+        }
     }
 
     /// Escape closes an open article before anything else (`detail.js` `esc`): while one is open it is the store's transient

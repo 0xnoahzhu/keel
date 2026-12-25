@@ -502,22 +502,41 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
 
     var columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) {
         didSet {
-            syncSpotButtons()
-            needsDisplay = true
+            if columnHeads.calls != oldValue.calls || columnHeads.strike != oldValue.strike || columnHeads.puts != oldValue.puts {
+                syncSpotButtons()
+                needsDisplay = true
+            }
         }
     }
+
+    /// Diagnostic hook recording each changed-row dirty rect submitted to AppKit (for A138 scroll-ahead testing).
+    internal var onRowRectInvalidated: ((CGRect) -> Void)?
 
     var rows: OptionChainRows {
         didSet {
             // Another expiry has other strikes: the row under the pointer is not the one it was.
-            if rows.strikes != oldValue.strikes || rows.spotIndex != oldValue.spotIndex { hoverTarget = nil }
-            syncSpotButtons()
-            needsDisplay = true
+            if rows.strikes != oldValue.strikes || rows.spotIndex != oldValue.spotIndex || rows.count != oldValue.count {
+                hoverTarget = nil
+                syncSpotButtons()
+                needsDisplay = true
+                return
+            }
+            guard !rows.isEmpty else { return }
+            let rowH = OptionChainTableView.rowHeight
+            var spotChanged = false
+            // Mark every changed row (not just `visibleRect`) so AppKit's scroll-ahead preparedContentRect never shows stale prices (`A138`).
+            for i in 0..<rows.count where rows[i] != oldValue[i] {
+                if i == rows.spotIndex { spotChanged = true }
+                let rect = CGRect(x: 0, y: 2 + CGFloat(i) * rowH, width: bounds.width, height: rowH)
+                onRowRectInvalidated?(rect)
+                setNeedsDisplay(rect)
+            }
+            if spotChanged { syncSpotButtons() }
         }
     }
 
     var isFrozen: Bool = false {
-        didSet { needsDisplay = true }
+        didSet { if isFrozen != oldValue { needsDisplay = true } }
     }
 
     var spotHelpText: String = ""

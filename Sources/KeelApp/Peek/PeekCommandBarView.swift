@@ -13,6 +13,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
     public var commandBar: PeekCommandBarViewModel {
         didSet {
+            guard commandBar != oldValue else { return }
             recomputeButtonRects()
             syncGlassBodies()
             needsLayout = true
@@ -22,13 +23,18 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
     public var footer: PeekFooterViewModel {
         didSet {
-            invalidateIntrinsicContentSize()
+            guard footer != oldValue else { return }
+            if footer.isVisible != oldValue.isVisible {
+                invalidateIntrinsicContentSize()
+                needsLayout = true
+            }
             needsDisplay = true
         }
     }
 
     public var localizer: Localizer {
         didSet {
+            guard localizer.language != oldValue.language else { return }
             recomputeButtonRects()
             syncGlassBodies()
             needsDisplay = true
@@ -37,7 +43,12 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
     public var theme: KeelTheme {
         didSet {
-            syncGlassBodies()
+            guard theme != oldValue else { return }
+            if theme.textStep != oldValue.textStep {
+                recomputeButtonRects()
+                needsLayout = true
+            }
+            syncGlassBodies(forceRedraw: true)
             needsDisplay = true
         }
     }
@@ -51,6 +62,9 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
     /// Kept by command id so refreshes update in place and never flicker the glass.
     private(set) var commandBodies: [String: KeelGlassBody] = [:]
+    private var lastSyncedButtons: [String: PeekCommandButtonViewModel] = [:]
+    private var lastSyncedMoreOpen: Bool?
+    private var lastSyncedLayoutWidth: CGFloat = -1
     let moreBody: KeelGlassBody
     private let focusOverlay = PeekCommandFocusOverlay()
 
@@ -189,20 +203,26 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
     override public func layout() {
         super.layout()
+        let resized = bounds.width != lastSyncedLayoutWidth
+        lastSyncedLayoutWidth = bounds.width
         recomputeButtonRects()
-        syncGlassBodies()
+        syncGlassBodies(forceRedraw: resized)
         placeKeyStops()
-        focusOverlay.frame = bounds
+        if focusOverlay.frame != bounds { focusOverlay.frame = bounds }
     }
 
-    private func syncGlassBodies() {
+    private func syncGlassBodies(forceRedraw: Bool = false) {
         let wantedIds = Set(buttonHitRects.map(\.button.id))
+        var bodiesChanged = forceRedraw
         for (id, body) in commandBodies where !wantedIds.contains(id) {
             body.removeFromSuperview()
             commandBodies[id] = nil
+            lastSyncedButtons[id] = nil
+            bodiesChanged = true
         }
         for (btn, rect) in buttonHitRects {
             let body: KeelGlassBody
+            var isNew = false
             if let existing = commandBodies[btn.id] {
                 body = existing
             } else {
@@ -212,23 +232,40 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
                 addSubview(created, positioned: .below, relativeTo: focusOverlay)
                 commandBodies[btn.id] = created
                 body = created
+                isNew = true
             }
             let isDestructive = Self.isDestructiveCommand(btn)
             body.theme = theme
             body.isUsable = btn.isEnabled
             body.tint = (isDestructive && btn.isEnabled && !theme.isWindowInactive) ? theme.glassDanger : nil
             body.plainFill = btn.isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
-            if body.frame != rect { body.frame = rect }
-            body.needsDisplay = true
+            let frameChanged = body.frame != rect
+            if frameChanged { body.frame = rect }
+            if isNew || forceRedraw || frameChanged || lastSyncedButtons[btn.id] != btn {
+                lastSyncedButtons[btn.id] = btn
+                body.needsDisplay = true
+                bodiesChanged = true
+            }
         }
 
-        moreBody.isHidden = !commandBar.hasMoreButton || moreButtonRect.isEmpty
-        moreBody.theme = theme
-        if !moreBody.isHidden {
-            if moreBody.frame != moreButtonRect { moreBody.frame = moreButtonRect }
-            moreBody.needsDisplay = true
+        let moreHidden = !commandBar.hasMoreButton || moreButtonRect.isEmpty
+        if moreBody.isHidden != moreHidden {
+            moreBody.isHidden = moreHidden
+            bodiesChanged = true
         }
-        focusOverlay.needsDisplay = true
+        moreBody.theme = theme
+        if !moreHidden {
+            let frameChanged = moreBody.frame != moreButtonRect
+            if frameChanged { moreBody.frame = moreButtonRect }
+            if forceRedraw || frameChanged || lastSyncedMoreOpen != commandBar.isMoreMenuOpen {
+                lastSyncedMoreOpen = commandBar.isMoreMenuOpen
+                moreBody.needsDisplay = true
+                bodiesChanged = true
+            }
+        } else {
+            lastSyncedMoreOpen = nil
+        }
+        if bodiesChanged { focusOverlay.needsDisplay = true }
     }
 
     // MARK: Keyboard
@@ -468,9 +505,6 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        recomputeButtonRects()
-        syncGlassBodies()
-
         // Top hairline (`box-shadow: inset 0 1px 0 var(--sep)`)
         let topRule = NSBezierPath()
         topRule.lineWidth = 1.0

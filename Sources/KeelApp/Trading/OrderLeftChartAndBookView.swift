@@ -513,9 +513,28 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             )
         }
 
-        needsLayout = true
-        needsDisplay = true
+        let nextLayoutKey = LeftLayoutKey(
+            isOption: isShowingOptionQuote,
+            intervalTitle: intervalButton.title,
+            clusterWidth: chartHeaderView.symbolClusterWidth,
+            size: bounds.size
+        )
+        let optionChanged = lastLayoutKey?.isOption != nextLayoutKey.isOption
+        if lastLayoutKey != nextLayoutKey {
+            needsLayout = true
+        }
+        if optionChanged {
+            needsDisplay = true
+        }
     }
+
+    private struct LeftLayoutKey: Equatable {
+        let isOption: Bool
+        let intervalTitle: String
+        let clusterWidth: CGFloat
+        let size: CGSize
+    }
+    private var lastLayoutKey: LeftLayoutKey?
 
     /// Programmatically clicks a Bid or Ask row in the SMART Order Book (used by tests & VoiceOver actions).
     @discardableResult
@@ -634,14 +653,17 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let w = bounds.width
         let chartBlockH = chartBlockHeight
 
-        chartHeaderView.frame = CGRect(x: 8, y: 6, width: max(0, w - 16), height: 46)
+        let headerFrame = CGRect(x: 8, y: 6, width: max(0, w - 16), height: 46)
+        if chartHeaderView.frame != headerFrame { chartHeaderView.frame = headerFrame }
         let btnSize = intervalButton.intrinsicContentSize
         let btnX = min(max(8, w - btnSize.width - 8), 16 + chartHeaderView.symbolClusterWidth + 6)
-        intervalButton.frame = CGRect(x: btnX, y: 19 - btnSize.height / 2, width: btnSize.width, height: btnSize.height)
+        let btnFrame = CGRect(x: btnX, y: 19 - btnSize.height / 2, width: btnSize.width, height: btnSize.height)
+        if intervalButton.frame != btnFrame { intervalButton.frame = btnFrame }
 
         let canvasY: CGFloat = 52
         let canvasH = max(0, chartBlockH - canvasY)
-        chartCanvasView.frame = CGRect(x: 8, y: canvasY, width: max(0, w - 16), height: canvasH)
+        let canvasFrame = CGRect(x: 8, y: canvasY, width: max(0, w - 16), height: canvasH)
+        if chartCanvasView.frame != canvasFrame { chartCanvasView.frame = canvasFrame }
 
         let lowerRect = CGRect(
             x: 0,
@@ -649,8 +671,14 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             width: w,
             height: max(0, bounds.height - chartBlockH)
         )
-        orderBookView.frame = lowerRect
-        optionQuoteView.frame = lowerRect
+        if orderBookView.frame != lowerRect { orderBookView.frame = lowerRect }
+        if optionQuoteView.frame != lowerRect { optionQuoteView.frame = lowerRect }
+        lastLayoutKey = LeftLayoutKey(
+            isOption: isShowingOptionQuote,
+            intervalTitle: intervalButton.title,
+            clusterWidth: chartHeaderView.symbolClusterWidth,
+            size: bounds.size
+        )
         if let store = lastStoreRef, store.orderChartBarCount(plotWidth: chartPlotWidth) != shownBarCount { showAgain() }
     }
 

@@ -95,11 +95,12 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
     static let titleHeight: CGFloat = KeelMetrics.toolbarHeight
 
     var localizer: Localizer {
-        didSet { applyTexts() }
+        didSet { if localizer.language != oldValue.language { applyTexts() } }
     }
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             keepOnTopButton.theme = theme
             backButton.theme = theme
             gridView.theme = theme
@@ -164,15 +165,22 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
         backButton.customToolTip = localizer.string("chartsPage.backTip")
     }
 
+    private var lastShownHeader: (title: String, keepOnTop: String, keepOnTopOn: Bool, back: String)?
+
     func show(_ viewModel: ChartsPopOutWindowViewModel, tiles: [ChartTileContent], linkedBar: (ChartsGridTileViewModel, ClosedRange<Int>?) -> Int?) {
-        titleLabel.text = viewModel.windowTitle
-        keepOnTopButton.title = viewModel.keepOnTopButtonLabel
-        keepOnTopButton.setAccessibilityValue(viewModel.keepOnTop ? 1 : 0)
-        backButton.title = viewModel.backToMainWindowButtonLabel
-        keepOnTopButton.setAccessibilityLabel(viewModel.keepOnTopButtonLabel)
-        backButton.setAccessibilityLabel(viewModel.backToMainWindowButtonLabel)
-        needsLayout = true
-        layoutSubtreeIfNeeded()
+        let nextHeader = (viewModel.windowTitle, viewModel.keepOnTopButtonLabel, viewModel.keepOnTop, viewModel.backToMainWindowButtonLabel)
+        let headerChanged = lastShownHeader.map { $0 != nextHeader } ?? true
+        if headerChanged {
+            lastShownHeader = nextHeader
+            titleLabel.text = viewModel.windowTitle
+            keepOnTopButton.title = viewModel.keepOnTopButtonLabel
+            keepOnTopButton.setAccessibilityValue(viewModel.keepOnTop ? 1 : 0)
+            backButton.title = viewModel.backToMainWindowButtonLabel
+            keepOnTopButton.setAccessibilityLabel(viewModel.keepOnTopButtonLabel)
+            backButton.setAccessibilityLabel(viewModel.backToMainWindowButtonLabel)
+            needsLayout = true
+            layoutSubtreeIfNeeded()
+        }
         gridView.show(tiles, linkedBar: linkedBar)
     }
 

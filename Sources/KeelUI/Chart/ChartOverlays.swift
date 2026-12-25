@@ -1233,7 +1233,9 @@ internal enum ChartOverlays {
         plan: ChartOverlayPlan,
         theme: KeelTheme,
         hotSpot: ChartHotSpot? = nil,
-        pressed: ChartHotSpot? = nil
+        pressed: ChartHotSpot? = nil,
+        skipLiveTickOverlays: Bool = false,
+        skipPriceAxis: Bool = false
     ) {
         if layout.style == .stage {
             drawStageOverlays(in: ctx, model: model, layout: layout, plan: plan, theme: theme)
@@ -1262,7 +1264,7 @@ internal enum ChartOverlays {
         }
 
         // 3. Last-price dotted horizontal hairline across plot (A08: the preview of an alert has only the tag)
-        if let ly = plan.lastPriceLineY, !layout.isCompactSparkTile, layout.style != .alert {
+        if !skipLiveTickOverlays, let ly = plan.lastPriceLineY, !layout.isCompactSparkTile, layout.style != .alert {
             ctx.saveGState()
             ctx.setStrokeColor(theme.muted.cgColor)
             ctx.setLineWidth(1.0)
@@ -1356,7 +1358,11 @@ internal enum ChartOverlays {
             }
         }
 
-        drawAxes(in: ctx, plan: plan, theme: theme)
+        if skipLiveTickOverlays || skipPriceAxis {
+            drawTimeAxis(in: ctx, plan: plan, theme: theme)
+        } else {
+            drawAxes(in: ctx, plan: plan, theme: theme)
+        }
 
         // 12. Bottom-left corner note (e.g. option/auction note in `.order`)
         if let note = cornerNoteWord(model: model, layout: layout) {
@@ -1380,9 +1386,34 @@ internal enum ChartOverlays {
         }
     }
 
-    static func drawAxes(in ctx: CGContext, plan: ChartOverlayPlan, theme: KeelTheme) {
+    static func cornerNoteRect(model: ChartCanvasModel, layout: ChartResolvedLayout) -> CGRect? {
+        cornerNoteWord(model: model, layout: layout)?.rect
+    }
+
+    static func drawPlotOverlaysOverLastBar(
+        in ctx: CGContext,
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        plan: ChartOverlayPlan,
+        theme: KeelTheme,
+        hotSpot: ChartHotSpot? = nil,
+        pressed: ChartHotSpot? = nil
+    ) {
+        draw(
+            in: ctx,
+            model: model,
+            layout: layout,
+            plan: plan,
+            theme: theme,
+            hotSpot: hotSpot,
+            pressed: pressed,
+            skipLiveTickOverlays: false,
+            skipPriceAxis: true
+        )
+    }
+
+    static func drawPriceAxis(in ctx: CGContext, plan: ChartOverlayPlan, theme: KeelTheme) {
         let shown = ctx.boundingBoxOfClipPath
-        // 10. Right Y-axis tick labels & pills
         let yTickFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         for tick in plan.priceAxisTicks where tick.rect.intersects(shown) {
             KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: yTickFont, color: theme.muted, alignment: .left)
@@ -1390,8 +1421,10 @@ internal enum ChartOverlays {
         for pill in plan.priceAxisPills where pill.rect.intersects(shown) {
             drawAxisPill(in: ctx, pill: pill, theme: theme)
         }
+    }
 
-        // 11. Bottom X-axis tick labels & pills
+    static func drawTimeAxis(in ctx: CGContext, plan: ChartOverlayPlan, theme: KeelTheme) {
+        let shown = ctx.boundingBoxOfClipPath
         for tick in plan.timeAxisTicks where tick.rect.intersects(shown) {
             let xFont = KeelTypography.systemFont(ofSize: 11, weight: tick.isMajor ? .semibold : .regular)
             let color = tick.isMajor ? theme.text : theme.muted
@@ -1400,6 +1433,11 @@ internal enum ChartOverlays {
         for pill in plan.timeAxisPills where pill.rect.intersects(shown) {
             drawAxisPill(in: ctx, pill: pill, theme: theme)
         }
+    }
+
+    static func drawAxes(in ctx: CGContext, plan: ChartOverlayPlan, theme: KeelTheme) {
+        drawPriceAxis(in: ctx, plan: plan, theme: theme)
+        drawTimeAxis(in: ctx, plan: plan, theme: theme)
     }
 
     // MARK: - Stage Overlay Renderer (`PANEL.md` §2 region 4a & §W.4)

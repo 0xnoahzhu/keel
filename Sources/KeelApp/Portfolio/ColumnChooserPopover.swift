@@ -18,6 +18,8 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
 
     public var viewModel: PortfolioColumnChooserViewModel {
         didSet {
+            guard viewModel != oldValue else { return }
+            lastPlacement = nil
             bodyContentView.viewModel = viewModel
             needsLayout = true
             needsDisplay = true
@@ -26,6 +28,8 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
+            guard localizer.language != oldValue.language else { return }
+            lastPlacement = nil
             bodyContentView.localizer = localizer
             needsLayout = true
             needsDisplay = true
@@ -34,6 +38,8 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
+            lastPlacement = nil
             popoverView.theme = theme
             bodyContentView.theme = theme
             needsDisplay = true
@@ -106,18 +112,30 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
         CGSize(width: Self.bodyWidth, height: bodyContentView.preferredHeight + 24)
     }
 
+    private var lastPlacement: (anchor: CGRect, containerBounds: CGRect, bodySize: CGSize, placed: KeelPlacedGeometry)?
+
     @discardableResult
     public func place(at anchor: CGRect, within containerBounds: CGRect) -> KeelPlacedGeometry {
-        frame = containerBounds
         bodyContentView.roomForHeight = containerBounds.height - 16 - 24
-        return popoverView.place(
+        let bodySize = preferredBodySize
+        if let last = lastPlacement,
+           last.anchor == anchor,
+           last.containerBounds == containerBounds,
+           last.bodySize == bodySize,
+           frame == containerBounds {
+            return last.placed
+        }
+        if frame != containerBounds { frame = containerBounds }
+        let placed = popoverView.place(
             at: anchor,
-            bodySize: preferredBodySize,
+            bodySize: bodySize,
             preferredSide: .bottom,
             alignment: .end,
             gap: 6,
             bounds: containerBounds.insetBy(dx: 8, dy: 8)
         )
+        lastPlacement = (anchor, containerBounds, bodySize, placed)
+        return placed
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -131,11 +149,15 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
 @MainActor
 private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
     var viewModel: PortfolioColumnChooserViewModel {
-        didSet { syncFromViewModel() }
+        didSet {
+            guard viewModel != oldValue else { return }
+            syncFromViewModel()
+        }
     }
 
     var localizer: Localizer {
         didSet {
+            guard localizer.language != oldValue.language else { return }
             resetButton.title = localizer.string("portfolio.chooser.resetToDefault")
             doneButton.title = localizer.string("portfolio.chooser.done")
             syncFromViewModel()
@@ -144,6 +166,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             resetButton.theme = theme
             doneButton.theme = theme
             shownListView.theme = theme
@@ -239,6 +262,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             self?.onHideColumn?(col)
         }
         reorderController.onStateChanged = { [weak self] _ in
+            self?.shownListView.syncRemoveBodies()
             self?.shownListView.needsDisplay = true
         }
         reorderController.onCommitMove = { [weak self] from, to in
@@ -298,8 +322,10 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         let w = bounds.width
         let doneSize = doneButton.intrinsicContentSize
         let resetSize = resetButton.intrinsicContentSize
-        doneButton.frame = CGRect(x: w - doneSize.width, y: 0, width: doneSize.width, height: 20)
-        resetButton.frame = CGRect(x: doneButton.frame.minX - 8 - resetSize.width, y: 0, width: resetSize.width, height: 20)
+        let doneFrame = CGRect(x: w - doneSize.width, y: 0, width: doneSize.width, height: 20)
+        if doneButton.frame != doneFrame { doneButton.frame = doneFrame }
+        let resetFrame = CGRect(x: doneFrame.minX - 8 - resetSize.width, y: 0, width: resetSize.width, height: 20)
+        if resetButton.frame != resetFrame { resetButton.frame = resetFrame }
 
         let gap: CGFloat = 12
         let colW = floor((w - gap * 2) * 0.5)
@@ -307,14 +333,17 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         let colsTop: CGFloat = 28
         let colsH = max(80, footerY - 8 - colsTop)
 
-        shownScrollView.frame = CGRect(x: 0, y: colsTop + 15, width: colW, height: max(60, colsH - 15))
+        let shownFrame = CGRect(x: 0, y: colsTop + 15, width: colW, height: max(60, colsH - 15))
+        if shownScrollView.frame != shownFrame { shownScrollView.frame = shownFrame }
         shownScrollView.fitDocument { _ in shownListView.totalHeight }
 
         let rightX = colW + gap * 2
         let rightW = max(80, w - rightX)
-        findField.frame = CGRect(x: rightX, y: colsTop, width: rightW, height: findField.intrinsicContentSize.height)
-        let listTop = findField.frame.maxY + 6
-        addableScrollView.frame = CGRect(x: rightX, y: listTop, width: rightW, height: max(60, colsTop + colsH - listTop))
+        let findFrame = CGRect(x: rightX, y: colsTop, width: rightW, height: findField.intrinsicContentSize.height)
+        if findField.frame != findFrame { findField.frame = findFrame }
+        let listTop = findFrame.maxY + 6
+        let addableFrame = CGRect(x: rightX, y: listTop, width: rightW, height: max(60, colsTop + colsH - listTop))
+        if addableScrollView.frame != addableFrame { addableScrollView.frame = addableFrame }
         addableScrollView.fitDocument { _ in addableListView.totalHeight }
 
     }
@@ -360,6 +389,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     var rows: [PortfolioColumnChooserRowViewModel] {
         didSet {
+            guard rows != oldValue else { return }
             syncRemoveBodies()
             needsDisplay = true
         }
@@ -368,6 +398,7 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable, Ke
     var localizer: Localizer
     var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             syncRemoveBodies()
             needsDisplay = true
         }
@@ -556,7 +587,7 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable, Ke
         if frames.indices.contains(selectedIndex) { scrollToVisible(frames[selectedIndex]) }
     }
 
-    private func syncRemoveBodies() {
+    func syncRemoveBodies() {
         let frames = rowFrames()
         let wantedIds = Set(rows.filter(\.canHideAndMove).map(\.id))
         for (id, body) in removeBodies where !wantedIds.contains(id) {
@@ -595,7 +626,6 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable, Ke
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        syncRemoveBodies()
         let frames = rowFrames()
         let bodyFont = KeelTypography.font(.body, tabularDigits: false)
         let subFont = KeelTypography.font(.subheadline, tabularDigits: false)

@@ -266,6 +266,27 @@ public final class MarketHub {
     private var nextInFlightToken: UInt64 = 1
     private var activeInFlightTokens: Set<UInt64> = []
     private var settledWaiters: [CheckedContinuation<Void, Never>] = []
+
+    // MARK: - Cache Caps & Pruning Hysteresis (`A138`)
+
+    private static let quotesCacheCap = 2_000
+    private static let greeksCacheCap = 2_000
+    private static let booksCacheCap = 200
+    private static let volumeByPriceCacheCap = 300
+    private static let pastSessionsCacheCap = 300
+    private static let volatilityCacheCap = 300
+    private static let expirationsCacheCap = 300
+    private static let chainCacheCap = 150
+    private static let headlinesCacheCap = 200
+    private static let articleCacheCap = 200
+    private static let optionModelCacheCap = 600
+    private static let searchCacheCap = 200
+    private static let generationsCacheCap = 1_280
+
+    private var nextQuotesPruneAt = quotesCacheCap
+    private var nextGreeksPruneAt = greeksCacheCap
+    private var nextBooksPruneAt = booksCacheCap
+    internal private(set) var pinnedSetBuildCount = 0
     /// Until when each question waits that is in its pause (`waits(_:_:)`).
     var endsOfPauses: [UUID: Date] = [:]
     /// Whether nothing is on its way. A question that waits for its pause to end is not: on a clock that stands still it would be for ever.
@@ -449,9 +470,11 @@ public final class MarketHub {
                 return
             }
             quotesByContractId[contractId] = .ready(mergedQuote, asOf: now)
+            if quotesByContractId.count > nextQuotesPruneAt { pruneCachedReadings() }
             if let g = mergedQuote.greeks {
                 greeksByContractId[contractId] = .ready(g, asOf: now)
                 greeksOfBefore.remove(contractId)
+                if greeksByContractId.count > nextGreeksPruneAt { pruneCachedReadings() }
             }
             _ = seriesStore.applyQuoteToNonLiveSeries(
                 contractId: contractId,
@@ -485,6 +508,7 @@ public final class MarketHub {
                 return
             }
             booksByContractId[contractId] = .ready(effectiveSnapshot, asOf: now)
+            if booksByContractId.count > nextBooksPruneAt { pruneCachedReadings() }
             notifyChanged()
 
         case .marketLineChanged(let contractId, let line, let hasLine):
@@ -526,6 +550,7 @@ public final class MarketHub {
             symbolDirectory.registerContract(contract, asOf: now)
             greeksByContractId[contract.id] = .ready(greeks, asOf: now)
             greeksOfBefore.remove(contract.id)
+            if greeksByContractId.count > nextGreeksPruneAt { pruneCachedReadings() }
             if case .ready(let existingQuote, _) = quotesByContractId[contract.id] {
                 let updatedQuote = Self.replacingGreeks(on: existingQuote, with: greeks)
                 quotesByContractId[contract.id] = .ready(updatedQuote, asOf: quotesByContractId[contract.id]?.asOf ?? now)
@@ -3574,6 +3599,121 @@ public final class MarketHub {
             scannedCalendarDays += 1
         }
         return out.reversed()
+    }
+
+    /// Contract IDs and symbols currently needed by any active surface, subscription, chain, or scanner (`A138`).
+    internal func activePinnedContractIdsAndSymbols() -> (contractIds: Set<String>, symbols: Set<String>) {
+        var cids: Set<String> = []
+        var syms: Set<String> = []
+
+        for cid in quoteSlotsByContractId.keys { cids.insert(cid) }
+        for cid in bookSlotsByContractId.keys { cids.insert(cid) }
+        for cid in tradesSlotsByContractId.keys { cids.insert(cid) }
+        for key in barLeasesByKey.keys {
+            cids.insert(key.contract.id)
+            syms.insert(key.contract.symbol)
+        }
+        for needs in needsBySurface.values {
+            for need in needs {
+                switch need {
+                case .facts(let sym), .expirations(let sym), .earnings(let sym), .borrowFee(let sym):
+                    syms.insert(sym)
+                case .chain(let sym, _):
+                    syms.insert(sym)
+                case .headlines(let sym?, _):
+                    syms.insert(sym)
+                case .contractFacts(let c), .quote(let c), .alertQuote(let c),
+                     .book(let c, _), .trades(let c), .volumeByPrice(let c, _),
+                     .pastSessions(let c, _), .volatility(let c, _, _),
+                     .figures(let c), .columns(let c, _):
+                    cids.insert(c.id)
+                    syms.insert(c.symbol)
+                case .bars(let key, _):
+                    cids.insert(key.contract.id)
+                    syms.insert(key.contract.symbol)
+                case .headlines(nil, _), .scan, .scannerDescriptors, .newsProviders:
+                    break
+                }
+            }
+        }
+        for key in chainLeases.keys {
+            syms.insert(key.symbol)
+            if let snapshot = chainReadings[key]?.value {
+                for row in snapshot.rows {
+                    if let callCid = row.callContract?.id { cids.insert(callCid) }
+                    if let putCid = row.putContract?.id { cids.insert(putCid) }
+                }
+            }
+        }
+        for code in scanLeases.keys {
+            if let rows = scanReadings[code]?.value {
+                for row in rows {
+                    cids.insert(row.contract.id)
+                    syms.insert(row.symbol)
+                }
+            }
+        }
+        for modelKey in inFlightOptionModelKeys {
+            cids.insert(modelKey.contract.id)
+            syms.insert(modelKey.contract.symbol)
+        }
+        return (cids, syms)
+    }
+
+    /// Bounds cached synchronous readings in `MarketHub` while preserving all actively leased or subscribed contracts (`A138`).
+    /// Raises each map's next prune threshold by a quarter of its cap after pruning so pinned bursts stay off the hot path.
+    private func pruneCachedReadings() {
+        pinnedSetBuildCount += 1
+        let pinned = activePinnedContractIdsAndSymbols()
+
+        func trim<K: Hashable, V>(
+            _ map: inout [K: MarketReading<V>],
+            cap: Int,
+            keep: (K, MarketReading<V>) -> Bool
+        ) -> Int {
+            guard map.count > cap else { return cap }
+            let target = cap * 3 / 4
+            let evictable = map
+                .filter { !keep($0.key, $0.value) }
+                .sorted { ($0.value.asOf ?? .distantPast) < ($1.value.asOf ?? .distantPast) }
+            let excess = map.count - target
+            for (k, _) in evictable.prefix(max(0, excess)) {
+                map.removeValue(forKey: k)
+            }
+            return max(cap, map.count + max(1, cap / 4))
+        }
+
+        nextQuotesPruneAt = trim(&quotesByContractId, cap: Self.quotesCacheCap) { cid, reading in
+            pinned.contractIds.contains(cid)
+                || quoteSlotsByContractId[cid] != nil
+                || (reading.value.map { pinned.symbols.contains($0.symbol) } ?? false)
+        }
+        nextBooksPruneAt = trim(&booksByContractId, cap: Self.booksCacheCap) { cid, _ in
+            pinned.contractIds.contains(cid) || bookSlotsByContractId[cid] != nil
+        }
+        nextGreeksPruneAt = trim(&greeksByContractId, cap: Self.greeksCacheCap) { cid, _ in
+            pinned.contractIds.contains(cid) || quoteSlotsByContractId[cid] != nil
+        }
+        _ = trim(&volumeByPriceReadings, cap: Self.volumeByPriceCacheCap) { key, _ in volumeByPriceLeases[key] != nil }
+        _ = trim(&pastSessionsReadings, cap: Self.pastSessionsCacheCap) { key, _ in pastSessionsLeases[key] != nil }
+        _ = trim(&volatilityReadings, cap: Self.volatilityCacheCap) { key, _ in volatilityLeases[key] != nil }
+        _ = trim(&expirationsReadings, cap: Self.expirationsCacheCap) { key, _ in expirationsLeases[key] != nil }
+        _ = trim(&chainReadings, cap: Self.chainCacheCap) { key, _ in chainLeases[key] != nil }
+        _ = trim(&headlinesReadings, cap: Self.headlinesCacheCap) { key, _ in headlinesLeases[key] != nil }
+        _ = trim(&articleReadings, cap: Self.articleCacheCap) { key, _ in inFlightArticleKeys.contains(key) }
+        _ = trim(&optionModelReadings, cap: Self.optionModelCacheCap) { key, _ in inFlightOptionModelKeys.contains(key) }
+        _ = trim(&searchReadingsByQuery, cap: Self.searchCacheCap) { key, _ in key == inFlightSearchQueryKey || key == pendingSearchQuery?.key }
+
+        if currentGenerationByKey.count > Self.generationsCacheCap {
+            let target = Self.generationsCacheCap * 3 / 4
+            for key in Array(currentGenerationByKey.keys) where activeTaskByGenerationKey[key] == nil {
+                currentGenerationByKey.removeValue(forKey: key)
+                if currentGenerationByKey.count <= target { break }
+            }
+        }
+        if greeksOfBefore.count > max(Self.greeksCacheCap, greeksByContractId.count + 200) {
+            greeksOfBefore = greeksOfBefore.filter { greeksByContractId[$0] != nil }
+        }
     }
 
     static func barsGenKey(for key: MarketBarSeriesKey) -> String {

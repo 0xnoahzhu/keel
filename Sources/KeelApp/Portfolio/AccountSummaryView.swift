@@ -13,18 +13,29 @@ import KeelUI
 public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     public var viewModel: AccountHeaderViewModel {
         didSet {
-            rebuildControlsAndMetrics()
+            guard viewModel != oldValue else { return }
+            let heightChanged = bounds.width > 0
+                && abs(preferredHeight(forWidth: bounds.width) - bounds.height) > 0.5
+            let structureChanged = heightChanged
+                || viewModel.tiles.count != oldValue.tiles.count
+                || viewModel.isDetailsExpanded != oldValue.isDetailsExpanded
+                || viewModel.detailFigures.count != oldValue.detailFigures.count
+                || viewModel.whatIf.isOpen != oldValue.whatIf.isOpen
+                || viewModel.freshnessStamp != oldValue.freshnessStamp
+                || viewModel.tiles.contains(where: { $0.scenarioProjectionText != nil }) != oldValue.tiles.contains(where: { $0.scenarioProjectionText != nil })
+            rebuildControlsAndMetrics(needsRelayout: structureChanged)
         }
     }
 
     public var summaryAccessibilityLabel: String {
         didSet {
-            setAccessibilityLabel(summaryAccessibilityLabel)
+            if summaryAccessibilityLabel != oldValue { setAccessibilityLabel(summaryAccessibilityLabel) }
         }
     }
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             cushionMeterView.theme = theme
             makeCardButton.theme = theme
             needsLayout = true
@@ -84,11 +95,13 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    private func rebuildControlsAndMetrics() {
+    private func rebuildControlsAndMetrics(needsRelayout: Bool = true) {
+        let wasHidden = cushionMeterView.isHidden
+        let oldCaption = cushionMeterView.captionText
         if let excessTile = viewModel.tiles.first(where: { $0.id == .excessLiquidity }),
            let barPct = excessTile.cushionBarPercent,
            let band = excessTile.cushionBand {
-            cushionMeterView.isHidden = false
+            if cushionMeterView.isHidden { cushionMeterView.isHidden = false }
             cushionMeterView.value = barPct
             cushionMeterView.maximum = 100.0
             switch band {
@@ -99,13 +112,14 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             // The bar is empty then: its word says it in the colour of danger.
             cushionMeterView.captionTone = band == .belowZero ? .critical : nil
             cushionMeterView.captionText = excessTile.cushionBandWord
-            cushionMeterView.setAccessibilityLabel(
-                [excessTile.caption, excessTile.cushionBandWord].compactMap(\.self).filter { !$0.isEmpty }.spokenList()
-            )
+            let label = [excessTile.caption, excessTile.cushionBandWord].compactMap(\.self).filter { !$0.isEmpty }.spokenList()
+            if cushionMeterView.accessibilityLabel() != label { cushionMeterView.setAccessibilityLabel(label) }
         } else {
-            cushionMeterView.isHidden = true
+            if !cushionMeterView.isHidden { cushionMeterView.isHidden = true }
         }
-        needsLayout = true
+        if needsRelayout || wasHidden != cushionMeterView.isHidden || oldCaption != cushionMeterView.captionText {
+            needsLayout = true
+        }
         needsDisplay = true
     }
 

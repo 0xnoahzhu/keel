@@ -414,6 +414,8 @@ enum OrderCoverageBarRenderer {
 public final class OrderFormView: KeelFlippedView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
+            lastFormRenderKey = nil
             col1DocumentView.applyKeelTheme(theme)
             col2DocumentView.applyKeelTheme(theme)
             needsLayout = true
@@ -536,14 +538,48 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Configuration From `OrderTicketViewModel`
 
+    private struct FormRenderKey: Equatable {
+        let isModifying: Bool
+        let side: TicketSideSection
+        let size: TicketSizeSection
+        let type: TicketTypeSection
+        let prices: TicketPriceSection
+        let bracket: TicketBracketSection
+        let timeInForce: TicketTimeInForceSection
+        let hours: TicketHoursSection
+        let more: TicketMoreSection
+        let draftNote: InlineNote?
+        let language: SupportedLanguage
+        let theme: KeelTheme
+        let widths: [CGFloat]
+    }
+    private var lastFormRenderKey: FormRenderKey?
+
     public func configure(
         ticket: OrderTicketViewModel,
         draftNote: InlineNote?,
         localizer: Localizer
     ) {
+        let nextKey = FormRenderKey(
+            isModifying: ticket.isModifying,
+            side: ticket.side,
+            size: ticket.size,
+            type: ticket.type,
+            prices: ticket.prices,
+            bracket: ticket.bracket,
+            timeInForce: ticket.timeInForce,
+            hours: ticket.hours,
+            more: ticket.more,
+            draftNote: draftNote,
+            language: localizer.language,
+            theme: theme,
+            widths: freeWidths
+        )
         fill = { form in
             form.fillColumns(ticket: ticket, draftNote: draftNote, localizer: localizer)
         }
+        guard nextKey != lastFormRenderKey else { return }
+        lastFormRenderKey = nextKey
         refill()
     }
 
@@ -595,10 +631,13 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         }
 
         let minH = max(100, bounds.height)
-        col1DocumentView.frame = CGRect(x: 0, y: 0, width: widths[0], height: max(minH, col1Height))
-        col2DocumentView.frame = CGRect(x: 0, y: 0, width: widths[1], height: max(minH, col2Height))
-        needsLayout = true
-        needsDisplay = true
+        let nextCol1 = CGRect(x: 0, y: 0, width: widths[0], height: max(minH, col1Height))
+        let nextCol2 = CGRect(x: 0, y: 0, width: widths[1], height: max(minH, col2Height))
+        let col1Changed = col1DocumentView.frame != nextCol1
+        let col2Changed = col2DocumentView.frame != nextCol2
+        if col1Changed { col1DocumentView.frame = nextCol1 }
+        if col2Changed { col2DocumentView.frame = nextCol2 }
+        if col1Changed || col2Changed { needsLayout = true }
     }
 
     // MARK: - Column 1 (`Side`, `Size`, `Order type`, `Prices`, `Stop and target`)
@@ -1786,12 +1825,20 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let w = bounds.width
         let h = bounds.height
         let halfW = floor(w * 0.5)
-        col1ScrollView.frame = CGRect(x: 0, y: 0, width: halfW, height: h)
-        col2ScrollView.frame = CGRect(x: halfW, y: 0, width: w - halfW, height: h)
+        let frame1 = CGRect(x: 0, y: 0, width: halfW, height: h)
+        let frame2 = CGRect(x: halfW, y: 0, width: w - halfW, height: h)
+        let scrollsChanged = col1ScrollView.frame != frame1 || col2ScrollView.frame != frame2
+        if col1ScrollView.frame != frame1 { col1ScrollView.frame = frame1 }
+        if col2ScrollView.frame != frame2 { col2ScrollView.frame = frame2 }
         // A scroll bar takes a part of its column where macOS always shows it, and narrower texts are longer.
         for _ in 0..<2 {
             for scroll in [col1ScrollView, col2ScrollView] { scroll.tile() }
-            if freeWidths != filledWidths { refill() }
+            if freeWidths != filledWidths {
+                lastFormRenderKey = nil
+                refill()
+            } else if !scrollsChanged {
+                break
+            }
         }
     }
 

@@ -235,6 +235,7 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
         syncPickerDropdown()
         syncResetDialog()
 
+        chartView.needsDisplay = true
         needsLayout = true
         needsDisplay = true
     }
@@ -1158,8 +1159,26 @@ final class LockPadlockView: KeelFlippedView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    private var wantsBreathing = false
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        layer?.removeAnimation(forKey: Self.breathKey)
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        if wantsBreathing { breathe(true) }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { layer?.removeAnimation(forKey: Self.breathKey) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     func breathe(_ isBreathing: Bool) {
-        guard isBreathing else {
+        wantsBreathing = isBreathing
+        guard isBreathing, window != nil, !isHiddenOrHasHiddenAncestor else {
             layer?.removeAnimation(forKey: Self.breathKey)
             return
         }

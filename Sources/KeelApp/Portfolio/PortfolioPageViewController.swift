@@ -157,25 +157,33 @@ public final class PortfolioPageViewController: NSViewController {
         defer { isSyncingStore = false }
 
         let loc = store.localizer
+        let previousVM = viewModel
         let nextVM = store.portfolioViewModelImmediate()
         viewModel = nextVM
 
-        surfaceView.setAccessibilityLabel(loc.string("page.portfolio"))
+        let pageLabel = loc.string("page.portfolio")
+        if surfaceView.accessibilityLabel() != pageLabel { surfaceView.setAccessibilityLabel(pageLabel) }
         accountSummaryView.summaryAccessibilityLabel = loc.string("account.a11ySummary")
         offerCardOfToday(loc.string("cards.day.button"))
         accountSummaryView.viewModel = nextVM.accountHeader
 
-        whatIfStressView.isHidden = !nextVM.accountHeader.whatIf.isOpen
+        let whatIfHidden = !nextVM.accountHeader.whatIf.isOpen
+        let wasWhatIfHidden = whatIfStressView.isHidden
+        if wasWhatIfHidden != whatIfHidden { whatIfStressView.isHidden = whatIfHidden }
         if nextVM.accountHeader.whatIf.isOpen {
             whatIfStressView.localizer = loc
             whatIfStressView.viewModel = nextVM.accountHeader.whatIf
         }
 
         let hasMessage = messageView.sync(nextVM, localizer: loc)
-        accountSummaryView.isHidden = !nextVM.isAccountKnown
+        let wasAccountHidden = accountSummaryView.isHidden
+        if accountSummaryView.isHidden != !nextVM.isAccountKnown { accountSummaryView.isHidden = !nextVM.isAccountKnown }
         tools.syncFromStore(isAccountKnown: nextVM.isAccountKnown)
-        tableView.hide(hasMessage || nextVM.displayMode == .gallery)
-        galleryView.hide(hasMessage || nextVM.displayMode != .gallery)
+        let tableHidden = hasMessage || nextVM.displayMode == .gallery
+        let galleryHidden = hasMessage || nextVM.displayMode != .gallery
+        let modeChanged = tableView.isHidden != tableHidden || galleryView.isHidden != galleryHidden
+        tableView.hide(tableHidden)
+        galleryView.hide(galleryHidden)
         if hasMessage {
             // The other two keep what they showed last, but never what an account had that is gone after Reset Keel.
             if nextVM.isNotConnectedYet {
@@ -204,8 +212,31 @@ public final class PortfolioPageViewController: NSViewController {
         }
 
         syncPopoverAndMenuOverlays()
-        surfaceView.needsLayout = true
-        surfaceView.needsDisplay = true
+        let pageW = surfaceView.bounds.width
+        let summaryHeightChanged = !accountSummaryView.isHidden && pageW > 0
+            && abs(accountSummaryView.preferredHeight(forWidth: pageW) - accountSummaryView.frame.height) > 0.5
+        let whatIfHeightChanged = !whatIfHidden && pageW > 48
+            && abs(whatIfStressView.preferredHeight(forWidth: pageW - 48) - whatIfStressView.frame.height) > 0.5
+        let toolsRoomChanged = tableView.roomForTools != tools.room
+        let structureChanged = wasWhatIfHidden != whatIfHidden
+            || wasAccountHidden != accountSummaryView.isHidden
+            || summaryHeightChanged
+            || whatIfHeightChanged
+            || toolsRoomChanged
+            || modeChanged
+            || hasMessage
+            || previousVM.accountHeader.isDetailsExpanded != nextVM.accountHeader.isDetailsExpanded
+            || previousVM.accountHeader.whatIf.isOpen != nextVM.accountHeader.whatIf.isOpen
+            || previousVM.accountHeader.marginOutlook.isOpen != nextVM.accountHeader.marginOutlook.isOpen
+            || previousVM.columnChooser != nextVM.columnChooser
+            || previousVM.modifyPopover.isOpen != nextVM.modifyPopover.isOpen
+            || previousVM.activeTab != nextVM.activeTab
+            || nextVM.accountHeader.marginOutlook.isOpen
+            || nextVM.modifyPopover.isOpen
+        if structureChanged {
+            surfaceView.needsLayout = true
+            surfaceView.needsDisplay = true
+        }
     }
 
     /// Unregisters the store observer on teardown.

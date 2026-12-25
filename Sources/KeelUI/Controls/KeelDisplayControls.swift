@@ -477,6 +477,7 @@ public struct KeelTagModel: Sendable, Hashable, Codable {
 public final class KeelTagView: NSView, KeelThemeable {
     public var model: KeelTagModel {
         didSet {
+            guard model != oldValue else { return }
             setAccessibilityLabel(model.text)
             invalidateIntrinsicContentSize()
             needsDisplay = true
@@ -485,11 +486,11 @@ public final class KeelTagView: NSView, KeelThemeable {
 
     /// True when rendered on top of an accent-filled focused table row (`portfolio.css` line 110).
     public var isOnFocusedSelectedRow: Bool {
-        didSet { needsDisplay = true }
+        didSet { if isOnFocusedSelectedRow != oldValue { needsDisplay = true } }
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet { if theme != oldValue { needsDisplay = true } }
     }
 
     public var onClick: (() -> Void)?
@@ -640,13 +641,14 @@ public enum KeelBadgeStyle: Sendable, Hashable {
 public final class KeelBadgeView: NSView, KeelThemeable {
     public var style: KeelBadgeStyle {
         didSet {
+            guard style != oldValue else { return }
             invalidateIntrinsicContentSize()
             needsDisplay = true
         }
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet { if theme != oldValue { needsDisplay = true } }
     }
 
     public init(
@@ -716,29 +718,31 @@ public enum KeelMeterTone: String, Sendable, Hashable, Codable, CaseIterable {
 public final class KeelMeterView: NSView, KeelThemeable {
     public var value: Double {
         didSet {
+            guard value != oldValue else { return }
             setAccessibilityValue(value)
             needsDisplay = true
         }
     }
 
     public var maximum: Double {
-        didSet { needsDisplay = true }
+        didSet { if maximum != oldValue { needsDisplay = true } }
     }
 
     public var warningThresholdFraction: Double {
-        didSet { needsDisplay = true }
+        didSet { if warningThresholdFraction != oldValue { needsDisplay = true } }
     }
 
     public var criticalThresholdFraction: Double {
-        didSet { needsDisplay = true }
+        didSet { if criticalThresholdFraction != oldValue { needsDisplay = true } }
     }
 
     public var tone: KeelMeterTone {
-        didSet { needsDisplay = true }
+        didSet { if tone != oldValue { needsDisplay = true } }
     }
 
     public var captionText: String? {
         didSet {
+            guard captionText != oldValue else { return }
             invalidateIntrinsicContentSize()
             needsDisplay = true
         }
@@ -746,11 +750,11 @@ public final class KeelMeterView: NSView, KeelThemeable {
 
     /// The colour of the word beside the bar; without it the word is quiet.
     public var captionTone: KeelMeterTone? {
-        didSet { needsDisplay = true }
+        didSet { if captionTone != oldValue { needsDisplay = true } }
     }
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet { if theme != oldValue { needsDisplay = true } }
     }
 
     public init(

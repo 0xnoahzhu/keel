@@ -84,6 +84,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
 
     public var displayModel: ChartReadoutDisplayModel? {
         didSet {
+            guard displayModel != oldValue else { return }
             updateAccessibility()
             needsDisplay = true
         }
@@ -91,16 +92,16 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
 
     /// The names of open, high, low and close: `O H L C`.
     public var priceLabels = ["O", "H", "L", "C"] {
-        didSet { needsDisplay = true }
+        didSet { if priceLabels != oldValue { needsDisplay = true } }
     }
 
     public var volPrefixLabel: String = "Vol" {
-        didSet { needsDisplay = true }
+        didSet { if volPrefixLabel != oldValue { needsDisplay = true } }
     }
 
     public var theme: KeelTheme {
         didSet {
-            needsDisplay = true
+            if theme != oldValue { needsDisplay = true }
         }
     }
 

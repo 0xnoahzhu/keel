@@ -484,20 +484,35 @@ public final class ChartsPageViewController: NSViewController {
         isSyncing = true
         defer { isSyncing = false }
         followEscape()
-        if isOnShow || !store.chartsGridState.poppedOutWindows.isEmpty {
+        let showMain = isOnShow && store.isMainWindowSeen
+        let hasPopOuts = !store.chartsGridState.poppedOutWindows.isEmpty
+        if showMain {
             store.alignChartsTileWithSelection()
-            rebuild()
+            let layoutChanged = rebuild()
+            if layoutChanged || store.overlays.popover != nil || menuOverlay.superview != nil {
+                surfaceView.needsLayout = true
+            }
+        } else if hasPopOuts {
+            viewModel = store.chartsGridViewModelImmediate(
+                box: ChartBox(x: 0, y: 0, width: 200, height: 160),
+                includeMainPage: false
+            )
         }
         syncPopOuts()
         needVisibleTiles()
         markPinnedBar()
-        surfaceView.needsLayout = true
     }
 
     /// The tiles on screen ask for their quotes and bars, here and in the windows of their own; hidden ones give them back.
     private func needVisibleTiles() {
         let isPageVisible = isOnShow && !store.isLocked
-        store.setChartsTilesVisible(isPageVisible ? viewModel.tiles : [], setId: isPageVisible ? viewModel.activeSetId : nil)
+        // When the main window is only covered while staying on Charts (with pop-outs open),
+        // keep the main page's existing MarketHub tile needs intact while skipping main-page tile builds (`A138`).
+        if !isPageVisible {
+            store.setChartsTilesVisible([], setId: nil)
+        } else if store.isMainWindowSeen {
+            store.setChartsTilesVisible(viewModel.tiles, setId: viewModel.activeSetId)
+        }
         let windows = store.isLocked || store.chartsGridState.poppedOutWindows.isEmpty ? [] : viewModel.poppedOutWindows
         for gone in windowsWithNeeds.subtracting(windows.map(\.setId)) { store.releaseChartsWindow(setId: gone) }
         for window in windows { store.setChartsTilesVisible(window.tiles, setId: nil, windowSetId: window.setId) }
@@ -544,9 +559,17 @@ public final class ChartsPageViewController: NSViewController {
         }
     }
 
-    private func rebuild() {
+    private var lastToolsLanguage: SupportedLanguage?
+
+    @discardableResult
+    private func rebuild() -> Bool {
+        let prevVM = viewModel
         let size = surfaceView.bounds.width > 0 ? surfaceView.bounds.size : CGSize(width: 1178, height: 796)
+        let sizeChanged = builtSize != size
         builtSize = size
+        let lang = store.localizer.language
+        let languageChanged = lastToolsLanguage != lang
+        lastToolsLanguage = lang
         applyTexts()
         // The tools take the room they need (`Unpin`, the replay tag, a longer word), and a note its lines: then it is counted again.
         for _ in 0..<2 {
@@ -555,12 +578,38 @@ public final class ChartsPageViewController: NSViewController {
                 box: ChartBox(x: 0, y: 0, width: Double(size.width), height: Double(size.height - countedWith.1)),
                 availableTabsWidth: tabsWidth(inPageOfWidth: size.width)
             )
+            let toolsChanged = languageChanged
+                || prevVM.visibleTabSets != viewModel.visibleTabSets
+                || prevVM.overflowButtonLabel != viewModel.overflowButtonLabel
+                || prevVM.toolbarIntervals != viewModel.toolbarIntervals
+                || prevVM.activeToolbarInterval != viewModel.activeToolbarInterval
+                || prevVM.isLensEnabled != viewModel.isLensEnabled
+                || prevVM.isLensAvailable != viewModel.isLensAvailable
+                || prevVM.isLensPinned != viewModel.isLensPinned
+                || prevVM.arrangeButtonLabel != viewModel.arrangeButtonLabel
+                || prevVM.tileCounterText != viewModel.tileCounterText
+                || prevVM.canAddSymbol != viewModel.canAddSymbol
+                || prevVM.canPopOutActiveSet != viewModel.canPopOutActiveSet
+                || prevVM.replayBannerText != viewModel.replayBannerText
             applyTools()
-            layoutTools()
+            if toolsChanged || sizeChanged || prevVM.tiles.isEmpty {
+                layoutTools()
+            }
             if countedWith == (toolsWidth, moreLines(inPageOfWidth: size.width)) { break }
         }
         holdsLensMark = viewModel.isLensPinned && store.overlays.activeTransientToolId == Self.lensToolId
         applyGrid()
+        return sizeChanged
+            || languageChanged
+            || prevVM.visibleTabSets != viewModel.visibleTabSets
+            || prevVM.overflowButtonLabel != viewModel.overflowButtonLabel
+            || prevVM.isLensPinned != viewModel.isLensPinned
+            || prevVM.arrangeButtonLabel != viewModel.arrangeButtonLabel
+            || prevVM.tileCounterText != viewModel.tileCounterText
+            || prevVM.replayBannerText != viewModel.replayBannerText
+            || prevVM.isEmpty != viewModel.isEmpty
+            || prevVM.addPopover.isOpen != viewModel.addPopover.isOpen
+            || prevVM.tiles.isEmpty
     }
 
     /// The second row of the tools is taken from the tiles.

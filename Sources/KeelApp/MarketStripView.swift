@@ -26,6 +26,7 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
     private var hoveredBaseSymbol: String?
     private var trackingAreaRef: NSTrackingArea?
     private var observerToken: UUID?
+    private var hasSyncedInitial = false
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -56,12 +57,49 @@ public final class MarketStripView: KeelFlippedView, KeelThemeable {
     }
 
     public func reloadFromStore() {
-        viewModel = store.marketStrip
+        let next = store.marketStrip
+        guard !hasSyncedInitial || next != viewModel else { return }
+        let isInitial = !hasSyncedInitial
+        hasSyncedInitial = true
+        let previous = viewModel
+        let visibilityChanged = isInitial || next.isVisible != previous.isVisible
+        let frozenChanged = isInitial || next.frozenText != previous.frozenText
+        let structureChanged = visibilityChanged
+            || frozenChanged
+            || next.items.count != previous.items.count
+            || (cellRects.isEmpty && !next.items.isEmpty)
+            || zip(next.items, previous.items).contains {
+                $0.displaySymbol != $1.displaySymbol
+                    || $0.tagText != $1.tagText
+                    || ($0.miniChart != nil) != ($1.miniChart != nil)
+            }
+        viewModel = next
         setAccessibilityLabel(viewModel.accessibilityLabel)
         // The cells are drawn: VoiceOver hears from the strip itself which prices stand still.
         setAccessibilityValue(viewModel.isFrozen ? viewModel.frozenTooltip : viewModel.items.filter(\.isFrozen).map(\.accessibilityLabel).joined(separator: "\n"))
-        isHidden = !viewModel.isVisible
-        needsLayout = true
+        if isHidden != !viewModel.isVisible { isHidden = !viewModel.isVisible }
+        if structureChanged {
+            needsLayout = true
+        } else {
+            var widthChanged = false
+            for idx in cellRects.indices {
+                let item = viewModel.items[idx]
+                if abs(measureCellWidth(item) - cellRects[idx].rect.width) > 0.5 {
+                    widthChanged = true
+                    break
+                }
+                cellRects[idx].item = item
+            }
+            if !widthChanged, cellRects.count < viewModel.items.count {
+                let nextItem = viewModel.items[cellRects.count]
+                let rightLimit = (frozenTagRect?.minX ?? bounds.width) - 8
+                let nextX = cellRects.last?.rect.maxX ?? 10
+                if nextX + measureCellWidth(nextItem) <= rightLimit {
+                    widthChanged = true
+                }
+            }
+            if widthChanged { needsLayout = true }
+        }
         needsDisplay = true
     }
 

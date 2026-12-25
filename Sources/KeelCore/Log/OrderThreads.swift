@@ -191,6 +191,37 @@ final class OrderThreads {
 
     // MARK: - What the broker says
 
+    private static let maxTrackedOrders = 256
+    /// Order IDs that have reached a terminal status, oldest first: working GTC orders are never pruned (`A138`).
+    private var terminalOrderIds: [String] = []
+    private var terminalOrderIdSet: Set<String> = []
+
+    private func pruneTrackedOrdersIfNeeded() {
+        guard terminalOrderIds.count > Self.maxTrackedOrders else { return }
+        let keepCount = Self.maxTrackedOrders * 3 / 4
+        var skipped: [String] = []
+        while terminalOrderIds.count > keepCount {
+            let oldestId = terminalOrderIds.removeFirst()
+            if case .order(let reviewedId)? = reviewed?.subject, reviewedId == oldestId {
+                skipped.append(oldestId)
+                continue
+            }
+            terminalOrderIdSet.remove(oldestId)
+            statuses.removeValue(forKey: oldestId)
+            numbers.removeValue(forKey: .order(id: oldestId))
+            sentIds.remove(oldestId)
+        }
+        if !skipped.isEmpty {
+            terminalOrderIds.insert(contentsOf: skipped, at: 0)
+        }
+        if idsOfOrders.count > Self.maxTrackedOrders * 2 {
+            let liveOrderIds = Set(statuses.keys)
+            for (k, v) in idsOfOrders where !liveOrderIds.contains(v) {
+                idsOfOrders.removeValue(forKey: k)
+            }
+        }
+    }
+
     /// Each status once, also of an order that Keel did not send: it gets its number here.
     func statusCame(_ order: Order) {
         guard !log.isSilent else { return }
@@ -198,7 +229,15 @@ final class OrderThreads {
         let fields = LogFields(order: order)
         guard statuses[order.id] != fields else { return }
         statuses[order.id] = fields
+        if order.status.isTerminal {
+            if terminalOrderIdSet.insert(order.id).inserted {
+                terminalOrderIds.append(order.id)
+            }
+        } else if terminalOrderIdSet.remove(order.id) != nil {
+            terminalOrderIds.removeAll { $0 == order.id }
+        }
         write("status", number(of: order), order.contract, fields)
+        if order.status.isTerminal { pruneTrackedOrdersIfNeeded() }
     }
 
     func fillCame(_ fill: OrderExecution, isAgain: Bool) {

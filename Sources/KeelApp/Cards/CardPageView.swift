@@ -11,6 +11,8 @@ final class CardFiles: NSObject, WKURLSchemeHandler {
 
     /// What a page asked for and did not get.
     private(set) var refused: [String] = []
+    private var activeTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private static var cachedCardFiles: [String: Data] = [:]
 
     /// In the app beside the other resources; in a build folder where SwiftPM puts them.
     static let folder: URL? = {
@@ -28,7 +30,7 @@ final class CardFiles: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let address = task.request.url, name = address?.lastPathComponent ?? ""
         guard let address, address.host() == "cards", name == "card.js" || CardStyle.all.contains(where: { name == "s\($0.number).html" }),
-              let folder = Self.folder, let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
+              let folder = Self.folder,
               let answer = HTTPURLResponse(url: address, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
                   "Content-Type": name == "card.js" ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8", "Cache-Control": "no-store"
               ])
@@ -37,12 +39,36 @@ final class CardFiles: NSObject, WKURLSchemeHandler {
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
-        task.didReceive(answer)
-        task.didReceive(data)
-        task.didFinish()
+        if let cached = Self.cachedCardFiles[name] {
+            task.didReceive(answer)
+            task.didReceive(cached)
+            task.didFinish()
+            return
+        }
+        let fileURL = folder.appendingPathComponent(name)
+        let taskKey = ObjectIdentifier(task as AnyObject)
+        nonisolated(unsafe) let schemeTask = task
+        activeTasks[taskKey] = Task { @MainActor [weak self] in
+            let data = await Task.detached(priority: .userInitiated) {
+                try? Data(contentsOf: fileURL)
+            }.value
+            guard let self, self.activeTasks.removeValue(forKey: taskKey) != nil, !Task.isCancelled else { return }
+            guard let data else {
+                self.refused.append(address.absoluteString)
+                schemeTask.didFailWithError(URLError(.fileDoesNotExist))
+                return
+            }
+            Self.cachedCardFiles[name] = data
+            schemeTask.didReceive(answer)
+            schemeTask.didReceive(data)
+            schemeTask.didFinish()
+        }
     }
 
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
+        let taskKey = ObjectIdentifier(task as AnyObject)
+        activeTasks.removeValue(forKey: taskKey)?.cancel()
+    }
 }
 
 /// Shows a page and nothing more: no keys, no menu.

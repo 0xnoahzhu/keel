@@ -2052,9 +2052,9 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
 public final class KeelSwitch: NSView, KeelThemeable {
     public var isOn: Bool {
         didSet {
+            guard isOn != oldValue else { return }
             setAccessibilityValue(isOn ? 1 : 0)
             needsDisplay = true
-            guard isOn != oldValue else { return }
             animateKnob(to: isOn ? 1 : 0)
         }
     }
@@ -2094,11 +2094,12 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     /// True when an active `More from IB` setting conflicts with the current order type (`ticket.css` `.sw.on.tk-bad`).
     public var isInvalidWhenOn: Bool {
-        didSet { needsDisplay = true }
+        didSet { if isInvalidWhenOn != oldValue { needsDisplay = true } }
     }
 
     public var labelText: String? {
         didSet {
+            guard labelText != oldValue else { return }
             if let labelText { setAccessibilityLabel(labelText) }
             invalidateIntrinsicContentSize()
             needsDisplay = true
@@ -2107,6 +2108,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     public var isEnabled: Bool {
         didSet {
+            guard isEnabled != oldValue else { return }
             if !isEnabled {
                 _ = cancelDrag()
                 syncKnobLensVisibility()
@@ -2117,6 +2119,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             knobLens.theme = theme
             syncKnobLensVisibility()
             needsDisplay = true

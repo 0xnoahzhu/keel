@@ -154,15 +154,30 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     private let interaction = ChartInteractionController()
     private var trackingAreaRef: NSTrackingArea?
 
+    private struct OverlayPlanCacheKey: Equatable {
+        let size: CGSize
+        let withPointer: Bool
+        let hoverPoint: CGPoint?
+        let dragPrices: [String: Double]
+        let hotSpot: ChartHotSpot?
+    }
+
     private var cachedLayout: ChartResolvedLayout?
     private var cachedLayoutSize: CGSize = .zero
     private var cachedEffectiveModel: ChartCanvasModel?
     private var cachedOverlayPlan: ChartOverlayPlan?
+    private var cachedOverlayPlanKey: OverlayPlanCacheKey?
 
     private var staticCacheKey: StaticHistoricalCacheKey?
     private var staticCacheImage: CGImage?
     private var staticCacheLayoutSize: CGSize = .zero
+    private var cachedStaticContent: ChartStaticLayerContent?
 
+    private let liveTickViews = ChartLiveTickViews()
+    private var lastSyncedLiveTickBoundsSize: CGSize = .zero
+    private var needsLiveTickSync = true
+    private var needsFullLiveTickSync = true
+    internal var backingScaleOverrideForTests: CGFloat?
     private let pointerViews = ChartPointerViews()
     private var pointerWasShown = false
     /// The crosshair of the pointer lies in views of its own.
@@ -425,6 +440,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     private func viewportMoved() {
+        cachedStaticContent = nil
+        needsLiveTickSync = true
         lastUpdateMode = .full
         pointerIsLate = pointerPlace != nil || isPointerApart
         needsDisplay = true
@@ -446,9 +463,15 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     public func settleViewport() {
         restTask?.cancel()
         restTask = nil
-        guard !interaction.isDragging, let event = interaction.rest(model: model) else { return }
-        needsDisplay = true
-        onViewportChange?(event)
+        guard !interaction.isDragging else { return }
+        let event = interaction.rest(model: model)
+        if event != nil || !liveTickViews.isActive {
+            needsLiveTickSync = true
+            needsDisplay = true
+        }
+        if let event {
+            onViewportChange?(event)
+        }
     }
 
     /// A step of the commands Zoom In and Zoom Out and of the keys + and -: a quarter of the candles, about the newest one while it is in
@@ -525,12 +548,26 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     override public func layout() {
         super.layout()
+        let resized = bounds.size != lastSyncedLiveTickBoundsSize
+        if resized || needsLiveTickSync || needsFullLiveTickSync {
+            lastSyncedLiveTickBoundsSize = bounds.size
+            let forceSync = resized || needsFullLiveTickSync
+            needsLiveTickSync = false
+            needsFullLiveTickSync = false
+            syncLiveTickViewsIfReady(forceAll: forceSync)
+        }
         placeOverlayButtons()
     }
 
     override public func viewWillDraw() {
         super.viewWillDraw()
         if pointerIsLate { catchUpWithPointer() }
+        if needsLiveTickSync || needsFullLiveTickSync {
+            let forceSync = needsFullLiveTickSync
+            needsLiveTickSync = false
+            needsFullLiveTickSync = false
+            syncLiveTickViewsIfReady(forceAll: forceSync)
+        }
         placeFitButton()
         placeOverlayButtons()
     }
@@ -560,6 +597,32 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         }
     }
 
+    private func syncLiveTickViewsIfReady(forceAll: Bool) {
+        guard bounds.width >= 2, bounds.height >= 2 else {
+            if liveTickViews.hide() { needsDisplay = true }
+            return
+        }
+        let state = ensureLayoutAndPlan(withPointer: !isPointerApart)
+        if ChartLiveTickViews.supports(model: state.effectiveModel, layout: state.layout, isMoving: interaction.isMoving) {
+            let activated = liveTickViews.sync(
+                model: state.effectiveModel,
+                layout: state.layout,
+                plan: state.plan,
+                theme: theme,
+                hotSpot: interaction.hotSpot,
+                pressed: interaction.pressedButton,
+                in: self,
+                forceAll: forceAll,
+                drawStaticHistory: { [weak self] ctx in
+                    self?.drawHistory(in: ctx, effectiveModel: state.effectiveModel, layout: state.layout)
+                }
+            )
+            if activated { needsDisplay = true }
+        } else {
+            if liveTickViews.hide() { needsDisplay = true }
+        }
+    }
+
     /// The candle under the pointer is another one now.
     private func catchUpWithPointer() {
         pointerIsLate = false
@@ -567,7 +630,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     private func placeFitButton() {
-        let layout = currentLayout
+        let layout = cachedLayout ?? ensureLayoutAndPlan(withPointer: !isPointerApart).layout
         let axis = layout.priceAxisRect
         let isNeeded = style != .lock && style != .stage && axis.width > 0 && layout.timeAxisRect.height > 0 && layout.frame.part.prices != nil
         guard isNeeded || showsFitButton else { return }
@@ -743,20 +806,52 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         guard targetRect.width > 0, targetRect.height > 0 else { return }
 
         let state = ensureLayoutAndPlan(withPointer: !isPointerApart)
+        let separatedLiveTick = ChartLiveTickViews.supports(
+            model: state.effectiveModel,
+            layout: state.layout,
+            isMoving: interaction.isMoving
+        )
 
         cgCtx.saveGState()
-        cgCtx.clip(to: targetRect)
+        if separatedLiveTick {
+            let barRect = ChartLiveTickViews.lastBarColumnRect(in: state.layout, bounds: bounds)
+            let hole = barRect.intersection(targetRect)
+            if !hole.isEmpty {
+                // `lastBarView` is the sole painter inside `barRect`: exclude it via disjoint rectangles (keeping CG's fast rect-clip path, `A138`).
+                var keep: [CGRect] = []
+                keep.reserveCapacity(4)
+                if hole.minX > targetRect.minX {
+                    keep.append(CGRect(x: targetRect.minX, y: targetRect.minY, width: hole.minX - targetRect.minX, height: targetRect.height))
+                }
+                if hole.maxX < targetRect.maxX {
+                    keep.append(CGRect(x: hole.maxX, y: targetRect.minY, width: targetRect.maxX - hole.maxX, height: targetRect.height))
+                }
+                if hole.minY > targetRect.minY {
+                    keep.append(CGRect(x: hole.minX, y: targetRect.minY, width: hole.width, height: hole.minY - targetRect.minY))
+                }
+                if hole.maxY < targetRect.maxY {
+                    keep.append(CGRect(x: hole.minX, y: hole.maxY, width: hole.width, height: targetRect.maxY - hole.maxY))
+                }
+                cgCtx.clip(to: keep)
+            } else {
+                cgCtx.clip(to: targetRect)
+            }
+        } else {
+            cgCtx.clip(to: targetRect)
+        }
 
-        // 1. The 2x static historical bitmap (`bars[fromIndex ..< toIndex]`, grid, bands, VAP, MAs)
+        // 1. The static historical bitmap (`bars[fromIndex ..< toIndex]`, grid, bands, VAP, MAs)
         drawHistory(in: cgCtx, effectiveModel: state.effectiveModel, layout: state.layout)
 
         // 2. Draw forming last bar (`toIndex`) and its final indicator segment (`toIndex - 1 ... toIndex`)
-        ChartDrawing.drawLiveLastBarLayer(
-            in: cgCtx,
-            model: state.effectiveModel,
-            layout: state.layout,
-            theme: theme
-        )
+        if !separatedLiveTick {
+            ChartDrawing.drawLiveLastBarLayer(
+                in: cgCtx,
+                model: state.effectiveModel,
+                layout: state.layout,
+                theme: theme
+            )
+        }
 
         // 3. Draw de-collided overlays, lines, tags, leader rail, callouts, ruler/patterns, marks, and crosshair
         ChartOverlays.draw(
@@ -766,7 +861,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             plan: state.plan,
             theme: theme,
             hotSpot: interaction.hotSpot,
-            pressed: interaction.pressedButton
+            pressed: interaction.pressedButton,
+            skipLiveTickOverlays: separatedLiveTick
         )
 
         cgCtx.restoreGState()
@@ -957,7 +1053,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
               currentSize.height >= 2,
               let prevLayout = cachedLayout,
               let prevPlan = cachedOverlayPlan,
-              cachedLayoutSize == currentSize else {
+              cachedLayoutSize == currentSize,
+              !newModel.bars.isEmpty,
+              oldModel.bars.count == newModel.bars.count,
+              withoutTick(oldModel) == withoutTick(newModel) else {
             invalidateFullChart()
             return
         }
@@ -972,6 +1071,14 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             hotSpot: interaction.hotSpot
         )
 
+        let nextPlanKey = OverlayPlanCacheKey(
+            size: currentSize,
+            withPointer: !isPointerApart,
+            hoverPoint: isPointerApart ? nil : interaction.liveHoverPoint,
+            dragPrices: interaction.activeDragPrices,
+            hotSpot: interaction.hotSpot
+        )
+
         if let dirtyRects = computeIncrementalTickDirtyRects(
             oldModel: cachedEffectiveModel ?? oldModel,
             oldLayout: prevLayout,
@@ -983,15 +1090,42 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             cachedEffectiveModel = nextEffective
             cachedLayout = nextLayout
             cachedOverlayPlan = nextPlan
+            cachedOverlayPlanKey = nextPlanKey
             lastUpdateMode = .incrementalTick(dirtyRects: dirtyRects)
-            for rect in dirtyRects where rect.width > 0 && rect.height > 0 {
-                setNeedsDisplay(rect)
+            let canKeepCanvasClean = liveTickViews.isActive
+                && ChartLiveTickViews.supports(model: nextEffective, layout: nextLayout, isMoving: interaction.isMoving)
+                && prevPlan.extremeCallouts == nextPlan.extremeCallouts
+            if canKeepCanvasClean {
+                liveTickViews.sync(
+                    model: nextEffective,
+                    layout: nextLayout,
+                    plan: nextPlan,
+                    theme: theme,
+                    hotSpot: interaction.hotSpot,
+                    pressed: interaction.pressedButton,
+                    in: self,
+                    forceAll: false,
+                    drawStaticHistory: { [weak self] ctx in
+                        self?.drawHistory(in: ctx, effectiveModel: nextEffective, layout: nextLayout)
+                    }
+                )
+            } else {
+                for rect in dirtyRects where rect.width > 0 && rect.height > 0 {
+                    setNeedsDisplay(rect)
+                }
+                syncLiveTickViewsIfReady(forceAll: true)
             }
         } else {
             cachedEffectiveModel = nextEffective
             cachedLayout = nextLayout
             cachedOverlayPlan = nextPlan
+            cachedOverlayPlanKey = nextPlanKey
             cachedLayoutSize = currentSize
+            cachedStaticContent = nil
+            needsLiveTickSync = true
+            if !liveTickViews.isActive && !newModel.bars.isEmpty {
+                needsLayout = true
+            }
             lastUpdateMode = .full
             needsDisplay = true
         }
@@ -1000,6 +1134,14 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     private func withoutTick(_ model: ChartCanvasModel) -> ChartCanvasModel {
         var rest = model
         rest.bars = []
+        // A live tick may update the forming bar's precomputed moving-average tail (`customValues.last`);
+        // all historical values (`dropLast()`) still participate in equality and `ChartStaticLayerContent`.
+        rest.averages = rest.averages.map { spec in
+            guard let values = spec.customValues, !values.isEmpty else { return spec }
+            var copy = spec
+            copy.customValues = Array(values.dropLast())
+            return copy
+        }
         rest.lastPrice = nil
         rest.lastPriceIsUp = nil
         rest.countdownText = nil
@@ -1023,9 +1165,12 @@ public final class ChartCanvasView: NSView, KeelThemeable {
               oldModel.bars.dropLast() == newModel.bars.dropLast(),
               oldLayout.priceAxisRect == newLayout.priceAxisRect,
               oldLayout.timeAxisRect == newLayout.timeAxisRect,
-              oldLayout.frame.xTicks == newLayout.frame.xTicks,
-              ChartStaticLayerContent(model: oldModel, layout: oldLayout) == ChartStaticLayerContent(model: newModel, layout: newLayout)
+              oldLayout.frame.xTicks == newLayout.frame.xTicks
         else { return nil }
+        let oldStatic = cachedStaticContent ?? staticCacheKey?.content ?? ChartStaticLayerContent(model: oldModel, layout: oldLayout)
+        let newStatic = ChartStaticLayerContent(model: newModel, layout: newLayout)
+        guard oldStatic == newStatic else { return nil }
+        cachedStaticContent = newStatic
 
         let frame = newLayout.frame
         let toIdx = frame.toIndex
@@ -1115,8 +1260,11 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         let pixelW = max(1, Int((layout.viewSize.width * scale).rounded()))
         let pixelH = max(1, Int((layout.viewSize.height * scale).rounded()))
 
+        let content = cachedStaticContent ?? ChartStaticLayerContent(model: effectiveModel, layout: layout)
+        cachedStaticContent = content
+
         let key = StaticHistoricalCacheKey(
-            content: ChartStaticLayerContent(model: effectiveModel, layout: layout),
+            content: content,
             scaleTimes100: Int((scale * 100.0).rounded()),
             appearanceName: appearanceSignature,
             theme: theme,
@@ -1136,7 +1284,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
                   bitsPerComponent: 8,
                   bytesPerRow: 0,
                   space: colorSpace,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                  bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
               ) else {
             return nil
         }
@@ -1180,15 +1328,32 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         let effective = buildEffectiveModel(base: model)
 
         let resolvedLayout: ChartResolvedLayout
+        let layoutHit: Bool
         if let existing = cachedLayout,
            cachedLayoutSize == size,
            cachedEffectiveModel == effective {
             resolvedLayout = existing
+            layoutHit = true
         } else {
             resolvedLayout = ChartResolvedLayout.build(model: effective, style: style, size: size)
             cachedLayout = resolvedLayout
             cachedLayoutSize = size
             cachedEffectiveModel = effective
+            cachedOverlayPlan = nil
+            cachedOverlayPlanKey = nil
+            cachedStaticContent = nil
+            layoutHit = false
+        }
+
+        let planKey = OverlayPlanCacheKey(
+            size: size,
+            withPointer: withPointer,
+            hoverPoint: withPointer ? interaction.liveHoverPoint : nil,
+            dragPrices: interaction.activeDragPrices,
+            hotSpot: interaction.hotSpot
+        )
+        if layoutHit, let existingPlan = cachedOverlayPlan, cachedOverlayPlanKey == planKey {
+            return (effective, resolvedLayout, existingPlan)
         }
 
         let plan = ChartOverlays.plan(
@@ -1198,7 +1363,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             hoverCrosshairOverride: withPointer ? liveHoverCrosshairState() : nil,
             hotSpot: interaction.hotSpot
         )
-        if !withPointer || interaction.liveHoverPoint == nil || !isPointerApart { cachedOverlayPlan = plan }
+        if !withPointer || interaction.liveHoverPoint == nil || !isPointerApart {
+            cachedOverlayPlan = plan
+            cachedOverlayPlanKey = planKey
+        }
         return (effective, resolvedLayout, plan)
     }
 
@@ -1228,7 +1396,14 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     private func invalidateFullChart() {
         cachedLayout = nil
         cachedOverlayPlan = nil
+        cachedOverlayPlanKey = nil
         cachedEffectiveModel = nil
+        cachedStaticContent = nil
+        needsLiveTickSync = true
+        needsFullLiveTickSync = true
+        if !liveTickViews.isActive && !model.bars.isEmpty {
+            needsLayout = true
+        }
         lastUpdateMode = .full
         needsDisplay = true
         placeOverlayButtons()
@@ -1238,7 +1413,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     private func invalidateViewportOrOverlays() {
         cachedLayout = nil
         cachedOverlayPlan = nil
+        cachedOverlayPlanKey = nil
         cachedEffectiveModel = nil
+        cachedStaticContent = nil
+        needsLiveTickSync = true
         needsDisplay = true
         placeOverlayButtons()
         if isPointerApart { showPointer(isChartNew: true) }
@@ -1246,9 +1424,13 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     private func invalidateOverlaysOnly() {
         cachedOverlayPlan = nil
+        cachedOverlayPlanKey = nil
+        needsLiveTickSync = true
+        needsFullLiveTickSync = true
         needsDisplay = true
         placeOverlayButtons()
         if isPointerApart { showPointer(isChartNew: true) }
+        syncLiveTickViewsIfReady(forceAll: true)
     }
 
     private func resolvedCanvasSize() -> CGSize {
@@ -1258,6 +1440,9 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     private func resolvedBackingScale() -> CGFloat {
+        if let override = backingScaleOverrideForTests, override >= 1.0 {
+            return override
+        }
         if let winScale = window?.backingScaleFactor, winScale >= 1.0 {
             return winScale
         }

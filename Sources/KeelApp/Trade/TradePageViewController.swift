@@ -153,12 +153,26 @@ public final class TradePageViewController: NSViewController {
         applyProjectedViewModel(vm)
     }
 
+    private struct TradeLayoutKey: Equatable {
+        let isPageVisible: Bool
+        let isOptions: Bool
+        let isGallery: Bool
+        let showInPageList: Bool
+        let showDetails: Bool
+        let isDockedPeekOpen: Bool
+        let isReplayCollapsed: Bool
+        let detailHeight: Int
+    }
+
+    private var lastSyncedTradeLayoutKey: TradeLayoutKey?
+
     public func syncModeAndLayout() {
         let isOptions = (store.navigation.tradeSubView == .optionChain)
         let isGallery = (!isOptions && store.navigation.tradeDisplayMode == .gallery)
         let isChartList = (!isOptions && !isGallery)
         let showInPageList = isChartList && !store.settings.showSidebar && !store.isSidebarCrowdedOut
         let showDetails = isChartList && store.settings.showTradeDetails
+        let isDockedPeek = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
 
         optionChainViewController.view.hide(!isOptions)
         galleryView.hide(!isGallery)
@@ -177,7 +191,7 @@ public final class TradePageViewController: NSViewController {
             _ = detailResizeDividerView.cancelDrag()
             detailResizeDividerView.hide(true)
         }
-        quoteHeaderView.isDockedPeekOpen = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
+        quoteHeaderView.isDockedPeekOpen = isDockedPeek
 
         if !isChartList {
             store.setTradeChartVisible(nil)
@@ -187,8 +201,27 @@ public final class TradePageViewController: NSViewController {
             syncChartProjectionSynchronously(forBox: lastProjectedBox)
         }
 
-        containerView.needsLayout = true
-        containerView.needsDisplay = true
+        let nextKey = TradeLayoutKey(
+            isPageVisible: isPageVisible,
+            isOptions: isOptions,
+            isGallery: isGallery,
+            showInPageList: showInPageList,
+            showDetails: showDetails,
+            isDockedPeekOpen: isDockedPeek,
+            isReplayCollapsed: store.replayEngine.isCollapsed,
+            detailHeight: store.tradeDetailHeight
+        )
+        let layoutChanged: Bool
+        if let prev = lastSyncedTradeLayoutKey {
+            layoutChanged = prev != nextKey || isFolding || (isPageVisible && isChartList && lastProjectedWidth <= 0)
+        } else {
+            layoutChanged = true
+        }
+        lastSyncedTradeLayoutKey = nextKey
+        if layoutChanged {
+            containerView.needsLayout = true
+            containerView.needsDisplay = true
+        }
     }
 
     /// The height of the chart while the lower half folds or opens: the chart, the bar and the lower half are laid out from it.

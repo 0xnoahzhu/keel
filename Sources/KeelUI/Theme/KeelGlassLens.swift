@@ -119,12 +119,11 @@ public final class KeelGlassLens: NSView, KeelThemeable {
     override public func layout() {
         super.layout()
         if (glass.superview === self) == isPlain { updateLook() }
+        let r = bounds.height / 2
         if glass.superview === self {
             if glass.frame != bounds { glass.frame = bounds }
-            let r = bounds.height / 2
             if glass.cornerRadius != r { glass.cornerRadius = r }
         }
-        let r = bounds.height / 2
         if layer?.cornerRadius != r { layer?.cornerRadius = r }
     }
 

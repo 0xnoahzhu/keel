@@ -310,10 +310,40 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
     public let store: KeelStore
 
+    private var lastSyncedLanguage: SupportedLanguage?
+
     public var displayModel: TradeQuoteHeaderDisplayModel? {
         didSet {
-            syncButtonsFromViewModel()
-            needsLayout = true
+            let langChanged = lastSyncedLanguage != store.localizer.language
+            guard displayModel != oldValue || langChanged else { return }
+            let buttonsLayoutChanged = langChanged
+                || oldValue == nil || displayModel == nil
+                || oldValue?.isReadOnlyIndex != displayModel?.isReadOnlyIndex
+                || oldValue?.proxyETFSymbol != displayModel?.proxyETFSymbol
+                || oldValue?.activeAlertBadgeText != displayModel?.activeAlertBadgeText
+                || oldValue?.activeAlertCount != displayModel?.activeAlertCount
+                || oldValue?.symbol != displayModel?.symbol
+                || oldValue?.isBuyEnabled != displayModel?.isBuyEnabled
+                || oldValue?.isSellEnabled != displayModel?.isSellEnabled
+                || oldValue?.isOptionsEnabled != displayModel?.isOptionsEnabled
+                || oldValue?.isAlertEnabled != displayModel?.isAlertEnabled
+            let buttonsMetaChanged = buttonsLayoutChanged
+                || oldValue?.buyDisabledReason != displayModel?.buyDisabledReason
+                || oldValue?.sellDisabledReason != displayModel?.sellDisabledReason
+                || oldValue?.optionsDisabledReason != displayModel?.optionsDisabledReason
+                || oldValue?.alertDisabledReason != displayModel?.alertDisabledReason
+                || oldValue?.activeAlertBadgeTooltip != displayModel?.activeAlertBadgeTooltip
+                || oldValue?.readOnlyIndexExplanation != displayModel?.readOnlyIndexExplanation
+            if buttonsMetaChanged {
+                lastSyncedLanguage = store.localizer.language
+                syncButtonsFromViewModel()
+                if buttonsLayoutChanged {
+                    needsLayout = true
+                }
+            } else if let vm = displayModel {
+                let standing = [vm.haltedText, vm.isFrozen ? vm.frozenText : nil].compactMap { $0.map { " \($0)" } }.joined()
+                setAccessibilityLabel("\(vm.symbol) \(vm.name) \(vm.lastText) \(vm.changeText) \(vm.changePercentText)\(standing)")
+            }
             needsDisplay = true
         }
     }
@@ -322,6 +352,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         didSet {
             if isDockedPeekOpen != oldValue {
                 syncButtonsFromViewModel()
+                needsLayout = true
                 needsDisplay = true
             }
         }
@@ -842,11 +873,22 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    private var lastSyncedLanguage: SupportedLanguage?
+    private var lastSyncedMoreOpen: Bool?
+
     public var displayModel: ChartToolbarDisplayModel? {
         didSet {
+            let langChanged = lastSyncedLanguage != store.localizer.language
+            let moreOpen = store.overlays.popover?.id == TradeChartToolbarViewModel.intervalPopoverId
+            let moreOpenChanged = lastSyncedMoreOpen != moreOpen
+            guard displayModel != oldValue || langChanged || moreOpenChanged else { return }
+            lastSyncedLanguage = store.localizer.language
+            lastSyncedMoreOpen = moreOpen
             syncControls()
-            needsLayout = true
-            needsDisplay = true
+            if displayModel != oldValue || langChanged {
+                needsLayout = true
+                needsDisplay = true
+            }
         }
     }
 
