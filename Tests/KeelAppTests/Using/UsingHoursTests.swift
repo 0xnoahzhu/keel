@@ -172,4 +172,29 @@ extension AppUser {
     fileprivate func seesText(_ part: String) -> Bool {
         sight.things().contains { $0.name.contains(part) || $0.value.contains(part) } || drawnTexts().contains { $0.text.contains(part) }
     }
+
+    @Test("In the smallest window the head of the hours says that the day closes early, and nothing lies on it",
+          arguments: [TextSizeChoice.default, .large])
+    func headOnADayThatClosesEarly(size: TextSizeChoice) async throws {
+        try await AppUser.opensKeel(width: 960, height: 600, settings: Self.settings(.english, size)) { user in
+            let noon = TradeDate(year: 2026, month: 12, day: 24).easternDate(minuteOfDay: 762)
+            while user.clock.now < noon {
+                user.clock.setNow(min(noon, user.clock.now.addingTimeInterval(7_200)))
+                await user.broker.stepTick()
+            }
+            await user.settle()
+            await user.press("2", .command)
+            try await user.click(.named("Buy"))
+            #expect(await user.nowSees(.kind(FormHoursHeaderView.self)))
+            let head = try #require(user.sight.views(of: FormHoursHeaderView.self).first)
+            let places = head.places(width: head.bounds.width)
+            let early = try #require(places.early)
+            #expect(head.closesEarlyText == "Closes early" && places.title.maxX + 7 <= early.minX && early.maxX <= head.bounds.width)
+            if let date = places.date {
+                #expect(date.text == "Thu, Dec 24" && early.maxX + 7 <= date.rect.minX && date.rect.maxX <= head.bounds.width)
+            } else {
+                #expect(size == .large, "with the usual texts there is room for the date")
+            }
+        }
+    }
 }
