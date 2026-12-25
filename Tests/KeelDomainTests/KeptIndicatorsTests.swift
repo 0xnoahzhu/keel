@@ -59,7 +59,8 @@ struct KeptIndicatorsTests {
     @Test("A frame without path texts is the same frame, and prices do not change its time axis")
     func framesWithoutPaths() {
         let all = bars(400, seed: 90)
-        let box = ChartBox(x: 0, y: 0, width: 900, height: 420)
+        // Wide enough for candles with a body: narrower ones are lines (A119).
+        let box = ChartBox(x: 0, y: 0, width: 2_000, height: 420)
         var options = ChartFrameOptions(interval: .minute5)
         let whole = ChartGeometry.frame(bars: all, box: box, options: options)
         options.writesPaths = false

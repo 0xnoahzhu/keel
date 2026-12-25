@@ -78,6 +78,10 @@ struct UsingTheMovingChartTests {
     private func wheel(over chart: ChartCanvasView) throws -> NSEvent {
         let wheel = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: 3, wheel3: 0))
         wheel.flags = []
+        // Over the candles, not where the real pointer lies on this Mac: that may be over the prices.
+        let height = wheel.location.y + (try #require(NSEvent(cgEvent: wheel))).locationInWindow.y
+        let place = chart.convert(CGPoint(x: chart.bounds.width * 0.4, y: chart.bounds.height * 0.4), to: nil)
+        wheel.location = CGPoint(x: place.x, y: height - place.y)
         return try #require(NSEvent(cgEvent: wheel))
     }
 

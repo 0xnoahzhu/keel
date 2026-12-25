@@ -35,7 +35,13 @@ struct MovingChartTests {
 
     func wheel(_ canvas: ChartCanvasView, up: Int32 = 0, right: Int32 = 0) throws -> NSEvent {
         let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: up, wheel2: right, wheel3: 0))
-        return try #require(NSEvent(cgEvent: event))
+        // The event is born where the real pointer lies on this Mac, which may be over the prices: it belongs over the candles.
+        let height = event.location.y + (try #require(NSEvent(cgEvent: event))).locationInWindow.y
+        let place = canvas.convert(CGPoint(x: 400, y: 100), to: nil)
+        event.location = CGPoint(x: place.x, y: height - place.y)
+        let made = try #require(NSEvent(cgEvent: event))
+        #expect(abs(made.locationInWindow.x - place.x) < 1 && abs(made.locationInWindow.y - place.y) < 1)
+        return made
     }
 
     @Test("A drag of one point moves a candle by one point, once it has begun after five", arguments: [15.0, 100, 500])

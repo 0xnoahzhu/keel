@@ -45,7 +45,7 @@ struct UsingKeptCandlesTests {
             user.store.openSettings(pane: .dataBudget)
             await user.turns(to: try #require(await user.opensWindow("settings")))
             // The kept candles stand below "Your Market Data": one scrolls down to them.
-            func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+            @MainActor func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
             let content = try #require(user.window.contentView)
             let clear = try #require(all(content).compactMap { $0 as? KeelButton }.first { $0.title == "Clear" })
             clear.scrollToVisible(clear.bounds)
