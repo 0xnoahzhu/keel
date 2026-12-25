@@ -532,6 +532,8 @@ public final class KeelStore {
 
     private var mainWindowSeenObservers: [UUID: @MainActor (Bool) -> Void] = [:]
     private var mainWindowSeenObserverOrder: [UUID] = []
+    private var chartsWindowSeenObservers: [UUID: @MainActor (String, Bool) -> Void] = [:]
+    private var chartsWindowSeenObserverOrder: [UUID] = []
 
     // Watchlists, Alerts & Notifications
     public private(set) var watchlists: [WatchlistSet] = []
@@ -1176,6 +1178,31 @@ public final class KeelStore {
         if mainWindowSeenObservers.removeValue(forKey: id) != nil {
             mainWindowSeenObserverOrder.removeAll { $0 == id }
         }
+    }
+
+    /// Registers a synchronous callback notified whenever a popped-out chart window changes visibility (`A138`).
+    @discardableResult
+    public func addChartsWindowSeenObserver(_ observer: @escaping @MainActor (String, Bool) -> Void) -> UUID {
+        let id = UUID()
+        chartsWindowSeenObserverOrder.append(id)
+        chartsWindowSeenObservers[id] = observer
+        return id
+    }
+
+    public func removeChartsWindowSeenObserver(_ id: UUID) {
+        if chartsWindowSeenObservers.removeValue(forKey: id) != nil {
+            chartsWindowSeenObserverOrder.removeAll { $0 == id }
+        }
+    }
+
+    /// Whether the popped-out chart window of `setId` is currently visible (not covered, minimized, or app-hidden) (`A138`).
+    public func isChartsWindowSeen(setId: String) -> Bool {
+        !isAppHidden && !chartsWindowsOutOfSight.contains(setId)
+    }
+
+    /// Whether at least one popped-out chart window is currently visible (`A138`).
+    public var hasAnySeenPopOutChartsWindow: Bool {
+        !isAppHidden && chartsGridState.poppedOutWindows.contains { !chartsWindowsOutOfSight.contains($0.setId) }
     }
 
     /// Immediately refreshes any observer whose surface became visible after missing one or more store updates.
@@ -4601,6 +4628,10 @@ public final class KeelStore {
         guard isSeen == chartsWindowsOutOfSight.contains(setId) else { return }
         if isSeen { chartsWindowsOutOfSight.remove(setId) } else { chartsWindowsOutOfSight.insert(setId) }
         market.repeatScans()
+        for id in chartsWindowSeenObserverOrder {
+            chartsWindowSeenObservers[id]?(setId, isSeen)
+        }
+        if isSeen { refreshNewlyVisibleObservers() }
     }
 
     /// Keel was hidden with all its windows, or shown again.
@@ -4608,6 +4639,14 @@ public final class KeelStore {
         guard isHidden != isAppHidden else { return }
         isAppHidden = isHidden
         market.repeatScans()
+        if !isHidden {
+            for win in chartsGridState.poppedOutWindows where !chartsWindowsOutOfSight.contains(win.setId) {
+                for id in chartsWindowSeenObserverOrder {
+                    chartsWindowSeenObservers[id]?(win.setId, true)
+                }
+            }
+            refreshNewlyVisibleObservers()
+        }
     }
 
     private func deliver(_ version: UInt64, to id: UUID, isVisible: Bool) {

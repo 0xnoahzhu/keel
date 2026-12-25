@@ -643,4 +643,198 @@ struct CostAuditA138Tests {
             #expect(popLayouts == 0 && popDisplays == 0, "Drawing Columns popover left \(popLayouts) layouts and \(popDisplays) dirty views")
         }
     }
+
+    // MARK: - Round 3 Follow-Up: Chart Pop-Out Glass Isolation & Covered/Minimized Pause
+
+    @Test("Round 3 Follow-Up: popped-out candle tiles keep glass-overlapping layers clean on quotes, do zero work when covered or minimized, and catch up synchronously on frame 1")
+    func chartPopOutWindowStaysCleanBehindGlassAndSkipsAllWorkWhenCoveredOrMinimized() async throws {
+        try await AppUser.opensKeel { user in
+            user.marketMoves = false
+            await user.store.setHoldPrices(true)
+            await user.press("3", .command)
+            await user.settle()
+            #expect(await user.store.popOutChartsSet(id: "semis"))
+            await user.settle()
+            await user.press("1", .command)
+            await user.settle()
+            await user.store.market.settled()
+            await user.settle()
+
+            let popCtrl = try #require(user.controller.chartsPageViewController.popOutWindows["semis"])
+            let origPopWin = try #require(popCtrl.window)
+            let popPane = try #require(user.controller.chartsPageViewController.popOutPanes["semis"])
+
+            // Host popPane in a defer:false off-screen window so AppKit really flushes layer display state.
+            let hostWin = NSWindow(
+                contentRect: CGRect(x: -20_000, y: -20_000, width: origPopWin.frame.width, height: origPopWin.frame.height),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                backing: .buffered,
+                defer: false
+            )
+            WindowHeadChrome.attachEmptyUnifiedToolbar(to: hostWin, kind: "chart")
+            hostWin.isReleasedWhenClosed = false
+            hostWin.contentView = popPane
+            AppUserStage.putOnStage(hostWin)
+            defer {
+                AppUserStage.takeOffStage(hostWin)
+                hostWin.contentView = nil
+                origPopWin.contentView = popPane
+            }
+
+            user.store.setChartsWindowSeen(true, setId: "semis")
+            await user.settle()
+            Self.flushWindowLayoutAndDisplay(user.window)
+            Self.flushWindowLayoutAndDisplay(hostWin)
+            CATransaction.flush()
+
+            let nvda = try #require(user.store.knownContract(forSymbol: "NVDA"))
+            let basePx = user.store.quote(for: nvda)?.last ?? 185.0
+
+            // 1. Uncovered live ticks: zero layouts, zero glass layouts, zero full ChartCanvasView redraws,
+            //    and ZERO dirty subviews overlapping any tile's interval/remove glass button.
+            var totalLay = 0
+            var totalGlassLay = 0
+            var totalChartFull = 0
+            var glassBackdropOverlaps = 0
+
+            for i in 1...5 {
+                let px = basePx + Double(i) * 0.03
+                user.broker.publishForTests([
+                    .quoteUpdated(contractId: nvda.id, quote: Quote(symbol: "NVDA", last: px, bid: px - 0.01, ask: px + 0.01, previousClose: 180.0, lastTradeTimestamp: user.clock.now))
+                ])
+                await user.store.flushBrokerEvents(cycles: 2)
+                user.controller.chartsPageViewController.syncFromStore()
+
+                let snap = Self.captureDirty(in: hostWin)
+                totalLay += snap.layoutCount
+                totalGlassLay += snap.glassLayoutCount
+                totalChartFull += snap.chartCanvasDisplayCount
+                for tile in popPane.gridView.tileViews where tile.showsCandles {
+                    let glassFrames = [tile.intervalButton, tile.removeButton]
+                        .filter { !$0.isHidden }
+                        .map(\.frame)
+                    for sub in tile.subviews where !sub.isHidden && sub !== tile.intervalButton && sub !== tile.removeButton {
+                        let isDirty = sub.needsDisplay || sub.layer?.needsDisplay() == true
+                        if isDirty && glassFrames.contains(where: { $0.intersects(sub.frame) }) {
+                            glassBackdropOverlaps += 1
+                        }
+                    }
+                }
+                Self.flushWindowLayoutAndDisplay(hostWin)
+                CATransaction.flush()
+            }
+
+            #expect(totalLay == 0, "Pop-out quotes triggered \(totalLay) view layouts")
+            #expect(totalGlassLay == 0, "Pop-out quotes triggered \(totalGlassLay) glass layouts")
+            #expect(totalChartFull == 0, "Pop-out quotes triggered \(totalChartFull) full ChartCanvasView redraws")
+            #expect(glassBackdropOverlaps == 0, "Pop-out quotes dirtied \(glassBackdropOverlaps) layers overlapping tile glass buttons")
+
+            // Verify live quote text, keep-on-top, interval change, and theme still update cleanly.
+            let nvdaTile = try #require(popPane.gridView.tileView(of: "NVDA"))
+            let expectedLive = KeelFormat.price(basePx + 0.15)
+            #expect(nvdaTile.content.tile.lastText == expectedLive)
+            user.store.toggleChartsPopOutKeepOnTop(setId: "semis")
+            await user.settle()
+            #expect(origPopWin.level == .floating)
+            user.store.toggleChartsPopOutKeepOnTop(setId: "semis")
+            await user.settle()
+            #expect(origPopWin.level == .normal)
+            Self.flushWindowLayoutAndDisplay(hostWin)
+            CATransaction.flush()
+
+            // 2. Covered by main window (`setChartsWindowSeen(false)`): zero pop-out tile builds, zero dirty views,
+            //    MarketHub needs retained, and synchronous catch-up on first frame when uncovered.
+            let surface = MarketSurface("charts.window.semis")
+            let needsBeforeCover = user.store.market.needs(for: surface)
+            #expect(!needsBeforeCover.isEmpty)
+
+            user.store.setChartsWindowSeen(false, setId: "semis")
+            let priceBeforeCover = nvdaTile.content.tile.lastText
+            let coveredTargetPx = basePx + 2.50
+            var coveredDirty = 0
+            var coveredLayouts = 0
+            for step in 1...5 {
+                let px = basePx + 0.50 * Double(step)
+                user.broker.publishForTests([
+                    .quoteUpdated(contractId: nvda.id, quote: Quote(symbol: "NVDA", last: px, bid: px - 0.01, ask: px + 0.01, previousClose: 180.0, lastTradeTimestamp: user.clock.now))
+                ])
+                await user.store.flushBrokerEvents(cycles: 2)
+                await user.settle()
+                @MainActor func countLayerDirty(_ v: NSView) {
+                    guard !v.isHidden else { return }
+                    if v.needsLayout { coveredLayouts += 1 }
+                    if v.needsDisplay || v.layer?.needsDisplay() == true { coveredDirty += 1 }
+                    for s in v.subviews { countLayerDirty(s) }
+                }
+                countLayerDirty(popPane)
+            }
+            #expect(coveredLayouts == 0, "Covered pop-out chart window laid out \(coveredLayouts) views on quotes")
+            #expect(coveredDirty == 0, "Covered pop-out chart window dirtied \(coveredDirty) views/layers on quotes")
+            #expect(nvdaTile.content.tile.lastText == priceBeforeCover, "Covered pop-out chart window must not rebuild tiles while out of sight")
+            #expect(user.store.market.needs(for: surface) == needsBeforeCover, "Covered pop-out chart window must retain its MarketHub needs")
+
+            // Uncover: must catch up SYNCHRONOUSLY before any RunLoop pass (first frame fresh).
+            user.store.setChartsWindowSeen(true, setId: "semis")
+            #expect(nvdaTile.content.tile.lastText == KeelFormat.price(coveredTargetPx), "Uncovered pop-out chart window must catch up synchronously on frame 1")
+            Self.flushWindowLayoutAndDisplay(hostWin)
+            CATransaction.flush()
+
+            // 3. Minimized / app-hidden: zero work on quotes, synchronous catch-up on restore.
+            user.store.setAppHidden(true)
+            let priceBeforeHide = nvdaTile.content.tile.lastText
+            let hiddenTargetPx = basePx + 4.00
+            user.broker.publishForTests([
+                .quoteUpdated(contractId: nvda.id, quote: Quote(symbol: "NVDA", last: hiddenTargetPx, bid: hiddenTargetPx - 0.01, ask: hiddenTargetPx + 0.01, previousClose: 180.0, lastTradeTimestamp: user.clock.now))
+            ])
+            await user.store.flushBrokerEvents(cycles: 2)
+            await user.settle()
+            var hiddenDirty = 0
+            @MainActor func countHiddenDirty(_ v: NSView) {
+                guard !v.isHidden else { return }
+                if v.needsDisplay || v.layer?.needsDisplay() == true { hiddenDirty += 1 }
+                for s in v.subviews { countHiddenDirty(s) }
+            }
+            countHiddenDirty(popPane)
+            #expect(hiddenDirty == 0, "Hidden pop-out chart window dirtied \(hiddenDirty) views/layers")
+            #expect(nvdaTile.content.tile.lastText == priceBeforeHide)
+
+            user.store.setAppHidden(false)
+            #expect(nvdaTile.content.tile.lastText == KeelFormat.price(hiddenTargetPx), "Restored pop-out chart window must catch up synchronously on frame 1")
+        }
+    }
+
+    @Test("A chart window that the lock hid is out of sight, and still comes back with the prices of now when Keel is unlocked")
+    func chartWindowHiddenByTheLockComesBack() async throws {
+        try await AppUser.opensKeel { user in
+            user.marketMoves = false
+            await user.store.setHoldPrices(true)
+            await user.press("3", .command)
+            #expect(await user.store.popOutChartsSet(id: "semis"))
+            await user.settle()
+            await user.press("1", .command)
+            await user.settle()
+            let page = user.controller.chartsPageViewController
+            page.isMainWindowShown = true
+            let window = try #require(page.popOutWindows["semis"]?.window)
+            let tile = try #require(page.popOutPanes["semis"]?.gridView.tileView(of: "NVDA"))
+            AppUserStage.putOnStage(window)
+            defer { AppUserStage.takeOffStage(window) }
+
+            _ = await user.store.lockWorkspace()
+            await user.settle()
+            // AppKit says so when the lock has ordered the window out.
+            user.store.setChartsWindowSeen(false, setId: "semis")
+            let nvda = try #require(user.store.knownContract(forSymbol: "NVDA"))
+            let price = (user.store.quote(for: nvda)?.last ?? 185.0) + 1.25
+            user.broker.publishForTests([
+                .quoteUpdated(contractId: nvda.id, quote: Quote(symbol: "NVDA", last: price, bid: price - 0.01, ask: price + 0.01, previousClose: 180.0, lastTradeTimestamp: user.clock.now))
+            ])
+            await user.store.flushBrokerEvents(cycles: 2)
+            _ = await user.store.enterLockPINText("123456")
+            await user.settle()
+            #expect(!user.store.isLocked)
+            #expect(tile.content.tile.lastText == KeelFormat.price(price), "the window stays hidden: \(tile.content.tile.lastText)")
+            #expect(page.waitingPopOuts.isEmpty)
+        }
+    }
 }

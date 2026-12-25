@@ -319,7 +319,10 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
 
     var localizer: Localizer {
         didSet {
-            if localizer.language != oldValue.language { applyTexts() }
+            if localizer.language != oldValue.language {
+                applyTexts(force: true)
+                markCandleStripsDirty()
+            }
         }
     }
 
@@ -334,6 +337,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             intervalButton.theme = theme
             canvas?.theme = theme
             outlineView.theme = theme
+            markCandleStripsDirty()
             needsDisplay = true
         }
     }
@@ -346,7 +350,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
                 toolTip = nil
             }
             applyActionVisibility()
-            needsDisplay = true
+            if showsCandles { markCandleStripsDirty() } else { needsDisplay = true }
         }
     }
 
@@ -355,7 +359,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         didSet {
             guard oldValue != linkedBar else { return }
             applyCrosshair()
-            needsDisplay = true
+            if !showsCandles { needsDisplay = true }
         }
     }
 
@@ -366,7 +370,11 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             // The interval stands behind the change, which can give way in a small head.
             if showsCandles, isCompact, (oldValue == nil) != (hoveredBar == nil) { needsLayout = true }
             applyCrosshair()
-            needsDisplay = true
+            if showsCandles {
+                markCandleStripsDirty()
+            } else {
+                needsDisplay = true
+            }
             let bars = content.tile.bars
             onHoverBar?(content.tile, hoveredBar.flatMap { bars.indices.contains($0) ? bars[$0] : nil })
         }
@@ -378,7 +386,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             guard oldValue != pinnedMoment else { return }
             if canvas != nil { canvas?.model = canvasModel() }
             needsLayout = true
-            needsDisplay = true
+            if showsCandles { markCandleStripsDirty() } else { needsDisplay = true }
             onPinChange?()
         }
     }
@@ -411,6 +419,11 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     private(set) var canvas: ChartCanvasView?
     private let outlineView: ChartTileOutlineView
     private let tileGroundLayer = CALayer()
+    /// Opaque non-overlapping text strips for candle tiles so quote ticks never dirty a backing layer behind `intervalButton`/`removeButton` glass (`A138`).
+    private let headLeadingStripView = ChartTileStripView()
+    private let headTrailingStripView = ChartTileStripView()
+    private let readoutStripView = ChartTileStripView()
+    private var lastAppliedTextKey: String?
 
     init(content: ChartTileContent, localizer: Localizer, theme: KeelTheme) {
         self.content = content
@@ -435,6 +448,40 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
 
+        headLeadingStripView.onDraw = { [weak self] _ in
+            guard let self, self.showsCandles, let ctx = NSGraphicsContext.current?.cgContext else { return }
+            self.theme.background.setFill()
+            self.headLeadingStripView.bounds.fill()
+            let strip = self.headLeadingStripView.frame
+            ctx.saveGState()
+            ctx.translateBy(x: -strip.minX, y: -strip.minY)
+            self.drawCandleHeadLeading()
+            ctx.restoreGState()
+        }
+        headTrailingStripView.onDraw = { [weak self] _ in
+            guard let self, self.showsCandles, let ctx = NSGraphicsContext.current?.cgContext else { return }
+            self.theme.background.setFill()
+            self.headTrailingStripView.bounds.fill()
+            let strip = self.headTrailingStripView.frame
+            ctx.saveGState()
+            ctx.translateBy(x: -strip.minX, y: -strip.minY)
+            self.drawCandleHeadTrailing()
+            ctx.restoreGState()
+        }
+        readoutStripView.onDraw = { [weak self] _ in
+            guard let self, self.showsCandles, self.showsReadoutRow, let ctx = NSGraphicsContext.current?.cgContext else { return }
+            self.theme.background.setFill()
+            self.readoutStripView.bounds.fill()
+            let strip = self.readoutStripView.frame
+            ctx.saveGState()
+            ctx.translateBy(x: -strip.minX, y: -strip.minY)
+            self.drawReadoutRow()
+            ctx.restoreGState()
+        }
+
+        addSubview(headLeadingStripView)
+        addSubview(headTrailingStripView)
+        addSubview(readoutStripView)
         addSubview(outlineView)
         addSubview(actionGlassPlate)
         for control in [openButton, removeButton, intervalButton] as [NSView] { addSubview(control) }
@@ -442,7 +489,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         removeButton.onAction = { [weak self] in self?.remove() }
         intervalButton.onAction = { [weak self] in self.map { $0.onStepInterval?($0.content.tile) } }
         applyContent()
-        applyTexts()
+        applyTexts(force: true)
     }
 
     @available(*, unavailable)
@@ -514,9 +561,10 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         intervalButton.title = tile.interval.localizedLabel(using: localizer)
         intervalButton.customToolTip = tile.intervalTooltip
         removeButton.isEnabled = tile.canRemoveFromSet
-        applyTexts()
+        applyTexts(force: false)
         let prevTile = previous?.tile
-        let expectedIntervalX = min(8 + candleHead.width, max(8, tileRect.width - 6 - 26 - intervalWidth))
+        let head = showsCandles ? candleHead : nil
+        let expectedIntervalX = head.map { min(8 + $0.width, max(8, tileRect.width - 6 - 26 - intervalWidth)) } ?? 0
         let intervalMoved = showsCandles && bounds.width > 0
             && abs((tileRect.minX + expectedIntervalX) - intervalButton.frame.minX) > 0.5
         let structureChanged = prevTile == nil
@@ -539,13 +587,44 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         if structureChanged {
             applyActionVisibility()
             needsLayout = true
-            needsDisplay = true
+            if showsCandles {
+                markCandleStripsDirty()
+            } else {
+                needsDisplay = true
+            }
+            if hadCanvas != (canvas != nil) || prevTile == nil || prevTile?.renderMode != tile.renderMode {
+                needsDisplay = true
+            }
         } else if showsCandles {
-            let headH = Self.candleHeadHeight + (showsReadoutRow ? Self.readoutHeight : 0) + Self.outset
-            setNeedsDisplay(CGRect(x: 0, y: 0, width: bounds.width, height: min(bounds.height, headH)))
+            if prevTile?.lastText != tile.lastText
+                || prevTile?.changePercentText != tile.changePercentText
+                || prevTile?.tone != tile.tone
+                || prevTile?.symbol != tile.symbol {
+                headLeadingStripView.needsDisplay = true
+            }
+            if previous?.context.sessionTag != content.context.sessionTag
+                || prevTile?.haltedTooltip != tile.haltedTooltip
+                || (isCompact && prevTile?.readout != tile.readout) {
+                headTrailingStripView.needsDisplay = true
+            }
+            if showsReadoutRow && (prevTile?.readout != tile.readout || prevTile?.endsNow != tile.endsNow || prevTile?.messageText != tile.messageText) {
+                readoutStripView.needsDisplay = true
+            }
         } else {
             needsDisplay = true
         }
+    }
+
+    private func markCandleStripsDirty() {
+        guard showsCandles else { return }
+        headLeadingStripView.needsDisplay = true
+        headTrailingStripView.needsDisplay = true
+        if showsReadoutRow { readoutStripView.needsDisplay = true }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        markCandleStripsDirty()
     }
 
     private func remove() { onRemove?(tile) }
@@ -562,15 +641,21 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         )
     }
 
-    private func applyTexts() {
+    private func applyTexts(force: Bool = false) {
+        let intervalWord = tile.interval.localizedLabel(using: localizer)
+        let markWords = markTexts.map(\.0)
+        let frozenWord = (tile.isFrozen && !showsCandles && hasFrozenInHead) ? frozenTag.text : ""
+        let key = "\(localizer.language.rawValue)|\(tile.symbol)|\(tile.name)|\(tile.lastText)|\(tile.changePercentText)|\(intervalWord)|\(tile.removeTooltip)|\(tile.isSelected)|\(markWords.joined(separator: ","))|\(frozenWord)"
+        guard force || key != lastAppliedTextKey else { return }
+        lastAppliedTextKey = key
         openButton.accessibilityTitle = localizer.string("chartsPage.openOnTradeTip")
         openButton.toolTip = openButton.accessibilityTitle
         removeButton.accessibilityTitle = tile.removeTooltip
         removeButton.toolTip = tile.removeTooltip
         setAccessibilitySelected(tile.isSelected)
         setAccessibilityLabel(
-            ([tile.symbol] + (tile.name.isEmpty ? [] : [tile.name]) + [tile.lastText, tile.changePercentText, tile.interval.localizedLabel(using: localizer)] + marks.map(\.model.text)
-                + (tile.isFrozen && hasFrozenInHead ? [frozenTag.text] : []))
+            ([tile.symbol] + (tile.name.isEmpty ? [] : [tile.name]) + [tile.lastText, tile.changePercentText, intervalWord] + markWords
+                + (frozenWord.isEmpty ? [] : [frozenWord]))
                 .spokenList()
         )
     }
@@ -798,14 +883,57 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         canvas?.frame = plotRect
         let intervalWidth = self.intervalWidth
         if showsCandles {
-            intervalButton.frame = placed(
-                x: min(8 + candleHead.width, max(8, tileRect.width - 6 - 26 - intervalWidth)),
+            let head = candleHead
+            let ivFrame = placed(
+                x: min(8 + head.width, max(8, tileRect.width - 6 - 26 - intervalWidth)),
                 y: (Self.candleHeadHeight - Self.candleIntervalHeight) * 0.5,
                 width: intervalWidth,
                 height: Self.candleIntervalHeight
             )
-            removeButton.frame = placed(x: tileRect.width - 6 - 22, y: 3, width: 20, height: 20)
+            if intervalButton.frame != ivFrame { intervalButton.frame = ivFrame }
+            let rmFrame = placed(x: tileRect.width - 6 - 22, y: 3, width: 20, height: 20)
+            if removeButton.frame != rmFrame { removeButton.frame = rmFrame }
+
+            // Place the three opaque text strips strictly outside `intervalButton` and `removeButton` glass (`A138`).
+            let leadMinX = floor(tileRect.minX + 8)
+            let leadMaxX = floor(ivFrame.minX)
+            let leadFrame = CGRect(
+                x: leadMinX,
+                y: floor(tileRect.minY),
+                width: max(0, leadMaxX - leadMinX),
+                height: ceil(Self.candleHeadHeight)
+            )
+            let trailMinX = ceil(ivFrame.maxX)
+            let trailMaxX = floor(rmFrame.minX)
+            let trailFrame = CGRect(
+                x: trailMinX,
+                y: floor(tileRect.minY),
+                width: max(0, trailMaxX - trailMinX),
+                height: ceil(Self.candleHeadHeight)
+            )
+            if headLeadingStripView.isHidden { headLeadingStripView.isHidden = false }
+            if headLeadingStripView.frame != leadFrame {
+                headLeadingStripView.frame = leadFrame
+                headLeadingStripView.needsDisplay = true
+            }
+            if headTrailingStripView.isHidden { headTrailingStripView.isHidden = false }
+            if headTrailingStripView.frame != trailFrame {
+                headTrailingStripView.frame = trailFrame
+                headTrailingStripView.needsDisplay = true
+            }
+            let nextReadoutHidden = !showsReadoutRow
+            if readoutStripView.isHidden != nextReadoutHidden { readoutStripView.isHidden = nextReadoutHidden }
+            if showsReadoutRow {
+                let roFrame = readoutRect.integral
+                if readoutStripView.frame != roFrame {
+                    readoutStripView.frame = roFrame
+                    readoutStripView.needsDisplay = true
+                }
+            }
         } else {
+            if !headLeadingStripView.isHidden { headLeadingStripView.isHidden = true }
+            if !headTrailingStripView.isHidden { headTrailingStripView.isHidden = true }
+            if !readoutStripView.isHidden { readoutStripView.isHidden = true }
             intervalButton.frame = placed(
                 x: tileRect.width - 6 - intervalWidth,
                 y: (Self.lineHeadHeight - Self.lineIntervalHeight) * 0.5,
@@ -989,10 +1117,9 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     override var ground: NSColor { .clear }
 
     override var paintedParts: [CGRect] {
-        if showsCandles {
-            return [CGRect(x: tileRect.minX, y: tileRect.minY, width: tileRect.width, height: headRect.height + readoutRect.height)]
-        }
-        return [tileRect]
+        // Candle tiles paint their static rounded ground in `tileGroundLayer` and dynamic header/readout text in
+        // dedicated strip subviews clear of `intervalButton`/`removeButton` glass (`A138`).
+        showsCandles ? [] : [tileRect]
     }
 
     override func updateLayer() {
@@ -1016,28 +1143,16 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if showsCandles, let context = NSGraphicsContext.current?.cgContext {
-            // Paint only the lower portion here; the header/readout strip paints its own rounded top corners once in `paint(_:)`.
-            let headBottom = tileRect.minY + headRect.height + readoutRect.height
-            let lower = CGRect(x: bounds.minX, y: headBottom, width: bounds.width, height: max(0, bounds.maxY - headBottom))
-            context.saveGState()
-            context.clip(to: lower)
+        if showsCandles {
             KeelDrawing.fillRoundedRect(tileRect, radius: 8, color: theme.background)
-            context.restoreGState()
         }
         super.draw(dirtyRect)
     }
 
     override func paint(_ dirtyRect: CGRect) {
-        if showsCandles {
-            // Paint the opaque rounded tile ground beneath the head and readout so letters are never drawn on transparency.
-            KeelDrawing.fillRoundedRect(tileRect, radius: 8, color: theme.background)
-            drawCandleHead()
-            if showsReadoutRow { drawReadoutRow() }
-        } else {
-            KeelDrawing.fillRoundedRect(tileRect, radius: 8, color: theme.panel)
-            drawLineTile()
-        }
+        guard !showsCandles else { return }
+        KeelDrawing.fillRoundedRect(tileRect, radius: 8, color: theme.panel)
+        drawLineTile()
     }
 
     private var changeColor: NSColor {
@@ -1097,7 +1212,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         for mark in marks { KeelTagView.draw(model: mark.model, in: mark.rect, theme: theme) }
     }
 
-    private func drawCandleHead() {
+    private func drawCandleHeadLeading() {
         let head = candleHead
         let box = CGRect(x: tileRect.minX + 8, y: tileRect.minY, width: tileRect.width - 14, height: Self.candleHeadHeight)
         var row = TileRow(box: box, theme: theme)
@@ -1108,7 +1223,13 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             color: theme.text.withAlphaComponent(tile.isFrozen ? 0.55 : 1)
         )
         if head.showsChange { row.leading(tile.changePercentText, font: head.changeFont, color: changeColor) }
-        row.skipLeading(intervalButton.frame.width + 6)
+    }
+
+    private func drawCandleHeadTrailing() {
+        let head = candleHead
+        let box = CGRect(x: tileRect.minX + 8, y: tileRect.minY, width: tileRect.width - 14, height: Self.candleHeadHeight)
+        var row = TileRow(box: box, theme: theme)
+        row.skipLeading(head.width + intervalButton.frame.width + 6)
         for mark in marks where mark.rect.maxX < tileRect.maxX - 26 && mark.rect.minX > tileRect.minX {
             KeelTagView.draw(model: mark.model, in: mark.rect, theme: theme)
             row.skipLeading(mark.rect.width + 6)
@@ -1219,4 +1340,24 @@ private final class ChartTileOutlineView: KeelFlippedView {
             color: isSelected ? theme.tint : theme.line
         )
     }
+}
+
+/// Opaque strip view that paints a candle tile's dynamic header or readout text clear of its Liquid Glass buttons (`A138`).
+@MainActor
+private final class ChartTileStripView: KeelFlippedView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var isOpaque: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(dirtyRect) }
 }

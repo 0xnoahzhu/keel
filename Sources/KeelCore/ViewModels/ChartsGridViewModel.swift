@@ -1178,7 +1178,8 @@ extension KeelStore {
         box: ChartBox,
         explicitTabsWidth: Double?,
         watchlistSnapshot: WatchlistWorkspaceSnapshot,
-        includeMainPage: Bool = true
+        includeMainPage: Bool = true,
+        skipPopOutSetIds: Set<String> = []
     ) -> ChartsGridViewModel {
         viewModelBuildCount &+= 1
         let cleanW = max(200.0, floor(box.width))
@@ -1186,29 +1187,34 @@ extension KeelStore {
         let allResolvedSets = resolveResolvedSets(from: watchlistSnapshot)
         let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
 
-        // Popped-out windows
+        // Popped-out windows (skip tile builds for windows currently covered or minimized, `A138`)
         let popOutVMs: [ChartsPopOutWindowViewModel] = chartsGridState.poppedOutWindows.enumerated().map { idx, win in
             let set = allResolvedSets.first(where: { $0.id == win.setId })
-            let setSyms = Array(arrangeGridSymbols(set?.symbols ?? []).prefix(ChartsGridViewModel.maxTiles))
-            let popArea = ChartBox(
-                x: 0.0,
-                y: 0.0,
-                width: max(80.0, win.width - 16.0),
-                height: max(80.0, win.height - 60.0)
-            )
-            let popCells = GridLayout.cells(count: setSyms.count, box: popArea, gap: 6.0)
-            let popTiles: [ChartsGridTileViewModel] = zip(setSyms.indices, popCells).map { tIdx, cell in
-                buildGridTile(
-                    hostId: win.setId,
-                    set: set,
-                    symbol: setSyms[tIdx],
-                    tileIndex: tIdx,
-                    cell: cell,
-                    totalCount: setSyms.count,
-                    lensFocusIndex: nil,
-                    leastCandleCell: ChartsGridViewModel.leastCandleCellInWindow,
-                    isFrozen: isFrozen
+            let popTiles: [ChartsGridTileViewModel]
+            if skipPopOutSetIds.contains(win.setId) {
+                popTiles = []
+            } else {
+                let setSyms = Array(arrangeGridSymbols(set?.symbols ?? []).prefix(ChartsGridViewModel.maxTiles))
+                let popArea = ChartBox(
+                    x: 0.0,
+                    y: 0.0,
+                    width: max(80.0, win.width - 16.0),
+                    height: max(80.0, win.height - 60.0)
                 )
+                let popCells = GridLayout.cells(count: setSyms.count, box: popArea, gap: 6.0)
+                popTiles = zip(setSyms.indices, popCells).map { tIdx, cell in
+                    buildGridTile(
+                        hostId: win.setId,
+                        set: set,
+                        symbol: setSyms[tIdx],
+                        tileIndex: tIdx,
+                        cell: cell,
+                        totalCount: setSyms.count,
+                        lensFocusIndex: nil,
+                        leastCandleCell: ChartsGridViewModel.leastCandleCellInWindow,
+                        isFrozen: isFrozen
+                    )
+                }
             }
             let setName = set?.localizedDisplayName(using: localizer) ?? localizer.string("charts.setWord")
             let isTopmost = (idx == chartsGridState.poppedOutWindows.count - 1)
@@ -1251,7 +1257,9 @@ extension KeelStore {
                 tileCounterText: "0/\(ChartsGridViewModel.maxTiles)",
                 canAddSymbol: false,
                 addSymbolTooltip: "",
-                addPopover: buildAddSymbolPopover(activeSet: nil, currentTileCount: 0),
+                addPopover: ChartsAddSymbolPopoverViewModel(
+                    isOpen: false, query: "", candidates: [], hasNoMatches: false, statusText: nil, footerText: ""
+                ),
                 canPopOutActiveSet: false,
                 isActiveSetPoppedOut: false,
                 popOutButtonTooltip: "",
@@ -1896,13 +1904,15 @@ extension KeelStore {
     public func chartsGridViewModelImmediate(
         box: ChartBox,
         availableTabsWidth: Double? = nil,
-        includeMainPage: Bool = true
+        includeMainPage: Bool = true,
+        skipPopOutSetIds: Set<String> = []
     ) -> ChartsGridViewModel {
         buildChartsGridViewModel(
             box: box,
             explicitTabsWidth: availableTabsWidth,
             watchlistSnapshot: WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId),
-            includeMainPage: includeMainPage
+            includeMainPage: includeMainPage,
+            skipPopOutSetIds: skipPopOutSetIds
         )
     }
 

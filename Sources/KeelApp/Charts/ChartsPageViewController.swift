@@ -65,6 +65,8 @@ public final class ChartsPageViewController: NSViewController {
     private let surfaceView: ChartsSurfaceView
     /// Windows that are open but not on the screen: Keel is locked, or its main window has not come up yet.
     private var popOutsToShow: Set<String> = []
+    /// The windows that still have to come on the screen (for tests).
+    var waitingPopOuts: Set<String> { popOutsToShow }
     /// The main window has come up; what was open beside it when Keel was quit may follow.
     var isMainWindowShown = false {
         didSet { syncFromStore() }
@@ -81,7 +83,9 @@ public final class ChartsPageViewController: NSViewController {
     private var chartMenuPrice = 0.0
     private var isSyncing = false
     private var lastAppliedLanguage: SupportedLanguage?
+    private var cachedSessionLabels: (language: SupportedLanguage, labels: [SessionKind: String])?
     private var observerToken: UUID?
+    private var chartsWindowSeenObserverToken: UUID?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -131,11 +135,21 @@ public final class ChartsPageViewController: NSViewController {
         observerToken = store.addObserver(isVisible: { [weak self, weak store] in
             guard let store else { return false }
             let isPageSeen = store.isMainWindowSeen && store.navigation.page == .charts
-            if !store.isLocked && (isPageSeen || !store.chartsGridState.poppedOutWindows.isEmpty) {
+            let hasSeenPopOut = store.hasAnySeenPopOutChartsWindow
+            let needsPopOutLifecycle = (self?.popOutPanes.count ?? 0) != store.chartsGridState.poppedOutWindows.count
+                || Set(self?.popOutPanes.keys.map { $0 } ?? []) != Set(store.chartsGridState.poppedOutWindows.map(\.setId))
+                || (store.isLocked && (self?.windowsWithNeeds.isEmpty == false || self?.popOutWindows.values.contains { $0.window?.isVisible == true } == true))
+                || (!store.isLocked && self?.popOutsToShow.isEmpty == false)
+                || store.chartsGridState.popOutRequestCount != (self?.answeredPopOutRequests ?? 0)
+            if !store.isLocked && (isPageSeen || hasSeenPopOut) {
                 return true
             }
-            return self?.popOutWindows.isEmpty == false || self?.holdsLensMark == true || self?.holdsPinnedBarMark == true
+            return needsPopOutLifecycle || self?.holdsLensMark == true || self?.holdsPinnedBarMark == true
         }, restsWithMainWindow: false) { [weak self] in self?.syncFromStore() }
+        chartsWindowSeenObserverToken = store.addChartsWindowSeenObserver { [weak self] _, isSeen in
+            guard isSeen else { return }
+            self?.syncFromStore()
+        }
         syncFromStore()
     }
 
@@ -479,6 +493,13 @@ public final class ChartsPageViewController: NSViewController {
 
     private var isOnShow: Bool { store.navigation.page == .charts }
 
+    /// Popped-out windows already mounted whose tiles should be skipped while covered or minimized (`A138`).
+    /// A window that the lock took off the screen is out of sight as well, but on unlocking it is filled and brought back.
+    private var skippedUnseenPopOutSetIds: Set<String> {
+        let comingBack = store.isLocked || !isMainWindowShown ? [] : popOutsToShow
+        return Set(popOutPanes.keys.filter { !store.isChartsWindowSeen(setId: $0) && !comingBack.contains($0) })
+    }
+
     public func syncFromStore() {
         guard !isSyncing else { return }
         isSyncing = true
@@ -486,25 +507,27 @@ public final class ChartsPageViewController: NSViewController {
         followEscape()
         let showMain = isOnShow && store.isMainWindowSeen
         let hasPopOuts = !store.chartsGridState.poppedOutWindows.isEmpty
+        let skippedPopOuts = skippedUnseenPopOutSetIds
         if showMain {
             store.alignChartsTileWithSelection()
-            let layoutChanged = rebuild()
+            let layoutChanged = rebuild(skipPopOutSetIds: skippedPopOuts)
             if layoutChanged || store.overlays.popover != nil || menuOverlay.superview != nil {
                 surfaceView.needsLayout = true
             }
         } else if hasPopOuts {
             viewModel = store.chartsGridViewModelImmediate(
                 box: ChartBox(x: 0, y: 0, width: 200, height: 160),
-                includeMainPage: false
+                includeMainPage: false,
+                skipPopOutSetIds: skippedPopOuts
             )
         }
-        syncPopOuts()
-        needVisibleTiles()
+        syncPopOuts(skipPopOutSetIds: skippedPopOuts)
+        needVisibleTiles(skipPopOutSetIds: skippedPopOuts)
         markPinnedBar()
     }
 
     /// The tiles on screen ask for their quotes and bars, here and in the windows of their own; hidden ones give them back.
-    private func needVisibleTiles() {
+    private func needVisibleTiles(skipPopOutSetIds: Set<String> = []) {
         let isPageVisible = isOnShow && !store.isLocked
         // When the main window is only covered while staying on Charts (with pop-outs open),
         // keep the main page's existing MarketHub tile needs intact while skipping main-page tile builds (`A138`).
@@ -515,7 +538,12 @@ public final class ChartsPageViewController: NSViewController {
         }
         let windows = store.isLocked || store.chartsGridState.poppedOutWindows.isEmpty ? [] : viewModel.poppedOutWindows
         for gone in windowsWithNeeds.subtracting(windows.map(\.setId)) { store.releaseChartsWindow(setId: gone) }
-        for window in windows { store.setChartsTilesVisible(window.tiles, setId: nil, windowSetId: window.setId) }
+        for window in windows {
+            // Keep existing MarketHub needs intact while a mounted pop-out window is covered/minimized so
+            // returning from occlusion catches up cleanly on its first frame (`A138`).
+            if skipPopOutSetIds.contains(window.setId), windowsWithNeeds.contains(window.setId) { continue }
+            store.setChartsTilesVisible(window.tiles, setId: nil, windowSetId: window.setId)
+        }
         windowsWithNeeds = Set(windows.map(\.setId))
     }
 
@@ -562,7 +590,7 @@ public final class ChartsPageViewController: NSViewController {
     private var lastToolsLanguage: SupportedLanguage?
 
     @discardableResult
-    private func rebuild() -> Bool {
+    private func rebuild(skipPopOutSetIds: Set<String> = []) -> Bool {
         let prevVM = viewModel
         let size = surfaceView.bounds.width > 0 ? surfaceView.bounds.size : CGSize(width: 1178, height: 796)
         let sizeChanged = builtSize != size
@@ -576,7 +604,8 @@ public final class ChartsPageViewController: NSViewController {
             let countedWith = (toolsWidth, moreLines(inPageOfWidth: size.width))
             viewModel = store.chartsGridViewModelImmediate(
                 box: ChartBox(x: 0, y: 0, width: Double(size.width), height: Double(size.height - countedWith.1)),
-                availableTabsWidth: tabsWidth(inPageOfWidth: size.width)
+                availableTabsWidth: tabsWidth(inPageOfWidth: size.width),
+                skipPopOutSetIds: skipPopOutSetIds
             )
             let toolsChanged = languageChanged
                 || prevVM.visibleTabSets != viewModel.visibleTabSets
@@ -691,9 +720,16 @@ public final class ChartsPageViewController: NSViewController {
         )
     }
 
+    private func sessionLabelsForCurrentLanguage() -> [SessionKind: String] {
+        let lang = store.localizer.language
+        if let cached = cachedSessionLabels, cached.language == lang { return cached.labels }
+        let labels = Dictionary(uniqueKeysWithValues: SessionKind.allCases.map { ($0, store.phraseBook.sessionName($0)) })
+        cachedSessionLabels = (lang, labels)
+        return labels
+    }
+
     private func content(of tile: ChartsGridTileViewModel) -> ChartTileContent {
-        let labels = SessionKind.allCases.map { ($0, store.phraseBook.sessionName($0)) }
-        return ChartTileContent(
+        ChartTileContent(
             tile: tile,
             context: store.chartTileContext(for: tile),
             averages: store.settings.showMovingAverages ? store.tradeChartState.enabledMovingAverages : [],
@@ -701,13 +737,13 @@ public final class ChartsPageViewController: NSViewController {
             extendedHours: store.tradeChartState.showExtendedHours,
             isHollowRising: store.settings.candleStyle == .hollowRising,
             isReplaying: viewModel.isReplaying,
-            sessionLabels: Dictionary(uniqueKeysWithValues: labels)
+            sessionLabels: sessionLabelsForCurrentLanguage()
         )
     }
 
     // MARK: - Windows of Their Own
 
-    private func syncPopOuts() {
+    private func syncPopOuts(skipPopOutSetIds: Set<String> = []) {
         let shown = store.chartsGridState.poppedOutWindows.isEmpty ? [] : viewModel.poppedOutWindows
         for id in popOutPanes.keys where !shown.contains(where: { $0.setId == id }) {
             popOutPanes[id] = nil
@@ -715,6 +751,10 @@ public final class ChartsPageViewController: NSViewController {
             popOutWindows.removeValue(forKey: id)?.closeFromStore()
         }
         for item in shown {
+            if skipPopOutSetIds.contains(item.setId), let existingPane = popOutPanes[item.setId] {
+                showPopOutWindow(for: item, pane: existingPane)
+                continue
+            }
             let pane = popOutPanes[item.setId] ?? makePopOutPane(setId: item.setId)
             popOutPanes[item.setId] = pane
             pane.localizer = store.localizer
@@ -800,10 +840,13 @@ public final class ChartsPageViewController: NSViewController {
             isNew = true
         }
         controller.update(title: item.windowTitle, isOnTop: item.keepOnTop)
-        controller.window?.appearance = AppearanceAndAccessibilityApplier.resolveAppearance(
+        let nextAppearance = AppearanceAndAccessibilityApplier.resolveAppearance(
             for: store.settings.theme,
             increaseContrast: theme.increaseContrast
         )
+        if controller.window?.appearance?.name != nextAppearance?.name {
+            controller.window?.appearance = nextAppearance
+        }
         // A set can show what is held: the lock hides its window and brings it back.
         if isNew || (store.isLocked && controller.window?.isVisible == true) { popOutsToShow.insert(item.setId) }
         if store.isLocked {
@@ -832,8 +875,9 @@ public final class ChartsPageViewController: NSViewController {
     private func layoutSurface() {
         if isOnShow, surfaceView.bounds.width > 0, surfaceView.bounds.size != builtSize {
             isSyncing = true
-            rebuild()
-            needVisibleTiles()
+            let skippedPopOuts = skippedUnseenPopOutSetIds
+            rebuild(skipPopOutSetIds: skippedPopOuts)
+            needVisibleTiles(skipPopOutSetIds: skippedPopOuts)
             isSyncing = false
         }
         layoutTools()

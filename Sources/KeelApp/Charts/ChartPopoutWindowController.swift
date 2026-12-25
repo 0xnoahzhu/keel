@@ -59,8 +59,9 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
     }
 
     func update(title: String, isOnTop: Bool) {
-        window?.title = title
-        window?.level = isOnTop ? .floating : .normal
+        if window?.title != title { window?.title = title }
+        let nextLevel: NSWindow.Level = isOnTop ? .floating : .normal
+        if window?.level != nextLevel { window?.level = nextLevel }
     }
 
     /// Closes the window because the store no longer has it.
