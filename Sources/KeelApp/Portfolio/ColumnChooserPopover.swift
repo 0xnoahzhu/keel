@@ -11,7 +11,7 @@ import KeelUI
 ///     `0.16 s` room, `Esc` revert, `⌥↑`/`⌥↓` keyboard reorder, zero Move Up/Down menu items per `ANSWERS.md`) with `×` hide buttons.
 ///   - Right: the field `Find a column` has the keyboard; below it the hidden columns in their nine groups with `+` show buttons.
 ///     Up and Down walk through them, Return adds the marked one, and with something typed the first (`A123`).
-/// - `Reset to Default` and `Done` header buttons, footer hint, and optional inline Undo note bar.
+/// - `Reset to Default` and `Done` header buttons and footer hint.
 @MainActor
 public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
     public static let bodyWidth: CGFloat = 600
@@ -51,12 +51,6 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
     }
     public var onResetToDefault: (() -> Void)? {
         didSet { bodyContentView.onResetToDefault = onResetToDefault }
-    }
-    public var onUndoColumnChange: (() -> Void)? {
-        didSet { bodyContentView.onUndoColumnChange = onUndoColumnChange }
-    }
-    public var onDismissNote: (() -> Void)? {
-        didSet { bodyContentView.onDismissNote = onDismissNote }
     }
     public var onClose: (() -> Void)? {
         didSet {
@@ -154,7 +148,6 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             doneButton.theme = theme
             shownListView.theme = theme
             addableListView.theme = theme
-            noteBarView?.theme = theme
             findField.theme = theme
             needsDisplay = true
         }
@@ -168,8 +161,6 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
     var onShowColumn: ((PortfolioColumnId) -> Void)?
     var onResetToDefault: (() -> Void)?
     var onDone: (() -> Void)?
-    var onUndoColumnChange: (() -> Void)?
-    var onDismissNote: (() -> Void)?
 
     let reorderController: KeelReorderController
     private let resetButton: KeelButton
@@ -179,7 +170,6 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
     private let shownListView: ShownColumnsDocumentView
     private let addableScrollView = KeelScrollView()
     private let addableListView: AddableColumnsDocumentView
-    private var noteBarView: KeelNoteBarView?
 
     init(viewModel: PortfolioColumnChooserViewModel, localizer: Localizer, theme: KeelTheme) {
         self.viewModel = viewModel
@@ -266,14 +256,8 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    /// The note at the foot with the gap above it; as high as its whole text needs.
-    private func noteHeight(forWidth width: CGFloat) -> CGFloat {
-        noteBarView.map { $0.preferredHeight(forWidth: width) + 6 } ?? 0
-    }
-
     var preferredHeight: CGFloat {
-        let noteH = noteHeight(forWidth: ColumnChooserPopover.bodyWidth - 28)
-        let around: CGFloat = 20 + 8 + 8 + 14 + noteH
+        let around: CGFloat = 20 + 8 + 8 + 14
         return around + min(430, max(160, roomForHeight - around))
     }
 
@@ -303,36 +287,6 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         addableListView.setAccessibilityLabel(localizer.string("portfolio.chooser.title"))
         showFound(fromTop: false)
 
-        if let note = viewModel.inlineNote {
-            let tone: KeelNoteTone
-            switch note.kind {
-            case .info: tone = .neutral
-            case .warning: tone = .warning
-            case .error: tone = .error
-            }
-            let model = KeelNoteBarModel(
-                text: note.text,
-                tone: tone,
-                undoTitle: note.undoLabel != nil ? localizer.string("phrase.undo") : nil,
-                dismissAccessibilityLabel: localizer.string("a11y.dismiss"),
-                showsDismissButton: true
-            )
-            if let noteBarView {
-                noteBarView.model = model
-            } else {
-                let bar = KeelNoteBarView(
-                    model: model,
-                    theme: theme,
-                    onUndo: { [weak self] in self?.onUndoColumnChange?() },
-                    onDismiss: { [weak self] in self?.onDismissNote?() }
-                )
-                addSubview(bar)
-                noteBarView = bar
-            }
-        } else {
-            noteBarView?.removeFromSuperview()
-            noteBarView = nil
-        }
         needsLayout = true
         needsDisplay = true
     }
@@ -347,8 +301,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
         let gap: CGFloat = 12
         let colW = floor((w - gap * 2) * 0.5)
-        let noteH = noteHeight(forWidth: w)
-        let footerY = bounds.height - 14 - noteH
+        let footerY = bounds.height - 14
         let colsTop: CGFloat = 28
         let colsH = max(80, footerY - 8 - colsTop)
 
@@ -362,9 +315,6 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         addableScrollView.frame = CGRect(x: rightX, y: listTop, width: rightW, height: max(60, colsTop + colsH - listTop))
         addableScrollView.fitDocument { _ in addableListView.totalHeight }
 
-        if let noteBarView {
-            noteBarView.frame = CGRect(x: 0, y: bounds.height - noteH + 6, width: w, height: noteH - 6)
-        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -393,8 +343,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         theme.line.setFill()
         CGRect(x: sepX, y: 28, width: 0.5, height: max(0, addableScrollView.frame.maxY - 28)).fill(using: .sourceOver)
 
-        let noteH = noteHeight(forWidth: w)
-        let footerY = bounds.height - 14 - noteH
+        let footerY = bounds.height - 14
         KeelTypography.drawSingleLine(
             localizer.string("portfolio.chooser.footerHint"),
             in: CGRect(x: 0, y: footerY, width: w, height: 14),

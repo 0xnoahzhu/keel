@@ -122,8 +122,6 @@ public final class OptionChainViewController: NSViewController {
         self.strategyBuilderView = StrategyBuilderView(
             builder: initialVM.builder,
             localizer: loc,
-            undoButtonTitle: store.phraseBook.undo,
-            dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel(),
             theme: theme
         )
         self.indexEmptyStateView = KeelEmptyStateView(
@@ -839,20 +837,6 @@ public final class OptionChainViewController: NSViewController {
                 _ = await self.openComboReviewFromBuilder()
             }
         }
-        strategyBuilderView.onUndoNote = { [weak self] note in
-            guard let self else { return }
-            Task { @MainActor in
-                _ = await self.store.performUndo(entryId: note.undoEntryId)
-                self.syncFromStore()
-            }
-        }
-        strategyBuilderView.onDismissNote = { [weak self] note in
-            guard let self else { return }
-            Task { @MainActor in
-                if self.reasonNoLeg != nil { self.reasonNoLeg = nil } else { await self.store.dismissInlineNote(in: note.area) }
-                self.syncFromStore()
-            }
-        }
     }
 
     private var isSplitVisible: Bool {
@@ -870,10 +854,18 @@ public final class OptionChainViewController: NSViewController {
 
     /// That an adjusted contract cannot be a leg, after a click on one.
     private var reasonNoLeg: (note: InlineNote, place: String)?
+    private var leavingReason: Task<Void, Never>?
 
     private func sayWhyNoLeg(strike: Double, right: OptionRight) {
         reasonNoLeg = viewModel.reasonNoLeg(strike: strike, right: right).map {
             (InlineNote(area: KeelStore.strategyNotes(viewModel.environment.underlying.symbol), text: $0), placeInChain)
+        }
+        leavingReason?.cancel()
+        guard reasonNoLeg != nil else { return }
+        leavingReason = Task { [weak self, clock = store.clock] in
+            guard (try? await clock.sleep(for: .seconds(6))) != nil, !Task.isCancelled else { return }
+            self?.reasonNoLeg = nil
+            self?.syncFromStore()
         }
     }
 
@@ -887,24 +879,21 @@ public final class OptionChainViewController: NSViewController {
         return reasonNoLeg?.note
     }
 
-    /// The note whose Undo would bring other legs back, with the legs that stood there when it came.
+    /// The last change of all legs, whose Undo brings the old ones back, with the legs that stood there after it.
     private var legsBesideNote: (entry: Int, legs: [String])?
 
     private var shapeOfLegs: [String] { viewModel.builder.legs.map { "\($0.mergeKey) \($0.quantity) \($0.isHeld)" } }
 
-    /// The note about cleared or replaced legs goes as soon as the user works on: its Undo would throw the new legs away (`REH-V16`).
-    private func noteBesideLegs() -> InlineNote? {
+    /// Command-Z after a template or Clear brings the old legs back until the person works on: then it would throw the new ones away (`REH-V16`).
+    private func forgetOldLegs() {
         let area = KeelStore.strategyNotes(viewModel.environment.underlying.symbol)
-        guard let note = store.undoSnapshot.note(for: area), let entry = note.undoEntryId else {
-            return store.undoSnapshot.note(for: area)
-        }
+        guard let entry = store.undoSnapshot.note(for: area)?.undoEntryId else { return }
         if legsBesideNote?.entry != entry { legsBesideNote = (entry, shapeOfLegs) }
-        guard legsBesideNote?.legs != shapeOfLegs else { return note }
+        guard legsBesideNote?.legs != shapeOfLegs else { return }
         Task { @MainActor [weak self] in
             guard let self, self.store.undoSnapshot.note(for: area)?.undoEntryId == entry else { return }
             await self.store.forgetInlineNote(entry, in: area)
         }
-        return nil
     }
 
     /// A strategy that has gone out leaves the builder, which could send it a second time; Undo brings the legs back as a draft (`REH-V21`).
@@ -1013,10 +1002,9 @@ public final class OptionChainViewController: NSViewController {
         columnChooserPopover.choices = viewModel.columnChoices
         columnChooserPopover.droppedColumnsText = viewModel.droppedColumnsText(width: chainW)
 
-        strategyBuilderView.undoButtonTitle = store.phraseBook.undo
-        strategyBuilderView.dismissAccessibilityLabel = store.accessibilityLabels.dismissButtonLabel()
         // Why the last click made no leg stands there until the next step in the chain (A117).
-        strategyBuilderView.inlineNote = noteAboutNoLeg() ?? noteBesideLegs()
+        forgetOldLegs()
+        strategyBuilderView.inlineNote = noteAboutNoLeg()
         strategyBuilderView.update(builder: viewModel.builder, localizer: loc)
         strategyBuilderView.isHidden = !isSplitVisible
 

@@ -522,8 +522,8 @@ public final class KeelStore {
     internal var alertWatch = AlertWatching()
     /// Which risks of held options were told (`KeelStore+OptionRisk.swift`).
     internal let optionRiskWatch = OptionRiskWatch()
-    /// The note about an alert, and when it ends (`KeelStore+NotesOfAlerts.swift`).
-    var alertNoteDesk = AlertNoteDesk()
+    /// What comes out of the bell and goes by itself (`KeelStore+Notices.swift`).
+    var noticeDesk = NoticeDesk()
     public private(set) var notificationEntries: [StoredNotificationEntry] = []
     /// The category that the Notifications page lists.
     public internal(set) var notificationsCategory: NotificationPageCategory = .needsAction
@@ -739,6 +739,7 @@ public final class KeelStore {
         firstConnectionDesk.place = (navigation.activeSymbol, selection)
         isStarted = true
         beginNewDayAtMidnight()
+        tellOfPreviewSoon()
         watchForQuietPrices()
         market.track { [weak self] in await self?.tradeHistory.load() }
         updateMarketNeeds()
@@ -844,6 +845,7 @@ public final class KeelStore {
         // Keel was quit or reset while it read all this.
         guard attempt == firstConnectionDesk.number else { return }
         isStarted = true
+        tellOfPreviewSoon()
         isAwaitingConnectionAfterReset = false
         firstConnectionDesk = FirstConnectionDesk(number: firstConnectionDesk.number)
         eventStreamTask?.cancel()
@@ -904,6 +906,7 @@ public final class KeelStore {
             isUnread: true
         )
         await log.attempt("keep a notification") { try await notificationStore.append(item, of: .everyone, asOf: clock.now) }
+        tellOfEntry(item, orderId: nil, isKept: true)
     }
 
     /// Cleanly cancels background event & replay tasks and disconnects the broker so zero tasks outlive tests.
@@ -1865,7 +1868,6 @@ public final class KeelStore {
         navigation.forwardStack.removeAll()
         navigation.page = page
         settlePreviewSelection()
-        await leaveAlertNote()
         await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(page) }
         bumpVersion()
     }
@@ -3538,7 +3540,8 @@ public final class KeelStore {
                     isUnread: true,
                     order: notice,
                     brokerWrote: notice == nil && gone.isEmpty ? .body : nil
-                )
+                ),
+                orderId: orderId
             )
 
         case .executionRecorded(let execution):
@@ -3569,6 +3572,9 @@ public final class KeelStore {
                     )
                 )
             )
+            if execution.accountId == shownAccount {
+                tellOfFill(execution, entry: NotificationsViewModel.noteId(of: execution))
+            }
 
         case .executionUpdated(let execution):
             // The same fill with its commission or its corrected price. It was told already: no second note and no sound.
@@ -3905,6 +3911,7 @@ public final class KeelStore {
             if channels.inKeel {
                 await log.attempt("keep a notification") { try await notificationStore.append(delivery.inAppNotification, of: owner, asOf: clock.now) }
             }
+            tellOfEntry(delivery.inAppNotification, orderId: nil, isKept: channels.inKeel)
             if delivery.shouldPlaySound && channels.sound {
                 effectsDesk.play(.priceAlert)
             }
@@ -3959,7 +3966,8 @@ public final class KeelStore {
         soundCue: KeelSoundCue,
         owner: DataOwner,
         item: NotificationItem,
-        isKept: Bool = false
+        isKept: Bool = false,
+        orderId: String? = nil
     ) async {
         // What needs action, and an order that failed, is always kept, and is as loud as a rejection (`A107`).
         let isFailure = item.isFailureOfOrder
@@ -4000,6 +4008,7 @@ public final class KeelStore {
             )
         }
         await refreshNotificationsAndUndoState()
+        tellOfEntry(item, orderId: orderId, isKept: isInKeel)
     }
 
     // MARK: - Private Helpers
@@ -4071,6 +4080,11 @@ public final class KeelStore {
     }
 
     internal func refreshNotificationsAndUndoState() async {
+        await readNotificationEntries()
+        await refreshUndoSnapshot()
+    }
+
+    func readNotificationEntries() async {
         let account = shownAccount
         let entries = await log.attempt("read the notifications") { try await notificationStore.allEntries(for: account, isLocked: isLocked) }
         let badge = await log.attempt("count the notifications") {
@@ -4082,12 +4096,12 @@ public final class KeelStore {
             notificationBadge = badge
             effectsDesk.setBadgeCount(badge.unreadCount)
         }
-        await refreshUndoSnapshot()
     }
 
     func refreshUndoSnapshot() async {
+        let news = await undoStack.takeNews()
         undoSnapshot = await undoStack.snapshot()
-        alertNoteMayHaveChanged()
+        await tellNews(of: news)
     }
 
     private func registerContract(_ contract: Contract) {
@@ -4098,6 +4112,7 @@ public final class KeelStore {
     }
 
     private func upsertOpenOrder(_ order: Order) {
+        if order.status.isTerminal { noticeDesk.ended = noticeDesk.ended.suffix(19) + [order] }
         if let idx = liveOpenOrders.firstIndex(where: { $0.id == order.id }) {
             if order.status.isTerminal {
                 liveOpenOrders.remove(at: idx)
@@ -4165,6 +4180,7 @@ public final class KeelStore {
     }
 
     func bumpVersion() {
+        followConnectionNotice()
         logView()
         collectedFlushTask?.cancel()
         collectedFlushTask = nil
@@ -5349,16 +5365,8 @@ public final class KeelStore {
         scheduleWorkspaceLayoutSave()
     }
 
-    /// The line on Portfolio that tells of Quick Look was closed with its cross; it stays closed (`PLAN.md` A28).
+    /// A Keel before A124 had a line about the preview that a person could close. It is kept, so that a file for another Mac says the same as before.
     public private(set) var isQuickLookHintClosed = false
-
-    public func closeQuickLookHint() {
-        let act = LoggedAct(log, "close-quick-look-hint"); defer { act.end() }
-        guard !isQuickLookHintClosed else { act.no("!isQuickLookHintClosed"); return }
-        isQuickLookHintClosed = true
-        scheduleWorkspaceLayoutSave()
-        bumpVersion()
-    }
 
     /// The frame of the charts window of a set on the screen.
     public func rememberChartsWindow(setId: String, frame: OverlayAnchorRect) {

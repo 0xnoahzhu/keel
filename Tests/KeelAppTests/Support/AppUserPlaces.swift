@@ -103,9 +103,13 @@ extension AppUser {
         }
     }
 
-    /// The bars with this note in the window.
-    func notes(_ part: String) -> [KeelNoteBarView] {
-        sight.views(of: KeelNoteBarView.self).compactMap { $0 as? KeelNoteBarView }.filter { $0.model.text.contains(part) }
+    /// What came out of the bell with these words, the newest at the end (A124).
+    func notes(_ part: String) -> [Notice] { store.toldNotices.filter { $0.spoken.contains(part) } }
+
+    /// The capsule at the bell, while it is out.
+    var capsule: NoticeCapsuleView? {
+        let view = controller.toolbarController.toolbarView.noticeCapsule
+        return view.notice == nil ? nil : view
     }
 }
 

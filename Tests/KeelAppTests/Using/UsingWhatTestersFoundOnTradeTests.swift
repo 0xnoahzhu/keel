@@ -273,7 +273,7 @@ struct UsingWhatTestersFoundOnTradeTests {
         }
     }
 
-    @Test("PRF-trade-9: the note of what was added stands below the results of the add field, with its Undo")
+    @Test("PRF-trade-9: what was added moves no row, also under the results of the add field")
     func noteBelowTheResults() async throws {
         try await AppUser.opensKeel { user in
             await user.press("a")
@@ -283,22 +283,16 @@ struct UsingWhatTestersFoundOnTradeTests {
             await user.press(.return)
             #expect(await user.waits { user.symbolsOfList == before + ["PLD"] })
             let list = try #require(user.sight.views(of: ListPaneView.self).first as? ListPaneView)
-            #expect(await user.waits { list.noteFrame != nil })
             await user.settle()
             @MainActor func topOfRows() -> CGFloat? { list.subviews.first { $0 is KeelScrollView }?.frame.minY }
             let top = try #require(topOfRows())
             await user.type("p")
             #expect(await user.waits { user.controller.addSymbolPopoverView != nil })
             await user.settle()
-            let results = try #require(user.controller.addSymbolPopoverView)
-            let card = list.convert(results.convert(results.popoverCardFrame, to: nil), from: nil)
-            if let note = list.noteFrame {
-                #expect(!note.intersects(card), "\(note) under \(card)")
-                #expect(topOfRows() == top, "the rows stand still")
-            }
+            #expect(topOfRows() == top, "the rows stand still")
             await user.press(.escape)
             await user.settle()
-            if let note = list.noteFrame { #expect(note.minY == 60, "\(note)") }
+            #expect(topOfRows() == top && user.notes("PLD").isEmpty, "the list shows it")
         }
     }
 
@@ -308,7 +302,7 @@ struct UsingWhatTestersFoundOnTradeTests {
             try await user.chooses("Trade", "Option Chain")
             let pane = user.controller.tradePageViewController.optionChainViewController.strategyBuilderView
             try await user.click(.named("Iron condor", in: StrategyBuilderView.self))
-            #expect(await user.waits { pane.builder.legRows.count == 4 && pane.inlineNote != nil })
+            #expect(await user.waits { pane.builder.legRows.count == 4 })
             await user.settle()
             let plus = try await user.finds(.named("Add one more", in: StrategyBuilderView.self)).frame
             let place = CGPoint(x: plus.midX, y: plus.midY)

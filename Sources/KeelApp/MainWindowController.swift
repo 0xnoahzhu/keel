@@ -8,7 +8,7 @@ import KeelUI
 /// `MACOS27-MEASURED.md`, `Q-Peek.src.html`).
 ///
 /// Hosts the edge-to-edge Liquid Glass `SidebarViewController` (`264 pt`, draggable `212...340 pt`), floating `52 pt`
-/// `ToolbarController`, persistent `BannerAndNoteBarView`, `MarketStripView`, the 4 page view controllers (`Portfolio`,
+/// `ToolbarController`, persistent `MarketStripView`, the 4 page view controllers (`Portfolio`,
 /// `Trade`, `Charts`, `Notifications`), docked/floating `520 pt` `PeekContainerController`, modal sheets (`OrderWindowSheetController`,
 /// `AlertWindowSheetController`), popovers (`CommandPalettePopover`, `BellPopoverController`), auxiliary window cards
 /// (`Settings`, `Shortcuts`, `About`), `KeelConfirmationAlertView`, and `LockScreenCoverView`.
@@ -23,7 +23,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     // Chrome Controllers & Views
     public let sidebarViewController: SidebarViewController
     public let toolbarController: ToolbarController
-    public let bannerAndNoteBarView: BannerAndNoteBarView
     public let marketStripView: MarketStripView
 
     // 4 Workspace Page Surfaces
@@ -112,7 +111,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let isSidebarCrowdedOut: Bool
         let showToolbar: Bool
         let showMarketStrip: Bool
-        let bannerHeight: CGFloat
         let isPeekOpen: Bool
         let isPeekFloating: Bool
         let isLocked: Bool
@@ -138,7 +136,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         self.sidebarViewController = SidebarViewController(store: store, theme: initialTheme)
         self.toolbarController = ToolbarController(store: store, theme: initialTheme)
-        self.bannerAndNoteBarView = BannerAndNoteBarView(store: store, theme: initialTheme)
         self.marketStripView = MarketStripView(store: store, theme: initialTheme)
 
         self.portfolioPageViewController = PortfolioPageViewController(store: store, theme: initialTheme)
@@ -227,6 +224,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         assembleHierarchy()
         alerts.menus.rootView = root
         toolbarController.notifications = alerts.notifications
+        toolbarController.toolbarView.onOpenEntry = { [weak alerts] id in Task { @MainActor in await alerts?.openSystemNotification(id) } }
         observerToken = store.addObserver { [weak self] in
             self?.syncFromStore()
         }
@@ -402,7 +400,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         unlockedWorkspaceLayer.closesPopovers = true
 
         unlockedWorkspaceLayer.addSubview(contentColumnView)
-        contentColumnView.addSubview(bannerAndNoteBarView)
         contentColumnView.addSubview(marketStripView)
         contentColumnView.addSubview(pageContainerView)
 
@@ -489,7 +486,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             sidebarViewController.theme = nextTheme
             toolbarController.theme = nextTheme
             hiddenToolbarTitle.theme = nextTheme
-            bannerAndNoteBarView.theme = nextTheme
             marketStripView.theme = nextTheme
             portfolioPageViewController.theme = nextTheme
             tradePageViewController.theme = nextTheme
@@ -646,7 +642,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             isSidebarCrowdedOut: store.isSidebarCrowdedOut,
             showToolbar: store.isToolbarVisible,
             showMarketStrip: store.settings.showMarketStrip,
-            bannerHeight: bannerAndNoteBarView.preferredHeight,
             isPeekOpen: store.overlays.isPeekOpen,
             isPeekFloating: store.overlays.isPeekFloating,
             isLocked: locked,
@@ -961,7 +956,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             watchlistPickerPopoverView = nil
             addSymbolPopoverView?.removeFromSuperview()
             addSymbolPopoverView = nil
-            for pane in [sidebarViewController.listPaneView, tradePageViewController.listPaneView] { pane.endOfAddResults = nil }
             chartIntervalPopoverView?.removeFromSuperview()
             chartIntervalPopoverView = nil
             return
@@ -974,7 +968,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         if popover.id != WatchlistAddResultsPopoverViewModel.popoverId {
             addSymbolPopoverView?.removeFromSuperview()
             addSymbolPopoverView = nil
-            for pane in [sidebarViewController.listPaneView, tradePageViewController.listPaneView] { pane.endOfAddResults = nil }
         }
         if popover.id != TradeChartToolbarViewModel.intervalPopoverId {
             chartIntervalPopoverView?.removeFromSuperview()
@@ -1262,13 +1255,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let contentH = max(0, bounds.height - contentY)
         contentColumnView.frame = CGRect(x: contentX, y: contentY, width: contentW, height: contentH)
 
-        let bannerH = bannerAndNoteBarView.preferredHeight(forWidth: contentW)
-        bannerAndNoteBarView.frame = CGRect(x: 0, y: 0, width: contentW, height: bannerH)
-
         let stripH: CGFloat = store.settings.showMarketStrip ? MarketStripView.barHeight : 0
-        marketStripView.frame = CGRect(x: 0, y: bannerH, width: contentW, height: stripH)
+        marketStripView.frame = CGRect(x: 0, y: 0, width: contentW, height: stripH)
 
-        let pageY = bannerH + stripH
+        let pageY = stripH
         let pageFrame = CGRect(x: 0, y: pageY, width: contentW, height: max(0, contentH - pageY))
         pageContainerView.frame = pageFrame
 
@@ -1342,8 +1332,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
             } ?? activeListPane.addFieldAnchorInRoot(rootView)
             addPop.place(at: anchor, within: bounds)
-            let results = activeListPane.convert(addPop.convert(addPop.popoverCardFrame, to: nil), from: nil)
-            activeListPane.endOfAddResults = results.minX < activeListPane.bounds.maxX ? results.maxY : nil
         }
 
         if let ivPop = chartIntervalPopoverView {

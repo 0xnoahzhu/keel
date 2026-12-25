@@ -214,6 +214,6 @@ extension KeelStore {
         let reason = session.review.preview.refusalText
         if isCurrent { endReview() }
         if let failed = session.failedClose { await tell(failed, in: session.review.accountNumber) }
-        await postTradingNote(reason, in: Self.orderNotes, kind: .warning)
+        await postTradingNote(reason, in: Self.orderNotes, kind: .warning, atBell: session.failedClose == nil ? .unread : .already)
     }
 }

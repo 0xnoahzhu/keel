@@ -127,7 +127,7 @@ struct WorkspaceAndLockTests {
         settingsCtrl.reloadFromViewModel()
         stripView = try #require(settingsCtrl.marketStripReorderView)
         #expect(stripView.chipViews.map(\.title) == ["NDX", "RUT", "SPX", "VIX"])
-        #expect(settingsCtrl.viewModel.note != nil)
+        #expect(settingsCtrl.store.undoSnapshot.note(for: .settings) != nil)
 
         // Keyboard `⌘←` moves `SPX` left to index 1 -> `["NDX", "SPX", "RUT", "VIX"]`.
         _ = await stripView.handleChipKey(
@@ -152,7 +152,7 @@ struct WorkspaceAndLockTests {
         settingsCtrl.reloadFromViewModel()
         stripView = try #require(settingsCtrl.marketStripReorderView)
         #expect(stripView.chipViews.map(\.title) == ["NDX", "RUT", "VIX"])
-        await settingsCtrl.viewModel.undoNote()
+        #expect(await settingsCtrl.store.performUndo())
         settingsCtrl.reloadFromViewModel()
         stripView = try #require(settingsCtrl.marketStripReorderView)
         #expect(stripView.chipViews.map(\.title) == ["NDX", "RUT", "SPX", "VIX"])
@@ -252,9 +252,9 @@ struct WorkspaceAndLockTests {
 
         #expect(await stocksVM.handleListKey(KeyInputEvent(key: .delete)))
         #expect(stocksVM.rows.map(\.symbol) == ["AMD", "SPY"])
-        #expect(settingsCtrl.viewModel.note?.text == "MU removed from Lock Screen Stocks.")
+        #expect(settingsCtrl.store.undoSnapshot.note(for: .settings)?.text == "MU removed from Lock Screen Stocks.")
 
-        await settingsCtrl.viewModel.undoNote()
+        #expect(await settingsCtrl.store.performUndo())
         #expect(stocksVM.rows.map(\.symbol) == ["AMD", "SPY", "MU"])
 
         await winCtrl.lockScreenCoverView.stop()

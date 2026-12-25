@@ -17,7 +17,7 @@ extension KeelStore {
         problemNote = ProblemNote(
             title: localizer.string(file == nil ? "problem.noted" : "problem.exported"),
             text: file.map { localizer.format("problem.exported.text", $0) } ?? localizer.string("problem.noted.text"),
-            madeAt: clock.now
+            madeAt: clock.now, isExported: file != nil
         )
     }
 
@@ -26,7 +26,7 @@ extension KeelStore {
         guard let problemNote else { return nil }
         if !connectionState.isConnected || lastOutageRecovery != nil, let lost = lastDisconnectedAt, lost > problemNote.madeAt { return nil }
         return .anotherMac(
-            title: problemNote.title, body: problemNote.text, isProblem: false, undoButtonTitle: nil, dismissButtonTitle: phraseBook.dismiss
+            title: problemNote.title, body: problemNote.text, isProblem: false, dismissButtonTitle: phraseBook.dismiss
         )
     }
 }
@@ -36,4 +36,5 @@ struct ProblemNote: Equatable {
     let title: String
     let text: String
     let madeAt: Date
+    var isExported = false
 }

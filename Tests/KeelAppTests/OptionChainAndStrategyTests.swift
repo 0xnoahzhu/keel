@@ -309,7 +309,7 @@ struct OptionChainAndStrategyTests {
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
         #expect(oc.viewModel.builder.legRows.count == 2)
         #expect(oc.viewModel.builder.heldSharesText == "Uses the 600 NVDA shares you hold.")
-        #expect(oc.strategyBuilderView.noteBarView != nil)
+        #expect(oc.strategyBuilderView.quietLine == nil && store.undoSnapshot.canUndo)
 
         // 2. Iron Condor builds 4 legs, 9 risk/greek figures, DTE warning, and interactive payoff chart
         #expect(await oc.applyStrategyTemplate(.ironCondor))

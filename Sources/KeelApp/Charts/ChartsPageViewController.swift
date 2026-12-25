@@ -35,7 +35,6 @@ public final class ChartsPageViewController: NSViewController {
                 replayTag, gridView, addPopover, menuOverlay
             ]
             for control in themed { control.theme = theme }
-            noteBar?.theme = theme
             popOutPanes.values.forEach { $0.theme = theme }
             surfaceView.needsLayout = true
         }
@@ -55,7 +54,6 @@ public final class ChartsPageViewController: NSViewController {
     public let gridView: MultiChartGridView
     let addPopover: ChartsAddSymbolPopover
     let menuOverlay: PageMenuOverlayView
-    private(set) var noteBar: KeelNoteBarView?
     /// What the sets in windows of their own show, by the id of the set; the windows exist only in the running app.
     public private(set) var popOutPanes: [String: ChartPopoutContentView] = [:]
     public private(set) var popOutWindows: [String: ChartPopoutWindowController] = [:]
@@ -558,17 +556,15 @@ public final class ChartsPageViewController: NSViewController {
             )
             applyTools()
             layoutTools()
-            applyNote(viewModel.listsUndoBanner)
             if countedWith == (toolsWidth, moreLines(inPageOfWidth: size.width)) { break }
         }
         holdsLensMark = viewModel.isLensPinned && store.overlays.activeTransientToolId == Self.lensToolId
         applyGrid()
     }
 
-    /// The view model counts one line for a note; what a long one needs more is taken from the tiles.
+    /// The second row of the tools is taken from the tiles.
     private func moreLines(inPageOfWidth width: CGFloat) -> CGFloat {
-        let ofNote = noteBar.map { $0.preferredHeight(forWidth: max(0, width - 2 * Self.margin)) - $0.intrinsicContentSize.height } ?? 0
-        return ofNote + (toolsForm(inPageOfWidth: width).hasSecondRow ? Self.secondRowHeight : 0)
+        toolsForm(inPageOfWidth: width).hasSecondRow ? Self.secondRowHeight : 0
     }
 
     /// The view model counts seven points for a letter; names in other scripts are wider, so the drawn widths decide.
@@ -656,27 +652,6 @@ public final class ChartsPageViewController: NSViewController {
             isReplaying: viewModel.isReplaying,
             sessionLabels: Dictionary(uniqueKeysWithValues: labels)
         )
-    }
-
-    private func applyNote(_ note: InlineNote?) {
-        guard let note else {
-            noteBar?.removeFromSuperview()
-            noteBar = nil
-            return
-        }
-        let model = KeelNoteBarModel(
-            text: note.text,
-            undoTitle: note.canUndo ? store.phraseBook.undo : nil,
-            dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
-        )
-        let bar = noteBar ?? KeelNoteBarView(model: model, theme: theme)
-        bar.model = model
-        bar.onUndo = { [weak self] in self?.perform { _ = await $0.performUndo(entryId: note.undoEntryId) } }
-        bar.onDismiss = { [weak self] in self?.perform { await $0.dismissInlineNote(in: .lists) } }
-        if noteBar == nil {
-            noteBar = bar
-            surfaceView.addSubview(bar)
-        }
     }
 
     // MARK: - Windows of Their Own
@@ -812,10 +787,7 @@ public final class ChartsPageViewController: NSViewController {
         }
         layoutTools()
         let width = surfaceView.bounds.width - 2 * Self.margin
-        let noteHeight = noteBar?.preferredHeight(forWidth: max(0, width)) ?? 0
-        let toolsHeight = Self.toolsHeight + (toolsForm(inPageOfWidth: surfaceView.bounds.width).hasSecondRow ? Self.secondRowHeight : 0)
-        let top = toolsHeight + (noteBar == nil ? 0 : noteHeight + Self.margin)
-        noteBar?.frame = CGRect(x: Self.margin, y: toolsHeight, width: max(0, width), height: noteHeight)
+        let top = Self.toolsHeight + (toolsForm(inPageOfWidth: surfaceView.bounds.width).hasSecondRow ? Self.secondRowHeight : 0)
         let area = CGRect(
             x: Self.margin,
             y: top,

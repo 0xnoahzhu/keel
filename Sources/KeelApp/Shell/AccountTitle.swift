@@ -8,11 +8,16 @@ import KeelUI
 @MainActor
 final class AccountTitleView: KeelFlippedView, KeelThemeable {
     let tagView: KeelTagView
+    /// A state that lasts and changes what can be done, beside PAPER (A124).
+    let viewOnlyTag: KeelTagView
+    private let viewOnlyButton = ViewOnlyPress()
+    var onViewOnly: (() -> Void)? { didSet { viewOnlyButton.onPress = onViewOnly } }
     var onPress: (() -> Void)?
 
     var theme: KeelTheme {
         didSet {
             tagView.theme = theme
+            viewOnlyTag.theme = theme
             needsDisplay = true
         }
     }
@@ -33,9 +38,12 @@ final class AccountTitleView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         tagView = KeelTagView(text: "", tone: .warning, isCompact: true, theme: theme)
+        viewOnlyTag = KeelTagView(text: "", tone: .info, isCompact: true, theme: theme)
         super.init(frame: .zero)
         addSubview(tagView)
         tagView.setAccessibilityElement(false)
+        viewOnlyTag.setAccessibilityElement(false)
+        for view in [viewOnlyTag, viewOnlyButton] { view.isHidden = true; addSubview(view) }
     }
 
     @available(*, unavailable)
@@ -48,7 +56,7 @@ final class AccountTitleView: KeelFlippedView, KeelThemeable {
     /// Whether there is an account at all; without one only the hours stand under the title.
     private var hasAccount: Bool { !tagView.isHidden }
 
-    func show(_ status: ToolbarStatusSnapshot, isOpen: Bool, localizer: Localizer) {
+    func show(_ status: ToolbarStatusSnapshot, isOpen: Bool, isViewOnly: Bool = false, whyViewOnly: String = "", localizer: Localizer) {
         numberText = status.isDemo ? "" : status.account?.masked ?? ""
         isButton = status.accountsOfLogin.count > 1
         self.isOpen = isOpen && isButton
@@ -57,6 +65,12 @@ final class AccountTitleView: KeelFlippedView, KeelThemeable {
             text: status.accountModeBadgeText, tone: mode == .live ? .danger : mode == .paper ? .warning : .neutral, isCompact: true
         )
         tagView.isHidden = status.account == nil
+        let showsViewOnly = isViewOnly && status.account != nil
+        viewOnlyTag.model = KeelTagModel(text: localizer.string("notice.view"), tone: .info, isCompact: true)
+        for view in [viewOnlyTag, viewOnlyButton] { view.isHidden = !showsViewOnly }
+        viewOnlyButton.toolTip = whyViewOnly
+        viewOnlyButton.setAccessibilityLabel(localizer.string("phrase.viewOnlyTitle"))
+        viewOnlyButton.setAccessibilityHelp(whyViewOnly)
         tagView.setAccessibilityElement(false)
         setAccessibilityElement(hasAccount)
         setAccessibilityRole(isButton ? .popUpButton : .staticText)
@@ -93,19 +107,26 @@ final class AccountTitleView: KeelFlippedView, KeelThemeable {
     override var intrinsicContentSize: NSSize {
         guard hasAccount else { return NSSize(width: 0, height: Self.height) }
         let arrow = isButton ? Self.gap + Self.chevronWidth : 0
-        return NSSize(width: Self.inset * 2 + numberWidth + tagView.intrinsicContentSize.width + arrow, height: Self.height)
+        return NSSize(width: Self.inset * 2 + numberWidth + tagView.intrinsicContentSize.width + arrow + viewOnlyRoom, height: Self.height)
     }
+
+    private var viewOnlyRoom: CGFloat { viewOnlyTag.isHidden ? 0 : Self.gap + viewOnlyTag.intrinsicContentSize.width }
 
     override func layout() {
         super.layout()
         let size = tagView.intrinsicContentSize
         tagView.frame = CGRect(x: Self.inset + numberWidth, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        let own = viewOnlyTag.intrinsicContentSize
+        viewOnlyTag.frame = CGRect(x: bounds.width - Self.inset - own.width, y: (bounds.height - own.height) / 2, width: own.width, height: own.height)
+        viewOnlyButton.frame = viewOnlyTag.frame.insetBy(dx: -2, dy: -3)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         // The plain text is there for its help.
         guard hasAccount, let superview else { return nil }
-        return bounds.contains(convert(point, from: superview)) ? self : nil
+        let place = convert(point, from: superview)
+        if !viewOnlyButton.isHidden, viewOnlyButton.frame.contains(place) { return viewOnlyButton }
+        return bounds.contains(place) ? self : nil
     }
 
     override var acceptsFirstResponder: Bool { isButton && !isBeingClicked }
@@ -168,5 +189,28 @@ final class AccountTitleView: KeelFlippedView, KeelThemeable {
             lineWidth: 1.2, color: ink.withAlphaComponent(ink.alphaComponent * 0.8)
         )
         if window?.firstResponder === self { KeelDrawing.drawFocusRing(bounds, radius: 6, color: theme.focusRing) }
+    }
+}
+
+/// The press area over the tag VIEW ONLY: it leads to the place in Settings that can mend it.
+@MainActor
+private final class ViewOnlyPress: NSView {
+    var onPress: (() -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Programmatic AppKit only") }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() } }
+    override func accessibilityPerformPress() -> Bool {
+        onPress?()
+        return true
     }
 }

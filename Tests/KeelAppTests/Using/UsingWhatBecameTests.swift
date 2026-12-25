@@ -66,12 +66,10 @@ struct UsingWhatBecameTests {
             await user.store.undoStack.postNote(in: KeelStore.orderNotes, text: "Sent to IBKR: Sell 600 QQQ.")
             await user.store.refreshTradingNotes()
             await user.store.startFollowingSentOrder(id: closing.id, sentence: "Sell 600 QQQ")
-            #expect(await user.waits { shows("400 of 600 filled, 200 still work.", user) })
-            #expect(!shows("It has not filled yet", user))
+            #expect(await user.waits { user.store.undoSnapshot.note(for: KeelStore.orderNotes)?.text.contains("400 of 600 filled, 200 still work.") == true })
             #expect(user.store.askCancelOrder(id: closing.id))
             try await user.click(.named("Cancel Order", in: KeelConfirmationAlertView.self))
-            #expect(await user.waits { shows("400 of 600 had filled.", user) })
-            #expect(shows("the position has no stop.", user))
+            #expect(await user.waits { user.store.toldNotices.contains { $0.tone == .error && $0.title.contains("QQQ has no stop") } }, "\(user.store.toldNotices.map(\.spoken))")
             #expect(await user.waits { user.store.notificationEntries.contains { $0.id.hasPrefix("ord-end-\(closing.id)") && $0.activeNeedsAction } },
                     "\(user.store.notificationEntries.prefix(4).map { ($0.id, $0.isOver, $0.item.body) })")
         }
@@ -120,7 +118,7 @@ struct UsingWhatBecameTests {
             #expect(question.contains("Sell stop 5.00 \u{00D7} 100 QQQ"), "\(question)")
             #expect(user.store.ordersOfCancelAll.count == before + 1)
             try await user.click(.named("Cancel All Orders", in: KeelConfirmationAlertView.self))
-            #expect(await user.waits { shows("Cancel All: \(before + 1) orders cancelled.", user) })
+            #expect(await user.waits { !user.notes("\(before + 1) orders cancelled").isEmpty })
         }
     }
 }

@@ -524,7 +524,6 @@ public struct PortfolioColumnChooserViewModel: Sendable, Hashable, Codable {
     public let addableGroups: [PortfolioColumnChooserGroupViewModel]
     public let isDefault: Bool
     public let resetButtonTitle: String
-    public let inlineNote: InlineNote?
 
     /// The columns that `text` finds by name or help among those that can be added, and what to say when there are none.
     public func found(_ text: String, localizer: Localizer) -> (groups: [PortfolioColumnChooserGroupViewModel], message: String?) {
@@ -847,8 +846,6 @@ public struct PortfolioViewModel: Sendable, Hashable, Codable {
     public let gallery: PortfolioGalleryViewModel
     public let columnChooser: PortfolioColumnChooserViewModel
     public let modifyPopover: PortfolioModifyPopoverViewModel
-    public let ordersInlineNote: InlineNote?
-    public let columnsInlineNote: InlineNote?
 
     // MARK: - Pure Cell Pencil-Edit Parsers (`portfolio.js` `parsePx` & `qtyWords`)
 
@@ -1999,8 +1996,7 @@ extension KeelStore {
         shownColumns: [],
         addableGroups: [],
         isDefault: true,
-        resetButtonTitle: "",
-        inlineNote: nil
+        resetButtonTitle: ""
     )
 
     private static let closedModifyPopover = PortfolioModifyPopoverViewModel(
@@ -2177,9 +2173,7 @@ extension KeelStore {
             cancelledTab: cancelledTab,
             gallery: gallery,
             columnChooser: columnChooser,
-            modifyPopover: modifyPopover,
-            ordersInlineNote: shownNote(for: .orders),
-            columnsInlineNote: shownNote(for: .columns)
+            modifyPopover: modifyPopover
         )
     }
 
@@ -3754,8 +3748,7 @@ extension KeelStore {
             shownColumns: shown,
             addableGroups: groups,
             isDefault: portfolioState.columnLayout.isDefault,
-            resetButtonTitle: localizer.string("portfolio.resetColumns"),
-            inlineNote: shownNote(for: .columns)
+            resetButtonTitle: localizer.string("portfolio.resetColumns")
         )
     }
 

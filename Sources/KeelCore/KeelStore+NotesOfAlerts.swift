@@ -2,42 +2,7 @@ import Foundation
 import KeelDomain
 import KeelStorage
 
-/// The note that a change of an alert leaves, such as `Alert added: …`: it ends after a minute, or when the person goes to another page. Later
-/// it would tell of something long done as if it had just happened (`PLAN.md` A121).
-struct AlertNoteDesk {
-    fileprivate(set) var note: InlineNote?
-    fileprivate(set) var leaving: Task<Void, Never>?
-
-    static let seconds: TimeInterval = 60
-}
-
 extension KeelStore {
-    /// Called whenever the notes were read: a new one about an alert begins its minute.
-    func alertNoteMayHaveChanged() {
-        let now = undoSnapshot.note(for: .alerts)
-        guard now != alertNoteDesk.note else { return }
-        alertNoteDesk.leaving?.cancel()
-        alertNoteDesk = AlertNoteDesk(note: now)
-        guard let now, now.kind == .info else { return }
-        alertNoteDesk.leaving = Task { @MainActor [weak self, clock] in
-            guard (try? await clock.sleep(for: .seconds(AlertNoteDesk.seconds))) != nil, !Task.isCancelled else { return }
-            await self?.endAlertNote(now)
-        }
-    }
-
-    /// The person goes to another page. A note that belongs to a chart stays with it.
-    func leaveAlertNote() async {
-        guard let note = undoSnapshot.note(for: .alerts), note.kind == .info, note.origin == .page else { return }
-        await endAlertNote(note)
-    }
-
-    private func endAlertNote(_ note: InlineNote) async {
-        guard undoSnapshot.note(for: .alerts) == note else { return }
-        await undoStack.dismissNote(in: .alerts)
-        await refreshUndoSnapshot()
-        bumpVersion()
-    }
-
     /// An entry of an alert as it is to be read now. It was written when the alert sounded, and the person may have turned the alert on again
     /// or off since: the sentence about that comes from the alert, as the button below it does.
     func asItIsNow(_ item: NotificationItem) -> NotificationItem {

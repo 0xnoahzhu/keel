@@ -301,8 +301,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     public var onChooseAdaptivePriority: ((AdaptivePriority) -> Void)?
     public var onOpenConditionPopover: ((_ anchorInForm: CGRect) -> Void)?
     public var onRemoveCondition: (() -> Void)?
-    public var onUndoDraftNote: (() -> Void)?
-    public var onDismissDraftNote: (() -> Void)?
 
     private let col1ScrollView = KeelScrollView()
     private let col2ScrollView = KeelScrollView()
@@ -392,11 +390,10 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     public func configure(
         ticket: OrderTicketViewModel,
         draftNote: InlineNote?,
-        undoLabel: String?,
         localizer: Localizer
     ) {
         fill = { form in
-            form.fillColumns(ticket: ticket, draftNote: draftNote, undoLabel: undoLabel, localizer: localizer)
+            form.fillColumns(ticket: ticket, draftNote: draftNote, localizer: localizer)
         }
         refill()
     }
@@ -418,7 +415,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     private func fillColumns(
         ticket: OrderTicketViewModel,
         draftNote: InlineNote?,
-        undoLabel: String?,
         localizer: Localizer
     ) {
         fieldInputById.removeAll()
@@ -443,7 +439,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 in: col2Rows,
                 ticket: ticket,
                 draftNote: draftNote,
-                undoLabel: undoLabel,
                 localizer: localizer,
                 padX: padX,
                 width: max(180, widths[1] - padX * 2)
@@ -858,7 +853,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         in rows: KeptViews,
         ticket: OrderTicketViewModel,
         draftNote: InlineNote?,
-        undoLabel: String?,
         localizer: Localizer,
         padX: CGFloat,
         width: CGFloat
@@ -1390,25 +1384,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             y += Self.groupPadding - Self.gap
         }
 
-        // 5. Persistent Draft Undo Note Bar (e.g. "Cleared the NVDA ticket. [Undo]")
-        if let draftNote = shownNote {
-            let tone: KeelNoteTone = (draftNote.kind == .warning) ? .warning : .neutral
-            let noteModel = KeelNoteBarModel(
-                text: draftNote.text,
-                tone: tone,
-                undoTitle: undoLabel,
-                dismissAccessibilityLabel: localizer.string("phrase.dismiss"),
-                showsDismissButton: true
-            )
-            let noteView = rows.noteBar(
-                "draftNote",
-                model: noteModel,
-                theme: theme,
-                onUndo: { [weak self] in self?.onUndoDraftNote?() },
-                onDismiss: { [weak self] in self?.onDismissDraftNote?() }
-            )
-            noteView.frame = CGRect(x: padX, y: y, width: width, height: 28)
-            y += 28
+        // 5. One quiet line, such as that the draft changed under its review; it goes by itself.
+        if let shownNote {
+            let line = rows.view("draftNote \(shownNote.text)") { KeelQuietLineView(text: shownNote.text, tone: shownNote.kind == .warning ? .warning : .neutral, theme: theme) }
+            line.frame = CGRect(x: padX, y: y, width: width, height: line.preferredHeight(forWidth: width))
+            y = line.frame.maxY
         }
 
         return y + 10

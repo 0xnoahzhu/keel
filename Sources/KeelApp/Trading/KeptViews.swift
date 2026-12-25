@@ -136,20 +136,6 @@ extension KeptViews {
         control.onAction = onAction
         return control
     }
-
-    func noteBar(
-        _ name: String,
-        model: KeelNoteBarModel,
-        theme: KeelTheme,
-        onUndo: @escaping () -> Void,
-        onDismiss: @escaping () -> Void
-    ) -> KeelNoteBarView {
-        let bar = view(name) { KeelNoteBarView(model: model, theme: theme) }
-        bar.set(\.model, model)
-        bar.onUndo = onUndo
-        bar.onDismiss = onDismiss
-        return bar
-    }
 }
 
 /// Leads a value from 0 to 1 at an even pace. It gets there also in a window that macOS does not draw at the moment, where an

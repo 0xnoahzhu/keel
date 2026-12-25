@@ -342,12 +342,10 @@ public final class OrderWindowSheetController: NSViewController {
                 allowsInteraction: true
             )
 
-            let draftNote = store.draftNote(forContractId: ticket.draft.contract.id)
-            let undoLabel = (draftNote?.canUndo == true) ? localizer.string("phrase.undo") : nil
+            let draftNote = store.draftNote(forContractId: ticket.draft.contract.id).flatMap { $0.canUndo ? nil : $0 }
             formView.configure(
                 ticket: ticket,
                 draftNote: draftNote,
-                undoLabel: undoLabel,
                 localizer: localizer
             )
             overlayRootView.configureForTicket(
@@ -595,21 +593,6 @@ public final class OrderWindowSheetController: NSViewController {
         formView.onRemoveCondition = { [weak self] in
             self?.mutateTicket { $0.removeCondition() }
         }
-        formView.onUndoDraftNote = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                await self.store.undoDraftNote()
-                self.reloadFromStore()
-            }
-        }
-        formView.onDismissDraftNote = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                await self.store.dismissDraftNote()
-                self.reloadFromStore()
-            }
-        }
-
         // Order Type Menu
         typeMenuView.onSelectType = { [weak self] entryId in
             self?.closeOrderTypeMenu()

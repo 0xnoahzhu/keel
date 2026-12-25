@@ -99,8 +99,6 @@ final class HistoryPageViewController: NSViewController {
         view.curve.onMark = { history.mark($0, isMoving: $1) }
         view.stockHead.onSort = { HistoryPageState.StockColumn(rawValue: $0).map { history.sort(stocksBy: $0) } }
         view.tradeHead.onSort = { HistoryPageState.TradeColumn(rawValue: $0).map { history.sort(tradesBy: $0) } }
-        view.onCloseNote = { history.closeNote() }
-        view.onUndoNote = { [store] entry in Task { @MainActor in _ = await store.performUndo(entryId: entry) } }
         view.onDrop = { [weak self] in self?.importDropped($0) }
 
         let isPreviewOpen = { [store] in store.overlays.isPeekOpen }

@@ -98,6 +98,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             accountTitle.theme = theme
             backToTodayGroup.theme = theme
             bellGroup.theme = theme
+            noticeCapsule.theme = theme
             lockGroup.theme = theme
             searchField.theme = theme
             needsLayout = true
@@ -111,12 +112,17 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
     public var accountModeTagView: KeelTagView { accountTitle.tagView }
     public let backToTodayGroup: KeelGlassCapsuleGroup
     public let bellGroup: KeelGlassCapsuleGroup
+    /// What Keel has to say comes out of the bell (A124).
+    let noticeCapsule: NoticeCapsuleView
+    /// Opens what an entry of the bell leads to.
+    var onOpenEntry: ((String) -> Void)?
     /// Stands exactly where the lock screen has its way back in (`lockButtonFrame`).
     public let lockGroup: KeelGlassCapsuleGroup
     public let searchField: KeelSearchField
 
     private var currentStatus: ToolbarStatusSnapshot
     private var lastRenderedToolbarKey: ToolbarRenderKey?
+    private var shownNotice: Notice?
     private var titleTextFrame: CGRect = .zero
     private var subtitleTextFrame: CGRect = .zero
 
@@ -128,6 +134,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let isBellOpen: Bool
         let isAccountOpen: Bool
         let isSearchOpen: Bool
+        let isViewOnly: Bool
     }
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
@@ -162,6 +169,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             theme: theme
         )
         self.bellGroup = KeelGlassCapsuleGroup(items: [Self.bellItem(store: store, status: status)], theme: theme)
+        self.noticeCapsule = NoticeCapsuleView(theme: theme)
         self.lockGroup = KeelGlassCapsuleGroup(items: [Self.lockItem(store: store)], theme: theme)
         self.searchField = KeelSearchField(
             placeholder: store.localizer.string("toolbar.searchPlaceholder"),
@@ -179,6 +187,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         addSubview(accountTitle)
         addSubview(searchField)
         addSubview(backToTodayGroup)
+        addSubview(noticeCapsule)
         addSubview(bellGroup)
         addSubview(lockGroup)
 
@@ -250,6 +259,19 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             Task { @MainActor in _ = await self?.store.dispatchCommand(.lock) }
         }
 
+        noticeCapsule.onHover = { [weak self] in self?.store.holdNotice($0) }
+        noticeCapsule.onAct = { [weak self] notice in Task { @MainActor in await self?.store.perform(notice) } }
+        noticeCapsule.onOpen = { [weak self] notice in
+            Task { @MainActor in
+                if let entry = await self?.store.open(notice) { self?.onOpenEntry?(entry) }
+            }
+        }
+        noticeCapsule.onArrival = { [weak self] notice in
+            self?.noticeCapsule.announce(notice)
+            // A state that lasts comes out quietly.
+            if !notice.stays { self?.swingBell() }
+        }
+        accountTitle.onViewOnly = { [weak self] in self?.store.openSettings(pane: .connection) }
         accountTitle.onPress = { [weak self] in self?.store.togglePopover(KeelStore.accountMenuId) }
 
         // The field and the palette are one thing: a click does what Command-K does, and the text is typed in the palette.
@@ -258,7 +280,8 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    /// Swings only the icon of the bell, leaving its glass body and unread badge still.
+    /// Swings only the icon of the bell, leaving its glass body and unread badge still: once for each message, so that the eye finds where
+    /// it came from.
     public func swingBell() {
         bellGroup.swingItem(id: "bell")
     }
@@ -287,8 +310,15 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             bell: notifications?.bell,
             isBellOpen: store.overlays.popover?.id == "notifications.bell",
             isAccountOpen: store.overlays.popover?.id == KeelStore.accountMenuId,
-            isSearchOpen: store.overlays.popover?.id == "palette"
+            isSearchOpen: store.overlays.popover?.id == "palette",
+            isViewOnly: store.isViewOnlyTold
         )
+        if store.notice != shownNotice {
+            // By itself: a word that comes makes no button of the toolbar anew.
+            shownNotice = store.notice
+            noticeCapsule.show(shownNotice, isAnimated: !OffscreenRenderer.isRenderingOffscreen)
+            needsLayout = true
+        }
         guard renderKey != lastRenderedToolbarKey else { return }
         lastRenderedToolbarKey = renderKey
         currentStatus = status
@@ -303,7 +333,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             )
         ]
 
-        accountTitle.show(status, isOpen: renderKey.isAccountOpen, localizer: store.localizer)
+        accountTitle.show(status, isOpen: renderKey.isAccountOpen, isViewOnly: renderKey.isViewOnly, whyViewOnly: store.whyViewOnly, localizer: store.localizer)
 
         backToTodayGroup.isHidden = !status.showBackToTodayButton
         if status.showBackToTodayButton {
@@ -353,6 +383,8 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         return CGRect(x: min(max(middle - w * 0.5, left), right - w), y: y, width: w, height: height)
     }
 
+    private static let gapOfNotice: CGFloat = 12
+
     /// Clicks made before this moment (uptime of the Mac) do not lock: they belong to the click that unlocked Keel.
     var refusesLockClicksBefore: TimeInterval {
         get { lockGroup.refusesClicksBefore }
@@ -389,6 +421,9 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let least = Self.shorterSubtitle(of: currentStatus) ?? currentStatus.subtitleText
         let subtitleW = KeelTypography.measureSingleLine(least, font: subFont).width + 2
         let accountW = max(0, accountSize.width - 5)
+        // The capsule takes what is free between the field and the bell. In a narrow window the field gives way to it while it is out.
+        let anchor = backToTodayGroup.isHidden ? bellGroup.frame.maxX : trailingStart - gap
+        noticeCapsule.bellWidth = backToTodayGroup.isHidden ? bellW : 8
         let titleW = KeelTypography.measureSingleLine(
             currentStatus.pageTitle, font: KeelTypography.font(.headline, emphasized: true, tabularDigits: false)
         ).width + 2
@@ -400,6 +435,18 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             y: y,
             height: h
         )
+
+        if noticeCapsule.notice != nil {
+            var room = anchor - searchField.frame.maxX - Self.gapOfNotice
+            let wish = min(noticeCapsule.width(inRoom: NoticeCapsuleView.widest), NoticeCapsuleView.widest)
+            if room < wish {
+                let field = searchField.frame, width = max(Self.narrowestSearch, field.width - (wish - room))
+                searchField.frame = CGRect(x: field.minX, y: field.minY, width: min(field.width, width), height: field.height)
+                room = anchor - searchField.frame.maxX - Self.gapOfNotice
+            }
+            let width = noticeCapsule.width(inRoom: room)
+            noticeCapsule.frame = CGRect(x: anchor - width, y: y, width: width, height: h)
+        }
 
         // 4. The texts of the title, up to the field
         let titleMaxX = max(titleStartX, searchField.frame.minX - 12)

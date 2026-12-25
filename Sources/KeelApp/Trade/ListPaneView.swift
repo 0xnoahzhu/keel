@@ -71,7 +71,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             tilesButton.theme = theme
             titleRenameField?.theme = theme
             addSymbolField?.theme = theme
-            noteBarView?.theme = theme
             scrollView.applyKeelTheme(theme)
             rowsView.theme = theme
             heldOrderPill.theme = theme
@@ -103,12 +102,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     private var activeRenameListId: String?
     private var addSymbolField: KeelTextField?
     private var headerButtons: [WatchlistColumnHeaderButtonView] = []
-    private var noteBarView: KeelNoteBarView?
-    /// Where the results under the add field end in this view: the note about what was added stands below them (`PRF-trade-9`, A122).
-    var endOfAddResults: CGFloat? {
-        didSet { if endOfAddResults != oldValue { needsLayout = true } }
-    }
-    var noteFrame: CGRect? { noteBarView?.frame }
     private let scrollView = KeelScrollView()
     private let rowsView: ListRowsContentView
     /// Whether the row of the selected symbol is marked because the preview panel shows it.
@@ -154,7 +147,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         let heldSymbols: [String]
         let containerWidth: Int
         let language: SupportedLanguage
-        let undoListNote: InlineNote?
         let arrangement: WatchlistArrangement
     }
 
@@ -388,7 +380,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             heldSymbols: store.livePositions.map(\.contract.symbol),
             containerWidth: containerWidthInt,
             language: store.localizer.language,
-            undoListNote: store.undoSnapshot.note(for: .lists),
             arrangement: store.watchlistArrangement
         )
         guard cachedSnapshot == nil || key != lastAsyncStructureKey else { return }
@@ -674,7 +665,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         tilesButton.toolTip = loc.string(isGallery ? "watchlist.backToOneSymbol" : "watchlist.asTiles")
 
         syncTitleFields(list: list, listDisplayName: listDisplayName, isRenaming: isRenaming, isAdding: isAdding)
-        syncInlineNote(for: list)
 
         // The rows first: the heads are as wide as what stands below them.
         let rows = buildDisplayRows(for: list)
@@ -820,71 +810,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
                 addSymbolField?.removeFromSuperview()
                 addSymbolField = nil
             }
-        }
-    }
-
-    private func syncInlineNote(for list: WatchlistSet) {
-        if let refusal = store.watchlistUIState.sortedDragRefusal,
-           refusal.listId == list.id,
-           sortStateByListId[list.id] != nil {
-            showNote(
-                KeelNoteBarModel(
-                    text: refusal.text,
-                    tone: .neutral,
-                    actionTitle: refusal.actionButtonTitle,
-                    dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
-                ),
-                onAction: { store in await store.resetWatchlistSortToMyOrder(forListId: list.id) }
-            )
-        } else if let note = store.shownNote(for: .lists), store.place(of: note) == .page {
-            let tone: KeelNoteTone
-            switch note.kind {
-            case .info: tone = .neutral
-            case .warning: tone = .warning
-            case .error: tone = .error
-            }
-            showNote(
-                KeelNoteBarModel(
-                    text: note.text,
-                    tone: tone,
-                    leadingSymbolName: note.kind == .warning ? "exclamationmark.triangle" : (note.kind == .error ? "xmark.octagon" : nil),
-                    undoTitle: note.canUndo ? store.phraseBook.undo : nil,
-                    dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
-                ),
-                onUndo: { store in _ = await store.performUndo(entryId: note.undoEntryId) }
-            )
-        } else {
-            noteBarView?.removeFromSuperview()
-            noteBarView = nil
-        }
-    }
-
-    /// Shows a note with buttons that act on this note, also when the bar of the note before is still there.
-    private func showNote(
-        _ model: KeelNoteBarModel,
-        onUndo: (@MainActor (KeelStore) async -> Void)? = nil,
-        onAction: (@MainActor (KeelStore) async -> Void)? = nil
-    ) {
-        let bar = noteBarView ?? KeelNoteBarView(model: model, theme: theme)
-        bar.model = model
-        bar.onUndo = { [weak self] in self?.answerNote { await onUndo?($0) } }
-        bar.onAction = { [weak self] in self?.answerNote { await onAction?($0) } }
-        bar.onDismiss = { [weak self] in
-            self?.answerNote { store in
-                store.watchlistUIState.sortedDragRefusal = nil
-                await store.dismissInlineNote(in: .lists)
-            }
-        }
-        if noteBarView == nil {
-            addSubview(bar)
-            noteBarView = bar
-        }
-    }
-
-    private func answerNote(_ answer: @escaping @MainActor (KeelStore) async -> Void) {
-        Task { @MainActor in
-            await answer(store)
-            await refreshAsyncState()
         }
     }
 
@@ -1445,10 +1370,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         return out
     }
 
-    private var noteHeight: CGFloat {
-        noteBarView?.preferredHeight(forWidth: max(0, bounds.width - 20)) ?? 0
-    }
-
     override public func layout() {
         super.layout()
         plusButton.frame = CGRect(x: bounds.width - 27, y: 10, width: 20, height: 20)
@@ -1463,12 +1384,6 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         }
 
         var yCursor: CGFloat = 60
-        if let noteBarView {
-            let height = noteHeight, below = endOfAddResults.map { $0 + 6 }.flatMap { $0 + height + 6 <= bounds.height ? $0 : nil }
-            noteBarView.frame = CGRect(x: 10, y: max(yCursor, below ?? 0), width: max(0, bounds.width - 20), height: height)
-            // Below the results it lies over the rows, as they do; its own place stays free, so that the list stands still meanwhile.
-            yCursor += height
-        }
         if isShowingFrozenLine || isShowingReplayLine {
             stateLine.frame = CGRect(x: 10, y: yCursor + 2, width: max(0, bounds.width - 20), height: 21)
             yCursor += 25

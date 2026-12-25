@@ -326,7 +326,6 @@ public struct WatchlistManageSheetViewModel: Sendable, Hashable, Codable {
 
     public let isOpen: Bool
     public let rows: [WatchlistManageRowViewModel]
-    public let inlineNote: InlineNote?
     public let makeRoomAnimationDurationSeconds: Double
     public var hasNewListButton: Bool { false }
 }
@@ -376,7 +375,6 @@ public struct WatchlistViewModel: Sendable, Hashable, Codable {
     public let orderHeldOverlayText: String
     public let makeRoomAnimationDurationSeconds: Double
     public let sortedDragRefusalNote: WatchlistSortedRefusalNote?
-    public let inlineNote: InlineNote?
 
     // Popovers & Sheet
     public let pickerPopover: WatchlistPickerPopoverViewModel
@@ -1646,7 +1644,6 @@ extension KeelStore {
                 orderHeldOverlayText: localizer.string("watchlist.orderHeldOverlay"),
                 makeRoomAnimationDurationSeconds: animDuration,
                 sortedDragRefusalNote: nil,
-                inlineNote: shownNote(for: .lists),
                 pickerPopover: pickerVM,
                 addResultsPopover: buildAddPopover(snapshot: snapshot, isOpen: false),
                 manageListsSheet: manageVM
@@ -1867,7 +1864,6 @@ extension KeelStore {
             orderHeldOverlayText: localizer.string("watchlist.orderHeldOverlay"),
             makeRoomAnimationDurationSeconds: animDuration,
             sortedDragRefusalNote: refusal,
-            inlineNote: shownNote(for: .lists),
             pickerPopover: pickerVM,
             addResultsPopover: buildAddPopover(snapshot: snapshot, isOpen: addPopOpen),
             manageListsSheet: manageVM
@@ -2248,7 +2244,6 @@ extension KeelStore {
         return WatchlistManageSheetViewModel(
             isOpen: isOpen,
             rows: rows,
-            inlineNote: shownNote(for: .lists),
             makeRoomAnimationDurationSeconds: animDuration
         )
     }

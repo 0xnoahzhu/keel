@@ -177,13 +177,13 @@ extension KeelStore {
         guard !notificationEntries.contains(where: { $0.id == id && $0.item.order?.news == .notArrived }) else { return }
         await tellOfSentOrder(
             .notArrived, OrderTicketViewModel.draft(for: order), id: id, detail: "review.fact.orderNotArrived", in: order.accountId, needsAction: false,
-            replaced: replaced
+            replaced: replaced, orderId: order.id
         )
     }
 
     func tellOfSentOrder(
         _ news: OrderNotice.News, _ order: OrderDraft?, id: String, detail key: String, in account: AccountNumber, needsAction: Bool,
-        replaced: [Order] = []
+        replaced: [Order] = [], orderId: String? = nil
     ) async {
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         let detail = Localizer.english.string(key)
@@ -212,7 +212,8 @@ extension KeelStore {
                 needsAction: needsAction || isWithoutStop,
                 isUnread: true,
                 order: notice
-            )
+            ),
+            orderId: orderId
         )
     }
 
@@ -248,7 +249,7 @@ extension KeelStore {
         return .anotherMac(
             title: texts.count == 1 ? texts[0] : localizer.format("sent.found.many", KeelFormat.integer(texts.count)),
             body: texts.count == 1 ? localizer.string(trading.found[0].fate.isOfUnsentClosing ? "closing.found.why" : "sent.found.why") : texts.joined(separator: localizer.language == .simplifiedChinese ? "\u{FF1B}" : "; "),
-            isProblem: isProblem, undoButtonTitle: nil, dismissButtonTitle: phraseBook.dismiss
+            isProblem: isProblem, dismissButtonTitle: phraseBook.dismiss
         )
     }
 

@@ -35,21 +35,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    /// When `false` (e.g. when `BannerAndNoteBarView` is already mounted above the page in `MainWindowController`),
-    /// suppresses duplicating store-level `.orders` / `.columns` Undo bars inside the table (`ColumnChooserPopover` still shows its own inline bar).
-    public var showsStoreInlineNotes: Bool = true {
-        didSet {
-            syncFromViewModel()
-        }
-    }
-
-    /// Optional table-scoped feedback note rendered directly beneath the `Positions / Orders / Filled / Cancelled` bar (`portfolio-with-option-dark.png`).
-    public var localFeedbackNote: InlineNote? {
-        didSet {
-            syncFromViewModel()
-        }
-    }
-
     public var theme: KeelTheme {
         didSet {
             tabBar.theme = theme
@@ -58,8 +43,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             columnsButton.theme = theme
             cancelAllButton.theme = theme
             replayTagView.theme = theme
-            ordersNoteBarView?.theme = theme
-            columnsNoteBarView?.theme = theme
             stickyHeaderView.needsDisplay = true
             stickyFooterView.needsDisplay = true
             for tv in [positionsTableView, ordersTableView, filledTableView, cancelledTableView] {
@@ -119,11 +102,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     public var onCancelCellEdit: (() -> Void)?
 
     // Notes & Context Menus
-    public var onUndoInlineNote: ((UndoArea) -> Void)?
-    /// Whether a note is about a closing order that has not filled; its button is `Change Price…` (A87).
-    var isWaitingToClose: ((InlineNote) -> Bool)?
-    var onChangeClosingPrice: ((InlineNote) -> Void)?
-    public var onDismissInlineNote: ((UndoArea) -> Void)?
     /// The menu of a row. The page does what is chosen, for the rows and for the tiles of the gallery alike.
     var onRowMenu: ((_ menu: PortfolioItemMenu, _ pointInSelf: CGPoint) -> Void)?
 
@@ -171,8 +149,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
     private let columnsButton: KeelButton
     private let cancelAllButton: KeelButton
 
-    private var ordersNoteBarView: KeelNoteBarView?
-    private var columnsNoteBarView: KeelNoteBarView?
 
     fileprivate let stickyHeaderView = PortfolioStickyHeaderView()
     fileprivate let stickyFooterView = PortfolioStickyFooterView()
@@ -470,11 +446,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         cancelAllButton.isEnabled = vm.ordersTab.canCancelAll
         cancelAllButton.disabledReason = vm.ordersTab.cancelAllDisabledReason
 
-        // Sync inline feedback / Undo note bars (`orders` and `columns`)
-        let effectiveOrdersNote = localFeedbackNote ?? (showsStoreInlineNotes ? vm.ordersInlineNote : nil)
-        let effectiveColumnsNote = showsStoreInlineNotes ? vm.columnsInlineNote : nil
-        syncNoteBars(ordersNote: effectiveOrdersNote, columnsNote: effectiveColumnsNote)
-
         // Build flattened entries for `Orders` & `Filled`
         ordersFlatEntries.removeAll()
         if vm.ordersTab.workingRows.isEmpty {
@@ -516,55 +487,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         stickyHeaderView.needsDisplay = true
         stickyFooterView.needsDisplay = true
         needsDisplay = true
-    }
-
-    private func syncNoteBars(ordersNote: InlineNote?, columnsNote: InlineNote?) {
-        ordersNoteBarView = noteBar(for: ordersNote, area: .orders, reusing: ordersNoteBarView)
-        let shownColumnsNote = portfolioViewModel.columnChooser.isOpen ? nil : columnsNote
-        columnsNoteBarView = noteBar(for: shownColumnsNote, area: .columns, reusing: columnsNoteBarView)
-    }
-
-    private func noteBar(for note: InlineNote?, area: UndoArea, reusing former: KeelNoteBarView?) -> KeelNoteBarView? {
-        guard let note else {
-            former?.removeFromSuperview()
-            return nil
-        }
-        let tone: KeelNoteTone
-        switch note.kind {
-        case .info: tone = .neutral
-        case .warning: tone = .warning
-        case .error: tone = .error
-        }
-        let model = KeelNoteBarModel(
-            text: note.text,
-            tone: tone,
-            undoTitle: note.undoLabel != nil ? localizer.string("phrase.undo") : nil,
-            actionTitle: isWaitingToClose?(note) == true ? localizer.string("review.sent.changePrice") : nil,
-            dismissAccessibilityLabel: localizer.string("a11y.dismiss"),
-            showsDismissButton: true
-        )
-        if let former {
-            former.model = model
-            former.theme = theme
-            former.onAction = { [weak self] in self?.onChangeClosingPrice?(note) }
-            return former
-        }
-        let bar = KeelNoteBarView(
-            model: model,
-            theme: theme,
-            onUndo: { [weak self] in self?.onUndoInlineNote?(area) },
-            onDismiss: { [weak self] in
-                guard let self else { return }
-                if area == .orders, self.localFeedbackNote != nil {
-                    self.localFeedbackNote = nil
-                } else {
-                    self.onDismissInlineNote?(area)
-                }
-            }
-        )
-        bar.onAction = { [weak self] in self?.onChangeClosingPrice?(note) }
-        addSubview(bar)
-        return bar
     }
 
     /// The width that the longest quantity with a part of a share takes; 0 when all are whole ones, which fit as they are.
@@ -1316,16 +1238,6 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
             freeBarSpans.append(CGRect(x: startX, y: rowY, width: max(0, bounds.width - startX * 2), height: barH))
         }
         y += rowY + barH
-
-        // 2. Inline feedback / Undo note bars (`orders` & `columns`)
-        if let ordersNoteBarView {
-            ordersNoteBarView.frame = CGRect(x: padX + 4, y: y, width: innerW - 8, height: 28)
-            y += 34
-        }
-        if let columnsNoteBarView {
-            columnsNoteBarView.frame = CGRect(x: padX + 4, y: y, width: innerW - 8, height: 28)
-            y += 34
-        }
 
         // 3. Cancelled provenance line (`"Cancelled orders come from IBKR and cover today only."`)
         if portfolioViewModel.activeTab == .cancelled {

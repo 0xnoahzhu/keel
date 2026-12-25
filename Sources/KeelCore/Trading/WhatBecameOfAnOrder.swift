@@ -89,7 +89,7 @@ extension KeelStore {
         nameGone(replaced, for: notice.draft, besides: order.id, in: &notice)
         await notify(
             notice, id: id, destination: notice.stopsGone == nil ? "none" : "chart", facts: Self.orderIdFacts(order),
-            isUnread: notice.stopsGone != nil || !notice.cancelledBefore.isEmpty, needsAction: notice.stopsGone != nil, in: order.accountId
+            isUnread: notice.stopsGone != nil || !notice.cancelledBefore.isEmpty, needsAction: notice.stopsGone != nil, in: order.accountId, orderId: order.id
         )
     }
 

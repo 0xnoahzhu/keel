@@ -441,7 +441,6 @@ public struct ChartsGridViewModel: Sendable, Hashable, Codable {
     public let emptyMessage: String?
     public let isReplaying: Bool
     public let replayBannerText: String?
-    public let listsUndoBanner: InlineNote?
     public let poppedOutWindows: [ChartsPopOutWindowViewModel]
 
     /// Fits visible set tabs into `availableWidth`, ensuring `activeSetId` is always shown and placing ONLY non-fitting sets into `overflowing` (`ANSWERS.md`, `grid.js` `fitTabs`).
@@ -1256,11 +1255,10 @@ extension KeelStore {
         let count = cappedSymbols.count
 
         // The sidebar shows this note too: one Undo at a time, the page has it while the sidebar is hidden.
-        let undoNote = isSidebarVisible ? nil : shownNote(for: .lists)
         let areaW = max(80.0, cleanW - 2.0 * GridLayout.defaultGap)
         let areaH = max(
             80.0,
-            cleanH - 44.0 - (undoNote != nil ? 36.0 : 0.0) - GridLayout.defaultGap
+            cleanH - 44.0 - GridLayout.defaultGap
         )
         let areaBox = ChartBox(x: 0.0, y: 0.0, width: areaW, height: areaH)
 
@@ -1443,7 +1441,6 @@ extension KeelStore {
             emptyMessage: emptyMsg,
             isReplaying: replayEngine.isReplaying,
             replayBannerText: replayBanner,
-            listsUndoBanner: undoNote,
             poppedOutWindows: popOutVMs
         )
     }

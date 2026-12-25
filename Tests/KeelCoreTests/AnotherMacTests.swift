@@ -63,7 +63,7 @@ struct AnotherMacTests {
         }
 
         func undoImport() async throws {
-            let entry = try #require(store.anotherMac.done?.undoEntry)
+            let entry = try #require(store.undoSnapshot.topUndo?.id)
             _ = await store.performUndo(entryId: entry)
         }
 
@@ -121,7 +121,7 @@ struct AnotherMacTests {
             #expect(two.store.watchlists.first { $0.id == two.mine }?.symbols.contains("AVGO") == true)
             #expect(two.store.alertEngineState.rules.contains { $0.condition == .priceAbove(150) })
             #expect(try await two.store.tradeHistory.database.trades(account: AccountNumber("DU0000000")).count == 2)
-            guard case .anotherMac(let title, let text, false, .some, _) = two.store.connectionBanner else {
+            guard case .anotherMac(let title, let text, false, _) = two.store.connectionBanner else {
                 Issue.record("no line above the page")
                 return
             }
@@ -343,12 +343,12 @@ struct AnotherMacTests {
             await one.importTrades(1...2)
             try await one.store.setTheme(.dark)
             try await two.takeIn(try await one.export())
-            let entry = try #require(two.store.anotherMac.done?.undoEntry)
+            let entry = try #require(two.store.undoSnapshot.topUndo?.id)
             let after = try await two.files(), state = try await two.state, file = two.store.diskStore.settingsFileURL
             try setLocked(true, file)
             defer { try? setLocked(false, file) }
             #expect(await !two.store.performUndo(entryId: entry))
-            guard case .anotherMac("The import could not be undone.", let text, true, nil, _) = two.store.connectionBanner else {
+            guard case .anotherMac("The import could not be undone.", let text, true, _) = two.store.connectionBanner else {
                 Issue.record("no line above the page")
                 return
             }

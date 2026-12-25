@@ -66,6 +66,7 @@ extension KeelStore {
             // A change that waits for its review has nothing to change any more.
             portfolioState.pendingModificationsByOrderId.removeValue(forKey: id)
             startWaiting(for: number)
+            tellOfCancel([order])
         } catch {
             await cancelFailed(number, error)
         }
@@ -79,6 +80,7 @@ extension KeelStore {
         do {
             try await cancelAllOrders(in: account)
             startWaiting(for: number)
+            tellOfCancel(working)
         } catch {
             await cancelFailed(number, error)
         }
@@ -345,7 +347,7 @@ extension KeelStore {
     private func postCancelNote(_ text: String, kind: InlineNoteKind, in account: AccountNumber?) async -> Bool {
         guard account == shownAccount else { return false }
         trading.answers.note = nil
-        await undoStack.postNote(in: Self.orderNotes, text: text, kind: kind)
+        await undoStack.postNote(in: Self.orderNotes, text: text, kind: kind, atBell: .unread)
         await refreshTradingNotes()
         return account == shownAccount
     }
@@ -528,7 +530,7 @@ extension KeelStore {
                 // In place of the note that it was sent.
                 await postTradingNote(
                     localizer.format(exercise.action == .lapse ? "exercise.note.lapseRefused" : "exercise.note.refused", exercise.name),
-                    in: Self.orderNotes, kind: .warning
+                    in: Self.orderNotes, kind: .warning, atBell: .already
                 )
             }
         }

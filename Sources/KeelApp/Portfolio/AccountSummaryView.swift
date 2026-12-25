@@ -9,26 +9,11 @@ import KeelUI
 /// - 6 hero account tiles (`Net liquidation`, `Day P&L`, `Unrealized`, `Realized today`, `Excess liquidity` with `25%/10%` cushion bar, `Buying power`)
 ///   with What-If `"→ ..."` scenario projections and the trailing 3-minute `asOf` freshness stamp (reflowing into 3 columns beside Docked Peek).
 /// - Collapsible 7 secondary detail figures (`Cash` / `Cash (margin loan)`, `Stock value`, `Option value`, `Initial margin`, `Maintenance margin`, `Leverage`, `Accrued dividends`).
-/// - Optional first-visit Quick Look hint bar (`shell-portfolio-light.png`, `Q-Peek.src.html` line 296).
 @MainActor
 public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     public var viewModel: AccountHeaderViewModel {
         didSet {
             rebuildControlsAndMetrics()
-        }
-    }
-
-    public var isQuickLookHintVisible: Bool {
-        didSet {
-            hintNoteView.isHidden = !isQuickLookHintVisible
-            needsLayout = true
-            needsDisplay = true
-        }
-    }
-
-    public var quickLookHintText: String {
-        didSet {
-            syncHintModel()
         }
     }
 
@@ -38,16 +23,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    public var hideHintAccessibilityLabel: String {
-        didSet {
-            syncHintModel()
-        }
-    }
-
     public var theme: KeelTheme {
         didSet {
             cushionMeterView.theme = theme
-            hintNoteView.theme = theme
             makeCardButton.theme = theme
             needsLayout = true
             needsDisplay = true
@@ -57,7 +35,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     /// Invoked when the user clicks `Excess liquidity` or `Buying power` to toggle the `Margin Outlook` popover.
     public var onToggleMarginOutlook: ((_ tileId: AccountFigureId, _ tileRectInSelf: CGRect) -> Void)?
     public var onToggleDetailsExpanded: ((Bool) -> Void)?
-    public var onDismissQuickLookHint: (() -> Void)?
 
     /// The small button beside Day P&L (`A61`). It shows while the pointer is on the figure, or while it has the keys.
     public var onMakeCard: (() -> Void)? {
@@ -69,7 +46,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     }
 
     private let cushionMeterView: KeelMeterView
-    private let hintNoteView: KeelNoteBarView
 
     private var computedTileRects: [AccountFigureId: CGRect] = [:]
     private var computedStampRect: CGRect = .zero
@@ -79,16 +55,10 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
     public init(
         viewModel: AccountHeaderViewModel,
-        isQuickLookHintVisible: Bool = true,
-        quickLookHintText: String,
-        hideHintAccessibilityLabel: String,
         summaryAccessibilityLabel: String = Localizer.english.string("account.a11ySummary"),
         theme: KeelTheme = .default
     ) {
         self.viewModel = viewModel
-        self.isQuickLookHintVisible = isQuickLookHintVisible
-        self.quickLookHintText = quickLookHintText
-        self.hideHintAccessibilityLabel = hideHintAccessibilityLabel
         self.summaryAccessibilityLabel = summaryAccessibilityLabel
         self.theme = theme
         self.cushionMeterView = KeelMeterView(
@@ -97,48 +67,21 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             tone: .normal,
             theme: theme
         )
-        self.hintNoteView = KeelNoteBarView(
-            model: KeelNoteBarModel(
-                text: quickLookHintText,
-                tone: .neutral,
-                leadingSymbolName: "eye",
-                dismissAccessibilityLabel: hideHintAccessibilityLabel,
-                showsDismissButton: true,
-                isHint: true
-            ),
-            theme: theme
-        )
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(summaryAccessibilityLabel)
 
         addSubview(cushionMeterView)
-        addSubview(hintNoteView)
         makeCardButton.isHidden = true
         makeCardButton.onAction = { [weak self] in self?.onMakeCard?() }
         addSubview(makeCardButton)
-        hintNoteView.isHidden = !isQuickLookHintVisible
-        hintNoteView.onDismiss = { [weak self] in
-            self?.onDismissQuickLookHint?()
-        }
         rebuildControlsAndMetrics()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
-    }
-
-    private func syncHintModel() {
-        hintNoteView.model = KeelNoteBarModel(
-            text: quickLookHintText,
-            tone: .neutral,
-            leadingSymbolName: "eye",
-            dismissAccessibilityLabel: hideHintAccessibilityLabel,
-            showsDismissButton: true,
-            isHint: true
-        )
     }
 
     private func rebuildControlsAndMetrics() {
@@ -178,7 +121,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         computedTileRects[figureId]
     }
 
-    /// Computes exact height needed for `width` (`76 pt` tiles in single row, or wrapped 3-up beside Docked Peek, + detail lines + optional hint bar).
+    /// Computes exact height needed for `width` (`76 pt` tiles in single row, or wrapped 3-up beside Docked Peek, + detail lines).
     private static func figureFont(isHero: Bool) -> NSFont {
         isHero
             ? KeelTypography.systemFont(ofSize: 22, weight: .semibold, tabularDigits: true)
@@ -220,8 +163,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             detailH = 22
         }
 
-        let hintH: CGFloat = isQuickLookHintVisible ? 36 : 0
-        return tilesH + detailH + hintH
+        return tilesH + detailH
     }
 
     /// Beside the docked preview: two rows of 50 and 56 with 6 between them, 8 above them, then the line of the stamp (`.pk-dock .pk-tiles`).
@@ -382,12 +324,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             computedDetailItemsLayout = []
             yCursor = detailStartY + 18
         }
-
-        // First-visit Quick Look hint bar (`pk-hint`)
-        hintNoteView.isHidden = !isQuickLookHintVisible
-        if isQuickLookHintVisible {
-            hintNoteView.frame = CGRect(x: padX, y: yCursor, width: innerW, height: 28)
-        }
     }
 
     override public func updateTrackingAreas() {
@@ -474,7 +410,6 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             element.setAccessibilityHelp(item.helpTooltip)
             children.append(element)
         }
-        if !hintNoteView.isHidden { children.append(hintNoteView) }
         return children
     }
 

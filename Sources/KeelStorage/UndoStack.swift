@@ -56,6 +56,16 @@ public enum InlineNoteOrigin: Sendable, Hashable, Codable {
     case bell
 }
 
+/// How a warning or an error is found again when its capsule has gone (A124).
+public enum InlineNoteAtBell: String, Sendable, Hashable, Codable {
+    /// Its cause has an entry of its own there.
+    case already
+    /// A refusal of what the person has just tried: an entry that counts as read.
+    case quietly
+    /// The person must not miss it.
+    case unread
+}
+
 /// Persistent in-place feedback banner shown in a specific `UndoArea` until the next operation in that area or explicit user dismissal (`FEATURE-SPEC.md` §9.6).
 public struct InlineNote: Sendable, Hashable, Codable, Identifiable {
     public let area: UndoArea
@@ -64,6 +74,7 @@ public struct InlineNote: Sendable, Hashable, Codable, Identifiable {
     public let undoEntryId: Int?
     public let undoLabel: String?
     public let origin: InlineNoteOrigin
+    public let atBell: InlineNoteAtBell
 
     public init(
         area: UndoArea,
@@ -71,7 +82,8 @@ public struct InlineNote: Sendable, Hashable, Codable, Identifiable {
         kind: InlineNoteKind = .info,
         undoEntryId: Int? = nil,
         undoLabel: String? = nil,
-        origin: InlineNoteOrigin = .page
+        origin: InlineNoteOrigin = .page,
+        atBell: InlineNoteAtBell = .quietly
     ) {
         self.area = area
         self.text = text
@@ -79,6 +91,7 @@ public struct InlineNote: Sendable, Hashable, Codable, Identifiable {
         self.undoEntryId = undoEntryId
         self.undoLabel = undoLabel
         self.origin = origin
+        self.atBell = atBell
     }
 
     public var id: String { area.rawValue }
@@ -162,6 +175,8 @@ public actor UndoStack {
     private var undoEntries: [Entry] = []
     private var redoEntries: [Entry] = []
     private var notesByArea: [UndoArea: InlineNote] = [:]
+    /// What was noted since `takeNews`, in its order: two notes of one area can come between two looks (A124).
+    private var news: [InlineNote] = []
 
     private let log: KeelLog
 
@@ -221,6 +236,7 @@ public actor UndoStack {
                     undoLabel: descriptor.label,
                     origin: origin
                 )
+                if let note = notesByArea[area] { news.append(note) }
             } else {
                 notesByArea.removeValue(forKey: area)
             }
@@ -256,7 +272,8 @@ public actor UndoStack {
     public func postNote(
         in area: UndoArea,
         text: String,
-        kind: InlineNoteKind = .info
+        kind: InlineNoteKind = .info,
+        atBell: InlineNoteAtBell = .quietly
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -264,13 +281,22 @@ public actor UndoStack {
             return
         }
         log.write(.view, "note", ["area": area.rawValue, "tone": kind.rawValue])
-        notesByArea[area] = InlineNote(
+        let note = InlineNote(
             area: area,
             text: trimmed,
             kind: kind,
             undoEntryId: nil,
-            undoLabel: nil
+            undoLabel: nil,
+            atBell: atBell
         )
+        notesByArea[area] = note
+        news.append(note)
+    }
+
+    /// The notes since the last call, for the capsule at the bell.
+    public func takeNews() -> [InlineNote] {
+        defer { news = [] }
+        return news
     }
 
     /// Dismisses the inline note in `area` without removing its operation from the `⌘Z` undo stack (`GLASS-KIT.md` R6).

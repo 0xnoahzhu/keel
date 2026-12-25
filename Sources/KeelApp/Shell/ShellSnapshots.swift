@@ -1,3 +1,4 @@
+import CoreGraphics
 import KeelCore
 import KeelDomain
 import KeelSimulate
@@ -94,6 +95,24 @@ public enum ShellSnapshots {
             }
             await ctx.broker?.signIn(to: [CanonicalMarket.liveAccountId])
             await ctx.store.flushBrokerEvents()
+        },
+        // A124: what comes out of the bell. The words are those of the prototype.
+        SnapshotCase(name: "notice-sent") { ctx in
+            let words = ctx.store.localizer
+            ctx.store.tell(.info, "checkmark", words.format("notice.order.sent", "Buy 100 NVDA"), "Limit 184.36", goal: .orders)
+        },
+        SnapshotCase(name: "notice-rejected") { ctx in
+            ctx.store.tell(.error, "xmark.octagon", ctx.store.localizer.string("notice.order.rejected"), "The stop price is above the last price", goal: .orders)
+        },
+        SnapshotCase(name: "notice-lost") { ctx in
+            await ctx.broker?.setConnectionUp(false)
+            await ctx.store.flushBrokerEvents()
+            await ctx.settle()
+        },
+        SnapshotCase(name: "notice-lost-narrow", size: CGSize(width: 960, height: 640)) { ctx in
+            await ctx.broker?.setConnectionUp(false)
+            await ctx.store.flushBrokerEvents()
+            await ctx.settle()
         }
     ]
 

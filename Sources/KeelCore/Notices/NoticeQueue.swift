@@ -1,0 +1,155 @@
+import Foundation
+
+/// What Keel has to say for some seconds: the capsule that comes out of the bell (`PLAN.md` A124, `parts/notice.js` of the mockup).
+public struct Notice: Sendable, Hashable, Identifiable {
+    public enum Tone: Sendable, Hashable, CaseIterable { case info, good, warning, error }
+
+    /// The one plain button it may have.
+    public enum Act: Sendable, Hashable {
+        case reconnect
+        /// The first address of IB Gateway is typed in Settings.
+        case setUpConnection
+        /// A closing order works and does not fill: its limit can be changed.
+        case changePrice(orderId: String)
+        /// A list in another order than the person's own takes no symbol by dragging.
+        case showMyOrder(listId: String)
+    }
+
+    /// What a click on its words opens.
+    public enum Goal: Sendable, Hashable { case nothing, orders, filled, connection, history, alerts, entry(String) }
+
+    public let id: String
+    public let tone: Tone
+    public let symbolName: String
+    public let title: String
+    /// The quieter second line; without one the title may take two lines.
+    public let text: String
+    /// What stands there instead where the text does not fit; without one the end of the text is cut.
+    public let shorter: String
+    public let act: Act?
+    public let actTitle: String
+    public let goal: Goal
+    /// What it speaks about: a newer word with the same key takes the place of an older one.
+    public let key: String?
+    /// What it says of that, so that the bell and the page do not say it twice.
+    public let fact: String?
+    /// A state: it stays out until it is over.
+    public let stays: Bool
+
+    public init(
+        id: String, tone: Tone = .info, symbolName: String, title: String, text: String = "", shorter: String = "", act: Act? = nil, actTitle: String = "",
+        goal: Goal = .nothing, key: String? = nil, fact: String? = nil, stays: Bool = false
+    ) {
+        (self.id, self.tone, self.symbolName, self.title, self.text) = (id, tone, symbolName, title, text)
+        self.shorter = shorter
+        (self.act, self.actTitle, self.goal, self.key, self.fact, self.stays) = (act, actTitle, goal, key, fact, stays)
+    }
+
+    /// All of it, as VoiceOver says it and as the tip shows it.
+    public var spoken: String {
+        guard !text.isEmpty else { return title }
+        let isFullWidth = title.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        return title + (isFullWidth ? "\u{FF0C}" : ". ") + text
+    }
+
+    public var isGrave: Bool { tone == .warning || tone == .error }
+
+    /// How long it stands: long enough to be read (the head of `parts/notice.js`).
+    public var seconds: TimeInterval {
+        switch tone {
+        case .error: 12
+        case .warning: 9
+        case .good: act == nil ? 5.5 : 7
+        case .info: act == nil ? 4.5 : 7
+        }
+    }
+
+    /// So long nothing else takes its place.
+    var leastSeconds: TimeInterval { isGrave ? 4 : 1.9 }
+}
+
+/// One notice at a time, and up to three that wait. It knows no clock: every call says which moment it is, in seconds that only go forward.
+public struct NoticeQueue: Sendable {
+    public static let mostWaiting = 3
+    public static let secondsAfterPointer: TimeInterval = 1.8
+
+    public private(set) var shown: Notice?
+    public private(set) var waiting: [Notice] = []
+    /// A state that lasts, such as a lost connection: out whenever nothing else is.
+    public private(set) var lasting: Notice?
+    private var bornAt: TimeInterval = 0
+    private var leavesAt: TimeInterval = 0
+    private(set) var isHeld = false
+
+    public init() {}
+
+    public var visible: Notice? { shown ?? lasting }
+
+    public mutating func offer(_ notice: Notice, at moment: TimeInterval) {
+        advance(to: moment)
+        guard let now = shown else { return show(notice, at: moment) }
+        if let key = notice.key, key == now.key {
+            waiting.removeAll { $0.key == key }
+            return show(notice, at: moment)
+        }
+        if let key = notice.key { waiting.removeAll { $0.key == key } }
+        // The pointer may rest there by chance: a warning does not wait for it to leave.
+        if isHeld, notice.isGrave, !now.isGrave { return show(notice, at: moment) }
+        waiting.append(notice)
+        // What is not read goes: a hint before a warning, the older one before the newer.
+        while waiting.count > Self.mostWaiting { waiting.remove(at: waiting.firstIndex { !$0.isGrave } ?? 0) }
+    }
+
+    /// The state that lasts, or `nil` when it is over. A hint does not keep it waiting.
+    public mutating func setLasting(_ notice: Notice?, at moment: TimeInterval) {
+        guard lasting != notice else { return }
+        let begins = lasting == nil
+        lasting = notice
+        guard begins, let notice else { return }
+        // "Connected again" is not true any more.
+        waiting.removeAll { $0.key != nil && $0.key == notice.key }
+        guard let now = shown, now.tone == .info && now.act == nil || now.key != nil && now.key == notice.key else { return }
+        next(at: moment)
+    }
+
+    /// The pointer is over it: it holds.
+    public mutating func hold() { isHeld = shown != nil }
+
+    /// The pointer has left it.
+    public mutating func release(at moment: TimeInterval) {
+        guard isHeld else { return }
+        isHeld = false
+        leavesAt = moment + Self.secondsAfterPointer
+        bornAt = leavesAt - (shown?.leastSeconds ?? 0)
+    }
+
+    /// It was clicked, or what it speaks about is over.
+    public mutating func end(_ id: String, at moment: TimeInterval) {
+        waiting.removeAll { $0.id == id }
+        if shown?.id == id { next(at: moment) }
+    }
+
+    public mutating func clear() { (shown, waiting, isHeld) = (nil, [], false) }
+
+    /// When something changes by itself.
+    public var nextMoment: TimeInterval? {
+        guard let shown, !isHeld else { return nil }
+        return waiting.isEmpty ? leavesAt : min(leavesAt, bornAt + shown.leastSeconds)
+    }
+
+    public mutating func advance(to moment: TimeInterval) {
+        while let due = nextMoment, due <= moment + 0.001 { next(at: waiting.isEmpty ? due : moment) }
+    }
+
+    private mutating func next(at moment: TimeInterval) {
+        isHeld = false
+        if waiting.isEmpty { shown = nil } else { show(waiting.removeFirst(), at: moment) }
+    }
+
+    private mutating func show(_ notice: Notice, at moment: TimeInterval) {
+        // Under the pointer the words change and the capsule stays.
+        shown = notice
+        bornAt = moment
+        leavesAt = moment + notice.seconds
+    }
+}

@@ -349,7 +349,7 @@ struct UsingTheHistoryTests {
             try await user.click("Choose File…")
             #expect(await user.nowMisses(.kind(ImportStatementSheet.self)))
             #expect(await user.waits { Self.count(user) == 5 })
-            #expect(!user.notes("2 new trades.").isEmpty)
+            #expect(!user.notes("2 new trades").isEmpty, "\(user.store.toldNotices.map(\.spoken))")
             #expect(await user.nowSees(.row("NVDA", in: HistoryTableView.self)))
             #expect(user.store.tradeHistory.content.trades.count == 2)
             // The keyboard is back on the page, and the arrow keys go through the trades (chinese-27).

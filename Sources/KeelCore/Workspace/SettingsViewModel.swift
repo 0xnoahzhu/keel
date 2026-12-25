@@ -438,14 +438,10 @@ public final class SettingsViewModel {
         return true
     }
 
-    /// The note with Undo that the last change left.
-    public var note: InlineNoteText? {
-        store.undoSnapshot.note(for: .settings).map { InlineNoteText(note: $0, engine: store.engineText) }
-    }
-
-    public func undoNote() async {
-        await store.performUndo(entryId: note?.undoEntryId)
-        await lockStocks.refresh()
+    /// Somebody wanted to lock Keel without a PIN: that stands at the button that sets one (A124).
+    private var isPINAskedFor: Bool {
+        guard store.lockState?.hasPIN != true, let note = store.undoSnapshot.note(for: .settings) else { return false }
+        return SupportedLanguage.allCases.contains { Localizer(language: $0).string("settings.pin.needed") == note.text }
     }
 
     // MARK: Sections
@@ -949,7 +945,7 @@ public final class SettingsViewModel {
                     title: text(hasPIN ? "pin.change" : "pin.setUp"),
                     command: .changePIN,
                     offReason: nil
-                ))),
+                )), help: isPINAskedFor ? localizer.string("settings.pin.needed") : nil),
                 row("autoLock", .popUp(options(
                     AutoLockTimeoutChoice.allCases, selected: settings.autoLockTimeout, title: { text("autoLock.\($0.rawValue)") }
                 ) { .autoLock($0) })),

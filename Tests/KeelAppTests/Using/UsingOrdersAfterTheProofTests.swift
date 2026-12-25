@@ -11,8 +11,6 @@ import Testing
 @Suite("Using the app: orders, after the proof by hand")
 @MainActor
 struct UsingOrdersAfterTheProofTests {
-    private func noteBar(_ user: AppUser) -> KeelNoteBarView? { user.controller.bannerAndNoteBarView.noteBarView }
-
     private func shows(_ part: String, _ user: AppUser) -> Bool {
         user.sight.things().contains { $0.name.contains(part) || $0.value.contains(part) } || user.drawnTexts().contains { $0.text.contains(part) }
     }
@@ -103,7 +101,7 @@ struct UsingOrdersAfterTheProofTests {
             let store = user.store
             await store.undoStack.postNote(in: UndoArea("settings"), text: "Attach a stop and a target to new orders: on.")
             await store.refreshTradingNotes()
-            #expect(await user.waits { noteBar(user) != nil })
+            #expect(await user.waits { user.capsule != nil })
             await user.settle()
             try await user.rightClick(.row("NVDA", in: PortfolioTableView.self))
             try await user.click(.named("Close Position…", in: KeelMenuView.self))
@@ -124,11 +122,11 @@ struct UsingOrdersAfterTheProofTests {
             #expect(!session.review.warnings.contains { $0.id == "cancels" })
             await user.press(.escape)
             #expect(await user.waits { store.overlays.sheet == nil })
-            let bar = try #require(noteBar(user))
-            #expect(bar.model.text.hasSuffix("NVDA has no stop.") && bar.model.tone == .warning, "\(bar.model.text)")
-            await store.dismissInlineNote(in: KeelStore.orderNotes)
-            await user.settle()
-            #expect(noteBar(user) == nil, "\(noteBar(user)?.model.text ?? "")")
+            // It comes out of the bell, and is found there again after it has gone by itself (A124).
+            #expect(await user.waits { store.toldNotices.contains { $0.isGrave && $0.spoken.contains("no stop") } }, "\(store.toldNotices.map(\.spoken))")
+            #expect(store.notificationEntries.contains { $0.item.isUnread && ($0.item.title + $0.item.body).contains("no stop") })
+            await user.waits(.seconds(40))
+            #expect(user.capsule == nil)
         }
     }
 

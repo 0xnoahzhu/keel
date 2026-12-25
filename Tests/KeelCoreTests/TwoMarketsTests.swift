@@ -232,7 +232,7 @@ struct TwoMarketsTests {
         #expect(store.alertEngineState.rules.map(\.id) == ofSimulated.map(\.id))
         let own = try await store.anotherMac.makeFile()
         #expect(own.state.data.alerts.map(\.id) == ["real"])
-        let entry = try #require(store.anotherMac.done?.undoEntry)
+        let entry = try #require(store.undoSnapshot.topUndo?.id)
         _ = await store.performUndo(entryId: entry)
         #expect(try await store.anotherMac.makeFile().state.data.alerts.isEmpty)
         #expect(store.alertEngineState.rules.map(\.id) == ofSimulated.map(\.id))

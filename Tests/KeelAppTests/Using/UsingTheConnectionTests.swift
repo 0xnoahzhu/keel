@@ -97,7 +97,7 @@ struct UsingTheConnectionTests {
         }
     }
 
-    @Test("While another session has the prices, Trade says it at the price, the strip at its end, and one line above the pages", arguments: languages)
+    @Test("While another session has the prices, Trade says it at the price, the strip at its end, and the bell; View only is a tag beside PAPER", arguments: languages)
     func paused(_ language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(settings: settings(language), run: run(isReadOnly: true), likeGateway: true) { user in
             let store = user.store
@@ -109,12 +109,9 @@ struct UsingTheConnectionTests {
             await user.broker.setCompetingSessionPaused(true)
             #expect(await user.waits { store.connectionBanners.count == 2 && user.drawnTexts().contains { $0.text == reason } })
             await user.settle()
-            let bar = user.controller.bannerAndNoteBarView
-            #expect(bar.bannerViews.count == 2)
-            guard case .viewOnly? = bar.bannerViews.first?.state else { Issue.record("Orders come first."); return }
-            #expect(bar.bannerViews.last?.state.title == store.localizer.string("price.paused.title"))
-            #expect(Set(bar.bannerViews.map(\.frame.minY)).count == 2, "One under the other.")
-            #expect(user.controller.marketStripView.frame.minY >= bar.frame.maxY)
+            #expect(await user.waits { user.capsule?.notice?.stays == true })
+            #expect(store.isViewOnlyTold && !user.bar.accountTitle.viewOnlyTag.isHidden)
+            #expect(user.place(of: user.capsule ?? user.bar.noticeCapsule).maxY <= user.place(of: user.controller.marketStripView).minY + 0.5)
         }
     }
 

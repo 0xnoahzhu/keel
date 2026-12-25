@@ -162,24 +162,8 @@ public struct AccessibilityLabels: Sendable, Hashable {
             return "\(title) \(body) \(attemptSubtitle)"
         case .restored(_, _, let title, let body, _),
              .viewOnly(let title, let body, _),
-             .accountChanged(let title, let body, _), .anotherMac(let title, let body, _, _, _), .quotesPaused(let title, let body, _):
+             .accountChanged(let title, let body, _), .anotherMac(let title, let body, _, _), .quotesPaused(let title, let body, _):
             return "\(title) \(body)"
         }
-    }
-
-    public func inlineNoteLabel(_ note: InlineNote) -> String {
-        guard note.canUndo else { return note.text }
-        return "\(note.text) \(undoButtonLabel(operationLabel: note.undoLabel))"
-    }
-
-    public func dismissButtonLabel() -> String {
-        localizer.string("a11y.dismiss")
-    }
-
-    public func undoButtonLabel(operationLabel: String? = nil) -> String {
-        guard let operationLabel, !operationLabel.isEmpty else {
-            return localizer.string("a11y.undo")
-        }
-        return localizer.format("a11y.undoNamed", operationLabel)
     }
 }

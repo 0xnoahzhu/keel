@@ -165,13 +165,6 @@ struct UsingHoursTests {
             }
         }
     }
-}
-
-extension AppUser {
-    /// Whether some text in the window has `part` in it.
-    fileprivate func seesText(_ part: String) -> Bool {
-        sight.things().contains { $0.name.contains(part) || $0.value.contains(part) } || drawnTexts().contains { $0.text.contains(part) }
-    }
 
     @Test("In the smallest window the head of the hours says that the day closes early, and nothing lies on it",
           arguments: [TextSizeChoice.default, .large])
@@ -186,7 +179,7 @@ extension AppUser {
             await user.press("2", .command)
             try await user.click(.named("Buy"))
             #expect(await user.nowSees(.kind(FormHoursHeaderView.self)))
-            let head = try #require(user.sight.views(of: FormHoursHeaderView.self).first)
+            let head = try #require(user.sight.views(of: FormHoursHeaderView.self).first as? FormHoursHeaderView)
             let places = head.places(width: head.bounds.width)
             let early = try #require(places.early)
             #expect(head.closesEarlyText == "Closes early" && places.title.maxX + 7 <= early.minX && early.maxX <= head.bounds.width)
@@ -196,5 +189,12 @@ extension AppUser {
                 #expect(size == .large, "with the usual texts there is room for the date")
             }
         }
+    }
+}
+
+extension AppUser {
+    /// Whether some text in the window has `part` in it.
+    fileprivate func seesText(_ part: String) -> Bool {
+        sight.things().contains { $0.name.contains(part) || $0.value.contains(part) } || drawnTexts().contains { $0.text.contains(part) }
     }
 }

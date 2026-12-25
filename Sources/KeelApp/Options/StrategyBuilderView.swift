@@ -27,23 +27,11 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    public var undoButtonTitle: String {
-        didSet {
-            syncNoteBar()
-        }
-    }
-
-    public var dismissAccessibilityLabel: String {
-        didSet {
-            syncNoteBar()
-        }
-    }
-
     public var theme: KeelTheme {
         didSet {
             documentView.theme = theme
             footView.theme = theme
-            noteBarView?.theme = theme
+            quietLine?.theme = theme
             payoffCanvasView.theme = theme
             pricePickControl.theme = theme
             tifControl.theme = theme
@@ -69,8 +57,6 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     public var onSelectTimeInForce: ((TimeInForce) -> Void)?
     public var onClear: (() -> Void)?
     public var onReview: (() -> Void)?
-    public var onUndoNote: ((InlineNote) -> Void)?
-    public var onDismissNote: ((InlineNote) -> Void)?
 
     // Exposed Controls & Views
     public let payoffCanvasView: StrategyPayoffCanvasView
@@ -78,7 +64,8 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     public let tifControl: KeelSegmentedControl
     public let clearButton: KeelButton
     public let reviewButton: KeelButton
-    public private(set) var noteBarView: KeelNoteBarView?
+    /// Why a contract cannot be a leg, after a click on one; it goes by itself.
+    public private(set) var quietLine: KeelQuietLineView?
 
     private let scrollView = KeelScrollView()
     private let documentView: StrategyDocumentView
@@ -94,14 +81,10 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     public init(
         builder: StrategyBuilderViewModel,
         localizer: Localizer = .english,
-        undoButtonTitle: String = Localizer.english.string("phrase.undo"),
-        dismissAccessibilityLabel: String = Localizer.english.string("a11y.dismiss"),
         theme: KeelTheme = .default
     ) {
         self.builder = builder
         self.localizer = localizer
-        self.undoButtonTitle = undoButtonTitle
-        self.dismissAccessibilityLabel = dismissAccessibilityLabel
         self.theme = theme
 
         self.payoffCanvasView = StrategyPayoffCanvasView(
@@ -251,38 +234,9 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
     }
 
     private func syncNoteBar() {
-        guard let note = inlineNote else {
-            noteBarView?.removeFromSuperview()
-            noteBarView = nil
-            return
-        }
-        let tone: KeelNoteTone
-        switch note.kind {
-        case .info: tone = .neutral
-        case .warning: tone = .warning
-        case .error: tone = .error
-        }
-        let model = KeelNoteBarModel(
-            text: note.text,
-            tone: tone,
-            leadingSymbolName: note.kind == .warning ? "exclamationmark.triangle" : nil,
-            undoTitle: note.canUndo ? undoButtonTitle : nil,
-            dismissAccessibilityLabel: dismissAccessibilityLabel
+        KeelQuietLineView.sync(
+            &quietLine, text: inlineNote?.text, tone: inlineNote?.kind == .warning ? .warning : .neutral, in: builder.hasLegs ? footView : documentView, theme: theme
         )
-        if let existing = noteBarView {
-            existing.model = model
-            existing.onUndo = { [weak self] in self?.onUndoNote?(note) }
-            existing.onDismiss = { [weak self] in self?.onDismissNote?(note) }
-        } else {
-            let bar = KeelNoteBarView(
-                model: model,
-                theme: theme,
-                onUndo: { [weak self] in self?.onUndoNote?(note) },
-                onDismiss: { [weak self] in self?.onDismissNote?(note) }
-            )
-            (builder.hasLegs ? footView : documentView).addSubview(bar)
-            noteBarView = bar
-        }
     }
 
     private func refreshAllControls() {
@@ -359,7 +313,7 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         let paneW = bounds.width > 0 ? bounds.width : Self.paneWidth
         let footH = hasLegs ? layOutFoot(width: paneW) : 0
         // Above the order part: what comes and goes there moves no + and no - of a leg from under the pointer (`PRF-strategies-2`, A122).
-        if let noteBarView, noteBarView.superview !== (hasLegs ? footView : documentView) { (hasLegs ? footView : documentView).addSubview(noteBarView) }
+        if let quietLine, quietLine.superview !== (hasLegs ? footView : documentView) { (hasLegs ? footView : documentView).addSubview(quietLine) }
         let isPinned = hasLegs && bounds.height - footH >= Self.leastScrolledHeight
         let place: NSView = isPinned || !hasLegs ? self : documentView
         if footView.superview !== place { place.addSubview(footView) }
@@ -391,10 +345,10 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         let headerRect = CGRect(x: 14, y: y, width: width - 28, height: 24)
         y += 24 + gap
 
-        // 2. Inline Undo note (`options.<sym>`), as wide as the pane; beside legs it stands in the foot
-        if let noteBar = noteBarView, !builder.hasLegs {
-            noteBar.frame = CGRect(x: 0, y: y, width: width, height: 28)
-            y += 28 + gap
+        // 2. The line that goes by itself; beside legs it stands in the foot
+        if let quietLine, !builder.hasLegs {
+            quietLine.frame = CGRect(x: 14, y: y, width: width - 28, height: quietLine.preferredHeight(forWidth: width - 28))
+            y = quietLine.frame.maxY + gap
         }
 
         // 3. 6 Template chips (flow-wrapped)
@@ -559,9 +513,9 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         let sideW = width - sideX * 2
         let gap: CGFloat = 6
         var y: CGFloat = 10
-        if let noteBarView {
-            noteBarView.frame = CGRect(x: 0, y: 4, width: width, height: 28)
-            y = noteBarView.frame.maxY + gap
+        if let quietLine {
+            quietLine.frame = CGRect(x: 14, y: 4, width: width - 28, height: quietLine.preferredHeight(forWidth: width - 28))
+            y = quietLine.frame.maxY + gap
         }
 
         var blockedRect: CGRect?

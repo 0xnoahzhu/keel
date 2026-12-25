@@ -73,9 +73,9 @@ struct UsingTheChoiceOfTheMarketTests {
             #expect(await user.nowSees(.named(words.string("start.notConnected"))))
             guard case .lost(_, _, _, let body, _, _, _)? = store.connectionBanner else { Issue.record("There is no line"); return }
             #expect(body == words.string("gateway.typeAddress"))
-            #expect(user.sight.views(of: KeelBannerView.self).flatMap { user.sight.views(of: KeelButton.self, in: $0) }.count == 1)
-            for _ in 0..<80 where user.keyboardOwner.name != store.phraseBook.connectionSettings { await user.press(.tab) }
-            #expect(user.keyboardOwner.name == store.phraseBook.connectionSettings)
+            #expect(user.capsule?.notice?.act == .setUpConnection)
+            for _ in 0..<80 where user.keyboardOwner.name != words.string("notice.connection.setUp") { await user.press(.tab) }
+            #expect(user.keyboardOwner.name == words.string("notice.connection.setUp"))
             await user.press(.space)
             await user.turns(to: try #require(await user.opensWindow("settings")))
             await user.settle()

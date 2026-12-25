@@ -879,43 +879,13 @@ struct ControlsTests {
         #expect(flippedPlacement.side == .top) // Flipped above because bottom lacked room
         #expect(bounds.contains(flippedPlacement.frame))
 
-        // Note bar with Undo & Dismiss + Connection Banner
-        var noteEvents: [String] = []
-        let noteBar = KeelNoteBarView(
-            model: KeelNoteBarModel(
-                text: "The Avg cost column is hidden.",
-                tone: .neutral,
-                leadingSymbolName: "eye.slash",
-                undoTitle: "Undo",
-                actionTitle: "Columns…",
-                dismissAccessibilityLabel: "Dismiss"
-            ),
-            onUndo: { noteEvents.append("undo") },
-            onAction: { noteEvents.append("action") },
-            onDismiss: { noteEvents.append("dismiss") }
-        )
-        noteBar.onUndo?()
-        noteBar.onDismiss?()
-        #expect(noteEvents == ["undo", "dismiss"])
-
-        let banner = KeelBannerView(
-            state: .lost(
-                sinceTimeText: "1:52\u{00A0}PM",
-                attempt: 2,
-                title: "Not connected to IB Gateway since 1:52\u{00A0}PM.",
-                body: "Prices are frozen. Working orders stay live at IBKR.",
-                attemptSubtitle: "Trying to reconnect: attempt 2.",
-                reconnectButtonTitle: "Reconnect Now",
-                settingsButtonTitle: "Connection Settings…"
-            )
-        )
+        let line = KeelQuietLineView(text: "A list that IB fills cannot be sorted by hand.", tone: .warning)
 
         // Compose non-overlapping layers showcase -> `.build/pictures/layers-{light,dark}.png`
         let layersSize = CGSize(width: 980, height: 640)
         let layersCanvas = GalleryCanvasView(frame: CGRect(origin: .zero, size: layersSize))
 
-        banner.frame = CGRect(x: 0, y: 0, width: 980, height: 36)
-        noteBar.frame = CGRect(x: 16, y: 48, width: 520, height: 28)
+        line.frame = CGRect(x: 16, y: 48, width: 520, height: line.preferredHeight(forWidth: 520))
 
         let viewMenuView = KeelMenuView(
             entries: viewSection.entries,
@@ -957,7 +927,7 @@ struct ControlsTests {
             bounds: CGRect(x: 12, y: 12, width: 956, height: 616)
         )
 
-        for v in [banner, noteBar, viewMenuView, ctxMenuView, popover, tooltip] {
+        for v in [line, viewMenuView, ctxMenuView, popover, tooltip] {
             layersCanvas.addSubview(v)
         }
 

@@ -64,11 +64,11 @@ struct UsingOptionsAndStrategiesDetailsTests {
             try await user.ticksAllWarnings()
             try await user.click(user.button("Confirm"))
             #expect(await user.waits { !pane.builder.hasLegs })
-            #expect(await user.waits { pane.inlineNote?.text == "The order was sent, and its legs were cleared." }, "\(pane.inlineNote?.text ?? "none")")
             await user.settle()
             let sent = user.store.liveOpenOrders.count + user.store.liveCompletedOrders.count
             #expect(sent == orders + 1)
-            try await user.click(.named("Undo", in: StrategyBuilderView.self))
+            #expect(pane.inlineNote == nil && !user.sees(.named("Undo", in: StrategyBuilderView.self)))
+            await user.press("z", .command)
             #expect(await user.waits { pane.builder.legRows.count == 2 && pane.inlineNote == nil })
             #expect(user.store.liveOpenOrders.count + user.store.liveCompletedOrders.count == sent)
         }
@@ -92,16 +92,16 @@ struct UsingOptionsAndStrategiesDetailsTests {
         }
     }
 
-    @Test("V16: the note about cleared legs goes with its Undo as soon as another leg is added")
-    func noteGoesWithNewLeg() async throws {
+    @Test("V16: the Undo of cleared legs goes as soon as another leg is added")
+    func undoGoesWithNewLeg() async throws {
         try await AppUser.opensKeel { user in
             let pane = try await opensChain(user)
             try await user.click(.named("Bull call spread", in: StrategyBuilderView.self))
             #expect(await user.waits { pane.builder.legRows.count == 2 })
             try await user.click(.named("Clear", in: StrategyBuilderView.self))
-            #expect(await user.waits { pane.inlineNote?.text == "Cleared 2 legs." })
+            #expect(await user.waits { !pane.builder.hasLegs && user.store.undoSnapshot.topUndo?.area == KeelStore.strategyNotes("NVDA") })
             for _ in 0..<5 { await user.marketMovesOnce() }
-            #expect(pane.inlineNote != nil, "Prices do not take it away.")
+            #expect(user.store.undoSnapshot.topUndo?.area == KeelStore.strategyNotes("NVDA"), "Prices do not take it away.")
             try await user.click(.named("Add to the strategy: buy one NVDA Dec 11 185 Call"))
             #expect(await user.waits { pane.builder.legRows.count == 1 && pane.inlineNote == nil })
             #expect(await user.waits { user.store.undoSnapshot.topUndo?.area != KeelStore.strategyNotes("NVDA") })

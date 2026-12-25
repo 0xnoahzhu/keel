@@ -41,7 +41,7 @@ struct UsingAStrategyAgainTests {
             func legs(_ draft: OrderDraft) -> [String] { draft.comboLegs.map { "\($0.side) \($0.ratio) \($0.contract?.displayLabel ?? "?")" }.sorted() }
             #expect(legs(again) == legs(sent))
             // Undo brings back what stood there.
-            try await user.click(.named("Undo", in: StrategyBuilderView.self))
+            await user.press("z", .command)
             #expect(await user.waits { page.viewModel.builder.legs.count == 1 })
         }
     }

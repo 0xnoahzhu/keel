@@ -531,14 +531,14 @@ final class NotificationListView: AlertsSurfaceView {
     }
 }
 
-// MARK: - Note with Undo
+// MARK: - A Quiet Line
 
-/// The note that a change left where it happened, with Undo and a way to put it away. It takes no room without a note.
+/// Why something could not be done here, as one quiet line that goes by itself (A124). It takes no room without one.
 @MainActor
 final class AlertsNoteStripView: AlertsSurfaceView {
     private let insets: NSEdgeInsets
-    private(set) var bar: KeelNoteBarView?
-    private(set) var note: InlineNoteText?
+    private(set) var line: KeelQuietLineView?
+    var note: String? { line?.text }
 
     init(insets: NSEdgeInsets, theme: KeelTheme) {
         self.insets = insets
@@ -547,44 +547,25 @@ final class AlertsNoteStripView: AlertsSurfaceView {
 
     /// The height in which the whole note can be read.
     func height(forWidth width: CGFloat) -> CGFloat {
-        guard let bar else { return 0 }
-        return insets.top + bar.preferredHeight(forWidth: max(0, width - insets.left - insets.right)) + insets.bottom
+        guard let line else { return 0 }
+        return insets.top + line.preferredHeight(forWidth: max(0, width - insets.left - insets.right)) + insets.bottom
     }
 
-    /// Shows the first of `areas` that has a note which stands in `place`.
-    func show(_ areas: [UndoArea], in place: InlineNotePlace, from coordinator: AlertsCoordinator) {
-        guard let (next, model) = areas.lazy.compactMap({ coordinator.noteModel(for: $0, in: place) }).first else {
-            bar?.removeFromSuperview()
-            bar = nil
-            note = nil
-            return
-        }
-        guard next != note || bar?.model != model else { return }
-        note = next
-        let shown: KeelNoteBarView
-        if let bar {
-            bar.model = model
-            shown = bar
-        } else {
-            shown = KeelNoteBarView(model: model, theme: theme)
-            addSubview(shown)
-            bar = shown
-        }
-        shown.onUndo = { [weak self, weak coordinator] in
-            coordinator?.undo(next)
-            self?.reclaimKeys()
-        }
-        shown.onDismiss = { [weak self, weak coordinator] in
-            coordinator?.dismiss(next)
-            self?.reclaimKeys()
-        }
+    /// Shows the first of `areas` that has something to say in the open list of the bell.
+    func show(_ areas: [UndoArea], from coordinator: AlertsCoordinator) {
+        let store = coordinator.store
+        let shown = areas.lazy.compactMap { area in store.line(for: area).flatMap { store.place(of: $0) == .popover ? $0 : nil } }.first
+        KeelQuietLineView.sync(
+            &line, text: shown.map { store.engineText.note($0.text) }, tone: shown?.kind == .warning ? .warning : shown?.kind == .error ? .error : .neutral, in: self,
+            theme: theme
+        )
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
-        guard let bar else { return }
-        place(bar, x: insets.left, y: insets.top, width: bounds.width - insets.left - insets.right, height: max(0, bounds.height - insets.top - insets.bottom))
+        guard let line else { return }
+        place(line, x: insets.left, y: insets.top, width: bounds.width - insets.left - insets.right, height: max(0, bounds.height - insets.top - insets.bottom))
     }
 }
 

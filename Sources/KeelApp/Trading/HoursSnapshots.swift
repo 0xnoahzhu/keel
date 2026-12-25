@@ -29,7 +29,6 @@ public enum HoursSnapshots {
             ctx.store.openOrderTicket(symbol: "NVDA", side: .buy)
         },
         SnapshotCase(name: "orders-247") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             try await placeAlways(ctx)
             ctx.store.selectPortfolioTab(.orders)
         },

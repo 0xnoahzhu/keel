@@ -96,7 +96,6 @@ final class NotificationsPageView: AlertsSurfaceView {
     private let countLabel: AlertsTextView
     let markAllButton: KeelButton
     let replayBox: NotificationQuoteView
-    let note: AlertsNoteStripView
     let list: NotificationListView
     let listScroll: AlertsScrollColumn
     let reader: NotificationReaderView
@@ -114,14 +113,13 @@ final class NotificationsPageView: AlertsSurfaceView {
         countLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .muted, theme: theme)
         markAllButton = KeelButton(title: "", size: .small, theme: theme)
         replayBox = NotificationQuoteView(style: .guidance, theme: theme)
-        note = AlertsNoteStripView(insets: NSEdgeInsets(top: 2, left: 10, bottom: 6, right: 10), theme: theme)
         list = NotificationListView(metrics: .page, theme: theme)
         listScroll = AlertsScrollColumn(documentView: list)
         reader = NotificationReaderView(theme: theme)
         readerScroll = AlertsScrollColumn(documentView: reader)
         super.init(theme: theme)
         keyboard = coordinator.menus.keyboard
-        [categoriesScroll, categoryButton, titleLabel, countLabel, markAllButton, replayBox, note, listScroll,
+        [categoriesScroll, categoryButton, titleLabel, countLabel, markAllButton, replayBox, listScroll,
          readerScroll].forEach(addSubview)
         connect()
         setAccessibilityElement(true)
@@ -207,8 +205,6 @@ final class NotificationsPageView: AlertsSurfaceView {
         markAllButton.disabledReason = model.markAllReadOffReason
         replayBox.text = model.replayText ?? ""
         replayBox.isHidden = model.replayText == nil
-        // Alerts have no place of their own on this page, so their note is shown here as well.
-        note.show([.notifications, .alerts], in: .page, from: coordinator)
         list.show(
             model.pageGroups,
             words: NotificationRowView.Words(model: model),
@@ -220,7 +216,7 @@ final class NotificationsPageView: AlertsSurfaceView {
         refreshReader()
         layoutIfChanged([
             categories.rows.map(\.item), model.tabTitle(.notifications), model.pageTitle, model.pageCountText,
-            model.markAllReadTitle, model.replayText, note.note, list.groups, model.pageEmptyText, model.showAllTitle,
+            model.markAllReadTitle, model.replayText, list.groups, model.pageEmptyText, model.showAllTitle,
             reader.reader, model.isPopoverOpen ? nil : model.levelEditor, model.readerFooter
         ])
     }
@@ -272,9 +268,6 @@ final class NotificationsPageView: AlertsSurfaceView {
             place(replayBox, x: listLeft + 12, y: top, width: width, height: boxHeight)
             top += boxHeight + 6
         }
-        let noteHeight = note.height(forWidth: listColumnWidth)
-        place(note, x: listLeft, y: top, width: listColumnWidth, height: noteHeight)
-        top += noteHeight
         // The line between the columns stays free.
         place(listScroll, x: listLeft, y: top, width: listColumnWidth - 1, height: height - top)
         listScroll.fit { list.height(forWidth: $0) }

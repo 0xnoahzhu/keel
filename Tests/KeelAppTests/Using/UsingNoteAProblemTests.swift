@@ -92,12 +92,11 @@ struct UsingNoteAProblemTests {
             await user.press(.tab)
             #expect(user.keyboardOwner.responder is KeelSwitch)
             try await user.click(.named(text.string("problem.save"), in: ProblemSheet.self))
-            // A line above the page says it, as after an export for another Mac: nothing has to be answered.
+            // The bell says it, as after an export for another Mac: nothing has to be answered or closed.
             #expect(await user.waits { user.store.connectionBanner?.title == text.string("problem.noted") })
             #expect(user.store.connectionBanner?.body == text.string("problem.noted.text") && user.store.overlays.confirmationAlert == nil)
             #expect(await user.nowMisses(.kind(ProblemSheet.self)))
-            try await user.click(.named(text.string("phrase.dismiss"), in: KeelBannerView.self))
-            #expect(await user.waits { user.store.connectionBanner == nil })
+            #expect(await user.waits { user.notes(text.string("notice.problem.noted")).count == 1 }, "\(user.store.toldNotices.map(\.spoken))")
 
             let lines = room.lines
             let mark = try #require(lines.first { $0.kind == .mark })

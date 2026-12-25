@@ -8,12 +8,10 @@ import KeelStorage
 public enum PortfolioSnapshots {
     public static let cases: [SnapshotCase] = [
         SnapshotCase(name: "portfolio-positions") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.setSelection(.position(id: "NVDA"))
         },
         // A14: Portfolio beside the docked panel, at the smallest window width.
         SnapshotCase(name: "portfolio-peek-narrow", size: CGSize(width: 960, height: 600)) { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.setSelection(.position(id: "NVDA"))
             ctx.store.openPeek()
         },
@@ -31,34 +29,28 @@ public enum PortfolioSnapshots {
             await positionsWithBothStatements(ctx)
         },
         SnapshotCase(name: "portfolio-orders") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.orders)
             ctx.store.setSelection(nil)
         },
         SnapshotCase(name: "portfolio-filled") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.filled)
             ctx.store.setSelection(nil)
         },
         SnapshotCase(name: "portfolio-cancelled") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.cancelled)
             ctx.store.setSelection(nil)
         },
         SnapshotCase(name: "portfolio-gallery") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.setDisplayMode(.gallery, for: .portfolio)
             ctx.store.setSelection(.position(id: "NVDA"))
         },
         SnapshotCase(name: "portfolio-whatif") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.setSelection(.position(id: "NVDA"))
             ctx.store.setWhatIfOpen(true)
             ctx.store.setWhatIfMovePercent(-5.0)
         },
         SnapshotCase(name: "portfolio-margin-outlook") { ctx in
             let pvc = ctx.windowController.portfolioPageViewController
-            pvc.isQuickLookHintVisible = false
             ctx.windowController.syncFromStore()
             ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
             if let rect = pvc.accountSummaryView.tileFrame(for: .excessLiquidity) {
@@ -88,7 +80,6 @@ public enum PortfolioSnapshots {
         SnapshotCase(name: "portfolio-table-money", size: wide) { ctx in await showColumns(of: [.position, .dividends], ctx) },
         SnapshotCase(name: "portfolio-modify-popover") { ctx in
             let pvc = ctx.windowController.portfolioPageViewController
-            pvc.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.orders)
             ctx.store.setSelection(.order(id: "o2"))
             ctx.windowController.syncFromStore()
@@ -105,21 +96,18 @@ public enum PortfolioSnapshots {
         },
         SnapshotCase(name: "portfolio-order-menu") { ctx in
             let pvc = ctx.windowController.portfolioPageViewController
-            pvc.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.orders)
             ctx.windowController.syncFromStore()
             ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
             _ = pvc.presentContextMenuForOrder(id: "o2", atRootPoint: CGPoint(x: 856, y: 326))
         },
         SnapshotCase(name: "portfolio-cancel-order") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.orders)
             ctx.store.setSelection(.order(id: "o1"))
             _ = ctx.store.askCancelOrder(id: "o1")
         },
         // G01: IBKR refuses to cancel an order that the person asked to cancel.
         SnapshotCase(name: "orders-cancel-refused") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.orders)
             ctx.store.setSelection(.order(id: "o4"))
             await (ctx.store.broker as? SimulatedBroker)?.meetCancel(
@@ -132,20 +120,17 @@ public enum PortfolioSnapshots {
         },
         SnapshotCase(name: "portfolio-position-menu") { ctx in
             let pvc = ctx.windowController.portfolioPageViewController
-            pvc.isQuickLookHintVisible = false
             ctx.windowController.syncFromStore()
             ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
             _ = pvc.presentContextMenuForPosition(id: "NVDA", atRootPoint: CGPoint(x: 852, y: 301))
         },
         SnapshotCase(name: "portfolio-with-option") { ctx in
-            _ = try await seedLongNVDAPutPosition(in: ctx, postFilledBannerNote: true)
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = true
+            _ = try await seedLongNVDAPutPosition(in: ctx)
             ctx.store.setSelection(.position(id: "NVDA"))
         },
         SnapshotCase(name: "portfolio-option-menu") { ctx in
-            let optionPosId = try await seedLongNVDAPutPosition(in: ctx, postFilledBannerNote: true)
+            let optionPosId = try await seedLongNVDAPutPosition(in: ctx)
             let pvc = ctx.windowController.portfolioPageViewController
-            pvc.isQuickLookHintVisible = true
             ctx.windowController.syncFromStore()
             ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
             if let optionPosId {
@@ -163,12 +148,10 @@ public enum PortfolioSnapshots {
             await ctx.store.tradeHistory.importStatement(Data(transactionHistoryExport.utf8))
         },
         SnapshotCase(name: "portfolio-past-day") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             _ = ctx.store.enterReplay(dayOffset: -1, relativeMinuteET: 850)
         },
         // G05: after a reset nobody knows the account.
         SnapshotCase(name: "portfolio-not-connected") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             _ = await ctx.store.lockWorkspace()
             let lock = LockScreenViewModel(store: ctx.store)
             await lock.openReset()
@@ -177,7 +160,6 @@ public enum PortfolioSnapshots {
         },
         // A18: a first start without demo content. The list `Mine` is empty, and there is no alert.
         SnapshotCase(name: "first-start", hasDemoContent: false) { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
         }
     ]
 
@@ -190,8 +172,7 @@ public enum PortfolioSnapshots {
 
     @MainActor
     private static func seedLongNVDAPutPosition(
-        in ctx: SnapshotContext,
-        postFilledBannerNote: Bool
+        in ctx: SnapshotContext
     ) async throws -> String? {
         let nvdaPut = try CanonicalMarket.optionContract(
             underlying: "NVDA",
@@ -217,17 +198,6 @@ public enum PortfolioSnapshots {
         // Clear transient tick-flash highlights so seeded positions render in their steady resting state.
         ctx.store.portfolioState.flashDirectionByPositionId.removeAll()
 
-        if postFilledBannerNote {
-            let fillPx = ctx.store.liveExecutions.first(where: { $0.contract.id == nvdaPut.id })?.price
-                ?? optPos?.averagePrice
-                ?? 0.72
-            let pxLabel = KeelFormat.decimal(fillPx, decimals: 2)
-            ctx.windowController.portfolioPageViewController.tableView.localFeedbackNote = InlineNote(
-                area: .orders,
-                text: ctx.store.explained("Filled: Bought 1 NVDA Dec 11 170 Put @ \(pxLabel)."),
-                kind: .info
-            )
-        }
         ctx.windowController.syncFromStore()
         return optPos?.id
     }
@@ -237,7 +207,6 @@ extension PortfolioSnapshots {
     /// The statement of the sample account through December 3 instead of the one through November.
     @MainActor
     static func positionsWithBothStatements(_ ctx: SnapshotContext) async {
-        ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
         let sample = SampleTradeHistory.statement(through: TradeDate(year: 2026, month: 12, day: 3))
         await ctx.store.tradeHistory.importStatement(ActivityStatement(
             account: sample.account, period: sample.period, generatedAt: sample.generatedAt, trades: sample.trades
@@ -251,7 +220,6 @@ extension PortfolioSnapshots {
     @MainActor
     private static func openColumns(_ ctx: SnapshotContext) {
         let pvc = ctx.windowController.portfolioPageViewController
-        pvc.isQuickLookHintVisible = false
         ctx.windowController.syncFromStore()
         ctx.windowController.workspaceRootView.layoutSubtreeIfNeeded()
         let place = pvc.tableView.columnsButtonAnchorRect(in: ctx.windowController.workspaceRootView)
@@ -263,11 +231,9 @@ extension PortfolioSnapshots {
     /// Symbol and every column of `groups`.
     @MainActor
     private static func showColumns(of groups: Set<PortfolioColumnGroup>, _ ctx: SnapshotContext) async {
-        ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
         for column in PortfolioColumnId.allCases where column != .symbol {
             await ctx.store.setPortfolioColumnVisible(column, isVisible: groups.contains(column.group))
         }
         await ctx.store.market.settled()
-        await ctx.store.dismissInlineNote(in: .columns)
     }
 }

@@ -115,7 +115,7 @@ struct UsingUncertainOrdersTests {
         }
     }
 
-    @Test("A95: Keel was ended before the answer: the banner names the order, and one click takes it away")
+    @Test("A95: Keel was ended before the answer: the banner names the order, and it goes by itself")
     func banner() async throws {
         let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a95-window")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -129,7 +129,7 @@ struct UsingUncertainOrdersTests {
         ))
         try await AppUser.opensKeel(folder: folder) { user in
             #expect(await user.waits { !user.store.trading.found.isEmpty })
-            guard case .anotherMac(let title, _, _, _, _)? = user.store.connectionBanner else { Issue.record("no banner"); return }
+            guard case .anotherMac(let title, _, _, _)? = user.store.connectionBanner else { Issue.record("no banner"); return }
             #expect(title.hasPrefix("Did not reach IBKR:") && title.contains("QQQ"), "\(title)")
             // The line at the bell says the same, and a click on it shows the chart where the order can be written again.
             let row = "Buy limit 400.00 \u{00D7} 7 QQQ did not reach IBKR"
@@ -138,9 +138,9 @@ struct UsingUncertainOrdersTests {
             #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
             try await user.click(.named(row, in: BellPopoverBodyView.self))
             #expect(await user.waits { user.store.navigation.page == .trade && user.store.navigation.activeSymbol == "QQQ" })
-            #expect(await user.nowSees("Dismiss"))
-            try await user.click("Dismiss")
-            #expect(await user.waits { user.store.connectionBanner == nil })
+            #expect(!user.sees("Dismiss"))
+            await user.waits(.seconds(20))
+            #expect(await user.waits { user.capsule == nil })
         }
     }
 }

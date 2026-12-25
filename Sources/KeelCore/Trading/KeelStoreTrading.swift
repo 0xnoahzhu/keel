@@ -479,7 +479,7 @@ extension KeelStore {
         endReview()
         closeOrderWindowParkingDraft()
         Task { [weak self] in
-            await self?.postTradingNote(self?.localizer.string("review.stale.order"), in: Self.orderNotes, kind: .warning)
+            await self?.postTradingNote(self?.localizer.string("review.stale.order"), in: Self.orderNotes, kind: .warning, atBell: .unread)
         }
     }
 
@@ -502,18 +502,6 @@ extension KeelStore {
         return note
     }
 
-    /// Undo in the note about a draft. The note goes.
-    public func undoDraftNote() async {
-        let act = LoggedAct(log, "undo-draft-note"); defer { act.end() }
-        await act.attempt("undo note") { try await undoStack.undoNote(in: Self.draftNotes) }
-        await dismissDraftNote()
-    }
-
-    public func dismissDraftNote() async {
-        await undoStack.dismissNote(in: Self.draftNotes)
-        await refreshTradingNotes()
-    }
-
     /// Closes the window. A draft the user worked on stays and can be resumed.
     public func closeOrderWindow() async {
         let act = LoggedAct(log, "close-order-window"); defer { act.end() }
@@ -528,10 +516,10 @@ extension KeelStore {
         let act = LoggedAct(log, "discard-order-change"); defer { act.end() }
         guard !isReviewBeingSent else { act.no("isReviewBeingSent"); return }
         guard let id = idOfOrderInChange else { act.no("idOfOrderInChange"); return }
-        let hadChange = portfolioState.pendingModificationsByOrderId.removeValue(forKey: id) != nil
+        // The person gave it up and sees the order as it was: nothing says so (A124).
+        portfolioState.pendingModificationsByOrderId[id] = nil
         closeOrderWindowParkingDraft()
         tradingDidChange()
-        if hadChange { await postTradingNote(localizer.string("ticket.modify.discarded"), in: Self.orderNotes) }
     }
 
     /// Clear in the order window. Undo brings the old draft back.
@@ -594,9 +582,9 @@ extension KeelStore {
         parkOrderDraft(nil, key: contractId)
     }
 
-    func postTradingNote(_ text: String?, in area: UndoArea, kind: InlineNoteKind = .info) async {
+    func postTradingNote(_ text: String?, in area: UndoArea, kind: InlineNoteKind = .info, atBell: InlineNoteAtBell = .quietly) async {
         guard let text else { return }
-        await undoStack.postNote(in: area, text: text, kind: kind)
+        await undoStack.postNote(in: area, text: text, kind: kind, atBell: atBell)
         await refreshTradingNotes()
     }
 }
@@ -919,7 +907,8 @@ extension KeelStore {
             let sentId = trading.sentOrderId
             let hasWord = sentId.map { trading.withoutWord[$0] == nil } ?? true
             await postTradingNote(
-                hasWord ? text : localizer.format("sent.note.unconfirmed", session.review.sentence), in: Self.orderNotes, kind: hasWord ? .info : .warning
+                hasWord ? text : localizer.format("sent.note.unconfirmed", session.review.sentence), in: Self.orderNotes, kind: hasWord ? .info : .warning,
+                atBell: .already
             )
             await startFollowingSentOrder(id: sentId, sentence: session.review.sentence)
         } else if session.wasLeft {
@@ -927,7 +916,7 @@ extension KeelStore {
         } else if isCurrent, !isReviewOnScreen {
             let reason = session.review.preview.refusalText
             endReview()
-            await postTradingNote(reason, in: Self.orderNotes, kind: .warning)
+            await postTradingNote(reason, in: Self.orderNotes, kind: .warning, atBell: .unread)
         }
     }
 
@@ -975,7 +964,7 @@ extension KeelStore {
             endReview()
             if let draft = lost.draft { forgetSentDraft(draft) }
             closeOrderWindowParkingDraft()
-            await postTradingNote(session.review.sentText, in: Self.orderNotes)
+            await postTradingNote(session.review.sentText, in: Self.orderNotes, atBell: .already)
             await startFollowingSentOrder(id: order.id, sentence: session.review.sentence)
         } else if let draft = lost.draft {
             forgetSentDraft(draft)
@@ -1046,13 +1035,14 @@ extension KeelStore {
             destination: hasEnded ? "none" : "orders",
             facts: Self.orderIdFacts(order),
             isUnread: isUnread,
-            in: order.accountId
+            in: order.accountId,
+            orderId: order.id
         )
     }
 
     func notify(
         _ notice: OrderNotice, id: String? = nil, destination: String = "none", facts: [NotificationFact] = [], isUnread: Bool,
-        needsAction: Bool = false, in account: AccountNumber
+        needsAction: Bool = false, in account: AccountNumber, orderId: String? = nil
     ) async {
         let phrases = TradingPhrases(localizer: .english, now: clock.now)
         // A position without its stop is told as loudly as a refusal, also to whoever wants no word about orders placed or changed.
@@ -1073,7 +1063,8 @@ extension KeelStore {
                 needsAction: needsAction,
                 isUnread: isUnread,
                 order: notice
-            )
+            ),
+            orderId: orderId
         )
     }
 
@@ -1093,7 +1084,7 @@ extension KeelStore {
         } else if let order = lost.order, let account = shownAccount {
             await tellOfSentOrder(
                 .notArrived, order, id: noticeId(ofSent: id, at: lost.sentAt), detail: "review.fact.orderNotArrived", in: account, needsAction: false,
-                replaced: lost.cancelled
+                replaced: lost.cancelled, orderId: id
             )
         }
     }

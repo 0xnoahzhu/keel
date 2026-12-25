@@ -228,7 +228,7 @@ struct UsingKeysTests {
             let owner = user.keyboardOwner
             let page = user.controller.portfolioPageViewController
             let before = page.tableView.portfolioViewModel.positionsTab.headers.map(\.id)
-            try await user.holdMouse(on: .at(478, 274))
+            try await user.holdMouse(on: .at(478, 238))
             await user.dragPointer(by: CGVector(dx: 260, dy: 0))
             #expect(page.tableView.portfolioViewModel.positionsTab.activeColumnDragLabel != nil)
             #expect(user.keyboardOwner == owner)

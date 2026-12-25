@@ -1486,35 +1486,6 @@ public final class NotificationsViewModel {
         await store.navigate(to: .portfolio)
         changed()
     }
-
-    // MARK: Notes
-
-    /// The note with Undo that a change in this area left, in the user's language.
-    public func note(for area: UndoArea) -> InlineNoteText? {
-        store.undoSnapshot.note(for: area).map { InlineNoteText(note: $0, engine: store.engineText) }
-    }
-
-    /// The same, but only while it stands in `place`.
-    public func note(for area: UndoArea, in place: InlineNotePlace) -> InlineNoteText? {
-        guard let note = store.undoSnapshot.note(for: area), store.place(of: note) == place else { return nil }
-        return InlineNoteText(note: note, engine: store.engineText)
-    }
-}
-
-/// A note in the user's language with its button.
-public struct InlineNoteText: Sendable, Hashable {
-    public let area: UndoArea
-    public let text: String
-    /// `Undo`, or `nil` for a note that cannot be undone.
-    public let undoTitle: String?
-    public let undoEntryId: Int?
-
-    public init(note: InlineNote, engine: EngineText) {
-        area = note.area
-        text = engine.note(note.text)
-        undoTitle = note.canUndo ? engine.localizer.string("phrase.undo") : nil
-        undoEntryId = note.undoEntryId
-    }
 }
 
 /// The stop that the title of its rejection names: `Order rejected · Sell 50 AAPL stop 220.00`.

@@ -57,8 +57,8 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
     )
     /// IB Gateway is signed in to another account, and Keel has gone there with it (A49).
     case accountChanged(title: String, body: String, dismissButtonTitle: String)
-    /// What an export or an import for another Mac did (A50), and that a problem is noted (A53). `undoButtonTitle` is there as long as Undo means the import.
-    case anotherMac(title: String, body: String, isProblem: Bool, undoButtonTitle: String?, dismissButtonTitle: String)
+    /// What an export or an import for another Mac did (A50), and that a problem is noted (A53).
+    case anotherMac(title: String, body: String, isProblem: Bool, dismissButtonTitle: String)
     /// Another session of the login has taken the prices (10197), as long as it has them (A94).
     case quotesPaused(title: String, body: String, settingsButtonTitle: String)
 
@@ -75,7 +75,7 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
         case .lost(_, _, let title, _, _, _, _),
              .restored(_, _, let title, _, _),
              .viewOnly(let title, _, _),
-             .accountChanged(let title, _, _), .anotherMac(let title, _, _, _, _), .quotesPaused(let title, _, _):
+             .accountChanged(let title, _, _), .anotherMac(let title, _, _, _), .quotesPaused(let title, _, _):
             return title
         }
     }
@@ -85,7 +85,7 @@ public enum ConnectionBannerState: Sendable, Hashable, Codable {
         case .lost(_, _, _, let body, _, _, _),
              .restored(_, _, _, let body, _),
              .viewOnly(_, let body, _),
-             .accountChanged(_, let body, _), .anotherMac(_, let body, _, _, _), .quotesPaused(_, let body, _):
+             .accountChanged(_, let body, _), .anotherMac(_, let body, _, _), .quotesPaused(_, let body, _):
             return body
         }
     }
@@ -119,7 +119,6 @@ public struct PhraseBook: Sendable, Hashable {
     public var reconnectNow: String { localizer.string("phrase.reconnectNow") }
     public var connectionSettings: String { localizer.string("phrase.connectionSettings") }
     public var dismiss: String { localizer.string("phrase.dismiss") }
-    public var undo: String { localizer.string("phrase.undo") }
     public var cancelling: String { localizer.string("phrase.cancelling") }
     public var arming: String { localizer.string("phrase.arming") }
     public var watchesWhileOpen: String { localizer.string("phrase.watchesWhileOpen") }

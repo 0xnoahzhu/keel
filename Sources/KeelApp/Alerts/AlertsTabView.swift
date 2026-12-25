@@ -75,7 +75,7 @@ final class AlertsTabView: AlertsSurfaceView {
 
     /// Returns `true` when the tab needs a new layout.
     func refresh() -> Bool {
-        note.show([.alerts], in: .popover, from: coordinator)
+        note.show([.alerts], from: coordinator)
         statusLabel.text = [model.quietText, model.alertsFrozenText].compactMap(\.self).joined(separator: "\n")
         alertsTitle.text = model.tabTitle(.alerts)
         alertsBadge.style = .neutralCount(model.alertCountText)

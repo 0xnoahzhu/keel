@@ -341,7 +341,7 @@ struct UsingTheToolbarTests {
 }
 
 extension AppUser {
-    fileprivate var bar: ToolbarBarView { controller.toolbarController.toolbarView }
+    var bar: ToolbarBarView { controller.toolbarController.toolbarView }
     fileprivate var cover: LockScreenCoverView { controller.lockScreenCoverView }
     fileprivate var search: CommandPalettePopover { controller.commandPalettePopover }
 

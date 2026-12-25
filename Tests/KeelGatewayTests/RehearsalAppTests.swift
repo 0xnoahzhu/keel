@@ -187,6 +187,44 @@ struct RehearsalAppTests {
         }
     }
 
+    @Test("A124: over the mock gateway an order is told as sent, filled and rejected, and the connection as lost and back; nothing is said twice")
+    func whatTheBellSays() async throws {
+        try await opens(orders: true) { _, store, gateway in
+            await comes("may send") { store.tradeGate.isAllowed }
+            @MainActor func said() -> String { store.toldNotices.map(\.spoken).joined(separator: " | ") }
+            @MainActor func told(_ key: String) -> [Notice] { store.toldNotices.filter { $0.title.hasPrefix(store.localizer.string(key).replacing("%@", with: "").trimmingCharacters(in: .whitespaces)) } }
+            await comes("the shares") { store.effectivePositions.contains { $0.contract.id == "stock:MSFT" } }
+            let held = try #require(store.livePositions.first { $0.contract.id == "stock:MSFT" })
+            await comes("a price") { store.quote(for: held.contract)?.bid != nil }
+            let price = try #require(store.quote(for: held.contract)?.bid)
+            #expect(await store.openClosingReview(contractId: "stock:MSFT"))
+            let session = try #require(store.openedReview())
+            await comes("the preview") { session.review.arming.previewPhase == .ready }
+            for warning in session.review.warnings where warning.mustTick && !warning.isTicked { session.toggleWarning(warning.id) }
+            await comes("Confirm") { session.review.footer.isConfirmEnabled }
+            await session.confirm()
+            await comes("sent") { told("notice.order.sent").count == 1 }
+            let sent = try #require(told("notice.order.sent").first?.key)
+            _ = await RehearsalCommands.run("fill MSFT \(KeelFormat.price(price)) 1", on: gateway)
+            _ = await RehearsalCommands.run("fill MSFT \(KeelFormat.price(price))", on: gateway)
+            await comes("filled") { store.toldNotices.contains { $0.title == "Sold \(KeelFormat.quantity(held.quantity)) MSFT" } }
+            let filled = store.toldNotices.first { $0.title == "Sold \(KeelFormat.quantity(held.quantity)) MSFT" }
+            #expect(filled?.key == sent && filled?.text.contains("filled in full") == true && told("notice.order.sent").count == 1, "\(said())")
+
+            #expect(await RehearsalCommands.run("refuse 201 Order rejected - reason: Margin.", on: gateway) == "ok")
+            _ = try? await store.placeOrder(BrokerOrderRequest(
+                accountId: held.accountId, contract: try .stock("AAPL"), side: .buy, orderType: "LMT", quantity: 2, limitPrice: 100
+            ))
+            await comes("rejected") { told("notice.order.rejected").count == 1 }
+            #expect(store.notificationEntries.contains { $0.item.isUnread && $0.item.kind == .reject }, "\(said())")
+
+            #expect(await RehearsalCommands.run("drop", on: gateway) == "ok")
+            await comes("not connected") { store.notice?.stays == true || !told("notice.back.title").isEmpty }
+            await comes("back") { store.connectionState.isConnected && told("notice.back.title").count >= 1 }
+            #expect(Set(store.toldNotices.compactMap(\.fact)).count == store.toldNotices.compactMap(\.fact).count, "\(said())")
+        }
+    }
+
     /// The proof by hand of 24 December: a stock with a stop, `Close Position…`, and a cancel that IBKR confirms after more than five seconds.
     @Test("A109: the cancel of the stop is confirmed after the closing order was given up: sheet, page and bell say that the position has no stop, and Review Again goes on")
     func lateCancelOfTheStop() async throws {
@@ -322,7 +360,7 @@ struct RehearsalAppTests {
         await second.bootstrapWorkspace()
         let next = try #require(second.store)
         await comes("the banner names the order") { !next.trading.found.isEmpty }
-        guard case .anotherMac(let title, _, _, _, _)? = next.connectionBanner else { Issue.record("\(String(describing: next.connectionBanner))"); return }
+        guard case .anotherMac(let title, _, _, _)? = next.connectionBanner else { Issue.record("\(String(describing: next.connectionBanner))"); return }
         #expect(title.hasPrefix(arrives ? "Working at IBKR:" : "Did not reach IBKR:") && title.contains("AAPL"), "\(title)")
         #expect(next.liveOpenOrders.contains { $0.contract.symbol == "AAPL" && $0.limitPrice == 100 } == arrives)
         await comes("it is struck out") { ((try? await disk.orderQuestions(of: account)) ?? kept).isEmpty }

@@ -9,7 +9,7 @@ import KeelUI
 /// Hosts and switches cleanly between:
 /// - Chart `List` layout: leading `300 pt` `ListPaneView` (when sidebar is hidden), `44 pt` `TradeQuoteHeaderView`,
 ///   `32 pt` `ChartToolbarView`, `22 pt` `ChartReadoutView`, Core Graphics / `CALayer` `ChartCanvasView` (`A12`),
-///   floating `.alerts` Undo `KeelNoteBarView`, `ReplayTimelineBarView` (`A04`), and `TradeDetailViewController` (`A04`, `⇧⌘Y`),
+///   `ReplayTimelineBarView` (`A04`), and `TradeDetailViewController` (`A04`, `⇧⌘Y`),
 /// - `TradeGalleryView` (`A04`, `⌥⌘2`), and
 /// - `OptionChainViewController` (`A07`, `Trade › Option Chain`).
 @MainActor
@@ -39,7 +39,6 @@ public final class TradePageViewController: NSViewController {
             chartToolbarView.theme = theme
             chartReadoutView.theme = theme
             chartCanvasView.theme = theme
-            chartAlertsNoteView?.theme = theme
             replayTimelineBarView.theme = theme
             detailViewController.theme = theme
             galleryView.theme = theme
@@ -48,7 +47,6 @@ public final class TradePageViewController: NSViewController {
     }
 
     private let containerView: TradeHostContainerView
-    private var chartAlertsNoteView: KeelNoteBarView?
     private var dragTargetsByLineId: [String: ChartDraggableTagTarget] = [:]
     private var observerToken: UUID?
     private var isUpdatingFromCanvasHover = false
@@ -172,12 +170,10 @@ public final class TradePageViewController: NSViewController {
         quoteHeaderView.isDockedPeekOpen = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
 
         if !isChartList {
-            chartAlertsNoteView?.isHidden = true
             store.setTradeChartVisible(nil)
         } else if !isPageVisible {
             store.setTradeChartVisible(nil)
         } else {
-            chartAlertsNoteView?.isHidden = false
             syncChartProjectionSynchronously(forBox: lastProjectedBox)
         }
 
@@ -239,16 +235,6 @@ public final class TradePageViewController: NSViewController {
         chartToolbarView.frame = CGRect(x: mainX, y: headH, width: mainW, height: toolbarH)
         chartReadoutView.frame = CGRect(x: mainX, y: headH + toolbarH, width: mainW, height: readoutH)
         chartCanvasView.frame = CGRect(x: mainX, y: headH + toolbarH + readoutH, width: mainW, height: canvasH)
-
-        if let noteBar = chartAlertsNoteView {
-            let noteW = min(max(220, mainW * 0.58), 440)
-            noteBar.frame = CGRect(
-                x: chartCanvasView.frame.minX + 10,
-                y: chartCanvasView.frame.minY + 6,
-                width: noteW,
-                height: 28
-            )
-        }
 
         replayTimelineBarView.frame = CGRect(x: mainX, y: headH + chartH, width: mainW, height: tlH)
         // It keeps its height on the way and leaves over the lower edge of the window.
@@ -556,41 +542,6 @@ public final class TradePageViewController: NSViewController {
 
         if !isUpdatingFromCanvasHover {
             chartCanvasView.model = makeCanvasModel(from: vm)
-        }
-        syncAlertsNoteBar(note: vm.alertsUndoBanner)
-    }
-
-    private func syncAlertsNoteBar(note: InlineNote?) {
-        guard let note, store.navigation.tradeSubView == .chart, store.navigation.tradeDisplayMode == .list else {
-            chartAlertsNoteView?.removeFromSuperview()
-            chartAlertsNoteView = nil
-            return
-        }
-        let tone: KeelNoteTone = note.kind == .warning ? .warning : (note.kind == .error ? .error : .neutral)
-        let model = KeelNoteBarModel(
-            text: note.text,
-            tone: tone,
-            undoTitle: note.canUndo ? store.phraseBook.undo : nil,
-            dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
-        )
-        let bar = chartAlertsNoteView ?? KeelNoteBarView(model: model, theme: theme)
-        bar.model = model
-        bar.onUndo = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                _ = await self.store.performUndo(entryId: note.undoEntryId)
-            }
-        }
-        bar.onDismiss = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                await self.store.dismissInlineNote(in: .alerts)
-            }
-        }
-        if chartAlertsNoteView == nil {
-            containerView.addSubview(bar)
-            chartAlertsNoteView = bar
-            containerView.needsLayout = true
         }
     }
 

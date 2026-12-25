@@ -827,7 +827,6 @@ public struct TradeChartViewModel: Sendable, Hashable, Codable {
     public let zones: [TradeChartZoneViewModel]
     public let toolOverlay: TradeChartToolOverlayViewModel?
     public let emptyState: TradeChartEmptyStateViewModel?
-    public let alertsUndoBanner: InlineNote?
     public let gallery: TradeGalleryViewModel
     /// The prices of lines and tags that the scale takes in besides the candles.
     public internal(set) var scalePrices: [Double] = []
@@ -1406,14 +1405,6 @@ extension KeelStore {
     }
 
     // MARK: - Alert Level Move & `0.05`-Snapped Instant Chart Alert (`⌘Z` / `⇧⌘Z` Undo in `.alerts`)
-
-    /// The note about an alert that was set or moved on the chart of `symbol`. It does not stand over another symbol's chart.
-    func chartNote(forSymbol symbol: String) -> InlineNote? {
-        guard let note = shownNote(for: .alerts), place(of: note) == .chart, note.origin == .chart(symbol: symbol) else {
-            return nil
-        }
-        return note
-    }
 
     /// Moves an existing price-level `AlertRule` to `rawNewPrice`, persisting to `DiskStore` and recording `"Move Alert"` on `UndoStack`.
     @discardableResult
@@ -2390,7 +2381,6 @@ extension KeelStore {
             zones: zones,
             toolOverlay: toolOverlay,
             emptyState: emptyState,
-            alertsUndoBanner: chartNote(forSymbol: symbol),
             gallery: gallery
         )
         model.scalePrices = computed.scalePrices

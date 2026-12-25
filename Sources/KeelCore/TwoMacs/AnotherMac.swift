@@ -47,8 +47,6 @@ public final class AnotherMac {
         }
 
         public let kind: Kind
-        /// The step of the undo list that takes the import back.
-        public internal(set) var undoEntry: Int?
         let madeAt: Date
     }
 
@@ -313,7 +311,7 @@ public final class AnotherMac {
             store.notifyT16StateChanged()
             return false
         }
-        let entry = await store.undoStack.record(
+        await store.undoStack.record(
             label: "Import from Another Mac",
             undo: { [weak store] in try await store?.takeBack(receipts) },
             redo: { [weak store] in
@@ -326,7 +324,7 @@ public final class AnotherMac {
             }
         )
         await store.refreshUndoSnapshot()
-        done = Done(kind: .imported(mac: file.macName, incoming.news), undoEntry: entry.id, madeAt: store.clock.now)
+        done = Done(kind: .imported(mac: file.macName, incoming.news), madeAt: store.clock.now)
         self.incoming = nil
         isWorking = false
         store.closeSheet(Self.importSheetId)
@@ -345,7 +343,7 @@ public final class AnotherMac {
 
     private func finish(_ kind: Done.Kind) {
         guard let store else { return }
-        done = Done(kind: kind, undoEntry: nil, madeAt: store.clock.now)
+        done = Done(kind: kind, madeAt: store.clock.now)
         store.notifyT16StateChanged()
     }
 
@@ -372,9 +370,8 @@ public final class AnotherMac {
         let words = AnotherMacWords(store: store).line(done)
         var isProblem = false
         if case .problem = done.kind { isProblem = true }
-        let canUndo = done.undoEntry != nil && store.undoSnapshot.topUndo?.id == done.undoEntry
         return .anotherMac(
-            title: words.title, body: words.text, isProblem: isProblem, undoButtonTitle: canUndo ? store.phraseBook.undo : nil,
+            title: words.title, body: words.text, isProblem: isProblem,
             dismissButtonTitle: store.phraseBook.dismiss
         )
     }

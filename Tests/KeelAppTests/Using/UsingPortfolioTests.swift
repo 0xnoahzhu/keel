@@ -265,7 +265,7 @@ struct UsingPortfolioTests {
         try await AppUser.opensKeel { user in
             try await user.click("Filled 3")
             try await user.click("Show as a gallery of tiles")
-            try await user.click(.at(340, 300))
+            try await user.click(.at(340, 264))
             await user.press(.space)
             #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
             let peek = user.controller.peekContainerController
@@ -532,19 +532,18 @@ struct UsingPortfolioTests {
         }
     }
 
-    @Test("P26: the hint about Quick Look stays closed at the next start")
-    func hintStaysClosed() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keel-two-starts-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        try await AppUser.opensKeel(folder: folder) { user in
-            #expect(user.sees("Hide this hint"))
-            try await user.click("Hide this hint")
-            #expect(await user.nowMisses("Hide this hint"))
-            #expect(!user.portfolio.isQuickLookHintVisible)
-        }
-        try await AppUser.opensKeel(folder: folder) { user in
+    @Test("P26, A124: the hint about the preview takes no row of the page: the bell says it once and goes")
+    func hintComesOnce() async throws {
+        try await AppUser.opensKeel { user in
+            let title = user.store.localizer.string("notice.tip.title")
+            await user.waits(.seconds(2))
+            #expect(await user.waits { user.notes(title).count == 1 })
             #expect(!user.sees("Hide this hint"))
-            #expect(!user.portfolio.isQuickLookHintVisible)
+            await user.waits(.seconds(10))
+            await user.store.navigate(to: .charts)
+            await user.store.navigate(to: .portfolio)
+            await user.waits(.seconds(10))
+            #expect(user.notes(title).count == 1 && user.capsule == nil)
         }
     }
 
@@ -634,7 +633,7 @@ struct UsingPortfolioTests {
             #expect(!isThere())
             #expect(user.store.enterReplay(dayOffset: 0, relativeMinuteET: 800))
             #expect(await user.waits { isThere() })
-            #expect(user.portfolio.tableView.portfolioViewModel.ordersInlineNote == nil, "it is no message to be closed")
+            #expect(!user.store.toldNotices.contains { $0.spoken.contains(sentence) }, "it is no message")
             // The orders stand below it and can be chosen as ever.
             let order = try #require(user.store.effectiveOpenOrders.first { $0.contract.symbol == "AAPL" })
             try await user.click(.row("AAPL", in: PortfolioTableView.self))

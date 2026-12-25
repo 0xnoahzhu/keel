@@ -1107,21 +1107,18 @@ struct ChartsPageTests {
         #expect(first.contains(place(9_000, 9_000)))
     }
 
-    @Test("The undo note stands on the page only while the sidebar, which has the same note, is hidden")
-    func undoNoteStandsOnce() async throws {
+    @Test("A chart that was taken out says nothing and takes no room, also without the sidebar; Undo brings it back")
+    func removalTakesNoRoom() async throws {
         let page = try await PageFixture()
         defer { page.cleanUp() }
         await page.openCharts("semis")
-        _ = await page.store.removeSymbolFromActiveChartsSet("TSM")
         page.refresh()
-        #expect(page.charts.noteBar == nil)
         let top = page.charts.gridView.frame.minY
-
+        _ = await page.store.removeSymbolFromActiveChartsSet("TSM")
         _ = await page.store.dispatchCommand(.sidebar)
         page.refresh()
-        let bar = try #require(page.charts.noteBar)
-        #expect(page.charts.gridView.frame.minY == top + 36)
-        bar.onUndo?()
+        #expect(page.charts.gridView.frame.minY == top && page.store.toldNotices.isEmpty)
+        #expect(await page.store.performUndo())
         try await page.wait(for: "the chart to come back") { page.charts.gridView.tileViews.count == 4 }
     }
 }

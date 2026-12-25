@@ -25,7 +25,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             for part in [search, importButton, cardButton, periodButton, accountButton, statementsButton, emptyButton, markChip, stockHead, tradeHead, tiles, curve] as [any KeelThemeable] {
                 part.theme = theme
             }
-            noteBar?.theme = theme
+            quietLine?.theme = theme
             stocks.theme = theme
             table.theme = theme
             stockScroll.applyKeelTheme(theme)
@@ -45,8 +45,6 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     var onStatements: ((CGRect) -> Void)?
     var onQuery: ((String) -> Void)?
     var onQueryInsteadOfStock: ((String) -> Void)?
-    var onCloseNote: (() -> Void)?
-    var onUndoNote: ((Int) -> Void)?
     /// An account was chosen with the keys of the pop-up button.
     var onAccount: ((String) -> Void)?
     var onAccountMenu: ((CGRect) -> Void)?
@@ -69,11 +67,11 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     let stockScroll = KeelScrollView(), tradeScroll = KeelScrollView()
     let tiles: HistoryTilesView
     let curve: HistoryCurveView
-    private(set) var noteBar: KeelNoteBarView?
+    /// That a statement is being read; its result comes out of the bell (A124).
+    private(set) var quietLine: KeelQuietLineView?
     private(set) var content = Content.nothingYet
     private(set) var model: HistoryViewModel?
     private var localizer: Localizer
-    private var note: HistoryNoteViewModel?
     /// Whose trades these are, when they are not of the account of the login.
     private(set) var accountLine: String?
     private(set) var accountLineRect = CGRect.zero
@@ -238,7 +236,6 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         setAccessibilityLabel(localizer.string("page.history"))
         let next = history.viewModel(localizer: localizer), isNew = model?.isSame(as: next) != true
         model = next
-        note = history.noteViewModel(localizer: localizer)
         isReading = history.isReading
 
         search.placeholder = localizer.string("history.search")
@@ -310,35 +307,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
     }
 
     private func syncNoteBar() {
-        let model: KeelNoteBarModel? = if isReading {
-            KeelNoteBarModel(
-                text: localizer.string("import.reading"), dismissAccessibilityLabel: localizer.string("history.note.hide"), showsDismissButton: false
-            )
-        } else {
-            note.map { note in
-                KeelNoteBarModel(
-                    text: note.text, tone: note.isProblem ? .error : .neutral, leadingSymbolName: note.isProblem ? nil : "checkmark",
-                    undoTitle: note.undo == nil ? nil : localizer.string("phrase.undo"),
-                    dismissAccessibilityLabel: localizer.string("history.note.hide"), showsDismissButton: true
-                )
-            }
-        }
-        guard let model else {
-            noteBar?.removeFromSuperview()
-            noteBar = nil
-            return
-        }
-        if let noteBar {
-            noteBar.model = model
-        } else {
-            let bar = KeelNoteBarView(
-                model: model, theme: theme,
-                onUndo: { [weak self] in self?.note?.undo.map { self?.onUndoNote?($0) } },
-                onDismiss: { [weak self] in self?.onCloseNote?() }
-            )
-            addSubview(bar)
-            noteBar = bar
-        }
+        KeelQuietLineView.sync(&quietLine, text: isReading ? localizer.string("import.reading") : nil, in: self, theme: theme)
     }
 
     // MARK: Layout
@@ -359,7 +328,7 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
             accountLineRect = CGRect(x: edge + 22, y: y, width: width, height: height)
             y += height + 10
         }
-        for bar in [noteBar].compactMap(\.self) {
+        for bar in [quietLine].compactMap(\.self) {
             let width = bounds.width - edge * 2, height = bar.preferredHeight(forWidth: width)
             bar.frame = CGRect(x: edge, y: y + (content == .trades ? 0 : 8), width: width, height: height)
             y = bar.frame.maxY + 8

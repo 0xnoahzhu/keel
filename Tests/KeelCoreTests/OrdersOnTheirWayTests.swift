@@ -116,7 +116,7 @@ struct OrdersOnTheirWayTests {
             let next = try await days.start()
             try await comes("the lists have told") { try await days.kept().isEmpty }
             let banner = next.connectionBanner
-            guard case .anotherMac(let title, _, let isProblem, _, _)? = banner else { Issue.record("\(String(describing: banner))"); return }
+            guard case .anotherMac(let title, _, let isProblem, _)? = banner else { Issue.record("\(String(describing: banner))"); return }
             #expect(title.hasPrefix("Did not reach IBKR:") && title.contains("NVDA") && isProblem, "\(title)")
             #expect(titles(next).filter { $0.hasSuffix("did not reach IBKR") }.count == 1)
             // The line at the bell says the same, and leads to the chart where the order can be written again.

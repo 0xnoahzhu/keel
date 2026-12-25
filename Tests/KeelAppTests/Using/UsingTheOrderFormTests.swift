@@ -10,7 +10,7 @@ import KeelTestSupport
 @Suite("Using the app: the form of the order window")
 @MainActor
 struct UsingTheOrderFormTests {
-    @Test("A66: Discard Change gives the change up, says so, and the order works as before")
+    @Test("A66: Discard Change gives the change up without a word, and the order works as before")
     func discardsAChange() async throws {
         try await AppUser.opensKeel { user in
             try await opensChange(of: "AMD", user)
@@ -21,7 +21,7 @@ struct UsingTheOrderFormTests {
             #expect(user.store.orderTicket()?.patch.limitPrice == 133)
             try await user.click(.named("Discard Change"))
             #expect(await user.waits { !sheet.isTypeMenuOpen && user.store.orderTicket()?.isModifying != true })
-            #expect(await user.waits { user.seesText("Change discarded: the order works as before.") })
+            #expect(user.store.toldNotices.isEmpty, "\(user.store.toldNotices.map(\.spoken))")
             #expect(user.store.liveOpenOrders.first { $0.contract.symbol == "AMD" }?.limitPrice == 134)
         }
     }

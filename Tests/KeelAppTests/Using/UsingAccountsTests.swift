@@ -59,7 +59,7 @@ struct UsingAccountsTests {
         try await AppUser.opensKeel(gateway: .refuses(.gatewayProblem(.notPaper)), likeGateway: true) { user in
             #expect(user.title.frame.width == 0 && user.title.tagView.isHidden && !user.title.isAccessibilityElement())
             #expect(!user.words.contains("PAPER") && !user.words.contains("Account:"))
-            #expect(user.sees("IB Gateway is not signed in to a paper account") || user.words.contains("paper"), "\(user.words.prefix(400))")
+            #expect(user.capsule?.notice?.text == "Paper accounts only", "\(user.capsule?.notice?.spoken ?? "")")
         }
     }
 
@@ -189,8 +189,9 @@ struct UsingAccountsTests {
             await user.broker.signIn(to: [Self.paper])
             #expect(await user.waits { user.store.shownAccount == Self.paper && user.store.accountDesk.note != nil })
             await user.settle()
-            #expect(user.words.contains(words.format("account.changed.kept", Self.live.masked)))
-            #expect(user.words.contains(words.format("account.changed.title", user.store.fullName(of: Self.paper))))
+            let told = try #require(user.notes(words.format("notice.account.title", Self.paper.masked)).last, "\(user.store.toldNotices.map(\.spoken))")
+            #expect(told.text == words.string("notice.account.kept"))
+            #expect(user.store.notificationEntries.contains { $0.item.isUnread && $0.item.body.contains(Self.live.masked) })
         }
     }
 
@@ -234,8 +235,8 @@ struct UsingAccountsTests {
                 _ = await user.store.enterLockPINText("123456")
                 await user.settle()
             }
-            #expect(await user.nowSees(Spot(stringLiteral: "IB Gateway is signed in to \(Self.liveName) now.")) || user.words.contains("signed in to \(Self.liveName)"))
-            #expect(user.words.contains("The order you were writing is kept with \(Self.paper.masked).") == [.orderWindow, .review].contains(open))
+            #expect(await user.waits { !user.notes("Account is \(Self.live.masked) now").isEmpty }, "\(user.store.toldNotices.map(\.spoken))")
+            #expect(user.notes("Your order is kept with the last one").isEmpty != [.orderWindow, .review].contains(open))
             // The review that a hand still holds sends nothing.
             if let session {
                 await session.confirm()
@@ -244,7 +245,7 @@ struct UsingAccountsTests {
             await user.broker.signIn(to: [Self.paper])
             #expect(await user.waits { user.store.shownAccount == Self.paper })
             await user.settle()
-            #expect(user.words.contains("The order you were writing is still here.") == [.orderWindow, .review].contains(open))
+            #expect(user.notes("Your order is still here").isEmpty != [.orderWindow, .review].contains(open))
             #expect(await user.broker.openOrders(of: Self.paper).count == sent)
         }
     }
@@ -275,14 +276,15 @@ struct UsingAccountsTests {
         }
     }
 
-    @Test("Dismiss takes the line away, and no menu has a command about an account")
+    @Test("The other account is told once and goes by itself, and no menu has a command about an account")
     func dismissed() async throws {
         try await AppUser.opensKeel(likeGateway: true) { user in
             await user.store.gatewaySignsIn(to: [Self.live, Self.third])
             await user.settle()
-            #expect(user.words.contains("IB Gateway is signed in to \(Self.liveName) and 1 more now."))
-            try await user.click(.named("Dismiss", in: KeelBannerView.self))
-            #expect(await user.nowMisses(.kind(KeelBannerView.self)))
+            #expect(await user.waits { user.notes("Account is \(Self.live.masked) now").count == 1 }, "\(user.store.toldNotices.map(\.spoken))")
+            #expect(user.store.connectionBanner?.title == "IB Gateway is signed in to \(Self.liveName) and 1 more now.")
+            await user.waits(.seconds(20))
+            #expect(await user.waits { user.capsule == nil })
             #expect(!user.store.menus().flatMap { CommandRouter.flatCommands(in: [$0]) }.contains { $0.item.title.contains("Account") })
         }
     }

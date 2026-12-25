@@ -36,12 +36,12 @@ struct UsingAnotherMacTests {
             var proposed = ""
             sheet.chooseSavePlace = { proposed = $1; return place }
             try await user.click(.named("Save\u{2026}", in: AnotherMacSheetView.self))
-            #expect(await user.nowSees("Exported."))
+            #expect(await user.waits { user.notes("Exported").count == 1 }, "\(user.store.toldNotices.map(\.spoken))")
             #expect(proposed == "Keel, Dec 4, 2026.keel")
             #expect(await user.nowMisses(.kind(AnotherMacSheet.self)))
             #expect(try MacFile.read(Data(contentsOf: place)).macName == "Mac")
-            try await user.click(.named("Dismiss", in: KeelBannerView.self))
-            #expect(await user.nowMisses("Exported."))
+            await user.waits(.seconds(20))
+            #expect(await user.waits { user.capsule == nil })
         }
     }
 
@@ -64,7 +64,7 @@ struct UsingAnotherMacTests {
             user.store.anotherMac.open(try await Self.fileOfAnotherMac(for: user))
             #expect(await user.nowSees("AVGO was added to Mine."))
             await user.press(.return)
-            #expect(await user.nowSees("Imported from MacBook Air."))
+            #expect(await user.waits { user.notes("Imported from your other Mac").count == 1 })
             #expect(hasAVGO(user))
         }
     }
@@ -103,11 +103,10 @@ struct UsingAnotherMacTests {
             #expect(user.store.auxiliaryWindow("settings") == nil)
             #expect(await user.nowSees("AVGO was added to Mine."))
             try await user.click(.named("Import", in: AnotherMacSheetView.self))
-            #expect(await user.nowSees("Imported from MacBook Air."))
-            #expect(hasAVGO(user))
-            try await user.click(.named("Undo", in: KeelBannerView.self))
+            #expect(await user.waits { user.notes("Imported from your other Mac").count == 1 }, "\(user.store.toldNotices.map(\.spoken))")
+            #expect(hasAVGO(user) && !user.sees("Undo"))
+            await user.press("z", .command)
             #expect(await user.waits { !hasAVGO(user) })
-            #expect(await user.nowMisses("Imported from MacBook Air."))
         }
     }
 

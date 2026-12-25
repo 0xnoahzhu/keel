@@ -40,7 +40,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             doneButton.theme = theme
-            noteBarView?.theme = theme
+            quietLine?.theme = theme
             scrollView.applyKeelTheme(theme)
             rowsContainerView.theme = theme
             renameField?.theme = theme
@@ -60,7 +60,8 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
     private let rowsContainerView: ManageListsRowsCanvasView
     private let gestures = OrderedWork()
     private let doneButton: KeelButton
-    private var noteBarView: KeelNoteBarView?
+    /// Why something could not be done here (A124).
+    private var quietLine: KeelQuietLineView?
     private var renameField: KeelTextField?
     private var activeRenameListId: String?
     private var switchViewsByListId: [String: KeelSwitch] = [:]
@@ -156,7 +157,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
                 dragTranslationY: mgDrag?.translationY(forRowAt: idx) ?? 0.0
             )
         }
-        rebuildFromRows(inlineNote: store.shownNote(for: .lists))
+        rebuildFromRows(inlineNote: store.line(for: .lists))
     }
 
     public func apply(_ vm: WatchlistManageSheetViewModel) {
@@ -179,7 +180,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
                 dragTranslationY: r.dragTranslationY
             )
         }
-        rebuildFromRows(inlineNote: vm.inlineNote)
+        rebuildFromRows(inlineNote: store.line(for: .lists))
     }
 
     @available(*, unavailable)
@@ -355,36 +356,9 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
             activeRenameListId = nil
         }
 
-        if let note = inlineNote {
-            let tone: KeelNoteTone = note.kind == .warning ? .warning : (note.kind == .error ? .error : .neutral)
-            let model = KeelNoteBarModel(
-                text: note.text,
-                tone: tone,
-                undoTitle: note.canUndo ? store.phraseBook.undo : nil,
-                dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
-            )
-            let bar = noteBarView ?? KeelNoteBarView(model: model, theme: theme)
-            bar.model = model
-            bar.onUndo = { [weak self] in
-                guard let self else { return }
-                Task { @MainActor in
-                    _ = await self.store.performUndo(entryId: note.undoEntryId)
-                }
-            }
-            bar.onDismiss = { [weak self] in
-                guard let self else { return }
-                Task { @MainActor in
-                    await self.store.dismissInlineNote(in: .lists)
-                }
-            }
-            if noteBarView == nil {
-                addSubview(bar)
-                noteBarView = bar
-            }
-        } else {
-            noteBarView?.removeFromSuperview()
-            noteBarView = nil
-        }
+        KeelQuietLineView.sync(
+            &quietLine, text: inlineNote?.text, tone: inlineNote?.kind == .warning ? .warning : inlineNote?.kind == .error ? .error : .neutral, in: self, theme: theme
+        )
 
         needsLayout = true
         needsDisplay = true
@@ -394,10 +368,12 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
     private static let boxTop: CGFloat = 71
     private static let footHeight: CGFloat = 64
 
+    private var heightOfLine: CGFloat { quietLine.map { $0.preferredHeight(forWidth: Self.cardWidth - 40) + 8 } ?? 0 }
+
     public var sheetCardFrame: CGRect {
         let w = min(max(280, bounds.width - 32), Self.cardWidth)
         let rowsContentH = CGFloat(max(1, rows.count)) * Self.rowHeight + 8
-        let noteH: CGFloat = (noteBarView != nil) ? 36 : 0
+        let noteH = heightOfLine
         let around = Self.boxTop + noteH + Self.footHeight
         let totalH = around + min(rowsContentH, max(160, bounds.height - 32 - around))
         return CGRect(
@@ -410,7 +386,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
 
     private var sunkBoxFrame: CGRect {
         let card = sheetCardFrame
-        let noteH: CGFloat = (noteBarView != nil) ? 36 : 0
+        let noteH = heightOfLine
         return CGRect(
             x: card.minX + 20,
             y: card.minY + Self.boxTop,
@@ -463,12 +439,12 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
             }
         }
 
-        if let noteBarView {
-            noteBarView.frame = CGRect(
+        if let quietLine {
+            quietLine.frame = CGRect(
                 x: box.minX,
                 y: box.maxY + 8,
                 width: box.width,
-                height: 28
+                height: heightOfLine - 8
             )
         }
 

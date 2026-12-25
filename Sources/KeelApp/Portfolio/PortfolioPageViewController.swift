@@ -7,12 +7,12 @@ import KeelUI
 /// `Portfolio` page view controller (`⌘1`, default launch page; `PLAN.md` A02, `FEATURE-SPEC.md` §2, `Q-Peek.src.html`).
 ///
 /// Coordinates:
-/// - `AccountSummaryView` (6 hero tiles, 25%/10% cushion bar, 3-minute `asOf` stamp, 7 collapsible detail figures, first-visit Quick Look hint)
+/// - `AccountSummaryView` (6 hero tiles, 25%/10% cushion bar, 3-minute `asOf` stamp, 7 collapsible detail figures)
 /// - `MarginOutlookPopover` (`320 pt` Liquid Glass popover anchored below `Excess liquidity` or `Buying power`)
 /// - `WhatIfStressView` (`−20%..+20%` beta-weighted & Black-Scholes P&L stress curve + top contributors + margin after)
 /// - `PortfolioTableView` (`Positions`, `Orders`, `Filled`, `Cancelled` `NSTableView`s with `> 4 pt` column drag, `<= 640 pt` resize, hover row freeze, cell pencil-edit, two-step `Cancel All`)
 /// - `PortfolioGalleryView` (4-tab multi-column tile gallery with day sparklines, level strips, and Finder-order keyboard walk)
-/// - `ColumnChooserPopover` (`600 pt` two-column chooser with `KeelReorderController` drag + `⌥↑`/`⌥↓` + Undo)
+/// - `ColumnChooserPopover` (`600 pt` two-column chooser with `KeelReorderController` drag + `⌥↑`/`⌥↓`)
 /// - `ModifyOrderPopover` (`280 pt` `MODK`-driven inline popover handing off to Order Review)
 /// - `CancelOrderAlert` (zero default Return button per `LIQUID-GLASS-RULES.md` R5)
 @MainActor
@@ -31,20 +31,6 @@ public final class PortfolioPageViewController: NSViewController {
             marginOutlookPopover.theme = theme
             columnChooserPopover.theme = theme
             modifyOrderPopover.theme = theme
-        }
-    }
-
-    /// Controls visibility of the dismissible first-visit Quick Look hint bar (`shell-portfolio-light.png`).
-    public var isQuickLookHintVisible: Bool {
-        get { showsQuickLookHint && !store.isQuickLookHintClosed }
-        set { showsQuickLookHint = newValue }
-    }
-
-    private var showsQuickLookHint = true {
-        didSet {
-            accountSummaryView.isQuickLookHintVisible = isQuickLookHintVisible
-            surfaceView.needsLayout = true
-            surfaceView.needsDisplay = true
         }
     }
 
@@ -78,9 +64,6 @@ public final class PortfolioPageViewController: NSViewController {
 
         self.accountSummaryView = AccountSummaryView(
             viewModel: initialVM.accountHeader,
-            isQuickLookHintVisible: !store.isQuickLookHintClosed,
-            quickLookHintText: loc.string("portfolio.quickLookHint"),
-            hideHintAccessibilityLabel: loc.string("portfolio.hideQuickLookHint"),
             summaryAccessibilityLabel: loc.string("account.a11ySummary"),
             theme: theme
         )
@@ -164,9 +147,6 @@ public final class PortfolioPageViewController: NSViewController {
         surfaceView.setAccessibilityLabel(loc.string("page.portfolio"))
         accountSummaryView.summaryAccessibilityLabel = loc.string("account.a11ySummary")
         offerCardOfToday(loc.string("cards.day.button"))
-        accountSummaryView.quickLookHintText = loc.string("portfolio.quickLookHint")
-        accountSummaryView.hideHintAccessibilityLabel = loc.string("portfolio.hideQuickLookHint")
-        accountSummaryView.isQuickLookHintVisible = isQuickLookHintVisible
         accountSummaryView.viewModel = nextVM.accountHeader
 
         whatIfStressView.isHidden = !nextVM.accountHeader.whatIf.isOpen
@@ -303,10 +283,6 @@ public final class PortfolioPageViewController: NSViewController {
         }
         accountSummaryView.onToggleDetailsExpanded = { [weak self] expanded in
             self?.store.setAccountDetailsExpanded(expanded)
-        }
-        accountSummaryView.onDismissQuickLookHint = { [weak self] in
-            self?.store.closeQuickLookHint()
-            self?.syncFromStore()
         }
 
         // 2. MarginOutlookPopover
@@ -475,25 +451,7 @@ public final class PortfolioPageViewController: NSViewController {
             self?.store.cancelPortfolioCellEdit()
         }
 
-        // Inline feedback / Undo notes & Context Menu
-        tableView.isWaitingToClose = { [weak self] note in self?.store.orderToChange(from: note) != nil }
-        tableView.onChangeClosingPrice = { [weak self] note in
-            guard let store = self?.store, let id = store.orderToChange(from: note) else { return }
-            _ = store.openModifyOrderReview(orderId: id)
-        }
-        tableView.onUndoInlineNote = { [weak self] area in
-            guard let self else { return }
-            let entryId = self.store.undoSnapshot.note(for: area)?.undoEntryId
-            Task { @MainActor in
-                _ = await self.store.performUndo(entryId: entryId)
-            }
-        }
-        tableView.onDismissInlineNote = { [weak self] area in
-            guard let self else { return }
-            Task { @MainActor in
-                await self.store.dismissInlineNote(in: area)
-            }
-        }
+        // Context Menu
         tableView.onRowMenu = { [weak self] menu, point in
             self?.present(menu, at: point, in: self?.tableView)
         }
@@ -521,19 +479,6 @@ public final class PortfolioPageViewController: NSViewController {
             guard let self else { return }
             Task { @MainActor in
                 await self.store.resetAllPortfolioColumns()
-            }
-        }
-        columnChooserPopover.onUndoColumnChange = { [weak self] in
-            guard let self else { return }
-            let entryId = self.store.undoSnapshot.note(for: .columns)?.undoEntryId
-            Task { @MainActor in
-                _ = await self.store.performUndo(entryId: entryId)
-            }
-        }
-        columnChooserPopover.onDismissNote = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                await self.store.dismissInlineNote(in: .columns)
             }
         }
         columnChooserPopover.onClose = { [weak self] in
@@ -816,11 +761,6 @@ public final class PortfolioPageViewController: NSViewController {
             width: bounds.width,
             height: max(80, bounds.height - yCursor)
         )
-        // Suppress duplicating store Undo notes inside `tableView` when `MainWindowController`'s `BannerAndNoteBarView` is mounted above us.
-        let hasShellNoteBanner = surfaceView.superview?.superview?.subviews.contains(where: { $0 is BannerAndNoteBarView }) == true
-        if tableView.showsStoreInlineNotes == hasShellNoteBanner {
-            tableView.showsStoreInlineNotes = !hasShellNoteBanner
-        }
         tools.place(endingAt: bounds.width - 24, y: yCursor)
         tableView.roomForTools = tools.room
         galleryView.roomForTools = tools.room

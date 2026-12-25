@@ -308,7 +308,7 @@ struct OrdersSecondHalfStoreTests {
             let ticking = Task { while !Task.isCancelled { days.clock.advance(seconds: 1); try? await Task.sleep(for: .milliseconds(5)) } }
             defer { ticking.cancel() }
             try await comes("the disk has nothing any more") { try await days.kept().isEmpty }
-            guard case .anotherMac(let title, _, let isProblem, _, _)? = next.connectionBanner else {
+            guard case .anotherMac(let title, _, let isProblem, _)? = next.connectionBanner else {
                 Issue.record("\(String(describing: next.connectionBanner))")
                 return
             }

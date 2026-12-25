@@ -479,7 +479,7 @@ struct AlertsAndNotificationsTests {
         }
     }
 
-    @Test("Deleting an alert leaves a note with Undo in its place and touches neither orders nor fills")
+    @Test("Deleting an alert says nothing, Undo brings it back, and neither touches orders or fills")
     func deleteAlertAndUndo() async throws {
         try await withApp { app in
             let trades = Trades(app.store)
@@ -487,12 +487,12 @@ struct AlertsAndNotificationsTests {
             app.openBell(.alerts)
             let tab = app.popover.alertsTab
             tab.alertRows.first?.deleteButton.onAction?()
-            #expect(await app.wait { tab.alertRows.count == 2 && tab.note.bar != nil })
+            #expect(await app.wait { tab.alertRows.count == 2 && app.store.undoSnapshot.canUndo })
             #expect(app.store.alertEngineState.rules.map(\.id) == ["a2", "a3"])
-            #expect(tab.note.bar?.model.text == "Alert deleted: NVDA rises above 190.00.")
+            #expect(tab.note.line == nil && app.store.toldNotices.isEmpty)
 
-            tab.note.bar?.onUndo?()
-            #expect(await app.wait { tab.alertRows.count == 3 && tab.note.bar == nil })
+            #expect(await app.store.performUndo())
+            #expect(await app.wait { tab.alertRows.count == 3 })
             #expect(app.store.alertEngineState.rules.map(\.id) == ["a1", "a2", "a3"])
             #expect(Trades(app.store) == trades)
         }
@@ -595,39 +595,14 @@ struct AlertsAndNotificationsTests {
             try await app.press(.escape)
             #expect(app.keyboard.owner === app.popover)
 
-            #expect(await app.wait { app.popover.alertsTab.note.bar != nil })
-            let undo = try #require(app.popover.alertsTab.note.bar)
-            app.keyboard.give(to: undo)
-            undo.onUndo?()
+            #expect(await app.wait { app.store.undoSnapshot.canUndo })
+            #expect(await app.store.performUndo())
             #expect(app.keyboard.owner === app.popover)
             #expect(await app.wait { row.row?.id != next })
 
             app.store.closePopover()
             app.show()
             #expect(app.keyboard.owner === app.window.workspaceRootView)
-        }
-    }
-
-    @Test("PRF-alerts-14: the line with Undo is in sight when the last alert of a long list is deleted")
-    func undoInALongList() async throws {
-        try await withApp { app in
-            for index in 0..<30 {
-                try await app.store.addOrReplaceAlertRule(try AlertRule(
-                    id: "long-\(index)", subject: .symbol(try Contract.stock("NVDA")), condition: .priceAbove(300 + Double(index)), createdAt: app.store.clock.now
-                ))
-            }
-            app.openBell(.alerts)
-            app.show()
-            let (popover, tab) = (app.popover, app.popover.alertsTab)
-            #expect(popover.alertsScroll.documentView.map { $0.bounds.height > popover.alertsScroll.bounds.height } == true, "The list is longer than its place.")
-            let last = try #require(tab.alertRows.last { !$0.isHidden && $0.row != nil })
-            last.scrollToVisible(last.bounds)
-            last.deleteButton.onAction?()
-            #expect(await app.wait { tab.note.bar != nil })
-            app.show()
-            let bar = try #require(tab.note.bar)
-            #expect(bar.visibleRect.height >= bar.bounds.height - 0.5 && !bar.isHiddenOrHasHiddenAncestor, "\(bar.visibleRect)")
-            #expect(tab.note.frame.maxY <= popover.alertsScroll.frame.minY + 0.5 || tab.note.frame.minY >= popover.alertsScroll.frame.maxY - 0.5)
         }
     }
 
@@ -733,7 +708,7 @@ struct AlertsAndNotificationsTests {
 
     // MARK: Page
 
-    @Test("The page opens on Needs Action; Return fixes the rejected order; I've Handled It takes it off, with Undo")
+    @Test("The page opens on Needs Action; Return fixes the rejected order; I've Handled It takes it off, and Undo brings it back")
     func needsAction() async throws {
         try await withApp { app in
             let trades = Trades(app.store)
@@ -762,18 +737,17 @@ struct AlertsAndNotificationsTests {
             app.show()
 
             app.page.reader.actionButtons.last?.trigger()
-            // The store takes the entry off first and offers Undo a moment later.
-            #expect(await app.wait { app.page.categories.rows.first?.item?.countText == "1" && app.page.note.bar != nil })
+            // The store takes the entry off first and records the Undo a moment later.
+            #expect(await app.wait { app.page.categories.rows.first?.item?.countText == "1" && app.store.undoSnapshot.canUndo })
             #expect(app.page.list.rowView(rejected.id) == nil)
-            #expect(await app.wait { app.page.note.bar != nil })
-            app.page.note.bar?.onUndo?()
+            #expect(await app.store.performUndo())
             #expect(await app.wait { app.page.categories.rows.first?.item?.countText == "2" })
             #expect(app.page.list.rowView(rejected.id) != nil)
             #expect(Trades(app.store) == trades)
         }
     }
 
-    @Test("U marks read or unread, Delete deletes with one note on the page, and the trade stays")
+    @Test("U marks read or unread, Delete deletes without a word, and the trade stays")
     func pageKeys() async throws {
         try await withApp { app in
             let trades = Trades(app.store)
@@ -788,11 +762,9 @@ struct AlertsAndNotificationsTests {
 
             try await app.press(.delete)
             #expect(app.page.list.groups.flatMap(\.rows).map(\.id) == ids.filter { $0 != shown })
-            #expect(app.page.note.bar != nil)
-            // The page shows the note itself: the strip above the pages has none.
-            #expect(app.window.bannerAndNoteBarView.frame.height == 0 || app.window.bannerAndNoteBarView.isHidden)
+            #expect(app.store.toldNotices.isEmpty)
             #expect(Trades(app.store) == trades)
-            app.page.note.bar?.onUndo?()
+            #expect(await app.store.performUndo())
             #expect(await app.wait { app.page.list.groups.flatMap(\.rows).map(\.id) == ids })
         }
     }

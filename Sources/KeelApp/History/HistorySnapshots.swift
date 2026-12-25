@@ -67,7 +67,6 @@ enum HistorySnapshots {
 
     @MainActor
     static func show(_ ctx: SnapshotContext) async {
-        ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
         ctx.store.setSelection(nil)
         await ctx.store.navigate(to: .history)
         await ctx.store.market.settled()

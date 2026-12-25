@@ -748,7 +748,7 @@ public struct WatchlistWorkspaceSnapshot: Sendable, Hashable, Codable {
         }
         return (
             title: "Delete the list \(target.name)?",
-            message: "\(leadSentence) The Charts set of the same name goes too. Undo brings both back."
+            message: "\(leadSentence) The Charts set of the same name goes too."
         )
     }
 

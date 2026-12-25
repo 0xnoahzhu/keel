@@ -372,22 +372,19 @@ struct UsingTradeTests {
         }
     }
 
-    @Test("T24: the note about an alert that was set on the chart stands on this chart and nowhere else")
-    func chartNoteStandsOnce() async throws {
+    @Test("T24, A124: an alert that was set on the chart is told once at the bell, and Command-Z takes it back")
+    func alertOnTheChartIsToldOnce() async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
             try await user.rightClick(.view(user.controller.tradePageViewController.chartCanvasView).part(0.4, 0.3))
             let item = try #require(user.sight.things().first { $0.name.hasPrefix("Alert at") })
             try await user.click(.row(item.name))
             #expect(await user.waits { user.notes("NVDA").count == 1 })
-            #expect(user.notes("NVDA").first?.superview === user.controller.tradePageViewController.chartCanvasView.superview)
-            try await user.click(.row("AAPL", in: ListPaneView.self))
-            #expect(await user.waits { user.notes("NVDA").isEmpty })
-            try await user.click(.row("NVDA", in: ListPaneView.self))
-            #expect(await user.waits { user.notes("NVDA").count == 1 })
+            #expect(await user.waits { user.capsule?.notice?.title.hasPrefix("Alert set on NVDA at") == true } && !user.sees("Undo"), "\(user.store.toldNotices.map(\.spoken))")
             let alerts = user.store.alertEngineState.rules.count
-            try await user.click("Undo")
+            await user.press("z", .command)
             #expect(await user.waits { user.store.alertEngineState.rules.count == alerts - 1 })
+            #expect(user.notes("NVDA").count == 1)
         }
     }
 
@@ -686,7 +683,7 @@ struct UsingTradeTests {
             #expect(review.sentence.hasPrefix(sentence) && review.sentence.hasSuffix("good till cancelled, regular hours (9:30 AM to 4:00 PM ET)"), "\(review.sentence)")
             #expect(await user.waits { !user.isReviewYoung })
             await user.press(.return)
-            #expect(await user.waits { user.describesWindow("Sent to IBKR: \(sentence)").contains("good till cancelled, regular hours") })
+            #expect(await user.waits { user.notes("Sent: Buy AAPL Straddle").contains { $0.text.contains("good till cancelled") } }, "\(user.store.toldNotices.map(\.spoken))")
             let order = try #require(user.store.liveOpenOrders.first { $0.isCombo })
             try await user.chooses("View", "Notifications")
             try await user.click(.named("Orders, ", in: NotificationCategoriesView.self))

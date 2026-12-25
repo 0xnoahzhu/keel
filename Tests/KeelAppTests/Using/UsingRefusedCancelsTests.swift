@@ -19,37 +19,37 @@ struct UsingRefusedCancelsTests {
         try await user.click(.named("Cancel Order", in: KeelConfirmationAlertView.self))
     }
 
-    @Test("A cancel refused at once: the note above the list says so, also in the smallest window")
+    @Test("A cancel refused at once: the bell says so, also in the smallest window")
     func refusedAtOnce() async throws {
         try await AppUser.opensKeel(width: 960, height: 600) { user in
             try await user.click("Orders 4")
             await user.broker.meetCancel(ofOrder: "o4", with: .refused(code: 161, reason: Self.reason))
             try await asksToCancel("META", user)
-            #expect(await user.waits { user.controller.bannerAndNoteBarView.noteBarView != nil })
-            let bar = try #require(user.controller.bannerAndNoteBarView.noteBarView)
-            #expect(bar.model.text.contains("META") && bar.model.text.hasSuffix("\(Self.reason) It is still working."))
-            await user.settle()
-            #expect(bar.frame.height >= bar.preferredHeight(forWidth: bar.frame.width) - 2, "The end of the sentence is what counts.")
+            #expect(await user.waits { user.capsule?.notice?.tone == .warning })
+            #expect(user.capsule?.notice?.spoken.contains("META") == true, "\(user.store.toldNotices.map(\.spoken))")
+            // The whole sentence stands at the bell, whose number counts it.
+            let entry = try #require(user.store.notificationEntries.first { ($0.item.title + $0.item.body).contains(Self.reason) })
+            #expect(entry.item.isUnread && (entry.item.title + entry.item.body).contains("META"))
             #expect(user.sees(.row("META", in: PortfolioTableView.self)))
         }
     }
 
-    @Test("Refused a second later, on another page: the note stands there too, and the notification says whose cancel it was")
+    @Test("Refused a second later, on another page: the bell says it there too, and the notification says whose cancel it was")
     func refusedLater() async throws {
         try await AppUser.opensKeel { user in
             try await user.click("Orders 4")
             await user.broker.meetCancel(ofOrder: "o3", with: .refusedLater(code: 10_148, reason: Self.reason))
             try await asksToCancel("AAPL", user)
             await user.settle()
-            #expect(user.controller.bannerAndNoteBarView.noteBarView == nil)
+            #expect(!user.store.toldNotices.contains { $0.isGrave })
             await user.store.navigate(to: .charts)
             await user.marketMovesOnce()
-            #expect(await user.waits { user.controller.bannerAndNoteBarView.noteBarView != nil })
+            #expect(await user.waits { user.capsule?.notice?.isGrave == true })
             #expect(user.store.notificationEntries.contains { $0.item.order?.news == .cancelRefused })
         }
     }
 
-    @Test("Cancel All with one that stays: one note names it")
+    @Test("Cancel All with one that stays: one word names it")
     func cancelAll() async throws {
         try await AppUser.opensKeel { user in
             try await user.click("Orders 4")
@@ -58,8 +58,8 @@ struct UsingRefusedCancelsTests {
             try await user.click(.named("Cancel All Orders", in: KeelConfirmationAlertView.self))
             await user.settle()
             await user.marketMovesOnce()
-            #expect(await user.waits { user.controller.bannerAndNoteBarView.noteBarView != nil })
-            let text = user.controller.bannerAndNoteBarView.noteBarView?.model.text ?? ""
+            #expect(await user.waits { user.store.toldNotices.contains { $0.isGrave } }, "\(user.store.toldNotices.map(\.spoken))")
+            let text = user.store.undoSnapshot.note(for: KeelStore.orderNotes)?.text ?? ""
             #expect(text.hasPrefix("Cancel All: 1 of 4 orders is still working: ") && text.contains("META"), "\(text)")
             #expect(user.store.liveOpenOrders.filter(\.status.isWorking).map(\.id) == ["o4"])
         }

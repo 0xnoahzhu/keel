@@ -147,7 +147,7 @@ struct UsingClosingAndTellingTests {
             #expect(await user.nowMisses("Change Price…"))
             await user.waits(.seconds(11))
             #expect(await user.nowSees("Change Price…"))
-            #expect(user.shows("has no stop until this order fills") && user.shows("It has not filled yet."))
+            #expect(user.store.notificationEntries.contains { $0.item.isUnread && $0.item.body.contains("has no stop until this order fills") })
             try await user.click("Change Price…")
             #expect(await user.waits { user.store.orderInChange?.id == order.id || user.store.openedReview()?.review.ticket?.modifiedOrder?.id == order.id })
         }
@@ -215,7 +215,7 @@ struct UsingClosingAndTellingTests {
         }
     }
 
-    @Test("14: Cancel All… asks once, names the orders, and a note says how many went")
+    @Test("14: Cancel All… asks once, names the orders, and the bell says how many went")
     func cancelAllAsksOnce() async throws {
         try await holdsManyThings { user in
             try await user.click("Orders 5")
@@ -225,7 +225,7 @@ struct UsingClosingAndTellingTests {
             let message = try #require(user.store.overlays.confirmationAlert?.message)
             #expect(message.contains("Buy limit 400.00 \u{00D7} 10 SPY") && message.contains("NVDA"), "\(message)")
             try await user.click(.named("Cancel All Orders", in: KeelConfirmationAlertView.self))
-            #expect(await user.waits { user.shows("Cancel All: \(count) orders cancelled.") })
+            #expect(await user.waits { !user.notes("\(count) orders cancelled").isEmpty }, "\(user.store.toldNotices.map(\.spoken))")
             #expect(user.store.overlays.confirmationAlert == nil && user.store.liveOpenOrders.allSatisfy { !$0.status.isWorking })
         }
     }

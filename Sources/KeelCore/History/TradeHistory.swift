@@ -11,7 +11,7 @@ public enum StatementProblem: Error, Sendable, Hashable {
     case notSaved
 }
 
-/// The line above the list, until the next change or until it is closed.
+/// What the last import or removal came to, until the next change.
 public enum TradeHistoryNote: Sendable, Hashable {
     case imported(StatementImportSummary, count: Int)
     case removed(period: ClosedRange<TradeDate>, undo: Int)
@@ -435,6 +435,7 @@ public final class TradeHistory {
             chosenAccount = statement.account == store.shownAccount ? nil : statement.account
             await load()
             note = .imported(summary, count: statement.trades.count)
+            store.tellOfStatement(self)
             store.historyChanged()
             return true
         }
@@ -468,6 +469,7 @@ public final class TradeHistory {
             try await source.removeStatement(id: statement.id, account: statement.account)
         }) else {
             note = .failed
+            store.tellOfStatement(self)
             return await load()
         }
         let isOwn = !shown.isSample, keys = removed.keys

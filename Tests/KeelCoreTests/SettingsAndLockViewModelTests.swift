@@ -70,7 +70,7 @@ struct SettingsAndLockViewModelTests {
                     if case .viewOnly(let isOn) = change {
                         // H02: it has a file of its own, and leaves no note with Undo.
                         await model.perform(change)
-                        #expect(store.gatewayChoice.isReadOnly == isOn && model.note == nil)
+                        #expect(store.gatewayChoice.isReadOnly == isOn && store.undoSnapshot.note(for: .settings) == nil)
                         await store.changeGateway(.viewOnly(!isOn))
                         continue
                     }
@@ -78,10 +78,10 @@ struct SettingsAndLockViewModelTests {
                     await model.perform(change)
                     #expect(written(store) != before, "\(place)")
                     #expect(!offeredChanges(of: model).contains { $0.change == change }, "\(place) does not show as chosen")
-                    let note = try #require(model.note, "\(place)")
+                    let note = try #require(store.undoSnapshot.note(for: .settings), "\(place)")
                     #expect(Support.isReadable(note.text), "\(place)")
-                    #expect(note.undoTitle != nil, "\(place)")
-                    await model.undoNote()
+                    #expect(note.canUndo, "\(place)")
+                    _ = await store.performUndo(entryId: store.undoSnapshot.note(for: .settings)?.undoEntryId)
                     #expect(written(store) == before, "\(place) is not taken back")
                     tried[pane, default: 0] += 1
                 }
@@ -200,8 +200,8 @@ struct SettingsAndLockViewModelTests {
                         if pane == .connection { continue }
                         await model.perform(change)
                         let note = try #require(store.undoSnapshot.note(for: .settings))
-                        Support.expectTranslated(model.note?.text ?? "", from: note.text, language)
-                        await model.undoNote()
+                        Support.expectTranslated(store.shownNote(for: .settings)?.text ?? "", from: note.text, language)
+                        _ = await store.performUndo(entryId: store.undoSnapshot.note(for: .settings)?.undoEntryId)
                     }
                 }
             }
@@ -254,8 +254,8 @@ struct SettingsAndLockViewModelTests {
             await model.dropStripChip()
             #expect(store.settings.marketStripSymbols == ["NDX", "RUT", "SPX", "VIX"])
             #expect(model.marketStrip.chips.first { $0.isTabStop }?.symbol == "SPX")
-            #expect(model.note?.text == "Market strip symbols: NDX RUT SPX VIX.")
-            await model.undoNote()
+            #expect(store.undoSnapshot.note(for: .settings)?.text == "Market strip symbols: NDX RUT SPX VIX.")
+            _ = await store.performUndo(entryId: store.undoSnapshot.note(for: .settings)?.undoEntryId)
             #expect(store.settings.marketStripSymbols == start)
 
             // Down to the second line.
@@ -294,8 +294,8 @@ struct SettingsAndLockViewModelTests {
             #expect(await model.handleStripKey(key(.delete), on: "VIX") == .focusChip("RUT"))
             #expect(await model.handleStripKey(key(.delete), on: "SPX") == .focusChip("NDX"))
             #expect(store.settings.marketStripSymbols == ["NDX", "RUT"])
-            await model.undoNote()
-            await model.undoNote()
+            _ = await store.performUndo(entryId: store.undoSnapshot.note(for: .settings)?.undoEntryId)
+            _ = await store.performUndo(entryId: store.undoSnapshot.note(for: .settings)?.undoEntryId)
             #expect(store.settings.marketStripSymbols == ["SPX", "NDX", "RUT", "VIX"])
             for symbol in ["SPX", "NDX", "RUT"] { await model.removeStripSymbol(symbol) }
             #expect(await model.handleStripKey(key(.delete), on: "VIX") == .focusAdd)
@@ -401,12 +401,12 @@ struct SettingsAndLockViewModelTests {
             #expect(await enter(.riskPerTrade, "1,250.50"))
             #expect(store.settings.riskPerTrade(in: .sample) == 1_250.5)
             #expect(model.fieldState(.riskPerTrade).text == "1,250.50")
-            #expect(model.note?.text == "Risk per trade (USD): 1,250.50.")
+            #expect(store.undoSnapshot.note(for: .settings)?.text == "Risk per trade (USD): 1,250.50.")
             for wrong in ["", "0", "-5", "abc", "5 USD"] {
                 #expect(await !enter(.riskPerTrade, wrong), "\(wrong)")
                 #expect(model.fieldState(.riskPerTrade).text == "1,250.50")
             }
-            await model.undoNote()
+            _ = await store.performUndo(entryId: store.undoSnapshot.note(for: .settings)?.undoEntryId)
             #expect(store.settings.riskPerTrade(in: .sample) == 500)
 
             #expect(await enter(.stopDistance, "1.50"))
@@ -419,7 +419,7 @@ struct SettingsAndLockViewModelTests {
             // N89: a number alone is dollars, and the field says so.
             #expect(await enter(.stopDistance, "3"))
             #expect(model.fieldState(.stopDistance).text == "$3")
-            #expect(model.note?.text == "Stop distance: $3.")
+            #expect(store.undoSnapshot.note(for: .settings)?.text == "Stop distance: $3.")
             #expect(store.settings.defaultBracketStopDistance == "3")
             #expect(await enter(.stopDistance, "$2.50"))
             #expect(store.settings.defaultBracketStopDistance == "2.50")
@@ -457,7 +457,7 @@ struct SettingsAndLockViewModelTests {
             #expect(model.pinForm?.message == "Incorrect PIN")
             #expect(await model.submitPIN(current: "123456", new: "abcdef", confirmation: "abcdef"))
             #expect(model.pinForm == nil)
-            #expect(model.note?.text == "PIN changed.")
+            #expect(store.undoSnapshot.note(for: .settings)?.text == "PIN changed.")
 
             #expect(await store.lockWorkspace())
             _ = await store.enterLockPINText("123456")
@@ -472,7 +472,7 @@ struct SettingsAndLockViewModelTests {
         try await Support.withStore(initialPIN: nil) { store in
             let model = SettingsViewModel(store: store)
             #expect(await !store.lockWorkspace())
-            #expect(model.note?.text == "Set a 6-character PIN in Settings \u{203A} Privacy and Security to lock Keel.")
+            #expect(store.undoSnapshot.note(for: .settings)?.text == "Set a 6-character PIN in Settings \u{203A} Privacy and Security to lock Keel.")
             model.choosePane(.privacyAndSecurity)
             await model.perform(.changePIN)
             #expect(model.pinForm?.title == "Set a PIN?")
@@ -597,8 +597,8 @@ struct SettingsAndLockViewModelTests {
             #expect(!list.isSearchOpen)
             #expect(await list.handleListKey(key(.delete)))
             #expect(list.rows.map(\.symbol) == ["AMD"], "removing needs no connection")
-            #expect(model.note?.text == "SPY removed from Lock Screen Stocks.")
-            await model.undoNote()
+            #expect(store.undoSnapshot.note(for: .settings)?.text == "SPY removed from Lock Screen Stocks.")
+            _ = await store.performUndo(entryId: store.undoSnapshot.note(for: .settings)?.undoEntryId)
             #expect(list.rows.map(\.symbol) == ["AMD", "SPY"])
 
             await store.setSimulatedConnection(up: true)
@@ -663,10 +663,10 @@ struct SettingsAndLockViewModelTests {
             for text in texts(of: model).filter({ $0.key != "gateway.signedIn value" }).values {
                 #expect(!text.lowercased().contains("demo") && !text.contains("\u{6F14}\u{793A}"), "\(text)")
             }
-            let undo = store.undoSnapshot.undoEntries.count, note = model.note
+            let undo = store.undoSnapshot.undoEntries.count, note = store.undoSnapshot.note(for: .settings)
             for change in [GatewayChange.host("gateway.example"), .port(4_001), .clientId(50)] {
                 #expect(await store.changeGateway(change))
-                #expect(model.note == note && store.undoSnapshot.undoEntries.count == undo)
+                #expect(store.undoSnapshot.note(for: .settings) == note && store.undoSnapshot.undoEntries.count == undo)
             }
             #expect(Array(rows(model).map(\.id).prefix(6)) == ids)
         }

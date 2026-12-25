@@ -188,7 +188,8 @@ extension KeelStore {
                 needsAction: true,
                 isUnread: true,
                 order: notice
-            )
+            ),
+            orderId: order.id
         )
         await sayLateEnd(of: order)
         return true
@@ -217,7 +218,7 @@ extension KeelStore {
         let isLast = !liveOpenOrders.contains { trading.stopsOfFailedClose[$0.id] != nil && $0.status.isWorking && $0.works(on: order.contract) }
         trading.review?.replacedOrderEnded(order.id, text: text, isLast: isLast)
         // Behind the sheet: it stands there when the sheet closes, whatever else the page had to say before.
-        await undoStack.postNote(in: Self.orderNotes, text: text, kind: isUnprotected ? .warning : .info)
+        await undoStack.postNote(in: Self.orderNotes, text: text, kind: isUnprotected ? .warning : .info, atBell: .already)
         await refreshTradingNotes()
     }
 }

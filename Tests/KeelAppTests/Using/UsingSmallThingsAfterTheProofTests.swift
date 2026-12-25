@@ -32,7 +32,7 @@ struct UsingSmallThingsAfterTheProofTests {
         }
     }
 
-    @Test("PRF-loose-8: the note with Undo in Settings moves no switch under the pointer")
+    @Test("PRF-loose-8, A124: a change in Settings says nothing and moves no switch under the pointer")
     func noteInSettingsMovesNothing() async throws {
         try await AppUser.opensKeel { user in
             user.store.openSettings(pane: .general)
@@ -42,8 +42,8 @@ struct UsingSmallThingsAfterTheProofTests {
             let toggle = try #require(root.firstSubview(KeelSwitch.self))
             let place = toggle.convert(toggle.bounds, to: nil), wasOn = toggle.isOn
             try await user.click(.view(toggle))
-            #expect(await user.waits { root.firstSubview(KeelNoteBarView.self) != nil })
             await user.settle()
+            #expect(root.firstSubview(KeelQuietLineView.self) == nil && user.capsule?.notice?.stays != false)
             let now = try #require(root.firstSubview(KeelSwitch.self))
             #expect(now.isOn != wasOn && now.convert(now.bounds, to: nil) == place, "the second click meets the same switch")
         }
@@ -63,24 +63,6 @@ struct UsingSmallThingsAfterTheProofTests {
         try await AppUser.opensKeel(settings: KeelSettings(language: .simplifiedChinese)) { user in
             let rows = user.controller.portfolioPageViewController.viewModel.positionsTab.rows.filter { $0.isChildOfMultiRowGroup && $0.kind == .position }
             #expect(rows.allSatisfy { $0.symbolTitle.hasPrefix($0.underlyingSymbol) }, "\(rows.map(\.symbolTitle))")
-        }
-    }
-
-    @Test("PRF-loose-8: the last row of a page of Settings can be scrolled free of the note")
-    func lastRowIsFree() async throws {
-        try await AppUser.opensKeel { user in
-            user.store.openSettings(pane: .general)
-            let window = try #require(await user.opensWindow("settings"))
-            await user.turns(to: window)
-            let root = try #require(window.contentView)
-            try await user.click(.view(try #require(root.firstSubview(KeelSwitch.self))))
-            #expect(await user.waits { root.firstSubview(KeelNoteBarView.self) != nil })
-            let note = try #require(root.firstSubview(KeelNoteBarView.self))
-            let page = try #require(root.firstSubview(KeelSwitch.self)?.enclosingScrollView), document = try #require(page.documentView)
-            document.scroll(CGPoint(x: 0, y: document.bounds.height))
-            await user.settle()
-            let last = try #require(document.subviews.filter { !$0.isHidden }.map { $0.convert($0.bounds, to: nil).minY }.min())
-            #expect(last >= note.convert(note.bounds, to: nil).maxY, "no row lies under the note")
         }
     }
 

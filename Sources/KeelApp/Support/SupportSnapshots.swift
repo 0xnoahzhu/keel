@@ -12,7 +12,6 @@ public enum SupportSnapshots {
         },
         SnapshotCase(name: "i18n-zh-hans-portfolio") { ctx in
             try await ctx.store.setLanguage(.simplifiedChinese)
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.orders)
             ctx.store.setSelection(nil)
         },
@@ -23,7 +22,6 @@ public enum SupportSnapshots {
         },
         // Most kinds of surface at once: table, chart, panel, popover, chips and buttons.
         SnapshotCase(name: "consistency-light-dark-audit") { ctx in
-            ctx.windowController.portfolioPageViewController.isQuickLookHintVisible = false
             ctx.store.selectPortfolioTab(.positions)
             ctx.store.setSelection(.position(id: "NVDA"))
             ctx.store.openPeek()

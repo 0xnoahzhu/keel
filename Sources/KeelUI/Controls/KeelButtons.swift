@@ -1070,7 +1070,10 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
     }
 
     public var items: [KeelGlassCapsuleItem] {
-        didSet { syncButtons() }
+        didSet {
+            guard items != oldValue else { return }
+            syncButtons()
+        }
     }
 
     public var prominence: Prominence {

@@ -201,7 +201,7 @@ struct UsingOrdersTests {
             await user.waits(.seconds(2))
             try await user.ticksAllWarnings()
             try await user.click(user.button("Confirm"))
-            #expect(await user.nowSees("Sent to IBKR: Sell 100 QQQ") || user.sees(.named("Sell 100 QQQ")))
+            #expect(await user.waits { !user.notes("Sent: Sell 100 QQQ").isEmpty }, "\(user.store.toldNotices.map(\.spoken))")
             #expect(!user.sees("A closing order for QQQ is already working."))
             #expect(user.store.trading.sentNote?.sentence.hasPrefix("Sell 100 QQQ") == true)
         }
@@ -221,36 +221,17 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("O14: Undo of a note takes it away, the cross too, and it does not stand in the window of another symbol")
-    func notesOfTheDraft() async throws {
+    @Test("O14, A124: Clear says nothing and offers nothing, and Undo of the menu Edit brings the draft back")
+    func clearedDraft() async throws {
         try await AppUser.opensKeel { user in
-            let note = Spot.named("Cleared the", in: OrderFormView.self)
             try await user.opensOrder(.init(.sell, 50, "AAPL", limit: 240))
             #expect(await user.nowSees("Sell AAPL"))
             try await user.click(user.button("Clear"))
-            #expect(await user.nowSees(note))
-            #expect(user.draft?.limitPrice != 240)
-            try await user.click(user.button("Undo"))
-            #expect(await user.nowMisses(note))
-            #expect(user.draft?.limitPrice == 240)
-            #expect(user.draft?.quantity == 50)
-
-            try await user.click(user.button("Clear"))
-            #expect(await user.nowSees(note))
-            try await user.click("Close this panel")
-            #expect(await user.nowMisses("Sell AAPL"))
-            try await user.click(.row("NVDA", in: PortfolioTableView.self))
-            await user.press("b")
-            #expect(await user.nowSees("Buy NVDA"))
-            #expect(!user.sees(note))
-            try await user.click("Close this panel")
-            #expect(await user.nowMisses("Buy NVDA"))
-            try await user.opensOrder(.init(.sell, 50, "AAPL", limit: 240))
-            #expect(await user.nowSees("Sell AAPL"))
-            try await user.click(user.button("Clear"))
-            #expect(await user.nowSees(note))
-            try await user.click(.named("Dismiss", in: OrderFormView.self))
-            #expect(await user.nowMisses(note))
+            #expect(await user.waits { user.draft?.limitPrice != 240 })
+            #expect(!user.sees(.named("Cleared the", in: OrderFormView.self)) && !user.sees("Undo") && user.notes("Cleared").isEmpty)
+            #expect(user.store.undoSnapshot.topUndo?.area == KeelStore.draftNotes)
+            #expect(await user.store.performUndo())
+            #expect(await user.waits { user.draft?.limitPrice == 240 && user.draft?.quantity == 50 })
         }
     }
 
@@ -1012,14 +993,15 @@ struct UsingOrdersTests {
         }
     }
 
-    @Test("N70: the note about a replaced draft goes with its window")
+    @Test("N70: nothing speaks about a replaced draft, in its window and after it")
     func noteGoesWithItsWindow() async throws {
         try await AppUser.opensKeel { user in
             try await user.opensOrder(.init(.sell, 5, "MSFT", limit: 470))
             #expect(await user.nowSees("Sell MSFT"))
             await user.press(.escape)
             try await user.opensOrder(.init(.buy, 10, "MSFT", limit: 440))
-            #expect(await user.nowSees("Discarded the MSFT draft."))
+            #expect(await user.waits { user.draft?.limitPrice == 440 })
+            #expect(!user.sees("Discarded the MSFT draft.") && user.notes("draft").isEmpty)
             try await user.reviewsAndConfirms()
             #expect(await user.nowMisses(.kind(OrderReviewView.self)))
             try await user.opensOrder(.init(.sell, 5, "MSFT", limit: 470))

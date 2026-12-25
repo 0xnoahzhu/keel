@@ -45,10 +45,6 @@ struct PortfolioPageTests {
         #expect(collapsedH < expandedH)
         pvc.accountSummaryView.onToggleDetailsExpanded?(true)
 
-        #expect(pvc.isQuickLookHintVisible == true)
-        pvc.accountSummaryView.onDismissQuickLookHint?()
-        #expect(pvc.isQuickLookHintVisible == false)
-
         // Docked Peek narrows PortfolioPageViewController and wraps the 6 hero tiles cleanly into 3 columns
         _ = await store.dispatchCommand(.quickLook)
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
@@ -109,7 +105,6 @@ struct PortfolioPageTests {
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
 
         let pvc = winCtrl.portfolioPageViewController
-        pvc.isQuickLookHintVisible = false
         winCtrl.workspaceRootView.layoutSubtreeIfNeeded()
 
         // Genuine AppKit NSTableViews back all 4 Portfolio tabs

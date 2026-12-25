@@ -393,10 +393,9 @@ struct AlertAndNotificationsViewModelTests {
             #expect(added.note == "Take-profit line")
             #expect(added.chartLevelPrice == 192)
 
-            let notes = NotificationsViewModel(store: store)
-            let note = try #require(notes.note(for: .alerts))
+            let note = try #require(store.undoSnapshot.note(for: .alerts))
             #expect(note.text == "Alert added: NVDA rises above 192.00.")
-            #expect(note.undoTitle == "Undo")
+            #expect(note.canUndo)
             #expect(await store.performUndo(entryId: note.undoEntryId))
             #expect(store.alertEngineState.rules == before)
             #expect(await store.performRedo())
@@ -414,7 +413,7 @@ struct AlertAndNotificationsViewModelTests {
             #expect(await editor.save())
             #expect(store.alertEngineState.rules.count == before.count + 1)
             #expect(store.alertEngineState.rules.last?.summaryText == "NVDA rises above 195.25")
-            #expect(notes.note(for: .alerts)?.text == "Alert changed: NVDA rises above 195.25.")
+            #expect(store.undoSnapshot.note(for: .alerts)?.text == "Alert changed: NVDA rises above 195.25.")
 
             try await store.deleteAlert(id: before[0].id)
             #expect(!store.alertEngineState.rules.contains { $0.id == before[0].id })
@@ -931,7 +930,7 @@ struct AlertAndNotificationsViewModelTests {
             #expect(moved.summaryText == "NVDA rises above 188.50")
             #expect(moved.isEnabled)
             #expect(moved.note == "Add here")
-            #expect(model.note(for: .alerts)?.text == "Alert moved: NVDA rises above 188.50.")
+            #expect(store.undoSnapshot.note(for: .alerts)?.text == "Alert moved: NVDA rises above 188.50.")
             #expect(await store.performUndo())
             #expect(store.alertEngineState.rules.first { $0.id == id }?.summaryText == "NVDA rises above 185.00")
 
@@ -1012,7 +1011,7 @@ struct AlertAndNotificationsViewModelTests {
             #expect(handled.title == "I\u{2019}ve Handled It")
             await model.perform(handled.command, on: "n1")
             #expect(model.pageGroups.flatMap(\.rows).map(\.id) == ["n2"])
-            #expect(model.note(for: .notifications)?.text == "Marked as handled.")
+            #expect(store.undoSnapshot.note(for: .notifications)?.text == "Marked as handled.")
             #expect(model.bell.tooltip == "Show notifications (2 unread, one needs action)")
             model.chooseCategory(.all)
             #expect(model.pageGroups.flatMap(\.rows).count == 10)
@@ -1031,7 +1030,7 @@ struct AlertAndNotificationsViewModelTests {
             await model.delete("n8")
             #expect(model.shownId == "n5", "at the end of the list, the one before")
             #expect(store.liveExecutions.count == fills)
-            #expect(model.note(for: .notifications)?.text == "Notification dismissed.")
+            #expect(store.undoSnapshot.note(for: .notifications)?.text == "Notification dismissed.")
             #expect(await store.performUndo())
             #expect(await store.performUndo())
             #expect(model.pageGroups.flatMap(\.rows).map(\.id) == ["n5", "n6", "n8"])
@@ -1299,7 +1298,7 @@ struct AlertAndNotificationsViewModelTests {
 
             await model.perform(.delete, onAlert: "a2")
             #expect(model.alertRows.map(\.id) == ["a1", "a3"])
-            #expect(model.note(for: .alerts)?.text == "Alert deleted: AAPL falls below 215.00.")
+            #expect(store.undoSnapshot.note(for: .alerts)?.text == "Alert deleted: AAPL falls below 215.00.")
             #expect(await store.performUndo())
             #expect(model.alertRows.map(\.id) == ["a1", "a2", "a3"])
 

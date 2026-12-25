@@ -139,7 +139,7 @@ struct UsingAlertsTests {
         }
     }
 
-    @Test("A23: after Add Alert its note stands once, also with the bell open on Alerts")
+    @Test("A23: after Add Alert it is told once, also with the bell open on Alerts")
     func alertNoteStandsOnce() async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
@@ -644,35 +644,21 @@ struct UsingAlertsTests {
         }
     }
 
-    @Test("PRF-alerts-15: Portfolio says that an alert was added, for a minute or until the person goes to another page, and Undo works there")
-    func noteOnPortfolio() async throws {
+    @Test("PRF-alerts-15, A124: Portfolio says that an alert was added for some seconds, and Command-Z takes it back")
+    func alertAddedOnPortfolio() async throws {
         try await AppUser.opensKeel { user in
-            @MainActor func adds() async throws {
-                try await user.chooses("View", "Portfolio")
-                let before = user.store.alertEngineState.rules.count
-                await user.press("a", [.command, .option])
-                #expect(await user.nowSees(.kind(AlertFormView.self)))
-                await user.press(.return)
-                #expect(await user.waits { user.store.alertEngineState.rules.count == before + 1 })
-            }
-            let note = Spot.named("Alert added: ", in: BannerAndNoteBarView.self)
             let before = user.store.alertEngineState.rules.count
-            try await adds()
-            #expect(await user.nowSees(note))
-            try await user.click(.named("Undo", in: BannerAndNoteBarView.self))
-            #expect(await user.waits { user.store.alertEngineState.rules.count == before })
-
-            try await adds()
-            #expect(await user.nowSees(note))
-            await user.waits(.seconds(61))
-            #expect(await user.nowMisses(note))
-
-            try await adds()
-            #expect(await user.nowSees(note))
-            try await user.chooses("View", "Notifications")
-            #expect(await user.waits { user.store.undoSnapshot.note(for: .alerts) == nil })
             try await user.chooses("View", "Portfolio")
-            #expect(await user.nowMisses(note))
+            await user.press("a", [.command, .option])
+            #expect(await user.nowSees(.kind(AlertFormView.self)))
+            await user.press(.return)
+            #expect(await user.waits { user.store.alertEngineState.rules.count == before + 1 })
+            #expect(await user.waits { user.capsule?.notice?.title == "Alert added" })
+            await user.waits(.seconds(12))
+            #expect(await user.waits { user.capsule == nil })
+            await user.press("z", .command)
+            #expect(await user.waits { user.store.alertEngineState.rules.count == before })
+            #expect(user.notes("Alert added").count == 1)
         }
     }
 

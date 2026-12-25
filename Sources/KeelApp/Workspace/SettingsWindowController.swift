@@ -171,7 +171,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
                 return
             }
             sidebarView.theme = theme
-            noteBarView?.theme = theme
             formDocumentView.applyKeelTheme(theme)
             searchPopoverView?.theme = theme
             searchPopoverContent?.theme = theme
@@ -188,7 +187,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     private let scrollView = KeelScrollView()
     private let formDocumentView = KeelFlippedView()
 
-    private var noteBarView: KeelNoteBarView?
     private(set) var marketStripReorderView: MarketStripReorderView?
     private(set) var lockScreenStocksView: LockScreenStocksView?
     private(set) var changePinSheet: ChangePinSheet?
@@ -288,44 +286,6 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
         setAccessibilityLabel(viewModel.title)
         sidebarView.panes = viewModel.panes
         sidebarView.setAccessibilityLabel(viewModel.store.localizer.string("window.settings"))
-
-        // 1. Sync inline Undo note bar
-        if let note = viewModel.note {
-            let model = KeelNoteBarModel(
-                text: note.text,
-                tone: .neutral,
-                undoTitle: note.undoTitle,
-                dismissAccessibilityLabel: viewModel.store.phraseBook.dismiss
-            )
-            if let existing = noteBarView {
-                existing.model = model
-                existing.theme = theme
-            } else {
-                let bar = KeelNoteBarView(
-                    model: model,
-                    theme: theme,
-                    onUndo: { [weak self] in
-                        guard let self else { return }
-                        self.onUserActivity?()
-                        Task { @MainActor in
-                            await self.viewModel.undoNote()
-                        }
-                    },
-                    onDismiss: { [weak self] in
-                        guard let self else { return }
-                        self.onUserActivity?()
-                        Task { @MainActor in
-                            await self.viewModel.store.dismissInlineNote(in: .settings)
-                        }
-                    }
-                )
-                addSubview(bar, positioned: .above, relativeTo: scrollView)
-                noteBarView = bar
-            }
-        } else {
-            noteBarView?.removeFromSuperview()
-            noteBarView = nil
-        }
 
         // 2. Rebuild active pane sections & restore scroll position before placing overlays
         let paneChanged = (renderedPane != viewModel.pane)
@@ -652,9 +612,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
         sidebarView.frame = CGRect(x: 1, y: 1, width: sidebarW - 1, height: rect.height - 2)
 
-        // The note lies over the foot of the page: a switch never moves away under the pointer when it comes or goes (A111).
         let contentY: CGFloat = 42
-        noteBarView?.frame = CGRect(x: mainX + 20, y: rect.height - 38, width: max(0, mainW - 40), height: 28)
 
         scrollView.frame = CGRect(
             x: mainX,

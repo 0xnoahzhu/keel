@@ -31,7 +31,7 @@ public struct SentOrderNote: Sendable, Hashable {
     private var tally: OrderTally?
 
     /// Its price is that of an option contract.
-    private var isOption = false
+    private(set) var isOption = false
 
     public init(orderId: String, sentence: String) {
         self.orderId = orderId
@@ -204,7 +204,7 @@ extension KeelStore {
 
     func post(_ note: SentOrderNote) async {
         trading.sentNotesOnTheirWay += 1
-        await undoStack.postNote(in: Self.orderNotes, text: note.text(localizer), kind: note.kind)
+        await undoStack.postNote(in: Self.orderNotes, text: note.text(localizer), kind: note.kind, atBell: .already)
         await refreshTradingNotes()
         trading.sentNotesOnTheirWay -= 1
     }

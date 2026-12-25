@@ -652,6 +652,7 @@ extension KeelStore {
             await log.attempt("keep a notification") {
                 try await notificationStore.append(entry, of: account.map(DataOwner.account) ?? .everyone, asOf: clock.now)
             }
+            if account == nil || account == shownAccount { tellOfEntry(entry, orderId: nil, isKept: true) }
         }
         await refreshNotificationsAndUndoState()
         tradingDidChange()

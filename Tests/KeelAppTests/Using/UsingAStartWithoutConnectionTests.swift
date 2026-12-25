@@ -30,8 +30,8 @@ struct UsingAStartWithoutConnectionTests {
     @Test("Nobody listens: every page stands, says so once, and shows no price and no sum that nobody sent; it fills when the Gateway comes")
     func refused() async throws {
         try await AppUser.opensKeel(gateway: .refuses(.notConnected)) { user in
-            #expect(await user.nowSees("Not connected."))
-            #expect(texts(user).contains { $0.contains("IB Gateway does not answer.") })
+            #expect(await user.waits { user.capsule?.notice?.title == "Not connected" })
+            #expect(user.capsule?.notice?.text == "IB Gateway does not answer", "\(user.capsule?.notice?.text ?? "")")
             #expect(!texts(user).contains { $0.contains("PAPER") || $0.contains("LIVE") }, "Nobody has named an account.")
             for command in [CommandId.portfolio, .trade, .charts, .notifications] {
                 await goes(user, to: command)
@@ -101,18 +101,18 @@ struct UsingAStartWithoutConnectionTests {
     @Test("IBKR's servers away: the line says it, with nothing to press but Settings, and a narrow window has the whole sentence as a tooltip (A99)")
     func serversAway() async throws {
         try await AppUser.opensKeel(gateway: .refuses(KeelStore.serversAway)) { user in
-            #expect(await user.nowSees("Not connected."))
-            let banner = try #require(user.sight.views(of: KeelBannerView.self).first as? KeelBannerView)
-            guard case .lost(_, _, _, let body, let more, let button, _) = banner.state else {
+            #expect(await user.waits { user.capsule?.notice?.title == "Not connected" })
+            guard case .lost(_, _, _, let body, let more, let button, _)? = user.store.connectionBanner else {
                 Issue.record("another line")
                 return
             }
             #expect(!body.isEmpty && more == "It comes back by itself." && button.isEmpty)
-            #expect(user.sight.views(of: KeelButton.self, in: banner).compactMap { ($0 as? KeelButton)?.title } == ["Connection Settings\u{2026}"])
+            let capsule = try #require(user.capsule)
+            #expect(capsule.notice?.act == nil && user.sight.views(of: KeelButton.self, in: capsule).isEmpty)
             user.window.setContentSize(NSSize(width: 960, height: 640))
             await user.settle()
-            #expect(banner.toolTip == "Not connected. \(body) It comes back by itself.")
-            try await user.click(user.button("Connection Settings\u{2026}"))
+            #expect(!user.place(of: capsule).intersects(user.place(of: user.bar.searchField)))
+            try await user.click(.view(capsule))
             #expect(await user.opensWindow("settings") != nil)
         }
     }
@@ -120,7 +120,7 @@ struct UsingAStartWithoutConnectionTests {
     @Test("While IB Gateway is silent the window is there, and Settings can be used")
     func silent() async throws {
         try await AppUser.opensKeel(gateway: .silent) { user in
-            #expect(await user.waits { texts(user).contains { $0.contains("Keel is connecting to IB Gateway.") } })
+            #expect(await user.waits { user.capsule?.notice?.spoken == "Connecting. to IB Gateway" }, "\(user.capsule?.notice?.spoken ?? "")")
             user.store.openSettings(pane: .connection)
             await user.turns(to: try #require(await user.opensWindow("settings")))
             await user.settle()

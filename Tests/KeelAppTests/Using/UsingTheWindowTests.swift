@@ -241,11 +241,10 @@ struct UsingTheWindowTests {
 
     // MARK: Lists
 
-    @Test("S6: Remove from List in the menu of a row leaves the note with Undo that the Delete key leaves")
+    @Test("S6: Remove from List in the menu of a row does what the Delete key does, says nothing, and Command-Z takes it back")
     func removeByMenuCanBeUndone() async throws {
         try await AppUser.opensKeel { user in
             let list = try #require(user.store.watchlists.first { $0.id == user.store.selectedWatchlistId })
-            var notes: [String] = []
             for way in ["menu", "key"] {
                 if way == "menu" {
                     try await user.rightClick(.row("META", in: ListPaneView.self))
@@ -255,45 +254,25 @@ struct UsingTheWindowTests {
                     await user.press(.delete)
                 }
                 #expect(await user.nowMisses(.row("META", in: ListPaneView.self)), "\(way)")
-                notes.append(try #require(user.notes("META").first, "\(way)").model.text)
-                try await user.click(.named("Undo", in: ListPaneView.self))
+                #expect(user.notes("META").isEmpty && !user.sees("Undo"), "\(way)")
+                await user.press("z", .command)
                 #expect(await user.nowSees(.row("META", in: ListPaneView.self)), "\(way)")
                 #expect(user.store.watchlists.first { $0.id == list.id }?.symbols == list.symbols, "\(way)")
             }
-            #expect(notes[0] == notes[1])
         }
     }
 
-    @Test("S6: Undo in the note takes back the change that the note tells about, also when another note stood there before")
-    func undoOfSecondNote() async throws {
+    @Test("S6: Command-Z takes back the last of two removals")
+    func undoOfSecondRemoval() async throws {
         try await AppUser.opensKeel { user in
             for symbol in ["META", "TSLA"] {
                 try await user.rightClick(.row(symbol, in: ListPaneView.self))
                 try await user.click(.row("Remove from List"))
-                #expect(await user.waits { !user.notes(symbol).isEmpty })
+                #expect(await user.nowMisses(.row(symbol, in: ListPaneView.self)))
             }
-            try await user.click(.named("Undo", in: ListPaneView.self))
+            await user.press("z", .command)
             #expect(await user.nowSees(.row("TSLA", in: ListPaneView.self)))
             #expect(!user.sees(.row("META", in: ListPaneView.self)))
-        }
-    }
-
-    @Test("S27: a note in the sidebar can be read in full")
-    func noteInSidebarIsWhole() async throws {
-        try await AppUser.opensKeel { user in
-            try await user.rightClick(.row("META", in: ListPaneView.self))
-            try await user.click(.row("Remove from List"))
-            #expect(await user.waits { !user.notes("META").isEmpty })
-            let bar = try #require(user.notes("META").first)
-            let picture = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
-            DrawnTextRecorder.start()
-            bar.cacheDisplay(in: bar.bounds, to: picture)
-            let text = try #require(DrawnTextRecorder.stop().first { $0.text == bar.model.text })
-            // In one line when it fits there, else in as many as it needs.
-            #expect(text.isWrapped || text.neededSize.width <= text.availableSize.width)
-            #expect(text.neededSize.height <= text.availableSize.height + 0.5)
-            let rows = try await user.frame(of: .row("NVDA", in: ListPaneView.self))
-            #expect(try await user.frame(of: .view(bar)).maxY <= rows.minY)
         }
     }
 

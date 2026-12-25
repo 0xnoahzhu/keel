@@ -99,37 +99,6 @@ public final class AlertsCoordinator {
         follow(await notifications.perform(command, on: id))
     }
 
-    // MARK: Undo
-
-    /// The note that a change in `area` left, ready for the note bar of `place`, or `nil`.
-    func noteModel(for area: UndoArea, in place: InlineNotePlace) -> (note: InlineNoteText, model: KeelNoteBarModel)? {
-        guard let note = notifications.note(for: area, in: place) else { return nil }
-        let tone: KeelNoteTone
-        switch store.undoSnapshot.note(for: area)?.kind {
-        case .warning: tone = .warning
-        case .error: tone = .error
-        case .info, nil: tone = .neutral
-        }
-        return (note, KeelNoteBarModel(
-            text: note.text,
-            tone: tone,
-            undoTitle: note.undoTitle,
-            dismissAccessibilityLabel: store.accessibilityLabels.dismissButtonLabel()
-        ))
-    }
-
-    func undo(_ note: InlineNoteText) {
-        Task { @MainActor [store] in
-            _ = await store.performUndo(entryId: note.undoEntryId)
-        }
-    }
-
-    func dismiss(_ note: InlineNoteText) {
-        Task { @MainActor [store] in
-            await store.dismissInlineNote(in: note.area)
-        }
-    }
-
     // MARK: Menus
 
     func openMenu(for notificationId: String, at point: CGPoint, in view: NSView) {

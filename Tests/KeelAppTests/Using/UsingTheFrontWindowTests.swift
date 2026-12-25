@@ -332,25 +332,24 @@ struct UsingTheFrontWindowTests {
         }
     }
 
-    @Test("A long note in the bell, on Charts and in the column chooser is read to its end", arguments: LongNote.all)
-    func readsLongNotes(_ place: LongNote) async throws {
+    @Test("A long line in the bell and in Manage Lists is read to its end, and goes by itself", arguments: LongLine.all)
+    func readsLongLines(_ place: LongLine) async throws {
         try await AppUser.opensKeel(width: 960, height: 600) { user in
             try await place.open(user)
             let text = String(repeating: "A sentence that is longer than the room beside its buttons. ", count: 5)
             await user.store.undoStack.postNote(in: place.area, text: text, kind: .warning)
             await user.store.refreshT16UndoAndWatchlists()
-            let found = try await user.finds(.kind(place.container)).view
-            // On Charts the note lies beside the tabs of the sets, on the page.
-            let container = try #require(place.area == .lists ? found.superview : found)
-            #expect(await user.waits { (container.firstSubview(KeelNoteBarView.self)?.bounds.height ?? 0) > 0 })
-            let bar = try #require(container.firstSubview(KeelNoteBarView.self))
-            #expect(bar.preferredHeight(forWidth: bar.bounds.width) > bar.intrinsicContentSize.height)
-            #expect(bar.bounds.height >= bar.preferredHeight(forWidth: bar.bounds.width))
-            #expect(container.bounds.contains(container.convert(bar.bounds, from: bar)))
+            let container = try await user.finds(.kind(place.container)).view
+            #expect(await user.waits { (container.firstSubview(KeelQuietLineView.self)?.bounds.height ?? 0) > 0 })
+            let line = try #require(container.firstSubview(KeelQuietLineView.self))
+            #expect(line.bounds.height > 20 && line.bounds.height >= line.preferredHeight(forWidth: line.bounds.width) - 0.5, "\(line.bounds)")
+            #expect(container.bounds.contains(container.convert(line.bounds, from: line)))
+            await user.waits(.seconds(10))
+            #expect(await user.waits { container.firstSubview(KeelQuietLineView.self)?.isHidden != false })
         }
     }
 
-    struct LongNote: Sendable, CustomTestStringConvertible {
+    struct LongLine: Sendable, CustomTestStringConvertible {
         let name: String
         let area: UndoArea
         let container: NSView.Type
@@ -362,11 +361,9 @@ struct UsingTheFrontWindowTests {
             .init(name: "Bell", area: .notifications, container: BellPopoverBodyView.self) { user in
                 user.store.togglePopover("notifications.bell")
             },
-            .init(name: "Charts", area: .lists, container: ChartsSetTabsView.self) { user in
-                await user.press("3", .command)
-                try await user.chooses("View", "Hide Sidebar")
-            },
-            .init(name: "Column chooser", area: .columns, container: ColumnChooserPopover.self) { try await $0.click("Columns…") }
+            .init(name: "Manage Lists", area: .lists, container: ManageListsSheet.self) { user in
+                user.store.openSheet("watchlist.lists")
+            }
         ]
     }
 

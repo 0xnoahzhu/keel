@@ -113,7 +113,6 @@ struct PeekPanelAppTests {
         try await store.start()
 
         let winCtrl = MainWindowController(store: store, createLiveWindow: false)
-        winCtrl.portfolioPageViewController.isQuickLookHintVisible = false
         winCtrl.workspaceRootView.frame = CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
         store.openPeek()
 
