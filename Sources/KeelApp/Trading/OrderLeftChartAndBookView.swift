@@ -691,12 +691,16 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         super.layout()
         let w = bounds.width
         let h = bounds.height
-        let contentW = max(0, w - 0.5)
-        scrollView.frame = CGRect(x: 0, y: 0, width: contentW, height: h)
+        scrollView.frame = CGRect(x: 0, y: 0, width: max(0, w - 0.5), height: h)
+        // With `Show scroll bars: Always` the bar takes a strip of the view, and nothing lies under it.
+        scrollView.fitDocument { width in
+            let blocks = resolvedBlockHeights(forWidth: width)
+            return blocks.chart + blocks.lower
+        }
+        let contentW = scrollView.contentSize.width
         let blocks = resolvedBlockHeights(forWidth: contentW)
         let chartBlockH = blocks.chart
         let totalH = max(h, chartBlockH + blocks.lower)
-        documentView.frame = CGRect(x: 0, y: 0, width: contentW, height: totalH)
         documentView.dividerY = chartBlockH
         documentView.fillsLowerBookBackground = !isShowingOptionQuote
 

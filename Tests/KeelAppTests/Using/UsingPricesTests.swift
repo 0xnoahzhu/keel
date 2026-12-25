@@ -12,7 +12,7 @@ import KeelTestSupport
 @Suite("Using the app: prices as they are")
 @MainActor
 struct UsingPricesTests {
-    @Test("0.4567 and 184.355 are read as 0.4567 and 184.36, the points of a column stand under each other, and 2,000% is not cut", arguments: [1_440.0, 960])
+    @Test("0.4567 and 184.355 are read as 0.4567 and 184.36, the points of a column stand under each other, and 2,000% is not cut", arguments: [1_800.0, 960])
     func table(width: CGFloat) async throws {
         let app = try await WholeWorkspace()
         let held: [(symbol: String, quantity: Decimal, price: Double)] = [

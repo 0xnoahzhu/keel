@@ -72,8 +72,8 @@ struct UsingSmallThingsTests {
                 try await types(typed)
                 #expect(await user.waits { user.drawnTexts().contains { $0.text.contains(words) } }, "\(typed): \(user.drawnTexts().map(\.text).filter { $0.lowercased().contains("price") || $0.contains("abc") })")
                 #expect(!user.drawnTexts().contains { $0.text.contains("171.37") }, "\(typed): \(user.drawnTexts().map(\.text).filter { $0.contains("171.37") })")
-                // Under the field and in the corner of the chart.
-                #expect(user.drawnTexts().filter { $0.text.contains(words) }.count == 2, "\(typed): \(user.drawnTexts().map(\.text).filter { $0.contains(words) })")
+                // Under the field, at the foot beside Review, and in the corner of the chart.
+                #expect(user.drawnTexts().filter { $0.text.contains(words) }.count == 3, "\(typed): \(user.drawnTexts().map(\.text).filter { $0.contains(words) })")
             }
             try await types("171.37")
             #expect(await user.waits { user.drawnTexts().contains { $0.text.contains("Buy limit 171.37") } })

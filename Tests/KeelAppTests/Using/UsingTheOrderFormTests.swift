@@ -50,8 +50,10 @@ struct UsingTheOrderFormTests {
             await user.press("b")
             let field = try await user.frame(of: .named("Quantity", in: OrderFormView.self))
             let before = try #require(user.draft?.quantity)
-            // The buttons stand 6 after the field, 20 wide and 2 apart.
-            let plus = Spot.at(field.maxX + 6 + 20 + 2 + 10, field.midY), minus = Spot.at(field.maxX + 6 + 10, field.midY)
+            // One capsule after the field: its first half takes away, its second one adds.
+            let capsules = user.sight.views(of: OrderStepCapsuleView.self).map { user.place(of: $0) }
+            let capsule = try #require(capsules.first { abs($0.midY - field.midY) < 2 && $0.minX > field.midX })
+            let plus = Spot.at(capsule.minX + capsule.width * 0.75, capsule.midY), minus = Spot.at(capsule.minX + capsule.width * 0.25, capsule.midY)
             try await user.click(plus)
             let after = try #require(user.draft?.quantity)
             #expect(after > before)

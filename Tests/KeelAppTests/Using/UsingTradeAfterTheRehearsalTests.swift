@@ -224,7 +224,15 @@ struct UsingTradeAfterTheRehearsalTests {
             await user.settle()
             let index = try #require(table.portfolioViewModel.positionsTab.rows.firstIndex { $0.isSelected })
             let end = table.positionHeaderRect(for: .unrealized)?.maxX ?? 0
-            for button in table.shownActionRects(ofRow: index).buttons { #expect(button.minX >= end - 0.5, "\(button) \(end)") }
+            // Behind the numbers, or in a line of their own under them: then the row is taller by that line (`A150`).
+            let others = table.portfolioViewModel.positionsTab.rows.indices.filter { $0 != index }.map { table.shownActionRects(ofRow: $0).row.height }
+            let oneLine = try #require(others.min())
+            let shown = table.shownActionRects(ofRow: index)
+            #expect(!shown.buttons.isEmpty)
+            for button in shown.buttons {
+                let isUnder = shown.row.height >= oneLine + button.height && button.minY >= shown.row.minY + oneLine - 2 && button.maxY <= shown.row.maxY
+                #expect(button.minX >= end - 0.5 || isUnder, "\(button) in \(shown.row), one line \(oneLine), the numbers end at \(end)")
+            }
         }
     }
 

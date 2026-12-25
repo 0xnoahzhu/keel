@@ -323,8 +323,9 @@ extension AppUser {
 
     /// Types a limit price into the open order window.
     fileprivate func typesALimit(_ price: String) async throws {
-        let field = store.localizer.string("ticket.change.limitPrice")
-        try await click(.named(field, in: OrderFormView.self))
+        // In Chinese the button of the order type says the same word as the name of the field.
+        let form = try #require(sight.views(of: OrderFormView.self).first as? OrderFormView)
+        try await click(.view(try #require(form.priceField)))
         await press("a", .command)
         await type(price)
         await press(.tab)
