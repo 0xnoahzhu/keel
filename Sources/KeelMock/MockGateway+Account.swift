@@ -253,34 +253,41 @@ extension MockGateway {
         send(WireMessage("AccountUpdateMultiEnd", ["reqId": reqId]), to: id)
     }
 
-    func sendProfit(_ reqId: Int, to id: Int) {
+    func sendProfit(_ reqId: Int, to id: Int, onlyNew: Bool = false) {
         guard !holdsBackProfit else { return }
         let now = figures
-        send(WireMessage("PnL", [
+        sendProfit(WireMessage("PnL", [
             "reqId": reqId, "dailyPnL": now.daily, "unrealizedPnL": now.unrealized, "realizedPnL": now.realized
-        ]), to: id)
+        ]), reqId, to: id, onlyNew: onlyNew)
+    }
+
+    private func sendProfit(_ message: WireMessage, _ reqId: Int, to id: Int, onlyNew: Bool) {
+        guard !onlyNew || sessions[id]?.toldProfits[reqId] != message else { return }
+        sessions[id]?.toldProfits[reqId] = message
+        send(message, to: id)
     }
 
     /// The realized figure of one position is not given: it comes as the number that means "no value".
-    func sendSingleProfit(_ reqId: Int, _ conId: Int, to id: Int) {
+    func sendSingleProfit(_ reqId: Int, _ conId: Int, to id: Int, onlyNew: Bool = false) {
         guard let instrument = market.instrument(conId, at: clock.now) else {
             refuse(id, reqId, 2150, "Invalid position trade derived value")
             return
         }
         let position = book.position(conId) ?? WirePosition(conId: conId, quantity: 0, averageCost: 0)
         let value = worth(position, instrument.quote.mark)
-        send(WireMessage("PnLSingle", [
+        sendProfit(WireMessage("PnLSingle", [
             "reqId": reqId, "position": position.quantity, "dailyPnL": daily(conId),
             "unrealizedPnL": WireNumber.rounded(value - NSDecimalNumber(decimal: position.quantity).doubleValue * position.averageCost),
             "realizedPnL": WireNumber.unset, "value": WireNumber.rounded(value)
-        ]), to: id)
+        ]), reqId, to: id, onlyNew: onlyNew)
     }
 
-    /// Profit and loss follow every price and every fill.
+    /// Profit and loss follow every price and every fill. While nothing moves IB says nothing: on a closed day not one message in a
+    /// quarter of an hour.
     func tellProfits() {
         for id in sessions.keys.sorted() {
-            for reqId in (sessions[id]?.profits ?? []).sorted() { sendProfit(reqId, to: id) }
-            for (reqId, conId) in (sessions[id]?.singleProfits ?? [:]).sorted(by: { $0.key < $1.key }) { sendSingleProfit(reqId, conId, to: id) }
+            for reqId in (sessions[id]?.profits ?? []).sorted() { sendProfit(reqId, to: id, onlyNew: true) }
+            for (reqId, conId) in (sessions[id]?.singleProfits ?? [:]).sorted(by: { $0.key < $1.key }) { sendSingleProfit(reqId, conId, to: id, onlyNew: true) }
         }
     }
 

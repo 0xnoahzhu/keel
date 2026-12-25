@@ -222,6 +222,8 @@ public actor MockGateway {
         var accountGroups: Set<Int> = []
         var profits: Set<Int> = []
         var singleProfits: [Int: Int] = [:]
+        /// The last message of each of them.
+        var toldProfits: [Int: WireMessage] = [:]
         var followsBulletins = false
         var messageTimes: [Date] = []
         var lastSearch: Date?
