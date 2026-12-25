@@ -233,7 +233,7 @@ struct OrdersSecondHalfTests {
     @Test("PRF-fates-24: the question that Cancel All asks once more names what was added")
     func cancelAllAsksAgain() {
         let alert = CancelOrderAlerts.all(count: 3, orders: ["A", "B", "C"], added: ["C"], localizer: .english)
-        #expect(alert.message.hasPrefix("Since you opened this question, orders have been added: C."), "\(alert.message)")
+        #expect(alert.message.hasPrefix("Since you opened this question, one order has been added: C."), "\(alert.message)")
         #expect(!CancelOrderAlerts.all(count: 2, orders: ["A", "B"], localizer: .english).message.contains("added"))
     }
 }

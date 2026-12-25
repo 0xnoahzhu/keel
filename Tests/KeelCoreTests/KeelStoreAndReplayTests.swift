@@ -255,12 +255,16 @@ struct KeelStoreAndReplayTests {
         #expect(await store.handleEscape() == .cancelledAlert)
         #expect(store.overlays.confirmationAlert == nil)
 
-        // Rung 5: Lock barrier — locking preserves underlying Order Review, Order Window, Settings, Peek, and Selection against Escape.
+        // Rung 5: Lock barrier — locking preserves underlying Order Window, Settings, Peek, and Selection against Escape. The review of an
+        // order ends with the lock (`A139`): nobody comes back to a Confirm that is ready to send; what was typed stays in the Order Window.
         #expect(await store.lockWorkspace())
         #expect(await store.handleEscape() == .blockedByLock)
-        #expect(store.isOrderReviewOpen == true)
+        #expect(store.isOrderReviewOpen == false)
+        #expect(store.activeOrderDraft?.quantity == 200)
+        #expect(store.overlays.sheet?.id == "orderWindow")
         _ = await store.enterLockPINText("123456")
         #expect(store.isLocked == false)
+        #expect(store.openOrderReview())
 
         // Rung 6: In-window Order Review cancels back to the Order Window form without discarding the draft.
         #expect(await store.handleEscape() == .cancelledOrderReview)

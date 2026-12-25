@@ -58,7 +58,7 @@ struct PricesAsTheyAreTests {
 
     private func order(_ market: Market, _ id: Int, _ type: String, limit: Double? = nil, aux: Double? = nil, cap: Double? = nil, status: IBOrderStatus = .submitted) throws -> Order {
         try Order(
-            id: "o\(id)", orderId: id, accountId: OtherMarketBroker.accountId, contract: market.cheap, side: .sell, orderType: type,
+            id: "o\(id)", orderId: id, clientId: 7, accountId: OtherMarketBroker.accountId, contract: market.cheap, side: .sell, orderType: type,
             totalQuantity: 100, limitPrice: limit ?? cap, auxPrice: aux, tif: .gtc, status: status
         )
     }
