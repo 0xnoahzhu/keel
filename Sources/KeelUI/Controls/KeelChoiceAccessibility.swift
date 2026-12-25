@@ -4,12 +4,29 @@ import AppKit
 ///
 /// The control builds its elements when VoiceOver asks for them, so a change of the store costs nothing.
 public final class KeelChoiceElement: NSAccessibilityElement {
+    private final class FrameBox: @unchecked Sendable {
+        weak var view: NSView?
+        var rect: CGRect = .zero
+    }
+
     private let onPress: @MainActor () -> Void
+    private let frameBox = FrameBox()
     private var isText = false
 
     private init(onPress: @escaping @MainActor () -> Void) {
         self.onPress = onPress
         super.init()
+    }
+
+    override public func accessibilityFrame() -> NSRect {
+        let box = frameBox
+        if let screen = MainActor.assumeIsolated({ () -> NSRect? in
+            guard let view = box.view, view.window != nil else { return nil }
+            return view.keelAccessibilityScreenFrame(for: box.rect)
+        }) {
+            return screen
+        }
+        return super.accessibilityFrame()
     }
 
     override public func accessibilityPerformPress() -> Bool {
@@ -64,9 +81,40 @@ public final class KeelChoiceElement: NSAccessibilityElement {
 
     @MainActor
     public func place(at rect: CGRect, in view: NSView) {
+        frameBox.view = view
+        frameBox.rect = rect
         let frame = view.isFlipped
             ? CGRect(x: rect.minX, y: view.bounds.height - rect.maxY, width: rect.width, height: rect.height)
             : rect
         setAccessibilityFrameInParentSpace(frame)
+    }
+}
+
+/// Views that host drawn or glass-wrapped VoiceOver children implement this so `KeelGlassBody` delegates
+/// `accessibilityHitTest(_:)` straight to the owning control without recursing through `NSView.hitTest`.
+@MainActor
+public protocol KeelAccessibilityHitContainer: NSView {
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any?
+}
+
+extension NSView {
+    /// Screen rectangle of `rect` in this view's coordinates, even when this view is ignored by VoiceOver (`isAccessibilityElement() == false`).
+    @MainActor
+    public func keelAccessibilityScreenFrame(for rect: CGRect? = nil) -> NSRect {
+        guard let window else { return .zero }
+        return window.convertToScreen(convert(rect ?? bounds, to: nil))
+    }
+
+    /// Runs a main-actor child lookup from AppKit's nonisolated `accessibilityHitTest(_:)` without capturing `self` across regions.
+    public nonisolated func keelAccessibilityHitTestChild(
+        at point: NSPoint,
+        find: @MainActor (NSView) -> Any?
+    ) -> Any? {
+        nonisolated(unsafe) var hit: Any?
+        MainActor.assumeIsolated {
+            guard !isHiddenOrHasHiddenAncestor, keelAccessibilityScreenFrame().contains(point) else { return }
+            hit = find(self)
+        }
+        return hit
     }
 }

@@ -485,7 +485,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
     }
 
     override public var needsDisplay: Bool {
-        didSet { if needsDisplay { entries.needsDisplay = true } }
+        willSet { if newValue { entries.needsDisplay = true } }
     }
 
     override public func viewWillMove(toSuperview newSuperview: NSView?) {

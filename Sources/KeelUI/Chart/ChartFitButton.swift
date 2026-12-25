@@ -24,6 +24,13 @@ final class ChartFitButton: NSButton {
         refusesFirstResponder = false
         target = self
         action = #selector(pressed)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            let had = self.isPressed || (clearHover && self.isHovered)
+            self.isPressed = false
+            if clearHover { self.isHovered = false }
+            if had { self.glassBody?.needsDisplay = true }
+        }
     }
 
     @available(*, unavailable)

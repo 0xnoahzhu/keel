@@ -7,7 +7,7 @@ import KeelUI
 ///   plus optional round More button with three dots (`x = 504`); nothing here ever transmits an order directly to `KeelBroker`.
 /// - Optional `28 pt` Footer: one-line consequence or provenance sentence after an info/warning icon.
 @MainActor
-public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
+public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     public static let commandBarHeight: CGFloat = CGFloat(PeekPanelMetrics.commandBarHeight)
     public static let footerHeight: CGFloat = CGFloat(PeekPanelMetrics.footHeight)
 
@@ -80,6 +80,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         focusOverlay.onDraw = { [weak self] _ in self?.drawFocusRings() }
         addSubview(moreBody)
         addSubview(focusOverlay)
+        KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
     }
 
     override public func accessibilityChildren() -> [Any]? {
@@ -101,6 +102,36 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
             )))
         }
         return parts.compactMap { $0.element(in: self) }
+    }
+
+    override public func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+    }
+
+    override public func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? PeekCommandBarView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    public func keelAccessibilityChild(at point: NSPoint) -> Any? {
+        guard let kids = accessibilityChildren() else { return nil }
+        for child in kids.reversed() {
+            if let el = child as? NSAccessibilityElement, el.accessibilityFrame().contains(point) { return el }
+        }
+        return nil
+    }
+
+    private func cancelPointerState(clearHover: Bool) {
+        let had = pressedTarget != .none || (clearHover && hoveredTarget != .none)
+        pressedTarget = .none
+        if clearHover {
+            hoveredTarget = .none
+            toolTip = nil
+        }
+        if had {
+            refreshBodiesDisplay()
+            needsDisplay = true
+        }
     }
 
     @available(*, unavailable)
@@ -304,8 +335,24 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
             onBackgroundInteraction?()
         }
         pressedTarget = hit
+        if hit != .none {
+            hoveredTarget = hit
+        }
         refreshBodiesDisplay()
         needsDisplay = true
+    }
+
+    override public func mouseDragged(with event: NSEvent) {
+        guard pressedTarget != .none else { return }
+        recomputeButtonRects()
+        let pt = convert(event.locationInWindow, from: nil)
+        let hit = targetAt(pt)
+        let nextHover = (hit == pressedTarget) ? hit : .none
+        if nextHover != hoveredTarget {
+            hoveredTarget = nextHover
+            refreshBodiesDisplay()
+            needsDisplay = true
+        }
     }
 
     override public func mouseUp(with event: NSEvent) {
@@ -314,10 +361,11 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         recomputeButtonRects()
         let pt = convert(event.locationInWindow, from: nil)
         let nowHit = targetAt(pt)
+        hoveredTarget = nowHit
         refreshBodiesDisplay()
         needsDisplay = true
 
-        guard wasPressed == nowHit else { return }
+        guard wasPressed != .none, wasPressed == nowHit, !isHiddenOrHasHiddenAncestor else { return }
         switch nowHit {
         case .more:
             onToggleMoreMenu?()

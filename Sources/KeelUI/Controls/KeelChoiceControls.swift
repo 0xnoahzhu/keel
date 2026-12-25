@@ -48,9 +48,15 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     public var segments: [KeelSegmentItem] {
         didSet {
             guard segments != oldValue else { return }
-            invalidateIntrinsicContentSize()
-            needsLayout = true
-            syncLensAfterStateChange(glide: false)
+            let structureChanged = segments.map(\.id) != oldValue.map(\.id) || segments.map(\.title) != oldValue.map(\.title)
+            if structureChanged {
+                invalidateIntrinsicContentSize()
+                needsLayout = true
+                if grip != nil { cancelGrip() }
+            }
+            if grip == nil {
+                syncLensAfterStateChange(glide: false)
+            }
             redrawContent()
         }
     }
@@ -58,7 +64,9 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     public var selectedId: String? {
         didSet {
             guard selectedId != oldValue else { return }
-            syncLensAfterStateChange(glide: grip == nil)
+            if grip == nil {
+                syncLensAfterStateChange(glide: true)
+            }
             redrawContent()
         }
     }
@@ -206,6 +214,14 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
             addSubview(view)
         }
         lens.companions = [thumbLayer, openingLayer]
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            self.cancelGrip()
+            if clearHover {
+                self.hoveredIndex = nil
+                self.hasPlacedLens = false
+            }
+        }
         syncStyleHierarchy()
         syncThumbAppearance()
     }
@@ -234,14 +250,8 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { hasPlacedLens = false }
         syncThumbAppearance()
         needsLayout = true
-    }
-
-    override public func viewDidHide() {
-        super.viewDidHide()
-        hasPlacedLens = false
     }
 
     override public func viewDidChangeEffectiveAppearance() {
@@ -551,12 +561,15 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         redrawContent()
     }
 
-    private func cancelGrip() {
-        guard grip != nil else { return }
+    @discardableResult
+    private func cancelGrip() -> Bool {
+        guard grip != nil || isHeld || pressedIndex != nil else { return false }
         grip = nil
         pressedIndex = nil
+        KeelPointer.cancelDrag = nil
         applyHoldOpacity(held: false, animated: false)
         placeLensImmediately()
+        return true
     }
 
     private func interpolatedPlace(at centerX: CGFloat, cells: [CGRect]) -> KeelDropWay.Place {
@@ -622,6 +635,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         let onCurrent = (idx == selectedIndex)
         let offset = onCurrent ? cells[idx].midX - pt.x : 0
         grip = Grip(pressedIndex: idx, startX: pt.x, offset: offset, moved: false, isFar: false, liveCenterX: cells[idx].midX)
+        KeelPointer.cancelDrag = { [weak self] in self?.cancelGrip() ?? false }
         applyHoldOpacity(held: true, animated: true)
 
         if !lens.isPlain || visualStyle == .tabs {
@@ -666,6 +680,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         }
         grip = nil
         pressedIndex = nil
+        KeelPointer.cancelDrag = nil
         let cells = cellRects()
         guard !cells.isEmpty else {
             applyHoldOpacity(held: false, animated: true)
@@ -701,7 +716,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
             lens.glide(to: restPlace, low: cells[0].minX, high: cells.last!.maxX)
             hasPlacedLens = true
             applyHoldOpacity(held: false, animated: true)
-            if newId != oldId {
+            if newId != oldId || !g.moved {
                 onSelect?(newId)
             }
         } else {
@@ -1018,6 +1033,15 @@ public final class KeelTabBar: NSView, KeelThemeable {
         addSubview(bar)
         addSubview(lens)
         addSubview(wordsView)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            _ = self.reorderController?.cancelActiveDrag()
+            self.pressedIndex = nil
+            if clearHover {
+                self.hoveredIndex = nil
+                self.hasPlacedLens = false
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -1044,13 +1068,7 @@ public final class KeelTabBar: NSView, KeelThemeable {
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { hasPlacedLens = false }
         needsLayout = true
-    }
-
-    override public func viewDidHide() {
-        super.viewDidHide()
-        hasPlacedLens = false
     }
 
     override public func setFrameSize(_ newSize: NSSize) {
@@ -1285,11 +1303,21 @@ public final class KeelTabBar: NSView, KeelThemeable {
         }
         switch event.keyCode {
         case 123:
-            let next = (cur - 1 + tabs.count) % tabs.count
-            _ = selectTab(id: tabs[next].id)
+            for step in 1...tabs.count {
+                let candidate = (cur - step + tabs.count * 2) % tabs.count
+                if tabs[candidate].isEnabled {
+                    _ = selectTab(id: tabs[candidate].id)
+                    return
+                }
+            }
         case 124:
-            let next = (cur + 1) % tabs.count
-            _ = selectTab(id: tabs[next].id)
+            for step in 1...tabs.count {
+                let candidate = (cur + step) % tabs.count
+                if tabs[candidate].isEnabled {
+                    _ = selectTab(id: tabs[candidate].id)
+                    return
+                }
+            }
         default:
             super.keyDown(with: event)
         }
@@ -1753,7 +1781,13 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
     }
 
     public var isEnabled: Bool {
-        didSet { syncGlassBody() }
+        didSet {
+            if !isEnabled {
+                isHovered = false
+                isPressed = false
+            }
+            syncGlassBody()
+        }
     }
 
     public var theme: KeelTheme {
@@ -1787,6 +1821,13 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.popUpButton)
         if let accessibilityLabel { setAccessibilityLabel(accessibilityLabel) } else { super.setAccessibilityLabel(title) }
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            let had = self.isPressed || (clearHover && self.isHovered)
+            self.isPressed = false
+            if clearHover { self.isHovered = false }
+            if had { self.redrawFace() }
+        }
     }
 
     @available(*, unavailable)
@@ -1796,6 +1837,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
+    override public func accessibilityChildren() -> [Any]? { [] }
 
     private var titleFont: NSFont {
         switch style {
@@ -1858,6 +1900,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
 
     override public func mouseExited(with event: NSEvent) {
         isHovered = false
+        isPressed = false
         redrawFace()
     }
 
@@ -1866,6 +1909,8 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         isPressed = true
         redrawFace()
         onPress?(bounds)
+        isPressed = false
+        redrawFace()
     }
 
     override public func mouseUp(with event: NSEvent) {
@@ -1965,12 +2010,12 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
     }
 
     override public func keyDown(with event: NSEvent) {
-        guard isEnabled else {
+        guard isEnabled, !isHiddenOrHasHiddenAncestor else {
             super.keyDown(with: event)
             return
         }
         if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 125 {
-            onPress?(bounds)
+            if !event.isARepeat { onPress?(bounds) }
         } else {
             super.keyDown(with: event)
         }
@@ -2077,8 +2122,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
     public var isEnabled: Bool {
         didSet {
             if !isEnabled {
-                dragState = nil
-                isPressed = false
+                _ = cancelDrag()
             }
             needsDisplay = true
         }
@@ -2123,6 +2167,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
         setAccessibilityLabel(accessibilityLabel ?? labelText ?? "")
         setAccessibilityValue(isOn ? 1 : 0)
         knobLens.isHidden = true
+        KeelPressEnd.watch(self) { [weak self] _ in _ = self?.cancelDrag() }
     }
 
     @available(*, unavailable)
@@ -2132,14 +2177,37 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
+    override public func accessibilityChildren() -> [Any]? { [] }
 
     override public func hitTest(_ point: NSPoint) -> NSView? {
         super.hitTest(point) == nil ? nil : self
     }
 
+    override public func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         syncKnobLensVisibility()
+    }
+
+    @discardableResult
+    private func cancelDrag() -> Bool {
+        guard dragState != nil || isPressed else { return false }
+        dragState = nil
+        isPressed = false
+        KeelPointer.cancelDrag = nil
+        knobPlace = isOn ? 1 : 0
+        syncKnobLensVisibility()
+        needsDisplay = true
+        return true
     }
 
     override public func layout() {
@@ -2227,6 +2295,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
         guard isEnabled else { return }
         let pt = convert(event.locationInWindow, from: nil)
         dragState = DragState(startX: pt.x, startPlace: isOn ? 1 : 0, moved: false)
+        KeelPointer.cancelDrag = { [weak self] in self?.cancelDrag() ?? false }
         isPressed = true
     }
 
@@ -2246,6 +2315,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
             return
         }
         dragState = nil
+        KeelPointer.cancelDrag = nil
         isPressed = false
         let pt = convert(event.locationInWindow, from: nil)
         let nextOn: Bool
@@ -2265,8 +2335,8 @@ public final class KeelSwitch: NSView, KeelThemeable {
     }
 
     override public func keyDown(with event: NSEvent) {
-        if event.keyCode == 49 {
-            _ = toggle()
+        if event.keyCode == 49, isEnabled, !isHiddenOrHasHiddenAncestor {
+            if !event.isARepeat { _ = toggle() }
         } else {
             super.keyDown(with: event)
         }
@@ -2426,8 +2496,8 @@ public final class KeelCheckbox: NSView, KeelThemeable {
     }
 
     override public func keyDown(with event: NSEvent) {
-        if event.keyCode == 49 {
-            _ = toggle()
+        if event.keyCode == 49, isEnabled, !isHiddenOrHasHiddenAncestor {
+            if !event.isARepeat { _ = toggle() }
         } else {
             super.keyDown(with: event)
         }

@@ -51,6 +51,7 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
 
     public var isEnabled: Bool = true {
         didSet {
+            if !isEnabled { cancelPointerState(clearHover: true) }
             setAccessibilityEnabled(isEnabled)
             syncGlassBody()
         }
@@ -93,6 +94,7 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(role)
         setAccessibilityLabel(title)
+        KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
         syncGlassBody()
     }
 
@@ -141,6 +143,13 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
         trackingAreaRef = area
     }
 
+    private func cancelPointerState(clearHover: Bool) {
+        let had = isPressed || (clearHover && isHovered)
+        isPressed = false
+        if clearHover { isHovered = false }
+        if had { redrawFace() }
+    }
+
     override public func mouseEntered(with event: NSEvent) {
         isHovered = true
         redrawFace()
@@ -153,6 +162,7 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        isHovered = true
         isPressed = true
         redrawFace()
     }
@@ -168,8 +178,11 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
     override public func mouseUp(with event: NSEvent) {
         guard isPressed else { return }
         isPressed = false
+        let local = convert(event.locationInWindow, from: nil)
+        let inside = bounds.contains(local)
+        isHovered = inside
         redrawFace()
-        if isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) { action?() }
+        if isEnabled, !isHiddenOrHasHiddenAncestor, inside { action?() }
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -443,8 +456,11 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
             if countOrLabelsChanged {
                 invalidateIntrinsicContentSize()
                 needsLayout = true
+                if grip != nil { _ = cancelGrip() }
             }
-            syncLens(glide: !countOrLabelsChanged && oldSelectedId != nil && newSelectedId != nil && oldSelectedId != newSelectedId && grip == nil)
+            if grip == nil {
+                syncLens(glide: !countOrLabelsChanged && oldSelectedId != nil && newSelectedId != nil && oldSelectedId != newSelectedId)
+            }
             wordsView.needsDisplay = true
         }
     }
@@ -494,6 +510,14 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
         addSubview(bar)
         addSubview(lens)
         addSubview(wordsView)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            _ = self.cancelGrip()
+            if clearHover {
+                self.setHovered(nil)
+                self.hasPlacedLens = false
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -558,13 +582,18 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { hasPlacedLens = false }
         needsLayout = true
     }
 
-    override public func viewDidHide() {
-        super.viewDidHide()
-        hasPlacedLens = false
+    @discardableResult
+    private func cancelGrip() -> Bool {
+        guard grip != nil || pressedIndex != nil else { return false }
+        grip = nil
+        pressedIndex = nil
+        KeelPointer.cancelDrag = nil
+        syncLens(glide: false)
+        wordsView.needsDisplay = true
+        return true
     }
 
     override public func setFrameSize(_ newSize: NSSize) {
@@ -684,6 +713,7 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
         let onCurrent = (idx == selectedIndex)
         let offset = onCurrent ? rects[idx].midX - pt.x : 0
         grip = Grip(pressedIndex: idx, startX: pt.x, offset: offset, moved: false, isFar: false)
+        KeelPointer.cancelDrag = { [weak self] in self?.cancelGrip() ?? false }
         lens.isHidden = false
         let target = KeelDropWay.Place(middle: rects[idx].midX, width: rects[idx].width + swell.width, height: swell.height)
         if onCurrent || selectedIndex == nil {
@@ -732,6 +762,7 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
         }
         grip = nil
         pressedIndex = nil
+        KeelPointer.cancelDrag = nil
         let rects = chipRects()
         let pt = convert(event.locationInWindow, from: nil)
         let far = isFarVertically(pt)

@@ -7,6 +7,9 @@ public final class KeelPointerCover {
     /// The surfaces that can be used while something covers the rest; `nil` when nothing does.
     public var reachable: [NSView]? {
         didSet {
+            if reachable != nil {
+                KeelPressEnd.cancelCovered(by: self)
+            }
             for view in pointedAt.allObjects where isBehind(view) {
                 pointedAt.remove(view)
                 waiting.add(view)
@@ -27,7 +30,7 @@ public final class KeelPointerCover {
 
     public init() {}
 
-    private func isBehind(_ view: NSView) -> Bool {
+    public func isBehind(_ view: NSView) -> Bool {
         guard let reachable else { return false }
         return !reachable.contains { view.isDescendant(of: $0) }
     }

@@ -165,6 +165,10 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
             onCancel?()
         }
     }
+
+    override public func scrollWheel(with event: NSEvent) {
+        // Swallow scroll events outside the symbol matches list so they never leak to the Order Form underneath.
+    }
 }
 
 // MARK: - Condition Editor Body
@@ -496,6 +500,10 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
             onCancel?()
         }
     }
+
+    override public func scrollWheel(with event: NSEvent) {
+        // Swallow scroll events so scrolling over the GTD picker never leaks to the Order Form underneath.
+    }
 }
 
 @MainActor
@@ -515,6 +523,9 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            if clearHover { self?.hovered = nil }
+        }
     }
 
     @available(*, unavailable)
@@ -526,7 +537,81 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
         self.titleText = title
         self.dates = dates
         self.footnoteText = footnote
+        self.spokenDays = nil
+        if let idx = dates.firstIndex(where: \.isSelected) {
+            focusedIndex = idx
+        } else if !dates.isEmpty {
+            focusedIndex = min(focusedIndex, dates.count - 1)
+        }
         needsDisplay = true
+    }
+
+    override var acceptsFirstResponder: Bool { !dates.isEmpty }
+
+    private var focusedIndex: Int = 0 {
+        didSet { if focusedIndex != oldValue { needsDisplay = true } }
+    }
+
+    private var spokenDays: [KeelChoiceElement]?
+
+    override func accessibilityChildren() -> [Any]? {
+        let rects = dayCellRects()
+        if let spokenDays, spokenDays.count == dates.count {
+            for (idx, el) in spokenDays.enumerated() where idx < rects.count {
+                el.place(at: rects[idx], in: self)
+            }
+            return spokenDays
+        }
+        let made = zip(dates, rects).map { item, rect in
+            KeelChoiceElement.make(
+                label: "\(item.weekday) \(item.dayOfMonth)",
+                role: .button,
+                rect: rect,
+                in: self,
+                isSelected: item.isSelected,
+                isEnabled: true
+            ) { [weak self] in
+                self?.onSelectDate?(item.date)
+            }
+        }
+        spokenDays = made
+        return made
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) {
+            (($0 as? GoodTillDateBodyView)?.accessibilityChildren() as? [KeelChoiceElement])?.first { $0.accessibilityFrame().contains(point) }
+        } ?? super.accessibilityHitTest(point)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.resignFirstResponder()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard !dates.isEmpty else { super.keyDown(with: event); return }
+        switch event.keyCode {
+        case 123: // Left
+            focusedIndex = (focusedIndex - 1 + dates.count) % dates.count
+        case 124: // Right
+            focusedIndex = (focusedIndex + 1) % dates.count
+        case 126: // Up
+            focusedIndex = max(0, focusedIndex - 5)
+        case 125: // Down
+            focusedIndex = min(dates.count - 1, focusedIndex + 5)
+        case 36, 76, 49: // Return, Enter, Space
+            if !event.isARepeat, dates.indices.contains(focusedIndex) {
+                onSelectDate?(dates[focusedIndex].date)
+            }
+        default:
+            super.keyDown(with: event)
+        }
     }
 
     private static let dayFont = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
@@ -626,6 +711,9 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable {
             KeelDrawing.fillRoundedRect(r, radius: 5, color: fill)
             if hovered == idx {
                 KeelDrawing.fillRoundedRect(r, radius: 5, color: theme.hoverOverlay)
+            }
+            if window?.firstResponder === self, focusedIndex == idx {
+                KeelDrawing.drawFocusRing(r, radius: 5, color: theme.focusRing)
             }
             for (text, y, height) in [(item.weekday, 3.5, 13.0), (item.dayOfMonth, 16.5, 16.0)] {
                 KeelTypography.drawSingleLine(

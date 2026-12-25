@@ -995,13 +995,18 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             self?.clearOrCancel()
         }
         addSubview(inputField)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self, clearHover, self.isHovered else { return }
+            self.isHovered = false
+            self.needsDisplay = true
+        }
         syncGlassHierarchy()
         updateStyling()
     }
 
     override public var needsDisplay: Bool {
-        didSet {
-            guard needsDisplay else { return }
+        willSet {
+            guard newValue else { return }
             glassBody?.needsDisplay = true
             focusOverlay?.needsDisplay = true
         }
@@ -1031,6 +1036,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             focusOverlay = nil
             return
         }
+        wantsLayer = true
         if glassBody == nil {
             let body = KeelGlassBody(cornerRadius: nil, isInteractive: onOpenPanel != nil, theme: theme)
             body.onDraw = { [weak self] rect in self?.drawGlassChrome(in: rect) }
@@ -1039,6 +1045,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         }
         if focusOverlay == nil {
             let overlay = KeelPaintView()
+            overlay.wantsLayer = true
             overlay.onDraw = { [weak self] rect in self?.drawGlassFocusRing(in: rect) }
             addSubview(overlay, positioned: .above, relativeTo: inputField)
             focusOverlay = overlay
@@ -1120,12 +1127,6 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         needsDisplay = true
     }
 
-    /// While its panel is open the field is hidden and hears of no pointer that leaves.
-    override public func viewDidHide() {
-        super.viewDidHide()
-        isHovered = false
-    }
-
     private var clearButtonRect: CGRect {
         let size: CGFloat = 18
         let x = bounds.width - size - 8
@@ -1181,8 +1182,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     }
 
     override public func keyDown(with event: NSEvent) {
-        if let onOpenPanel, [36, 49, 76].contains(event.keyCode) {
-            onOpenPanel()
+        if let onOpenPanel, [36, 49, 76].contains(event.keyCode), !isHiddenOrHasHiddenAncestor {
+            if !event.isARepeat { onOpenPanel() }
         } else {
             super.keyDown(with: event)
         }

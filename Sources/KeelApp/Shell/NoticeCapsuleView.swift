@@ -161,6 +161,7 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         isHidden = true
         setAccessibilityElement(false)
         setAccessibilityRole(.group)
+        KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
     }
 
     @available(*, unavailable)
@@ -175,6 +176,19 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
             transition = nil
             isAnimating = false
         }
+    }
+
+    private func cancelPointerState(clearHover: Bool) {
+        let hadPress = isTrackingMessagePress || isMessagePressed
+        isTrackingMessagePress = false
+        isMessagePressed = false
+        var hoverEnded = false
+        if clearHover, isPointerOver {
+            isPointerOver = false
+            hoverEnded = true
+        }
+        if hadPress || hoverEnded { glassBody.needsDisplay = true }
+        if hoverEnded { onHover?(false) }
     }
 
     override func viewWillDraw() {
@@ -919,13 +933,12 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
     }
 
     override func mouseExited(with event: NSEvent) {
-        guard isPointerOver else { return }
+        guard isPointerOver || isMessagePressed else { return }
+        let wasHover = isPointerOver
         isPointerOver = false
-        if !isTrackingMessagePress {
-            isMessagePressed = false
-        }
+        isMessagePressed = false
         glassBody.needsDisplay = true
-        onHover?(false)
+        if wasHover { onHover?(false) }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -951,7 +964,7 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         isMessagePressed = false
         glassBody.needsDisplay = true
         let local = convert(event.locationInWindow, from: nil)
-        guard let active = targetNotice, isInMessageArea(local) else { return }
+        guard !isHiddenOrHasHiddenAncestor, let active = targetNotice, isInMessageArea(local) else { return }
         onOpen?(active)
     }
 

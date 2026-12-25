@@ -18,6 +18,78 @@ public enum KeelPointer {
     }
 }
 
+/// Watches a control's window, hiding, window key loss, and modal covers (`KeelPointerCover`), calling `onEnd` so the control
+/// lets go cleanly instead of keeping a stuck press, drag, or hover look (`PLAN.md` A137).
+@MainActor
+public final class KeelPressEnd: NSView {
+    /// `clearHover` is `true` when the control left the window, hid, or was covered; `false` when the window only lost key focus.
+    public var onEnd: (_ clearHover: Bool) -> Void
+    private weak var observedWindow: NSWindow?
+    private static let watchers = NSHashTable<KeelPressEnd>.weakObjects()
+
+    public init(onEnd: @escaping (_ clearHover: Bool) -> Void) {
+        self.onEnd = onEnd
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+        Self.watchers.add(self)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    /// Attaches a `KeelPressEnd` watcher to `view`.
+    @discardableResult
+    public static func watch(_ view: NSView, onEnd: @escaping (_ clearHover: Bool) -> Void) -> KeelPressEnd {
+        let watcher = KeelPressEnd(onEnd: onEnd)
+        view.addSubview(watcher)
+        return watcher
+    }
+
+    override public func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override public func accessibilityChildren() -> [Any]? { [] }
+
+    override public func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let old = observedWindow {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: old)
+            observedWindow = nil
+        }
+        if newWindow == nil { onEnd(true) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            observedWindow = window
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowDidResignKey(_:)), name: NSWindow.didResignKeyNotification, object: window
+            )
+        } else {
+            onEnd(true)
+        }
+    }
+
+    override public func viewDidHide() {
+        super.viewDidHide()
+        onEnd(true)
+    }
+
+    @objc private func windowDidResignKey(_ notification: Notification) {
+        onEnd(false)
+    }
+
+    /// Ends presses, drags, and hover on every watched control now standing behind `cover` in that window.
+    static func cancelCovered(by cover: KeelPointerCover) {
+        for watcher in watchers.allObjects
+            where (watcher.window?.contentView as? any KeelPointerCovering)?.pointerCover === cover
+            && cover.isBehind(watcher) {
+            watcher.onEnd(true)
+        }
+    }
+}
+
 extension NSView {
     /// A button, a segment, a tab or a column head acts on a click and leaves the keyboard where it was; Tab still reaches it.
     public var isBeingClicked: Bool { KeelPointer.clicked?.isDescendant(of: self) == true }

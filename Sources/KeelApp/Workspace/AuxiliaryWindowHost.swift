@@ -64,6 +64,7 @@ class AuxiliaryWindow: KeelWindow {
     }
 
     override func cancelOperation(_ sender: Any?) {
+        if KeelPointer.cancelDrag?() == true { return }
         if closeInnermost?() == true { return }
         close()
     }

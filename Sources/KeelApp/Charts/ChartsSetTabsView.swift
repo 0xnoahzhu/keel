@@ -124,6 +124,14 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         addSubview(bar)
         addSubview(lens)
         addSubview(wordsView)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            _ = self.reorderController.cancelActiveDrag()
+            if clearHover {
+                self.hoveredId = nil
+                self.hasPlacedLens = false
+            }
+        }
         reorderController.onStateChanged = { [weak self] state in
             self?.onDragActive?(state != nil)
             self?.syncLensForDrag()
@@ -239,13 +247,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { hasPlacedLens = false }
         needsLayout = true
-    }
-
-    override func viewDidHide() {
-        super.viewDidHide()
-        hasPlacedLens = false
     }
 
     override func becomeFirstResponder() -> Bool {
@@ -602,6 +604,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 
     var isEnabled = true {
         didSet {
+            if !isEnabled { cancelPointerState(clearHover: true) }
             setAccessibilityEnabled(isEnabled)
             glassBody.isUsable = isEnabled
             glassBody.needsDisplay = true
@@ -625,6 +628,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     private let focusOverlay = ChartsPaintView()
     private var isHovered = false
     private var isPressed = false
+    private var isTrackingPress = false
     private var trackingAreaRef: NSTrackingArea?
 
     init(title: String, countText: String = "", theme: KeelTheme) {
@@ -641,6 +645,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         focusOverlay.onDraw = { [weak self] rect in self?.drawGlassFocus(in: rect) }
         addSubview(glassBody)
         addSubview(focusOverlay)
+        KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
     }
 
     @available(*, unavailable)
@@ -708,30 +713,57 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         trackingAreaRef = area
     }
 
+    private func cancelPointerState(clearHover: Bool) {
+        let had = isTrackingPress || isPressed || (clearHover && isHovered)
+        isTrackingPress = false
+        isPressed = false
+        if clearHover { isHovered = false }
+        if had { glassBody.needsDisplay = true }
+    }
+
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
+        if isTrackingPress { isPressed = true }
         glassBody.needsDisplay = true
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
+        if isTrackingPress { isPressed = false }
         glassBody.needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
-        isPressed = isEnabled
+        guard isEnabled else { return }
+        isTrackingPress = true
+        isHovered = true
+        isPressed = true
         glassBody.needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if isPressed != inside || isHovered != inside {
+            isHovered = inside
+            isPressed = inside
+            glassBody.needsDisplay = true
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        isTrackingPress = false
         isPressed = false
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isHovered = inside
         glassBody.needsDisplay = true
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { trigger() }
+        if isEnabled, !isHiddenOrHasHiddenAncestor, inside { trigger() }
     }
 
     override func keyDown(with event: NSEvent) {
-        if [49, 36, 76].contains(event.keyCode) {
-            trigger()
+        if [49, 36, 76].contains(event.keyCode), isEnabled, !isHiddenOrHasHiddenAncestor {
+            if !event.isARepeat { trigger() }
         } else {
             super.keyDown(with: event)
         }

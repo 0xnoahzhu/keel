@@ -182,7 +182,7 @@ internal enum PeekThemePalette {
 /// 3. `36 pt` Tab Row (`Overview / Book / News / Details` left tabs and `1D · 5D · 1M · 1Y` or `Payoff | Price` right control,
 ///    preserving exact positions across tab switches `R9`).
 @MainActor
-public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
+public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     public static let titleBarHeight: CGFloat = CGFloat(PeekPanelMetrics.titleBarHeight)
     public static let headHeight: CGFloat = CGFloat(PeekPanelMetrics.headHeight)
     public static let tabRowHeight: CGFloat = CGFloat(PeekPanelMetrics.tabRowHeight)
@@ -358,6 +358,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
         configureRangeViews()
         addSubview(rangeContainer)
+        KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerAndDragState(clearHover: clearHover) }
     }
 
     private func configureRangeViews() {
@@ -406,10 +407,66 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         openBody.needsDisplay = true
     }
 
+    override public func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+    }
+
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateRangeColors()
         syncGlassControls()
+    }
+
+    @discardableResult
+    private func cancelRangeDragOnly() -> Bool {
+        guard rangeDrag != nil || isRangeHeld else { return false }
+        rangeDrag = nil
+        rangeLivePlace = nil
+        pressedPart = .none
+        KeelPointer.cancelDrag = nil
+        setRangeHeld(false)
+        syncGlassControls()
+        needsDisplay = true
+        return true
+    }
+
+    private func cancelPointerAndDragState(clearHover: Bool) {
+        let hadDrag = cancelRangeDragOnly()
+        let hadTitle = isDraggingTitleBar
+        if isDraggingTitleBar {
+            isDraggingTitleBar = false
+            onEndTitleDrag?()
+        }
+        let hadPress = pressedPart != .none
+        pressedPart = .none
+        var hadHover = false
+        if clearHover, hoveredPart != .none {
+            hoveredPart = .none
+            toolTip = nil
+            hadHover = true
+        }
+        if hadDrag || hadTitle || hadPress || hadHover {
+            openBody.needsDisplay = true
+            tabWordsOverlay.needsDisplay = true
+            rangeWordsView.needsDisplay = true
+            rangeTrackView.needsDisplay = true
+            needsDisplay = true
+        }
+    }
+
+    override public func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? PeekHeaderAndTabsView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    public func keelAccessibilityChild(at point: NSPoint) -> Any? {
+        if closeButton.accessibilityFrame().contains(point) { return closeButton }
+        guard let kids = accessibilityChildren() else { return nil }
+        for child in kids.reversed() {
+            if let el = child as? NSAccessibilityElement, el.accessibilityFrame().contains(point) { return el }
+            if let sub = child as? NSView, sub.accessibilityFrame().contains(point) { return sub.accessibilityHitTest(point) ?? sub }
+        }
+        return nil
     }
 
     override public func accessibilityChildren() -> [Any]? {
@@ -876,6 +933,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             let localX = pt.x - track.minX
             let dx = hitIdx == selectedIdx ? cells[selectedIdx].midX - localX : 0
             rangeDrag = (startX: pt.x, startIndex: selectedIdx, dx: dx, moved: false, isFar: false)
+            KeelPointer.cancelDrag = { [weak self] in self?.cancelRangeDragOnly() ?? false }
             setRangeHeld(true)
             if hitIdx == selectedIdx, !rangeLens.isPlain, !theme.reduceMotion {
                 let home = cells[selectedIdx]
@@ -918,6 +976,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
         if let drag = rangeDrag {
             rangeDrag = nil
+            KeelPointer.cancelDrag = nil
             let wasPressed = pressedPart
             pressedPart = .none
             recomputeHitRects()

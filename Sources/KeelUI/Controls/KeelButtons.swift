@@ -53,6 +53,7 @@ public final class KeelButton: NSView, KeelThemeable {
 
     public var isEnabled: Bool {
         didSet {
+            if !isEnabled { cancelPointerState(clearHover: true) }
             updateToolTip()
             updateGlassBody()
             needsDisplay = true
@@ -123,9 +124,11 @@ public final class KeelButton: NSView, KeelThemeable {
 
     var onHoverOrPressChanged: ((Bool, Bool) -> Void)?
     var onFocusChanged: (() -> Void)?
+    var spokenFrameProvider: (() -> NSRect?)?
 
     private var isHovered = false
     private var isPressed = false
+    private var isTrackingPress = false
     private var trackingAreaRef: NSTrackingArea?
     private var glassBody: KeelGlassBody?
     private var focusOverlay: KeelPaintView?
@@ -161,6 +164,7 @@ public final class KeelButton: NSView, KeelThemeable {
         setAccessibilityRole(.button)
         setAccessibilityLabel(resolvedAccessibilityLabel)
         updateToolTip()
+        KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
         syncGlassHierarchy()
     }
 
@@ -172,6 +176,11 @@ public final class KeelButton: NSView, KeelThemeable {
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
     override public func accessibilityChildren() -> [Any]? { glass == .none ? super.accessibilityChildren() : [] }
+
+    override public func accessibilityFrame() -> NSRect {
+        if let custom = spokenFrameProvider?() { return custom }
+        return super.accessibilityFrame()
+    }
 
     override public func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
@@ -192,15 +201,24 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     override public var needsDisplay: Bool {
-        didSet {
-            guard needsDisplay else { return }
+        willSet {
+            guard newValue else { return }
             glassBody?.needsDisplay = true
             focusOverlay?.needsDisplay = true
         }
     }
 
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutGlassParts()
+    }
+
     override public func layout() {
         super.layout()
+        layoutGlassParts()
+    }
+
+    private func layoutGlassParts() {
         guard let glassBody, let focusOverlay else { return }
         let face = controlSize.face(in: bounds)
         glassBody.frame = face
@@ -215,6 +233,7 @@ public final class KeelButton: NSView, KeelThemeable {
             focusOverlay = nil
             return
         }
+        wantsLayer = true
         if glassBody == nil {
             let body = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
             body.onDraw = { [weak self] rect in self?.drawGlassContent(in: rect) }
@@ -223,10 +242,12 @@ public final class KeelButton: NSView, KeelThemeable {
         }
         if focusOverlay == nil {
             let overlay = KeelPaintView()
+            overlay.wantsLayer = true
             overlay.onDraw = { [weak self] rect in self?.drawGlassFocusRing(in: rect) }
             addSubview(overlay)
             focusOverlay = overlay
         }
+        layoutGlassParts()
         updateGlassBody()
     }
 
@@ -327,33 +348,61 @@ public final class KeelButton: NSView, KeelThemeable {
         trackingAreaRef = area
     }
 
+    private func cancelPointerState(clearHover: Bool) {
+        let had = isTrackingPress || isPressed || (clearHover && isHovered)
+        isTrackingPress = false
+        isPressed = false
+        if clearHover { isHovered = false }
+        if had {
+            onHoverOrPressChanged?(isHovered, isPressed)
+            needsDisplay = true
+        }
+    }
+
     override public func mouseEntered(with event: NSEvent) {
         isHovered = true
+        if isTrackingPress { isPressed = true }
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
     override public func mouseExited(with event: NSEvent) {
         isHovered = false
-        isPressed = false
+        if isTrackingPress { isPressed = false }
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        isTrackingPress = true
+        isHovered = true
         isPressed = true
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
+    override public func mouseDragged(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if isPressed != inside || isHovered != inside {
+            isHovered = inside
+            isPressed = inside
+            onHoverOrPressChanged?(isHovered, isPressed)
+            needsDisplay = true
+        }
+    }
+
     override public func mouseUp(with event: NSEvent) {
-        guard isPressed else { return }
+        guard isTrackingPress else { return }
+        isTrackingPress = false
         isPressed = false
-        onHoverOrPressChanged?(isHovered, isPressed)
         let local = convert(event.locationInWindow, from: nil)
+        let inside = bounds.contains(local)
+        isHovered = inside
+        onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
-        if isEnabled && bounds.contains(local) {
+        if isEnabled && inside {
             onAction?()
         }
     }
@@ -630,6 +679,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     public var isEnabled: Bool {
         didSet {
+            if !isEnabled { cancelPointerState(clearHover: true) }
             updateGlassBody()
             needsDisplay = true
         }
@@ -683,12 +733,14 @@ public final class KeelIconButton: NSView, KeelThemeable {
     }
     var onHoverOrPressChanged: ((Bool, Bool) -> Void)?
     var onFocusChanged: (() -> Void)?
+    var spokenFrameProvider: (() -> NSRect?)?
 
     /// Exposed for tests verifying that swinging the bell turns only its icon layer.
     public var iconGlyphLayer: CALayer? { iconGlyphView.layer }
 
     private var isHovered = false
     private var isPressed = false
+    private var isTrackingPress = false
     private var trackingAreaRef: NSTrackingArea?
     private let iconGlyphView = KeelIconGlyphView()
     private var glassBody: KeelGlassBody?
@@ -729,6 +781,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         setAccessibilityRole(.button)
         setAccessibilityLabel(accessibilityTitle)
         iconGlyphView.onDraw = { [weak self] rect in self?.drawSymbolGlyph(in: rect) }
+        KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
         syncGlassHierarchy()
     }
 
@@ -740,6 +793,11 @@ public final class KeelIconButton: NSView, KeelThemeable {
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
     override public func accessibilityChildren() -> [Any]? { [] }
+
+    override public func accessibilityFrame() -> NSRect {
+        if let custom = spokenFrameProvider?() { return custom }
+        return super.accessibilityFrame()
+    }
 
     override public func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
@@ -760,8 +818,8 @@ public final class KeelIconButton: NSView, KeelThemeable {
     }
 
     override public var needsDisplay: Bool {
-        didSet {
-            guard needsDisplay else { return }
+        willSet {
+            guard newValue else { return }
             glassBody?.needsDisplay = true
             iconGlyphView.needsDisplay = true
             overlayView?.needsDisplay = true
@@ -779,8 +837,17 @@ public final class KeelIconButton: NSView, KeelThemeable {
         return NSSize(width: d, height: d)
     }
 
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutIconParts()
+    }
+
     override public func layout() {
         super.layout()
+        layoutIconParts()
+    }
+
+    private func layoutIconParts() {
         glassBody?.frame = bounds
         iconGlyphView.frame = bounds
         overlayView?.frame = bounds.insetBy(dx: -Self.overlayPad, dy: -Self.overlayPad)
@@ -795,6 +862,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
                 addSubview(iconGlyphView)
             }
         } else {
+            wantsLayer = true
             if glassBody == nil {
                 let body = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
                 body.onDraw = { [weak self] rect in self?.drawGlassHover(in: rect) }
@@ -807,14 +875,17 @@ public final class KeelIconButton: NSView, KeelThemeable {
             }
         }
         syncOverlayVisibility()
+        layoutIconParts()
         updateGlassBody()
     }
 
     private func syncOverlayVisibility() {
         let needsOverlay = glass != .none || (!hidesOwnBadge && badgeText?.isEmpty == false)
         if needsOverlay {
+            wantsLayer = true
             if overlayView == nil {
                 let overlay = KeelPaintView()
+                overlay.wantsLayer = true
                 overlay.onDraw = { [weak self] rect in self?.drawOverlay(in: rect) }
                 addSubview(overlay)
                 overlayView = overlay
@@ -873,7 +944,18 @@ public final class KeelIconButton: NSView, KeelThemeable {
             super.keyDown(with: event)
             return
         }
-        onAction?()
+        if !event.isARepeat { onAction?() }
+    }
+
+    private func cancelPointerState(clearHover: Bool) {
+        let had = isTrackingPress || isPressed || (clearHover && isHovered)
+        isTrackingPress = false
+        isPressed = false
+        if clearHover { isHovered = false }
+        if had {
+            onHoverOrPressChanged?(isHovered, isPressed)
+            needsDisplay = true
+        }
     }
 
     override public func updateTrackingAreas() {
@@ -893,13 +975,14 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     override public func mouseEntered(with event: NSEvent) {
         isHovered = true
+        if isTrackingPress { isPressed = true }
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
     override public func mouseExited(with event: NSEvent) {
         isHovered = false
-        isPressed = false
+        if isTrackingPress { isPressed = false }
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
@@ -909,18 +992,34 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled, event.timestamp >= refusesClicksBefore else { return }
+        isTrackingPress = true
+        isHovered = true
         isPressed = true
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
     }
 
+    override public func mouseDragged(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if isPressed != inside || isHovered != inside {
+            isHovered = inside
+            isPressed = inside
+            onHoverOrPressChanged?(isHovered, isPressed)
+            needsDisplay = true
+        }
+    }
+
     override public func mouseUp(with event: NSEvent) {
-        guard isPressed else { return }
+        guard isTrackingPress else { return }
+        isTrackingPress = false
         isPressed = false
-        onHoverOrPressChanged?(isHovered, isPressed)
         let local = convert(event.locationInWindow, from: nil)
+        let inside = bounds.contains(local)
+        isHovered = inside
+        onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
-        if isEnabled && bounds.contains(local) {
+        if isEnabled && inside {
             onAction?()
         }
     }
@@ -1054,7 +1153,7 @@ public struct KeelGlassCapsuleItem: Sendable, Hashable, Identifiable {
 }
 
 /// Shared 36 pt Liquid Glass capsule grouping related icon buttons (e.g. `Bell + Lock`) or one prominent text action (`A13` item 2, `MACOS27-MEASURED.md` §2).
-public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
+public final class KeelGlassCapsuleGroup: NSView, KeelThemeable, KeelAccessibilityHitContainer {
     public enum Prominence: Sendable, Hashable {
         case regular
         case tintedPrimary
@@ -1136,11 +1235,14 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         self.onSelect = onSelect
         self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
+        overlay.wantsLayer = true
         glassBody.onDraw = { [weak self] rect in self?.drawSingleItemHighlight(in: rect) }
         overlay.onDraw = { [weak self] rect in self?.drawOverlay(in: rect) }
         addSubview(glassBody)
         addSubview(overlay)
         setAccessibilityRole(.group)
+        KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelSinglePointerState(clearHover: clearHover) }
         syncButtons()
         updateGlassBody()
     }
@@ -1153,8 +1255,8 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
     override public var isFlipped: Bool { true }
 
     override public var needsDisplay: Bool {
-        didSet {
-            guard needsDisplay else { return }
+        willSet {
+            guard newValue else { return }
             glassBody.needsDisplay = true
             overlay.needsDisplay = true
         }
@@ -1211,8 +1313,17 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         return NSSize(width: ceil(totalWidth), height: KeelMetrics.toolbarGroupHeight)
     }
 
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutCapsuleParts()
+    }
+
     override public func layout() {
         super.layout()
+        layoutCapsuleParts()
+    }
+
+    private func layoutCapsuleParts() {
         glassBody.frame = bounds
         overlay.frame = bounds.insetBy(dx: -Self.overlayPad, dy: -Self.overlayPad)
         let inset = KeelMetrics.toolbarGroupInset
@@ -1226,6 +1337,27 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
             x += w + gap
         }
         overlay.needsDisplay = true
+    }
+
+    override public func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? KeelGlassCapsuleGroup)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    public func keelAccessibilityChild(at point: NSPoint) -> Any? {
+        if items.count == 1 { return itemViews.first }
+        return itemViews.first { $0.accessibilityFrame().contains(point) }
+    }
+
+    private func cancelSinglePointerState(clearHover: Bool) {
+        let had = isTrackingSinglePress || isSinglePressed || (clearHover && (isGroupHovered || isChildHovered))
+        isTrackingSinglePress = false
+        isSinglePressed = false
+        if clearHover {
+            isGroupHovered = false
+            isChildHovered = false
+        }
+        if had { glassBody.needsDisplay = true }
     }
 
     override public func updateTrackingAreas() {
@@ -1252,6 +1384,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
     override public func mouseEntered(with event: NSEvent) {
         guard items.count == 1 else { return }
         isGroupHovered = true
+        if isTrackingSinglePress { isSinglePressed = true }
         glassBody.needsDisplay = true
     }
 
@@ -1259,9 +1392,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         guard items.count == 1 else { return }
         isGroupHovered = false
         isChildHovered = false
-        if !isTrackingSinglePress {
-            isSinglePressed = false
-        }
+        isSinglePressed = false
         glassBody.needsDisplay = true
     }
 
@@ -1297,7 +1428,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         isTrackingSinglePress = false
         isSinglePressed = false
         glassBody.needsDisplay = true
-        if only.isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) {
+        if only.isEnabled, !isHiddenOrHasHiddenAncestor, bounds.contains(convert(event.locationInWindow, from: nil)) {
             onSelect?(only.id)
         }
     }
@@ -1387,6 +1518,10 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
     private func syncButtons() {
         let isSingle = items.count == 1
         toolTip = isSingle ? (items[0].toolTip ?? items[0].accessibilityLabel) : nil
+        if !isSingle || !items[0].isEnabled {
+            cancelSinglePointerState(clearHover: !isSingle)
+        }
+        let singleFrameProvider: (() -> NSRect?)? = isSingle ? { [weak self] in self?.keelAccessibilityScreenFrame() } : nil
         if canUpdateInPlace() {
             for (item, view) in zip(items, itemViews) {
                 if let btn = view as? KeelButton {
@@ -1398,6 +1533,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
                     btn.accessibilityTitle = item.accessibilityLabel
                     btn.customToolTip = item.toolTip ?? item.accessibilityLabel
                     btn.suppressesOwnGround = true
+                    btn.spokenFrameProvider = singleFrameProvider
                     btn.theme = theme
                 } else if let iconBtn = view as? KeelIconButton {
                     iconBtn.symbolName = item.symbolName ?? "circle"
@@ -1411,6 +1547,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
                     iconBtn.hidesOwnBadge = true
                     iconBtn.hidesOwnFocusRing = true
                     iconBtn.refusesClicksBefore = refusesClicksBefore
+                    iconBtn.spokenFrameProvider = singleFrameProvider
                     iconBtn.theme = theme
                 }
             }
@@ -1424,10 +1561,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
         for v in itemViews { v.removeFromSuperview() }
         itemViews.removeAll()
         itemIds = items.map(\.id)
-        isGroupHovered = false
-        isChildHovered = false
-        isSinglePressed = false
-        isTrackingSinglePress = false
+        cancelSinglePointerState(clearHover: true)
 
         for item in items {
             let itemId = item.id
@@ -1447,6 +1581,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
                 )
                 btn.isInToolbarGroup = true
                 btn.suppressesOwnGround = true
+                btn.spokenFrameProvider = singleFrameProvider
                 btn.customToolTip = item.toolTip ?? item.accessibilityLabel
                 btn.onHoverOrPressChanged = { [weak self] hovered, pressed in
                     guard let self, self.items.count == 1 else { return }
@@ -1479,6 +1614,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable {
                 iconBtn.hidesOwnBadge = true
                 iconBtn.hidesOwnFocusRing = true
                 iconBtn.refusesClicksBefore = refusesClicksBefore
+                iconBtn.spokenFrameProvider = singleFrameProvider
                 iconBtn.onHoverOrPressChanged = { [weak self] hovered, pressed in
                     guard let self, self.items.count == 1 else { return }
                     self.isChildHovered = hovered

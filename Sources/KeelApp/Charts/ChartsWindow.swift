@@ -24,12 +24,15 @@ final class ChartsWindow: KeelWindow {
         keyAnswers?.heldReturn.end(at: event)
         if event.type == .keyDown, let keyAnswers {
             keyAnswers.press { [weak self] in self?.take(event) }
+        } else if event.type == .leftMouseDown {
+            KeelPointer.deliverClick(event, in: self) { super.sendEvent(event) }
         } else {
             super.sendEvent(event)
         }
     }
 
     private func take(_ event: NSEvent) {
+        if event.keyCode == 53, KeelPointer.cancelDrag?() == true { return }
         // Option with an arrow is a shortcut of the menu bar (the trading days), not a step among the tiles.
         if event.modifierFlags.contains(.option), event.modifierFlags.isDisjoint(with: [.command, .control]) {
             onUnusedKey?(event)

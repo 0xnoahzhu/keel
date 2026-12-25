@@ -131,8 +131,8 @@ public final class KeelGlassBody: NSView, KeelThemeable {
     }
 
     override public var needsDisplay: Bool {
-        didSet {
-            guard needsDisplay else { return }
+        willSet {
+            guard newValue else { return }
             content.needsDisplay = true
             flat.needsDisplay = true
         }
@@ -220,7 +220,26 @@ private final class KeelGlassContentView: NSView {
     }
 
     override var isFlipped: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        var above = superview
+        while let view = above, !(view is KeelGlassBody) { above = view.superview }
+        return above?.superview?.acceptsFirstMouse(for: event) ?? super.acceptsFirstMouse(for: event)
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { view in
+            var above = view.superview
+            while let current = above, !(current is KeelGlassBody) { above = current.superview }
+            if let owner = above?.superview as? any KeelAccessibilityHitContainer,
+               let hit = owner.keelAccessibilityChild(at: point) {
+                return hit
+            }
+            if let owner = above?.superview, owner.isAccessibilityElement() {
+                return owner
+            }
+            return nil
+        } ?? super.accessibilityHitTest(point)
+    }
     /// Without this a click on a control in the title bar would move the window.
     override var mouseDownCanMoveWindow: Bool { false }
 

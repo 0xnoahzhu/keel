@@ -13,7 +13,7 @@ import KeelUI
 /// - Arrow-key navigation (`↑` / `↓`) skips headers, separators, and dimmed entries.
 /// - 1-second type-select prefix buffer (`handleTypeSelect(characters:at:)`) jumps to the first enabled matching type.
 @MainActor
-public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
+public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     public enum Row: Sendable, Hashable {
         case separator
         case header(OrderMenuGroup, String)
@@ -82,6 +82,9 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         setAccessibilityRole(.menu)
 
         menuCardView.owner = self
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            if clearHover { self?.handleCardHoverExit() }
+        }
         configure(groups: groups, highlightedType: highlightedType)
     }
 
@@ -203,6 +206,19 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
         speakableRows().filter { $0.row == highlightedRowIndex }.map(\.element)
     }
 
+    override public func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? OrderTypeMenuView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    public func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        speakableRows().first { $0.element.accessibilityFrame().contains(screenPoint) }?.element
+    }
+
+    override public func scrollWheel(with event: NSEvent) {
+        // Swallow scroll events so scrolling over the order-type menu never scrolls the Order Form underneath.
+    }
+
     private func speakableRows() -> [(row: Int, element: KeelChoiceElement)] {
         let rects = rowRectsInCard()
         if let spokenRows {
@@ -210,18 +226,21 @@ public final class OrderTypeMenuView: KeelFlippedView, KeelThemeable {
             return spokenRows
         }
         let made = rows.indices.compactMap { idx -> (row: Int, element: KeelChoiceElement)? in
+            let element: KeelChoiceElement
             switch rows[idx] {
             case .separator:
                 return nil
             case .header(_, let title):
-                return (idx, KeelChoiceElement.text(title, rect: rects[idx], in: menuCardView))
+                element = KeelChoiceElement.text(title, rect: rects[idx], in: menuCardView)
             case .entry(let entry):
-                return (idx, KeelChoiceElement.make(
+                element = KeelChoiceElement.make(
                     label: entry.title, help: entry.disabledReason, role: .menuItem, rect: rects[idx], in: menuCardView,
                     isSelected: entry.isSelected, isEnabled: entry.isEnabled,
                     onPress: { [weak self] in _ = self?.activateRow(at: idx, entry: entry) }
-                ))
+                )
             }
+            element.setAccessibilityParent(self)
+            return (idx, element)
         }
         spokenRows = made
         return made
@@ -554,6 +573,11 @@ private final class OrderTypeMenuCardView: KeelFlippedView {
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         _ = owner?.handleCardClick(at: pt)
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? OrderTypeMenuCardView)?.owner?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
     }
 
     override func draw(_ dirtyRect: NSRect) {

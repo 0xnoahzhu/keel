@@ -809,6 +809,11 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         addSubview(focusOverlay)
         setAccessibilityElement(true)
         setAccessibilityRole(.popUpButton)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self, clearHover, self.isHovered else { return }
+            self.isHovered = false
+            self.needsDisplay = true
+        }
     }
 
     @available(*, unavailable)
@@ -819,8 +824,8 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
     override public func accessibilityChildren() -> [Any]? { [] }
 
     override public var needsDisplay: Bool {
-        didSet {
-            guard needsDisplay else { return }
+        willSet {
+            guard newValue else { return }
             glassBody.needsDisplay = true
             focusOverlay.needsDisplay = true
         }
@@ -973,6 +978,12 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
         syncOwnGround()
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self, clearHover, self.isHovered else { return }
+            self.isHovered = false
+            self.needsDisplay = true
+            self.onLookChanged?()
+        }
     }
 
     @available(*, unavailable)
@@ -982,9 +993,16 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
 
     override public func accessibilityChildren() -> [Any]? { [] }
 
+    var spokenFrameProvider: (() -> NSRect?)?
+
+    override public func accessibilityFrame() -> NSRect {
+        if let custom = spokenFrameProvider?() { return custom }
+        return super.accessibilityFrame()
+    }
+
     override public var needsDisplay: Bool {
-        didSet {
-            guard needsDisplay else { return }
+        willSet {
+            guard newValue else { return }
             glassBody.needsDisplay = true
             focusOverlay.needsDisplay = true
         }
@@ -993,6 +1011,7 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     private func syncOwnGround() {
         glassBody.isHidden = !hasOwnGround
         focusOverlay.isHidden = !hasOwnGround
+        if hasOwnGround { spokenFrameProvider = nil }
         let target: NSView = hasOwnGround ? glassBody.contentView : self
         if padlock.superview !== target {
             padlock.removeFromSuperview()
@@ -1068,6 +1087,16 @@ private final class LockFocusOverlayView: KeelFlippedView {
         didSet { needsDisplay = true }
     }
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func accessibilityChildren() -> [Any]? { [] }
     override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
@@ -1117,7 +1146,7 @@ final class LockPadlockView: KeelFlippedView {
 
 /// The glass capsule under the words `Unlock with Touch ID` and their padlock (`.lk-unl`). A click on the words is a click on the button.
 @MainActor
-final class LockUnlockGroundView: KeelFlippedView, KeelThemeable {
+final class LockUnlockGroundView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     var theme: KeelTheme {
         didSet {
             glassBody.theme = theme
@@ -1145,6 +1174,11 @@ final class LockUnlockGroundView: KeelFlippedView, KeelThemeable {
         addSubview(glassBody)
         addSubview(focusOverlay)
         button.onLookChanged = { [weak self] in self?.syncLook() }
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self, clearHover, self.isHovered else { return }
+            self.isHovered = false
+            self.glassBody.needsDisplay = true
+        }
         syncLook()
     }
 
@@ -1165,7 +1199,17 @@ final class LockUnlockGroundView: KeelFlippedView, KeelThemeable {
         }
         words.frame = wordsFrame
         button.frame = buttonFrame
+        button.spokenFrameProvider = { [weak self] in self?.keelAccessibilityScreenFrame() }
         syncLook()
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? LockUnlockGroundView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        button
     }
 
     private func syncLook() {
