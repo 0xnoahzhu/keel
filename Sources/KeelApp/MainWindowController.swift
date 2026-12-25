@@ -1525,8 +1525,10 @@ extension MainWindowController: KeyRouterOwner {
         case .trade:
             guard navigation.tradeSubView == .chart else { return nil }
             if navigation.tradeDisplayMode == .gallery { return tradePageViewController.galleryView.tilesView }
-            guard store.overlays.isPeekOpen else { return nil }
-            return store.settings.showSidebar || store.isSidebarCrowdedOut ? sidebarViewController.listPaneView : tradePageViewController.listPaneView
+            if store.overlays.isPeekOpen {
+                return store.settings.showSidebar || store.isSidebarCrowdedOut ? sidebarViewController.listPaneView : tradePageViewController.listPaneView
+            }
+            return tradePageViewController.chartCanvasView
         case .charts:
             return chartsPageViewController.gridView
         case .history:

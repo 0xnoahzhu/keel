@@ -338,6 +338,12 @@ public struct ChartHoverState: Sendable, Hashable, Codable {
     public let date: TradeDate?
     public let minuteOfDayET: Double?
     public let isKeyboardDriven: Bool
+    /// Exact bar timestamp reported by the canvas or keyboard step (keeps candle identity across store refreshes).
+    public let barTimestamp: Date?
+    /// Exact price reported by the canvas or taken from the candle's close (avoids re-projecting `y` in another frame).
+    public let price: Double?
+    public let isInsidePlot: Bool
+    public let isInsideVolume: Bool
 
     public init(
         instanceId: String,
@@ -346,7 +352,11 @@ public struct ChartHoverState: Sendable, Hashable, Codable {
         barIndex: Int,
         date: TradeDate? = nil,
         minuteOfDayET: Double? = nil,
-        isKeyboardDriven: Bool = false
+        isKeyboardDriven: Bool = false,
+        barTimestamp: Date? = nil,
+        price: Double? = nil,
+        isInsidePlot: Bool = true,
+        isInsideVolume: Bool = false
     ) {
         self.instanceId = instanceId
         self.x = x
@@ -355,6 +365,10 @@ public struct ChartHoverState: Sendable, Hashable, Codable {
         self.date = date
         self.minuteOfDayET = minuteOfDayET
         self.isKeyboardDriven = isKeyboardDriven
+        self.barTimestamp = barTimestamp
+        self.price = price
+        self.isInsidePlot = isInsidePlot
+        self.isInsideVolume = isInsideVolume
     }
 }
 
@@ -715,6 +729,28 @@ public struct TradeChartZoneViewModel: Sendable, Hashable, Codable, Identifiable
     public let height: Double
     public let width: Double
     public let labelText: String?
+    public let lowPrice: Double?
+    public let highPrice: Double?
+
+    public init(
+        id: String,
+        kind: Kind,
+        y: Double,
+        height: Double,
+        width: Double,
+        labelText: String?,
+        lowPrice: Double? = nil,
+        highPrice: Double? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.y = y
+        self.height = height
+        self.width = width
+        self.labelText = labelText
+        self.lowPrice = lowPrice
+        self.highPrice = highPrice
+    }
 }
 
 /// Pivot callout label drawn by a Pattern tool (`A`, `B`, `C`, `1`..`5`, `S`, `H`, `Neckline`, `Target`).
@@ -1147,7 +1183,11 @@ extension KeelStore {
             barIndex: cross.barIndex,
             date: wall?.calendarDate,
             minuteOfDayET: minute,
-            isKeyboardDriven: false
+            isKeyboardDriven: false,
+            barTimestamp: bar?.timestamp,
+            price: cross.price,
+            isInsidePlot: cross.isInsidePlot,
+            isInsideVolume: cross.isInsideVolume
         )
         notifyT16StateChanged()
     }
@@ -1162,56 +1202,92 @@ extension KeelStore {
     }
 
     /// Scrubs the hovered bar left (`-1`) or right (`+1`) with arrow keys (`chart.js` `key`).
+    /// `visibleBars` is the range of candles in sight on the canvas when a canvas draws the chart.
     @discardableResult
     public func stepTradeChartHoverBar(
         direction: Int,
         in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
         symbol explicitSymbol: String? = nil,
-        instanceId: String = ChartInstanceState.mainInstanceId
+        instanceId: String = ChartInstanceState.mainInstanceId,
+        visibleBars: ClosedRange<Int>? = nil
     ) -> Bool {
         guard direction != 0 else { return false }
         let sym = resolveTradeChartSymbol(explicitSymbol)
         let computed = computeChartBarsAndFrame(symbol: sym, instanceId: instanceId, box: box)
         guard !computed.bars.isEmpty else { return false }
 
+        let visibleRange: ClosedRange<Int>
+        if let visibleBars {
+            let lo = min(max(0, visibleBars.lowerBound), computed.bars.count - 1)
+            let hi = min(max(lo, visibleBars.upperBound), computed.bars.count - 1)
+            visibleRange = lo...hi
+        } else {
+            visibleRange = computed.frame.fromIndex...computed.frame.toIndex
+        }
+
         let inst = tradeChartState.instance(for: instanceId)
         let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, schedule: computed.schedule)
         let currentIdx: Int
         if let hov = tradeChartState.hover, hov.instanceId == instanceId,
-           let hovered = hoveredBarIndex(hov, in: computed) {
+           let hovered = hoveredBarIndex(hov, in: computed, visibleRange: visibleRange) {
             currentIdx = hovered
         } else if let pinnedIdx {
-            currentIdx = pinnedIdx
+            currentIdx = min(max(visibleRange.lowerBound, pinnedIdx), visibleRange.upperBound)
         } else {
-            currentIdx = computed.bars.count - 1
+            currentIdx = visibleRange.upperBound
         }
         let step = direction > 0 ? 1 : -1
-        let targetIdx = min(max(computed.frame.fromIndex, currentIdx + step), computed.frame.toIndex)
+        let targetIdx = min(max(visibleRange.lowerBound, currentIdx + step), visibleRange.upperBound)
         let bar = computed.bars[targetIdx]
         let wall = EasternWallTime(date: bar.timestamp)
-        tradeChartState.hover = ChartHoverState(
+        let nextHover = ChartHoverState(
             instanceId: instanceId,
             x: computed.frame.x(forBarAt: targetIdx),
             y: computed.frame.y(forPrice: bar.close),
             barIndex: targetIdx,
             date: wall.calendarDate,
             minuteOfDayET: Double(wall.minuteOfDay) + Double(wall.second) / 60.0,
-            isKeyboardDriven: true
+            isKeyboardDriven: true,
+            barTimestamp: bar.timestamp,
+            price: bar.close,
+            isInsidePlot: true,
+            isInsideVolume: false
         )
-        notifyT16StateChanged()
+        if tradeChartState.hover != nextHover {
+            tradeChartState.hover = nextHover
+            notifyT16StateChanged()
+        }
         return true
     }
 
-    /// The bar the hover reads: the one the arrow keys went to, or the one under the pointer.
-    private func hoveredBarIndex(_ hover: ChartHoverState, in computed: ComputedBarsAndFrame) -> Int? {
+    /// The bar the hover reads: resolved from the candle's own timestamp when known (both canvas hover and arrow keys),
+    /// falling back to `hover.x` only for legacy point-only callers without a candle identity.
+    private func hoveredBarIndex(
+        _ hover: ChartHoverState,
+        in computed: ComputedBarsAndFrame,
+        visibleRange: ClosedRange<Int>? = nil
+    ) -> Int? {
         guard !computed.bars.isEmpty else { return nil }
-        if hover.isKeyboardDriven, let date = hover.date, let minute = hover.minuteOfDayET {
-            let wall = EasternWallTime(calendarDate: date, minuteOfDay: Int(minute), second: Int((minute * 60.0).rounded()) % 60)
-            guard let index = ChartGeometry.indexAtTime(bars: computed.bars, wallTime: wall, schedule: computed.schedule) else { return nil }
-            return min(max(index, computed.frame.fromIndex), computed.frame.toIndex)
+        let resolved: Int?
+        if let ts = hover.barTimestamp {
+            if computed.bars.indices.contains(hover.barIndex), computed.bars[hover.barIndex].timestamp == ts {
+                resolved = hover.barIndex
+            } else {
+                resolved = ChartGeometry.indexAtTime(bars: computed.bars, at: ts, schedule: computed.schedule)
+            }
+        } else if let date = hover.date, let minute = hover.minuteOfDayET {
+            let totalSeconds = Int((minute * 60.0).rounded())
+            let wall = EasternWallTime(calendarDate: date, minuteOfDay: totalSeconds / 60, second: totalSeconds % 60)
+            resolved = ChartGeometry.indexAtTime(bars: computed.bars, wallTime: wall, schedule: computed.schedule)
+        } else {
+            let index = ChartGeometry.crosshair(in: computed.frame, px: hover.x, py: hover.y).barIndex
+            return computed.bars.indices.contains(index) ? index : nil
         }
-        let index = ChartGeometry.crosshair(in: computed.frame, px: hover.x, py: hover.y).barIndex
-        return computed.bars.indices.contains(index) ? index : nil
+        guard let index = resolved, computed.bars.indices.contains(index) else { return nil }
+        if let visibleRange {
+            return min(max(index, visibleRange.lowerBound), visibleRange.upperBound)
+        }
+        return index
     }
 
     /// Clicks the chart plot to pin or unpin the bar under `x` (`chart.js` `svgEv.click`).
@@ -2115,14 +2191,27 @@ extension KeelStore {
         var crosshairVM: TradeChartCrosshairViewModel?
         var hoveredIndex: Int?
         if let hov = tradeChartState.hover, hov.instanceId == instanceId, !computed.bars.isEmpty {
-            var px = hov.x
-            var py = hov.y
-            if hov.isKeyboardDriven, let index = hoveredBarIndex(hov, in: computed) {
-                px = computed.frame.x(forBarAt: index)
-                py = computed.frame.y(forPrice: computed.bars[index].close)
+            let keyboardClamp = hov.isKeyboardDriven ? (computed.frame.fromIndex...computed.frame.toIndex) : nil
+            if let index = hoveredBarIndex(hov, in: computed, visibleRange: keyboardClamp) {
+                let price = hov.isKeyboardDriven ? computed.bars[index].close : hov.price
+                let px = computed.frame.x(forBarAt: index)
+                let py = price.map { computed.frame.y(forPrice: $0) } ?? hov.y
+                crosshairVM = chartCrosshair(
+                    x: px,
+                    y: py,
+                    barIndex: index,
+                    price: price,
+                    isInsidePlot: hov.isKeyboardDriven ? true : hov.isInsidePlot,
+                    isInsideVolume: hov.isKeyboardDriven ? false : hov.isInsideVolume,
+                    bars: computed.bars,
+                    frame: computed.frame,
+                    plotWidth: computed.plotWidth
+                )
+                hoveredIndex = crosshairVM?.barIndex
+            } else if hov.barTimestamp == nil, hov.date == nil {
+                crosshairVM = chartCrosshair(x: hov.x, y: hov.y, bars: computed.bars, frame: computed.frame, plotWidth: computed.plotWidth)
+                hoveredIndex = crosshairVM?.barIndex
             }
-            crosshairVM = chartCrosshair(x: px, y: py, bars: computed.bars, frame: computed.frame, plotWidth: computed.plotWidth)
-            hoveredIndex = crosshairVM?.barIndex
         }
 
         let pinnedIndex = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: computed.bars, schedule: computed.schedule)
@@ -2395,13 +2484,41 @@ extension KeelStore {
     // MARK: - Pointer
 
     /// The chart with the crosshair at the pointer and the bar there in the readout. No other view is told: nothing else changes.
-    /// `barIndex` is the candle that the canvas found: under a gesture it stands elsewhere than in the frame of `model`.
-    public func pointAtTradeChart(x: Double, y: Double, barIndex: Int? = nil, in model: TradeChartViewModel) -> TradeChartViewModel {
-        guard let cross = chartCrosshair(x: x, y: y, barIndex: barIndex, bars: model.bars, frame: model.frame, plotWidth: model.plotWidth) else { return model }
-        let wall = EasternWallTime(date: model.bars[cross.barIndex].timestamp)
+    /// `barIndex` and `price` are the candle and price the canvas found in its own frame.
+    public func pointAtTradeChart(
+        x: Double,
+        y: Double,
+        barIndex: Int? = nil,
+        price: Double? = nil,
+        isInsidePlot: Bool? = nil,
+        isInsideVolume: Bool? = nil,
+        in model: TradeChartViewModel
+    ) -> TradeChartViewModel {
+        guard let cross = chartCrosshair(
+            x: x,
+            y: y,
+            barIndex: barIndex,
+            price: price,
+            isInsidePlot: isInsidePlot,
+            isInsideVolume: isInsideVolume,
+            bars: model.bars,
+            frame: model.frame,
+            plotWidth: model.plotWidth
+        ) else { return model }
+        let bar = model.bars[cross.barIndex]
+        let wall = EasternWallTime(date: bar.timestamp)
         tradeChartState.hover = ChartHoverState(
-            instanceId: model.instanceId, x: x, y: y, barIndex: cross.barIndex, date: wall.calendarDate,
-            minuteOfDayET: Double(wall.minuteOfDay) + Double(wall.second) / 60.0, isKeyboardDriven: false
+            instanceId: model.instanceId,
+            x: x,
+            y: y,
+            barIndex: cross.barIndex,
+            date: wall.calendarDate,
+            minuteOfDayET: Double(wall.minuteOfDay) + Double(wall.second) / 60.0,
+            isKeyboardDriven: false,
+            barTimestamp: bar.timestamp,
+            price: cross.price,
+            isInsidePlot: cross.isInsidePlot,
+            isInsideVolume: cross.isInsideVolume
         )
         var next = model
         next.crosshair = cross
@@ -2417,13 +2534,43 @@ extension KeelStore {
     }
 
     private func chartCrosshair(
-        x: Double, y: Double, barIndex: Int? = nil, bars: [Bar], frame: ChartFrame, plotWidth: Double
+        x: Double,
+        y: Double,
+        barIndex: Int? = nil,
+        price: Double? = nil,
+        isInsidePlot: Bool? = nil,
+        isInsideVolume: Bool? = nil,
+        bars: [Bar],
+        frame: ChartFrame,
+        plotWidth: Double
     ) -> TradeChartCrosshairViewModel? {
+        if let index = barIndex, let exactPrice = price, exactPrice.isFinite, bars.indices.contains(index) {
+            let bar = bars[index]
+            let cx = ChartGeometry.snap(frame.x(forBarAt: index), to: 0.1)
+            let clampedY = min(max(frame.y(forPrice: exactPrice), frame.plot.minY), frame.plot.maxY)
+            let cy = ChartGeometry.snap(clampedY, to: 0.1)
+            let insidePlot = isInsidePlot ?? true
+            let insideVolume = isInsideVolume ?? false
+            let hSegment = insidePlot ? "M0 \(ChartGeometry.snap(cy))H\(ChartGeometry.snap(plotWidth))" : ""
+            return TradeChartCrosshairViewModel(
+                barIndex: index,
+                x: cx,
+                y: cy,
+                price: exactPrice,
+                priceLabel: KeelFormat.price(exactPrice, upTo: frame.decimals),
+                timeLabel: formatChartBarTimestamp(bar, interval: bar.interval),
+                isInsidePlot: insidePlot,
+                isInsideVolume: insideVolume,
+                svgPath: "M\(ChartGeometry.snap(cx)) 0V\(ChartGeometry.snap(frame.box.height))\(hSegment)"
+            )
+        }
         let cross = ChartGeometry.crosshair(in: frame, px: x, py: y)
         let index = barIndex ?? cross.barIndex
         guard bars.indices.contains(index) else { return nil }
         let bar = bars[index]
-        let hSegment = cross.isInsidePlot ? "M0 \(ChartGeometry.snap(cross.y))H\(ChartGeometry.snap(plotWidth))" : ""
+        let insidePlot = isInsidePlot ?? cross.isInsidePlot
+        let insideVolume = isInsideVolume ?? cross.isInsideVolume
+        let hSegment = insidePlot ? "M0 \(ChartGeometry.snap(cross.y))H\(ChartGeometry.snap(plotWidth))" : ""
         return TradeChartCrosshairViewModel(
             barIndex: index,
             x: cross.x,
@@ -2431,8 +2578,8 @@ extension KeelStore {
             price: cross.price,
             priceLabel: cross.priceLabel,
             timeLabel: formatChartBarTimestamp(bar, interval: bar.interval),
-            isInsidePlot: cross.isInsidePlot,
-            isInsideVolume: cross.isInsideVolume,
+            isInsidePlot: insidePlot,
+            isInsideVolume: insideVolume,
             svgPath: "M\(ChartGeometry.snap(cross.x)) 0V\(ChartGeometry.snap(frame.box.height))\(hSegment)"
         )
     }
@@ -3279,7 +3426,9 @@ extension KeelStore {
                     y: z.y,
                     height: z.height,
                     width: plotWidth,
-                    labelText: z.height > 14.0 ? riskText : nil
+                    labelText: z.height > 14.0 ? riskText : nil,
+                    lowPrice: min(entryPx, stopLine.price),
+                    highPrice: max(entryPx, stopLine.price)
                 )
             )
         }
@@ -3295,7 +3444,9 @@ extension KeelStore {
                     y: z.y,
                     height: z.height,
                     width: plotWidth,
-                    labelText: z.height > 14.0 ? rText : nil
+                    labelText: z.height > 14.0 ? rText : nil,
+                    lowPrice: min(entryPx, targetLine.price),
+                    highPrice: max(entryPx, targetLine.price)
                 )
             )
         }
@@ -3311,7 +3462,9 @@ extension KeelStore {
                     y: z.y,
                     height: z.height,
                     width: plotWidth,
-                    labelText: nil
+                    labelText: nil,
+                    lowPrice: min(trailLine.price, lastPx),
+                    highPrice: max(trailLine.price, lastPx)
                 )
             )
         }

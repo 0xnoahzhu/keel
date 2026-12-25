@@ -342,9 +342,9 @@ public struct AlertTexts: Sendable, Hashable {
 public final class AlertWindowViewModel {
     public static let width: Double = 1_180
     public static let height: Double = 744
-    static let chartBox = ChartBox(width: 476, height: 348)
-    static let paneBox = ChartBox(width: 476, height: 74)
-    static let axisWidth: Double = 52
+    static let chartBox = ChartBox(width: 484, height: 348)
+    static let paneBox = ChartBox(width: 484, height: 74)
+    static let axisWidth: Double = 60
     static let tagHeight: Double = 16
 
     public let store: KeelStore
@@ -1318,9 +1318,10 @@ public final class AlertWindowViewModel {
             box: Self.chartBox,
             options: ChartFrameOptions(
                 volumeFraction: 48.0 / 348.0,
-                padTop: 10,
+                padTop: 16,
                 axisWidth: Self.axisWidth,
                 includePrices: included,
+                gapRight: 1.0,
                 decimals: decimals,
                 interval: .hour1,
                 customDayLabels: Dictionary(

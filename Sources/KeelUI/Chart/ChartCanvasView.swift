@@ -102,6 +102,9 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     /// The model's crosshair is shown until the pointer moves again (the arrow keys took over).
     public func releaseHover() {
+        pointerPlace = nil
+        pointerIsLate = false
+        lastReportedHoverBar = nil
         guard interaction.liveHoverPoint != nil else { return }
         interaction.releaseHover()
         pointerMoved()
@@ -145,6 +148,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     private var isPointerApart: Bool { interaction.liveHoverPoint != nil }
     /// Where the pointer is, on the axes too.
     private var pointerPlace: CGPoint?
+    /// The candle last reported through `onHover`, so a new bar or axis shift under a resting pointer notifies its owner.
+    private var lastReportedHoverBar: (index: Int, timestamp: Date)?
 
     // MARK: - Initialization
 
@@ -180,6 +185,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         super.setFrameSize(newSize)
         if oldSize != newSize {
             invalidateFullChart()
+            if isPointerApart { syncRestingHoverIfNeeded() }
         }
     }
 
@@ -234,7 +240,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             at: point,
             model: current.effectiveModel,
             layout: current.layout,
-            onHover: onHover,
+            onHover: { [weak self] event in self?.reportHover(event) },
             requestRedraw: { [weak self] in self?.pointerMoved() }
         )
     }
@@ -246,7 +252,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             showToolTip()
         }
         interaction.handleHoverExit(
-            onHover: onHover,
+            onHover: { [weak self] event in self?.reportHover(event) },
             requestRedraw: { [weak self] in self?.pointerMoved() }
         )
     }
@@ -523,7 +529,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             onPinBar: onPinBar,
             onLineDragEnded: onLineDragEnded,
             onToolUpdate: onToolUpdate,
-            onHover: onHover,
+            onHover: { [weak self] event in self?.reportHover(event) },
             requestRedraw: { [weak self] in self?.invalidateOverlaysOnly() }
         )
     }
@@ -749,6 +755,56 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         showPointer(isChartNew: false)
     }
 
+    private func reportHover(_ event: ChartHoverEvent?) {
+        lastReportedHoverBar = event.map { ($0.barIndex, $0.bar.timestamp) }
+        onHover?(event)
+    }
+
+    /// Re-evaluates the resting pointer after a new candle, axis width change, or resize shifts what candle lies under it.
+    private func syncRestingHoverIfNeeded() {
+        guard !interaction.isDragging, let pt = interaction.liveHoverPoint else { return }
+        let effective: ChartCanvasModel
+        let layout: ChartResolvedLayout
+        if let existingLayout = cachedLayout,
+           let existingModel = cachedEffectiveModel,
+           cachedLayoutSize == resolvedCanvasSize() {
+            effective = existingModel
+            layout = existingLayout
+        } else {
+            let current = ensureLayoutAndPlan()
+            effective = current.effectiveModel
+            layout = current.layout
+        }
+        guard layout.style != .lock, !effective.bars.isEmpty, layout.frame.visibleCount > 0 else {
+            interaction.releaseHover()
+            showPointer(isChartNew: true)
+            reportHover(nil)
+            return
+        }
+        let cross = ChartGeometry.crosshair(in: layout.frame, px: Double(pt.x), py: Double(pt.y))
+        guard (cross.isInsidePlot || cross.isInsideVolume), effective.bars.indices.contains(cross.barIndex) else {
+            interaction.releaseHover()
+            showPointer(isChartNew: true)
+            reportHover(nil)
+            return
+        }
+        let nextBar = effective.bars[cross.barIndex]
+        if lastReportedHoverBar?.index != cross.barIndex || lastReportedHoverBar?.timestamp != nextBar.timestamp {
+            let snapped = ChartGeometry.snap(cross.price, to: effective.priceStep)
+            reportHover(
+                ChartHoverEvent(
+                    barIndex: cross.barIndex,
+                    bar: nextBar,
+                    price: cross.price,
+                    snappedPrice: snapped,
+                    locationInView: pt,
+                    isInsidePlot: cross.isInsidePlot,
+                    isInsideVolume: cross.isInsideVolume
+                )
+            )
+        }
+    }
+
     private func showPointer(isChartNew: Bool) {
         pointerWasShown = isPointerApart
         guard isPointerApart else {
@@ -816,7 +872,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             return
         }
         defer {
-            if isPointerApart { showPointer(isChartNew: true) }
+            if isPointerApart {
+                showPointer(isChartNew: true)
+                syncRestingHoverIfNeeded()
+            }
             // A line can move away under a pointer that rests.
             if pointerPlace != nil {
                 showHotSpot()

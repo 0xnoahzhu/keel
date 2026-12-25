@@ -59,6 +59,9 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
         self.lastPriceTooltip = lastPriceTooltip
         series = next
         canvas.model = Self.model(for: next, isRising: isRising, isHollowRising: isHollowRising, summary: summary).withDates(inLocale: dateLocaleIdentifier)
+        if bounds.width > 0 {
+            rebuildHelpTags()
+        }
         needsLayout = true
     }
 
@@ -148,7 +151,10 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
         let frame = canvas.currentLayout.frame
         for mark in series.marks where series.bars.indices.contains(mark.barIndex) {
             let y = mark.price.map { frame.y(forPrice: $0) } ?? frame.y(forPrice: series.bars[mark.barIndex].high) - 8
-            let center = CGPoint(x: frame.x(forBarAt: mark.barIndex), y: min(max(y, frame.plot.minY), frame.plot.maxY))
+            let center = CGPoint(
+                x: frame.x(forBarAt: mark.barIndex),
+                y: min(max(y, frame.plot.minY + 5), frame.plot.maxY - 5)
+            )
             helpTags.append((CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10), mark.tooltip))
         }
         for tag in helpTags {

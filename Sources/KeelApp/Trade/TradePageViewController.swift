@@ -270,13 +270,21 @@ public final class TradePageViewController: NSViewController {
                 // The canvas moves its crosshair itself; of everything else only the readout follows.
                 guard let shown = self.currentChartViewModel else { return }
                 let next = self.store.pointAtTradeChart(
-                    x: Double(ev.locationInView.x), y: Double(ev.locationInView.y), barIndex: ev.barIndex, in: shown
+                    x: Double(ev.locationInView.x),
+                    y: Double(ev.locationInView.y),
+                    barIndex: ev.barIndex,
+                    price: ev.price,
+                    isInsidePlot: ev.isInsidePlot,
+                    isInsideVolume: ev.isInsideVolume,
+                    in: shown
                 )
                 self.currentChartViewModel = next
                 if next.readout != shown.readout { self.chartReadoutView.displayModel = ChartReadoutDisplayModel(next.readout) }
             } else {
                 self.store.clearTradeChartHover()
-                self.chartCanvasView.model.crosshair = nil
+                if self.chartCanvasView.model.crosshair != nil {
+                    self.chartCanvasView.model.crosshair = nil
+                }
             }
         }
 
@@ -499,11 +507,11 @@ public final class TradePageViewController: NSViewController {
             guard !MainWindowController.isReplayTimelineFocused(in: view.window) else { return false }
             if event.keyCode == 123 {
                 chartCanvasView.releaseHover()
-                return store.stepTradeChartHoverBar(direction: -1, in: lastProjectedBox)
+                return store.stepTradeChartHoverBar(direction: -1, in: lastProjectedBox, visibleBars: chartCanvasView.shownBars)
             }
             if event.keyCode == 124 {
                 chartCanvasView.releaseHover()
-                return store.stepTradeChartHoverBar(direction: 1, in: lastProjectedBox)
+                return store.stepTradeChartHoverBar(direction: 1, in: lastProjectedBox, visibleBars: chartCanvasView.shownBars)
             }
         }
         return false
@@ -601,8 +609,8 @@ public final class TradePageViewController: NSViewController {
                 cornerNote = zone.labelText
                 continue
             }
-            let lo = vm.frame.price(atY: zone.y + zone.height)
-            let hi = vm.frame.price(atY: zone.y)
+            let lo = zone.lowPrice ?? vm.frame.price(atY: zone.y + zone.height)
+            let hi = zone.highPrice ?? vm.frame.price(atY: zone.y)
             let zTone: ChartZoneTone
             switch zone.kind {
             case .bracketGain: zTone = .gain
@@ -627,8 +635,8 @@ public final class TradePageViewController: NSViewController {
 
         let crosshair: ChartCrosshairState?
         if let ch = vm.crosshair {
-            // The label at the time axis leaves "ET" out; the values line above the chart says it.
-            crosshair = .pointer(x: ch.x, y: ch.y)
+            // The canvas places the vertical line at the candle's center and the horizontal line at its exact price.
+            crosshair = .barAndPrice(barIndex: ch.barIndex, price: ch.price)
         } else {
             crosshair = nil
         }
