@@ -178,7 +178,9 @@ struct TradeDetailsPageTests {
         let closed = try dots(of: bar.theme.text, in: area, of: bar)
         #expect(closed > 40)
 
-        #expect(bar.hitTest(bar.convert(center(area), to: bar.superview)) === bar.dateButton)
+        // The glass inside the button is hit first and hands the click on to the button.
+        let hit = try #require(bar.hitTest(bar.convert(center(area), to: bar.superview)))
+        #expect(hit.isDescendant(of: bar.dateButton))
         #expect(bar.dateButton.trigger())
         page.refresh()
         #expect(bar.calendarPopover.superview != nil)

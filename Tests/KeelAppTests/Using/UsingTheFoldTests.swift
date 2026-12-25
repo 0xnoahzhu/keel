@@ -29,6 +29,13 @@ struct UsingTheFoldTests {
         }
     }
 
+    /// Clicks the button and waits until the choice is kept: it goes to the disk first, and a busy Mac takes its time for that.
+    private func clicks(_ button: String, _ user: AppUser) async throws {
+        try await user.click(.named(button))
+        #expect(await user.waits { user.store.settings.showTradeDetails == (button == Self.show) }, "the click on \(button) counts")
+        await user.settle()
+    }
+
     private func frame(_ page: TradePageViewController) {
         page.fold.onFrame?()
     }
@@ -48,7 +55,7 @@ struct UsingTheFoldTests {
         try await opensTrade { user, page, clock in
             let open = page.chartCanvasView.frame.height
             for (button, isFolding) in [(Self.hide, true), (Self.show, false)] {
-                try await user.click(.named(button))
+                try await clicks(button, user)
                 #expect(page.fold.isMoving && !page.detailViewController.view.isHidden)
                 var last = page.chartCanvasView.frame.height
                 let first = last
@@ -80,12 +87,12 @@ struct UsingTheFoldTests {
     func turnsRound() async throws {
         try await opensTrade { user, page, clock in
             let open = page.chartCanvasView.frame.height
-            try await user.click(.named(Self.hide))
+            try await clicks(Self.hide, user)
             clock.time += 0.1
             frame(page)
             let middle = page.chartCanvasView.frame.height
             #expect(middle > open + 50)
-            try await user.click(.named(Self.show))
+            try await clicks(Self.show, user)
             #expect(abs(page.chartCanvasView.frame.height - middle) < 0.01, "no jump")
             clock.time += 0.05
             frame(page)
@@ -100,7 +107,7 @@ struct UsingTheFoldTests {
     @Test("Another size of the window ends the fold at once")
     func resize() async throws {
         try await opensTrade { user, page, clock in
-            try await user.click(.named(Self.hide))
+            try await clicks(Self.hide, user)
             clock.time += 0.05
             frame(page)
             #expect(page.fold.isMoving)
@@ -118,14 +125,14 @@ struct UsingTheFoldTests {
             // Reduce Motion; the fold itself would move in this window.
             user.store.setDisplayOptions(reduceTransparency: false, increaseContrast: false, showBorders: false, reduceMotion: true)
             await user.settle()
-            try await user.click(.named(Self.hide))
+            try await clicks(Self.hide, user)
             #expect(!page.fold.isMoving && page.detailViewController.view.isHidden)
             expectOneLine(page, "folded")
             // As the app asks: nobody sees the window of a test.
             user.store.setDisplayOptions(reduceTransparency: false, increaseContrast: false, showBorders: false, reduceMotion: false)
             await user.settle()
             page.fold.isWanted = PageFold().isWanted
-            try await user.click(.named(Self.show))
+            try await clicks(Self.show, user)
             #expect(!page.fold.isMoving && !page.detailViewController.view.isHidden)
             expectOneLine(page, "open again")
         }
@@ -134,7 +141,7 @@ struct UsingTheFoldTests {
     @Test("A price that comes in on the way does not end it")
     func priceOnTheWay() async throws {
         try await opensTrade { user, page, clock in
-            try await user.click(.named(Self.hide))
+            try await clicks(Self.hide, user)
             clock.time += 0.08
             frame(page)
             await user.marketMovesOnce()
@@ -148,7 +155,7 @@ struct UsingTheFoldTests {
         try await opensTrade { user, page, _ in
             page.fold.now = { CACurrentMediaTime() }
             page.fold.drivesItself = true
-            try await user.click(.named(Self.hide))
+            try await clicks(Self.hide, user)
             #expect(await user.waits { !page.fold.isMoving && page.detailViewController.view.isHidden })
             expectOneLine(page, "at the end")
         }
