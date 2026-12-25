@@ -148,7 +148,7 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
     private let focusOverlay = PageLinkFocusOverlay()
     private static let focusPad: CGFloat = 6
 
-    private var font: NSFont { KeelTypography.font(.callout) }
+    private var font: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.small.fontSize) }
     private var isHovered = false
     private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
@@ -199,7 +199,10 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(KeelTypography.measureSingleLine(title, font: font).width) + 16, height: 20)
+        NSSize(
+            width: ceil(KeelTypography.measureSingleLine(title, font: font).width) + 2 * KeelControlSize.small.horizontalPadding,
+            height: KeelControlSize.small.height
+        )
     }
 
     override func setFrameSize(_ newSize: NSSize) {

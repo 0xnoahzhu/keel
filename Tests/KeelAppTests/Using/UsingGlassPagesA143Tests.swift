@@ -232,19 +232,22 @@ struct UsingGlassPagesA143Tests {
 
             let chain = user.controller.tradePageViewController.optionChainViewController
             let strip = chain.expiryStripView
-            #expect(!strip.chipBodies.isEmpty)
-            #expect(strip.chipBodies.values.allSatisfy { !$0.isPlain })
+            #expect(!strip.bar.isHidden && !strip.bar.isPlain)
+            #expect(!strip.lens.isHidden && !strip.lens.isPlain)
 
-            // Selected expiry chip is tinted with accent.
+            // Selected expiry sits on the grey lens inside the single capsule bar (never blue accent tint, A153).
             let selectedExpiryId = try #require(strip.strip.chips.first(where: \.isSelected)?.id)
-            #expect(strip.chipBodies[selectedExpiryId]?.tint != nil)
+            let selectedFrame = try #require(strip.chipFrame(forExpiryId: selectedExpiryId))
+            #expect(abs(strip.lens.place.middle - selectedFrame.midX) <= 1.0)
+            #expect(strip.bar.tint != strip.theme.tint)
 
-            // Clicking another expiry chip switches selection.
+            // Clicking another expiry chip switches selection and moves the grey lens.
             if let otherExpiry = strip.strip.chips.first(where: { !$0.isSelected }),
-               let otherBody = strip.chipBodies[otherExpiry.id] {
-                let place = user.place(of: otherBody)
-                try await user.click(.at(place.midX, place.midY))
+               let otherFrame = strip.chipFrame(forExpiryId: otherExpiry.id) {
+                let place = user.place(of: strip)
+                try await user.click(.at(place.minX + otherFrame.midX, place.minY + otherFrame.midY))
                 #expect(await user.waits { strip.strip.chips.first(where: \.isSelected)?.id == otherExpiry.id })
+                #expect(abs(strip.lens.place.middle - otherFrame.midX) <= 1.0)
             }
 
             // Spot Buy 100 sh & Sell 100 sh are live green/red tinted glass.
@@ -266,12 +269,14 @@ struct UsingGlassPagesA143Tests {
             let enabledStratBodies = stratBodies.filter(\.isUsable)
             #expect(enabledStratBodies.allSatisfy { !$0.isPlain })
 
-            // Live price ticks preserve glass body identities without rebuilding.
+            // Live price ticks preserve glass body & lens identities without rebuilding.
             let spotBuyId = ObjectIdentifier(chainDoc.spotBuyBody)
-            let stripIds = strip.chipBodies.mapValues { ObjectIdentifier($0) }
+            let stripBarId = ObjectIdentifier(strip.bar)
+            let stripLensId = ObjectIdentifier(strip.lens)
             for _ in 0..<3 { await user.marketMovesOnce() }
             #expect(ObjectIdentifier(chainDoc.spotBuyBody) == spotBuyId)
-            #expect(strip.chipBodies.mapValues { ObjectIdentifier($0) } == stripIds)
+            #expect(ObjectIdentifier(strip.bar) == stripBarId)
+            #expect(ObjectIdentifier(strip.lens) == stripLensId)
 
             assertNoGlassInternalsInVoiceOver(of: user.window, context: "Options")
         }
@@ -676,9 +681,9 @@ struct UsingGlassPagesA143Tests {
             let controlsShot = try #require(GlassCamera.photo(bg, scale: 2))
             try savePhotoIfDirExists(controlsShot, name: "page-controls-\(mode).png")
 
-            // Verify chosen accent capsule contrast (white primary and ~86% white small words) >= 4.5:1 in dark and light.
-            let chosenChipBody = try #require(expiryStrip.chipBodies["2026-12-11"])
-            let chosenChipRect = chosenChipBody.convert(chosenChipBody.bounds, to: bg)
+            // Verify expiry strip uses live single capsule + grey lens, and accent glass contrast >= 4.5:1 in dark and light.
+            let chosenChipRect = try #require(expiryStrip.chipFrame(forExpiryId: "2026-12-11"))
+            #expect(!expiryStrip.bar.isPlain && !expiryStrip.lens.isPlain)
             // Sample upper-middle accent glass area away from glyphs by measuring a blank accent glass body of the same tint.
             let accentProbe = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
             accentProbe.tint = theme.tint
@@ -880,8 +885,11 @@ struct UsingGlassPagesA143Tests {
             try await user.click(.named(loc.string("trade.options"), in: TradeQuoteHeaderView.self))
             await user.settle()
             let strip = user.controller.tradePageViewController.optionChainViewController.expiryStripView
-            for body in strip.chipBodies.values {
-                #expect(body.frame.maxX <= strip.bounds.width + 1)
+            #expect(!strip.bar.isHidden && strip.bar.frame.maxX <= strip.bounds.width + 1)
+            for chip in strip.strip.chips {
+                if let frame = strip.chipFrame(forExpiryId: chip.id) {
+                    #expect(frame.maxX <= strip.bounds.width + 1)
+                }
             }
 
             // 3. New Alert sheet fits kinds, repeat buttons, and stepper.

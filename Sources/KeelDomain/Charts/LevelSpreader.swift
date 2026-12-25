@@ -610,16 +610,25 @@ public struct HorizontalAxisTag: Sendable, Hashable, Codable, Identifiable {
         id: String,
         label: String,
         anchorX: Double,
-        width: Double? = nil
+        width: Double? = nil,
+        isFigures: Bool = false
     ) {
         self.id = id
         self.label = label
         self.anchorX = anchorX
-        self.width = width ?? Self.estimatedWidth(for: label)
+        self.width = width ?? Self.estimatedWidth(for: label, isFigures: isFigures)
     }
 
-    /// Deterministic glyph-width table for 11 pt SF Pro Text tags with tabular digits (`PANEL.md` §2 & §W.4 `QP.textW`).
-    public static func estimatedWidth(for text: String, horizontalPadding: Double = 12.0) -> Double {
+    /// Deterministic glyph-width table for 11 pt tags: SF Pro Text when `isFigures == false` (`PANEL.md` §2 & §W.4 `QP.textW`),
+    /// or Menlo (`0.602 * 11 pt` per ASCII glyph) when `isFigures == true` (`A153`).
+    public static func estimatedWidth(for text: String, horizontalPadding: Double = 12.0, isFigures: Bool = false) -> Double {
+        if isFigures {
+            var total = horizontalPadding
+            for scalar in text.unicodeScalars {
+                total += scalar.isASCII ? 11.0 * 0.602 : 11.0
+            }
+            return ChartGeometry.round1(total)
+        }
         var total = horizontalPadding
         for scalar in text.unicodeScalars {
             switch scalar {

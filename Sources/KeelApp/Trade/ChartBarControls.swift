@@ -279,9 +279,14 @@ public class ChartBarControl: KeelFlippedView, KeelThemeable {
     }
 
     fileprivate static let font = KeelTypography.systemFont(ofSize: ChartButtonLook.fontSize, weight: .regular, tabularDigits: false)
+    fileprivate static let selectedFont = KeelTypography.systemFont(ofSize: ChartButtonLook.fontSize, weight: .semibold, tabularDigits: false)
 
     fileprivate static func width(of title: String) -> CGFloat {
         exactWidth(of: title, font: font)
+    }
+
+    fileprivate static func selectedWidth(of title: String) -> CGFloat {
+        exactWidth(of: title, font: selectedFont)
     }
 }
 
@@ -326,11 +331,11 @@ public final class TradeAlertHeaderButton: ChartBarControl {
     override fileprivate func drawFace(in rect: CGRect) {
         let left = ChartButtonLook.padding
         KeelDrawing.drawSymbol(
-            named: "bell", in: CGRect(x: left, y: rect.midY - 6, width: 12, height: 12), pointSize: 10.5, weight: .regular,
+            named: "bell", in: CGRect(x: left, y: rect.midY - 7, width: 14, height: 14), pointSize: 12, weight: .regular,
             color: ink(theme.isWindowInactive ? theme.glassInk : theme.warningFill)
         )
         KeelTypography.drawSingleLine(
-            title, in: CGRect(x: left + 17, y: 0, width: max(0, rect.width - left - 17 - 4), height: rect.height), font: Self.font, color: ink(theme.glassInk)
+            title, in: CGRect(x: left + 18, y: 0, width: max(0, rect.width - left - 18 - 4), height: rect.height), font: Self.font, color: ink(theme.glassInk)
         )
     }
 }
@@ -353,7 +358,7 @@ public final class TradeAlertCountHeaderButton: ChartBarControl {
     }
 
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: max(22, Self.width(of: title) + 2 * ChartButtonLook.padding), height: ChartButtonLook.height)
+        NSSize(width: max(ChartButtonLook.height, Self.width(of: title) + 12), height: ChartButtonLook.height)
     }
 
     override fileprivate func drawFace(in rect: CGRect) {
@@ -365,7 +370,7 @@ public final class TradeAlertCountHeaderButton: ChartBarControl {
 
 /// `More`, `Indicators`, `Measure`, `Patterns`: a title and one chevron.
 /// When active inside the shared glass strip (for example an unpinned interval like `1h ▾`, or an active Measure / Patterns tool),
-/// it sits under the same neutral grey glass lens as a chosen segment with ordinary ink (`A152`).
+/// it sits under the same neutral grey glass lens as a chosen segment with ordinary ink of weight 600 (`A152`, `A153`).
 @MainActor
 public final class CompactToolbarPullDownButton: ChartBarControl {
     public var isTintedActive: Bool = false {
@@ -380,7 +385,7 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
         set { action = newValue }
     }
 
-    let activeLensHost = KeelGlassLens()
+    let activeLens = KeelGlassLens()
     private var stripFaceOverlay: ChartBarPaintView?
 
     /// The Down arrow opens it too, as it opens every pull-down button of macOS.
@@ -405,7 +410,7 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
     override public var intrinsicContentSize: NSSize {
         let h = ChartButtonLook.height
         return NSSize(
-            width: max(KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: h), Self.width(of: title) + 30),
+            width: max(KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: h), Self.selectedWidth(of: title) + 30),
             height: h
         )
     }
@@ -423,8 +428,8 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
     override fileprivate func syncGlassBody() {
         super.syncGlassBody()
         if !usesOwnGlass && isTintedActive {
-            if activeLensHost.superview !== self {
-                addSubview(activeLensHost)
+            if activeLens.superview !== self {
+                addSubview(activeLens)
             }
             if stripFaceOverlay == nil {
                 let overlay = ChartBarPaintView()
@@ -432,11 +437,11 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
                 addSubview(overlay)
                 stripFaceOverlay = overlay
             }
-            activeLensHost.theme = theme
-            activeLensHost.isUsable = isEnabled
+            activeLens.theme = theme
+            activeLens.isUsable = isEnabled
             layoutStripLens()
         } else {
-            activeLensHost.removeFromSuperview()
+            activeLens.removeFromSuperview()
             stripFaceOverlay?.removeFromSuperview()
             stripFaceOverlay = nil
         }
@@ -449,10 +454,10 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
     }
 
     private func layoutStripLens() {
-        guard !usesOwnGlass, isTintedActive, activeLensHost.superview === self else { return }
+        guard !usesOwnGlass, isTintedActive, activeLens.superview === self else { return }
         let lensRect = stripLensRect
         if lensRect.width > 0, lensRect.height > 0 {
-            activeLensHost.put(KeelDropWay.Place(middle: lensRect.midX, width: lensRect.width), y: lensRect.minY, height: lensRect.height)
+            activeLens.put(KeelDropWay.Place(middle: lensRect.midX, width: lensRect.width), y: lensRect.minY, height: lensRect.height)
         }
         if let stripFaceOverlay, stripFaceOverlay.frame != bounds {
             stripFaceOverlay.frame = bounds
@@ -465,7 +470,7 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
         let lensRadius = lensRect.height * 0.5
         let showingPressed = (isPressed && isHovered) || isShowingOpen
         if isEnabled, !theme.isWindowInactive, showingPressed, lensRect.width > 0, lensRect.height > 0 {
-            KeelDrawing.fillRoundedRect(lensRect, radius: lensRadius, color: activeLensHost.isPlain ? theme.glassPress : theme.glassGlow)
+            KeelDrawing.fillRoundedRect(lensRect, radius: lensRadius, color: activeLens.isPlain ? theme.glassPress : theme.glassGlow)
         }
         if theme.increaseContrast, let edge = theme.controlEdge, lensRect.width > 1, lensRect.height > 1 {
             let insetRect = lensRect.insetBy(dx: 0.5, dy: 0.5)
@@ -479,7 +484,7 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
 
     override fileprivate func drawFace(in rect: CGRect) {
         let color = ink(theme.glassInk)
-        KeelTypography.drawSingleLine(title, in: CGRect(x: 8, y: 0, width: max(0, rect.width - 28), height: rect.height), font: Self.font, color: color)
+        KeelTypography.drawSingleLine(title, in: CGRect(x: 8, y: 0, width: max(0, rect.width - 28), height: rect.height), font: isTintedActive ? Self.selectedFont : Self.font, color: color)
         let chevron = NSBezierPath()
         chevron.move(to: CGPoint(x: rect.maxX - 16, y: rect.midY - 2))
         chevron.line(to: CGPoint(x: rect.maxX - 12, y: rect.midY + 2))
@@ -534,7 +539,8 @@ public final class CompactToolbarToggleButton: ChartBarControl {
 }
 
 /// The strip of pinned intervals (`.seg.sm.ch-pins`): a capsule glass bar with a neutral grey glass lens (`KeelGlassLens`)
-/// under the chosen time frame, matching `KeelTabBar` and `KeelSegmentedControl` (`A152`).
+/// under the chosen time frame, matching `KeelTabBar` and `KeelSegmentedControl` (`A152`); its word has weight 600,
+/// and the room of every piece is that of the bold word, so that nothing moves (`A153`).
 @MainActor
 public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     public var chips: [ChartPinnedChipDisplayItem] = [] {
@@ -565,6 +571,17 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     }
 
     public var onSelectInterval: ((String) -> Void)?
+
+    /// Less air beside the words where the bar is narrow (`A153`).
+    public var isCompact: Bool = false {
+        didSet {
+            guard isCompact != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            hasPlacedLens = false
+            needsLayout = true
+            redrawAll()
+        }
+    }
 
     private struct Grip {
         let pressedIndex: Int
@@ -621,6 +638,7 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     }
 
     private static let font = KeelTypography.systemFont(ofSize: ChartButtonLook.fontSize, weight: .regular, tabularDigits: true)
+    private static let selectedFont = KeelTypography.systemFont(ofSize: ChartButtonLook.fontSize, weight: .semibold, tabularDigits: true)
 
     private var capsuleHeight: CGFloat {
         bounds.height > 0 ? bounds.height : ChartButtonLook.height
@@ -643,9 +661,10 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
     private func pieceRects() -> [CGRect] {
         let h = capsuleHeight
         let minWidth = KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: h)
+        let padding: CGFloat = isCompact ? 5 : ChartButtonLook.padding
         var x: CGFloat = 0
         return chips.map { chip in
-            let width = max(minWidth, exactWidth(of: chip.shortLabel, font: Self.font) + 2 * ChartButtonLook.padding)
+            let width = max(minWidth, exactWidth(of: chip.shortLabel, font: Self.selectedFont) + 2 * padding)
             defer { x += width }
             return CGRect(x: x, y: 0, width: width, height: h)
         }
@@ -949,7 +968,7 @@ public final class CompactPinnedIntervalsView: KeelFlippedView, KeelThemeable {
                 }
             }
             let color = chip.isAvailable ? theme.glassInk : theme.faint
-            KeelTypography.drawSingleLine(chip.shortLabel, in: rect, font: Self.font, color: color, alignment: .center)
+            KeelTypography.drawSingleLine(chip.shortLabel, in: rect, font: chip.isSelected ? Self.selectedFont : Self.font, color: color, alignment: .center)
         }
     }
 

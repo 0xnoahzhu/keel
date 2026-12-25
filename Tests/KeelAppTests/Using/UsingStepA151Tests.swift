@@ -56,7 +56,7 @@ struct UsingStepA151Tests {
             let div = page.detailResizeDividerView
             #expect(!div.isHidden)
             expectOneLine(page, "initial")
-            #expect(abs(page.detailViewController.view.frame.height - 312) <= 0.5)
+            #expect(abs(page.detailViewController.view.frame.height - 328) <= 0.5)
 
             // Hover lights up the divider in accent colour.
             try await user.hover(over: spotInWindow(CGPoint(x: div.bounds.midX, y: div.bounds.midY), of: div, in: user))
@@ -66,7 +66,7 @@ struct UsingStepA151Tests {
             let grabSpot = spotInWindow(CGPoint(x: div.bounds.midX, y: 7), of: div, in: user)
             try await user.holdMouse(on: grabSpot)
             #expect(div.isDragging)
-            #expect(abs(page.detailViewController.view.frame.height - 312) <= 0.5, "No jump on mouseDown")
+            #expect(abs(page.detailViewController.view.frame.height - 328) <= 0.5, "No jump on mouseDown")
             await user.dragPointer(by: CGVector(dx: 0, dy: -10), steps: 1)
             #expect(abs(page.detailViewController.view.frame.height - 322) <= 1.0, "First move keeps grab offset without jumping")
             expectOneLine(page, "first move")
@@ -120,7 +120,7 @@ struct UsingStepA151Tests {
         }
     }
 
-    @Test("Double click animates back to 312 with PageFold, fold chevron reopens at chosen height, and Escape cancels drag")
+    @Test("Double click animates back to 328 with PageFold, fold chevron reopens at chosen height, and Escape cancels drag")
     func doubleClickFoldAndEscapeCancel() async throws {
         try await AppUser.opensKeel { user in
             user.marketMoves = false
@@ -149,7 +149,7 @@ struct UsingStepA151Tests {
             #expect(abs(page.detailViewController.view.frame.height - beforeEsc) <= 1.0, "Escape during drag restores pre-drag height")
             #expect(abs(CGFloat(user.store.tradeDetailHeight) - beforeEsc) <= 1.0)
 
-            // Fold chevron hides and reopens at the user's chosen height (not 312).
+            // Fold chevron hides and reopens at the user's chosen height (not 328).
             let hideBtn = user.store.localizer.string("replay.hideDetailsLabel")
             let showBtn = user.store.localizer.string("replay.showDetailsLabel")
             try await user.click(.named(hideBtn))
@@ -163,7 +163,7 @@ struct UsingStepA151Tests {
             #expect(!page.fold.isMoving && !page.detailViewController.view.isHidden && !div.isHidden)
             #expect(abs(page.detailViewController.view.frame.height - chosen) <= 1.0, "Fold button reopens at chosen height")
 
-            // Double click animates smoothly back to standard 312 using PageFold.
+            // Double click animates smoothly back to standard 328 using PageFold.
             let dcSpot = spotInWindow(CGPoint(x: div.bounds.midX, y: div.bounds.midY), of: div, in: user)
             try await user.doubleClick(dcSpot)
             #expect(page.fold.isMoving)
@@ -172,15 +172,15 @@ struct UsingStepA151Tests {
                 clock.time += 0.03
                 page.fold.onFrame?()
                 let nowH = page.detailViewController.view.frame.height
-                #expect(nowH < previousH, "Double click step \(step) moves toward 312")
+                #expect(nowH < previousH, "Double click step \(step) moves toward 328")
                 expectOneLine(page, "double click step \(step)")
                 previousH = nowH
             }
             clock.time += 0.1
             page.fold.onFrame?()
             #expect(!page.fold.isMoving)
-            #expect(abs(page.detailViewController.view.frame.height - 312) <= 0.5)
-            #expect(user.store.tradeDetailHeight == 312)
+            #expect(abs(page.detailViewController.view.frame.height - 328) <= 0.5)
+            #expect(user.store.tradeDetailHeight == 328)
         }
     }
 
@@ -238,7 +238,7 @@ struct UsingStepA151Tests {
         defer { try? FileManager.default.removeItem(at: folderTwo) }
         try await AppUser.opensKeel(folder: folderTwo) { user in
             user.marketMoves = false
-            #expect(user.store.tradeDetailHeight == 312)
+            #expect(user.store.tradeDetailHeight == 328)
             user.store.anotherMac.open(exportFile)
             #expect(await user.waits { user.store.anotherMac.importViewModel(in: user.store).canImport })
             #expect(await user.store.anotherMac.confirmImport())
@@ -247,7 +247,7 @@ struct UsingStepA151Tests {
             #expect(abs(page.detailViewController.view.frame.height - 436) <= 1.0)
         }
 
-        // An older layout.json without tradeDetailHeight loads silently at 312.
+        // An older layout.json without tradeDetailHeight loads silently at 328.
         let layoutURL = folder.appendingPathComponent("config/layout.json")
         var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: layoutURL)) as? [String: Any])
         #expect(json.removeValue(forKey: "tradeDetailHeight") != nil)
@@ -255,8 +255,8 @@ struct UsingStepA151Tests {
         try await AppUser.opensKeel(folder: folder) { user in
             user.marketMoves = false
             let page = try await openTrade(user)
-            #expect(user.store.tradeDetailHeight == 312)
-            #expect(abs(page.detailViewController.view.frame.height - 312) <= 1.0)
+            #expect(user.store.tradeDetailHeight == 328)
+            #expect(abs(page.detailViewController.view.frame.height - 328) <= 1.0)
             #expect(await user.store.diskStore.takeKeptFileNotices().isEmpty)
         }
     }
@@ -272,7 +272,7 @@ struct UsingStepA151Tests {
             // English labels & VoiceOver splitter metadata.
             #expect(div.accessibilityRole() == .splitter)
             #expect(div.accessibilityLabel() == "Height of Book, News, Facts and Activity")
-            #expect((div.accessibilityValue() as? NSNumber)?.intValue == 312)
+            #expect((div.accessibilityValue() as? NSNumber)?.intValue == 328)
             #expect(sideDiv.accessibilityRole() == .splitter)
             #expect(sideDiv.accessibilityLabel() == "Sidebar width")
 
@@ -283,7 +283,7 @@ struct UsingStepA151Tests {
             #expect((div.accessibilityValue() as? NSNumber)?.intValue == 328)
             #expect(div.accessibilityPerformDecrement())
             await user.settle()
-            #expect(user.store.tradeDetailHeight == 312)
+            #expect(user.store.tradeDetailHeight == 328)
 
             // Tab stops include the divider; giving focus and pressing Up/Down/Home/End moves it cleanly.
             let stops = KeelKeyOrder.stops(in: try #require(user.window.contentView))
@@ -295,7 +295,7 @@ struct UsingStepA151Tests {
             await user.press(.up)
             #expect(await user.waits { user.store.tradeDetailHeight == 328 })
             await user.press(.down)
-            #expect(await user.waits { user.store.tradeDetailHeight == 312 })
+            #expect(await user.waits { user.store.tradeDetailHeight == 328 })
             await user.press(.end)
             #expect(await user.waits { user.store.tradeDetailHeight == 120 })
             await user.press(.home)
@@ -319,7 +319,7 @@ struct UsingStepA151Tests {
                 let page = try await openTrade(user)
                 let detail = page.detailViewController
 
-                // 1. Book & Tape: taller height shows more rows than 312 and 120; nothing cut in half at 120!
+                // 1. Book & Tape: taller height shows more rows than 328 and 120; nothing cut in half at 120!
                 user.store.selectTradeDetailTab(.book)
                 user.store.setTradeDetailHeight(480)
                 await user.settle()

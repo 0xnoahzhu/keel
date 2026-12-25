@@ -8,10 +8,10 @@ import KeelUI
 /// (`PLAN.md` A07, `FEATURE-SPEC.md` §6, `options.html` `.op-pay`).
 @MainActor
 public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
-    public static let readoutHeight: CGFloat = 16
+    public static let readoutHeight: CGFloat = 18
     public static let plotHeight: CGFloat = 110
-    public static let legendHeight: CGFloat = 16
-    public static let preferredHeight: CGFloat = 162
+    public static let legendHeight: CGFloat = 18
+    public static let preferredHeight: CGFloat = 166
 
     public var section: StrategyPayoffSection? {
         didSet { needsDisplay = true }
@@ -56,7 +56,7 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
     /// Plot box rectangle inside `StrategyPayoffCanvasView` coordinates.
     public var plotRect: CGRect {
         let w = bounds.width > 24 ? (bounds.width - 20) : 296
-        return CGRect(x: 10, y: 26, width: max(60, w), height: Self.plotHeight)
+        return CGRect(x: 10, y: 28, width: max(60, w), height: Self.plotHeight)
     }
 
     /// `ChartBox` passed to `StrategyBuilderViewModel.payoff(in:)` so `PayoffChartGeometry` maps 1:1 to `plotRect`.
@@ -224,8 +224,8 @@ public final class StrategyPayoffCanvasView: KeelFlippedView, KeelThemeable {
                 curPath.stroke()
             }
 
-            // Y high/low labels (`.op-ytop`, `.op-ybot`)
-            let axisFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
+            // Y high/low labels (`.op-ytop`, `.op-ybot`) — 11 pt Menlo figures (`A153`)
+            let axisFont = KeelTypography.figures(ofSize: 11, weight: .regular)
             let labels = CGRect(x: 5, y: 3, width: plot.width - 10, height: plot.height - 6)
             let line = CGSize(width: labels.width, height: 16)
             // The curve often ends exactly where they stand: a small plate of the ground keeps them readable.

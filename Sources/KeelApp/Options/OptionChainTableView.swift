@@ -16,7 +16,7 @@ public struct OptionChainColumnGeometry: Sendable, Hashable {
         self.putRects = putRects
     }
 
-    static let narrowestStrikeWidth: CGFloat = 64
+    static let narrowestStrikeWidth: CGFloat = 76
 
     public static func resolve(
         calls: [OptionColumnHead],
@@ -79,8 +79,8 @@ public struct OptionChainColumnGeometry: Sendable, Hashable {
 /// Ask/Bid strategy leg badges, right-click contract menu, and keyboard cursor (`PLAN.md` A07, `options.html` `.op-tbl`).
 @MainActor
 public final class OptionChainTableView: KeelGroundView, KeelThemeable {
-    public static let headerHeight: CGFloat = 28
-    public static let rowHeight: CGFloat = 26
+    public static let headerHeight: CGFloat = KeelMetrics.tableHeaderHeight
+    public static let rowHeight: CGFloat = 28
     public static let strikeBaseWidth: CGFloat = 96
     /// The rows keep this distance from both edges of the table.
     static let sideInset: CGFloat = 10
@@ -462,7 +462,7 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
         let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
         for cell in headCells {
             theme.tableHeaderSeparator.setFill()
-            CGRect(x: cell.rect.minX, y: 6, width: 1, height: 16).fill()
+            CGRect(x: cell.rect.minX, y: (rect.height - 16) * 0.5, width: 1, height: 16).fill()
             KeelTypography.drawSingleLine(
                 cell.title,
                 in: CGRect(x: cell.rect.minX + 1, y: 0, width: max(0, cell.rect.width - (cell.isStrike ? 1 : 7)), height: rect.height),
@@ -557,7 +557,9 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
     var onFocusChanged: ((Bool) -> Void)?
     var onKeyInput: ((KeyInputEvent) -> Bool)?
 
-    private static var cellFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
+    private static var cellFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .regular) }
+    private static var strikeFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .semibold) }
+    private static var spotLegFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false) }
 
     let spotBuyBody: KeelGlassBody
     let spotSellBody: KeelGlassBody
@@ -681,11 +683,12 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
 
         let buyRect = CGRect(x: max(4, strikeRect.minX - gap - buyW), y: btnY, width: buyW, height: btnH)
         let sellRect = CGRect(x: strikeRect.maxX + gap, y: btnY, width: sellW, height: btnH)
-        let pillRect = CGRect(x: strikeRect.minX, y: rowRect.midY - 11, width: strikeRect.width, height: 22)
+        let pillH = btnH
+        let pillRect = CGRect(x: strikeRect.minX, y: rowRect.midY - pillH * 0.5, width: strikeRect.width, height: pillH)
 
         var legRect: CGRect?
         if let legText = spot.legText, !legText.isEmpty {
-            let legW = ceil(KeelTypography.measureSingleLine(legText, font: Self.cellFont).width + 1)
+            let legW = ceil(KeelTypography.measureSingleLine(legText, font: Self.spotLegFont).width + 1)
             // In a narrow window there is no room beside the button: the strategy says the same.
             let x = buyRect.minX - 8 - legW
             if x >= 4 { legRect = CGRect(x: x, y: rowRect.minY, width: legW, height: rowRect.height) }
@@ -1030,7 +1033,7 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: rect.width)
 
         let cellFont = Self.cellFont
-        let strikeFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let strikeFont = Self.strikeFont
         let badgeFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true)
 
         for rowIdx in rowIndices(in: dirtyRect.intersection(rect)) {
@@ -1052,14 +1055,14 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
                     KeelTypography.drawSingleLine(
                         legText,
                         in: legR,
-                        font: cellFont,
+                        font: Self.spotLegFont,
                         color: theme.muted,
                         alignment: .right
                     )
                 }
 
                 // Center spot price capsule
-                KeelDrawing.fillRoundedRect(layout.pillRect, radius: 11, color: theme.accent.withAlphaComponent(spot.standingHelp == nil ? 1 : OptionsLook.frozenAlpha))
+                KeelDrawing.fillRoundedRect(layout.pillRect, radius: layout.pillRect.height * 0.5, color: theme.accent.withAlphaComponent(spot.standingHelp == nil ? 1 : OptionsLook.frozenAlpha))
                 KeelTypography.drawSingleLine(
                     spot.priceText,
                     in: layout.pillRect,
@@ -1158,13 +1161,13 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
             KeelDrawing.strokeRoundedRect(cellR, radius: 5, lineWidth: 2.0, color: theme.focusRing)
         }
 
-        var leftReserved: CGFloat = 6
+        var leftReserved: CGFloat = 4
         if let legText = cell.legText, !legText.isEmpty {
             // In a narrow column the badge gives up its margins, so that the price stays whole.
             let legW = ceil(KeelTypography.measureSingleLine(legText, font: badgeFont).width)
-            let room = cellR.width - ceil(KeelTypography.measureSingleLine(cell.text, font: cellFont).width) - 9
+            let room = cellR.width - ceil(KeelTypography.measureSingleLine(cell.text, font: cellFont).width) - 8
             let bw = max(legW + 1, min(room, legW + 8))
-            let bh: CGFloat = 16
+            let bh = OptionsLook.tagHeight
             let badgeR = CGRect(x: cellR.minX + 2, y: cellR.midY - bh * 0.5, width: bw, height: bh)
             KeelDrawing.fillRoundedRect(badgeR, radius: 4, color: theme.tint)
             KeelTypography.drawSingleLine(
@@ -1180,7 +1183,7 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         let textR = CGRect(
             x: cellR.minX + leftReserved,
             y: cellR.minY,
-            width: max(0, cellR.width - leftReserved - 6),
+            width: max(0, cellR.width - leftReserved - 5),
             height: cellR.height
         )
         KeelTypography.drawSingleLine(

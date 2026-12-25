@@ -882,9 +882,10 @@ public struct TradeChartViewModel: Sendable, Hashable, Codable {
         viewportHeight: Double = 796.0,
         areDetailsVisible: Bool
     ) -> Double {
-        let headerAndTimelineAllowance = 84.0
+        // The head (48) and the bar of the replay (42).
+        let headerAndTimelineAllowance = 90.0
         if areDetailsVisible {
-            let raw = viewportHeight - headerAndTimelineAllowance - 312.0
+            let raw = viewportHeight - headerAndTimelineAllowance - Double(KeelStore.defaultTradeDetailHeight)
             return min(max(raw, 240.0), 760.0)
         }
         return max(240.0, viewportHeight - headerAndTimelineAllowance)
@@ -2744,9 +2745,9 @@ extension KeelStore {
 
         let rangeText: String
         if let lo = quote?.low, let hi = quote?.high {
-            rangeText = "\(KeelFormat.price(lo)) \u{2013} \(KeelFormat.price(hi))"
+            rangeText = "\(KeelFormat.price(lo))\u{2013}\(KeelFormat.price(hi))"
         } else {
-            rangeText = "\(KeelFormat.emDash) \u{2013} \(KeelFormat.emDash)"
+            rangeText = "\(KeelFormat.emDash)\u{2013}\(KeelFormat.emDash)"
         }
 
         let isDelayed = quote?.feedKind.isDelayed == true || (!replayEngine.isReplaying && market.hasLateCandles(chartContract(forSymbol: symbol)))

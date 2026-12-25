@@ -58,6 +58,24 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
     public var onClear: (() -> Void)?
     public var onReview: (() -> Void)?
 
+    /// Formats a strategy figure for display in `width`: when a two-point breakeven (`171.37 · 198.63`) does not fit on
+    /// one line, places each value on its own line without the trailing middle dot (`A153`). VoiceOver keeps `figure.value`.
+    static func displayValue(for figure: StrategyFigure, width: CGFloat) -> String {
+        let separator = " \u{00B7} "
+        guard figure.id == .breakevens, figure.value.contains(separator) else { return figure.value }
+        let font = KeelTypography.figures(.body, emphasized: true)
+        if ceil(KeelTypography.measureSingleLine(figure.value, font: font).width) <= width {
+            return figure.value
+        }
+        return figure.value.replacingOccurrences(of: separator, with: "\n")
+    }
+
+    var documentSubviewAdditionCount: Int { documentView.subviewAdditionCount }
+
+    func displayedFigureValue(for id: StrategyFigureId) -> String? {
+        documentView.displayedFigureValue(for: id)
+    }
+
     // Exposed Controls & Views
     public let payoffCanvasView: StrategyPayoffCanvasView
     public let pricePickControl: KeelSegmentedControl
@@ -66,6 +84,13 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
     public let reviewButton: KeelButton
     /// Why a contract cannot be a leg, after a click on one; it goes by itself.
     public private(set) var quietLine: KeelQuietLineView?
+    var selectedTemplateLens: KeelGlassLens { documentView.selectedTemplateLens }
+    var templateGlassBodies: [KeelGlassBody] {
+        documentView.buttonBodies.compactMap { target, body in
+            if case .template = target { return body }
+            return nil
+        }
+    }
 
     private let scrollView = KeelScrollView()
     private let documentView: StrategyDocumentView
@@ -354,11 +379,12 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
         // 3. 6 Template chips (flow-wrapped)
         var chipX = sideX
         var chipY = y
-        let chipH: CGFloat = 22
+        let chipH: CGFloat = KeelControlSize.small.height
         let chipGap: CGFloat = 6
         var templateRects: [(chip: StrategyTemplateChip, rect: CGRect)] = []
         for tpl in builder.templates {
-            let w = min(sideW, ceil(KeelTypography.measureSingleLine(tpl.title, font: StrategyDocumentView.chipFont).width + 18))
+            // Reserve weight-600 width so selecting a template never shifts neighbors (`GLASS-ALL.md` §4).
+            let w = min(sideW, ceil(KeelTypography.measureSingleLine(tpl.title, font: StrategyDocumentView.selectedChipFont).width + 18))
             if chipX + w > sideX + sideW && chipX > sideX {
                 chipX = sideX
                 chipY += chipH + chipGap
@@ -397,21 +423,23 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
 
         // 4. Legs Card (`.gbox.op-legs`)
         let legRows = builder.legRows
-        let legRowH: CGFloat = 28
+        let legRowH: CGFloat = KeelMetrics.tableRowHeight
+        let btnH: CGFloat = KeelControlSize.small.height
         var legCursorY = y + 2
         var legLayouts: [StrategyDocumentView.LegRowLayout] = []
-        let legFont = StrategyDocumentView.legFont
+        let legFigureFont = StrategyDocumentView.legFigureFont
 
         for leg in legRows {
             let rowR = CGRect(x: padX, y: legCursorY, width: cardW, height: legRowH)
+            let btnY = rowR.midY - btnH * 0.5
             let sideW = max(36, ceil(KeelTypography.measureSingleLine(leg.sideTitle, font: OptionsLook.buttonFont).width + 10))
-            let sideR = CGRect(x: rowR.minX + 8, y: rowR.midY - 10, width: sideW, height: 20)
-            let minusR = CGRect(x: sideR.maxX + 5, y: rowR.midY - 10, width: 20, height: 20)
-            let qtyW = max(22, ceil(KeelTypography.measureSingleLine(leg.quantityText, font: legFont).width))
+            let sideR = CGRect(x: rowR.minX + 8, y: btnY, width: sideW, height: btnH)
+            let minusR = CGRect(x: sideR.maxX + 4, y: btnY, width: btnH, height: btnH)
+            let qtyW = max(20, ceil(KeelTypography.measureSingleLine(leg.quantityText, font: legFigureFont).width))
             let qtyR = CGRect(x: minusR.maxX + 2, y: rowR.minY, width: qtyW, height: rowR.height)
-            let plusR = CGRect(x: qtyR.maxX + 2, y: rowR.midY - 10, width: 20, height: 20)
-            let removeR = CGRect(x: rowR.maxX - 26, y: rowR.midY - 10, width: 20, height: 20)
-            let priceW = max(34, ceil(KeelTypography.measureSingleLine(leg.priceText, font: legFont).width + 1))
+            let plusR = CGRect(x: qtyR.maxX + 2, y: btnY, width: btnH, height: btnH)
+            let removeR = CGRect(x: rowR.maxX - 8 - btnH, y: btnY, width: btnH, height: btnH)
+            let priceW = max(36, ceil(KeelTypography.measureSingleLine(leg.priceText, font: legFigureFont).width + 1))
             let priceR = CGRect(x: removeR.minX - 5 - priceW, y: rowR.minY, width: priceW, height: rowR.height)
             let nameX = plusR.maxX + 5
             let tagW = leg.isDelayed ? OptionsLook.tagWidth(StrategyDocumentView.delayedTag) + 4 : 0
@@ -436,7 +464,7 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
 
         var heldRect: CGRect?
         if let held = builder.heldSharesText, !held.isEmpty {
-            let hr = CGRect(x: padX + 10, y: legCursorY + 2, width: cardW - 20, height: 16)
+            let hr = CGRect(x: padX + 10, y: legCursorY + 2, width: cardW - 20, height: 18)
             heldRect = hr
             legCursorY = hr.maxY + 4
         }
@@ -454,17 +482,18 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
         let figInnerW = cardW - 20
         let colW = floor((figInnerW - colGap * 2) / 3.0)
         var figY = y + 6
-        var figureTiles: [(figure: StrategyFigure, labelRect: CGRect, valueRect: CGRect)] = []
+        var figureTiles: [(figure: StrategyFigure, shownValue: String, labelRect: CGRect, valueRect: CGRect)] = []
 
         // A row is as high as its highest figure; every value stands right under its own name.
         for rowStart in stride(from: 0, to: figs.count, by: 3) {
             var rowH: CGFloat = 0
             for (col, figure) in figs[rowStart..<min(rowStart + 3, figs.count)].enumerated() {
                 let fx = padX + 10 + CGFloat(col) * (colW + colGap)
+                let shownValue = Self.displayValue(for: figure, width: colW)
                 let nameH = OptionsLook.height(of: figure.label, .name, width: colW)
-                let valueH = OptionsLook.height(of: figure.value, .value, width: colW)
+                let valueH = OptionsLook.height(of: shownValue, .value, width: colW)
                 figureTiles.append((
-                    figure, CGRect(x: fx, y: figY, width: colW, height: nameH),
+                    figure, shownValue, CGRect(x: fx, y: figY, width: colW, height: nameH),
                     CGRect(x: fx, y: figY + nameH + 1, width: colW, height: valueH)
                 ))
                 rowH = max(rowH, nameH + 1 + valueH)
@@ -560,7 +589,7 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
         let impliedRect = line(netSec.impliedText)
         let hoursRect = line(builder.hoursText) ?? .zero
         let marginRect = line(builder.marginText) ?? .zero
-        let problemRect = line(netSec.problem, height: 14)
+        let problemRect = line(netSec.problem, height: 15)
         ny += 3
 
         let netLabelRect: CGRect
@@ -737,7 +766,7 @@ private final class NetLimitFieldView: KeelFlippedView, NSTextFieldDelegate {
     func applyTheme(_ next: KeelTheme) {
         self.theme = next
         fieldGlass.theme = next
-        let font = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let font = KeelTypography.figures(ofSize: 13, weight: .regular)
         textField.keepsEditing {
             textField.applyLook(font: font, color: next.glassInk, alignment: .right, placeholder: "", placeholderColor: next.glassSecondaryInk)
         }
@@ -915,7 +944,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
         let legRowLayouts: [LegRowLayout]
         let heldSharesRect: CGRect?
         let figuresCardRect: CGRect?
-        let figureTiles: [(figure: StrategyFigure, labelRect: CGRect, valueRect: CGRect)]
+        let figureTiles: [(figure: StrategyFigure, shownValue: String, labelRect: CGRect, valueRect: CGRect)]
         let warningBoxes: [(text: String, boxRect: CGRect, textRect: CGRect)]
         let netCardRect: CGRect?
         let netLayout: NetCardLayout?
@@ -951,6 +980,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
     var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
+            selectedTemplateLens.theme = theme
             syncGlassBodies()
             needsDisplay = true
         }
@@ -967,9 +997,14 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
     var onRemoveLeg: ((String) -> Void)?
 
     static let chipFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+    static let selectedChipFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
     static let labelFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
-    static let legFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+    static let legFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+    static let legFigureFont = KeelTypography.figures(ofSize: 13, weight: .regular)
 
+    let selectedTemplateLens: KeelGlassLens
+    private let selectedTemplateOverlay = StrategyTemplateOverlayView()
+    private var selectedTemplateChip: (title: String, frame: CGRect, isHovered: Bool, isPressed: Bool)?
     private var builder: StrategyBuilderViewModel?
     private var localizer: Localizer = .english
     private var snapshot: LayoutSnapshot?
@@ -979,10 +1014,27 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
     private var pooledButtonBodies: [KeelGlassBody] = []
     private var buttonSpecs: [HoverTarget: ButtonSpec] = [:]
     private var trackingAreaRef: NSTrackingArea?
+    private(set) var subviewAdditionCount = 0
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        subviewAdditionCount += 1
+    }
+
+    func displayedFigureValue(for id: StrategyFigureId) -> String? {
+        snapshot?.figureTiles.first { $0.figure.id == id }?.shownValue
+    }
 
     init(theme: KeelTheme) {
         self.theme = theme
+        self.selectedTemplateLens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
+        selectedTemplateLens.isHidden = true
+        selectedTemplateOverlay.onDraw = { [weak self] localRect in
+            self?.drawSelectedTemplateFace(in: localRect)
+        }
+        addSubview(selectedTemplateLens)
+        addSubview(selectedTemplateOverlay)
         KeelPressEnd.watch(self) { [weak self] clearHover in
             guard let self else { return }
             let changed = self.pressedTarget != nil || (clearHover && self.hoverTarget != nil)
@@ -1092,7 +1144,9 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
     }
 
     override func accessibilityChildren() -> [Any]? {
-        var children = (super.accessibilityChildren() ?? []).filter { !($0 is KeelGlassBody) }
+        var children = (super.accessibilityChildren() ?? []).filter {
+            !($0 is KeelGlassBody) && !($0 is KeelGlassLens) && !($0 is StrategyTemplateOverlayView)
+        }
         guard let builder, let snap = snapshot else { return children }
         func help(at rect: CGRect) -> String {
             hitTestInteractive(CGPoint(x: rect.midX, y: rect.midY)).tip ?? ""
@@ -1294,7 +1348,11 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
                 let reused = pooledButtonBodies.popLast() ?? KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: spec.theme)
                 reused.frame = spec.frame
                 reused.onDraw = { [weak self] localRect in self?.drawGlassButton(for: target, in: localRect) }
-                addSubview(reused)
+                if selectedTemplateLens.superview === self {
+                    addSubview(reused, positioned: .below, relativeTo: selectedTemplateLens)
+                } else {
+                    addSubview(reused)
+                }
                 buttonBodies[spec.target] = reused
                 body = reused
                 isNew = true
@@ -1314,16 +1372,11 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
                     body.plainFill = spec.theme.controlSubtleFill.faded(by: 0.6)
                 } else {
                     switch spec.kind {
-                    case .template(_, let isSelected):
-                        if isSelected {
-                            body.isFlat = spec.theme.isWindowInactive
-                            body.tint = spec.theme.isWindowInactive ? nil : spec.theme.tint
-                            body.plainFill = spec.theme.isWindowInactive ? spec.theme.tint : nil
-                        } else {
-                            body.isFlat = false
-                            body.tint = nil
-                            body.plainFill = nil
-                        }
+                    case .template:
+                        // Chosen template uses the grey `KeelGlassLens` inside an untinted glass capsule (`GLASS-ALL.md` §4).
+                        body.isFlat = false
+                        body.tint = nil
+                        body.plainFill = nil
                     case .legSide(_, let isBuy):
                         body.isFlat = false
                         body.tint = spec.theme.isWindowInactive ? nil : (isBuy ? spec.theme.riseFill : spec.theme.fallFill)
@@ -1337,6 +1390,67 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
                 body.needsDisplay = true
             }
         }
+
+        // Place the inner grey lens & crisp overlay face above the selected template's glass capsule.
+        if let selectedSpec = specs.first(where: {
+            if case .template(_, let isSelected) = $0.kind { return isSelected && $0.isEnabled }
+            return false
+        }), case .template(let title, _) = selectedSpec.kind {
+            selectedTemplateChip = (title, selectedSpec.frame, selectedSpec.isHovered, selectedSpec.isPressed)
+            let lensRect = selectedSpec.frame.insetBy(dx: 2, dy: 2)
+            selectedTemplateLens.isHidden = false
+            selectedTemplateLens.put(
+                KeelDropWay.Place(middle: lensRect.midX, width: max(0, lensRect.width)),
+                y: lensRect.minY,
+                height: max(1, lensRect.height)
+            )
+            selectedTemplateOverlay.isHidden = false
+            if selectedTemplateOverlay.frame != selectedSpec.frame {
+                selectedTemplateOverlay.frame = selectedSpec.frame
+            }
+            ensureSelectedTemplateOrder()
+            selectedTemplateOverlay.needsDisplay = true
+        } else {
+            selectedTemplateChip = nil
+            selectedTemplateLens.isHidden = true
+            selectedTemplateOverlay.isHidden = true
+        }
+    }
+
+    private func ensureSelectedTemplateOrder() {
+        let subs = subviews
+        guard let lensIdx = subs.firstIndex(of: selectedTemplateLens),
+              let faceIdx = subs.firstIndex(of: selectedTemplateOverlay) else {
+            addSubview(selectedTemplateLens, positioned: .above, relativeTo: nil)
+            addSubview(selectedTemplateOverlay, positioned: .above, relativeTo: selectedTemplateLens)
+            return
+        }
+        let maxBodyIdx = buttonBodies.values.compactMap { subs.firstIndex(of: $0) }.max() ?? -1
+        if lensIdx < maxBodyIdx {
+            addSubview(selectedTemplateLens, positioned: .above, relativeTo: nil)
+            addSubview(selectedTemplateOverlay, positioned: .above, relativeTo: selectedTemplateLens)
+        } else if faceIdx <= lensIdx {
+            addSubview(selectedTemplateOverlay, positioned: .above, relativeTo: selectedTemplateLens)
+        }
+    }
+
+    private func drawSelectedTemplateFace(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0, let selected = selectedTemplateChip else { return }
+        let lensRect = rect.insetBy(dx: 2, dy: 2)
+        if !theme.isWindowInactive, selected.isHovered || selected.isPressed {
+            let glow = selected.isPressed ? theme.glassPress : theme.glassGlow
+            KeelDrawing.fillRoundedRect(lensRect, radius: lensRect.height * 0.5, color: glow)
+        }
+        if theme.increaseContrast, let edge = theme.controlEdge {
+            KeelDrawing.strokeRoundedRect(lensRect, radius: lensRect.height * 0.5, lineWidth: 1, color: edge)
+        }
+        KeelTypography.drawSingleLine(
+            selected.title,
+            in: rect.insetBy(dx: 8, dy: 0),
+            font: Self.selectedChipFont,
+            color: theme.glassInk,
+            alignment: .center
+        )
     }
 
     private func drawGlassButton(for target: HoverTarget, in rect: CGRect) {
@@ -1346,26 +1460,35 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
 
         let isTinted: Bool
         switch spec.kind {
-        case .template(_, let isSelected): isTinted = isSelected && spec.isEnabled
+        case .template: isTinted = false
         case .legSide: isTinted = spec.isEnabled
         case .legMinus, .legPlus, .legRemove: isTinted = false
         }
 
         if spec.isEnabled, !spec.theme.isWindowInactive, spec.isHovered || spec.isPressed {
-            let glow: NSColor
-            if isTinted {
-                glow = spec.isPressed ? spec.theme.glassPressOnTint : spec.theme.glassGlowOnTint
+            let skipGlow: Bool
+            if case .template(_, let isSelected) = spec.kind, isSelected {
+                skipGlow = true
             } else {
-                glow = (spec.isPressed && isPlain) ? spec.theme.glassPress : spec.theme.glassGlow
+                skipGlow = false
             }
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+            if !skipGlow {
+                let glow: NSColor
+                if isTinted {
+                    glow = spec.isPressed ? spec.theme.glassPressOnTint : spec.theme.glassGlowOnTint
+                } else {
+                    glow = (spec.isPressed && isPlain) ? spec.theme.glassPress : spec.theme.glassGlow
+                }
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+            }
         }
 
         switch spec.kind {
         case .template(let title, let isSelected):
+            if isSelected && spec.isEnabled { return }
             let ink: NSColor = !spec.isEnabled
                 ? spec.theme.faint.faded(by: 0.6)
-                : isSelected ? spec.theme.onTint : spec.theme.glassInk
+                : spec.theme.glassInk
             KeelTypography.drawSingleLine(
                 title,
                 in: rect.insetBy(dx: 8, dy: 0),
@@ -1423,6 +1546,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
         if let legsCard = snap.legsCardRect {
             OptionsLook.drawCard(legsCard, theme: theme)
             let legFont = Self.legFont
+            let legFigureFont = Self.legFigureFont
 
             for row in snap.legRowLayouts {
                 let leg = row.leg
@@ -1431,14 +1555,14 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
                 KeelTypography.drawSingleLine(
                     leg.quantityText,
                     in: row.quantityRect,
-                    font: legFont,
+                    font: legFigureFont,
                     color: theme.text,
                     alignment: .center
                 )
 
                 // Name & Price
                 KeelTypography.drawSingleLine(row.shownName, in: row.nameRect, font: legFont, color: theme.text, alignment: .left)
-                KeelTypography.drawSingleLine(leg.priceText, in: row.priceRect, font: legFont, color: leg.standingHelp == nil ? theme.text : theme.muted, alignment: .right)
+                KeelTypography.drawSingleLine(leg.priceText, in: row.priceRect, font: legFigureFont, color: leg.standingHelp == nil ? theme.text : theme.muted, alignment: .right)
 
                 if leg.isDelayed {
                     let width = OptionsLook.tagWidth(Self.delayedTag)
@@ -1466,7 +1590,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
             OptionsLook.drawCard(figsCard, theme: theme)
             for tile in snap.figureTiles {
                 OptionsLook.draw(tile.figure.label, .name, in: tile.labelRect, color: theme.muted)
-                OptionsLook.draw(tile.figure.value, .value, in: tile.valueRect, color: tile.figure.isStanding ? theme.muted : theme.text)
+                OptionsLook.draw(tile.shownValue, .value, in: tile.valueRect, color: tile.figure.isStanding ? theme.muted : theme.text)
             }
         }
 
@@ -1575,5 +1699,16 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
         p.line(to: CGPoint(x: rect.midX, y: rect.midY + 3.5))
         color.setStroke()
         p.stroke()
+    }
+}
+
+@MainActor
+private final class StrategyTemplateOverlayView: KeelFlippedView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        onDraw?(bounds)
     }
 }

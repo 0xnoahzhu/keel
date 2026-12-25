@@ -2,12 +2,12 @@ import AppKit
 
 /// The small button of the chart (`.btn.sm`, `.btn.mini.plain`), drawn on the canvas where there is no view for it.
 public enum ChartButtonLook {
-    public static let height: CGFloat = 20
-    public static let radius: CGFloat = 5
-    public static let padding: CGFloat = 9
-    public static let fontSize: CGFloat = 11
-    public static let miniHeight: CGFloat = 16
-    public static let miniRadius: CGFloat = 4
+    public static let height: CGFloat = KeelControlSize.small.height
+    public static let radius: CGFloat = KeelControlSize.small.cornerRadius
+    public static let padding: CGFloat = KeelControlSize.small.horizontalPadding
+    public static let fontSize: CGFloat = KeelControlSize.small.fontSize
+    public static let miniHeight: CGFloat = KeelControlSize.mini.height
+    public static let miniRadius: CGFloat = KeelControlSize.mini.cornerRadius
 
     /// Ground, hover or press and border of a small button. `fill` nil is the plain one, which shows itself under the pointer only.
     public static func drawGround(

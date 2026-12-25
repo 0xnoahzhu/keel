@@ -5696,7 +5696,7 @@ public final class KeelStore {
         // G07: a name that this Keel does not know is passed over.
         var tradeInterval: String?
         var chainColumns: [String]?
-        // A151: lower half height of Trade; an older file without it keeps the standard 312 pt.
+        // A151: lower half height of Trade; an older file without it keeps the standard height.
         var tradeDetailHeight: Int?
         // A150: written once the former default sidebar width (264 -> 296) has migrated, so a user dragging back to 264 keeps it.
         var sidebarWidthMigrated: Bool?
@@ -5873,7 +5873,7 @@ public final class KeelStore {
     }
 
     /// Standard, minimum, and persisted wish height for the lower half of `Trade` (`A151`).
-    public nonisolated static let defaultTradeDetailHeight = 312
+    public nonisolated static let defaultTradeDetailHeight = 328
     public nonisolated static let minTradeDetailHeight = 120
     public nonisolated static let maxTradeDetailHeight = 2_400
 

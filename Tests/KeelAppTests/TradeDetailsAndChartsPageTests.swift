@@ -146,7 +146,7 @@ struct TradeDetailsPageTests {
         let barTop = bar.frame.minY
         let detailsHeight = details.frame.height
         #expect(detailsHeight >= 300)
-        #expect(bar.frame.height == 40)
+        #expect(bar.frame.height == 42)
 
         #expect(await page.press(.letter("Y"), [.shift, .command]) == .executedCommand(.details))
         #expect(details.isHidden)
@@ -158,13 +158,13 @@ struct TradeDetailsPageTests {
         #expect(bar.frame.minY == barTop)
 
         #expect(await page.press(.letter("R"), [.shift, .command]) == .executedCommand(.timeline))
-        #expect(bar.frame.height == 28)
+        #expect(bar.frame.height == 30)
         #expect(bar.trackView.isHidden)
         #expect(bar.speedSegments.isHidden)
         #expect(!bar.dateButton.isHidden)
         #expect(!bar.detailsButton.isHidden)
         await page.press(.letter("R"), [.shift, .command])
-        #expect(bar.frame.height == 40)
+        #expect(bar.frame.height == 42)
         #expect(!bar.trackView.isHidden)
     }
 
@@ -232,7 +232,7 @@ struct TradeDetailsPageTests {
             #expect(!lines.isEmpty)
             #expect(lines.allSatisfy { $0.frame.minY >= lastRung }, "\(size)")
             if size == KeelMetrics.windowDefaultSize {
-                #expect(lines.last?.frame.maxY == book.bounds.maxY)
+                #expect(lines.last?.frame.maxY == book.bounds.maxY - 8)
             }
         }
     }
@@ -245,7 +245,7 @@ struct TradeDetailsPageTests {
         await page.openTrade(.book)
         let tape = page.trade.detailViewController.bookAndTapeView.tapePane
         let usual = tape.columnWidths
-        #expect(usual == [70, 68, 38], "the widths of the design are enough for the usual trade")
+        #expect(usual == [78, 76, 46], "the Menlo widths of the design are enough for the usual trade")
 
         let vm = try #require(tape.viewModel)
         let row = try #require(vm.rows.first)
@@ -752,15 +752,19 @@ struct ChartsPageTests {
         defer { page.cleanUp() }
         await page.openCharts("semis")
         let charts = page.charts
+        // At 1440 with the 296 pt sidebar and 30 pt controls, overflow shows `+N` (as in the prototype); at 1720 every tab fits.
+        page.resize(to: CGSize(width: 1720, height: 900))
         #expect(charts.setTabs.overflowLabel == nil)
 
         // The tag of a replay needs room of its own.
+        page.resize(to: CGSize(width: 1520, height: 900))
         page.store.enterReplay(dayOffset: -1, relativeMinuteET: 850)
         page.refresh()
         #expect(!charts.replayTag.isHidden)
         #expect(charts.setTabs.overflowLabel != nil)
         #expect(charts.setTabs.frame.maxX <= charts.replayTag.frame.minX)
         page.store.returnToLive()
+        page.resize(to: CGSize(width: 1720, height: 900))
         page.refresh()
         #expect(charts.replayTag.isHidden)
         #expect(charts.setTabs.overflowLabel == nil)

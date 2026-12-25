@@ -306,7 +306,7 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
 /// `44 pt` live/replayed quote header at the top of the `Trade` page (`PLAN.md` A03, `FEATURE-SPEC.md` §3, `chart.html` `.ch-head`).
 @MainActor
 public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
-    public static let headerHeight: CGFloat = 44
+    public static let headerHeight: CGFloat = 48
 
     public let store: KeelStore
 
@@ -353,6 +353,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             if isDockedPeekOpen != oldValue {
                 syncButtonsFromViewModel()
                 needsLayout = true
+                superview?.needsLayout = true
                 needsDisplay = true
             }
         }
@@ -495,7 +496,9 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let standing = [vm.haltedText, vm.isFrozen ? vm.frozenText : nil].compactMap { $0.map { " \($0)" } }.joined()
+        let standing = [vm.haltedText, vm.isFrozen ? vm.frozenText : nil, vm.isReadOnlyIndex ? vm.readOnlyIndexExplanation : nil]
+            .compactMap { $0.map { " \($0)" } }
+            .joined()
         setAccessibilityLabel("\(vm.symbol) \(vm.name) \(vm.lastText) \(vm.changeText) \(vm.changePercentText)\(standing)")
 
         if vm.isReadOnlyIndex {
@@ -542,24 +545,96 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    var trailingControlsStartX: CGFloat {
-        var cursorX = bounds.width - 12
+    private func buttonsWidth() -> CGFloat {
         let buttons: [NSView] = [alertCountButton, alertButton, showProxyButton, optionsButton, sellButton, buyButton]
+        var total: CGFloat = 0
         var placedAny = false
         for v in buttons where !v.isHidden {
             let s = v.intrinsicContentSize
             if placedAny {
-                cursorX -= (v === alertButton && !alertCountButton.isHidden) ? 3 : 6
+                total += (v === alertButton && !alertCountButton.isHidden) ? 3 : 6
             }
-            cursorX -= s.width
+            total += s.width
             placedAny = true
         }
-        return cursorX
+        return total
+    }
+
+    private struct RowDecisionContext: Equatable {
+        let symbol: String
+        let width: Int
+        let isDockedPeekOpen: Bool
+        let isReadOnlyIndex: Bool
+        let buttonsWidth: Int
+    }
+
+    private var latchedSecondRow: (context: RowDecisionContext, wrapped: Bool)?
+
+    private func minimumRow1Width() -> CGFloat {
+        guard let vm = displayModel else { return 0 }
+        let symFont = KeelTypography.font(.title3, emphasized: true, tabularDigits: false)
+        let lastFont = KeelTypography.figures(ofSize: 30, weight: .semibold)
+        let symW = KeelTypography.measureSingleLine(vm.symbol, font: symFont).width
+        let lastW = KeelTypography.measureSingleLine(HeadFigures.widest(vm.lastText), font: lastFont).width
+        var needed = 12 + symW + 12 + lastW + 12
+        let quoteText = vm.isReadOnlyIndex || !vm.hasOrderBookQuote ? nil : vm.bidAskText
+        if !isDockedPeekOpen, let quoteText {
+            let arrFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+            let changeFont = KeelTypography.figures(ofSize: 15, weight: .regular)
+            let numberFont = KeelTypography.figures(ofSize: 13, weight: .regular)
+            let arrowW = vm.directionArrow.isEmpty ? 0 : KeelTypography.measureSingleLine(vm.directionArrow, font: arrFont).width + 4
+            let fullChange = vm.changeText == KeelFormat.emDash ? KeelFormat.emDash : "\(vm.changeText) \(vm.changePercentText)"
+            let changeW = KeelTypography.measureSingleLine(HeadFigures.widest(fullChange), font: changeFont).width
+            let quoteW = KeelTypography.measureSingleLine(HeadFigures.widest(quoteText), font: numberFont).width
+            needed += arrowW + changeW + 12 + quoteW + 12
+        }
+        return needed
+    }
+
+    /// Moves the trailing action buttons onto a second row when the pane (e.g. narrow window beside docked 560 pt Peek)
+    /// cannot hold the 30 pt price and buttons on one line without colliding. Latches while only figures of the same symbol
+    /// tick at the same width and preview state so the header height never bounces back and forth (`A153`).
+    private func buttonsOnSecondRow(forWidth width: CGFloat) -> Bool {
+        let bWidth = buttonsWidth()
+        guard let vm = displayModel, width > 80, bWidth > 0 else {
+            latchedSecondRow = nil
+            return false
+        }
+        let ctx = RowDecisionContext(
+            symbol: vm.symbol,
+            width: Int(width.rounded()),
+            isDockedPeekOpen: isDockedPeekOpen,
+            isReadOnlyIndex: vm.isReadOnlyIndex,
+            buttonsWidth: Int(bWidth.rounded())
+        )
+        let needsSecondRow = minimumRow1Width() + bWidth + 12 > width
+        if let latched = latchedSecondRow, latched.context == ctx {
+            if latched.wrapped { return true }
+            if needsSecondRow {
+                latchedSecondRow = (ctx, true)
+                return true
+            }
+            return false
+        }
+        latchedSecondRow = (ctx, needsSecondRow)
+        return needsSecondRow
+    }
+
+    public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        buttonsOnSecondRow(forWidth: width) ? Self.headerHeight + 30 : Self.headerHeight
+    }
+
+    var trailingControlsStartX: CGFloat {
+        if buttonsOnSecondRow(forWidth: bounds.width) {
+            return bounds.width - 12
+        }
+        return bounds.width - 12 - buttonsWidth()
     }
 
     override public func layout() {
         super.layout()
-        let cy = bounds.height * 0.5
+        let wrapped = buttonsOnSecondRow(forWidth: bounds.width)
+        let cy = wrapped ? Self.headerHeight + 13 : bounds.height * 0.5
         var cursorX = bounds.width - 12
 
         if !alertCountButton.isHidden {
@@ -650,25 +725,23 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
         guard let vm = displayModel, bounds.width > 80, bounds.height > 0 else { return }
         let loc = store.localizer
-        let h = bounds.height
+        let h = buttonsOnSecondRow(forWidth: bounds.width) ? Self.headerHeight : bounds.height
         let maxContentX = max(120, trailingControlsStartX - 12)
 
-        // The price stands in the middle with its change on its base line; name and figures have the middle of their own type.
-        let lastFont = KeelTypography.systemFont(ofSize: 20, weight: .semibold, tabularDigits: true)
-        var baseline = ((h + lastFont.ascender + lastFont.descender) * 0.5).rounded()
+        // The price stands at 30 pt semibold Menlo (line 34) with its 15 pt Menlo change on its baseline; name and figures are centered.
+        let lastFont = KeelTypography.figures(ofSize: 30, weight: .semibold)
+        let changeFont = KeelTypography.figures(ofSize: 15, weight: .regular)
+        let textFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+        let numberFont = KeelTypography.figures(ofSize: 13, weight: .regular)
+        let symFont = KeelTypography.font(.title3, emphasized: true, tabularDigits: false)
+        let arrFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+
         func width(_ text: String, _ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width }
-        func put(_ text: String, at left: CGFloat, width: CGFloat, font: NSFont, color: NSColor, raisedBy raise: CGFloat = 0) {
-            let rect = CGRect(x: left, y: baseline - raise - font.ascender, width: width, height: font.ascender - font.descender)
-            KeelTypography.drawSingleLine(text, in: rect, font: font, color: color)
-        }
 
         var x: CGFloat = 12
-        let textFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
-        let numberFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
 
         // 1. Symbol + Company Name (`max-width: 220 pt`)
         let idStart = x
-        let symFont = KeelTypography.font(.title3, emphasized: true, tabularDigits: false)
         let symW = width(vm.symbol, symFont)
         x += symW
         // Bid and ask come before the end of a long name, and the figures after them go in one order (`A102`).
@@ -677,35 +750,77 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         // In the narrowest window the two prices stand without their label, which their help has.
         let quoteRoom = quoteText.map { width(HeadFigures.widest($0), numberFont) } ?? 0
         let priceRoom = width(HeadFigures.widest(vm.lastText), lastFont) + 8 + 16
-            + width(HeadFigures.widest("\(vm.changeText) \(vm.changePercentText)"), numberFont) + 12
+            + width(HeadFigures.widest("\(vm.changeText) \(vm.changePercentText)"), changeFont) + 12
         let needsQuote = !isDockedPeekOpen && quoteText != nil
+        let indexExplain = vm.isReadOnlyIndex ? vm.readOnlyIndexExplanation : nil
+        let indexRoom: CGFloat = (isDockedPeekOpen && indexExplain != nil && !(indexExplain?.isEmpty ?? true))
+            ? min(210, width(indexExplain ?? "", KeelTypography.font(.callout, tabularDigits: false))) + 12
+            : 0
         // Halted and Delayed always stand, beside the docked preview too: the name gives way first, then the words of the change (A122).
         let stateBadges = [vm.haltedText, vm.isDelayed ? loc.string("trade.delayedBadge") : nil].compactMap(\.self)
         let badgeRoom = stateBadges.isEmpty ? 0 : stateBadges.reduce(6) {
             $0 + KeelTagView.measuredSize(for: KeelTagModel(text: $1, tone: .warning, isCompact: false)).width + 6
         }
         // Beside the preview in the narrowest window they have a line of their own below the symbol and the price.
-        let isStacked = badgeRoom > 0 && x + 12 + 40 + badgeRoom > maxContentX
+        let isStacked = badgeRoom > 0 && x + 12 + width(vm.lastText, lastFont) + badgeRoom > maxContentX
         let stateRoom = isStacked ? 0 : badgeRoom
-        if isStacked { baseline -= 9 }
-        put(vm.symbol, at: idStart, width: symW, font: symFont, color: theme.text, raisedBy: 2)
-        let nameLimit = maxContentX - x - 18 - priceRoom - stateRoom
-        let maxNameW = max(0, min(220 - symW - 6, nameLimit, needsQuote ? nameLimit - 6 - quoteLabelRoom - quoteRoom : .infinity))
+        let topH: CGFloat = isStacked ? max(34, h - 18) : h
+        let baseline = ((topH + lastFont.ascender + lastFont.descender) * 0.5).rounded()
+        func putCentered(_ text: String, at left: CGFloat, width: CGFloat, font: NSFont, color: NSColor) {
+            let rect = CGRect(x: left, y: 0, width: width, height: topH)
+            KeelTypography.drawSingleLine(text, in: rect, font: font, color: color)
+        }
+        func putOnBaseline(_ text: String, at left: CGFloat, width: CGFloat, font: NSFont, color: NSColor, raisedBy raise: CGFloat = 0) {
+            let lineH = max(ceil(font.ascender - font.descender) + 2, KeelTypography.measureSingleLine(text, font: font).height)
+            let rect = CGRect(x: left, y: (baseline - raise - font.ascender).rounded(), width: width, height: lineH)
+            KeelTypography.drawSingleLine(text, in: rect, font: font, color: color)
+        }
+
+        putCentered(vm.symbol, at: idStart, width: symW, font: symFont, color: theme.text)
+        // Company name gives way first (down to 0) before Range goes, whenever Bid x Ask and Range then both stand whole (`A153`).
+        let rangeRoom: CGFloat = vm.dayRangeText.isEmpty
+            ? 0
+            : width(loc.string("trade.rangeLabel"), textFont) + 4 + width(HeadFigures.widest(vm.dayRangeText), numberFont)
+        let sizesRoom: CGFloat = vm.bidAskSizesText.flatMap { $0.isEmpty ? nil : $0 }.map {
+            max(width(HeadFigures.widestSizes, numberFont), width(HeadFigures.widest($0), numberFont)) + 8
+        } ?? 0
+        let extRoom: CGFloat = (needsQuote && !(vm.extendedCloseComparisonLine?.isEmpty ?? true))
+            ? width(HeadFigures.widest(vm.extendedCloseComparisonLine ?? ""), textFont) + 12
+            : 0
+        let bidAskFullRoom: CGFloat = needsQuote ? (quoteLabelRoom + quoteRoom + sizesRoom) : 0
+        let fullChangeText = vm.changeText == KeelFormat.emDash ? KeelFormat.emDash : "\(vm.changeText) \(vm.changePercentText)"
+        let sessionRoom: CGFloat = vm.sessionTag.flatMap { $0.isEmpty ? nil : $0 }.map {
+            KeelTagView.measuredSize(for: KeelTagModel(text: $0, tone: .info, isCompact: false)).width + 6
+        } ?? 0
+        let fixedNoNameEnd = idStart + symW + 12 + width(HeadFigures.widest(vm.lastText), lastFont) + 8
+            + (vm.directionArrow.isEmpty ? 0 : width(vm.directionArrow, arrFont) + 4)
+            + width(HeadFigures.widest(fullChangeText), changeFont)
+            + 12 + stateRoom + sessionRoom + ((stateRoom > 0 || sessionRoom > 0) ? 6 : 0) + indexRoom
+        let bidAskAndRangeNeed = fixedNoNameEnd + extRoom + bidAskFullRoom + (needsQuote && rangeRoom > 0 ? 12 : 0) + rangeRoom
+        let nameBudgetForRange: CGFloat = (needsQuote && rangeRoom > 0 && bidAskAndRangeNeed <= maxContentX)
+            ? (maxContentX - bidAskAndRangeNeed - 6)
+            : .infinity
+        let nameLimit = maxContentX - x - 18 - priceRoom - stateRoom - indexRoom
+        let maxNameW = max(
+            0,
+            min(
+                220 - symW - 6,
+                nameLimit,
+                needsQuote ? nameLimit - 6 - quoteLabelRoom - quoteRoom : .infinity,
+                nameBudgetForRange
+            )
+        )
         if maxNameW >= 32, !vm.name.isEmpty, vm.name != vm.symbol { // the symbol stands in for a name that is not known yet
             let nameW = min(maxNameW, width(vm.name, textFont))
-            put(vm.name, at: x + 6, width: nameW, font: textFont, color: theme.muted, raisedBy: 2.5)
+            putCentered(vm.name, at: x + 6, width: nameW, font: textFont, color: theme.muted)
             x += 6 + nameW
         }
         addTip(vm.name, from: idStart, to: x)
         x += 12
 
-        // 2. Live Price (`20 pt` semibold tabular) + Arrow & Signed Change
-        // Beside the docked preview a long price is written smaller rather than going on behind a button.
-        let priceEnd = max(x + 40, maxContentX - stateRoom)
-        let priceFont = x + width(vm.lastText, lastFont) <= priceEnd
-            ? lastFont : PeekFittingText.font(for: vm.lastText, size: 20, smallest: 9, weight: .semibold, width: priceEnd - x)
-        let lastW = width(vm.lastText, priceFont)
-        put(vm.lastText, at: x, width: lastW, font: priceFont, color: vm.isFrozen ? theme.muted : theme.text, raisedBy: 0.5)
+        // 2. Live Price (`30 pt` semibold Menlo, never shrunk) + Arrow (`11 pt`) & Signed Change (`15 pt` regular Menlo)
+        let lastW = width(vm.lastText, lastFont)
+        putOnBaseline(vm.lastText, at: x, width: lastW, font: lastFont, color: vm.isFrozen ? theme.muted : theme.text)
         addTip(vm.lastTradeTooltip, from: x, to: x + lastW)
         x += lastW + 8
 
@@ -715,21 +830,25 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         case .negative: chgColor = theme.fall
         case .neutral, .warning, .critical: chgColor = theme.text
         }
-        let arrFont = KeelTypography.systemFont(ofSize: 9, weight: .regular, tabularDigits: false)
         // Without a change there is one dash, at the height of the one in place of the price.
         let hasChange = vm.changeText != KeelFormat.emDash
         let arrowRoom = vm.directionArrow.isEmpty ? 0 : width(vm.directionArrow, arrFont) + 4
-        // Beside the docked preview, which has it too, the change is written shorter or not at all: never half behind a button.
+        // Beside the docked preview or in a narrow window where Bid x Ask needs room, the change steps down or yields so Bid x Ask stays whole.
         let changeWords = hasChange ? ["\(vm.changeText) \(vm.changePercentText)", vm.changePercentText] : [KeelFormat.emDash]
-        let deltaStr = changeWords.first { x + arrowRoom + width($0, numberFont) <= maxContentX - (stateRoom == 0 ? 0 : stateRoom + 6) } ?? ""
+        let reservedAfterChange = (stateRoom == 0 ? 0 : stateRoom + 6) + indexRoom + (needsQuote ? quoteRoom + 12 : 0)
+        let deltaStr = changeWords.first { x + arrowRoom + width($0, changeFont) <= maxContentX - reservedAfterChange }
+            ?? (!needsQuote && indexRoom == 0 ? changeWords.first { x + arrowRoom + width($0, changeFont) <= maxContentX - (stateRoom == 0 ? 0 : stateRoom + 6) } : nil)
+            ?? ""
         if !vm.directionArrow.isEmpty, !deltaStr.isEmpty {
             let arrW = width(vm.directionArrow, arrFont)
-            put(vm.directionArrow, at: x, width: arrW, font: arrFont, color: chgColor, raisedBy: 1.5)
+            putOnBaseline(vm.directionArrow, at: x, width: arrW, font: arrFont, color: chgColor, raisedBy: 1)
             x += arrW + 4
         }
-        let deltaW = width(deltaStr, numberFont)
+        let deltaW = width(deltaStr, changeFont)
         (shownChange, drawnEnd) = (deltaStr, deltaStr.isEmpty ? x - 8 : x + deltaW)
-        put(deltaStr, at: x, width: deltaW, font: numberFont, color: chgColor, raisedBy: hasChange ? 1.5 : 2.5)
+        if !deltaStr.isEmpty {
+            putOnBaseline(deltaStr, at: x, width: deltaW, font: changeFont, color: chgColor)
+        }
         x += deltaStr.isEmpty ? 0 : deltaW + 12
 
         // 3. Status badges (`Session`, `Delayed 15–20 min`, `Frozen`)
@@ -783,7 +902,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             // Why the price stands still is never left out: in a narrow window it is cut, and its help has the whole sentence.
             drawBadge(cut(frozenText), tone: .warning, tip: vm.frozenTooltip)
         }
-        x += x > badgesStart ? 6 : 12
+        x += x > badgesStart ? 6 : (deltaStr.isEmpty ? 4 : 0)
         if isStacked { x = max(x, endOfPrice) }
 
         // 4. Read-only index explanation or quote figures (`Bid × Ask`, `Range`, `Vol`)
@@ -803,6 +922,10 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
                         alignment: lines.count == 1 ? .right : .left
                     )
                 }
+                addTip(idxText, from: x, to: maxContentX)
+            } else {
+                // Even in the narrowest window beside the 560 pt docked preview, the help tag and VoiceOver still say it.
+                addTip(idxText, from: 0, to: bounds.width)
             }
             return
         }
@@ -812,22 +935,31 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         // What has no room is left out from the end, and what would come after it too: nothing comes and goes with a tick.
         var isFull = false
         /// One figure, `label value`, and what belongs to the value; left out where it does not fit as a whole.
-        func putFigure(label: String? = nil, value: String, valueColor: NSColor, more: String? = nil, widestMore: String = "", tip: String? = nil) {
+        func putFigure(
+            label: String? = nil,
+            value: String,
+            valueFont: NSFont = numberFont,
+            valueColor: NSColor,
+            more: String? = nil,
+            widestMore: String = "",
+            tip: String? = nil
+        ) {
             guard !isFull else { return }
-            let space: CGFloat = 4
-            let labelW = label.map { width($0, textFont) + space } ?? 0
-            let valueW = width(value, numberFont), slot = width(HeadFigures.widest(value), numberFont)
+            let labelSpace: CGFloat = 4
+            let moreSpace: CGFloat = 8
+            let labelW = label.map { width($0, textFont) + labelSpace } ?? 0
+            let valueW = width(value, valueFont), slot = width(HeadFigures.widest(value), valueFont)
             var more = more.flatMap { $0.isEmpty ? nil : $0 }
-            var whole = labelW + slot + (more.map { max(width(widestMore, numberFont), width(HeadFigures.widest($0), numberFont)) + space } ?? 0)
+            var whole = labelW + slot + (more.map { max(width(widestMore, numberFont), width(HeadFigures.widest($0), numberFont)) + moreSpace } ?? 0)
             if more != nil, x + whole > maxContentX { (more, whole, isFull) = (nil, labelW + slot, true) }
             guard x + whole <= maxContentX else {
                 isFull = true
                 return
             }
-            if let label { put(label, at: x, width: labelW, font: textFont, color: theme.muted, raisedBy: 3.5) }
-            put(value, at: x + labelW, width: valueW, font: numberFont, color: valueColor, raisedBy: 3.5)
+            if let label { putCentered(label, at: x, width: labelW, font: textFont, color: theme.muted) }
+            putCentered(value, at: x + labelW, width: valueW, font: valueFont, color: valueColor)
             if let more {
-                put(more, at: x + labelW + valueW + space, width: width(more, numberFont), font: numberFont, color: theme.muted, raisedBy: 3.5)
+                putCentered(more, at: x + labelW + valueW + moreSpace, width: width(more, numberFont), font: numberFont, color: theme.muted)
             }
             addTip(tip, from: x, to: x + whole)
             shownFigures.append(value)
@@ -835,8 +967,8 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         }
 
         if let extLine = vm.extendedCloseComparisonLine, !extLine.isEmpty,
-           quoteText == nil || x + width(HeadFigures.widest(extLine), numberFont) + 12 + quoteLabelRoom + quoteRoom <= maxContentX {
-            putFigure(value: extLine, valueColor: theme.text, tip: loc.string("trade.tip.extendedLine"))
+           quoteText == nil || x + width(HeadFigures.widest(extLine), textFont) + 12 + quoteLabelRoom + quoteRoom <= maxContentX {
+            putFigure(value: extLine, valueFont: textFont, valueColor: theme.text, tip: loc.string("trade.tip.extendedLine"))
         }
         if let quoteText {
             putFigure(
@@ -850,18 +982,18 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             putFigure(label: loc.string("trade.volLabel"), value: volText, valueColor: theme.text)
         }
         if !vm.lastTradeTimestampText.isEmpty {
-            putFigure(value: vm.lastTradeTimestampText, valueColor: theme.muted, tip: vm.lastTradeTooltip)
+            putFigure(value: vm.lastTradeTimestampText, valueFont: textFont, valueColor: theme.muted, tip: vm.lastTradeTooltip)
         }
     }
 }
 
-// MARK: - Chart Controls Toolbar View (`32 pt`, `chart.html` `.ch-bar`, `chart.css`)
+// MARK: - Chart Controls Toolbar View (`34 pt`, `chart.html` `.ch-bar`, `chart.css`)
 
-/// `32 pt` chart toolbar hosting pinned interval favorites (`1m | 5m | 15m | 1h | 1D`), `More ⌄` (`28` intervals + `★` pins),
+/// `34 pt` chart toolbar hosting pinned interval favorites (`1m | 5m | 15m | 1h | 1D`), `More ⌄` (`28` intervals + `★` pins),
 /// `Indicators ⌄`, `Measure ⌄`, `Patterns ⌄`, `Extended Hours`, active tool guidance + `Clear`, and replay badge (`PLAN.md` A03).
 @MainActor
 public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
-    public static let barHeight: CGFloat = 32
+    public static let barHeight: CGFloat = 34
 
     public let store: KeelStore
 
@@ -1141,24 +1273,30 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     override public func layout() {
         super.layout()
         let cy = bounds.height * 0.5
-        var x: CGFloat = 10
+        let compact = bounds.width < 420
+        pinnedStripView.isCompact = compact
+        let edge: CGFloat = compact ? 6 : 10
+        let pinsGap: CGFloat = compact ? 4 : 6
+        let sepBefore: CGFloat = compact ? 4 : 8
+        let sepAfter: CGFloat = compact ? 5 : 9
+        var x: CGFloat = edge
 
         let pinsSize = pinnedStripView.intrinsicContentSize
         pinnedStripView.frame = CGRect(x: x, y: cy - pinsSize.height * 0.5, width: pinsSize.width, height: pinsSize.height)
-        x += pinsSize.width + 6
+        x += pinsSize.width + pinsGap
 
         let moreSize = moreButton.intrinsicContentSize
         moreButton.frame = CGRect(x: x, y: cy - moreSize.height * 0.5, width: moreSize.width, height: moreSize.height)
-        x += moreSize.width + 8
+        x += moreSize.width + sepBefore
 
         let prevSeparatorX = separatorX
         separatorX = x
-        x += 9
+        x += sepAfter
 
         // From the end what has no room as a whole goes into the menu of the last button.
         let tools: [NSView] = [indicatorsButton, measureButton, patternsButton, extendedHoursButton]
         let widths = tools.map(\.intrinsicContentSize.width)
-        let limit = bounds.width - 10 - (clearToolButton.isHidden ? 0 : clearToolButton.intrinsicContentSize.width + 8)
+        let limit = bounds.width - edge - (clearToolButton.isHidden ? 0 : clearToolButton.intrinsicContentSize.width + 6)
         func end(of count: Int) -> CGFloat { x + widths.prefix(count).reduce(0) { $0 + $1 + 6 } }
         var shown = tools.count
         if end(of: shown) - 6 > limit {
@@ -1194,7 +1332,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             toolsStripBody.needsDisplay = true
         }
 
-        var rightX = bounds.width - 10
+        var rightX = bounds.width - edge
         if let badge = replayBadge { rightX -= badge.size.width + 8 }
         if !clearToolButton.isHidden {
             let cs = clearToolButton.intrinsicContentSize
@@ -1276,6 +1414,9 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
     }
 
     public var popoverCardFrame: CGRect { cardView.frame }
+    var selectedIntervalLens: KeelGlassLens { cardView.selectedLens }
+    var intervalPillBodies: [String: KeelGlassBody] { cardView.pillBodies }
+    var cardSubviewAdditionCount: Int { cardView.subviewAdditionCount }
 
     private let surface = KeelLayerSurfaceView(kind: .popover, theme: .default)
     private let cardView: ChartIntervalPopoverCardView
@@ -1381,6 +1522,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
     var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
+            selectedLens.theme = theme
             syncPillBodies()
             needsDisplay = true
         }
@@ -1388,13 +1530,26 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
 
     var onSelectInterval: ((String) -> Void)?
     var onToggleStar: ((String) -> Void)?
+    private(set) var subviewAdditionCount = 0
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        subviewAdditionCount += 1
+    }
 
     private struct Target: Equatable {
         let id: String
         let isStar: Bool
     }
 
+    private static let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+    private static let selectedLabelFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
+    private static let lensInset: CGFloat = 2
+
     private(set) var pillBodies: [String: KeelGlassBody] = [:]
+    let selectedLens: KeelGlassLens
+    private let selectedFaceOverlay = IntervalPopoverPaintView()
+    private var selectedPillId: String?
     private var pillStates: [String: PillVisualState] = [:]
     private var hoveredPillId: String?
     private var hoveredStarId: String?
@@ -1404,8 +1559,13 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
     init(groups: [ChartIntervalGroupDisplayModel], theme: KeelTheme) {
         self.groups = groups
         self.theme = theme
+        self.selectedLens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
         clipsToBounds = false
+        selectedLens.isHidden = true
+        selectedFaceOverlay.onDraw = { [weak self] _ in self?.drawSelectedPillFace() }
+        addSubview(selectedLens)
+        addSubview(selectedFaceOverlay)
         KeelPressEnd.watch(self) { [weak self] clearHover in
             guard let self else { return }
             let changed = self.pressed != nil || (clearHover && (self.hoveredPillId != nil || self.hoveredStarId != nil))
@@ -1440,7 +1600,9 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
     ) {
         let innerLeft: CGFloat = 10
         let innerRight = max(innerLeft + 80, width - 10)
-        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        // Reserve width for semibold so nothing shifts when another interval is chosen (`GLASS-ALL.md` §4).
+        let measureFont = Self.selectedLabelFont
+        let pillHeight = KeelControlSize.small.height
 
         var y: CGFloat = 8
         var headers: [(String, String?, CGRect)] = []
@@ -1454,18 +1616,18 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
 
             var x = innerLeft
             for item in group.items {
-                let textW = ceil(KeelTypography.measureSingleLine(item.shortLabel, font: labelFont).width)
+                let textW = ceil(KeelTypography.measureSingleLine(item.shortLabel, font: measureFont).width)
                 let pillW = textW + 7 + 2 + 20 + 2
                 if x > innerLeft && x + pillW > innerRight {
                     x = innerLeft
-                    y += 28
+                    y += pillHeight + 4
                 }
-                let pRect = CGRect(x: x, y: y, width: pillW, height: 24)
-                let sRect = CGRect(x: pRect.maxX - 22, y: pRect.minY + 2, width: 20, height: 20)
+                let pRect = CGRect(x: x, y: y, width: pillW, height: pillHeight)
+                let sRect = CGRect(x: pRect.maxX - 22, y: pRect.minY + (pillHeight - 20) * 0.5, width: 20, height: 20)
                 pills.append(PlacedPill(item: item, pillRect: pRect, starRect: sRect))
                 x += pillW + 4
             }
-            y += 28
+            y += pillHeight + 4
         }
         return (headers, pills, y + 8)
     }
@@ -1574,6 +1736,9 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             pillStates[id] = nil
         }
 
+        var nextSelectedId: String?
+        var nextSelectedRect: CGRect?
+
         for p in layout.pills {
             let id = p.item.id
             let body: KeelGlassBody
@@ -1585,7 +1750,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
                 let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
                 created.frame = p.pillRect
                 created.onDraw = { [weak self] localRect in self?.drawPill(id: id, in: localRect) }
-                addSubview(created)
+                addSubview(created, positioned: .below, relativeTo: selectedLens)
                 pillBodies[id] = created
                 body = created
                 isNew = true
@@ -1593,6 +1758,11 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
 
             if isNew || body.frame != p.pillRect {
                 body.frame = p.pillRect
+            }
+
+            if p.item.isSelected {
+                nextSelectedId = id
+                nextSelectedRect = p.pillRect
             }
 
             let isAvailable = p.item.unavailableReason == nil
@@ -1616,67 +1786,90 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
                 body.theme = theme
                 let usable = isAvailable || state.isSelected
                 body.isUsable = usable
-                if state.isSelected {
-                    body.isFlat = theme.isWindowInactive
-                    body.tint = theme.isWindowInactive ? nil : theme.tint
-                    body.plainFill = theme.isWindowInactive ? theme.tint : nil
-                } else if !usable {
-                    body.isFlat = false
-                    body.tint = nil
-                    body.plainFill = theme.controlSubtleFill.faded(by: 0.6)
-                } else {
-                    body.isFlat = false
-                    body.tint = nil
-                    body.plainFill = nil
-                }
+                body.isFlat = false
+                body.tint = nil
+                body.plainFill = usable ? nil : theme.controlSubtleFill.faded(by: 0.6)
                 body.needsDisplay = true
             }
+        }
+
+        selectedPillId = nextSelectedId
+        if let selRect = nextSelectedRect {
+            let lensRect = selRect.insetBy(dx: Self.lensInset, dy: Self.lensInset)
+            selectedLens.isHidden = false
+            selectedLens.theme = theme
+            selectedLens.put(KeelDropWay.Place(middle: lensRect.midX, width: lensRect.width), y: lensRect.minY, height: lensRect.height)
+            selectedFaceOverlay.isHidden = false
+            if selectedFaceOverlay.frame != selRect { selectedFaceOverlay.frame = selRect }
+            ensureSelectedOrder()
+            selectedFaceOverlay.needsDisplay = true
+        } else {
+            selectedLens.isHidden = true
+            selectedFaceOverlay.isHidden = true
+        }
+    }
+
+    private func ensureSelectedOrder() {
+        let subs = subviews
+        guard let lensIdx = subs.firstIndex(of: selectedLens),
+              let faceIdx = subs.firstIndex(of: selectedFaceOverlay) else {
+            addSubview(selectedLens, positioned: .above, relativeTo: nil)
+            addSubview(selectedFaceOverlay, positioned: .above, relativeTo: selectedLens)
+            return
+        }
+        let maxBodyIdx = pillBodies.values.compactMap { subs.firstIndex(of: $0) }.max() ?? -1
+        if lensIdx < maxBodyIdx {
+            addSubview(selectedLens, positioned: .above, relativeTo: nil)
+            addSubview(selectedFaceOverlay, positioned: .above, relativeTo: selectedLens)
+        } else if faceIdx <= lensIdx {
+            addSubview(selectedFaceOverlay, positioned: .above, relativeTo: selectedLens)
         }
     }
 
     private func drawPill(id: String, in rect: CGRect) {
         guard rect.width > 0, rect.height > 0, let state = pillStates[id] else { return }
+        if state.isSelected { return }
+        drawPillContent(state: state, in: rect, isPlain: pillBodies[id]?.isPlain == true)
+    }
+
+    private func drawSelectedPillFace() {
+        guard let id = selectedPillId, let state = pillStates[id] else { return }
+        drawPillContent(state: state, in: selectedFaceOverlay.bounds, isPlain: pillBodies[id]?.isPlain == true)
+    }
+
+    private func drawPillContent(state: PillVisualState, in rect: CGRect, isPlain: Bool) {
         let radius = rect.height * 0.5
-        let isPlain = pillBodies[id]?.isPlain == true
 
         if !state.theme.isWindowInactive, state.isAvailable || state.isSelected {
             if state.isPillPressed {
-                let glow = state.isSelected ? state.theme.glassPressOnTint : (isPlain ? state.theme.glassPress : state.theme.glassGlow)
+                let glow = isPlain ? state.theme.glassPress : state.theme.glassGlow
                 KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
             } else if state.isPillHovered {
-                let glow = state.isSelected ? state.theme.glassGlowOnTint : state.theme.glassGlow
-                KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: state.theme.glassGlow)
             }
         }
 
-        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let fg: NSColor = state.isSelected
-            ? state.theme.onTint
-            : (state.isAvailable ? state.theme.glassInk : state.theme.faint.faded(by: 0.6))
+        let pillFont = state.isSelected ? Self.selectedLabelFont : Self.labelFont
+        let fg: NSColor = (state.isAvailable || state.isSelected) ? state.theme.glassInk : state.theme.faint.faded(by: 0.6)
         let labelRect = CGRect(x: 8, y: 0, width: max(0, state.starRect.minX - 8), height: rect.height)
         KeelTypography.drawSingleLine(state.shortLabel, in: labelRect, font: pillFont, color: fg, alignment: .left)
 
         let starRadius = state.starRect.height * 0.5
         if !state.theme.isWindowInactive, state.isStarPressed || state.isStarHovered {
-            let starBg: NSColor
-            if state.isSelected {
-                starBg = state.isStarPressed ? state.theme.glassPressOnTint : state.theme.glassGlowOnTint
-            } else {
-                starBg = state.isStarPressed ? state.theme.glassPress : state.theme.glassHover
-            }
+            let starBg = state.isStarPressed ? state.theme.glassPress : state.theme.glassHover
             KeelDrawing.fillRoundedRect(state.starRect, radius: starRadius, color: starBg)
         }
         let starSymbol = state.isPinned ? "star.fill" : "star"
         let starColor: NSColor
         if state.isPinned {
-            starColor = state.isSelected ? state.theme.onTint : state.theme.warningFill
+            starColor = state.theme.warningFill
         } else {
-            starColor = (state.isSelected ? state.theme.onTint : state.theme.glassInk).withAlphaComponent(state.isStarHovered ? 1 : 0.6)
+            starColor = state.theme.glassInk.withAlphaComponent(state.isStarHovered ? 1 : 0.6)
         }
         KeelDrawing.drawSymbol(
             named: starSymbol,
             in: state.starRect.insetBy(dx: 3.5, dy: 3.5),
-            pointSize: 9.5,
+            pointSize: 11,
             weight: .regular,
             color: starColor
         )
@@ -1696,4 +1889,24 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             }
         }
     }
+}
+
+/// Draws text above the selected grey lens in `ChartIntervalPopoverCardView` while passing every click through.
+@MainActor
+private final class IntervalPopoverPaintView: NSView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
 }

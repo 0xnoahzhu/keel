@@ -453,9 +453,9 @@ public struct ChartsGridViewModel: Sendable, Hashable, Codable {
     ) -> FittedChartsSetTabs {
         func estimatedTabWidth(_ set: WatchlistSet) -> Double {
             let badgeWidth = poppedOutSetIds.contains(set.id) ? 18.0 : 0.0
-            // A Chinese character is as wide as the text is high.
-            let textWidth = set.localizedDisplayName(using: localizer).reduce(0.0) { $0 + ($1.isASCII ? 7.0 : 12.0) }
-            return 22.0 + textWidth + badgeWidth + 3.0
+            // 13 pt semibold tab title: ASCII ~7.8 pt, CJK as wide as the text is high (13 pt).
+            let textWidth = set.localizedDisplayName(using: localizer).reduce(0.0) { $0 + ($1.isASCII ? 7.8 : 13.0) }
+            return 20.0 + textWidth + badgeWidth + 3.0
         }
 
         var used = 0.0

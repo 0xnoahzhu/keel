@@ -99,7 +99,8 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
     }
 
     private var bodyHeight: CGFloat {
-        10 + 28 + 8 + resultsView.preferredHeight(forWidth: Self.bodyWidth - 20) + 8 + 14 + 10
+        let fieldH = KeelMetrics.searchFieldSidebarHeight
+        return 10 + fieldH + 8 + resultsView.preferredHeight(forWidth: Self.bodyWidth - 20) + 8 + 15 + 10
     }
 
     /// Places the card below `anchor` (the Add Symbol button), its end at the end of the button.
@@ -114,10 +115,11 @@ final class ChartsAddSymbolPopover: KeelFlippedView, KeelThemeable {
             bounds: containerBounds.insetBy(dx: 8, dy: 8)
         )
         let width = Self.bodyWidth - 20
+        let fieldH = KeelMetrics.searchFieldSidebarHeight
         let results = resultsView.preferredHeight(forWidth: width)
-        searchField.frame = CGRect(x: 0, y: 0, width: width, height: 28)
-        resultsView.frame = CGRect(x: 0, y: 36, width: width, height: results)
-        footerLabel.frame = CGRect(x: 4, y: 36 + results + 8, width: width - 8, height: 14)
+        searchField.frame = CGRect(x: 0, y: 0, width: width, height: fieldH)
+        resultsView.frame = CGRect(x: 0, y: fieldH + 8, width: width, height: results)
+        footerLabel.frame = CGRect(x: 4, y: fieldH + 8 + results + 8, width: width - 8, height: 15)
         popoverView.layoutSubtreeIfNeeded()
     }
 
@@ -264,13 +266,13 @@ final class ChartsSymbolResultsView: KeelFlippedView, KeelThemeable {
                 width: 13,
                 height: 13
             )
-            KeelDrawing.drawSymbol(named: "checkmark", in: mark, pointSize: 10.5, color: ink)
+            KeelDrawing.drawSymbol(named: "checkmark", in: mark, pointSize: 11, color: ink)
             row.skipTrailing(13 + 8)
         }
-        row.trailing(item.kindLabel, font: KeelTypography.systemFont(ofSize: 11), color: quietInk, gap: 8)
-        let symbolFont = KeelTypography.systemFont(ofSize: 13, weight: .bold)
+        row.trailing(item.kindLabel, font: KeelTypography.font(.callout, tabularDigits: false), color: quietInk, gap: 8)
+        let symbolFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
         let symbolWidth = ceil(KeelTypography.measureSingleLine(item.symbol, font: symbolFont).width)
-        row.leading(item.symbol, font: symbolFont, color: ink, gap: max(8, 46 - symbolWidth + 8))
-        row.leading(item.name, font: KeelTypography.systemFont(ofSize: 13), color: ink)
+        row.leading(item.symbol, font: symbolFont, color: ink, gap: max(8, 54 - symbolWidth + 8))
+        row.leading(item.name, font: KeelTypography.font(.body, tabularDigits: false), color: ink)
     }
 }

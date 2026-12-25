@@ -37,7 +37,7 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
     let emptyState: ActivityEmptyStateView
 
     static let rowLeading: CGFloat = 17
-    private static let timeWidth: CGFloat = 62
+    private static let timeWidth: CGFloat = 74
 
     init(localizer: Localizer, theme: KeelTheme = .default) {
         self.localizer = localizer
@@ -56,6 +56,7 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
             self.onRowMenu?(row, self.convert(rect, from: self.list))
         }
         list.onWalk = { [weak self] step in self?.walk(step) }
+        list.onRowWidth = { [weak self] in self?.rebuild() }
         emptyState.onAction = { [weak self] in self?.onEmptyAction?() }
     }
 
@@ -140,9 +141,32 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
         // IB Gateway gives no time for a working order, so none is shown.
         let time = activity.kind == .order ? "" : activity.timeLabel
         let source = sourceWidth(for: activity)
+        let tag = KeelTagModel(text: activity.kindWord, tone: .neutral)
+        let tagSize = KeelTagView.measuredSize(for: tag)
+        let tagX = Self.rowLeading + Self.timeWidth + 6
+        let textX = tagX + tagSize.width + 6
+        let rowWidth = list.rowWidth > 0 ? list.rowWidth : bounds.width
+        var estEnd = rowWidth - Self.rowLeading
+        if source > 0 { estEnd -= source + 6 }
+        if let link = replayLinkRange(for: activity, inWidth: rowWidth) { estEnd = link.lowerBound - 6 }
+        let bodyFont = KeelTypography.font(.body)
+        let availW = max(60, estEnd - textX)
+        let wrapsSummary = rowWidth > 0 && !KeelTypography.fits(activity.summaryText, font: bodyFont, width: availW)
+        let wrappedH: CGFloat
+        if wrapsSummary {
+            let attrs = KeelTypography.attributes(style: .body, color: theme.text, lineBreakMode: .byWordWrapping)
+            wrappedH = ceil((activity.summaryText as NSString).boundingRect(
+                with: CGSize(width: availW, height: .greatestFiniteMagnitude),
+                options: .usesLineFragmentOrigin,
+                attributes: attrs
+            ).height)
+        } else {
+            wrappedH = 0
+        }
+        let rowHeight = wrapsSummary ? max(KeelMetrics.tableRowHeight, wrappedH + 10) : KeelMetrics.tableRowHeight
         return PageRowList.Item(
             id: activity.id,
-            height: 28,
+            height: rowHeight,
             highlight: .row,
             isSelected: activity.isSelected,
             toolTip: activity.tooltip,
@@ -151,19 +175,17 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
         ) { [weak self] row in
             guard let self else { return }
             let callout = KeelTypography.font(.callout)
+            let timeFont = KeelTypography.figures(.callout)
             let timeBox = row.box(x: Self.rowLeading, width: Self.timeWidth)
             let isOverTime = activity.canReplayMoment && row.pointer.map { timeBox.contains($0) } ?? false
             let timeInk = isOverTime && !row.isOnTint ? row.theme.accent : row.secondaryInk
-            row.place.draw(time, in: timeBox, font: callout, color: timeInk)
+            row.place.draw(time, in: timeBox, font: timeFont, color: timeInk)
             if isOverTime {
-                let width = KeelTypography.measureSingleLine(time, font: callout).width
+                let width = KeelTypography.measureSingleLine(time, font: timeFont).width
                 timeInk.setFill()
-                row.box(x: Self.rowLeading, y: 21, width: width, height: 1).fill()
+                row.box(x: Self.rowLeading, y: (row.frame.height + 14) * 0.5, width: width, height: 1).fill()
             }
 
-            let tag = KeelTagModel(text: activity.kindWord, tone: .neutral)
-            let tagSize = KeelTagView.measuredSize(for: tag)
-            let tagX = Self.rowLeading + Self.timeWidth + 6
             KeelTagView.draw(
                 model: tag,
                 in: row.box(x: tagX, y: (row.frame.height - tagSize.height) * 0.5, width: tagSize.width, height: tagSize.height),
@@ -185,13 +207,23 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
                 )
                 textEnd = link.lowerBound - 6
             }
-            let textX = tagX + tagSize.width + 6
-            row.place.draw(
-                activity.summaryText,
-                in: row.box(x: textX, width: max(0, textEnd - textX)),
-                font: KeelTypography.font(.body),
-                color: row.ink
-            )
+            let summaryW = max(0, textEnd - textX)
+            if wrapsSummary, summaryW > 0 {
+                KeelTypography.drawWrapped(
+                    activity.summaryText,
+                    in: row.box(x: textX, y: max(3, (row.frame.height - wrappedH) * 0.5), width: summaryW, height: wrappedH + 2),
+                    style: .body,
+                    color: row.ink,
+                    alignment: row.place.leading
+                )
+            } else {
+                row.place.draw(
+                    activity.summaryText,
+                    in: row.box(x: textX, width: summaryW),
+                    font: bodyFont,
+                    color: row.ink
+                )
+            }
         }
     }
 

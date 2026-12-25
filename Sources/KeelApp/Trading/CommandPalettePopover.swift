@@ -528,7 +528,9 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
         if isHighlighted { KeelDrawing.fillRoundedRect(bounds, radius: 8, color: theme.tint) }
         let ink = isHighlighted ? theme.onTint : theme.glassInk
         let quiet = isHighlighted ? theme.onTint : theme.glassSecondaryInk
-        let figures = KeelTypography.font(.body), strong = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+        let words = KeelTypography.font(.body, tabularDigits: false)
+        let figures = KeelTypography.figures(.body)
+        let strong = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
         func width(_ text: String, _ font: NSFont) -> CGFloat { ceil(KeelTypography.measureSingleLine(text, font: font).width) + 1 }
         func write(_ text: String, x: CGFloat, width: CGFloat, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left) {
             KeelTypography.drawSingleLine(
@@ -536,8 +538,8 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
             )
         }
 
-        // From the right: the change and the price are always whole.
-        let changeWidth = max(64, width(row.changeText, figures))
+        // From the right: the change and the price are always whole, in Menlo figures.
+        let changeWidth = max(68, width(row.changeText, figures))
         var end = bounds.width - 9 - changeWidth
         let tone: NSColor = isHighlighted ? theme.onTint : row.changeTone == .up ? theme.rise : row.changeTone == .down ? theme.fall : theme.muted
         write(row.changeText, x: end, width: changeWidth, font: figures, color: tone, alignment: .right)
@@ -547,13 +549,13 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
         end -= 8
 
         // From the left: the symbol, the name, and whole after it what the symbol is and whether it is held. A long name is cut.
-        let symbolWidth = max(52, width(row.symbol, strong))
+        let symbolWidth = max(54, width(row.symbol, strong))
         write(row.symbol, x: Self.textStart, width: symbolWidth, font: strong, color: ink)
         let start = Self.textStart + symbolWidth + 8
         let tags = [row.kindText, row.heldText].compactMap(\.self).map { KeelTagModel(text: $0) }
         let tagsWidth = tags.map { KeelTagView.measuredSize(for: $0).width + 8 }.reduce(0, +)
-        let nameWidth = min(width(row.name, figures), max(0, end - 8 - start - tagsWidth))
-        write(row.name, x: start, width: nameWidth, font: figures, color: quiet)
+        let nameWidth = min(width(row.name, words), max(0, end - 8 - start - tagsWidth))
+        write(row.name, x: start, width: nameWidth, font: words, color: quiet)
         var x = start + nameWidth + 8
         for tag in tags {
             let size = KeelTagView.measuredSize(for: tag)

@@ -11,6 +11,7 @@ struct ChartWord: Hashable {
 
 extension ChartOverlays {
     private static var wordFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .regular) }
+    private static var dayWordFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold) }
 
     /// `Overnight`, `Pre-market`, ... by the place of their band in the frame.
     static func hourWords(model: ChartCanvasModel, layout: ChartResolvedLayout) -> [(band: Int, word: ChartWord)] {
@@ -28,7 +29,7 @@ extension ChartOverlays {
     /// where another day stands there it is left out: the axis below has it.
     static func dayWords(model: ChartCanvasModel, layout: ChartResolvedLayout) -> [ChartWord] {
         guard !layout.isCompactSparkTile, [.full, .tile, .order].contains(layout.style) else { return [] }
-        let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+        let font = dayWordFont
         let dates = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier)
         let plot = layout.frame.plot
         var words: [ChartWord] = []
@@ -44,11 +45,17 @@ extension ChartOverlays {
     }
 
     /// `Volume profile: last 5 days (IB)`, at the right end of the first row that is free.
-    static func profileWord(model: ChartCanvasModel, layout: ChartResolvedLayout) -> ChartWord? {
+    static func profileWord(
+        model: ChartCanvasModel,
+        layout: ChartResolvedLayout,
+        hours: [(band: Int, word: ChartWord)]? = nil,
+        days: [ChartWord]? = nil
+    ) -> ChartWord? {
         guard layout.volumeProfile?.rows.isEmpty == false, let caption = model.volumeProfile?.caption, !caption.isEmpty else { return nil }
         let plot = layout.frame.plot
         let width = KeelTypography.measureSingleLine(caption, font: wordFont).width + 4
-        let taken = hourWords(model: model, layout: layout).map(\.word.rect) + dayWords(model: model, layout: layout).map(\.rect)
+        let taken = (hours ?? hourWords(model: model, layout: layout)).map(\.word.rect)
+            + (days ?? dayWords(model: model, layout: layout)).map(\.rect)
         let places = [2, 16, 30].map {
             CGRect(x: max(4, ChartMath.cg(plot.maxX) - width - 6), y: ChartMath.cg(plot.minY) + $0, width: width, height: 14)
         }

@@ -48,7 +48,7 @@ public final class NewsReaderView: KeelGroundView, KeelThemeable {
     public var onMarkUnread: (() -> Void)?
     public var onReplayArticle: ((String) -> Void)?
 
-    private static let headHeight: CGFloat = 30
+    private static let headHeight: CGFloat = 32
     private static let bulletinPrefix = "bulletin:"
 
     init(localizer: Localizer, theme: KeelTheme = .default) {
@@ -196,13 +196,29 @@ public final class NewsReaderView: KeelGroundView, KeelThemeable {
     }
 
     private func bulletinItem(_ bulletin: TradeBulletinViewModel) -> PageRowList.Item {
-        // Its text is its headline: two lines at most, then when it came, and what the headline does not say.
+        // Its text is its headline: two lines at most, then when it came and its explanation, wrapping when narrow.
+        let width = max(80, list.rowWidth - 34)
         let font = KeelTypography.font(.body)
-        let isTwoLines = KeelTypography.measureSingleLine(bulletin.title, font: font).width > max(80, list.rowWidth - 34)
+        let isTwoLines = KeelTypography.measureSingleLine(bulletin.title, font: font).width > width
+        let titleH: CGFloat = isTwoLines ? 34 : 17
         let second = [bulletin.timestampLabel, bulletin.body].filter { !$0.isEmpty }
+        let secondText = second.joined(separator: " \u{00B7} ")
+        let secondH: CGFloat
+        if secondText.isEmpty {
+            secondH = 0
+        } else {
+            let attrs = KeelTypography.attributes(style: .callout, color: theme.muted, lineBreakMode: .byWordWrapping)
+            let measured = (secondText as NSString).boundingRect(
+                with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                options: .usesLineFragmentOrigin,
+                attributes: attrs
+            ).height
+            secondH = max(16, ceil(measured))
+        }
+        let rowHeight = max(isTwoLines ? 61 : 44, 5 + titleH + (secondH > 0 ? 2 + secondH : 0) + 6)
         return PageRowList.Item(
             id: Self.bulletinPrefix + bulletin.id,
-            height: isTwoLines ? 61 : 44,
+            height: rowHeight,
             toolTip: [bulletin.title, bulletin.body].filter { !$0.isEmpty }.joined(separator: "\n"),
             label: ([bulletin.title] + second).spokenList()
         ) { row in
@@ -210,17 +226,22 @@ public final class NewsReaderView: KeelGroundView, KeelThemeable {
             paragraph.minimumLineHeight = 17
             paragraph.maximumLineHeight = 17
             paragraph.alignment = row.place.leading
+            let rowW = max(80, row.frame.width - 34)
             (bulletin.title as NSString).draw(
-                with: row.box(x: 17, y: 5, width: row.frame.width - 34, height: isTwoLines ? 34 : 17),
+                with: row.box(x: 17, y: 5, width: rowW, height: titleH),
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                 attributes: [.font: font, .foregroundColor: row.theme.text, .paragraphStyle: paragraph]
             )
-            row.place.draw(
-                second.joined(separator: " \u{00B7} "),
-                in: row.box(x: 17, y: isTwoLines ? 40 : 23, width: row.frame.width - 34, height: 16),
-                font: KeelTypography.font(.callout),
-                color: row.theme.muted
-            )
+            if !secondText.isEmpty {
+                let y = 5 + titleH + 2
+                KeelTypography.drawWrapped(
+                    secondText,
+                    in: row.box(x: 17, y: y, width: rowW, height: max(16, row.frame.height - y - 4)),
+                    style: .callout,
+                    color: row.theme.muted,
+                    alignment: row.place.leading
+                )
+            }
         }
     }
 
@@ -239,8 +260,8 @@ public final class NewsReaderView: KeelGroundView, KeelThemeable {
         backButton.frame = place.rect(x: 10, y: (head - back.height) * 0.5, width: back.width, height: back.height)
         let replay = replayLink.intrinsicContentSize
         let unread = unreadLink.intrinsicContentSize
-        replayLink.frame = place.rect(x: bounds.width - 10 - replay.width, y: 5, width: replay.width, height: replay.height)
-        unreadLink.frame = place.rect(x: bounds.width - 10 - replay.width - 6 - unread.width, y: 5, width: unread.width, height: unread.height)
+        replayLink.frame = place.rect(x: bounds.width - 10 - replay.width, y: (head - replay.height) * 0.5, width: replay.width, height: replay.height)
+        unreadLink.frame = place.rect(x: bounds.width - 10 - replay.width - 6 - unread.width, y: (head - unread.height) * 0.5, width: unread.width, height: unread.height)
 
         let body = CGRect(x: 0, y: head, width: bounds.width, height: max(0, bounds.height - head))
         if list.frame.width != body.width {
@@ -273,24 +294,46 @@ public final class NewsReaderView: KeelGroundView, KeelThemeable {
             color: theme.text
         )
         let captionX = 10 + ceil(titleSize.width) + 8 + providerButton.intrinsicContentSize.width + 12
-        place.draw(
-            vm.caption,
-            in: CGRect(x: captionX, y: 0, width: max(0, bounds.width - 10 - captionX), height: Self.headHeight),
-            font: KeelTypography.font(.callout),
-            color: theme.muted,
-            atEnd: true
-        )
+        let captionW = max(0, bounds.width - 10 - captionX)
+        let captionFont = KeelTypography.font(.callout)
+        if captionW > 0, !vm.caption.isEmpty {
+            if KeelTypography.fits(vm.caption, font: captionFont, width: captionW) {
+                place.draw(
+                    vm.caption,
+                    in: CGRect(x: captionX, y: 0, width: captionW, height: Self.headHeight),
+                    font: captionFont,
+                    color: theme.muted,
+                    atEnd: true
+                )
+            } else {
+                let attrs = KeelTypography.attributes(style: .callout, color: theme.muted, alignment: .right, lineBreakMode: .byWordWrapping)
+                let needed = ceil((vm.caption as NSString).boundingRect(
+                    with: CGSize(width: captionW, height: .greatestFiniteMagnitude),
+                    options: .usesLineFragmentOrigin,
+                    attributes: attrs
+                ).height)
+                if needed <= Self.headHeight {
+                    KeelTypography.drawWrapped(
+                        vm.caption,
+                        in: CGRect(x: captionX, y: max(0, (Self.headHeight - needed) * 0.5), width: captionW, height: needed),
+                        style: .callout,
+                        color: theme.muted,
+                        alignment: .right
+                    )
+                }
+            }
+        }
     }
 }
 
-/// Heading of a group of rows (`.dt-sh`): 11 pt, muted, `26 pt` high.
+/// Heading of a group of rows (`.dt-sh`): 11 pt, muted, `KeelMetrics.compactRowHeight` high.
 @MainActor
 enum PageSectionHeading {
     static func item(id: String, title: String) -> PageRowList.Item {
-        PageRowList.Item(id: "head:\(id)", height: 26, label: title) { row in
+        PageRowList.Item(id: "head:\(id)", height: KeelMetrics.compactRowHeight, label: title) { row in
             row.place.draw(
                 title,
-                in: row.box(x: 10, y: 9, width: row.frame.width - 20, height: 14),
+                in: row.box(x: 10, y: 8, width: row.frame.width - 20, height: 14),
                 font: KeelTypography.systemFont(ofSize: 11, weight: .semibold),
                 color: row.theme.muted
             )

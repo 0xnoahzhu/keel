@@ -38,15 +38,17 @@ private func chartsPlainBarFill() -> NSColor {
 final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, OptionArrowUser {
     var keyStop: KeelKeyStop { .itselfAndContents }
 
-    static let height: CGFloat = 28
+    static let height: CGFloat = KeelMetrics.controlHeightLarge
 
-    private static var font: NSFont { KeelTypography.systemFont(ofSize: 13) }
+    static var font: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.largeCapsule.fontSize) }
+    static var selectedFont: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.largeCapsule.fontSize, weight: .semibold) }
     private static let inset: CGFloat = 3
     private static let gap: CGFloat = 3
-    private static let padding: CGFloat = 10
+    /// Matches `KeelControlSize.small.fieldInset` (7 pt) + AppKit cell line fragment padding (2 pt) so the inline rename field's letters stand at the exact same x as the tab's letters (`A153`).
+    private static let padding: CGFloat = 9
     private static let markSize: CGFloat = 13
-    /// The field for a new name: a capsule that reaches four points into the padding of its tab.
-    private static var renameSize: CGSize { CGSize(width: 96, height: KeelMetrics.controlHeightSmall) }
+    /// Minimum width for the inline rename field; height equals the tab height (`24 pt` = `KeelControlSize.small.height`).
+    private static let renameMinWidth: CGFloat = 96
     private static let shortestTab: CGFloat = 44
 
     var tabs: [ChartsSetTabViewModel] = [] {
@@ -149,12 +151,13 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     // MARK: - Places
 
     private static func textWidth(_ text: String) -> CGFloat {
-        ceil(KeelTypography.measureSingleLine(text, font: font).width)
+        // Reserve semibold width so selecting a tab never shifts its neighbours (`GLASS-ALL.md` §4).
+        ceil(KeelTypography.measureSingleLine(text, font: selectedFont).width)
     }
 
     private static func tabWidth(name: String, isPoppedOut: Bool, isRenaming: Bool = false) -> CGFloat {
-        if isRenaming { return renameSize.width + 2 * padding - 8 }
-        return max(28, textWidth(name) + 2 * padding + (isPoppedOut ? 4 + markSize : 0))
+        let base = max(28, textWidth(name) + 2 * padding + (isPoppedOut ? 4 + markSize : 0))
+        return isRenaming ? max(base, renameMinWidth) : base
     }
 
     private static func overflowWidth(_ label: String) -> CGFloat {
@@ -241,6 +244,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             pooledRenameField = created
             field = created
         }
+        field.fontWeight = renamed.isSelected ? .semibold : .regular
         renameField = field
         addSubview(field)
     }
@@ -299,7 +303,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             return
         }
         let frames = leadingFrames()
-        guard let selIdx = tabs.firstIndex(where: \.isSelected), frames.indices.contains(selIdx) else {
+        guard let selIdx = tabs.firstIndex(where: \.isSelected), frames.indices.contains(selIdx), !tabs[selIdx].isRenaming else {
             lens.isHidden = true
             return
         }
@@ -324,7 +328,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         }
         let frames = leadingFrames()
         guard bounds.width > 0, bounds.height > 0,
-              let selIdx = tabs.firstIndex(where: \.isSelected), frames.indices.contains(selIdx) else {
+              let selIdx = tabs.firstIndex(where: \.isSelected), frames.indices.contains(selIdx), !tabs[selIdx].isRenaming else {
             lens.isHidden = true
             return
         }
@@ -368,7 +372,8 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     private func renameFrame(ofTab index: Int) -> CGRect {
         let tab = frame(ofTab: index)
-        return tab.insetBy(dx: Self.padding - 4, dy: (tab.height - Self.renameSize.height) * 0.5)
+        // Exact same height (`24 pt` = `KeelControlSize.small.height`), y (`3 pt`), and letter x (`tab.minX + 9 pt`) as the tab.
+        return CGRect(x: tab.minX, y: tab.minY, width: tab.width, height: tab.height)
     }
 
     // MARK: - Pointer
@@ -534,7 +539,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
                     width: Self.markSize,
                     height: Self.markSize
                 ),
-                pointSize: 10,
+                pointSize: 11,
                 color: theme.glassInk
             )
         }
@@ -561,6 +566,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             return
         }
         let markRoom = tab.isPoppedOut ? Self.markSize + 4 : 0
+        let tabFont = tab.isSelected ? Self.selectedFont : Self.font
         let textWidth = min(Self.textWidth(tab.name), box.width - 2 * Self.padding - markRoom)
         let textX = tab.isPoppedOut ? Self.padding : (box.width - textWidth) * 0.5
         KeelTypography.drawSingleLine(
@@ -571,7 +577,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
                 width: textWidth + 2,
                 height: box.height
             ),
-            font: Self.font,
+            font: tabFont,
             color: theme.glassInk,
             alignment: .left
         )
@@ -631,8 +637,8 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 
     var onAction: (() -> Void)?
 
-    private static var titleFont: NSFont { KeelTypography.systemFont(ofSize: 11) }
-    private static var countFont: NSFont { KeelTypography.systemFont(ofSize: 11, tabularDigits: true) }
+    private static var titleFont: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.largeCapsule.fontSize) }
+    private static var countFont: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
     private let glassBody: KeelGlassBody
     private let focusOverlay = ChartsPaintView()
     private var isHovered = false
@@ -701,7 +707,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     private func countX(isCompact: Bool) -> CGFloat { isCompact ? 26 : 26 + titleWidth + 7 }
 
     func size(isCompact: Bool) -> NSSize {
-        NSSize(width: countX(isCompact: isCompact) + countWidth + 9, height: KeelControlSize.small.height)
+        NSSize(width: countX(isCompact: isCompact) + countWidth + 11, height: KeelControlSize.largeCapsule.height)
     }
     private var countWidth: CGFloat { ceil(KeelTypography.measureSingleLine(countText, font: Self.countFont).width) }
 
@@ -810,8 +816,8 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         let place = PageLeadingLayout(width: bounds.width)
         KeelDrawing.drawSymbol(
             named: "plus",
-            in: place.rect(x: 9, y: bounds.midY - 6.5, width: 13, height: 13),
-            pointSize: 10.5,
+            in: place.rect(x: 10, y: bounds.midY - 7, width: 14, height: 14),
+            pointSize: 12,
             weight: .regular,
             color: ink
         )
@@ -836,8 +842,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
 @MainActor
 final class ChartsPopOutButton: ChartsAddSymbolButton {
     override var intrinsicContentSize: NSSize {
-        let side = KeelControlSize.small.height
-        return NSSize(width: side, height: side)
+        NSSize(width: KeelControlSize.largeCapsule.height, height: KeelControlSize.largeCapsule.height)
     }
 
     override func drawContent(ink: NSColor) {

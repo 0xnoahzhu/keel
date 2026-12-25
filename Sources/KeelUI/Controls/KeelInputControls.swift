@@ -270,6 +270,14 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         }
     }
 
+    /// The weight of the text where it stands for a chosen tab (`ChartsSetTabsView`, `A153`).
+    public var fontWeight: NSFont.Weight = .regular {
+        didSet {
+            guard fontWeight != oldValue else { return }
+            updateFieldStyling()
+        }
+    }
+
     /// Only the text, for a field that lies in something with a ground of its own.
     public var isBare = false {
         didSet {
@@ -384,7 +392,8 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     private func updateFieldStyling() {
         let pointSize = textSize ?? controlSize.fontSize
         let placeholderFont = KeelTypography.systemFont(ofSize: pointSize, weight: .regular)
-        let font = usesFiguresFont ? KeelTypography.figures(ofSize: pointSize, weight: .regular) : placeholderFont
+        let font = usesFiguresFont 
+            ? KeelTypography.figures(ofSize: pointSize, weight: fontWeight) : KeelTypography.systemFont(ofSize: pointSize, weight: fontWeight)
         let disabledInk = theme.faint.faded(by: 0.6)
         inputField.keepsEditing {
             inputField.applyLook(

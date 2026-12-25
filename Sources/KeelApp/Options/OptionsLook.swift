@@ -6,17 +6,17 @@ import KeelUI
 /// themselves: one place says how those look (`keel-glass.css`: `.btn.sm`, `.tag`, `.gbox`, `.th`).
 @MainActor
 enum OptionsLook {
-    static let buttonRadius: CGFloat = 5
-    static let buttonHeight: CGFloat = 20
-    static let buttonPadding: CGFloat = 9
-    static let tagHeight: CGFloat = 16
+    static let buttonRadius: CGFloat = KeelControlSize.small.cornerRadius
+    static let buttonHeight: CGFloat = KeelControlSize.small.height
+    static let buttonPadding: CGFloat = KeelControlSize.small.horizontalPadding
+    static let tagHeight: CGFloat = KeelControlSize.mini.height
     static let tagPadding: CGFloat = 5
     static let cardRadius: CGFloat = 11
     /// What a chain that stands still is drawn with (`.op-fz`).
     static let frozenAlpha: CGFloat = 0.55
 
-    static var buttonFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true) }
-    static var tagFont: NSFont { KeelTypography.systemFont(ofSize: 10, weight: .semibold, tabularDigits: true) }
+    static var buttonFont: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.small.fontSize, weight: .regular, tabularDigits: true) }
+    static var tagFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true) }
 
     private static func color(dark: NSColor, light: NSColor) -> NSColor {
         NSColor(name: nil) { appearance in
@@ -68,22 +68,30 @@ enum OptionsLook {
     // MARK: Text of several lines
 
     enum Paragraph {
-        /// The name of a figure, 11 in lines of 13.
+        /// The name of a figure, 11 in lines of 14.
         case name
         /// The sentence of an empty pane, 13 in lines of 18 (`.op-bempty`).
         case sentence
         /// A note, 12 in lines of 15.
         case note
-        /// The value of a figure, 13 in lines of 16.
+        /// The value of a figure, 13 semibold Menlo (when numeric) or system font (when words such as "Unlimited"), in lines of 16.
         case value
     }
 
-    private static func attributes(_ kind: Paragraph, color: NSColor) -> [NSAttributedString.Key: Any] {
+    private static func attributes(_ kind: Paragraph, color: NSColor, text: String = "") -> [NSAttributedString.Key: Any] {
         let size: CGFloat, line: CGFloat
         switch kind {
         case .note: return KeelTypography.attributes(style: .callout, color: color, lineBreakMode: .byWordWrapping)
-        case .value: return KeelTypography.attributes(style: .body, color: color, emphasized: true, lineBreakMode: .byWordWrapping)
-        case .name: (size, line) = (11, 13)
+        case .value:
+            let font = text.contains(where: \.isNumber)
+                ? KeelTypography.figures(.body, emphasized: true)
+                : KeelTypography.font(.body, emphasized: true, tabularDigits: false)
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byWordWrapping
+            style.minimumLineHeight = KeelTextStyle.body.lineHeight
+            style.maximumLineHeight = KeelTextStyle.body.lineHeight
+            return [.font: font, .foregroundColor: color, .paragraphStyle: style]
+        case .name: (size, line) = (11, 14)
         case .sentence: (size, line) = (13, 18)
         }
         let font = KeelTypography.systemFont(ofSize: size, weight: .regular, tabularDigits: true)
@@ -96,10 +104,39 @@ enum OptionsLook {
         return [.font: font, .foregroundColor: color, .paragraphStyle: style, .baselineOffset: max(0, (spare * 0.5).rounded(.down))]
     }
 
+    private static func isGreekLetter(_ scalar: UnicodeScalar) -> Bool {
+        (0x0370...0x03FF).contains(scalar.value)
+    }
+
+    static func attributedValue(_ text: String, color: NSColor) -> NSAttributedString {
+        let base = attributes(.value, color: color, text: text)
+        let cleaned = KeelTypography.withoutHidden(text)
+        let result = NSMutableAttributedString(string: cleaned, attributes: base)
+        guard cleaned.unicodeScalars.contains(where: isGreekLetter) else { return result }
+        let wordFont = KeelTypography.font(.body, emphasized: true, tabularDigits: false)
+        let ns = cleaned as NSString
+        var idx = 0
+        while idx < ns.length {
+            let range = ns.rangeOfComposedCharacterSequence(at: idx)
+            let piece = ns.substring(with: range)
+            if piece.unicodeScalars.contains(where: isGreekLetter) {
+                result.addAttribute(.font, value: wordFont, range: range)
+            }
+            idx = range.location + range.length
+        }
+        return result
+    }
+
     static func height(of text: String, _ kind: Paragraph, width: CGFloat) -> CGFloat {
-        ceil((text as NSString).boundingRect(
+        if kind == .value, text.unicodeScalars.contains(where: isGreekLetter) {
+            return ceil(attributedValue(text, color: .black).boundingRect(
+                with: CGSize(width: max(40, width), height: .greatestFiniteMagnitude),
+                options: .usesLineFragmentOrigin
+            ).height)
+        }
+        return ceil((text as NSString).boundingRect(
             with: CGSize(width: max(40, width), height: .greatestFiniteMagnitude),
-            options: .usesLineFragmentOrigin, attributes: attributes(kind, color: .black)
+            options: .usesLineFragmentOrigin, attributes: attributes(kind, color: .black, text: text)
         ).height)
     }
 
@@ -107,9 +144,15 @@ enum OptionsLook {
         guard !text.isEmpty, rect.width > 0, rect.height > 0 else { return }
         switch kind {
         case .note: KeelTypography.drawWrapped(text, in: rect, style: .callout, color: color)
-        case .value: KeelTypography.drawWrapped(text, in: rect, style: .body, color: color, emphasized: true)
+        case .value:
+            if text.unicodeScalars.contains(where: isGreekLetter) {
+                attributedValue(text, color: color).draw(with: rect, options: .usesLineFragmentOrigin)
+            } else {
+                let attributes = attributes(kind, color: color, text: text)
+                (KeelTypography.withoutHidden(text) as NSString).draw(with: rect, options: .usesLineFragmentOrigin, attributes: attributes)
+            }
         case .name, .sentence:
-            let attributes = attributes(kind, color: color)
+            let attributes = attributes(kind, color: color, text: text)
             (KeelTypography.withoutHidden(text) as NSString).draw(with: rect, options: .usesLineFragmentOrigin, attributes: attributes)
             DrawnTextRecorder.note(DrawnText(
                 text: text, availableSize: rect.size,

@@ -44,8 +44,8 @@ public final class OrderBookAndTapeView: KeelGroundView, KeelThemeable {
 
     private var bookFrame: CGRect {
         if isSideBySide {
-            // The hairline beside it is part of its width.
-            return CGRect(x: 0, y: 0, width: min(420, (bounds.width * 0.52).rounded()) - 0.5, height: bounds.height)
+            // The hairline beside it is part of its width; widened for Menlo prices & sizes (`A153`).
+            return CGRect(x: 0, y: 0, width: min(468, (bounds.width * 0.52).rounded()) - 0.5, height: bounds.height)
         }
         return CGRect(x: 0, y: 0, width: bounds.width, height: (bounds.height * 0.6).rounded())
     }
@@ -79,13 +79,17 @@ public final class OrderBookAndTapeView: KeelGroundView, KeelThemeable {
 @MainActor
 private enum BookTabParts {
     static let padding: CGFloat = 10
-    static let headHeight: CGFloat = 30
+    static let headHeight: CGFloat = 32
     static let noteHeight: CGFloat = 18
-    static let columnHeadHeight: CGFloat = 22
-    static let rowHeight: CGFloat = 22
+    static let columnHeadHeight: CGFloat = 24
+    static let rowHeight: CGFloat = 24
+    static let spreadHeight: CGFloat = 26
     static var columnHeadFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold) }
     static var noteFont: NSFont { KeelTypography.font(.callout) }
-    static var valueFont: NSFont { KeelTypography.font(.body) }
+    static var footerFont: NSFont { KeelTypography.font(.subheadline) }
+    static var valueFont: NSFont { KeelTypography.figures(.body) }
+    static var timeFont: NSFont { KeelTypography.figures(.callout) }
+    static var spreadFigureFont: NSFont { KeelTypography.figures(.callout) }
 
     /// The title of a pane with its tags; returns where the next element may start.
     static func drawHead(title: String, titleWidth: CGFloat? = nil, tags: [KeelTagModel], place: PageLeadingLayout, theme: KeelTheme) {
@@ -130,10 +134,10 @@ private enum BookTabParts {
         )
     }
 
-    /// The room that the longest of `texts` needs. Digits are equally wide, so the longest text is the widest.
+    /// The room that the widest of `texts` needs.
     static func width(ofLongest texts: [String], font: NSFont) -> CGFloat {
-        guard let longest = texts.max(by: { $0.count < $1.count }) else { return 0 }
-        return ceil(KeelTypography.measureSingleLine(longest, font: font).width) + 1
+        let widest = texts.reduce(CGFloat(0)) { max($0, KeelTypography.measureSingleLine($1, font: font).width) }
+        return widest > 0 ? ceil(widest) + 1 : 0
     }
 
     static func hairline(y: CGFloat, width: CGFloat, theme: KeelTheme) {
@@ -222,6 +226,9 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         viewModel?.isSideBySideWideLayout == true
     }
 
+    private static let footerTopGap: CGFloat = 6
+    private static let footerBottomMargin: CGFloat = 8
+
     private struct LadderLayout {
         let asks: [TradeOrderBookRowViewModel]
         let bids: [TradeOrderBookRowViewModel]
@@ -242,9 +249,11 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         let firstY = top + BookTabParts.columnHeadHeight
         let avail = max(0, bounds.height - firstY)
         let rowH = BookTabParts.rowHeight
-        let spreadH: CGFloat = vm.spreadText != nil ? 24 : 0
+        let spreadH: CGFloat = vm.spreadText != nil ? BookTabParts.spreadHeight : 0
         let fHeights = footerHeights
-        let totalFooterH = fHeights.reduce(0, +)
+        /// The air above and below the lines at the foot (`A153`).
+        let footerAir: CGFloat = fHeights.isEmpty ? 0 : Self.footerTopGap + Self.footerBottomMargin
+        let totalFooterH = fHeights.reduce(0, +) + footerAir
         let pairH: CGFloat = isTwoSided ? rowH : rowH * 2
 
         func slice(_ count: Int) -> (asks: [TradeOrderBookRowViewModel], bids: [TradeOrderBookRowViewModel]) {
@@ -256,9 +265,9 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
             let rungs = slice(count)
             return LadderLayout(asks: rungs.asks, bids: rungs.bids, showsColumnHeads: true, showsSpread: vm.spreadText != nil, visibleFooterCount: fHeights.count)
         }
-        if !fHeights.isEmpty, avail - spreadH - fHeights[0] >= pairH {
+        if !fHeights.isEmpty, avail - spreadH - fHeights[0] - footerAir >= pairH {
             var footerCount = 0
-            var usedFooterH: CGFloat = 0
+            var usedFooterH: CGFloat = footerAir
             for h in fHeights where avail - spreadH - (usedFooterH + h) >= pairH {
                 usedFooterH += h
                 footerCount += 1
@@ -305,7 +314,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         let asks = layout.asks.enumerated().map { index, row in
             RowPlacement(row: row, frame: CGRect(x: 0, y: firstY + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight))
         }
-        let bidsY = firstY + CGFloat(layout.asks.count) * rowHeight + (layout.showsSpread ? 24 : 0)
+        let bidsY = firstY + CGFloat(layout.asks.count) * rowHeight + (layout.showsSpread ? BookTabParts.spreadHeight : 0)
         let bids = layout.bids.enumerated().map { index, row in
             RowPlacement(row: row, frame: CGRect(x: 0, y: bidsY + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight))
         }
@@ -315,7 +324,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
     private func spreadFrame(for layout: LadderLayout) -> CGRect {
         let firstY = ladderTop + BookTabParts.columnHeadHeight
         let rows = isTwoSided ? max(layout.asks.count, layout.bids.count) : layout.asks.count
-        return CGRect(x: 0, y: firstY + CGFloat(rows) * BookTabParts.rowHeight, width: bounds.width, height: layout.showsSpread ? 24 : 0)
+        return CGRect(x: 0, y: firstY + CGFloat(rows) * BookTabParts.rowHeight, width: bounds.width, height: layout.showsSpread ? BookTabParts.spreadHeight : 0)
     }
 
     private func ladderBottom(spread: CGRect, placements: [RowPlacement]) -> CGFloat {
@@ -456,13 +465,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         if layout.showsSpread, let spread = vm.spreadText {
             theme.sunk.setFill()
             spreadRect.fill()
-            KeelTypography.drawSingleLine(
-                spread,
-                in: spreadRect.insetBy(dx: BookTabParts.padding, dy: 0),
-                font: KeelTypography.font(.callout),
-                color: theme.text,
-                alignment: .center
-            )
+            drawSpread(spread, in: spreadRect.insetBy(dx: BookTabParts.padding, dy: 0))
         }
         if isTwoSided {
             let lineBottom = layout.showsSpread ? spreadRect.minY : (placements.map(\.frame.maxY).max() ?? (top + BookTabParts.columnHeadHeight))
@@ -537,6 +540,23 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         )
     }
 
+    private func drawSpread(_ spread: String, in rect: CGRect) {
+        if let firstDigit = spread.firstIndex(where: \.isNumber) {
+            let prefix = String(spread[..<firstDigit])
+            let figures = String(spread[firstDigit...])
+            let prefixW = KeelTypography.measureSingleLine(prefix, font: BookTabParts.noteFont).width
+            let figW = KeelTypography.measureSingleLine(figures, font: BookTabParts.spreadFigureFont).width
+            let totalW = prefixW + figW
+            if totalW <= rect.width {
+                let startX = rect.midX - totalW * 0.5
+                KeelTypography.drawSingleLine(prefix, in: CGRect(x: startX, y: rect.minY, width: prefixW + 1, height: rect.height), font: BookTabParts.noteFont, color: theme.text, alignment: .left)
+                KeelTypography.drawSingleLine(figures, in: CGRect(x: startX + prefixW, y: rect.minY, width: figW + 1, height: rect.height), font: BookTabParts.spreadFigureFont, color: theme.text, alignment: .left)
+                return
+            }
+        }
+        KeelTypography.drawSingleLine(spread, in: rect, font: BookTabParts.noteFont, color: theme.text, alignment: .center)
+    }
+
     private func drawColumnHeads(y: CGFloat, place: PageLeadingLayout, bidBase: Columns, askBase: Columns) {
         let height = BookTabParts.columnHeadHeight
         let font = BookTabParts.columnHeadFont
@@ -547,7 +567,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
             KeelTypography.drawSingleLine(
                 localizer.string("tradeDetail.venue"),
                 in: cols.venue,
-                font: KeelTypography.systemFont(ofSize: 12, weight: .semibold),
+                font: font,
                 color: theme.muted,
                 alignment: place.leading
             )
@@ -606,7 +626,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
             return cachedFooterHeights
         }
         let heights = vm.footerLines.map { line -> CGFloat in
-            KeelTypography.measureSingleLine(line.text, font: BookTabParts.noteFont).width > width ? 34 : 18
+            KeelTypography.measureSingleLine(line.text, font: BookTabParts.footerFont).width > width ? 30 : 16
         }
         cachedFooterWidth = width
         cachedFooterHeights = heights
@@ -631,7 +651,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         let lines = Array(vm.footerLines.prefix(count))
         let bottom = ladderBottom(spread: spread, placements: placements)
         // Pinned to the foot of the pane when there is room, and never cut in half at low heights.
-        var y = max(bounds.height - heights.reduce(0, +), bottom)
+        var y = max(bounds.height - heights.reduce(0, +) - Self.footerBottomMargin, bottom + Self.footerTopGap)
         return zip(lines, heights).compactMap { line, height in
             guard y + height <= bounds.height + 0.5 else { return nil }
             defer { y += height }
@@ -641,11 +661,11 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
 
     private func drawFooter(_ placements: [(line: TradeOrderBookFooterLineViewModel, frame: CGRect)]) {
         for placed in placements {
-            if placed.frame.height > 18 {
+            if placed.frame.height > 16 {
                 KeelTypography.drawWrapped(
                     placed.line.text,
-                    in: CGRect(x: placed.frame.minX, y: placed.frame.minY + 1, width: placed.frame.width, height: 32),
-                    style: .callout,
+                    in: CGRect(x: placed.frame.minX, y: placed.frame.minY + 1, width: placed.frame.width, height: placed.frame.height - 1),
+                    style: .subheadline,
                     color: theme.muted,
                     alignment: place.leading
                 )
@@ -653,7 +673,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
                 KeelTypography.drawSingleLine(
                     placed.line.text,
                     in: placed.frame,
-                    font: BookTabParts.noteFont,
+                    font: BookTabParts.footerFont,
                     color: theme.muted,
                     alignment: place.leading
                 )
@@ -736,19 +756,19 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
         let venue: CGRect
     }
 
-    /// Time, price and size: as wide as in the design, wider where a head or a figure needs more.
+    /// Time, price and size: as wide as in the design (scaled for Menlo), wider where a head or a figure needs more.
     var columnWidths: [CGFloat] {
         let isWide = bounds.width >= 420
         if cachedColumnWidthsKey == isWide, cachedColumnWidths.count == 3 {
             return cachedColumnWidths
         }
         let rows = viewModel?.rows ?? []
-        let smallest: [CGFloat] = isWide ? [90, 110, 70] : [70, 68, 38]
+        let smallest: [CGFloat] = isWide ? [98, 122, 78] : [78, 76, 46]
         let heads = ["tradeDetail.timeET", "tradeDetail.price", "tradeDetail.size"].map {
             BookTabParts.width(ofLongest: [localizer.string($0)], font: BookTabParts.columnHeadFont)
         }
         let figures = [
-            BookTabParts.width(ofLongest: rows.map(\.timeText), font: BookTabParts.noteFont),
+            BookTabParts.width(ofLongest: rows.map(\.timeText), font: BookTabParts.timeFont),
             BookTabParts.width(ofLongest: rows.map(\.priceWithGlyphText), font: BookTabParts.valueFont),
             BookTabParts.width(ofLongest: rows.map(\.sizeText), font: BookTabParts.valueFont)
         ]
@@ -786,13 +806,13 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     }
 
     private var showsLegend: Bool {
-        showsColumnHeads && rowsTop + BookTabParts.rowHeight + 18 <= bounds.height
+        showsColumnHeads && rowsTop + BookTabParts.rowHeight + Self.legendHeight <= bounds.height
     }
 
     /// Number of complete trade rows that fit cleanly in `bounds.height` without cutting any row or legend in half.
     public var visibleRowCount: Int {
         guard showsColumnHeads, let rows = viewModel?.rows, viewModel?.isUnavailable == false else { return 0 }
-        let rowsLimit = showsLegend ? bounds.height - 18 : bounds.height
+        let rowsLimit = showsLegend ? bounds.height - Self.legendHeight : bounds.height
         return min(rows.count, max(0, Int(floor((rowsLimit - rowsTop) / BookTabParts.rowHeight))))
     }
 
@@ -888,13 +908,13 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
                 continue
             }
             let cols = columns(widths, y: y, height: BookTabParts.rowHeight)
-            place.draw(row.timeText, in: cols.time, font: BookTabParts.noteFont, color: theme.muted)
+            place.draw(row.timeText, in: cols.time, font: BookTabParts.timeFont, color: theme.muted)
             place.draw(row.priceWithGlyphText, in: cols.price, font: BookTabParts.valueFont, color: ink(for: row.tone), atEnd: true)
             place.draw(row.sizeText, in: cols.size, font: BookTabParts.valueFont, color: theme.text, atEnd: true)
             place.draw(row.venueName, in: cols.venue, font: BookTabParts.noteFont, color: theme.muted)
         }
         if showsLegend {
-            drawLegend(y: bounds.height - 18, place: place)
+            drawLegend(y: bounds.height - Self.legendHeight, place: place)
         }
     }
 
@@ -965,6 +985,8 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
             end -= size.width + 6
         }
     }
+
+    private static let legendHeight: CGFloat = 22
 
     private func drawLegend(y: CGFloat, place: PageLeadingLayout) {
         let font = BookTabParts.noteFont

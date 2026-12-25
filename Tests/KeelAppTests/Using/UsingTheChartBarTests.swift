@@ -137,7 +137,7 @@ struct UsingTheChartBarTests {
             await user.letGo()
             #expect(await user.waits { canvas.placedTags.contains { $0.dropButtonFrame != nil } })
             let cross = try #require(canvas.placedTags.compactMap(\.dropButtonFrame).first)
-            #expect(cross.size == CGSize(width: 24, height: 16))
+            #expect(cross.size == CGSize(width: 24, height: 18))
             try await user.hover(over: spot(cross, in: canvas))
             #expect(canvas.toolTip == "Drop the change; the order stays as it is")
             try await user.click(spot(cross, in: canvas))

@@ -237,10 +237,18 @@ public final class TradePageViewController: NSViewController {
 
     private static let minChartWithBarsHeight: CGFloat = 240
 
+    /// The column of the chart, and the list beside it where the side bar is away.
+    private func mainColumn(for size: CGSize) -> (listWidth: CGFloat, x: CGFloat, width: CGFloat) {
+        let showsList = !store.settings.showSidebar && !store.isSidebarCrowdedOut
+        let listW: CGFloat = showsList ? min(300, max(212, size.width * 0.32)) : 0
+        let gutter: CGFloat = showsList ? 0 : 14
+        return (listW, listW + gutter, max(0, size.width - listW - gutter * 2))
+    }
+
     private func detailAvailableHeight(for size: CGSize) -> CGFloat {
         let totalH = size.height
-        let headH = min(TradeQuoteHeaderView.headerHeight, totalH)
-        let tlH = min(store.replayEngine.isCollapsed ? 28 : 40, max(0, totalH - headH))
+        let headH = min(quoteHeaderView.preferredHeight(forWidth: mainColumn(for: size).width), totalH)
+        let tlH = min(store.replayEngine.isCollapsed ? ReplayTimelineBarView.collapsedHeight : ReplayTimelineBarView.expandedHeight, max(0, totalH - headH))
         return max(0, totalH - headH - tlH)
     }
 
@@ -377,19 +385,16 @@ public final class TradePageViewController: NSViewController {
         }
 
         let showListCol = !store.settings.showSidebar && !store.isSidebarCrowdedOut
-        let listW: CGFloat = showListCol ? min(300, max(212, bounds.width * 0.32)) : 0
+        let (listW, mainX, mainW) = mainColumn(for: bounds.size)
         if showListCol {
             let listRect = CGRect(x: 0, y: 0, width: listW, height: bounds.height)
             if listPaneView.frame != listRect { listPaneView.frame = listRect }
         }
 
-        let gutter: CGFloat = showListCol ? 0 : 14
-        let mainX = listW + gutter
-        let mainW = max(0, bounds.width - listW - gutter * 2)
         let totalH = bounds.height
 
-        let headH: CGFloat = min(TradeQuoteHeaderView.headerHeight, totalH)
-        let tlH: CGFloat = min(store.replayEngine.isCollapsed ? 28 : 40, max(0, totalH - headH))
+        let headH: CGFloat = min(quoteHeaderView.preferredHeight(forWidth: mainW), totalH)
+        let tlH: CGFloat = min(store.replayEngine.isCollapsed ? ReplayTimelineBarView.collapsedHeight : ReplayTimelineBarView.expandedHeight, max(0, totalH - headH))
         let available = max(0, totalH - headH - tlH)
         let range = detailHeightRange(for: bounds.size)
         let showDetails = store.settings.showTradeDetails

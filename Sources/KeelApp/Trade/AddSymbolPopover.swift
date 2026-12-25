@@ -199,7 +199,7 @@ public final class AddSymbolPopover: KeelFlippedView, KeelThemeable {
         // The longest name is readable whole, up to a width that still looks like a popover (A21).
         let needed = rows.map { row in
             let tag = KeelTagView.measuredSize(for: KeelTagModel(text: row.assetKindLabel, tone: .neutral, isCompact: false)).width
-            return KeelTypography.measureSingleLine(row.displayName, font: AddSymbolPopoverCardView.nameFont).width + tag + 94
+            return KeelTypography.measureSingleLine(row.displayName, font: AddSymbolPopoverCardView.nameFont).width + tag + 100
         }.max() ?? 0
         let line = KeelTypography.measureSingleLine((rows.isEmpty ? emptyText : searchingText) ?? "", font: KeelTypography.font(.body, tabularDigits: false)).width + 30
         return CGSize(width: min(440, max(Self.preferredWidth, ceil(max(needed, line)))), height: bodyH)
@@ -383,7 +383,7 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        let symFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
+        let symFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
         let nameFont = Self.nameFont
         if let searchingText {
             KeelTypography.drawSingleLine(
@@ -418,7 +418,8 @@ private final class AddSymbolPopoverCardView: KeelFlippedView, KeelThemeable {
             KeelTagView.draw(model: tagModel, in: tagRect, theme: theme)
             NSGraphicsContext.restoreGraphicsState()
 
-            let symRect = CGRect(x: rBox.minX + 8, y: rBox.minY, width: 48, height: rBox.height)
+            let symW = max(54, ceil(KeelTypography.measureSingleLine(row.symbol, font: symFont).width) + 2)
+            let symRect = CGRect(x: rBox.minX + 8, y: rBox.minY, width: symW, height: rBox.height)
             KeelTypography.drawSingleLine(row.symbol, in: symRect, font: symFont, color: primaryColor, alignment: .left)
 
             let nameX = symRect.maxX + 8

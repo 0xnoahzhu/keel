@@ -71,6 +71,8 @@ public struct ChartOverlayPlan: Sendable, Hashable {
     internal let pinnedColumn: ResolvedPinnedColumn?
     internal let crosshairGeometry: ResolvedCrosshairOverlay?
     internal let toolDrawing: ResolvedToolDrawing?
+    internal let cornerNote: ChartWord?
+    internal let lineObstructionRects: [CGRect]
 }
 
 // MARK: - Internal Resolved Overlay Primitives
@@ -184,10 +186,12 @@ internal struct ResolvedToolDrawing: Sendable, Hashable {
     struct PivotLabel: Sendable, Hashable {
         let text: String
         let rect: CGRect
+        let isFigure: Bool
     }
     struct RuleRow: Sendable, Hashable {
         let text: String
         let isWarning: Bool
+        let isFigure: Bool
     }
 
     let shadedBox: CGRect?
@@ -211,6 +215,28 @@ internal enum ChartHotSpot: Sendable, Hashable {
 // MARK: - Overlay Planner & Core Graphics Renderer
 
 internal enum ChartOverlays {
+    // Kept fonts: cached in `KeelTypography` and never allocated per frame or per tick (`A153`).
+    private static var figure11: NSFont { KeelTypography.figures(ofSize: 11, weight: .regular) }
+    private static var figure11Bold: NSFont { KeelTypography.figures(ofSize: 11, weight: .semibold) }
+    private static var figure12Bold: NSFont { KeelTypography.figures(ofSize: 12, weight: .semibold) }
+    private static var figure13Bold: NSFont { KeelTypography.figures(ofSize: 13, weight: .semibold) }
+    private static var figure18Bold: NSFont { KeelTypography.figures(ofSize: 18, weight: .semibold) }
+    private static var word11: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .regular) }
+    private static var word11Medium: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .medium) }
+    private static var word11Bold: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold) }
+    private static var word12: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular) }
+    private static var word12Bold: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .semibold) }
+    private static var word13: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular) }
+    private static var actionFont: NSFont { KeelTypography.systemFont(ofSize: ChartButtonLook.fontSize, weight: .regular, tabularDigits: false) }
+
+    /// Splits a `"Vol 804.8K"`-style pair into its word prefix and numeric suffix so each draws in its own font.
+    private static func splitLabelAndFigure(_ text: String) -> (word: String, figure: String)? {
+        guard let space = text.lastIndex(of: " ") else { return nil }
+        let suffix = text[text.index(after: space)...]
+        guard let first = suffix.first, first.isNumber || first == "+" || first == "-" || first == "\u{2212}" else { return nil }
+        return (String(text[...space]), String(suffix))
+    }
+
     // MARK: - De-Collided Layout Planning
 
     static func plan(
@@ -281,10 +307,18 @@ internal enum ChartOverlays {
             }
         }
 
-        // 2. De-collide plot-trailing line tags (20 pt high, one below the other without a gap)
-        let tagFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
-        let tagHeight: CGFloat = 20.0
-        let tagPitch: Double = 20.0
+        // Compute chart words once for layout, extreme avoidance, and line-obstruction splitting.
+        let computedHours = (model.showsSessionBands && !layout.isCompactSparkTile
+            && (layout.style == .full || layout.style == .tile || layout.style == .order))
+            ? hourWords(model: model, layout: layout) : []
+        let computedDays = dayWords(model: model, layout: layout)
+        let computedProfile = profileWord(model: model, layout: layout, hours: computedHours, days: computedDays)
+        let computedCornerNote = cornerNoteWord(model: model, layout: layout)
+
+        // 2. De-collide plot-trailing line tags (22 pt high, one below the other without a gap; whole tag in 11 pt Menlo)
+        let tagFont = figure11
+        let tagHeight: CGFloat = 22.0
+        let tagPitch: Double = 22.0
         // On daily and longer charts the newest candles stay in sight: the tags stand at the left end (`A102`, point 3), and so they do
         // where somebody has gone back and other candles stand at the right edge (`A119`).
         let isPagedBack = frame.visibleCount > 0 && frame.toIndex < model.bars.count - 1
@@ -317,7 +351,7 @@ internal enum ChartOverlays {
                 )
             }
             // At the right end the words of the volume by price stand above the tags.
-            let words = tagsAreAtLeft ? nil : profileWord(model: model, layout: layout)?.rect
+            let words = tagsAreAtLeft ? nil : computedProfile?.rect
             let loBound = (words.map { Double($0.maxY) } ?? frame.plot.minY) + Double(tagHeight) * 0.5 + 1.0
             let hiBound = max(loBound, frame.plot.maxY - noteRoom - Double(tagHeight) * 0.5 - 1.0)
             let placedLevels = LevelSpreader.spreadChartLevels(
@@ -368,7 +402,7 @@ internal enum ChartOverlays {
                     height: tagHeight
                 )
                 let dropRect: CGRect? = line.showsPendingDropButton
-                    ? CGRect(x: pillRect.maxX + 3.0, y: pillRect.minY + 2.0, width: 24.0, height: ChartButtonLook.miniHeight)
+                    ? CGRect(x: pillRect.maxX + 3.0, y: pillRect.minY + (tagHeight - ChartButtonLook.miniHeight) * 0.5, width: 24.0, height: ChartButtonLook.miniHeight)
                     : nil
                 let unionFrame = dropRect.map { pillRect.union($0) } ?? pillRect
 
@@ -436,14 +470,10 @@ internal enum ChartOverlays {
 
         // 3. Session band top labels (`.full`, `.tile`, `.order` when `band.width > 64` and `sessionLabels` provided)
         var sessionHeaders: [ResolvedTextCallout] = []
-        if model.showsSessionBands,
-           !layout.isCompactSparkTile,
-           (layout.style == .full || layout.style == .tile || layout.style == .order) {
-            for (bIdx, word) in hourWords(model: model, layout: layout) where !intersectsAny(word.rect.insetBy(dx: -2, dy: -1), in: allTags) {
-                let id = "session-\(bIdx)-\(frame.bands[bIdx].session.rawValue)"
-                sessionHeaders.append(ResolvedTextCallout(id: id, text: word.text, rect: word.rect))
-                allTags.append(ChartPlacedTag(id: id, category: .sessionHeader, text: word.text, frame: word.rect))
-            }
+        for (bIdx, word) in computedHours where !intersectsAny(word.rect.insetBy(dx: -2, dy: -1), in: allTags) {
+            let id = "session-\(bIdx)-\(frame.bands[bIdx].session.rawValue)"
+            sessionHeaders.append(ResolvedTextCallout(id: id, text: word.text, rect: word.rect))
+            allTags.append(ChartPlacedTag(id: id, category: .sessionHeader, text: word.text, frame: word.rect))
         }
 
         // 4. Visible High & Low extreme callouts (`185.83`, `177.50`), yielding to plot-trailing line tags
@@ -456,10 +486,11 @@ internal enum ChartOverlays {
 
         // The days and the words of the volume by price are drawn with the candles; the two prices give way to them.
         // So does the note in the lower left corner (A117), any shifted tag's leader, and no line of an order or average cost runs through them.
-        let words = (dayWords(model: model, layout: layout)
-            + [profileWord(model: model, layout: layout), cornerNoteWord(model: model, layout: layout)].compactMap(\.self)).map {
+        let chartWords = computedDays + [computedProfile, computedCornerNote].compactMap(\.self)
+        let words = chartWords.map {
             ChartPlacedTag(id: "word-\($0.text)", category: .sessionHeader, text: $0.text, frame: $0.rect)
         }
+        let lineObstructionRects = (chartWords.map(\.rect) + sessionHeaders.map(\.rect)).map { $0.insetBy(dx: -3.0, dy: -1.0) }
         let tagLeaders: [ChartPlacedTag] = resolvedPlotLines.compactMap { item in
             guard item.drawHorizontalLine, let pillRect = item.pillRect,
                   let seg = leader(of: pillRect, to: item.lineY, isAtLeft: pillRect.midX < plotRect.midX) else { return nil }
@@ -477,7 +508,7 @@ internal enum ChartOverlays {
             + [lastPrice].compactMap(\.self).filter(\.isFinite).map { ChartMath.cg(frame.y(forPrice: $0)) }
         var extremeCallouts: [ResolvedExtremeCallout] = []
         if showExtremes && frame.visibleCount > 0 {
-            let hlFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            let hlFont = figure11
             let marks: [(id: String, mark: PriceExtremeMark, isLow: Bool)] = [
                 ("extreme-high", frame.highMark, false),
                 ("extreme-low", frame.lowMark, true)
@@ -501,12 +532,18 @@ internal enum ChartOverlays {
                 let place = extremePlace(
                     of: textRect, anchor: anchor, isLow: entry.isLow, among: allTags + tagLeaders + words,
                     averages: averagePieces(layout: layout, near: anchorX),
-                    words: words, lines: lineYs, in: plotRect
+                    words: words, lines: lineYs, bars: model.bars, frame: frame, in: plotRect
                 )
                 let isLeft = (place?.midX ?? textRect.midX) < anchorX
                 // A line through a date would strike it out: then the price stands beside its candle without one (`A116`).
-                let end = CGPoint(x: isLeft ? anchorX - 22.0 : anchorX + 22.0, y: place.map { $0.minY == textRect.minY ? anchorY : $0.midY } ?? anchorY)
+                let end: CGPoint
+                if let place, place.minX <= anchorX && anchorX <= place.maxX {
+                    end = CGPoint(x: anchorX, y: place.midY > anchorY ? place.minY - 2.0 : place.maxY + 2.0)
+                } else {
+                    end = CGPoint(x: isLeft ? anchorX - 22.0 : anchorX + 22.0, y: place.map { $0.minY == textRect.minY ? anchorY : $0.midY } ?? anchorY)
+                }
                 let hasLeader = place != nil && !leader(from: anchor, to: end, runsThrough: words)
+                let align: NSTextAlignment = (place.map { $0.minX <= anchorX && anchorX <= $0.maxX } == true) ? .center : (isLeft ? .right : .left)
                 extremeCallouts.append(
                     ResolvedExtremeCallout(
                         id: entry.id,
@@ -516,7 +553,7 @@ internal enum ChartOverlays {
                         leaderEndY: hasLeader ? end.y : anchorY,
                         text: place == nil ? "" : entry.mark.label,
                         textRect: place ?? CGRect(x: isLeft ? anchorX - 22.0 : anchorX, y: anchorY, width: 22.0, height: 1.0),
-                        alignment: isLeft ? .right : .left
+                        alignment: align
                     )
                 )
                 if let place {
@@ -536,14 +573,20 @@ internal enum ChartOverlays {
             let cx = frame.x(forBarAt: pinned.barIndex)
             var badgeRect: CGRect?
             if let badge = pinned.volumeBadgeText, !badge.isEmpty {
-                let bFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
-                let bw = KeelTypography.measureSingleLine(badge, font: bFont).width + 8.0
+                let textW: CGFloat
+                if let pair = splitLabelAndFigure(badge) {
+                    textW = KeelTypography.measureSingleLine(pair.word, font: word11Bold).width
+                        + KeelTypography.measureSingleLine(pair.figure, font: figure11Bold).width
+                } else {
+                    textW = KeelTypography.measureSingleLine(badge, font: word11Bold).width
+                }
+                let bw = textW + 8.0
                 let right = max(plotRect.minX, min(plotRect.maxX - max(90.0, bw), ChartMath.cg(cx) + 6.0))
                 // Where the label of a line would lie over it, it goes to the other side of the column, and then up to the label's edge.
-                let y = ChartMath.cg(volBox.minY) - 16.0
+                let y = ChartMath.cg(volBox.minY) - 17.0
                 let nextToLabels = allTags.map { $0.frame.minX - bw - 3.0 }.sorted(by: >)
                 let place = ([right, ChartMath.cg(cx) - 6.0 - bw] + nextToLabels)
-                    .map { CGRect(x: $0, y: y, width: bw, height: 14.0) }
+                    .map { CGRect(x: $0, y: y, width: bw, height: 15.0) }
                     .first { $0.minX >= plotRect.minX && !intersectsAny($0.insetBy(dx: -1, dy: -1), in: allTags) }
                 if let place {
                     badgeRect = place
@@ -638,10 +681,10 @@ internal enum ChartOverlays {
                 resolvedCrosshair = ResolvedCrosshairOverlay(
                     kind: .lockNow(x: cx, topY: plotRect.minY, bottomY: plotRect.maxY)
                 )
-                let tFont = KeelTypography.systemFont(ofSize: 17, weight: .semibold)
-                let pFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
-                let pillW = max(78.0, KeelTypography.measureSingleLine(timeText, font: tFont).width + KeelTypography.measureSingleLine(periodText, font: pFont).width + 24.0)
-                let pillH = min(30.0, max(22.0, layout.timeAxisRect.height - 2.0))
+                let tFont = figure18Bold
+                let pFont = word11Bold
+                let pillW = max(84.0, KeelTypography.measureSingleLine(timeText, font: tFont).width + KeelTypography.measureSingleLine(periodText, font: pFont).width + 24.0)
+                let pillH = min(32.0, max(24.0, layout.timeAxisRect.height - 2.0))
                 let pillX = ChartMath.clamp(cx - pillW * 0.5, 4.0, max(4.0, layout.timeAxisRect.maxX - pillW - 4.0))
                 let pillRect = CGRect(
                     x: pillX,
@@ -679,7 +722,7 @@ internal enum ChartOverlays {
             }
             if layout.priceAxisRect.width >= 28.0 {
                 let showCountdown = (layout.style == .full || layout.style == .tile) && (model.countdownText?.isEmpty == false)
-                let pillH: CGFloat = layout.style == .lock ? 20.0 : (showCountdown ? 31.0 : 18.0)
+                let pillH: CGFloat = layout.style == .lock ? 22.0 : (showCountdown ? 32.0 : 20.0)
                 let isUp = model.lastPriceIsUp ?? frame.lastMark.isUp
                 let pillStyle: ResolvedAxisPill.Style
                 if layout.style == .lock {
@@ -694,7 +737,7 @@ internal enum ChartOverlays {
                 switch off {
                 case .above: wantTop = frame.plot.minY
                 case .below: wantTop = frame.plot.maxY - Double(pillH)
-                case nil: wantTop = ly - (layout.style == .lock ? 10.0 : 9.0)
+                case nil: wantTop = ly - (layout.style == .lock ? 11.0 : 10.0)
                 }
                 rawAxisPillSpecs.append((
                     id: "axis-last-price",
@@ -717,8 +760,8 @@ internal enum ChartOverlays {
                 let pText = line.priceText ?? KeelFormat.price(line.price, upTo: model.decimals)
                 rawAxisPillSpecs.append((
                     id: "axis-line-\(line.id)",
-                    wantTop: ly - 9.0,
-                    height: 18.0,
+                    wantTop: ly - 10.0,
+                    height: 20.0,
                     primary: pText,
                     secondary: nil,
                     bell: line.showsBellIcon || line.tone == .alert,
@@ -752,22 +795,22 @@ internal enum ChartOverlays {
         }
 
         var pointerPriceRect = crosshairPricePillInput.map {
-            CGRect(x: layout.priceAxisRect.minX + 2.0, y: ChartMath.cg($0.y) - 9.0, width: max(0, layout.priceAxisRect.width - 4.0), height: 18.0)
+            CGRect(x: layout.priceAxisRect.minX + 2.0, y: ChartMath.cg($0.y) - 10.0, width: max(0, layout.priceAxisRect.width - 4.0), height: 20.0)
         }
         var priceAxisTicks: [ResolvedAxisTick] = []
         if !layout.isCompactSparkTile && layout.priceAxisRect.width >= 24.0 {
-            let yFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            let yFont = figure11
             for (idx, tick) in frame.yTicks.enumerated() where tick.y.isFinite {
                 // No word of the axis beside the last price and its countdown.
-                if let last = resolvedLastPriceY, ChartMath.cg(tick.y) >= last - 18.0, ChartMath.cg(tick.y) <= last + 30.0 { continue }
+                if let last = resolvedLastPriceY, ChartMath.cg(tick.y) >= last - 19.0, ChartMath.cg(tick.y) <= last + 31.0 { continue }
                 // Nor half of one behind the pointer's price.
-                if let pointerPriceRect, abs(ChartMath.cg(tick.y) + 1.0 - pointerPriceRect.midY) < 17.0 { continue }
+                if let pointerPriceRect, abs(ChartMath.cg(tick.y) + 1.0 - pointerPriceRect.midY) < 18.0 { continue }
                 let tw = min(layout.priceAxisRect.width - 6.0, KeelTypography.measureSingleLine(tick.label, font: yFont).width + 4.0)
                 let rect = CGRect(
                     x: layout.priceAxisRect.minX + 6.0,
-                    y: ChartMath.cg(tick.y) - 8.0,
+                    y: ChartMath.cg(tick.y) - 7.5,
                     width: max(0, tw),
-                    height: 14.0
+                    height: 15.0
                 )
                 guard rect.minY >= 0, rect.maxY <= layout.priceAxisRect.maxY else { continue }
                 if !intersectsAny(rect.insetBy(dx: -1, dy: -2), in: allTags) {
@@ -818,14 +861,14 @@ internal enum ChartOverlays {
             let dates = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier)
             for (idx, tick) in combinedXTicks.enumerated() where tick.x.isFinite && !tick.label.isEmpty {
                 let text = dates.shown(tick.label)
-                let xFont = KeelTypography.systemFont(ofSize: 11, weight: tick.isMajor ? .semibold : .regular)
+                let xFont = tick.isMajor ? word11Bold : word11
                 let tw = KeelTypography.measureSingleLine(text, font: xFont).width + 6.0
                 let left = ChartMath.clamp(
                     ChartMath.cg(tick.x) - tw * 0.5,
                     layout.timeAxisRect.minX + 2.0,
                     max(layout.timeAxisRect.minX + 2.0, layout.timeAxisRect.maxX - tw - 2.0)
                 )
-                let topOffset: CGFloat = layout.style == .lock ? 8.0 : 2.0
+                let topOffset: CGFloat = layout.style == .lock ? 9.0 : 3.0
                 let rect = CGRect(
                     x: left,
                     y: layout.timeAxisRect.minY + topOffset,
@@ -851,12 +894,11 @@ internal enum ChartOverlays {
         // 10. Empty state action button hit rect
         let emptyActionRect: CGRect?
         if model.bars.isEmpty, let empty = model.emptyState, let actionTitle = empty.actionTitle, !actionTitle.isEmpty {
-            let font = KeelTypography.systemFont(ofSize: ChartButtonLook.fontSize, weight: .regular, tabularDigits: false)
-            let bw = KeelTypography.measureSingleLine(actionTitle, font: font).width + 2 * ChartButtonLook.padding
+            let bw = KeelTypography.measureSingleLine(actionTitle, font: actionFont).width + 2 * ChartButtonLook.padding
             // The sentence, 10 pt, the button: in the middle of the whole chart, axes included.
             emptyActionRect = CGRect(
                 x: ((layout.viewSize.width - bw) * 0.5).rounded(),
-                y: ((layout.viewSize.height - 46.0) * 0.5).rounded() + 26.0,
+                y: ((layout.viewSize.height - (26.0 + ChartButtonLook.height)) * 0.5).rounded() + 26.0,
                 width: bw,
                 height: ChartButtonLook.height
             )
@@ -884,7 +926,9 @@ internal enum ChartOverlays {
             extremeCallouts: extremeCallouts,
             pinnedColumn: resolvedPin,
             crosshairGeometry: resolvedCrosshair,
-            toolDrawing: resolvedTool
+            toolDrawing: resolvedTool,
+            cornerNote: computedCornerNote,
+            lineObstructionRects: lineObstructionRects
         )
     }
 
@@ -1029,7 +1073,7 @@ internal enum ChartOverlays {
         var sessionHeaders: [ResolvedTextCallout] = []
         var sessionSeamXs: [CGFloat] = []
         if model.showsSessionBands, model.seriesMode != .custom, frame.visibleCount > 0 {
-            let sFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            let sFont = word11
             let halfStep = frame.step * 0.5
             var runs: [(session: SessionKind, fromIdx: Int, toIdx: Int)] = []
             for idx in frame.fromIndex...frame.toIndex where model.bars.indices.contains(idx) {
@@ -1140,7 +1184,7 @@ internal enum ChartOverlays {
 
         // 5. X-axis time labels (`y = 210`), omitting any label that touches a marker tag
         var timeAxisTicks: [ResolvedAxisTick] = []
-        let xFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        let xFont = word11
         let sourceXTicks: [(x: Double, label: String)]
         if let customSpec = model.customPayoff, !customSpec.xLabels.isEmpty {
             sourceXTicks = customSpec.xLabels
@@ -1225,7 +1269,9 @@ internal enum ChartOverlays {
             extremeCallouts: [],
             pinnedColumn: nil,
             crosshairGeometry: resolvedCrosshair,
-            toolDrawing: nil
+            toolDrawing: nil,
+            cornerNote: nil,
+            lineObstructionRects: []
         )
     }
 
@@ -1264,6 +1310,7 @@ internal enum ChartOverlays {
                 y: item.lineY,
                 minX: plotRect.minX,
                 maxX: plotRect.maxX,
+                avoiding: plan.lineObstructionRects,
                 theme: theme
             )
         }
@@ -1275,15 +1322,13 @@ internal enum ChartOverlays {
             ctx.setLineWidth(1.0)
             ctx.setLineDash(phase: 0, lengths: [1, 3])
             let py = ChartMath.pixelAligned(Double(ly))
-            ctx.move(to: CGPoint(x: plotRect.minX, y: py))
-            ctx.addLine(to: CGPoint(x: plotRect.maxX, y: py))
-            ctx.strokePath()
+            strokeHorizontalLineSegments(in: ctx, y: py, minX: plotRect.minX, maxX: plotRect.maxX, avoiding: plan.lineObstructionRects)
             ctx.restoreGState()
         }
 
         // 4. Visible High & Low leader callouts (`185.83`, `177.50`)
         if !plan.extremeCallouts.isEmpty {
-            let hlFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            let hlFont = figure11
             ctx.saveGState()
             ctx.setStrokeColor(theme.muted.cgColor)
             ctx.setLineWidth(1.0)
@@ -1311,7 +1356,7 @@ internal enum ChartOverlays {
 
         // 5. Session band top labels (`Overnight`, `Pre-market`, ...)
         if !plan.sessionHeaders.isEmpty {
-            let sesFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+            let sesFont = word11
             for header in plan.sessionHeaders {
                 KeelTypography.drawSingleLine(header.text, in: header.rect, font: sesFont, color: theme.muted)
             }
@@ -1335,9 +1380,14 @@ internal enum ChartOverlays {
         // The volume of the pinned bar, above its column
         if let badge = plan.pinnedColumn, let text = badge.badgeText, let rect = badge.badgeRect {
             KeelDrawing.fillRoundedRect(rect, radius: 4.0, color: theme.panel)
-            KeelTypography.drawSingleLine(
-                text, in: rect.insetBy(dx: 4, dy: 0), font: KeelTypography.systemFont(ofSize: 11, weight: .semibold), color: theme.text
-            )
+            let inner = rect.insetBy(dx: 4, dy: 0)
+            if let pair = splitLabelAndFigure(text) {
+                let wordW = KeelTypography.measureSingleLine(pair.word, font: word11Bold).width
+                KeelTypography.drawSingleLine(pair.word, in: CGRect(x: inner.minX, y: inner.minY, width: wordW + 1, height: inner.height), font: word11Bold, color: theme.text)
+                KeelTypography.drawSingleLine(pair.figure, in: CGRect(x: inner.minX + wordW, y: inner.minY, width: max(0, inner.width - wordW), height: inner.height), font: figure11Bold, color: theme.text)
+            } else {
+                KeelTypography.drawSingleLine(text, in: inner, font: word11Bold, color: theme.text)
+            }
         }
 
         // 9. Plot-trailing line tags (`Alert 190.00`, `↓ Avg 176.20 · 600`, `↓ Sell stop 172.00 × 600`, draft pills)
@@ -1370,7 +1420,7 @@ internal enum ChartOverlays {
         }
 
         // 12. Bottom-left corner note (e.g. option/auction note in `.order`)
-        if let note = cornerNoteWord(model: model, layout: layout) {
+        if let note = plan.cornerNote {
             // On a plate of the ground's colour: candles and the bars of the volume would run through the words (A111).
             ctx.saveGState()
             ctx.setFillColor(theme.background.withAlphaComponent(0.88).cgColor)
@@ -1419,7 +1469,7 @@ internal enum ChartOverlays {
 
     static func drawPriceAxis(in ctx: CGContext, plan: ChartOverlayPlan, theme: KeelTheme) {
         let shown = ctx.boundingBoxOfClipPath
-        let yTickFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        let yTickFont = figure11
         for tick in plan.priceAxisTicks where tick.rect.intersects(shown) {
             KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: yTickFont, color: theme.muted, alignment: .left)
         }
@@ -1431,7 +1481,7 @@ internal enum ChartOverlays {
     static func drawTimeAxis(in ctx: CGContext, plan: ChartOverlayPlan, theme: KeelTheme) {
         let shown = ctx.boundingBoxOfClipPath
         for tick in plan.timeAxisTicks where tick.rect.intersects(shown) {
-            let xFont = KeelTypography.systemFont(ofSize: 11, weight: tick.isMajor ? .semibold : .regular)
+            let xFont = tick.isMajor ? word11Bold : word11
             let color = tick.isMajor ? theme.text : theme.muted
             KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: xFont, color: color, alignment: tick.alignment)
         }
@@ -1484,8 +1534,7 @@ internal enum ChartOverlays {
             if let tagRect = v.tagRect, let label = v.spec.label {
                 KeelDrawing.fillRoundedRect(tagRect, radius: 8.0, color: theme.panel)
                 KeelDrawing.strokeRoundedRect(tagRect, radius: 8.0, lineWidth: 1.0, color: theme.text.withAlphaComponent(0.17))
-                let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
-                KeelTypography.drawSingleLine(label, in: tagRect.insetBy(dx: 4, dy: 0), font: font, color: theme.text, alignment: .center)
+                KeelTypography.drawSingleLine(label, in: tagRect.insetBy(dx: 4, dy: 0), font: word11, color: theme.text, alignment: .center)
             }
         }
 
@@ -1503,9 +1552,8 @@ internal enum ChartOverlays {
             ctx.strokePath()
             ctx.restoreGState()
         }
-        let sFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         for header in plan.sessionHeaders {
-            KeelTypography.drawSingleLine(header.text, in: header.rect, font: sFont, color: theme.muted)
+            KeelTypography.drawSingleLine(header.text, in: header.rect, font: word11, color: theme.muted)
         }
         if model.showsSessionBands, model.seriesMode != .custom {
             for band in frame.bands where band.width < 44.0 && band.width > 2.0 {
@@ -1640,8 +1688,7 @@ internal enum ChartOverlays {
                 if let text = marker.tagText {
                     KeelDrawing.fillRoundedRect(tagRect, radius: 9.0, color: theme.panel)
                     KeelDrawing.strokeRoundedRect(tagRect, radius: 9.0, lineWidth: 1.0, color: theme.text.withAlphaComponent(0.17))
-                    let mFont = KeelTypography.systemFont(ofSize: 11, weight: .medium)
-                    KeelTypography.drawSingleLine(text, in: tagRect.insetBy(dx: 5, dy: 0), font: mFont, color: theme.text, alignment: .center)
+                    KeelTypography.drawSingleLine(text, in: tagRect.insetBy(dx: 5, dy: 0), font: word11Medium, color: theme.text, alignment: .center)
                 }
             }
 
@@ -1681,9 +1728,8 @@ internal enum ChartOverlays {
         }
 
         // 8. Stage X-axis time labels
-        let xFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         for tick in plan.timeAxisTicks {
-            KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: xFont, color: theme.muted, alignment: .center)
+            KeelTypography.drawSingleLine(tick.text, in: tick.rect, font: word11, color: theme.muted, alignment: .center)
         }
     }
 
@@ -1698,9 +1744,9 @@ internal enum ChartOverlays {
         theme: KeelTheme
     ) {
         let top = ChartMath.cg(entry.top)
-        let priceFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold)
-        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular)
-        let detailFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        let priceFont = figure13Bold
+        let labelFont = word12
+        let detailFont = word11
 
         let priceText = entry.level.priceText
         let priceW = KeelTypography.measureSingleLine(priceText, font: priceFont).width + 2.0
@@ -1712,7 +1758,7 @@ internal enum ChartOverlays {
         let maxLabelRight = max(leadX, priceRect.minX - 5.0)
 
         if entry.level.tone == .last && !entry.level.label.isEmpty {
-            let badgeFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+            let badgeFont = word11Bold
             let bw = min(maxLabelRight - leadX, KeelTypography.measureSingleLine(entry.level.label, font: badgeFont).width + 12.0)
             if bw > 14.0 {
                 let badgeRect = CGRect(x: leadX, y: top, width: bw, height: 17.0)
@@ -1770,6 +1816,38 @@ internal enum ChartOverlays {
         }
     }
 
+    /// Strokes a horizontal line at `y` from `minX` to `maxX`, skipping any word rectangles so a line never runs through a word.
+    private static func strokeHorizontalLineSegments(
+        in ctx: CGContext,
+        y: CGFloat,
+        minX: CGFloat,
+        maxX: CGFloat,
+        avoiding: [CGRect]
+    ) {
+        let blockers = avoiding
+            .filter { $0.minY <= y && $0.maxY >= y && $0.maxX > minX && $0.minX < maxX }
+            .sorted { $0.minX < $1.minX }
+        if blockers.isEmpty {
+            ctx.move(to: CGPoint(x: minX, y: y))
+            ctx.addLine(to: CGPoint(x: maxX, y: y))
+            ctx.strokePath()
+            return
+        }
+        var cursor = minX
+        for block in blockers {
+            if block.minX > cursor {
+                ctx.move(to: CGPoint(x: cursor, y: y))
+                ctx.addLine(to: CGPoint(x: min(block.minX, maxX), y: y))
+            }
+            cursor = max(cursor, block.maxX)
+        }
+        if cursor < maxX {
+            ctx.move(to: CGPoint(x: cursor, y: y))
+            ctx.addLine(to: CGPoint(x: maxX, y: y))
+        }
+        ctx.strokePath()
+    }
+
     private static func drawHorizontalPriceLine(
         in ctx: CGContext,
         tone: ChartLineTone,
@@ -1777,6 +1855,7 @@ internal enum ChartOverlays {
         y: CGFloat,
         minX: CGFloat,
         maxX: CGFloat,
+        avoiding: [CGRect],
         theme: KeelTheme
     ) {
         let color: NSColor
@@ -1834,9 +1913,7 @@ internal enum ChartOverlays {
             ctx.setLineDash(phase: 0, lengths: dashes)
         }
         let py = ChartMath.pixelAligned(Double(y))
-        ctx.move(to: CGPoint(x: minX, y: py))
-        ctx.addLine(to: CGPoint(x: maxX, y: py))
-        ctx.strokePath()
+        strokeHorizontalLineSegments(in: ctx, y: py, minX: minX, maxX: maxX, avoiding: avoiding)
         ctx.restoreGState()
     }
 
@@ -1909,7 +1986,7 @@ internal enum ChartOverlays {
             width: max(0, pillRect.maxX - 5.0 - contentX),
             height: pillRect.height
         )
-        KeelTypography.drawSingleLine(item.displayText, in: textRect, font: KeelTypography.systemFont(ofSize: 11, weight: .regular), color: ink)
+        KeelTypography.drawSingleLine(item.displayText, in: textRect, font: figure11, color: ink)
 
         if let dropRect = item.dropButtonRect {
             ChartButtonLook.drawGround(
@@ -1941,8 +2018,8 @@ internal enum ChartOverlays {
         switch pill.style {
         case .lockClock(let timeText, let periodText):
             KeelDrawing.fillRoundedRect(pill.rect, radius: 7.0, color: theme.text)
-            let tFont = KeelTypography.systemFont(ofSize: 17, weight: .semibold)
-            let pFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+            let tFont = figure18Bold
+            let pFont = word11Bold
             let tSize = KeelTypography.measureSingleLine(timeText, font: tFont)
             let pSize = KeelTypography.measureSingleLine(periodText, font: pFont)
             let totalW = tSize.width + (periodText.isEmpty ? 0 : 4.0 + pSize.width)
@@ -2006,16 +2083,20 @@ internal enum ChartOverlays {
             KeelDrawing.strokeRoundedRect(pill.rect.insetBy(dx: -1, dy: -1), radius: radius + 1.0, lineWidth: 1.0, color: border)
         }
 
-        let fontSize: CGFloat = pill.style == .lastNeutral ? 12.0 : 11.0
-        let fontWeight: NSFont.Weight = pill.style == .lastNeutral ? .semibold : .regular
-        let font = KeelTypography.systemFont(ofSize: fontSize, weight: fontWeight)
+        let font: NSFont
+        if pill.id == timePillId {
+            font = word11
+        } else if pill.style == .lastNeutral {
+            font = figure12Bold
+        } else {
+            font = figure11
+        }
 
         if let secondary = pill.secondaryText, !secondary.isEmpty {
             let topRect = CGRect(x: pill.rect.minX + 3.0, y: pill.rect.minY + 1.0, width: max(0, pill.rect.width - 6.0), height: 16.0)
-            let botRect = CGRect(x: pill.rect.minX + 3.0, y: pill.rect.minY + 17.0, width: max(0, pill.rect.width - 6.0), height: 13.0)
+            let botRect = CGRect(x: pill.rect.minX + 3.0, y: pill.rect.minY + 17.0, width: max(0, pill.rect.width - 6.0), height: 14.0)
             KeelTypography.drawSingleLine(pill.primaryText, in: topRect, font: font, color: ink)
-            let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
-            KeelTypography.drawSingleLine(secondary, in: botRect, font: subFont, color: ink.withAlphaComponent(0.9))
+            KeelTypography.drawSingleLine(secondary, in: botRect, font: figure11, color: ink.withAlphaComponent(0.9))
         } else {
             var leadX = pill.rect.minX + (pill.showsBellIcon ? 3.0 : 4.0)
             if pill.showsBellIcon {
@@ -2162,9 +2243,14 @@ internal enum ChartOverlays {
             ctx.restoreGState()
         }
 
-        let pFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
         for label in tool.labels {
-            KeelTypography.drawSingleLine(label.text, in: label.rect, font: pFont, color: theme.accentInk, alignment: .center)
+            KeelTypography.drawSingleLine(
+                label.text,
+                in: label.rect,
+                font: label.isFigure ? figure11Bold : word11Bold,
+                color: theme.accentInk,
+                alignment: .center
+            )
         }
 
         ctx.restoreGState()
@@ -2181,15 +2267,14 @@ internal enum ChartOverlays {
             x: card.minX + 10.0, y: card.minY + 6.0,
             width: max(0, (tool.clearButtonRect?.minX ?? card.maxX) - card.minX - 18.0), height: 22.0
         )
-        KeelTypography.drawSingleLine(tool.title, in: titleRect, font: KeelTypography.systemFont(ofSize: 12, weight: .semibold), color: theme.text)
+        KeelTypography.drawSingleLine(tool.title, in: titleRect, font: word12Bold, color: theme.text)
         // Clear button itself renders as a Liquid Glass `ChartOverlayGlassButton` subview hosted by `ChartCanvasView`.
 
-        let ruleFont = KeelTypography.systemFont(ofSize: 12, weight: .regular)
         for (index, row) in tool.rules.enumerated() {
             KeelTypography.drawSingleLine(
                 row.text,
                 in: CGRect(x: card.minX + 10.0, y: card.minY + 28.0 + CGFloat(index) * 17.0, width: max(0, card.width - 20.0), height: 17.0),
-                font: ruleFont,
+                font: row.isFigure ? figure11 : word11,
                 color: row.isWarning ? theme.warning : theme.text
             )
         }
@@ -2209,7 +2294,7 @@ internal enum ChartOverlays {
             x: 16.0, y: actionRect.map { $0.minY - 26.0 } ?? (whole.midY - 8.0).rounded(), width: max(0, whole.width - 32.0), height: 16.0
         )
         KeelTypography.drawSingleLine(
-            spec.message, in: sentence, font: KeelTypography.systemFont(ofSize: 13, weight: .regular), color: theme.muted, alignment: .center
+            spec.message, in: sentence, font: word13, color: theme.muted, alignment: .center
         )
         // Empty-state action button renders as a Liquid Glass `ChartOverlayGlassButton` subview hosted by `ChartCanvasView`.
     }
@@ -2234,7 +2319,7 @@ internal enum ChartOverlays {
         of overlay: ChartToolOverlay
     ) -> [ResolvedToolDrawing.RuleRow] {
         guard let texts = overlay.ruleTexts, texts.count == rules.count else { return rules }
-        return zip(texts, rules).map { ResolvedToolDrawing.RuleRow(text: $0, isWarning: $1.isWarning) }
+        return zip(texts, rules).map { ResolvedToolDrawing.RuleRow(text: $0, isWarning: $1.isWarning, isFigure: $1.isFigure) }
     }
 
     private static func buildToolDrawing(
@@ -2244,8 +2329,6 @@ internal enum ChartOverlays {
         plotRect: CGRect,
         canvas: CGSize
     ) -> ResolvedToolDrawing {
-        let pFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
-
         switch overlay.tool {
         case .measure(let kind):
             let m = PatternDetector.measure(
@@ -2277,7 +2360,11 @@ internal enum ChartOverlays {
                 box = CGRect(x: min(x0, x1), y: plotRect.minY, width: max(1.0, abs(x1 - x0)), height: plotRect.height)
             }
 
-            let rules = shownRules(m.summaryLines.map { ResolvedToolDrawing.RuleRow(text: $0, isWarning: false) }, of: overlay)
+            let rawRules = m.summaryLines.enumerated().map { idx, line in
+                // First line of ruler & priceRange is the signed price/percent figure (`+5.86 (+3.28%)`); bar-count/duration lines hold words.
+                ResolvedToolDrawing.RuleRow(text: line, isWarning: false, isFigure: idx == 0 && kind != .timeRange)
+            }
+            let rules = shownRules(rawRules, of: overlay)
             let title = overlay.titleOverride ?? kind.title
             let cardLayout = layoutToolResultCard(
                 title: title,
@@ -2321,14 +2408,17 @@ internal enum ChartOverlays {
 
             var labels: [ResolvedToolDrawing.PivotLabel] = []
             for pivot in analysis.pivots where !pivot.label.isEmpty && pivot.label != "H1" && pivot.label != "H2" && pivot.label != "L1" && pivot.label != "L2" {
+                let isNumeric = pivot.label.allSatisfy(\.isNumber)
+                let font = isNumeric ? figure11Bold : word11Bold
                 let px = ChartMath.cg(frame.x(forBarAt: pivot.barIndex))
                 let py = ChartMath.cg(frame.y(forPrice: pivot.price))
-                let w = max(24.0, KeelTypography.measureSingleLine(pivot.label, font: pFont).width + 6.0)
+                let w = max(24.0, KeelTypography.measureSingleLine(pivot.label, font: font).width + 6.0)
                 let ly = pivot.isHigh ? (py - 17.0) : (py + 3.0)
                 labels.append(
                     ResolvedToolDrawing.PivotLabel(
                         text: pivot.label,
-                        rect: CGRect(x: px - w * 0.5, y: ly, width: w, height: 14.0)
+                        rect: CGRect(x: px - w * 0.5, y: ly, width: w, height: 14.0),
+                        isFigure: isNumeric
                     )
                 )
             }
@@ -2337,27 +2427,27 @@ internal enum ChartOverlays {
                 let text = [overlay.necklinePrefix, KeelFormat.price(nk, upTo: model.decimals)]
                     .compactMap { $0 }
                     .joined(separator: " ")
-                let tw = KeelTypography.measureSingleLine(text, font: pFont).width + 6.0
+                let tw = KeelTypography.measureSingleLine(text, font: figure11Bold).width + 6.0
                 let px = ChartMath.cg(frame.x(forBarAt: firstPivot.barIndex))
                 let py = ChartMath.cg(frame.y(forPrice: nk))
-                labels.append(ResolvedToolDrawing.PivotLabel(text: text, rect: CGRect(x: px, y: py + 3.0, width: tw, height: 14.0)))
+                labels.append(ResolvedToolDrawing.PivotLabel(text: text, rect: CGRect(x: px, y: py + 3.0, width: tw, height: 14.0), isFigure: true))
             }
             if let target = analysis.targetPrice, let lastPivot = analysis.pivots.last {
                 let text = [overlay.targetPrefix, KeelFormat.price(target, upTo: model.decimals)]
                     .compactMap { $0 }
                     .joined(separator: " ")
-                let tw = KeelTypography.measureSingleLine(text, font: pFont).width + 6.0
+                let tw = KeelTypography.measureSingleLine(text, font: figure11Bold).width + 6.0
                 let px = min(plotRect.maxX - tw - 4.0, ChartMath.cg(frame.x(forBarAt: lastPivot.barIndex)))
                 let py = ChartMath.cg(frame.y(forPrice: target))
-                labels.append(ResolvedToolDrawing.PivotLabel(text: text, rect: CGRect(x: max(plotRect.minX, px), y: py + 3.0, width: tw, height: 14.0)))
+                labels.append(ResolvedToolDrawing.PivotLabel(text: text, rect: CGRect(x: max(plotRect.minX, px), y: py + 3.0, width: tw, height: 14.0), isFigure: true))
             }
 
             var rules: [ResolvedToolDrawing.RuleRow]
             if let msg = analysis.guidanceMessage {
-                rules = [ResolvedToolDrawing.RuleRow(text: msg, isWarning: true)]
+                rules = [ResolvedToolDrawing.RuleRow(text: msg, isWarning: true, isFigure: false)]
             } else {
                 rules = analysis.ruleChecks.map {
-                    ResolvedToolDrawing.RuleRow(text: $0.formatted, isWarning: !$0.passed)
+                    ResolvedToolDrawing.RuleRow(text: $0.formatted, isWarning: !$0.passed, isFigure: false)
                 }
             }
             rules = shownRules(rules, of: overlay)
@@ -2388,23 +2478,22 @@ internal enum ChartOverlays {
         rules: [ResolvedToolDrawing.RuleRow],
         canvas: CGSize
     ) -> (card: CGRect, clear: CGRect?) {
-        let titleFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold)
-        let ruleFont = KeelTypography.systemFont(ofSize: 12, weight: .regular)
         let clearW: CGFloat
         if let clearTitle, !clearTitle.isEmpty {
-            clearW = KeelTypography.measureSingleLine(clearTitle, font: KeelTypography.systemFont(ofSize: 11, weight: .regular)).width + 14.0
+            clearW = KeelTypography.measureSingleLine(clearTitle, font: word11).width + 14.0
         } else {
             clearW = 20.0
         }
 
-        var width = max(220.0, KeelTypography.measureSingleLine(title, font: titleFont).width + clearW + 28.0)
+        var width = max(220.0, KeelTypography.measureSingleLine(title, font: word12Bold).width + clearW + 28.0)
         for rule in rules {
-            width = max(width, KeelTypography.measureSingleLine(rule.text, font: ruleFont).width + 20.0)
+            let font = rule.isFigure ? figure11 : word11
+            width = max(width, KeelTypography.measureSingleLine(rule.text, font: font).width + 20.0)
         }
         width = min(width, max(220.0, canvas.width * 0.6))
         let height = CGFloat(6 + 22 + rules.count * 17 + 8)
         let card = CGRect(x: 10.0, y: max(6.0, canvas.height - 30.0 - height), width: width, height: height)
-        let clear = CGRect(x: card.maxX - 10.0 - clearW, y: card.minY + 9.0, width: clearW, height: ChartButtonLook.miniHeight)
+        let clear = CGRect(x: card.maxX - 10.0 - clearW, y: card.minY + 8.0, width: clearW, height: ChartButtonLook.miniHeight)
         return (card, clear)
     }
 
@@ -2415,30 +2504,35 @@ internal enum ChartOverlays {
     static func priceAxisWidthNeeded(model: ChartCanvasModel, style: ChartStyle) -> CGFloat {
         // Of all candles and not only those in view: an axis that grew under a moving chart would push it aside (`A119`).
         var highest: Double?
-        for bar in model.bars where bar.high.isFinite && bar.high > (highest ?? -.infinity) { highest = bar.high }
-        let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        var lowest: Double?
+        for bar in model.bars {
+            if bar.high.isFinite && bar.high > (highest ?? -.infinity) { highest = bar.high }
+            if bar.low.isFinite && bar.low < (lowest ?? .infinity) { lowest = bar.low }
+        }
+        let font = style == .lock ? figure12Bold : figure11
         func width(_ price: Double, lead: CGFloat) -> CGFloat {
             KeelTypography.measureSingleLine(KeelFormat.price(price, upTo: model.decimals), font: font).width + lead
         }
         var needed: CGFloat = 0
-        if let highest, highest.isFinite { needed = max(needed, width(highest, lead: 12)) }
+        if let highest, highest.isFinite { needed = max(needed, width(highest, lead: 14)) }
+        if let lowest, lowest.isFinite { needed = max(needed, width(lowest, lead: 14)) }
         if let lastPrice = model.lastPrice ?? model.bars.last?.close, lastPrice.isFinite {
             // Out of sight its tag has an arrow (`PRF-candles-4`). Room for that is kept whatever part of the candles is shown: the axis stands still (`A119`).
             let arrow = [.full, .tile, .order].contains(style) && !model.isPastSeries ? "\u{2191} " : ""
             let text = arrow + KeelFormat.price(lastPrice, upTo: model.decimals)
-            needed = max(needed, KeelTypography.measureSingleLine(text, font: font).width + 12)
+            needed = max(needed, KeelTypography.measureSingleLine(text, font: font).width + 14)
         }
         // `78h 00m` on a weekend is wider than the price above it (A75). Every digit counts as wide as a 0, so the axis stands still.
         if style == .full || style == .tile, let countdown = model.countdownText, !countdown.isEmpty {
             let widest = String(countdown.map { $0.isNumber ? "0" : $0 })
-            needed = max(needed, KeelTypography.measureSingleLine(widest, font: font).width + 12)
+            needed = max(needed, KeelTypography.measureSingleLine(widest, font: figure11).width + 14)
         }
         for line in model.lines where line.price.isFinite {
             guard line.tagPlacement == .priceAxis || (line.tagPlacement == .automatic && style == .alert && line.tone == .alert) else {
                 continue
             }
             let bell: CGFloat = line.showsBellIcon || line.tone == .alert ? 13.0 : 0
-            needed = max(needed, width(line.price, lead: 8.0 + bell))
+            needed = max(needed, width(line.price, lead: 10.0 + bell))
         }
         return ceil(needed)
     }
@@ -2470,11 +2564,11 @@ internal enum ChartOverlays {
             maxLast: max(Double(axisRect.minY), Double(axisRect.maxY) - lastH)
         )
 
-        let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         return sortedSpecs.enumerated().map { rank, item in
             // In the window of a new alert the labels are as wide as their text, and that of the alert begins at the edge.
             let isAlert = isFittedToText && item.style == .alertWarning
             let whole = max(0, axisRect.width - (isAlert ? 1.0 : 4.0))
+            let font = item.style == .lastNeutral ? figure12Bold : figure11
             let fitted = KeelTypography.measureSingleLine(item.primary, font: font).width + (isAlert ? 6.0 : 8.0) + (item.bell ? 13.0 : 0.0)
             let pillRect = CGRect(
                 x: axisRect.minX + (isAlert ? 0.0 : 2.0),
@@ -2502,11 +2596,10 @@ internal enum ChartOverlays {
         centerX: CGFloat,
         timeAxisRect: CGRect
     ) -> ResolvedAxisPill {
-        let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
         // 120 pt, and wider only for a text that needs it.
-        let pillW = min(timeAxisRect.width, max(120.0, KeelTypography.measureSingleLine(text, font: font).width + 4.0))
+        let pillW = min(timeAxisRect.width, max(120.0, KeelTypography.measureSingleLine(text, font: word11).width + 6.0))
         let left = ChartMath.clamp(centerX - pillW * 0.5, timeAxisRect.minX, max(timeAxisRect.minX, timeAxisRect.maxX - pillW))
-        let rect = CGRect(x: left, y: timeAxisRect.minY + 1.0, width: pillW, height: min(17.0, timeAxisRect.height))
+        let rect = CGRect(x: left, y: timeAxisRect.minY + 1.0, width: pillW, height: min(18.0, timeAxisRect.height))
         return ResolvedAxisPill(
             id: timePillId,
             primaryText: text,
@@ -2536,48 +2629,131 @@ internal enum ChartOverlays {
         }
     }
 
-    /// Where the price of the highest or the lowest candle stands: at `wanted`, on the other side of the candle, or past the tag
-    /// that stands there, toward the middle of the chart (`DECISIONS-X2`).
+    /// Where the price of the highest or the lowest candle stands: at `wanted`, on the other side, centered, or shifted clear of
+    /// candles (body & wick), moving averages, words, tags, and horizontal lines. Returns `nil` when no free place exists (`A153`).
     private static func extremePlace(
-        of wanted: CGRect, anchor: CGPoint, isLow: Bool, among tags: [ChartPlacedTag], averages: [ChartPlacedTag], words: [ChartPlacedTag],
-        lines: [CGFloat], in plotRect: CGRect
+        of wanted: CGRect,
+        anchor: CGPoint,
+        isLow: Bool,
+        among tags: [ChartPlacedTag],
+        averages: [ChartPlacedTag],
+        words: [ChartPlacedTag],
+        lines: [CGFloat],
+        bars: [Bar],
+        frame: ChartFrame,
+        in plotRect: CGRect
     ) -> CGRect? {
+        let obstacles = tags + averages
+        let bottomLimit: CGFloat = (isLow && frame.volumeBox != nil) ? min(ChartMath.cg(frame.box.maxY), plotRect.maxY + 6.0) : plotRect.maxY
         func line(through rect: CGRect) -> CGFloat? { lines.first { $0 > rect.minY + 1 && $0 < rect.maxY - 1 } }
+        func isInside(_ rect: CGRect) -> Bool {
+            plotRect.minX <= rect.minX && rect.maxX <= plotRect.maxX
+                && plotRect.minY <= rect.minY && rect.maxY <= bottomLimit
+        }
+        func isFree(_ rect: CGRect) -> Bool {
+            isInside(rect)
+                && !intersectsAny(rect.insetBy(dx: -3, dy: -2), in: obstacles)
+                && line(through: rect) == nil
+                && candleOverlapY(under: rect.insetBy(dx: -2, dy: -2), bars: bars, frame: frame) == nil
+        }
         /// Whether the line from the candle to this place strikes out no date.
         func isReached(_ rect: CGRect) -> Bool {
-            let end = CGPoint(x: anchor.x + (rect.midX < anchor.x ? -22 : 22), y: rect.minY == wanted.minY ? anchor.y : rect.midY)
-            return !leader(from: anchor, to: end, runsThrough: words)
-        }
-        let mirrored = CGRect(x: 2 * anchor.x - wanted.maxX, y: wanted.minY, width: wanted.width, height: wanted.height)
-        let sides = [wanted, mirrored].filter { plotRect.minX <= $0.minX && $0.maxX <= plotRect.maxX }
-        let maxShift = max(70.0, plotRect.height * 0.45)
-        func places(among tags: [ChartPlacedTag]) -> [CGRect] {
-            func isFree(_ rect: CGRect) -> Bool { !intersectsAny(rect.insetBy(dx: -3, dy: -2), in: tags) && line(through: rect) == nil }
-            let beside = ((sides.contains(wanted) ? [] : [wanted]) + sides).filter(isFree)
-            return beside + sides.compactMap { side in
-                var rect = side
-                var clearedPlotTag = false
-                // A few tags and lines can stand one below the other (for example left-edge average and order tags when paged back).
-                for _ in 0..<12 {
-                    let hitting = tags.filter { $0.frame.intersects(rect.insetBy(dx: -3, dy: -2)) }
-                    if !hitting.isEmpty {
-                        if hitting.contains(where: { $0.category == .plotLineTag }) { clearedPlotTag = true }
-                        rect.origin.y = isLow
-                            ? (hitting.map(\.frame.minY).min() ?? rect.origin.y) - rect.height - 3
-                            : (hitting.map(\.frame.maxY).max() ?? rect.origin.y) + 3
-                    } else if let y = line(through: rect) {
-                        rect.origin.y = isLow ? y - rect.height - 1 : y + 1
-                    } else {
-                        break
-                    }
-                }
-                let limit = clearedPlotTag ? maxShift : 70.0
-                return plotRect.minY <= rect.minY && rect.maxY <= plotRect.maxY && abs(rect.midY - side.midY) <= limit && isFree(rect) ? rect : nil
+            let endX: CGFloat = (rect.minX <= anchor.x && anchor.x <= rect.maxX)
+                ? anchor.x
+                : anchor.x + (rect.midX < anchor.x ? -22 : 22)
+            let endY: CGFloat
+            if rect.minY == wanted.minY {
+                endY = anchor.y
+            } else if endX == anchor.x {
+                endY = rect.midY > anchor.y ? rect.minY - 2 : rect.maxY + 2
+            } else {
+                endY = rect.midY
             }
+            return !leader(from: anchor, to: CGPoint(x: endX, y: endY), runsThrough: words)
         }
-        // Free of the moving averages too where such a place is there; one of them behind it is no reason to leave the price out (A117).
-        let free = places(among: tags + averages) + places(among: tags)
-        return free.first(where: isReached) ?? free.first
+
+        let mirrored = CGRect(x: 2 * anchor.x - wanted.maxX, y: wanted.minY, width: wanted.width, height: wanted.height)
+        let centeredX = ChartMath.clamp(anchor.x - wanted.width * 0.5, plotRect.minX + 2, max(plotRect.minX + 2, plotRect.maxX - wanted.width - 2))
+        let centered = CGRect(
+            x: centeredX,
+            y: isLow ? anchor.y + 4.0 : anchor.y - wanted.height - 4.0,
+            width: wanted.width,
+            height: wanted.height
+        )
+        let sides = [wanted, mirrored].filter { plotRect.minX <= $0.minX && $0.maxX <= plotRect.maxX }
+        let allColumns = sides + [centered].filter { col in
+            plotRect.minX <= col.minX && col.maxX <= plotRect.maxX && !sides.contains(where: { abs($0.minX - col.minX) < 4 })
+        }
+        let maxShift = max(70.0, plotRect.height * 0.45)
+
+        func shifted(from start: CGRect, moveDown: Bool) -> CGRect? {
+            var rect = start
+            var clearedPlotTag = false
+            for _ in 0..<14 {
+                let hitting = obstacles.filter { $0.frame.intersects(rect.insetBy(dx: -3, dy: -2)) }
+                let candleHit = candleOverlapY(under: rect.insetBy(dx: -2, dy: -2), bars: bars, frame: frame)
+                if !hitting.isEmpty || candleHit != nil {
+                    if hitting.contains(where: { $0.category == .plotLineTag }) { clearedPlotTag = true }
+                    if moveDown {
+                        let obsMaxY = hitting.map(\.frame.maxY).max() ?? -CGFloat.greatestFiniteMagnitude
+                        let canMaxY = candleHit?.maxY ?? -CGFloat.greatestFiniteMagnitude
+                        rect.origin.y = max(obsMaxY, canMaxY) + 3.0
+                    } else {
+                        let obsMinY = hitting.map(\.frame.minY).min() ?? CGFloat.greatestFiniteMagnitude
+                        let canMinY = candleHit?.minY ?? CGFloat.greatestFiniteMagnitude
+                        rect.origin.y = min(obsMinY, canMinY) - rect.height - 3.0
+                    }
+                } else if let y = line(through: rect) {
+                    rect.origin.y = moveDown ? y + 1.0 : y - rect.height - 1.0
+                } else {
+                    break
+                }
+            }
+            let limit = clearedPlotTag ? maxShift : 70.0
+            return isInside(rect) && abs(rect.midY - start.midY) <= limit && isFree(rect) ? rect : nil
+        }
+
+        // 1. Exact resting side (`wanted`, then opposite side `mirrored`).
+        var candidates: [CGRect] = sides.filter(isFree)
+        // 2. Outward first (below and lower for a low; above and higher for a high) across all candidate columns.
+        for col in allColumns {
+            if let p = shifted(from: col, moveDown: isLow) { candidates.append(p) }
+        }
+        // 3. Inward fallback (above and higher for a low; below and lower for a high), clearing candles and averages completely.
+        for col in allColumns {
+            let start = CGRect(
+                x: col.minX,
+                y: isLow ? anchor.y - col.height - 3.0 : anchor.y + 3.0,
+                width: col.width,
+                height: col.height
+            )
+            if let p = shifted(from: start, moveDown: !isLow) { candidates.append(p) }
+        }
+        return candidates.first(where: isReached) ?? candidates.first
+    }
+
+    /// Vertical span `(minY, maxY)` of visible candles (full wick `high...low`, enclosing body) overlapping `rect`,
+    /// inspecting only the local bars under `rect` so moving frames incur negligible overhead (`A153`).
+    private static func candleOverlapY(under rect: CGRect, bars: [Bar], frame: ChartFrame) -> (minY: CGFloat, maxY: CGFloat)? {
+        guard frame.visibleCount > 0, frame.fromIndex <= frame.toIndex else { return nil }
+        let pad = max(2.0, frame.barWidth * 0.5 + 1.0)
+        let first = max(frame.fromIndex, frame.barIndex(atX: Double(rect.minX) - pad) - 1)
+        let last = min(frame.toIndex, frame.barIndex(atX: Double(rect.maxX) + pad) + 1)
+        guard first <= last else { return nil }
+        let halfW = max(0.75, ChartMath.cg(frame.barWidth) * 0.5)
+        var hitMinY = CGFloat.greatestFiniteMagnitude
+        var hitMaxY = -CGFloat.greatestFiniteMagnitude
+        for index in first...last where bars.indices.contains(index) {
+            let cx = ChartMath.cg(frame.x(forBarAt: index))
+            guard cx + halfW >= rect.minX, cx - halfW <= rect.maxX else { continue }
+            let bar = bars[index]
+            let topY = ChartMath.cg(frame.y(forPrice: bar.high))
+            let botY = ChartMath.cg(frame.y(forPrice: bar.low))
+            guard botY >= rect.minY, topY <= rect.maxY else { continue }
+            if topY < hitMinY { hitMinY = topY }
+            if botY > hitMaxY { hitMaxY = botY }
+        }
+        return hitMinY <= hitMaxY ? (hitMinY, hitMaxY) : nil
     }
 
     private static func leader(from start: CGPoint, to end: CGPoint, runsThrough words: [ChartPlacedTag]) -> Bool {
@@ -2589,21 +2765,27 @@ internal enum ChartOverlays {
         }
     }
 
-    /// The moving averages near a candle, from bar to bar.
+    /// The moving averages near a candle, scanning only the local bars around `x`.
     private static func averagePieces(layout: ChartResolvedLayout, near x: CGFloat) -> [ChartPlacedTag] {
         let frame = layout.frame
         guard frame.fromIndex < frame.toIndex else { return [] }
-        return layout.averages.flatMap { curve in
-            (frame.fromIndex..<frame.toIndex).compactMap { n -> ChartPlacedTag? in
+        let start = max(frame.fromIndex, frame.barIndex(atX: Double(x - 110.0)) - 1)
+        let end = min(frame.toIndex - 1, frame.barIndex(atX: Double(x + 110.0)) + 1)
+        guard start <= end else { return [] }
+        var pieces: [ChartPlacedTag] = []
+        for curve in layout.averages {
+            for n in start...end where curve.values.indices.contains(n + 1) {
+                guard let from = curve.values[n], let to = curve.values[n + 1] else { continue }
                 let left = ChartMath.cg(frame.x(forBarAt: n)), right = ChartMath.cg(frame.x(forBarAt: n + 1))
-                guard right > x - 100, left < x + 100, curve.values.indices.contains(n + 1), let from = curve.values[n], let to = curve.values[n + 1] else { return nil }
-                let start = ChartMath.cg(frame.y(forPrice: from)), end = ChartMath.cg(frame.y(forPrice: to))
-                return ChartPlacedTag(
+                guard right > x - 100, left < x + 100 else { continue }
+                let y0 = ChartMath.cg(frame.y(forPrice: from)), y1 = ChartMath.cg(frame.y(forPrice: to))
+                pieces.append(ChartPlacedTag(
                     id: "average", category: .extremeCallout, text: "",
-                    frame: CGRect(x: left, y: min(start, end), width: max(1, right - left), height: max(1, abs(end - start)))
-                )
+                    frame: CGRect(x: left, y: min(y0, y1), width: max(1, right - left), height: max(1, abs(y1 - y0)))
+                ))
             }
         }
+        return pieces
     }
 
     private static func intersectsAny(_ candidate: CGRect, in placed: [ChartPlacedTag]) -> Bool {

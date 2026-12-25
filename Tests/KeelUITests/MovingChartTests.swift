@@ -289,6 +289,56 @@ struct MovingChartTests {
         #expect(middle < .milliseconds(200))
     }
 
+    @Test("What one live tick costs on a full chart")
+    func costOfATick() throws {
+        var model = ChartCanvasModel(bars: Self.bars(0..<1_200), interval: .minute5, lastPrice: 104.0, countdownText: "2:59", averages: [.ma(20), .ma(50)])
+        model.part = ChartPart(left: 1_000, count: 203)
+        let canvas = ChartCanvasView(frame: CGRect(x: 0, y: 0, width: 1_100, height: 500), model: model, style: .full, theme: .default)
+        let context = try #require(CGContext(
+            data: nil, width: 2_200, height: 1_000, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+        ))
+        context.scaleBy(x: 2, y: 2)
+        // Prime static layer cache
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        canvas.viewWillDraw()
+        canvas.draw(canvas.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+
+        let clock = ContinuousClock()
+        var times: [Duration] = []
+        let ticks = 40
+        for step in 0..<ticks {
+            let price = 103.5 + Double(step % 15) * 0.05
+            let countdown = String(format: "2:%02d", max(0, 59 - step))
+            times.append(clock.measure {
+                canvas.applyLiveTick(price: price, volume: 120 + step, countdownText: countdown)
+                let dirtyRects: [CGRect]
+                if case .incrementalTick(let rects) = canvas.lastUpdateMode {
+                    dirtyRects = rects
+                } else {
+                    dirtyRects = [canvas.bounds]
+                }
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+                canvas.viewWillDraw()
+                for rect in dirtyRects {
+                    context.saveGState()
+                    context.clip(to: rect)
+                    canvas.draw(rect)
+                    context.restoreGState()
+                }
+                NSGraphicsContext.restoreGraphicsState()
+            })
+        }
+        let middle = times.sorted()[times.count / 2]
+        if let file = ProcessInfo.processInfo.environment["KEEL_CHART_COST"] {
+            try "\(times.sorted().prefix(20)) middle \(middle)".write(toFile: "\(file)-tick", atomically: true, encoding: .utf8)
+        }
+        #expect(middle < .milliseconds(50))
+    }
+
     @Test("trade-11: the pointer beside the last price has a small view of its own and covers no line; its price is that of the menu")
     func pointerBesideTheLastPrice() throws {
         var model = ChartCanvasModel(bars: Self.bars(0..<200), interval: .minute5, lastPrice: 104.03, showsVolume: false)
@@ -311,7 +361,7 @@ struct MovingChartTests {
         #expect(canvas.subviews.count - aboveTheStrips.count <= 1)
         #expect(aboveTheStrips.allSatisfy { view in
             view.isHidden || view.frame.width <= 1 || view.frame.height <= 1 || view.frame.minX >= layout.priceAxisRect.minX - 1
-                || view.frame.height <= 20
+                || view.frame.height <= 22
         })
     }
 }

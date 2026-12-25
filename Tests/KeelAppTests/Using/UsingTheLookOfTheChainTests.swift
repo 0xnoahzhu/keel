@@ -79,7 +79,6 @@ struct UsingTheLookOfTheChainTests {
             #expect(await user.waits { page.viewModel.builder.legRows.count == 4 })
 
             let root = page.view
-            #expect(try await says(user, root, "Open interest (yesterday, from IB)", over: .named("Open int.")))
             #expect(try await says(user, root, "Strike price", over: .named("Strike")))
             let greeks = page.viewModel.header.greeksHelp
             #expect(try await says(user, root, greeks, over: .named("Greeks: IB model")))
@@ -89,9 +88,13 @@ struct UsingTheLookOfTheChainTests {
                 let help = try #require(page.viewModel.builder.figures.first { $0.label.hasPrefix(name) }?.help)
                 #expect(try await says(user, root, help, over: .named(name, in: StrategyBuilderView.self)), "\(name)")
             }
-            let chip = try #require(page.viewModel.expiryStrip(width: 836).chips.first)
+            let chip = try #require(page.viewModel.expiryStrip(width: 804).chips.first)
             let firstChip = Spot.view(page.expiryStripView).part(0.08, 0.5)
             #expect(try await says(user, root, "\(chip.kindText) \u{B7} \(chip.help)", over: firstChip))
+            // On a wider window where Open int. fits beside Delta/IV/Last/Bid/Ask, its column head has its tooltip too.
+            user.window.setContentSize(NSSize(width: 1_660, height: 900))
+            await user.settle()
+            #expect(try await says(user, root, "Open interest (yesterday, from IB)", over: .named("Open int.")))
         }
     }
 }

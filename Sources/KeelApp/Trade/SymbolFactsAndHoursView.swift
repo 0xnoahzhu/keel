@@ -82,9 +82,17 @@ public final class SymbolFactsAndHoursView: KeelGroundView, KeelThemeable {
 
     // MARK: - Rows
 
+    private static let figureFactIds: Set<String> = [
+        "opt:dte", "opt:mark", "opt:greeks", "opt:step",
+        "price:52w", "vol:avg", "vlt:iv", "vlt:hv", "evt:yield", "short:fee", "short:avail"
+    ]
+
     private func factItem(_ fact: TradeFactRowViewModel) -> PageRowList.Item {
         let labelFont = KeelTypography.systemFont(ofSize: 12, weight: fact.isCurrentSessionNow ? .semibold : .regular)
-        let valueFont = KeelTypography.systemFont(ofSize: 13, weight: fact.isCurrentSessionNow ? .semibold : .regular)
+        let weight: NSFont.Weight = fact.isCurrentSessionNow ? .semibold : .regular
+        let valueFont = Self.figureFactIds.contains(fact.id)
+            ? KeelTypography.figures(ofSize: 13, weight: weight)
+            : KeelTypography.systemFont(ofSize: 13, weight: weight)
         let labelWidth = ceil(KeelTypography.measureSingleLine(fact.label, font: labelFont).width) + 1
         let valueX = 10 + labelWidth + 8
         let valueWidth = max(60, list.rowWidth - valueX - 10)
@@ -92,14 +100,14 @@ public final class SymbolFactsAndHoursView: KeelGroundView, KeelThemeable {
         let nowTag = fact.isCurrentSessionNow ? KeelTagModel(text: localizer.string("tradeDetail.now"), tone: .info) : nil
         return PageRowList.Item(
             id: fact.id,
-            height: max(26, 6 + CGFloat(lines) * 17),
+            height: max(KeelMetrics.compactRowHeight, 6 + CGFloat(lines) * 17),
             toolTip: fact.tooltip,
             label: [fact.label, fact.value].spokenList(),
             isPressable: fact.linkedSymbol != nil
         ) { row in
             row.place.draw(
                 fact.label,
-                in: row.box(x: 10, width: labelWidth, height: 26),
+                in: row.box(x: 10, width: labelWidth, height: KeelMetrics.compactRowHeight),
                 font: labelFont,
                 color: fact.isCurrentSessionNow ? row.theme.text : row.theme.muted
             )
@@ -148,9 +156,9 @@ public final class SymbolFactsAndHoursView: KeelGroundView, KeelThemeable {
         let low = fact.rangeLowLabel ?? ""
         let high = fact.rangeHighLabel ?? ""
         let mark = CGFloat(min(100, max(0, fact.rangeMarkPercent ?? 0))) / 100
-        return PageRowList.Item(id: fact.id, height: 26, toolTip: fact.tooltip, label: [fact.label, fact.value].spokenList()) { row in
+        return PageRowList.Item(id: fact.id, height: KeelMetrics.compactRowHeight, toolTip: fact.tooltip, label: [fact.label, fact.value].spokenList()) { row in
             let labelFont = KeelTypography.font(.callout)
-            let valueFont = KeelTypography.font(.body)
+            let valueFont = KeelTypography.figures(.body)
             let labelWidth = KeelTypography.measureSingleLine(fact.label, font: labelFont).width
             let lowWidth = KeelTypography.measureSingleLine(low, font: valueFont).width
             let highWidth = KeelTypography.measureSingleLine(high, font: valueFont).width

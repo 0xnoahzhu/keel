@@ -150,10 +150,10 @@ struct UsingDrawingsOnTheChartTests {
                 _ = try await swipes(chart, [-90])
                 let quick = try await swipes(chart, [1, -40])
                 let slow = try await swipes(chart, [1] + Array(repeating: -1, count: 40))
-                #expect(quick < -1 && abs(slow - quick) < 0.01, "\(quick) \(slow)")
-                let toAndFro = try await swipes(chart, [1] + Array(repeating: -1, count: 30) + Array(repeating: 1, count: 30))
-                // The point to the other side before it is all that is left: less than a tenth of a candle.
-                #expect(abs(toAndFro) < 0.1)
+                #expect(quick < 0 && abs(slow - quick) < 1e-6, "\(quick) \(slow)")
+                _ = try await swipes(chart, [1])
+                let toAndFro = try await swipes(chart, Array(repeating: -1, count: 30) + Array(repeating: 1, count: 30))
+                #expect(abs(toAndFro) < 1e-6, "\(toAndFro)")
             }
             try await opensTrade(user)
             try await checks(chart(user))
@@ -334,7 +334,7 @@ struct UsingDrawingsOnTheChartTests {
             let old = try #require(sets.first { $0.isSelected })
             let other = try #require(sets.first { !$0.isSelected })
             switch way {
-            case "tabs": try await user.click(.named("Index ETFs", in: ChartsSetTabsView.self))
+            case "tabs": try await user.click(.named(other.name, in: ChartsSetTabsView.self))
             case "sidebar": #expect(await user.store.selectWatchlist(id: other.id))
             default:
                 user.store.chartsGridState.pendingDeleteSetId = old.id

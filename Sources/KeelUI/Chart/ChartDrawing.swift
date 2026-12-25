@@ -142,20 +142,20 @@ public struct ChartResolvedLayout: Sendable, Hashable {
         let timeAxisH: Double
         switch style {
         case .full:
-            axisW = 58.0
-            timeAxisH = 18.0
+            axisW = 64.0
+            timeAxisH = 20.0
         case .tile:
-            axisW = compactTile ? 0.0 : 46.0
-            timeAxisH = compactTile ? 0.0 : 18.0
+            axisW = compactTile ? 0.0 : 54.0
+            timeAxisH = compactTile ? 0.0 : 20.0
         case .order:
-            axisW = 46.0
-            timeAxisH = 18.0
+            axisW = 54.0
+            timeAxisH = 20.0
         case .alert:
-            axisW = 60.0
+            axisW = 66.0
             timeAxisH = 20.0
         case .lock:
-            axisW = 60.0
-            timeAxisH = 34.0
+            axisW = 66.0
+            timeAxisH = 36.0
         case .stage:
             axisW = 0.0
             timeAxisH = 0.0
@@ -872,6 +872,11 @@ struct CandleGrid {
 /// Core Graphics renderer splitting static historical bars (`fromIndex ..< toIndex`) from the live forming bar (`toIndex`)
 /// so a market tick never redraws historical candles, grid lines, session bands, or moving-average history (`PLAN.md` A12).
 internal enum ChartDrawing {
+    private static var dayWordFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold) }
+    private static var zoneLabelFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .semibold) }
+    private static var captionFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .regular) }
+    private static var subPaneTitleFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .medium) }
+    private static var subPaneRefFont: NSFont { KeelTypography.figures(ofSize: 11, weight: .regular) }
     // MARK: - Static Historical Base (`fromIndex ..< toIndex`)
 
     static func drawStaticHistoricalLayer(
@@ -1209,8 +1214,7 @@ internal enum ChartDrawing {
         ctx.restoreGState()
 
         // The days beside them (`chart.js` line 183: `top: 16px`, bold 11 pt)
-        let font = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
-        for word in words { KeelTypography.drawSingleLine(word.text, in: word.rect, font: font, color: theme.text) }
+        for word in words { KeelTypography.drawSingleLine(word.text, in: word.rect, font: dayWordFont, color: theme.text) }
     }
 
     private static func drawShadedZones(
@@ -1220,7 +1224,7 @@ internal enum ChartDrawing {
         theme: KeelTheme
     ) {
         guard !zones.isEmpty else { return }
-        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold)
+        let labelFont = zoneLabelFont
 
         for zone in zones {
             let z = ChartGeometry.zone(in: frame, priceA: zone.lowPrice, priceB: zone.highPrice)
@@ -1268,8 +1272,7 @@ internal enum ChartDrawing {
         }
 
         if let caption {
-            let font = KeelTypography.systemFont(ofSize: 11, weight: .regular)
-            KeelTypography.drawSingleLine(caption.text, in: caption.rect, font: font, color: theme.muted, alignment: .right)
+            KeelTypography.drawSingleLine(caption.text, in: caption.rect, font: captionFont, color: theme.muted, alignment: .right)
         }
     }
 
@@ -1866,12 +1869,11 @@ internal enum ChartDrawing {
 
         // Title (`RSI 14`, `MACD 12, 26, 9`, `KDJ 9, 3, 3`)
         if !subPane.title.isEmpty {
-            let titleFont = KeelTypography.systemFont(ofSize: 11, weight: .medium)
-            KeelTypography.drawSingleLine(subPane.title, in: subPane.titleRect, font: titleFont, color: theme.muted)
+            KeelTypography.drawSingleLine(subPane.title, in: subPane.titleRect, font: subPaneTitleFont, color: theme.muted)
         }
 
         // Dashed horizontal reference levels (`70`, `30`, `0`, `20`, `80`) & right-axis labels
-        let refFont = KeelTypography.systemFont(ofSize: 11, weight: .regular)
+        let refFont = subPaneRefFont
         ctx.saveGState()
         ctx.setStrokeColor(theme.faint.cgColor)
         ctx.setLineWidth(1.0)

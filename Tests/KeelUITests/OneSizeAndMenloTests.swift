@@ -124,11 +124,7 @@ struct OneSizeAndMenloTests {
         #expect(KeelTypography.fits("Portfolio", font: font, width: exact))
         #expect(!KeelTypography.fits("Portfolio", font: font, width: exact - 1))
 
-        // Source-tree scan: files belonging to A153/A155 are explicitly tracked until those steps clear them.
-        let pendingForA153AndA154: Set<String> = [
-            "Sources/KeelApp/Options/OptionsLook.swift",
-            "Sources/KeelApp/Trade/ChartToolbarView.swift"
-        ]
+        // Source-tree scan: every file is done since `A153` to `A155`.
         let repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -141,7 +137,6 @@ struct OneSizeAndMenloTests {
         if let enumerator = FileManager.default.enumerator(at: sourcesURL, includingPropertiesForKeys: nil) {
             for case let url as URL in enumerator where url.pathExtension == "swift" {
                 let rel = url.path.replacingOccurrences(of: repoRoot.path + "/", with: "")
-                if pendingForA153AndA154.contains(rel) { continue }
                 let text = try String(contentsOf: url, encoding: .utf8)
                 let ns = text as NSString
                 for match in pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {

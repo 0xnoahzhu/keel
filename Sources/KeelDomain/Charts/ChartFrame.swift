@@ -2057,7 +2057,8 @@ public enum ChartGeometry: Sendable {
         func makeExtremeMark(index: Int, price: Double) -> PriceExtremeMark {
             let label = KeelFormat.price(price, upTo: dp)
             let xi = xAt(index)
-            let fitsRight = xi + 16.0 + Double(label.count) * 7.0 <= plot.maxX
+            let labelWidth = HorizontalAxisTag.estimatedWidth(for: label, horizontalPadding: 4.0, isFigures: true)
+            let fitsRight = xi + 22.0 + 3.0 + labelWidth <= plot.maxX
             return PriceExtremeMark(
                 index: index,
                 x: round1(xi),

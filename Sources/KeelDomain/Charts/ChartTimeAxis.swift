@@ -688,7 +688,7 @@ extension ChartGeometry {
         private func dayText(_ day: TradeDate) -> String { options.customDayLabels[day.epochDay] ?? day.shortLabel }
 
         private func fits(_ tick: Tick) -> Bool {
-            let inset = max(ChartGeometry.minTimeEdgeInset, Double(tick.label.count) * 3.3)
+            let inset = max(ChartGeometry.minTimeEdgeInset, HorizontalAxisTag.estimatedWidth(for: tick.label, horizontalPadding: 6.0) * 0.5)
             return tick.x >= plot.minX + inset && tick.x <= plot.maxX - inset
         }
 

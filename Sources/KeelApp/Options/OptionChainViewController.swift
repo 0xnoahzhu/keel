@@ -1342,14 +1342,17 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         return own
     }
 
-    /// The buttons get a line of their own when they would cover the price or its change.
+    /// The buttons get a line of their own when they would cover the price, its change, or an inline status badge (`Halted`/`Delayed`).
     private func buttonLineHeight(forWidth width: CGFloat) -> CGFloat {
         guard isTradable else { return 0 }
         let symbolW = KeelTypography.measureSingleLine(header.symbol, font: symbolFont).width
         let lastW = KeelTypography.measureSingleLine(header.lastText, font: lastFont).width
         let buttonsW = buySharesButton.intrinsicContentSize.width + 8 + sellSharesButton.intrinsicContentSize.width
         let changeW = header.changeText.isEmpty ? 0 : KeelTypography.measureSingleLine(header.changeText, font: figureFont).width + 10
-        return 12 + symbolW + 8 + lastW + 8 + changeW + buttonsW + 12 > width ? Self.lineHeight : 0
+        let noticesW = inlineRow1Notices.reduce(CGFloat(0)) {
+            $0 + KeelTagView.measuredSize(for: KeelTagModel(text: $1.text, tone: .warning, isCompact: false)).width + 6
+        }
+        return 12 + symbolW + 8 + lastW + 8 + changeW + noticesW + buttonsW + 12 > width ? Self.lineHeight : 0
     }
 
     override func layout() {
@@ -1366,8 +1369,9 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
     // MARK: The Figures of the Second Line (`.op-h2`)
 
     private var symbolFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: false) }
-    private var lastFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true) }
-    private var figureFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
+    private var lastFont: NSFont { KeelTypography.figures(ofSize: 15, weight: .semibold) }
+    private var figureFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .regular) }
+    private var wordFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false) }
     private var captionFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false) }
 
     /// A figure with the words around it. The rank has its bar between its name and the number.
@@ -1402,13 +1406,23 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         return (trimmed(figure.text[..<range.lowerBound]), figure.value, trimmed(figure.text[range.upperBound...]))
     }
 
-    private func width(of text: String) -> CGFloat { KeelTypography.measureSingleLine(text, font: figureFont).width }
+    private func width(of text: String, font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width }
 
     private func width(of figure: Figure) -> CGFloat {
-        guard figure.rank != nil else { return width(of: figure.text) }
+        guard figure.rank != nil else {
+            if figure.value == figure.text {
+                return width(of: figure.text, font: wordFont)
+            }
+            let range = figure.text.range(of: figure.value) ?? figure.text.startIndex..<figure.text.endIndex
+            return width(of: String(figure.text[..<range.lowerBound]), font: wordFont)
+                + width(of: figure.value, font: figureFont)
+                + width(of: String(figure.text[range.upperBound...]), font: wordFont)
+        }
         let pieces = rankPieces(figure)
-        let words = [pieces.value, pieces.word].filter { !$0.isEmpty }
-        return width(of: pieces.name) + Self.rankGap + Self.rankBarSize.width + words.reduce(0) { $0 + Self.rankGap + width(of: $1) }
+        var total = width(of: pieces.name, font: wordFont) + Self.rankGap + Self.rankBarSize.width
+        if !pieces.value.isEmpty { total += Self.rankGap + width(of: pieces.value, font: figureFont) }
+        if !pieces.word.isEmpty { total += Self.rankGap + width(of: pieces.word, font: wordFont) }
+        return total
     }
 
     /// Where the figures stand, from the top of their first line. What does not fit goes to the next line, and so does the
@@ -1571,30 +1585,34 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
             let rect = CGRect(x: Self.sideMargin, y: y + 3, width: max(0, bounds.width - 2 * Self.sideMargin), height: Self.bannerHeight)
             KeelDrawing.fillRoundedRect(rect, radius: 6, color: theme.warningSoft)
             KeelTypography.drawSingleLine(
-                banner.text, in: rect.insetBy(dx: 8, dy: 0), font: figureFont, color: theme.warning, alignment: .left
+                banner.text, in: rect.insetBy(dx: 8, dy: 0), font: wordFont, color: theme.warning, alignment: .left
             )
         }
     }
 
     private func draw(_ figure: Figure, at origin: CGPoint) {
         var x = origin.x
-        func piece(_ text: String, _ color: NSColor, gap: CGFloat = 0) {
+        func piece(_ text: String, _ font: NSFont, _ color: NSColor, gap: CGFloat = 0) {
             guard !text.isEmpty else { return }
-            let w = width(of: text)
+            let w = width(of: text, font: font)
             KeelTypography.drawSingleLine(
-                text, in: CGRect(x: x, y: origin.y, width: w + 1, height: 16), font: figureFont, color: color, alignment: .left
+                text, in: CGRect(x: x, y: origin.y, width: w + 1, height: 16), font: font, color: color, alignment: .left
             )
             x += w + gap
         }
         guard let rank = figure.rank else {
+            if figure.value == figure.text {
+                piece(figure.text, wordFont, theme.text)
+                return
+            }
             let range = figure.text.range(of: figure.value) ?? figure.text.startIndex..<figure.text.endIndex
-            piece(String(figure.text[..<range.lowerBound]), theme.muted)
-            piece(figure.value, theme.text)
-            piece(String(figure.text[range.upperBound...]), theme.muted)
+            piece(String(figure.text[..<range.lowerBound]), wordFont, theme.muted)
+            piece(figure.value, figureFont, theme.text)
+            piece(String(figure.text[range.upperBound...]), wordFont, theme.muted)
             return
         }
         let pieces = rankPieces(figure)
-        piece(pieces.name, theme.muted, gap: Self.rankGap)
+        piece(pieces.name, wordFont, theme.muted, gap: Self.rankGap)
         let bar = CGRect(origin: CGPoint(x: x, y: origin.y + 5), size: Self.rankBarSize)
         KeelDrawing.fillRoundedRect(bar, radius: 3, color: theme.sunk)
         KeelDrawing.strokeRoundedRect(bar, radius: 3, lineWidth: 0.5, color: theme.line)
@@ -1604,8 +1622,8 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
             KeelDrawing.fillRoundedRect(filled, radius: 3, color: theme.accent)
         }
         x = bar.maxX + Self.rankGap
-        piece(pieces.value, theme.text, gap: Self.rankGap)
-        piece(pieces.word, theme.muted)
+        piece(pieces.value, figureFont, theme.text, gap: Self.rankGap)
+        piece(pieces.word, wordFont, theme.muted)
     }
 }
 
@@ -1613,7 +1631,7 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
 
 @MainActor
 final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
-    static let barHeight: CGFloat = 26
+    static let barHeight: CGFloat = 30
 
     var callsTitle: String
     var expiryLine: String

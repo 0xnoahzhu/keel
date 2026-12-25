@@ -8,8 +8,8 @@ import KeelUI
 @MainActor
 public final class OptionColumnChooserPopover: KeelFlippedView, KeelThemeable {
     public static let popoverId = "options.cols"
-    public static let bodyWidth: CGFloat = 220
-    public static let rowHeight: CGFloat = 24
+    public static let bodyWidth: CGFloat = 236
+    public static let rowHeight: CGFloat = KeelMetrics.compactRowHeight
 
     public var title: String {
         didSet {

@@ -8,10 +8,10 @@ import KeelUI
 @MainActor
 public final class TradeGalleryView: KeelGroundView, KeelThemeable {
     public static let tileMenuId = "tradeGallery.tile"
-    public static let tileSize = CGSize(width: 226, height: 148)
+    public static let tileSize = CGSize(width: 242, height: 150)
     public static let tileGap: CGFloat = 14
-    static let headHeight: CGFloat = 36
-    static let chartSize = CGSize(width: 202, height: 88)
+    static let headHeight: CGFloat = 38
+    static let chartSize = CGSize(width: 218, height: 88)
 
     public let store: KeelStore
 
@@ -467,14 +467,24 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         let changeColor = (isKnown ? (isGoodNews ? theme.rise : theme.fall) : theme.muted).withAlphaComponent(alpha)
 
         var row = top
+        let figureFont = KeelTypography.figures(ofSize: 13)
         row.trailing(
-            (isKnown ? (isRising ? "\u{25B2} " : "\u{25BC} ") : "") + model.changePercentText,
-            font: KeelTypography.systemFont(ofSize: 13, tabularDigits: true),
-            color: changeColor
+            model.changePercentText,
+            font: figureFont,
+            color: changeColor,
+            gap: isKnown ? 2 : 6
         )
+        if isKnown {
+            row.trailing(
+                isRising ? "\u{25B2}" : "\u{25BC}",
+                font: KeelTypography.systemFont(ofSize: 11, tabularDigits: false),
+                color: changeColor,
+                gap: 6
+            )
+        }
         row.trailing(
             model.lastText,
-            font: KeelTypography.systemFont(ofSize: 13, tabularDigits: true),
+            font: figureFont,
             color: theme.text.withAlphaComponent(alpha),
             gap: 6
         )
@@ -485,7 +495,7 @@ final class TradeGalleryTilesView: KeelFlippedView, KeelThemeable {
         let marksWidth = (model.activeAlertCount > 0 ? 19 : 0) + (model.isFrozen ? KeelTagView.measuredSize(for: tag).width + 6 : 0)
         row.leading(model.symbol, font: KeelTypography.systemFont(ofSize: 13, weight: .bold), color: theme.text, reserving: marksWidth)
         if model.activeAlertCount > 0 {
-            row.symbol("bell", size: 13, pointSize: 10, color: theme.muted)
+            row.symbol("bell", size: 13, pointSize: 11, color: theme.muted)
         }
         if model.isFrozen {
             row.tag(tag)

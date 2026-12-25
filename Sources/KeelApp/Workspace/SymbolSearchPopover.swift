@@ -267,7 +267,8 @@ final class SymbolSearchRowsView: KeelFlippedView, KeelThemeable {
                 }
 
                 let trailW = ceil(KeelTypography.measureSingleLine(row.trailingText, font: trailFont).width) + 4
-                let symRect = CGRect(x: rRect.minX + 7, y: rRect.minY, width: 54, height: rowH)
+                let symW = max(54, ceil(KeelTypography.measureSingleLine(row.symbol, font: symFont).width) + 2)
+                let symRect = CGRect(x: rRect.minX + 7, y: rRect.minY, width: symW, height: rowH)
                 let trailRect = CGRect(x: rRect.maxX - 7 - trailW, y: rRect.minY, width: trailW, height: rowH)
                 let nameRect = CGRect(
                     x: symRect.maxX + 8,

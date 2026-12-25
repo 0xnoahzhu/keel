@@ -72,13 +72,13 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
         self.previousMonthButton = KeelIconButton(
             symbolName: "chevron.left",
             accessibilityTitle: localizer.string("replayCalendar.previousMonth"),
-            sizeStyle: .compact20,
+            sizeStyle: .regular24,
             theme: theme
         )
         self.nextMonthButton = KeelIconButton(
             symbolName: "chevron.right",
             accessibilityTitle: localizer.string("replayCalendar.nextMonth"),
-            sizeStyle: .compact20,
+            sizeStyle: .regular24,
             isEnabled: viewModel.canAdvanceToNextMonth,
             theme: theme
         )
@@ -146,9 +146,10 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
 
     private func layoutContent() {
         let width = Self.bodyWidth - 20
-        previousMonthButton.frame = CGRect(x: 0, y: 3, width: 20, height: 20)
-        nextMonthButton.frame = CGRect(x: width - 20, y: 3, width: 20, height: 20)
-        headerLabel.frame = CGRect(x: 26, y: 0, width: width - 52, height: 26)
+        let btnSize = KeelControlSize.small.height
+        previousMonthButton.frame = CGRect(x: 0, y: 1, width: btnSize, height: btnSize)
+        nextMonthButton.frame = CGRect(x: width - btnSize, y: 1, width: btnSize, height: btnSize)
+        headerLabel.frame = CGRect(x: btnSize + 4, y: 0, width: width - (btnSize + 4) * 2, height: 26)
         monthView.frame = CGRect(x: 0, y: 30, width: width, height: monthView.preferredHeight(forWidth: width))
     }
 
@@ -162,9 +163,9 @@ public final class ReplayCalendarPopover: KeelFlippedView, KeelThemeable {
 /// The weekday heads, the day cells and the note about half days of `ReplayCalendarPopover`.
 @MainActor
 final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
-    static let cellHeight: CGFloat = 30
+    static let cellHeight: CGFloat = 32
     static let gap: CGFloat = 4
-    private static let headHeight: CGFloat = 16
+    private static let headHeight: CGFloat = 18
     private static let legendLineHeight: CGFloat = 14
 
     var viewModel: ReplayCalendarMonthViewModel {
@@ -406,7 +407,7 @@ final class ReplayCalendarMonthView: KeelFlippedView, KeelThemeable {
         )
         if cell.isHalfDay {
             KeelTypography.drawSingleLine(
-                half, in: CGRect(x: left + numberWidth + 2, y: rect.minY + 6, width: halfWidth, height: 12), font: halfFont,
+                half, in: CGRect(x: left + numberWidth + 2, y: rect.minY + 6, width: halfWidth, height: 14), font: halfFont,
                 color: theme.glassLabel.withAlphaComponent(alpha), alignment: .left
             )
         }

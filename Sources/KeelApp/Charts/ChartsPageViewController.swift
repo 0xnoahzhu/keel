@@ -22,7 +22,7 @@ public final class ChartsPageViewController: NSViewController {
 
     static let toolsHeight: CGFloat = 44
     /// In a page too narrow for all of them only the intervals stay beside the sets, and the other tools stand in a second row.
-    private static let secondRowHeight: CGFloat = 34
+    private static let secondRowHeight: CGFloat = 38
     private static let margin: CGFloat = 8
 
     public let store: KeelStore
@@ -102,15 +102,15 @@ public final class ChartsPageViewController: NSViewController {
             segments: startModel.toolbarIntervals.map { KeelSegmentItem(id: $0.id, title: $0.label, toolTip: $0.tooltip) },
             selectedId: startModel.activeToolbarInterval.rawValue,
             visualStyle: .content,
-            size: .small,
+            size: .largeCapsule,
             accessibilityLabel: loc.string("charts.syncInterval"),
             theme: theme
         )
-        self.syncButton = KeelPullDownButton(title: loc.string("charts.sync"), size: .small, theme: theme)
+        self.syncButton = KeelPullDownButton(title: loc.string("charts.sync"), size: .largeCapsule, theme: theme)
         self.syncButton.isTight = true
         self.lensSwitch = KeelSwitch(isOn: false, labelText: loc.string("charts.lens"), theme: theme)
-        self.unpinButton = KeelButton(title: loc.string("chartsPage.unpin"), role: .plain, size: .small, theme: theme)
-        self.arrangeButton = KeelPullDownButton(title: startModel.arrangeButtonLabel, size: .small, theme: theme)
+        self.unpinButton = KeelButton(title: loc.string("chartsPage.unpin"), role: .plain, size: .largeCapsule, theme: theme)
+        self.arrangeButton = KeelPullDownButton(title: startModel.arrangeButtonLabel, size: .largeCapsule, theme: theme)
         self.arrangeButton.isTight = true
         self.addButton = ChartsAddSymbolButton(title: loc.string("chartsPage.addSymbol"), theme: theme)
         self.popOutButton = ChartsPopOutButton(title: loc.string("charts.popOut"), theme: theme)

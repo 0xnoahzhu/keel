@@ -227,7 +227,7 @@ struct IndicatorAndOptionTests {
         // Responsive column dropping keeps Bid & Ask on narrow panes
         let narrowCols = OptionChain.fittingColumns(availableWidth: 260.0)
         #expect(narrowCols == [.bid, .ask])
-        let wideCols = OptionChain.fittingColumns(availableWidth: 1_000.0)
+        let wideCols = OptionChain.fittingColumns(availableWidth: 1_060.0)
         #expect(wideCols == OptionChainColumn.defaultColumns)
     }
 

@@ -303,11 +303,11 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
 final class ChartTileView: KeelGroundView, KeelThemeable {
     /// The outline stands outside the tile, the view is larger by this much on every side.
     static let outset: CGFloat = 2
-    static let lineHeadHeight: CGFloat = 30
-    static let candleHeadHeight: CGFloat = 26
-    static let readoutHeight: CGFloat = 20
-    private static let candleIntervalHeight: CGFloat = 16
-    private static let lineIntervalHeight: CGFloat = 20
+    static let lineHeadHeight: CGFloat = 32
+    static let candleHeadHeight: CGFloat = 28
+    static let readoutHeight: CGFloat = 22
+    private static let candleIntervalHeight: CGFloat = KeelControlSize.mini.height
+    private static let lineIntervalHeight: CGFloat = KeelControlSize.mini.height
     /// Below this height a tile with candles has no readout row and no words on its lines.
     static let compactHeight: CGFloat = 260
 
@@ -784,6 +784,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     }
 
     private static var noteFont: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
+    private static var noteFigureFont: NSFont { KeelTypography.figures(ofSize: 12) }
 
     /// The symbol, the price and the change at the head of a tile, whole: smaller where the tile has no room for them, and without
     /// the change where even that is too wide. Half a figure is a wrong figure.
@@ -795,18 +796,18 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         private(set) var showsChange = true
         private(set) var width: CGFloat = 0
 
-        /// Every size asks for figures of equal width again: `NSFont.withSize` forgets them, and the head would jump with every tick.
+        /// Every size uses kept system font for the symbol and kept Menlo for the price and change (`A153`).
         @MainActor
         init(tile: ChartsGridTileViewModel, isOverCandles: Bool, room: CGFloat) {
             func fonts(_ size: CGFloat) -> (NSFont, NSFont, NSFont) {
                 (
                     KeelTypography.systemFont(ofSize: min(size, isOverCandles ? 12 : 13), weight: isOverCandles ? .bold : .semibold),
-                    KeelTypography.systemFont(ofSize: size, weight: isOverCandles ? .semibold : .regular, tabularDigits: true),
-                    KeelTypography.systemFont(ofSize: min(size, 12), tabularDigits: true)
+                    KeelTypography.figures(ofSize: size, weight: isOverCandles ? .semibold : .regular),
+                    KeelTypography.figures(ofSize: min(size, 12))
                 )
             }
             (symbolFont, priceFont, changeFont) = fonts(13)
-            for size in [13, 12, 11, 10] as [CGFloat] {
+            for size in [13, 12, 11] as [CGFloat] {
                 (symbolFont, priceFont, changeFont) = fonts(size)
                 width = Self.width([(tile.symbol, symbolFont), (tile.lastText, priceFont), (tile.changePercentText, changeFont)])
                 if width <= room { return }
@@ -866,12 +867,16 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         guard isCompact, let readout else { return nil }
         let time = shownTime(readout)
         let marksWidth = markTexts.reduce(0) { $0 + KeelTagView.measuredSize(for: KeelTagModel(text: $1.0, tone: $1.1)).width + 6 }
-        let taken = head.width + intervalWidth + 6 + marksWidth + 26 + Self.noteWidth(readout.close) + 6
+        let taken = head.width + intervalWidth + 6 + marksWidth + 26 + Self.noteFigureWidth(readout.close) + 6
         return tileRect.width - 14 - taken >= Self.noteWidth(time) ? time : nil
     }
 
     private static func noteWidth(_ text: String) -> CGFloat {
         ceil(KeelTypography.measureSingleLine(text, font: noteFont).width)
+    }
+
+    private static func noteFigureWidth(_ text: String) -> CGFloat {
+        ceil(KeelTypography.measureSingleLine(text, font: noteFigureFont).width)
     }
 
     /// The change is written out at the head of the tile.
@@ -891,7 +896,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
                 height: Self.candleIntervalHeight
             )
             if intervalButton.frame != ivFrame { intervalButton.frame = ivFrame }
-            let rmFrame = placed(x: tileRect.width - 6 - 22, y: 3, width: 20, height: 20)
+            let rmFrame = placed(x: tileRect.width - 6 - 22, y: (Self.candleHeadHeight - 20) * 0.5, width: 20, height: 20)
             if removeButton.frame != rmFrame { removeButton.frame = rmFrame }
 
             // Place the three opaque text strips strictly outside `intervalButton` and `removeButton` glass (`A138`).
@@ -1236,33 +1241,38 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         }
         if isCompact, let readout {
             row.skipTrailing(20 + 6)
-            if row.room >= Self.noteWidth(readout.close) { row.trailing(readout.close, font: Self.noteFont, color: theme.text) }
+            if row.room >= Self.noteFigureWidth(readout.close) { row.trailing(readout.close, font: Self.noteFigureFont, color: theme.text) }
             if let time = compactHeadTime(beside: head) { row.trailing(time, font: Self.noteFont, color: theme.muted) }
         }
     }
 
     /// `1:50 PM  O 184.94  H 185.06  L 184.30  C 184.35  −0.59 (−0.32%)  Vol 804.8K  Latest`, as far as it fits.
+    /// Words are 11 pt system font and figures 11 pt Menlo; any part of `O H L C Vol` without room is left out whole, never cut (`A153`).
     private func drawReadoutRow() {
         guard let readout else { return }
-        let font = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
+        let wordFont = KeelTypography.systemFont(ofSize: 11, tabularDigits: false)
+        let figureFont = KeelTypography.figures(ofSize: 11)
         let box = CGRect(x: readoutRect.minX + 10, y: readoutRect.minY, width: readoutRect.width - 12, height: readoutRect.height)
         var row = TileRow(box: box, theme: theme)
         let isGoodNews = SemanticValueTone.forChange(Double(readout.direction), ofSymbol: tile.symbol) == .positive
         let toneColor = readout.direction == 0 ? theme.muted : (isGoodNews ? theme.rise : theme.fall)
-        let parts: [[(String, NSColor)]] = [
-            [(shownTime(readout), theme.muted)],
-            [(localizer.string("chart.letter.open"), theme.muted), (readout.open, theme.text)],
-            [(localizer.string("chart.letter.high"), theme.muted), (readout.high, theme.text)],
-            [(localizer.string("chart.letter.low"), theme.muted), (readout.low, theme.text)],
-            [(localizer.string("chart.letter.close"), theme.muted), (readout.close, theme.text)],
-            [(readout.changeSummary, toneColor)],
-            [(localizer.string("trade.volLabel"), theme.muted), (readout.volume, theme.text)]
+        let parts: [[(String, NSFont, NSColor)]] = [
+            [(shownTime(readout), wordFont, theme.muted)],
+            [(localizer.string("chart.letter.open"), wordFont, theme.muted), (readout.open, figureFont, theme.text)],
+            [(localizer.string("chart.letter.high"), wordFont, theme.muted), (readout.high, figureFont, theme.text)],
+            [(localizer.string("chart.letter.low"), wordFont, theme.muted), (readout.low, figureFont, theme.text)],
+            [(localizer.string("chart.letter.close"), wordFont, theme.muted), (readout.close, figureFont, theme.text)],
+            [(readout.changeSummary, figureFont, toneColor)],
+            [(localizer.string("trade.volLabel"), wordFont, theme.muted), (readout.volume, figureFont, theme.text)]
         ]
         for part in parts {
-            let width = part.reduce(0) { $0 + ceil(KeelTypography.measureSingleLine($1.0, font: font).width) + 3 }
-            guard row.room >= width - 3 else { return }
+            let width = part.enumerated().reduce(CGFloat(0)) { total, item in
+                let w = ceil(KeelTypography.measureSingleLine(item.element.0, font: item.element.1).width)
+                return total + w + (item.offset == part.count - 1 ? 0 : 3)
+            }
+            guard row.room >= width else { return }
             for (index, piece) in part.enumerated() {
-                row.leading(piece.0, font: font, color: piece.1, gap: index == part.count - 1 ? 7 : 3)
+                row.leading(piece.0, font: piece.1, color: piece.2, gap: index == part.count - 1 ? 7 : 3)
             }
         }
         // While the newest candles are missing, the last one there is not the latest (`A82`).

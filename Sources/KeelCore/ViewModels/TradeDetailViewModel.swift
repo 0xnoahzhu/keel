@@ -839,10 +839,10 @@ extension KeelStore {
         // After a reconnection the rows of before stand here until the new ones come, some seconds later.
         let isOfBefore = lastOutageRecovery.map { reading.asOf ?? .distantFuture < $0.restoredAt } == true
         let bannerNotes = isOfBefore && bannerNotes.isEmpty ? [localizer.string("common.frozen")] : bannerNotes
-        let avail = max(0.0, bookHeight - 52.0 - Double(bannerNotes.count) * 18.0)
-        let spreadH = (!rawBook.bids.isEmpty && !rawBook.asks.isEmpty) ? 24.0 : 0.0
-        let footerH = Double(wideLadder ? 3 : 5) * 18.0
-        let pairH = wideLadder ? 22.0 : 44.0
+        let avail = max(0.0, bookHeight - 56.0 - Double(bannerNotes.count) * 18.0)
+        let spreadH = (!rawBook.bids.isEmpty && !rawBook.asks.isEmpty) ? 26.0 : 0.0
+        let footerH = Double(wideLadder ? 3 : 5) * 16.0 + 14.0
+        let pairH = wideLadder ? 24.0 : 48.0
         let rowsAvail: Double
         if avail - spreadH - footerH >= pairH {
             rowsAvail = avail - spreadH - footerH
@@ -1031,10 +1031,10 @@ extension KeelStore {
             )
         }
 
-        let top = 52.0 + Double(bannerNotes.count) * 18.0
+        let top = 56.0 + Double(bannerNotes.count) * 18.0
         let avail = max(0.0, tapeHeight - top)
-        let rowsAvail = avail >= 22.0 + 18.0 ? avail - 18.0 : avail
-        let visibleCount = max(1, min(50, Int(floor(rowsAvail / 22.0))))
+        let rowsAvail = avail >= 24.0 + 22.0 ? avail - 22.0 : avail
+        let visibleCount = max(1, min(50, Int(floor(rowsAvail / 24.0))))
 
         let rows: [TradeTapePrintRowViewModel] = Array(Array(sourcePrints.prefix(visibleCount)).enumerated().flatMap { idx, p in
             let glyph: String

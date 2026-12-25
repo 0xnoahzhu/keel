@@ -80,7 +80,11 @@ public struct ChartReadoutDisplayModel: Sendable, Hashable {
 /// rendered directly above the Trade candle plot (`PLAN.md` A03, `chart.html` `.ch-ro`, `chart.css`, `trade-chart-candles-dark.png`).
 @MainActor
 public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
-    public static let barHeight: CGFloat = 22
+    public static let barHeight: CGFloat = 24
+
+    private static let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+    private static let timeFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+    private static let figureFont = KeelTypography.figures(ofSize: 12, weight: .regular)
 
     public var displayModel: ChartReadoutDisplayModel? {
         didSet {
@@ -151,23 +155,22 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         volumeLabel: String,
         width: CGFloat
     ) -> (time: Bool, volume: Bool) {
-        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let maFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
         func measure(_ text: String, _ font: NSFont) -> CGFloat {
             ceil(KeelTypography.measureSingleLine(text, font: font).width)
         }
-        func pair(_ key: String, _ value: String) -> CGFloat { measure(key, labelFont) + measure(value, numFont) + 13 }
+        func pair(_ key: String, _ value: String) -> CGFloat { measure(key, labelFont) + measure(value, figureFont) + 13 }
         let prices = zip(priceLabels, [vm.openText, vm.highText, vm.lowText, vm.closeText])
         var needed = 10 + prices.reduce(0) { $0 + pair($1.0, $1.1) }
-            + measure(vm.changeSummaryText, numFont) + 10 + 6
+            + measure(vm.changeSummaryText, figureFont) + 10 + 6
         if let tag = vm.tagText, !tag.isEmpty {
             needed += KeelTagView.measuredSize(for: KeelTagModel(text: tag, tone: .neutral, isCompact: true)).width + 12
         }
         for ma in vm.movingAverages where !ma.formattedValue.isEmpty {
-            needed += measure(ma.label, maFont) + measure(ma.formattedValue, numFont) + 14
+            needed += measure(ma.label, labelFont) + measure(ma.formattedValue, figureFont) + 14
         }
-        let time = measure(vm.timeLabel, numFont) + 12
+        let measuredTime = measure(vm.timeLabel, timeFont) + 2
+        let timeColW = width >= 680 ? max(164, measuredTime) : measuredTime
+        let time = vm.timeLabel.isEmpty ? 0 : timeColW + 10
         let volume = vm.volumeText.isEmpty ? 0 : pair(volumeLabel, vm.volumeText)
         if needed + volume + time <= width { return (true, true) }
         return (false, needed + volume <= width)
@@ -179,21 +182,21 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
 
         guard let vm = displayModel, bounds.width > 40, bounds.height > 0 else { return }
 
-        let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-        let numFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
-        let maFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let labelFont = Self.labelFont
+        let timeFont = Self.timeFont
+        let figureFont = Self.figureFont
 
         var x: CGFloat = 10
         let h = bounds.height
 
         let shown = Self.shownParts(of: vm, priceLabels: priceLabels, volumeLabel: volPrefixLabel, width: bounds.width)
         if shown.time, !vm.timeLabel.isEmpty { // no bar, no time and no room for it
-            let measuredTimeW = ceil(KeelTypography.measureSingleLine(vm.timeLabel, font: numFont).width) + 2
-            let timeColW = bounds.width >= 680 ? max(150, measuredTimeW) : measuredTimeW
+            let measuredTimeW = ceil(KeelTypography.measureSingleLine(vm.timeLabel, font: timeFont).width) + 2
+            let timeColW = bounds.width >= 680 ? max(164, measuredTimeW) : measuredTimeW
             KeelTypography.drawSingleLine(
                 vm.timeLabel,
                 in: CGRect(x: x, y: 0, width: min(timeColW, max(0, bounds.width - x - 10)), height: h),
-                font: numFont,
+                font: timeFont,
                 color: theme.muted,
                 alignment: .left
             )
@@ -205,9 +208,10 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
             let kw = ceil(KeelTypography.measureSingleLine(key, font: labelFont).width)
             KeelTypography.drawSingleLine(key, in: CGRect(x: x, y: 0, width: kw + 2, height: h), font: labelFont, color: theme.muted, alignment: .left)
             x += kw + 3
-            let vw = ceil(KeelTypography.measureSingleLine(val, font: numFont).width)
-            KeelTypography.drawSingleLine(val, in: CGRect(x: x, y: 0, width: vw + 2, height: h), font: numFont, color: theme.text, alignment: .left)
-            x += vw + 10
+            let vw = ceil(KeelTypography.measureSingleLine(val, font: figureFont).width)
+            let slotW = max(vw, ceil(KeelTypography.measureSingleLine(HeadFigures.widest(val), font: figureFont).width))
+            KeelTypography.drawSingleLine(val, in: CGRect(x: x, y: 0, width: vw + 2, height: h), font: figureFont, color: theme.text, alignment: .left)
+            x += slotW + 10
         }
 
         for (name, price) in zip(priceLabels, [vm.openText, vm.highText, vm.lowText, vm.closeText]) {
@@ -216,11 +220,11 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
 
         if x + 36 < bounds.width - 10 {
             let chgColor: NSColor = vm.tone == .positive ? theme.rise : (vm.tone == .negative ? theme.fall : theme.text)
-            let cw = ceil(KeelTypography.measureSingleLine(vm.changeSummaryText, font: numFont).width)
+            let cw = ceil(KeelTypography.measureSingleLine(vm.changeSummaryText, font: figureFont).width)
             KeelTypography.drawSingleLine(
                 vm.changeSummaryText,
                 in: CGRect(x: x, y: 0, width: cw + 2, height: h),
-                font: numFont,
+                font: figureFont,
                 color: chgColor,
                 alignment: .left
             )
@@ -239,13 +243,13 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
 
         x += 6
         for ma in vm.movingAverages where !ma.formattedValue.isEmpty {
-            let lw = ceil(KeelTypography.measureSingleLine(ma.label, font: maFont).width)
-            let vw = ceil(KeelTypography.measureSingleLine(ma.formattedValue, font: numFont).width)
+            let lw = ceil(KeelTypography.measureSingleLine(ma.label, font: labelFont).width)
+            let vw = ceil(KeelTypography.measureSingleLine(ma.formattedValue, font: figureFont).width)
             guard x + lw + 4 + vw <= bounds.width - 10 else { break }
             KeelTypography.drawSingleLine(
                 ma.label,
                 in: CGRect(x: x, y: 0, width: lw + 2, height: h),
-                font: maFont,
+                font: labelFont,
                 color: maLabelColor(for: ma.period),
                 alignment: .left
             )
@@ -253,7 +257,7 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
             KeelTypography.drawSingleLine(
                 ma.formattedValue,
                 in: CGRect(x: x, y: 0, width: vw + 2, height: h),
-                font: numFont,
+                font: figureFont,
                 color: theme.text,
                 alignment: .left
             )

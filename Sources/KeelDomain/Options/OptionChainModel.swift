@@ -393,12 +393,11 @@ public enum OptionChainColumn: String, Sendable, Hashable, Codable, CaseIterable
 
     public var minimumWidth: Double {
         switch self {
-        case .bid, .ask, .gamma: return 60.0
-        case .last, .mark: return 50.0
-        case .iv: return 46.0
-        case .delta, .theta, .volume: return 56.0
-        case .vega: return 52.0
-        case .openInterest: return 64.0
+        case .bid, .ask: return 72.0
+        case .last, .mark: return 72.0
+        case .gamma, .delta, .theta, .vega: return 64.0
+        case .iv: return 50.0
+        case .openInterest, .volume: return 68.0
         }
     }
 

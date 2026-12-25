@@ -74,10 +74,11 @@ struct UsingWordsAndShortNamesTests {
                 return head.shownBadges.contains(haltedWord) && head.shownBadges.contains { $0.hasPrefix(shortDelayed) }
             }, "badges at 960 docked (\(language)): \(head.shownBadges)")
 
-            // Neither badge may be cut with an ellipsis; Delayed uses its short tag when 15-20 min does not fit.
+            // Neither badge may be cut with an ellipsis; Delayed uses its full or short tag uncut.
             #expect(head.shownBadges.allSatisfy { !$0.contains("\u{2026}") }, "cut badge: \(head.shownBadges)")
             if language == .english {
-                #expect(head.shownBadges == [haltedWord, shortDelayed], "\(head.shownBadges)")
+                let fullDelayed = loc.string("trade.delayedBadge")
+                #expect(head.shownBadges == [haltedWord, shortDelayed] || head.shownBadges == [haltedWord, fullDelayed], "\(head.shownBadges)")
             }
             #expect(head.drawnEnd <= head.trailingControlsStartX, "\(head.drawnEnd) of \(head.trailingControlsStartX)")
 

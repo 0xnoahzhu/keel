@@ -473,11 +473,11 @@ extension OptionChainViewModel {
         clickCell(strike: place.strike, right: place.right, side: .buy)
     }
 
-    static let chipWidth = 132.0
+    static let chipWidth = 140.0
 
     private func visibleRange(width: Double) -> Range<Int> {
         let count = environment.expirations.count
-        let fitting = max(2, Int(((width - 80) / Self.chipWidth).rounded(.down)))
+        let fitting = max(2, Int(((width - 88) / Self.chipWidth).rounded(.down)))
         guard count > fitting else { return 0..<count }
         let start = min(max(firstVisibleExpiry, 0), count - fitting)
         return start..<(start + fitting)
