@@ -188,8 +188,9 @@ struct PeekFrontPageTests {
         await store.shutdown()
     }
 
+    /// `domainBar` is what the bar of the hours is made of: the view writes it in the user's language when it draws it.
     private static let silent: Set<String> = [
-        "id", "glyphName", "iconName", "action", "openReturnAction", "target", "keyCap", "symbol", "referenceId", "layout", "path"
+        "domainBar", "id", "glyphName", "iconName", "action", "openReturnAction", "target", "keyCap", "symbol", "referenceId", "layout", "path"
     ]
 
     /// All texts of the panel that somebody can read or hear.

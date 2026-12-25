@@ -590,7 +590,8 @@ struct PeekFloatingGlassAndCloseTests {
         peek.theme = KeelTheme(isWindowInactive: true)
         let inactiveShot = try await capture("inactive-window") {}
         #expect(containsGlassEffectView(peek.headerAndTabsView.rangeBarBody))
-        #expect(containsGlassEffectView(peek.headerAndTabsView.rangeLens))
+        // A lens in a window that is not in front is a plain pill, like that of the tabs beside it (`A152`).
+        #expect(peek.headerAndTabsView.rangeLens.isPlain && peek.headerAndTabsView.tabLens.isPlain)
         let inactiveRangeRim = rimDifference(activePositionShot, inactiveShot, rect: rangeRect)
         let inactiveLensDiff = activePositionShot.maxDifference(from: inactiveShot, in: lensRect)
         #expect(inactiveRangeRim.peak >= 6.0, "\(word) range capsule did not visually flatten when inactive: \(inactiveRangeRim)")
