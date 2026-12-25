@@ -77,6 +77,7 @@ final class HistoryView: KeelGroundView, KeelThemeable {
     private(set) var accountLineRect = CGRect.zero
     private var isReading = false
     private var isFileOver = false { didSet { needsDisplay = true } }
+    private(set) var firstDayRect = CGRect.zero, lastDayRect = CGRect.zero
     private var toRect = CGRect.zero, footRect = CGRect.zero
     private var bodyTop: CGFloat = 0
     private(set) var showsStocks = true
@@ -85,13 +86,19 @@ final class HistoryView: KeelGroundView, KeelThemeable {
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
         self.theme = theme
-        search = KeelSearchField(surfaceStyle: .flat, theme: theme)
-        periodButton = KeelPopUpButton(options: [], size: .small, theme: theme)
-        accountButton = KeelPopUpButton(options: [], size: .small, theme: theme)
+        search = KeelSearchField(theme: theme)
+        search.textSize = 12
+        periodButton = KeelPopUpButton(options: [], size: .largeCapsule, theme: theme)
+        periodButton.titleSize = 12
+        accountButton = KeelPopUpButton(options: [], size: .largeCapsule, theme: theme)
+        accountButton.titleSize = 12
         markChip = HistoryMarkChip(theme: theme)
-        statementsButton = KeelPullDownButton(title: "", style: .plain, size: .small, theme: theme)
-        importButton = KeelButton(title: "", size: .small, theme: theme)
-        cardButton = KeelButton(title: "", size: .small, theme: theme)
+        statementsButton = KeelPullDownButton(title: "", style: .plain, size: .largeCapsule, theme: theme)
+        statementsButton.titleSize = 12
+        importButton = KeelButton(title: "", size: .largeCapsule, theme: theme)
+        importButton.titleSize = 12
+        cardButton = KeelButton(title: "", size: .largeCapsule, theme: theme)
+        cardButton.titleSize = 12
         emptyButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
         stockHead = HistoryHeadView(theme: theme)
         tradeHead = HistoryHeadView(theme: theme)
@@ -342,18 +349,27 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         if content == .trades { layBody(CGRect(x: edge, y: y, width: max(0, bounds.width - edge * 2), height: max(0, bounds.height - y))) }
     }
 
+    /// Clicking anywhere inside either 28 pt date field box reaches its date picker.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        if !firstDay.isHidden, firstDayRect.contains(local) { return firstDay }
+        if !lastDay.isHidden, lastDayRect.contains(local) { return lastDay }
+        return super.hitTest(point)
+    }
+
     /// The bar above the page. What does not fit beside the docked preview goes into the next row; first the statements give way.
     private func layBar(edge: CGFloat, end: CGFloat, barHeight: CGFloat) -> CGFloat {
+        let rowStep = barHeight - 8
         var x = edge, y: CGFloat = 0
         func place(_ part: NSView, width: CGFloat, height: CGFloat, gap: CGFloat = 8) {
             if x + width > end, x > edge {
                 x = edge
-                y += barHeight - 10
+                y += rowStep
             }
             part.frame = CGRect(x: x, y: y + (barHeight - height) / 2, width: width, height: height)
             x += width + gap
         }
-        place(search, width: KeelTypography.columnWidth(112), height: search.intrinsicContentSize.height)
+        place(search, width: KeelTypography.columnWidth(120), height: search.intrinsicContentSize.height)
         let period = periodButton.intrinsicContentSize
         place(periodButton, width: period.width, height: period.height)
         if !accountButton.isHidden {
@@ -361,17 +377,25 @@ final class HistoryView: KeelGroundView, KeelThemeable {
             place(accountButton, width: account.width, height: account.height)
         }
         if !firstDay.isHidden {
-            let field = CGSize(width: KeelTypography.columnWidth(localizer.language == .english ? 92 : 100), height: KeelTypography.lineHeight(20))
+            let boxSize = CGSize(width: KeelTypography.columnWidth(localizer.language == .english ? 96 : 104), height: KeelMetrics.controlHeightLarge)
+            let pickerH = min(boxSize.height, KeelTypography.lineHeight(18))
             let word = ceil(KeelTypography.measureSingleLine(localizer.string("history.per.between"), font: KeelTypography.font(.callout)).width) + 18 // 8 on both sides of the drawn fields
             // Both dates stay in one row.
-            if x + field.width * 2 + word > end, x > edge {
+            if x + boxSize.width * 2 + word > end, x > edge {
                 x = edge
-                y += barHeight - 10
+                y += rowStep
             }
-            place(firstDay, width: field.width, height: field.height, gap: 0)
+            firstDayRect = CGRect(x: x, y: y + (barHeight - boxSize.height) / 2, width: boxSize.width, height: boxSize.height)
+            firstDay.frame = CGRect(x: firstDayRect.minX + 4, y: (firstDayRect.midY - pickerH / 2).rounded(), width: max(0, boxSize.width - 8), height: pickerH)
+            x += boxSize.width
             toRect = CGRect(x: x, y: y, width: word, height: barHeight)
             x += word
-            place(lastDay, width: field.width, height: field.height)
+            lastDayRect = CGRect(x: x, y: y + (barHeight - boxSize.height) / 2, width: boxSize.width, height: boxSize.height)
+            lastDay.frame = CGRect(x: lastDayRect.minX + 4, y: (lastDayRect.midY - pickerH / 2).rounded(), width: max(0, boxSize.width - 8), height: pickerH)
+            x += boxSize.width + 8
+        } else {
+            firstDayRect = .zero
+            lastDayRect = .zero
         }
         if !markChip.isHidden { place(markChip, width: markChip.intrinsicContentSize.width, height: markChip.intrinsicContentSize.height) }
 
@@ -379,7 +403,7 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         let buttons = [importButton, cardButton]
         if x + buttons.reduce(8, { $0 + $1.intrinsicContentSize.width }) > end, x > edge {
             x = edge
-            y += barHeight - 10
+            y += rowStep
         }
         var right = end
         for button in buttons {
@@ -477,9 +501,8 @@ final class HistoryView: KeelGroundView, KeelThemeable {
                 KeelTypography.drawWrapped(accountLine, in: accountLineRect, style: .callout, color: theme.muted)
             }
             if !firstDay.isHidden {
-                for field in [firstDay, lastDay] {
-                    let area = field.frame.insetBy(dx: -1, dy: 0)
-                    KeelDrawing.drawField(area, radius: 5, hasError: false, theme: theme)
+                for rect in [firstDayRect, lastDayRect] {
+                    KeelDrawing.drawField(rect, radius: KeelMetrics.controlRadiusMedium, hasError: false, theme: theme)
                 }
                 KeelTypography.drawSingleLine(localizer.string("history.per.between"), in: toRect, font: small, color: theme.muted, alignment: .center)
             }
@@ -588,16 +611,17 @@ final class HistoryMarkChip: KeelFlippedView, KeelThemeable, KeelAccessibilityHi
         if nextText != text {
             text = nextText
             setAccessibilityLabel(text)
+            invalidateIntrinsicContentSize()
             glassBody.needsDisplay = true
         }
         button.accessibilityTitle = help
         button.toolTip = help
     }
 
-    private var font: NSFont { KeelTypography.font(.callout, tabularDigits: true) }
+    private var font: NSFont { KeelTypography.systemFont(ofSize: 12, tabularDigits: true) }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(KeelTypography.measureSingleLine(text, font: font).width) + 33, height: KeelTypography.lineHeight(22))
+        NSSize(width: ceil(KeelTypography.measureSingleLine(text, font: font).width) + 36, height: KeelMetrics.controlHeightLarge)
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -612,14 +636,14 @@ final class HistoryMarkChip: KeelFlippedView, KeelThemeable, KeelAccessibilityHi
 
     private func layoutParts() {
         if glassBody.frame != bounds { glassBody.frame = bounds }
-        let nextButton = CGRect(x: bounds.maxX - 21, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        let nextButton = CGRect(x: bounds.maxX - 24, y: (bounds.height - 20) / 2, width: 20, height: 20)
         if button.frame != nextButton { button.frame = nextButton }
     }
 
     private func drawContent(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
         KeelTypography.drawSingleLine(
-            text, in: CGRect(x: 9, y: 0, width: max(0, rect.width - 31), height: rect.height), font: font, color: theme.glassInk, alignment: .left
+            text, in: CGRect(x: 11, y: 0, width: max(0, rect.width - 35), height: rect.height), font: font, color: theme.glassInk, alignment: .left
         )
     }
 
@@ -727,7 +751,7 @@ final class HistoryMarkChipCloseButton: KeelFlippedView, KeelThemeable {
             let fill = (isPressed && isHovered) ? theme.glassPress : theme.glassHover
             KeelDrawing.fillRoundedRect(bounds, radius: radius, color: fill)
         }
-        KeelDrawing.drawCross(in: bounds.insetBy(dx: 4, dy: 4), radius: 3.1, lineWidth: 1.1, color: theme.glassInk)
+        KeelDrawing.drawCross(in: bounds.insetBy(dx: 5, dy: 5), radius: 3.1, lineWidth: 1.1, color: theme.glassInk)
         if window?.firstResponder === self {
             KeelDrawing.drawFocusRing(bounds, radius: radius, color: theme.focusRing)
         }

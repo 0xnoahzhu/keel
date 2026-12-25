@@ -43,6 +43,16 @@ public final class KeelChip: NSView, KeelThemeable {
         }
     }
 
+    /// Height of the chip capsule (defaults to 22 pt; set to 28 pt in 28 pt page bars).
+    public var preferredHeight: CGFloat = 22 {
+        didSet {
+            guard preferredHeight != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+            redrawFace()
+        }
+    }
+
     public var isLifted: Bool = false {
         didSet {
             guard isLifted != oldValue else { return }
@@ -242,7 +252,7 @@ public final class KeelChip: NSView, KeelThemeable {
 
     override public var intrinsicContentSize: NSSize {
         let textW = KeelTypography.measureSingleLine(title, font: KeelTypography.font(.callout)).width
-        return NSSize(width: ceil(10 + textW + (showsRemoveButton ? Self.crossRoom : 10)), height: 22)
+        return NSSize(width: ceil(10 + textW + (showsRemoveButton ? Self.crossRoom : 10)), height: preferredHeight)
     }
 
     /// Behind the title of a chip that can be taken away: 2, the button of 24 with the cross in its middle, 2.
@@ -386,17 +396,16 @@ public final class KeelChip: NSView, KeelThemeable {
 
         if showsRemoveButton {
             let hit = removeHitRect
-            if hit.width > 8, hit.height > 8 {
-                let circle = hit.insetBy(dx: 4, dy: 4)
-                if !circle.isNull, circle.width > 0, circle.height > 0 {
-                    if isRemoveHovered && isEnabled {
-                        let hoverFill = isChosenValue && !isLifted
-                            ? NSColor.black.withAlphaComponent(0.18)
-                            : (usesGlass ? theme.glassHover : theme.hoverOverlay)
-                        KeelDrawing.fillRoundedRect(circle, radius: circle.height * 0.5, color: hoverFill)
-                    }
-                    KeelDrawing.drawCross(in: circle, radius: 3.1, lineWidth: 1, color: ink)
+            let side = min(16, min(hit.width, hit.height) - 6)
+            if side > 4 {
+                let circle = CGRect(x: hit.midX - side * 0.5, y: hit.midY - side * 0.5, width: side, height: side)
+                if isRemoveHovered && isEnabled {
+                    let hoverFill = isChosenValue && !isLifted
+                        ? NSColor.black.withAlphaComponent(0.18)
+                        : (usesGlass ? theme.glassHover : theme.hoverOverlay)
+                    KeelDrawing.fillRoundedRect(circle, radius: circle.height * 0.5, color: hoverFill)
                 }
+                KeelDrawing.drawCross(in: circle, radius: 3.1, lineWidth: 1, color: ink)
             }
         }
     }

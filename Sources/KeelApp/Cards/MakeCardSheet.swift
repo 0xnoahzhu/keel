@@ -199,7 +199,7 @@ final class MakeCardSheet: KeelFlippedView, KeelThemeable {
 final class MakeCardView: KeelFlippedView {
     static let size = CGSize(width: 900, height: 740)
     static let left: CGFloat = 498
-    private static let headHeight: CGFloat = 56
+    private static let headHeight: CGFloat = KeelPanelCloseButton.headHeight
 
     var theme: KeelTheme {
         didSet {
@@ -364,13 +364,13 @@ final class MakeCardView: KeelFlippedView {
         let x = Self.left + 20, right = bounds.width - 20, caption: CGFloat = 78
         corners.frame = CGRect(x: 1, y: 1, width: Self.left - 1 + KeelMetrics.sheetCornerRadius, height: bounds.height - 2)
         page.frame = CGRect(x: 0, y: 0, width: Self.left - 1, height: corners.frame.height)
-        let closeInset = (Self.headHeight - KeelPanelCloseButton.discSize) * 0.5
-        closeButton.place(discLeft: closeInset, midY: Self.headHeight * 0.5)
+        closeButton.placeInHead()
         let aboutHeight = aboutButton.intrinsicContentSize.height
-        aboutButton.frame = CGRect(x: x + caption, y: 56 + (40 - aboutHeight) / 2, width: right - x - caption, height: aboutHeight)
+        aboutButton.frame = CGRect(x: x + caption, y: Self.headHeight + (40 - aboutHeight) / 2, width: right - x - caption, height: aboutHeight)
         foot.frame = CGRect(x: 12, y: bounds.height - 34, width: Self.left - 24, height: 18)
         let bottom = bounds.height - 68, showing = bottom - 40
-        scroll.frame = CGRect(x: x + caption - 5, y: 102, width: bounds.width - x - caption + 3, height: max(80, showing - 8 - 102))
+        let scrollTop = Self.headHeight + 46
+        scroll.frame = CGRect(x: x + caption - 5, y: scrollTop, width: bounds.width - x - caption + 3, height: max(80, showing - 8 - scrollTop))
         scroll.fitDocument { _ in picker.neededHeight }
         let size = amountSwitch.intrinsicContentSize
         amountSwitch.frame = CGRect(x: x + caption, y: showing + (40 - size.height) / 2, width: size.width, height: size.height)
@@ -395,9 +395,9 @@ final class MakeCardView: KeelFlippedView {
         func text(_ text: String, _ place: CGRect, _ color: NSColor, font: NSFont = MakeCardView.font) {
             KeelTypography.drawSingleLine(text, in: place, font: font, color: color, alignment: .left)
         }
-        text(localizer.string("cards.title"), CGRect(x: x, y: 16, width: 260, height: 24), theme.text, font: KeelTypography.systemFont(ofSize: 15, weight: .bold))
-        text(localizer.string("cards.about"), CGRect(x: x, y: 66, width: 76, height: 20), theme.muted)
-        text(localizer.string("cards.style"), CGRect(x: x, y: 104, width: 76, height: 20), theme.muted)
+        text(localizer.string("cards.title"), CGRect(x: x, y: (Self.headHeight - 24) * 0.5, width: 260, height: 24), theme.text, font: KeelTypography.systemFont(ofSize: 15, weight: .bold))
+        text(localizer.string("cards.about"), CGRect(x: x, y: aboutButton.frame.midY - 10, width: 76, height: 20), theme.muted)
+        text(localizer.string("cards.style"), CGRect(x: x, y: Self.headHeight + 48, width: 76, height: 20), theme.muted)
         text(localizer.string("cards.show"), CGRect(x: x, y: amountSwitch.frame.midY - 10, width: 76, height: 20), theme.muted)
         for (control, word) in [(amountSwitch, localizer.string("cards.amount")), (quantitySwitch, quantityWord)] {
             text(word, CGRect(x: control.frame.maxX + 8, y: control.frame.midY - 10, width: 90, height: 20), control.isEnabled ? theme.text : theme.faint)

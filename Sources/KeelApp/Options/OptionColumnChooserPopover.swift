@@ -297,19 +297,12 @@ private final class ChooserBodyView: KeelFlippedView, KeelThemeable {
 
             let boxSize: CGFloat = 16
             let boxRect = CGRect(x: r.minX + 8, y: r.midY - boxSize * 0.5, width: boxSize, height: boxSize)
-            if choice.isChosen, let context = NSGraphicsContext.current?.cgContext {
-                // A box that cannot be changed fades as a whole, so that its check stays light on its ground.
-                context.saveGState()
-                context.setAlpha(isLocked ? 0.4 : 1)
-                context.beginTransparencyLayer(auxiliaryInfo: nil)
-                KeelDrawing.fillRoundedRect(boxRect, radius: 5, color: theme.tint)
-                KeelDrawing.drawCheckmark(in: boxRect.insetBy(dx: 2.5, dy: 2.5), lineWidth: 1.6, color: theme.onTint)
-                context.endTransparencyLayer()
-                context.restoreGState()
-            } else {
-                KeelDrawing.fillRoundedRect(boxRect, radius: 5, color: theme.controlFill)
-                KeelDrawing.strokeRoundedRect(boxRect, radius: 5, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.2))
-            }
+            KeelDrawing.drawGlassTickBox(
+                in: boxRect,
+                state: choice.isChosen ? .on : .off,
+                isEnabled: !isLocked,
+                theme: theme
+            )
 
             let labelX = boxRect.maxX + 8
             let labelRect = CGRect(x: labelX, y: r.minY, width: max(0, r.maxX - labelX - 6), height: r.height)

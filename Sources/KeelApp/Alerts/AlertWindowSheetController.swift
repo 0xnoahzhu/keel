@@ -117,7 +117,12 @@ public final class AlertWindowSheetController: NSViewController {
         guard let model = AlertWindowViewModel(request: request, store: store) else {
             viewModel = nil
             if case .symbol(let symbol) = request, store.equityOrIndexContract(forSymbol: symbol)?.kind == .index {
-                bodyView.showRefusal(store.phraseBook.indexNoAlerts, title: store.localizer.string("alertwin.title.new"), cancelTitle: store.phraseBook.dismiss)
+                bodyView.showRefusal(
+                    store.phraseBook.indexNoAlerts,
+                    title: store.localizer.string("alertwin.title.new"),
+                    cancelTitle: store.phraseBook.dismiss,
+                    closeTitle: store.localizer.string("panel.close")
+                )
                 takeKeyboard()
             } else {
                 // The position or the alert is gone.
@@ -158,7 +163,7 @@ public final class AlertWindowSheetController: NSViewController {
 
     private func refresh() {
         guard let viewModel else { return }
-        bodyView.show(viewModel)
+        bodyView.show(viewModel, closeTitle: store.localizer.string("panel.close"))
     }
 
     private func connectBody() {
@@ -299,7 +304,7 @@ public final class AlertWindowSheetController: NSViewController {
 final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     var firstForKeyboard: NSView? { self }
 
-    static let headHeight: CGFloat = 52
+    static let headHeight: CGFloat = KeelPanelCloseButton.headHeight
     static let footHeight: CGFloat = 56
     private static let margin: CGFloat = 20
 
@@ -309,6 +314,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     /// Tab while the window itself has the keyboard; `false` when nothing in it takes it.
     var onTab: (() -> Bool)?
 
+    let closeButton: KeelPanelCloseButton
     let titleLabel: AlertsTextView
     let subjectButton: KeelPullDownButton
     let nameLabel: AlertsTextView
@@ -324,6 +330,7 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     private var isRefusal = false
 
     override init(theme: KeelTheme) {
+        closeButton = KeelPanelCloseButton(spokenTitle: "", theme: theme)
         titleLabel = AlertsTextView(size: 17, lineHeight: 22, weight: .bold, theme: theme)
         subjectButton = KeelPullDownButton(title: "", theme: theme)
         subjectButton.titleWeight = .semibold
@@ -344,9 +351,10 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         formScroll.verticalScrollElasticity = .none
         formScroll.documentView = form
 
-        [titleLabel, subjectButton, nameLabel, lastLabel, changeLabel, previewColumn, formScroll,
+        [closeButton, titleLabel, subjectButton, nameLabel, lastLabel, changeLabel, previewColumn, formScroll,
          refusalLabel, footerLabel, cancelButton, saveButton].forEach(addSubview)
 
+        closeButton.onClose = { [weak self] in self?.onCancel?() }
         subjectButton.onPress = { [weak self] _ in
             guard let self else { return }
             self.onOpenSubjectMenu?(self.subjectButton)
@@ -374,8 +382,9 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         form.sentence.forgetFields()
     }
 
-    func show(_ model: AlertWindowViewModel) {
+    func show(_ model: AlertWindowViewModel, closeTitle: String) {
         isRefusal = false
+        closeButton.spokenTitle = closeTitle
         titleLabel.text = model.title
         subjectButton.title = model.subjectTitle
         subjectButton.toolTip = model.subjectTooltip
@@ -399,8 +408,9 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     }
 
     /// An index has no alerts: the window says so and can only be closed.
-    func showRefusal(_ text: String, title: String, cancelTitle: String) {
+    func showRefusal(_ text: String, title: String, cancelTitle: String, closeTitle: String) {
         isRefusal = true
+        closeButton.spokenTitle = closeTitle
         titleLabel.text = title
         refusalLabel.text = text
         cancelButton.title = cancelTitle
@@ -450,7 +460,8 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
 
     private func layoutHead() {
         let middle = Self.headHeight * 0.5
-        var x = Self.margin
+        closeButton.placeInHead()
+        var x = KeelPanelCloseButton.edgeInset + KeelPanelCloseButton.discSize + 10
         x = place(titleLabel, x: x, midY: middle) + 10
         guard !isRefusal else { return }
         x = place(subjectButton, x: x, midY: middle) + 10

@@ -48,12 +48,13 @@ struct SecondLookTests {
         #expect(popover.arrowCenterOffset == 14)
     }
 
-    @Test("The search fields: 28 round on a page, 20 and flat in the bar of History; only where it is asked for is there no cross")
+    @Test("The search fields: 28 pt glass capsules on pages, popovers, sheets and sidebar; only where it is asked for is there no cross")
     func searchFields() {
-        #expect(KeelSearchField().intrinsicContentSize.height == 28)
-        let flat = KeelSearchField(surfaceStyle: .flat)
-        #expect(flat.intrinsicContentSize == NSSize(width: 112, height: 20))
-        #expect(flat.offersToClear)
+        let content = KeelSearchField()
+        #expect(content.intrinsicContentSize.height == 28)
+        #expect(content.offersToClear)
+        let toolbar = KeelSearchField(surfaceStyle: .toolbar)
+        #expect(toolbar.intrinsicContentSize.height == 36)
     }
 
     @Test("An empty page keeps its title, its sentence and its small button 6 apart, whatever the sentence needs")

@@ -729,6 +729,20 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: srgb(0x00, 0x00, 0x00, alpha: 0.06))
     }
 
+    /// Darker frosted body for controls and fields on a chosen (blue) table row (`--lq-row-body`).
+    public var glassRowBody: NSColor {
+        if increaseContrast {
+            return dynamicColor(dark: srgb(0x0A, 0x0A, 0x0C), light: srgb(0xFF, 0xFF, 0xFF))
+        }
+        if reduceTransparency {
+            return dynamicColor(dark: srgb(0x25, 0x27, 0x30), light: srgb(0xFF, 0xFF, 0xFF))
+        }
+        return dynamicColor(
+            dark: srgb(0x1C, 0x1E, 0x26, alpha: 0.74),
+            light: srgb(0xFF, 0xFF, 0xFF, alpha: 0.86)
+        )
+    }
+
     /// The colour in the bar below a row of tabs: on white a touch darker than the page, so that the white lens on it is seen.
     public var glassBar: NSColor {
         dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0), light: srgb(0x00, 0x00, 0x00, alpha: 0.06))

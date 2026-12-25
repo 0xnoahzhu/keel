@@ -122,7 +122,6 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
             theme: theme
         )
         self.searchField.hasSmallText = true
-        self.searchField.usesGlass = true
         self.columnsDocumentView = ShortcutsColumnsDocumentView(theme: theme)
         super.init(frame: CGRect(origin: .zero, size: ShortcutsWindowController.preferredWindowSize))
         setAccessibilityElement(true)

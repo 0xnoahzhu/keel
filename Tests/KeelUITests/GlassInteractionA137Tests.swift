@@ -389,14 +389,38 @@ struct GlassInteractionA137Tests {
         let search = KeelSearchField(placeholder: "Search", surfaceStyle: .toolbar, theme: .default)
         search.frame = CGRect(origin: CGPoint(x: 24, y: 160), size: CGSize(width: 180, height: 36))
 
-        for v in [btn, icon, group, search] as [NSView] { host.addSubview(v) }
+        let textField = KeelTextField(text: "184.35", size: .medium, theme: .default)
+        textField.frame = CGRect(origin: CGPoint(x: 24, y: 208), size: CGSize(width: 140, height: 24))
+
+        let numField = KeelNumberField(value: 100, size: .medium, theme: .default)
+        numField.frame = CGRect(origin: CGPoint(x: 200, y: 208), size: CGSize(width: 160, height: 24))
+
+        for v in [btn, icon, group, search, textField, numField] as [NSView] { host.addSubview(v) }
         host.layoutSubtreeIfNeeded()
 
-        for (name, view) in [("KeelButton", btn), ("KeelIconButton", icon), ("KeelGlassCapsuleGroup", group), ("KeelSearchField", search)] as [(String, NSView)] {
-            let hasLayerBackedOverlay = view.subviews.contains { sub in
-                sub.wantsLayer
-                    && sub.frame.minX <= -4 && sub.frame.minY <= -4
-                    && sub.frame.maxX >= view.bounds.width + 4 && sub.frame.maxY >= view.bounds.height + 4
+        @MainActor func allDescendants(of root: NSView) -> [NSView] {
+            var out: [NSView] = []
+            for sub in root.subviews {
+                out.append(sub)
+                out.append(contentsOf: allDescendants(of: sub))
+            }
+            return out
+        }
+
+        let cases: [(String, NSView, CGRect)] = [
+            ("KeelButton", btn, btn.bounds),
+            ("KeelIconButton", icon, icon.bounds),
+            ("KeelGlassCapsuleGroup", group, group.bounds),
+            ("KeelSearchField", search, search.bounds),
+            ("KeelTextField", textField, textField.fieldGlass.frame),
+            ("KeelNumberField", numField, numField.fieldGlass.frame)
+        ]
+        for (name, view, box) in cases {
+            let hasLayerBackedOverlay = allDescendants(of: view).contains { sub in
+                let frameInView = sub.convert(sub.bounds, to: view)
+                return sub.wantsLayer
+                    && frameInView.minX <= box.minX - 4 && frameInView.minY <= box.minY - 4
+                    && frameInView.maxX >= box.maxX + 4 && frameInView.maxY >= box.maxY + 4
             }
             #expect(hasLayerBackedOverlay, "\(name) lacks a layer-backed padded focus overlay")
         }

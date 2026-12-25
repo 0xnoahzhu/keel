@@ -346,6 +346,9 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         case .medium, .largeCapsule, .extraLargeCapsule: (12, 32)
         }
         let widths = segments.map { segment -> CGFloat in
+            if segment.title.isEmpty, controlSize == .largeCapsule {
+                return 28
+            }
             let content = segment.title.isEmpty ? 14 : KeelTypography.measureSingleLine(segment.title, font: titleFont).width
             return max(least, content + padding * 2)
         }
@@ -1539,6 +1542,15 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
     public var onSelect: ((String) -> Void)?
     public var onOpenCustomMenu: ((_ anchorRect: CGRect) -> Void)?
 
+    /// Explicit title font size when different from `controlSize.fontSize` (for example, 12 pt in 28 pt page bars).
+    public var titleSize: CGFloat? {
+        didSet {
+            guard titleSize != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            redrawFace()
+        }
+    }
+
     private var isHovered = false
     private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
@@ -1687,7 +1699,7 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
     }
 
     override public var intrinsicContentSize: NSSize {
-        let font = KeelTypography.systemFont(ofSize: controlSize.fontSize)
+        let font = KeelTypography.systemFont(ofSize: titleSize ?? controlSize.fontSize)
         let title = selectedOption?.title ?? ""
         let textW = KeelTypography.measureSingleLine(title, font: font).width
         let pad = capsulePadding
@@ -1841,7 +1853,7 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
         KeelTypography.drawSingleLine(
             selectedOption?.title ?? "",
             in: textRect,
-            font: KeelTypography.systemFont(ofSize: controlSize.fontSize),
+            font: KeelTypography.systemFont(ofSize: titleSize ?? controlSize.fontSize),
             color: fg,
             alignment: .left
         )
@@ -2634,11 +2646,8 @@ public final class KeelSwitch: NSView, KeelThemeable {
     }
 
     private func drawTrackAndKnob(in trackRect: CGRect) {
-        let swSize = trackRect.size, trackRadius = swSize.height * 0.5
         let effectiveOn = dragState?.moved == true ? (knobPlace >= 0.5) : isOn
-        let trackFill = !effectiveOn ? theme.text.withAlphaComponent(0.16) : isInvalidWhenOn ? theme.dangerFill : theme.tint
-        KeelDrawing.fillRoundedRect(trackRect, radius: trackRadius, color: trackFill)
-        if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(trackRect, radius: trackRadius, color: edge) }
+        KeelDrawing.drawGlassSwitchTrack(in: trackRect, isOn: effectiveOn, isInvalid: isInvalidWhenOn, theme: theme)
 
         guard !isHeldWithLens else { return }
         let knob = Self.knobRestSize
@@ -2646,14 +2655,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
         let place = OffscreenRenderer.isRenderingOffscreen ? (isOn ? 1 : 0) : knobPlace
         let way = Self.knobTravel * place
         let knobRect = CGRect(x: trackRect.minX + inset + way, y: trackRect.minY + inset, width: knob.width, height: knob.height)
-        NSGraphicsContext.current?.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = .black.withAlphaComponent(0.3)
-        shadow.shadowBlurRadius = 2
-        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
-        shadow.set()
-        KeelDrawing.fillRoundedRect(knobRect, radius: knob.height * 0.5, color: .white)
-        NSGraphicsContext.current?.restoreGraphicsState()
+        KeelDrawing.drawGlassKnob(in: knobRect, theme: theme)
     }
 }
 
@@ -2777,23 +2779,7 @@ public final class KeelCheckbox: NSView, KeelThemeable {
         let boxRect = CGRect(x: boxX, y: boxY, width: boxSize, height: boxSize)
         let strength: CGFloat = isEnabled ? 1 : 0.4
         let radius = KeelMetrics.checkboxRadius
-
-        KeelDrawing.fillRoundedRect(boxRect, radius: radius, color: (state == .off ? theme.controlFill : theme.tint).faded(by: strength))
-        switch state {
-        case .off:
-            KeelDrawing.strokeRoundedRect(boxRect, radius: radius, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.2 * strength))
-        case .on:
-            KeelDrawing.drawCheckmark(in: boxRect, lineWidth: 1.7, color: theme.onTint.faded(by: strength))
-        case .mixed:
-            let dash = CGRect(x: boxRect.midX - 4, y: boxRect.midY - 0.9, width: 8, height: 1.8)
-            KeelDrawing.fillRoundedRect(dash, radius: 0.9, color: theme.onTint.faded(by: strength))
-        }
-        if let edge = theme.controlEdge {
-            KeelDrawing.strokeRoundedRect(boxRect, radius: radius, color: edge.faded(by: strength))
-        }
-        if isPressed {
-            KeelDrawing.fillRoundedRect(boxRect, radius: radius, color: .black.withAlphaComponent(0.12))
-        }
+        KeelDrawing.drawGlassTickBox(in: boxRect, state: state, isPressed: isPressed, isEnabled: isEnabled, theme: theme)
 
         if window?.firstResponder === self && isEnabled {
             KeelDrawing.drawFocusRing(boxRect, radius: radius, color: theme.focusRing)

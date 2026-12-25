@@ -336,40 +336,40 @@ struct PeekFloatingGlassAndCloseTests {
         }
     }
 
-    // MARK: - Point 2: Equal left and top distances of the 24 pt round close across all heads and 3 text sizes
+    // MARK: - Point 2: Equal left and top distances of the 14 pt round close across all heads and 3 text sizes
 
-    @Test("A144-2: Round close is 24 pt glass and equally distant from left and top edges in Preview, Order Window, Review, and Make Card across all three text sizes",
+    @Test("A144-2: Round close is 14 pt glass and equally distant from left and top edges in Preview, Order Window, Review, Make Card, and New Alert across all three text sizes",
           arguments: TextSizeChoice.allCases)
     func equalDistancesInEveryHeadAcrossTextSizes(textSize: TextSizeChoice) async throws {
         var settings = KeelSettings()
         settings.textSize = textSize
         try await AppUser.opensKeel(settings: settings) { user in
-            #expect(KeelPanelCloseButton.discSize == 24)
+            #expect(KeelPanelCloseButton.discSize == 14)
             #expect(KeelPanelCloseButton.hitSize >= 28)
 
-            // 1. Preview head: 40 pt high, close 8 from left and 8 from top, Open 8 from right and 8 from top, panel +2 pt.
+            // 1. Preview head: 52 pt high, close 19 from left and 19 from top, Open 14 from right centered in 52, panel 596 pt.
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press(.space)
             #expect(await user.nowSees(.kind(PeekHeaderAndTabsView.self)))
 
             let peek = user.controller.peekContainerController
             let header = peek.headerAndTabsView
-            #expect(PeekHeaderAndTabsView.titleBarHeight == 40)
-            #expect(peek.preferredPanelHeight == 584)
-            #expect(peek.headerAndTabsView.frame.height == 170)
+            #expect(PeekHeaderAndTabsView.titleBarHeight == 52)
+            #expect(peek.preferredPanelHeight == 596)
+            #expect(peek.headerAndTabsView.frame.height == 182)
 
             let peekCloseDisc = header.closeButton.convert(header.closeButton.discFrame, to: peek.cardView)
-            #expect(abs(peekCloseDisc.width - 24.0) <= 0.01 && abs(peekCloseDisc.height - 24.0) <= 0.01)
-            #expect(abs(peekCloseDisc.minX - 8.0) <= 0.01, "\(textSize) Peek close left=\(peekCloseDisc.minX)")
-            #expect(abs(peekCloseDisc.minY - 8.0) <= 0.01, "\(textSize) Peek close top=\(peekCloseDisc.minY)")
+            #expect(abs(peekCloseDisc.width - 14.0) <= 0.01 && abs(peekCloseDisc.height - 14.0) <= 0.01)
+            #expect(abs(peekCloseDisc.minX - 19.0) <= 0.01, "\(textSize) Peek close left=\(peekCloseDisc.minX)")
+            #expect(abs(peekCloseDisc.minY - 19.0) <= 0.01, "\(textSize) Peek close top=\(peekCloseDisc.minY)")
             #expect(abs(peekCloseDisc.minX - peekCloseDisc.minY) <= 0.01)
             #expect(containsGlassEffectView(header.closeButton), "\(textSize) Peek close button must use real Liquid Glass")
             #expect(header.closeButton.toolTip == nil && !header.closeButton.acceptsFirstResponder)
 
             let openInCard = header.convert(header.openButtonRect, to: peek.cardView)
             let openRightDist = peek.cardView.bounds.width - openInCard.maxX
-            #expect(abs(openRightDist - 8.0) <= 0.01, "\(textSize) Peek Open right=\(openRightDist)")
-            #expect(abs(openInCard.minY - 8.0) <= 0.01, "\(textSize) Peek Open top=\(openInCard.minY)")
+            #expect(abs(openRightDist - 14.0) <= 0.01, "\(textSize) Peek Open right=\(openRightDist)")
+            #expect(abs(openInCard.midY - 26.0) <= 0.01, "\(textSize) Peek Open midY=\(openInCard.midY)")
 
             // 1D / 5D / 1M / 1Y row height matches Overview / Book / News / Details (28 pt) with 2 pt air on all sides.
             let tabsTrack = header.tabBarBody.frame
@@ -391,13 +391,13 @@ struct PeekFloatingGlassAndCloseTests {
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(PeekHeaderAndTabsView.self)))
 
-            // 2. Order Window (form + review): 56 pt head -> 24 pt circle at (16, 16), midY = 28.
+            // 2. Order Window (form + review): 52 pt head -> 14 pt circle at (19, 19), midY = 26.
             await user.press("b")
             #expect(await user.nowSees("Buy NVDA"))
             let orderCtrl = user.controller.orderWindowSheetController
             let orderOverlay = orderCtrl.view
             let orderCardMinX = orderCtrl.leftColumnView.frame.minX
-            let orderCardMinY = orderCtrl.leftColumnView.frame.minY - 56.0
+            let orderCardMinY = orderCtrl.leftColumnView.frame.minY - KeelPanelCloseButton.headHeight
             let orderClose = try #require(
                 user.sight.views(of: KeelPanelCloseButton.self, in: orderOverlay).first as? KeelPanelCloseButton
             )
@@ -405,7 +405,7 @@ struct PeekFloatingGlassAndCloseTests {
             let orderLeft = orderCloseDisc.minX - orderCardMinX
             let orderTop = orderCloseDisc.minY - orderCardMinY
             #expect(abs(orderLeft - orderTop) <= 0.01, "\(textSize) Order Window left=\(orderLeft) top=\(orderTop)")
-            #expect(abs(orderTop - 16.0) <= 0.01, "\(textSize) Order Window top=\(orderTop) (expected 16 in 56 pt head)")
+            #expect(abs(orderTop - 19.0) <= 0.01, "\(textSize) Order Window top=\(orderTop) (expected 19 in 52 pt head)")
             #expect(containsGlassEffectView(orderClose), "\(textSize) Order Window close button must use real Liquid Glass")
 
             // Enter Review and confirm equal distances hold in Review too.
@@ -419,7 +419,7 @@ struct PeekFloatingGlassAndCloseTests {
             await user.press(.escape)
             #expect(await user.nowMisses("Buy NVDA"))
 
-            // 3. Make Card: 56 pt head -> 24 pt circle at (16, 16), midY = 28.
+            // 3. Make Card: 52 pt head -> 14 pt circle at (19, 19), midY = 26.
             try await user.rightClick(.row("NVDA", in: PortfolioTableView.self))
             try await user.click(.row("Make Card\u{2026}"))
             #expect(await user.nowSees(.kind(MakeCardSheet.self)))
@@ -428,11 +428,25 @@ struct PeekFloatingGlassAndCloseTests {
             let cardCloseDisc = cardClose.convert(cardClose.discFrame, to: cardSheet.body)
             #expect(abs(cardCloseDisc.minX - cardCloseDisc.minY) <= 0.01,
                     "\(textSize) Make Card left=\(cardCloseDisc.minX) top=\(cardCloseDisc.minY)")
-            #expect(abs(cardCloseDisc.minY - 16.0) <= 0.01,
-                    "\(textSize) Make Card top=\(cardCloseDisc.minY) (expected 16 in 56 pt head)")
+            #expect(abs(cardCloseDisc.minY - 19.0) <= 0.01,
+                    "\(textSize) Make Card top=\(cardCloseDisc.minY) (expected 19 in 52 pt head)")
             #expect(containsGlassEffectView(cardClose), "\(textSize) Make Card close button must use real Liquid Glass")
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(MakeCardSheet.self)))
+
+            // 4. New Alert: 52 pt head -> 14 pt circle at (19, 19), midY = 26.
+            user.store.openAlertWindow(.symbol("NVDA"))
+            #expect(await user.nowSees(.kind(AlertWindowBodyView.self)))
+            let alertBody = user.controller.alertWindowSheetController.bodyView
+            let alertClose = alertBody.closeButton
+            let alertCloseDisc = alertClose.convert(alertClose.discFrame, to: alertBody)
+            #expect(abs(alertCloseDisc.minX - alertCloseDisc.minY) <= 0.01,
+                    "\(textSize) New Alert left=\(alertCloseDisc.minX) top=\(alertCloseDisc.minY)")
+            #expect(abs(alertCloseDisc.minY - 19.0) <= 0.01,
+                    "\(textSize) New Alert top=\(alertCloseDisc.minY) (expected 19 in 52 pt head)")
+            #expect(containsGlassEffectView(alertClose), "\(textSize) New Alert close button must use real Liquid Glass")
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(AlertWindowBodyView.self)))
         }
     }
 
@@ -620,7 +634,7 @@ struct PeekFloatingGlassAndCloseTests {
         await store.shutdown()
     }
 
-    @Test("A144-2c: Order Window and Make Card heads render 24 pt round glass close at (16, 16) in dark and light",
+    @Test("A144-2c: Order Window and Make Card heads render 14 pt round glass close at (19, 19) in dark and light",
           arguments: [true, false])
     func sheetHeadsGlassCamera(dark: Bool) async throws {
         let clock = TestClock()
@@ -685,7 +699,7 @@ struct PeekFloatingGlassAndCloseTests {
             let peek = user.controller.peekContainerController
             let header = peek.headerAndTabsView
             let disc = header.closeButton.convert(header.closeButton.discFrame, to: peek.cardView)
-            #expect(abs(disc.minX - 8.0) <= 0.01 && abs(disc.minY - 8.0) <= 0.01)
+            #expect(abs(disc.minX - 19.0) <= 0.01 && abs(disc.minY - 19.0) <= 0.01)
             #expect(header.tabBarBody.frame.maxX < header.rangeBarBody.frame.minX,
                     "\(language) tabs and range bar overlap in narrow window")
             #expect(abs(header.tabBarBody.frame.height - 28.0) <= 0.01)

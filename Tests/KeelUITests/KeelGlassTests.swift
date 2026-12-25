@@ -482,7 +482,7 @@ struct KeelGlassTests {
         #expect(selected.count == 4)
     }
 
-    @Test("KeelSearchField uses glass only for toolbar or when usesGlass is set")
+    @Test("KeelSearchField stands on Liquid Glass in toolbar and content, and has no box of its own in panel")
     func searchFieldGlassScope() throws {
         let window = makeHiddenWindow()
         defer { window.contentView = nil }
@@ -490,21 +490,21 @@ struct KeelGlassTests {
 
         let toolbarField = KeelSearchField(placeholder: "Search", surfaceStyle: .toolbar)
         let contentField = KeelSearchField(placeholder: "Filter", surfaceStyle: .content)
-        let flatField = KeelSearchField(placeholder: "History", surfaceStyle: .flat)
         let panelField = KeelSearchField(placeholder: "Search", surfaceStyle: .panel)
 
-        for (index, field) in [toolbarField, contentField, flatField, panelField].enumerated() {
-            field.frame = CGRect(x: 10, y: CGFloat(index) * 30, width: 180, height: 28)
+        for (index, field) in [toolbarField, contentField, panelField].enumerated() {
+            field.frame = CGRect(x: 10, y: CGFloat(index) * 38, width: 180, height: field.intrinsicContentSize.height)
             host.addSubview(field)
         }
         #expect(containsGlassEffectView(toolbarField))
-        #expect(!containsGlassEffectView(contentField))
-        #expect(!containsGlassEffectView(flatField))
-        #expect(!containsGlassEffectView(panelField))
-
-        // Enabling `usesGlass` (as Keyboard Shortcuts does) turns a content search field into glass; Reduce Transparency turns it plain.
-        contentField.usesGlass = true
         #expect(containsGlassEffectView(contentField))
+        #expect(!containsGlassEffectView(panelField))
+        #expect(toolbarField.glassBody?.isInteractive == false)
+        #expect(contentField.glassBody?.isInteractive == false)
+        toolbarField.onOpenPanel = {}
+        #expect(toolbarField.glassBody?.isInteractive == true)
+
+        // Reduce Transparency turns glass search fields plain.
         contentField.theme = KeelTheme(reduceTransparency: true)
         #expect(!containsGlassEffectView(contentField))
     }

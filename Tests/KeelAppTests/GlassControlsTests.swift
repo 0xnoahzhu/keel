@@ -213,7 +213,6 @@ struct GlassControlsTests {
             let shortcutsWindow = try #require(await user.opensWindow("settings.shortcuts"))
             await user.turns(to: shortcutsWindow)
             let shortcutsField = user.controller.shortcutsWindowController.searchField
-            #expect(shortcutsField.usesGlass)
             #expect(containsGlassEffectView(shortcutsField))
         }
     }

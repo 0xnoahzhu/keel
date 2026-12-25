@@ -222,6 +222,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         let field = KeelTextField(
             text: renamed.renameText ?? renamed.name,
             accessibilityLabel: renameLabel,
+            size: .small,
             theme: theme,
             onTextChanged: { [weak self] text in self?.onRenameText?(text) },
             onCommit: { [weak self] _ in self?.onCommitRename?() },
@@ -229,8 +230,6 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         )
         field.onLeave = { [weak self] _ in self?.onCommitRename?() }
         field.takesKeyboardInPlace()
-        // `drawTab` draws the capsule around it.
-        field.isBare = true
         renameField = field
         addSubview(field)
     }
@@ -269,9 +268,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
         super.layout()
         layoutGlassParts()
         guard let renameField, let index = tabs.firstIndex(where: \.isRenaming) else { return }
-        // The text is as large as in the tabs and stands clear of the round ends.
-        let capsule = renameFrame(ofTab: index), height = KeelControlSize.medium.height
-        renameField.frame = CGRect(x: capsule.minX + 4, y: capsule.midY - height * 0.5, width: capsule.width - 8, height: height)
+        renameField.frame = renameFrame(ofTab: index)
     }
 
     override func viewWillDraw() {
@@ -550,9 +547,6 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             KeelDrawing.fillRoundedRect(box, radius: pillRadius, color: theme.glassHover)
         }
         if tab.isRenaming {
-            let field = renameFrame(ofTab: index).insetBy(dx: -2, dy: -2)
-            KeelDrawing.fillRoundedRect(field, radius: field.height * 0.5, color: theme.tint)
-            KeelDrawing.fillRoundedRect(field.insetBy(dx: 2, dy: 2), radius: Self.renameSize.height * 0.5, color: theme.panel)
             return
         }
         let markRoom = tab.isPoppedOut ? Self.markSize + 4 : 0

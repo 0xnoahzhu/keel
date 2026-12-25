@@ -231,21 +231,25 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
         self.tabBar = KeelTabBar(tabs: [], style: .content, theme: theme)
         self.tabBar.keepsRoomForCounts = true
-        self.assetFilterSegment = KeelSegmentedControl(segments: [], visualStyle: .content, size: .small, fitsTitles: true, theme: theme)
+        self.assetFilterSegment = KeelSegmentedControl(segments: [], visualStyle: .content, size: .largeCapsule, fitsTitles: true, theme: theme)
+        self.assetFilterSegment.titleSize = 12
         self.symbolFilterChip = KeelChip(title: "", isSelected: true, showsRemoveButton: true, theme: theme)
+        self.symbolFilterChip.preferredHeight = KeelMetrics.controlHeightLarge
         self.replayTagView = KeelTagView(text: "", tone: .warning, theme: theme)
         self.columnsButton = KeelButton(
             title: localizer.string("portfolio.columnsEllipsis"),
             role: .standard,
-            size: .small,
+            size: .largeCapsule,
             theme: theme
         )
+        self.columnsButton.titleSize = 12
         self.cancelAllButton = KeelButton(
             title: localizer.string("portfolio.cancelAllEllipsis"),
             role: .destructive,
-            size: .small,
+            size: .largeCapsule,
             theme: theme
         )
+        self.cancelAllButton.titleSize = 12
 
         super.init(frame: .zero)
         setAccessibilityElement(true)
@@ -1197,8 +1201,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         let innerW = max(200, bounds.width - padX * 2)
         var y: CGFloat = 0
 
-        // 1. Tab & Filter Bar (`36 pt`)
+        // 1. Tab & Filter Bar (`36 pt`; wrapped rows step by `34 pt` so 28 pt glass controls keep a 6 pt gap)
         let barH: CGFloat = 36
+        let rowStep: CGFloat = 34
         // The row has 10 points of its own on both sides, 6 beside the docked panel (`.pf-bar`).
         let barInset: CGFloat = isDockedCompact ? 6 : 10
         let startX = padX + barInset
@@ -1235,7 +1240,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             }
             if isDockedCompact || roomForTools > 0, leftX > startX, leftX + s.width > rowEnd {
                 leftX = startX
-                rowY += barH - 6
+                rowY += rowStep
                 controlEnds.append(leftX)
             }
             control.frame = CGRect(x: leftX, y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
@@ -1250,7 +1255,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             var x = barEnd - s.width - (rowY == 0 ? roomForTools : 0)
             if leftX > x {
                 x = barEnd - s.width
-                rowY += barH - 6
+                rowY += rowStep
                 controlEnds.append(startX - 12)
             }
             replayTagView.frame = CGRect(x: max(startX, x), y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
@@ -1259,10 +1264,10 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         freeBarSpans = controlEnds.enumerated().map { row, end in
             let tagged = !replayTagView.isHidden && row == controlEnds.count - 1
             let last = tagged ? replayTagView.frame.minX - 8 : barEnd - (row == 0 ? roomForTools : 0)
-            return CGRect(x: end + 12, y: CGFloat(row) * (barH - 6), width: max(0, last - end - 12), height: barH)
+            return CGRect(x: end + 12, y: CGFloat(row) * rowStep, width: max(0, last - end - 12), height: barH)
         }
         if isDockedCompact, portfolioViewModel.isFrozen, frozenMark == nil {
-            rowY += barH - 6
+            rowY += rowStep
             freeBarSpans.append(CGRect(x: startX, y: rowY, width: max(0, bounds.width - startX * 2), height: barH))
         }
         y += rowY + barH

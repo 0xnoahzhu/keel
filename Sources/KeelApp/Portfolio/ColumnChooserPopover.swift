@@ -165,7 +165,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
     let reorderController: KeelReorderController
     private let resetButton: KeelButton
     private let doneButton: KeelButton
-    private let findField: KeelTextField
+    private let findField: KeelSearchField
     private let shownScrollView = KeelScrollView()
     private let shownListView: ShownColumnsDocumentView
     private let addableScrollView = KeelScrollView()
@@ -189,12 +189,13 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             size: .small,
             theme: theme
         )
-        self.findField = KeelTextField(
+        self.findField = KeelSearchField(
             placeholder: localizer.string("portfolio.columns.find"),
             accessibilityLabel: localizer.string("portfolio.columns.find"),
-            size: .small,
             theme: theme
         )
+        self.findField.textSize = 12
+        self.findField.cancelsAtOnce = true
         self.shownListView = ShownColumnsDocumentView(
             rows: viewModel.shownColumns,
             reorderController: reorderController,
@@ -231,7 +232,8 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
             self?.addableListView.moveMark(by: step)
             return true
         }
-        findField.onCommit = { [weak self] _ in self?.addableListView.addMarked() }
+        findField.onSubmit = { [weak self] _ in self?.addableListView.addMarked() }
+        findField.onCancel = { [weak self] in self?.onDone?() }
 
         shownListView.onHideColumn = { [weak self] col in
             self?.onHideColumn?(col)
@@ -310,8 +312,8 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
         let rightX = colW + gap * 2
         let rightW = max(80, w - rightX)
-        findField.frame = CGRect(x: rightX, y: colsTop, width: rightW, height: KeelMetrics.controlHeightSmall)
-        let listTop = findField.frame.maxY + 4
+        findField.frame = CGRect(x: rightX, y: colsTop, width: rightW, height: findField.intrinsicContentSize.height)
+        let listTop = findField.frame.maxY + 6
         addableScrollView.frame = CGRect(x: rightX, y: listTop, width: rightW, height: max(60, colsTop + colsH - listTop))
         addableScrollView.fitDocument { _ in addableListView.totalHeight }
 

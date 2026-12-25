@@ -59,6 +59,7 @@ extension NSColor {
 @MainActor
 final class EmbeddedTextInputField: NSTextField {
     var onEscapeKey: (() -> Void)?
+    var onFocusChanged: ((Bool) -> Void)?
 
     /// AppKit ends the editing and begins it anew, with all the text selected, when the look or the size of the field changes. The person
     /// has not left the field then, and goes on typing where they were.
@@ -76,7 +77,19 @@ final class EmbeddedTextInputField: NSTextField {
         isBegunAnew = false
     }
 
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChanged?(true) }
+        return ok
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        if !isBegunAnew { onFocusChanged?(false) }
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
         keepsEditing { super.setFrameSize(newSize) }
     }
 
@@ -107,8 +120,8 @@ final class EmbeddedTextInputField: NSTextField {
 }
 
 extension KeelControlSize {
-    /// Where the field of AppKit begins in its box, so that the text stands 6 (small) or 7 from the edge: the cell adds 2 of its own.
-    var fieldInset: CGFloat { self == .mini || self == .small ? 4 : 5 }
+    /// Where the field of AppKit begins in its capsule, so text keeps 9 pt (small) or 10 pt (medium+) of air at each end: the cell adds 2 pt of its own.
+    var fieldInset: CGFloat { self == .mini || self == .small ? 7 : 8 }
 }
 
 /// A view that draws what a picture for somebody else must not show, such as the address in the line of the connection (`A120`).
@@ -147,22 +160,25 @@ extension KeelTextField {
 
 // MARK: - Text Field With Error State (`field`, `field.err`, `field-err`)
 
-/// Bordered Graphite text input supporting an optional visible label and inline validation error message (`GLASS-KIT.md` §4.4, `A13` item 2).
+/// Liquid Glass text input supporting an optional visible label, inline validation error ring/message, and selected-row frosting (`GLASS-ALL.md` §1).
 public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
     var fieldForKeyboard: NSTextField { inputField }
+
+    /// Shared Liquid Glass surface and focus/error ring overlay behind the editable text field.
+    public let fieldGlass: KeelFieldGlassView
 
     public var text: String {
         get { inputField.stringValue }
         set {
             if inputField.stringValue != newValue {
                 inputField.stringValue = newValue
-                needsDisplay = true
             }
         }
     }
 
     public var placeholder: String {
         didSet {
+            guard placeholder != oldValue else { return }
             updateFieldStyling()
             if !hasOwnAccessibilityLabel { inputField.setSpokenName(placeholder) }
         }
@@ -170,6 +186,7 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
 
     public var labelText: String? {
         didSet {
+            guard labelText != oldValue else { return }
             invalidateIntrinsicContentSize()
             needsLayout = true
             needsDisplay = true
@@ -178,14 +195,20 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
 
     public var errorText: String? {
         didSet {
-            invalidateIntrinsicContentSize()
-            needsLayout = true
+            guard errorText != oldValue else { return }
+            let hadError = oldValue?.isEmpty == false
+            fieldGlass.hasError = hasError
+            if hadError != hasError {
+                invalidateIntrinsicContentSize()
+                needsLayout = true
+            }
             needsDisplay = true
         }
     }
 
     public var controlSize: KeelControlSize {
         didSet {
+            guard controlSize != oldValue else { return }
             updateFieldStyling()
             invalidateIntrinsicContentSize()
             needsLayout = true
@@ -194,19 +217,33 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     }
 
     public var textAlignment: NSTextAlignment {
-        didSet { updateFieldStyling() }
+        didSet {
+            guard textAlignment != oldValue else { return }
+            updateFieldStyling()
+        }
     }
 
     public var isEnabled: Bool {
         didSet {
+            guard isEnabled != oldValue else { return }
             inputField.apply(isEnabled: isEnabled)
-            needsDisplay = true
+            fieldGlass.isEnabled = isEnabled
+            updateFieldStyling()
+        }
+    }
+
+    /// `true` when this field sits on a chosen (blue) table row.
+    public var isOnSelectedRow: Bool = false {
+        didSet {
+            guard isOnSelectedRow != oldValue else { return }
+            fieldGlass.isOnSelectedRow = isOnSelectedRow
         }
     }
 
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
+            fieldGlass.theme = theme
             updateFieldStyling()
             needsDisplay = true
         }
@@ -215,14 +252,17 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     /// The size of the text where it is not that of the control: 12 in the questions of the lock screen.
     public var textSize: CGFloat? {
         didSet {
+            guard textSize != oldValue else { return }
             updateFieldStyling()
             needsLayout = true
         }
     }
 
-    /// Only the text, for a field that lies in something with a ground of its own, as the name of a set of charts does.
+    /// Only the text, for a field that lies in something with a ground of its own.
     public var isBare = false {
         didSet {
+            guard isBare != oldValue else { return }
+            fieldGlass.isHidden = isBare
             needsLayout = true
             needsDisplay = true
         }
@@ -270,7 +310,12 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         self.onTextChanged = onTextChanged
         self.onCommit = onCommit
         self.onCancel = onCancel
+        self.fieldGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, isEnabled: isEnabled, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        fieldGlass.hasError = errorText?.isEmpty == false
+        addSubview(fieldGlass)
         configureInputField(initialText: text, accessibilityLabel: accessibilityLabel)
     }
 
@@ -284,6 +329,10 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     public var hasError: Bool {
         if let errorText, !errorText.isEmpty { return true }
         return false
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        NSAccessibility.unignoredChildren(from: [inputField])
     }
 
     /// VoiceOver lands in the editable field inside, so the name belongs there.
@@ -313,19 +362,23 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         inputField.onEscapeKey = { [weak self] in
             Task { @MainActor in self?.onCancel?() }
         }
+        inputField.onFocusChanged = { [weak self] focused in
+            self?.fieldGlass.isFocused = focused
+        }
         addSubview(inputField)
         updateFieldStyling()
     }
 
     private func updateFieldStyling() {
         let font = KeelTypography.systemFont(ofSize: textSize ?? controlSize.fontSize, weight: .regular)
+        let disabledInk = theme.faint.faded(by: 0.6)
         inputField.keepsEditing {
             inputField.applyLook(
                 font: font,
-                color: isEnabled ? theme.text : theme.text.faded(by: 0.4),
+                color: isEnabled ? theme.glassInk : disabledInk,
                 alignment: textAlignment,
                 placeholder: placeholder,
-                placeholderColor: theme.glassSecondaryInk
+                placeholderColor: isEnabled ? theme.glassSecondaryInk : disabledInk
             )
         }
     }
@@ -356,25 +409,40 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     override public func layout() {
         super.layout()
         let box = fieldBoxRect
+        let valid = !box.isNull && box.width > 0 && box.height > 0
+        let glassFrame = valid ? box : .zero
+        if fieldGlass.frame != glassFrame { fieldGlass.frame = glassFrame }
+        let inset = isBare ? 0 : controlSize.fieldInset
         let textHeight = ceil((textSize ?? controlSize.fontSize) + 4)
-        inputField.frame = CGRect(
-            x: box.minX + (isBare ? 0 : controlSize.fieldInset),
+        let nextInputFrame = CGRect(
+            x: box.minX + inset,
             y: box.minY + (box.height - textHeight) * 0.5,
-            width: max(0, box.width - (isBare ? 0 : controlSize.fieldInset * 2)),
+            width: max(0, box.width - inset * 2),
             height: textHeight
         )
+        if inputField.frame != nextInputFrame { inputField.frame = nextInputFrame }
+    }
+
+    override public func mouseEntered(with event: NSEvent) {
+        if isEnabled, !isBare { fieldGlass.isHovered = true }
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        fieldGlass.isHovered = false
     }
 
     /// The whole box takes the click, not only the line of text in it.
     override public func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         let isInBox = fieldBoxRect.contains(convert(point, from: superview))
-        return hit === self && isEnabled && isInBox ? inputField : hit
+        let isBackgroundHit = hit === self || hit.isDescendant(of: fieldGlass)
+        return isBackgroundHit && isEnabled && isInBox ? inputField : hit
     }
 
     override public func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         isLeavingWindow = newWindow == nil
+        if newWindow == nil { fieldGlass.isFocused = false }
     }
 
     public func controlTextDidChange(_ obj: Notification) {
@@ -382,7 +450,7 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
     }
 
     public func controlTextDidEndEditing(_ obj: Notification) {
-        needsDisplay = true
+        if !inputField.isBegunAnew { fieldGlass.isFocused = false }
         guard !isLeavingWindow, !isBeingCancelled, !inputField.isBegunAnew, let window, KeelKeyboard.of(window).wasLeft(self) else { return }
         onLeave?(inputField.stringValue)
     }
@@ -430,15 +498,8 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         }
 
         guard !isBare else { return }
-        let box = fieldBoxRect
-        let radius = controlSize.cornerRadius
-        KeelDrawing.drawField(box, radius: radius, hasError: hasError, isEnabled: isEnabled, theme: theme)
-
-        if let editor = inputField.currentEditor(), window?.firstResponder === editor {
-            KeelDrawing.drawFocusRing(box, radius: radius, color: theme.focusRing)
-        }
-
         if let errorText, !errorText.isEmpty {
+            let box = fieldBoxRect
             let errRect = CGRect(x: 0, y: box.maxY + 4, width: bounds.width, height: 14)
             KeelTypography.drawSingleLine(
                 errorText,
@@ -453,21 +514,24 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
 
 // MARK: - Number Field With Stepper & Error State (`field.num` + `stepper`)
 
-/// Right-aligned tabular-numeral field with adjacent `−` / `+` stepper buttons and inline error state (`MACOS27-MEASURED.md` §5, `ticket-stock-limit-bracket-dark.png`, `A13` item 2).
+/// Right-aligned Liquid Glass tabular-numeral field with adjacent `−` / `+` glass stepper capsule and inline error state (`GLASS-ALL.md` §1).
 public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
     var fieldForKeyboard: NSTextField { inputField }
 
+    /// Shared Liquid Glass surface and focus/error ring overlay behind the numeric input.
+    public let fieldGlass: KeelFieldGlassView
+
     public var value: Double? {
         didSet {
+            guard value != oldValue else { return }
             syncFieldFromValue()
-            needsDisplay = true
         }
     }
 
     public var decimals: Int {
         didSet {
+            guard decimals != oldValue else { return }
             syncFieldFromValue()
-            needsDisplay = true
         }
     }
 
@@ -477,14 +541,20 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     public var errorText: String? {
         didSet {
-            invalidateIntrinsicContentSize()
-            needsLayout = true
+            guard errorText != oldValue else { return }
+            let hadError = oldValue?.isEmpty == false
+            fieldGlass.hasError = hasError
+            if hadError != hasError {
+                invalidateIntrinsicContentSize()
+                needsLayout = true
+            }
             needsDisplay = true
         }
     }
 
     public var placeholder: String {
         didSet {
+            guard placeholder != oldValue else { return }
             updateStyling()
             if !hasOwnAccessibilityLabel { inputField.setSpokenName(placeholder) }
         }
@@ -492,6 +562,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     public var controlSize: KeelControlSize {
         didSet {
+            guard controlSize != oldValue else { return }
             updateStyling()
             invalidateIntrinsicContentSize()
             needsLayout = true
@@ -503,14 +574,24 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         didSet {
             guard isEnabled != oldValue else { return }
             inputField.apply(isEnabled: isEnabled)
+            fieldGlass.isEnabled = isEnabled
+            updateStyling()
             updateStepperGlass()
-            needsDisplay = true
+        }
+    }
+
+    /// `true` when this field sits on a chosen (blue) table row.
+    public var isOnSelectedRow: Bool = false {
+        didSet {
+            guard isOnSelectedRow != oldValue else { return }
+            fieldGlass.isOnSelectedRow = isOnSelectedRow
         }
     }
 
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
+            fieldGlass.theme = theme
             updateStyling()
             updateStepperGlass()
             needsDisplay = true
@@ -550,9 +631,13 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         self.isEnabled = isEnabled
         self.theme = theme
         self.onValueChanged = onValueChanged
+        self.fieldGlass = KeelFieldGlassView(cornerRadius: nil, isInteractive: false, isEnabled: isEnabled, theme: theme)
         self.stepperGlass = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
         wantsLayer = true
+        clipsToBounds = false
+        fieldGlass.hasError = errorText?.isEmpty == false
+        addSubview(fieldGlass)
         stepperGlass.onDraw = { [weak self] rect in self?.drawStepperOnGlass(in: rect) }
         addSubview(stepperGlass)
         setupField(accessibilityLabel: accessibilityLabel)
@@ -601,29 +686,32 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
             self?.syncFieldFromValue()
             Task { @MainActor in self?.onCancel?() }
         }
+        inputField.onFocusChanged = { [weak self] focused in
+            self?.fieldGlass.isFocused = focused
+        }
         addSubview(inputField)
         updateStyling()
     }
 
     private func updateStyling() {
         let font = KeelTypography.systemFont(ofSize: controlSize.fontSize, tabularDigits: true)
+        let disabledInk = theme.faint.faded(by: 0.6)
         inputField.keepsEditing {
             inputField.applyLook(
                 font: font,
-                color: isEnabled ? theme.text : theme.text.faded(by: 0.4),
+                color: isEnabled ? theme.glassInk : disabledInk,
                 alignment: .right,
                 placeholder: placeholder,
-                placeholderColor: theme.glassSecondaryInk
+                placeholderColor: isEnabled ? theme.glassSecondaryInk : disabledInk
             )
         }
     }
 
     private func syncFieldFromValue() {
-        guard let value else {
-            inputField.stringValue = ""
-            return
+        let next = value.map { KeelFormat.decimal($0, decimals: decimals) } ?? ""
+        if inputField.stringValue != next {
+            inputField.stringValue = next
         }
-        inputField.stringValue = KeelFormat.decimal(value, decimals: decimals)
     }
 
     /// Steps the numeric value by `direction` (`+1` or `-1`), multiplying by `10` when `largeStep` (`Shift`) is true (`keel-ui.js` `KU.step`).
@@ -697,7 +785,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     }
 
     private var stepperCapsuleRect: CGRect {
-        CGRect(x: inputBoxRect.maxX + stepperGap, y: inputBoxRect.midY - 10, width: stepperWidth, height: 20)
+        CGRect(x: inputBoxRect.maxX + stepperGap, y: inputBoxRect.minY, width: stepperWidth, height: inputBoxRect.height)
     }
 
     private var minusButtonRect: CGRect {
@@ -748,16 +836,33 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     override public func layout() {
         super.layout()
         let box = inputBoxRect
+        let valid = !bounds.isNull && bounds.width > 0 && bounds.height > 0
+        let glassFrame = (valid && !box.isNull && box.width > 0 && box.height > 0) ? box : .zero
+        if fieldGlass.frame != glassFrame { fieldGlass.frame = glassFrame }
         let textHeight = ceil(controlSize.fontSize + 4)
-        inputField.frame = CGRect(
+        let nextInputFrame = CGRect(
             x: box.minX + controlSize.fieldInset,
             y: box.minY + (box.height - textHeight) * 0.5,
             width: max(0, box.width - controlSize.fieldInset * 2),
             height: textHeight
         )
+        if inputField.frame != nextInputFrame { inputField.frame = nextInputFrame }
         let cap = stepperCapsuleRect
-        let stepperFrame = (!bounds.isNull && bounds.width > 0 && bounds.height > 0) ? cap : .zero
+        let stepperFrame = valid ? cap : .zero
         if stepperGlass.frame != stepperFrame { stepperGlass.frame = stepperFrame }
+    }
+
+    override public func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { fieldGlass.isFocused = false }
+    }
+
+    override public func mouseEntered(with event: NSEvent) {
+        if isEnabled { fieldGlass.isHovered = true }
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        fieldGlass.isHovered = false
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -780,13 +885,14 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// The whole box takes the click, not only the line of text in it.
     override public func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        return hit === self && isEnabled && inputBoxRect.contains(convert(point, from: superview)) ? inputField : hit
+        let isBackgroundHit = hit === self || hit.isDescendant(of: fieldGlass)
+        return isBackgroundHit && isEnabled && inputBoxRect.contains(convert(point, from: superview)) ? inputField : hit
     }
 
     public func controlTextDidEndEditing(_ obj: Notification) {
+        if !inputField.isBegunAnew { fieldGlass.isFocused = false }
         guard !inputField.isBegunAnew else { return }
         _ = commitCurrentText()
-        needsDisplay = true
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -809,16 +915,8 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        let box = inputBoxRect
-        let radius = controlSize.cornerRadius
-
-        KeelDrawing.drawField(box, radius: radius, hasError: hasError, isEnabled: isEnabled, theme: theme)
-
-        if let editor = inputField.currentEditor(), window?.firstResponder === editor {
-            KeelDrawing.drawFocusRing(box, radius: radius, color: theme.focusRing)
-        }
-
         if let errorText, !errorText.isEmpty {
+            let box = inputBoxRect
             let errRect = CGRect(x: 0, y: box.maxY + 4, width: bounds.width, height: 14)
             KeelTypography.drawSingleLine(
                 errorText,
@@ -833,24 +931,37 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
 // MARK: - Search Field (`field.search` & `tb-search`)
 
-/// Capsule search input for the toolbar, sidebar, or content surface (`MACOS27-MEASURED.md` §2 & §3, `shell-portfolio-dark.png`).
+/// Capsule Liquid Glass search input for the toolbar, sidebar, or content surface (`GLASS-ALL.md` §1).
 public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
     var fieldForKeyboard: NSTextField { inputField }
 
     public enum SurfaceStyle: Sendable, Hashable {
         case content
-        case sidebar
-        /// Flat, in the toolbar (A60).
         case toolbar
         /// The same field without a ground of its own: the first line of the panel that opens on it.
         case panel
-        /// A small flat field like the others of a page (`.field.sm`), as the search of History is.
-        case flat
     }
+
+    /// Shared Liquid Glass field body (`nil` only for `.panel`, which lies on the glass of its search palette).
+    public private(set) var fieldGlass: KeelFieldGlassView?
+
+    /// Underlying `KeelGlassBody` of `fieldGlass`.
+    var glassBody: KeelGlassBody? { fieldGlass?.glassBody }
 
     /// In a sheet with small controls the words are small too; the capsule keeps its height.
     public var hasSmallText = false {
         didSet {
+            guard hasSmallText != oldValue else { return }
+            updateStyling()
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    /// Optional explicit font size (for example, 12 pt in 28 pt page bars and popovers).
+    public var textSize: CGFloat? {
+        didSet {
+            guard textSize != oldValue else { return }
             updateStyling()
             needsLayout = true
             needsDisplay = true
@@ -860,6 +971,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// Off where the field stands alone in a small popover: Esc closes that.
     public var offersToClear = true {
         didSet {
+            guard offersToClear != oldValue else { return }
+            lastShowsCross = showsCross
             needsLayout = true
             needsDisplay = true
         }
@@ -868,18 +981,19 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var text: String {
         get { inputField.stringValue }
         set {
-            if inputField.stringValue != newValue {
-                inputField.stringValue = newValue
-                // The cross needs its room at the end, or the field takes its click.
-                needsLayout = true
-                needsDisplay = true
-            }
+            guard inputField.stringValue != newValue else { return }
+            let hadCross = showsCross
+            let wasEmpty = inputField.stringValue.isEmpty
+            inputField.stringValue = newValue
+            syncTextChrome(hadCross: hadCross, wasEmpty: wasEmpty)
         }
     }
 
     public var placeholder: String {
         didSet {
+            guard placeholder != oldValue else { return }
             updateStyling()
+            if inputField.stringValue.isEmpty { needsDisplay = true }
             guard !hasOwnAccessibilityLabel else { return }
             inputField.setSpokenName(placeholder)
             if onOpenPanel != nil { super.setAccessibilityLabel(placeholder) }
@@ -889,16 +1003,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// Optional trailing key-cap hint shown while the field is empty (e.g. `"⌘K"` in the toolbar search field).
     public var shortcutHint: String? {
         didSet {
-            needsLayout = true
-            needsDisplay = true
-        }
-    }
-
-    /// Glass capsule backing when set (used by the title row of Keyboard Shortcuts; `.toolbar` always uses glass).
-    public var usesGlass = false {
-        didSet {
-            guard usesGlass != oldValue else { return }
-            syncGlassHierarchy()
+            guard shortcutHint != oldValue else { return }
             needsLayout = true
             needsDisplay = true
         }
@@ -906,6 +1011,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     public var surfaceStyle: SurfaceStyle {
         didSet {
+            guard surfaceStyle != oldValue else { return }
             invalidateIntrinsicContentSize()
             syncGlassHierarchy()
             updateStyling()
@@ -916,16 +1022,26 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     public var isEnabled: Bool {
         didSet {
+            guard isEnabled != oldValue else { return }
             inputField.apply(isEnabled: isEnabled && onOpenPanel == nil)
-            updateGlassBody()
+            fieldGlass?.isEnabled = isEnabled
+            updateStyling()
             needsDisplay = true
+        }
+    }
+
+    /// `true` when this field sits on a chosen (blue) table row.
+    public var isOnSelectedRow: Bool = false {
+        didSet {
+            guard isOnSelectedRow != oldValue else { return }
+            fieldGlass?.isOnSelectedRow = isOnSelectedRow
         }
     }
 
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
-            updateGlassBody()
+            fieldGlass?.theme = theme
             updateStyling()
             needsDisplay = true
         }
@@ -934,6 +1050,8 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var onTextChanged: ((String) -> Void)?
     public var onSubmit: ((String) -> Void)?
     public var onCancel: (() -> Void)?
+    /// Fired when editing ends because focus left the field (`KeelKeyboard.wasLeft`), not on cancel or window teardown.
+    public var onLeave: ((String) -> Void)?
     /// Up (-1) or Down (1), for the list of results below the field; false leaves the key to the field.
     public var onMoveInResults: ((Int) -> Bool)?
     /// The field only shows where to search: a click, Return or Space opens the panel that has the real field, and nothing is typed here.
@@ -944,20 +1062,20 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             setAccessibilityElement(onOpenPanel != nil)
             setAccessibilityRole(.button)
             super.setAccessibilityLabel(inputField.accessibilityLabel())
-            updateGlassBody()
+            fieldGlass?.isInteractive = onOpenPanel != nil
+            syncFocusState()
             updateStyling()
         }
     }
 
     private let inputField = EmbeddedTextInputField()
-    private var glassBody: KeelGlassBody?
-    private var focusOverlay: KeelPaintView?
     private var hasOwnAccessibilityLabel = false
-    private var isHovered = false
-    private var hoverArea: NSTrackingArea?
+    private var isLeavingWindow = false
+    private var isBeingCancelled = false
+    private var lastShowsCross = false
+    private var lastWasEmpty = true
 
-    private static let focusPad: CGFloat = 6
-    private var hasGlass: Bool { surfaceStyle == .toolbar || usesGlass }
+    private var hasGlass: Bool { surfaceStyle != .panel }
 
     public init(
         text: String = "",
@@ -980,6 +1098,7 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         self.onSubmit = onSubmit
         self.onCancel = onCancel
         super.init(frame: .zero)
+        clipsToBounds = false
         configureField(initialText: text, accessibilityLabel: accessibilityLabel)
     }
 
@@ -995,23 +1114,21 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     private var fieldHeight: CGFloat {
         switch surfaceStyle {
         case .toolbar, .panel: return KeelMetrics.toolbarGroupHeight
-        case .sidebar, .content: return KeelMetrics.searchFieldSidebarHeight
-        case .flat: return KeelMetrics.controlHeightSmall
+        case .content: return KeelMetrics.searchFieldSidebarHeight
         }
     }
 
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: isInToolbar ? 440 : surfaceStyle == .flat ? 112 : 180, height: fieldHeight)
+        NSSize(width: isInToolbar ? 440 : 180, height: fieldHeight)
     }
 
-    private var textSize: CGFloat { surfaceStyle == .flat || hasSmallText ? 11 : 13 }
+    private var resolvedTextSize: CGFloat { textSize ?? (hasSmallText ? 11 : 13) }
 
     /// The icon in its box, and where the words begin.
     private var iconLook: (x: CGFloat, box: CGFloat, textX: CGFloat) {
         switch surfaceStyle {
         case .toolbar, .panel: (9, 17, 31.5)
-        case .sidebar, .content: (9, 16, 31)
-        case .flat: (6, 13, 24)
+        case .content: (9, 16, 31)
         }
     }
 
@@ -1040,12 +1157,12 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         inputField.onEscapeKey = { [weak self] in
             self?.clearOrCancel()
         }
-        addSubview(inputField)
-        KeelPressEnd.watch(self) { [weak self] clearHover in
-            guard let self, clearHover, self.isHovered else { return }
-            self.isHovered = false
-            self.needsDisplay = true
+        inputField.onFocusChanged = { [weak self] _ in
+            self?.syncFocusState()
         }
+        addSubview(inputField)
+        lastShowsCross = showsCross
+        lastWasEmpty = inputField.stringValue.isEmpty
         syncGlassHierarchy()
         updateStyling()
     }
@@ -1053,60 +1170,60 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     override public var needsDisplay: Bool {
         willSet {
             guard newValue else { return }
-            glassBody?.needsDisplay = true
-            focusOverlay?.needsDisplay = true
+            fieldGlass?.glassBody.needsDisplay = true
         }
     }
 
     override public func accessibilityChildren() -> [Any]? {
-        onOpenPanel != nil ? [] : super.accessibilityChildren()
+        onOpenPanel != nil ? [] : NSAccessibility.unignoredChildren(from: [inputField])
     }
 
     override public func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
-        if ok { focusOverlay?.needsDisplay = true; needsDisplay = true }
+        if ok { syncFocusState() }
         return ok
     }
 
     override public func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
-        if ok { focusOverlay?.needsDisplay = true; needsDisplay = true }
+        if ok { syncFocusState() }
         return ok
+    }
+
+    private func syncFocusState() {
+        fieldGlass?.isFocused = showsFocusRing
     }
 
     private func syncGlassHierarchy() {
         if !hasGlass {
-            glassBody?.removeFromSuperview()
-            focusOverlay?.removeFromSuperview()
-            glassBody = nil
-            focusOverlay = nil
+            fieldGlass?.removeFromSuperview()
+            fieldGlass = nil
             return
         }
         wantsLayer = true
-        if glassBody == nil {
-            let body = KeelGlassBody(cornerRadius: nil, isInteractive: onOpenPanel != nil, theme: theme)
-            body.onDraw = { [weak self] rect in self?.drawGlassChrome(in: rect) }
-            addSubview(body, positioned: .below, relativeTo: inputField)
-            glassBody = body
+        if fieldGlass == nil {
+            let fg = KeelFieldGlassView(
+                cornerRadius: nil,
+                isInteractive: onOpenPanel != nil,
+                isEnabled: isEnabled,
+                theme: theme
+            )
+            fg.isOnSelectedRow = isOnSelectedRow
+            fg.onDrawContent = { [weak self] rect in self?.drawForegroundParts(in: rect) }
+            addSubview(fg, positioned: .below, relativeTo: inputField)
+            fieldGlass = fg
         }
-        if focusOverlay == nil {
-            let overlay = KeelPaintView()
-            overlay.wantsLayer = true
-            overlay.onDraw = { [weak self] rect in self?.drawGlassFocusRing(in: rect) }
-            addSubview(overlay, positioned: .above, relativeTo: inputField)
-            focusOverlay = overlay
-        }
-        updateGlassBody()
+        fieldGlass?.theme = theme
+        fieldGlass?.isEnabled = isEnabled
+        fieldGlass?.isInteractive = onOpenPanel != nil
+        fieldGlass?.isOnSelectedRow = isOnSelectedRow
+        syncFocusState()
     }
 
-    private func updateGlassBody() {
-        guard let glassBody else { return }
-        glassBody.theme = theme
-        glassBody.isUsable = isEnabled
-        glassBody.isInteractive = onOpenPanel != nil
-        glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
-        glassBody.needsDisplay = true
-        focusOverlay?.needsDisplay = true
+    override public func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        isLeavingWindow = newWindow == nil
+        if newWindow == nil { fieldGlass?.isFocused = false }
     }
 
     /// Esc closes the popover the field stands in, also when something has been typed. Elsewhere it empties the field first.
@@ -1114,25 +1231,48 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     public func clearOrCancel() {
         if !cancelsAtOnce, !inputField.stringValue.isEmpty {
+            let hadCross = showsCross
+            let wasEmpty = inputField.stringValue.isEmpty
             inputField.stringValue = ""
             onTextChanged?("")
-            needsDisplay = true
+            syncTextChrome(hadCross: hadCross, wasEmpty: wasEmpty)
         } else {
-            Task { @MainActor in onCancel?() }
+            isBeingCancelled = true
+            Task { @MainActor [weak self] in
+                self?.onCancel?()
+                self?.isBeingCancelled = false
+            }
+        }
+    }
+
+    private func syncTextChrome(hadCross: Bool, wasEmpty: Bool) {
+        let nowCross = showsCross
+        let nowEmpty = inputField.stringValue.isEmpty
+        lastShowsCross = nowCross
+        lastWasEmpty = nowEmpty
+        if hadCross != nowCross {
+            layoutInputField()
+        }
+        if hadCross != nowCross || wasEmpty != nowEmpty {
+            if hasGlass {
+                fieldGlass?.glassBody.needsDisplay = true
+            } else {
+                needsDisplay = true
+            }
         }
     }
 
     private func updateStyling() {
-        let font = KeelTypography.systemFont(ofSize: textSize, weight: isInToolbar ? .medium : .regular)
+        let font = KeelTypography.systemFont(ofSize: resolvedTextSize, weight: isInToolbar ? .medium : .regular)
+        let disabledInk = theme.faint.faded(by: 0.6)
         inputField.setAccessibilityPlaceholderValue(placeholder)
-        needsDisplay = true
         inputField.keepsEditing {
             inputField.applyLook(
                 font: font,
-                color: isInToolbar ? theme.glassInk : theme.text,
+                color: isEnabled ? theme.glassInk : disabledInk,
                 alignment: .left,
                 placeholder: "",
-                placeholderColor: theme.glassSecondaryInk
+                placeholderColor: isEnabled ? theme.glassSecondaryInk : disabledInk
             )
         }
     }
@@ -1143,34 +1283,17 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         guard inputField.stringValue.isEmpty, (inputField.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
         KeelTypography.drawSingleLine(
             placeholder, in: inputField.frame.insetBy(dx: 2, dy: 0),
-            font: KeelTypography.systemFont(ofSize: textSize, weight: surfaceStyle == .flat ? .regular : .medium),
-            color: theme.glassSecondaryInk, alignment: .left
+            font: KeelTypography.systemFont(ofSize: resolvedTextSize, weight: isInToolbar ? .medium : .regular),
+            color: isEnabled ? theme.glassSecondaryInk : theme.faint.faded(by: 0.6), alignment: .left
         )
-    }
-
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        hoverArea = nil
-        guard surfaceStyle == .toolbar else { return }
-        let area = KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        hoverArea = area
     }
 
     override public func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        needsDisplay = true
+        if isEnabled { fieldGlass?.isHovered = true }
     }
 
     override public func mouseExited(with event: NSEvent) {
-        isHovered = false
-        needsDisplay = true
+        fieldGlass?.isHovered = false
     }
 
     private var clearButtonRect: CGRect {
@@ -1190,39 +1313,41 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// The panel keeps its `esc` while something is typed, where other fields have the cross that empties them.
     var showsCross: Bool { surfaceStyle != .panel && offersToClear && !inputField.stringValue.isEmpty }
 
-    override public func layout() {
-        super.layout()
-        let valid = !bounds.isNull && bounds.width > 0 && bounds.height > 0
-        let bodyFrame = valid ? bounds : .zero
-        let focusFrame = valid ? bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad) : .zero
-        if let glassBody, glassBody.frame != bodyFrame { glassBody.frame = bodyFrame }
-        if let focusOverlay, focusOverlay.frame != focusFrame { focusOverlay.frame = focusFrame }
+    private func layoutInputField() {
         let leadPad = iconLook.textX - 2
         let trailPad: CGFloat = showsCross ? 34 : shortcutHintWidth.map { $0 + 14 } ?? 12
         // As high as a line of its text: the cell of AppKit writes at the top of a field that is higher.
-        let font = KeelTypography.systemFont(ofSize: textSize)
+        let font = KeelTypography.systemFont(ofSize: resolvedTextSize)
         let textH = ceil(font.ascender - font.descender + font.leading)
-        let x = leadPad
-        inputField.frame = CGRect(
-            x: x,
+        let nextFrame = CGRect(
+            x: leadPad,
             y: (bounds.height - textH) * 0.5,
             width: max(0, bounds.width - leadPad - trailPad),
             height: textH
         )
+        if inputField.frame != nextFrame { inputField.frame = nextFrame }
+    }
+
+    override public func layout() {
+        super.layout()
+        let valid = !bounds.isNull && bounds.width > 0 && bounds.height > 0
+        let bodyFrame = valid ? bounds : .zero
+        if let fieldGlass, fieldGlass.frame != bodyFrame { fieldGlass.frame = bodyFrame }
+        layoutInputField()
     }
 
     /// The whole capsule takes the click, but for the cross that empties it.
     override public func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         if onOpenPanel != nil {
-            if let glassBody {
-                return glassBody.hitTest(convert(point, from: superview)) ?? self
+            if let fieldGlass {
+                return fieldGlass.hitTest(convert(point, from: superview)) ?? self
             }
             return self
         }
         let isOnCross = showsCross
             && clearButtonRect.insetBy(dx: -3, dy: -3).contains(convert(point, from: superview))
-        let isBackgroundHit = hit === self || (glassBody.map { hit.isDescendant(of: $0) } ?? false)
+        let isBackgroundHit = hit === self || (fieldGlass.map { hit.isDescendant(of: $0) } ?? false)
         return isBackgroundHit && isEnabled && !isOnCross ? inputField : hit
     }
 
@@ -1252,27 +1377,29 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         }
         let pt = convert(event.locationInWindow, from: nil)
         if showsCross && clearButtonRect.insetBy(dx: -3, dy: -3).contains(pt) {
+            let hadCross = showsCross
+            let wasEmpty = inputField.stringValue.isEmpty
             inputField.stringValue = ""
             onTextChanged?("")
-            needsLayout = true
-            needsDisplay = true
+            syncTextChrome(hadCross: hadCross, wasEmpty: wasEmpty)
         }
     }
 
     public func controlTextDidBeginEditing(_ obj: Notification) {
-        focusOverlay?.needsDisplay = true
-        needsDisplay = true
+        syncFocusState()
     }
 
     public func controlTextDidEndEditing(_ obj: Notification) {
-        focusOverlay?.needsDisplay = true
-        needsDisplay = true
+        if !inputField.isBegunAnew { syncFocusState() }
+        guard !isLeavingWindow, !isBeingCancelled, !inputField.isBegunAnew, let window, KeelKeyboard.of(window).wasLeft(self) else { return }
+        onLeave?(inputField.stringValue)
     }
 
     public func controlTextDidChange(_ obj: Notification) {
+        let hadCross = lastShowsCross
+        let wasEmpty = lastWasEmpty
         onTextChanged?(inputField.stringValue)
-        needsLayout = true
-        needsDisplay = true
+        syncTextChrome(hadCross: hadCross, wasEmpty: wasEmpty)
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -1295,40 +1422,24 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         surfaceStyle != .panel && (window?.firstResponder === self || (inputField.currentEditor().map { window?.firstResponder === $0 } ?? false))
     }
 
-    private func drawGlassChrome(in rect: CGRect) {
-        guard rect.width > 0, rect.height > 0 else { return }
-        if isHovered, isEnabled, !theme.isWindowInactive, surfaceStyle == .toolbar {
-            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
-        }
-        drawForegroundParts(in: rect)
-    }
-
-    private func drawGlassFocusRing(in rect: CGRect) {
-        guard showsFocusRing else { return }
-        guard rect.width > Self.focusPad * 2, rect.height > Self.focusPad * 2 else { return }
-        let box = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
-        guard !box.isNull, box.width > 0, box.height > 0 else { return }
-        KeelDrawing.drawFocusRing(box, radius: box.height * 0.5, color: theme.focusRing)
-    }
-
     private func drawForegroundParts(in rect: CGRect) {
         drawPlaceholder()
 
+        let secondaryInk = isEnabled ? theme.glassSecondaryInk : theme.faint.faded(by: 0.6)
         let look = iconLook, iconSize = look.box
         let iconX = look.x
         let iconRect = CGRect(x: iconX, y: rect.midY - iconSize * 0.5, width: iconSize, height: iconSize)
-        let iconColor = theme.glassSecondaryInk
-        KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: iconSize * 0.85, color: iconColor)
+        KeelDrawing.drawSymbol(named: "magnifyingglass", in: iconRect, pointSize: iconSize * 0.85, color: secondaryInk)
 
         if showsCross {
             let clr = clearButtonRect
             KeelDrawing.fillRoundedRect(clr.insetBy(dx: 2, dy: 2), radius: 7, color: theme.controlSubtleFill)
-            KeelDrawing.drawCross(in: clr, radius: 2.8, lineWidth: 1.3, color: theme.muted)
+            KeelDrawing.drawCross(in: clr, radius: 2.8, lineWidth: 1.3, color: secondaryInk)
         } else if let shortcutHint, let w = shortcutHintWidth {
             let font = hintFont
             let x = rect.maxX - w - 8
             let hintRect = CGRect(x: x, y: rect.midY - 8, width: w, height: 16)
-            let hintColor = theme.isWindowInactive ? theme.glassSecondaryInk : theme.glassLabel
+            let hintColor = !isEnabled ? secondaryInk : (theme.isWindowInactive ? theme.glassSecondaryInk : theme.glassLabel)
             KeelTypography.drawSingleLine(shortcutHint, in: hintRect, font: font, color: hintColor, alignment: .center)
         }
     }
@@ -1337,28 +1448,6 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
         guard !hasGlass else { return }
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius = surfaceStyle == .flat ? KeelMetrics.controlRadiusSmall : rect.height * 0.5
-
-        switch surfaceStyle {
-        case .flat:
-            KeelDrawing.drawField(rect, radius: radius, isEnabled: isEnabled, theme: theme)
-        case .toolbar:
-            KeelDrawing.drawFlatWell(rect, theme: theme, isHovered: isHovered)
-        case .panel:
-            break
-        case .sidebar, .content:
-            // On a page or a sheet the field is lighter than the other controls, on a popover it is one of them.
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.isOnGlass ? theme.controlSubtleFill : theme.sidebarSearchFill)
-            KeelLayerCard.drawRims(rect, radius: radius, color: theme.fieldRim)
-        }
-        if !isInToolbar, surfaceStyle != .flat, let edge = theme.controlEdge {
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge)
-        }
-
-        if showsFocusRing {
-            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
-        }
-
         drawForegroundParts(in: rect)
     }
 }

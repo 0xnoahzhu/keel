@@ -2463,20 +2463,7 @@ private final class FormHoursRadioRowView: FormPressableRowView, KeelThemeable {
         let radioSize: CGFloat = 16
         let radioX: CGFloat = Self.padding
         let radioRect = CGRect(x: radioX, y: rect.midY - radioSize * 0.5, width: radioSize, height: radioSize)
-
-        NSGraphicsContext.saveGraphicsState()
-        // The dot and its ground fade together, so that the dot stays white.
-        let fading = isPressable ? nil : NSGraphicsContext.current?.cgContext
-        fading?.setAlpha(0.4)
-        fading?.beginTransparencyLayer(auxiliaryInfo: nil)
-        KeelDrawing.fillRoundedRect(radioRect, radius: radioSize * 0.5, color: row.isSelected ? theme.tint : theme.controlFill)
-        if row.isSelected {
-            KeelDrawing.fillRoundedRect(radioRect.insetBy(dx: 5, dy: 5), radius: 3, color: theme.onTint)
-        } else {
-            KeelDrawing.strokeRoundedRect(radioRect, radius: radioSize * 0.5, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.2))
-        }
-        fading?.endTransparencyLayer()
-        NSGraphicsContext.restoreGraphicsState()
+        KeelDrawing.drawGlassRadioCircle(in: radioRect, isSelected: row.isSelected, isEnabled: isPressable, theme: theme)
 
         var trailingReserved = Self.padding
         if showsMiniBar {

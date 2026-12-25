@@ -432,7 +432,7 @@ struct PeekPanelViewModelTests {
         store.floatPeek(to: PeekPanelPoint(x: 2_000.0, y: 900.0))
         let clampedFloat = await store.settledPeekPanel()
         #expect(clampedFloat.layout.panelRect.x == 912.0)
-        #expect(clampedFloat.layout.panelRect.y == 286.0)
+        #expect(clampedFloat.layout.panelRect.y == 272.0)
         #expect(await store.handlePeekKeyEvent(KeyInputEvent(key: .escape)) == true)
         #expect(store.overlays.isPeekOpen == false)
         #expect(await store.handlePeekKeyEvent(KeyInputEvent(key: .space)) == true)

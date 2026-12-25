@@ -365,7 +365,7 @@ private final class ModifyOrderBodyView: KeelFlippedView, KeelThemeable {
             // In a picture nobody has the keyboard: the ring stands for the field that gets it (`portfolio.js` line 326,
             // `portfolio-modify-popover-dark.png`). In a window the field with the keyboard draws it.
             if showsInitialPriceHighlight, window == nil || OffscreenRenderer.isRenderingOffscreen {
-                KeelDrawing.drawFocusRing(priceField.frame, radius: 6, color: theme.focusRing)
+                KeelDrawing.drawFocusRing(priceField.frame, radius: priceField.frame.height * 0.5, color: theme.focusRing)
             }
             y += rowHeight + Self.gap
         } else if let marketNote = viewModel.marketPriceOnlyNote {

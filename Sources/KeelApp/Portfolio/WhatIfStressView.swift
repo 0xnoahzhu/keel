@@ -27,7 +27,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             resetButton.theme = theme
             closeButton.theme = theme
             moveField.theme = theme
-            sliderView.trackFillColor = theme.tint
+            sliderView.theme = theme
             for btn in presetButtons { btn.theme = theme }
             wholeAccountButton.theme = theme
             plotCanvasView.theme = theme
@@ -47,7 +47,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
     private let resetButton: KeelButton
     private let closeButton: KeelButton
     private let moveField: KeelTextField
-    private let sliderView: NSSlider
+    private let sliderView: KeelSlider
     private var presetButtons: [KeelButton] = []
     private let wholeAccountButton: KeelButton
     private let plotCanvasView: WhatIfPlotCanvasView
@@ -88,10 +88,9 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             alignment: .right,
             theme: theme
         )
-        self.sliderView = NSSlider(value: viewModel.movePercent, minValue: -20, maxValue: 20, target: nil, action: nil)
+        self.sliderView = KeelSlider(value: viewModel.movePercent, minValue: -20, maxValue: 20, theme: theme)
         self.sliderView.neutralValue = 0
         self.sliderView.isContinuous = true
-        self.sliderView.trackFillColor = theme.tint
         self.sliderView.setAccessibilityLabel(localizer.string("portfolio.whatif.marketMove"))
         self.wholeAccountButton = KeelButton(
             title: localizer.string("portfolio.whatif.wholeAccount"),

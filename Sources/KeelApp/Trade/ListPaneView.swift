@@ -113,7 +113,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
     private var titleGlassState: TitleGlassState?
     private var titleRenameField: KeelTextField?
     private var activeRenameListId: String?
-    private var addSymbolField: KeelTextField?
+    private var addSymbolField: KeelSearchField?
     private var headerButtons: [WatchlistColumnHeaderButtonView] = []
     private let scrollView = KeelScrollView()
     private let rowsView: ListRowsContentView
@@ -609,7 +609,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
     }
 
     public func addFieldAnchorInRoot(_ rootView: NSView) -> CGRect {
-        let rect = addSymbolField?.frame ?? CGRect(x: 10, y: 10, width: max(120, bounds.width - 66), height: 20)
+        let rect = addSymbolField?.frame ?? CGRect(x: 10, y: 6, width: max(120, bounds.width - 66), height: 28)
         return convert(rect, to: rootView)
     }
 
@@ -805,18 +805,17 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
                         existing.text = store.watchlistUIState.addQuery
                     }
                 } else {
-                    let field = KeelTextField(
+                    let field = KeelSearchField(
                         text: store.watchlistUIState.addQuery,
                         placeholder: placeholder,
                         accessibilityLabel: placeholder,
-                        size: .small,
                         theme: theme,
                         onTextChanged: { [weak self] txt in
                             guard let self else { return }
                             let anchor = self.anchorRectInRoot(for: self.addSymbolField?.frame ?? self.titleButtonRect)
                             self.store.updateWatchlistAddQuery(txt, anchor: anchor)
                         },
-                        onCommit: { [weak self] _ in
+                        onSubmit: { [weak self] _ in
                             guard let self else { return }
                             if let onCommitInAddField = self.onCommitInAddField {
                                 onCommitInAddField()
@@ -829,6 +828,8 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
                             self?.applySyncedState()
                         }
                     )
+                    field.textSize = 12
+                    field.cancelsAtOnce = true
                     field.onLeave = { [weak self] _ in
                         Task { @MainActor in
                             self?.store.closeWatchlistAddSymbolField()
@@ -1413,7 +1414,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         heldOrderPill.text = store.localizer.string("watchlist.orderHeldOverlay")
         heldOrderPill.frame = CGRect(x: 10, y: max(60, bounds.height - 27), width: max(0, bounds.width - 20), height: 21)
 
-        for field in [titleRenameField, addSymbolField].compactMap(\.self) {
+        for field in ([titleRenameField, addSymbolField] as [NSView?]).compactMap(\.self) {
             let height = field.intrinsicContentSize.height
             field.frame = CGRect(x: 10, y: 20 - height * 0.5, width: max(40, buttonsMinX - 6 - 10), height: height)
         }

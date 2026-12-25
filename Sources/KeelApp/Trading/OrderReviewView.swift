@@ -1141,13 +1141,12 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
 
         if row.mustTick {
             let boxRect = CGRect(x: leadX, y: 6, width: 16, height: 16)
-            if row.isTicked {
-                KeelDrawing.fillRoundedRect(boxRect, radius: 5, color: theme.tint)
-                KeelDrawing.drawCheckmark(in: boxRect, lineWidth: 1.7, color: theme.onTint)
-            } else {
-                KeelDrawing.fillRoundedRect(boxRect, radius: 5, color: theme.controlFill)
-                KeelDrawing.strokeRoundedRect(boxRect, radius: 5, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.2))
-            }
+            KeelDrawing.drawGlassTickBox(
+                in: boxRect,
+                state: row.isTicked ? .on : .off,
+                isEnabled: true,
+                theme: theme
+            )
             if window?.firstResponder === self {
                 KeelDrawing.drawFocusRing(boxRect, radius: 5, color: theme.focusRing)
             }

@@ -177,13 +177,13 @@ internal enum PeekThemePalette {
 
 /// Renders the top three regions of the `520 pt` Peek panel (`PANEL.md` §2 regions 1–3, `panel-bar.html`,
 /// `panel-head.html`, `panel-tabs.html`):
-/// 1. `40 pt` Title Bar (the 24 pt round glass close button at 8/8, kind glyph, bold title + `· Kind`, `Open` button at 8/8, title-bar drag to float & double-click home `R2`).
+/// 1. `52 pt` Title Bar (the 14 pt round glass close button at 19/19, kind glyph 8 pt beside it, bold title + `· Kind`, `Open` button 14 pt from the right centered in 52, title-bar drag to float & double-click home `R2`).
 /// 2. `94 pt` Head (eyebrow, `26 pt` answer figure + word + capsule pill, kind sentence, and `.quote` / `.side` / `.none` right column).
 /// 3. `36 pt` Tab Row (`Overview / Book / News / Details` left tabs and `1D · 5D · 1M · 1Y` or `Payoff | Price` right glass row, both 28 pt high,
 ///    preserving exact positions across tab switches `R9`).
 @MainActor
 public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
-    public static let titleBarHeight: CGFloat = 40.0
+    public static let titleBarHeight: CGFloat = KeelPanelCloseButton.headHeight
     public static let headHeight: CGFloat = CGFloat(PeekPanelMetrics.headHeight)
     public static let tabRowHeight: CGFloat = CGFloat(PeekPanelMetrics.tabRowHeight)
 
@@ -318,7 +318,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     private var rangeLivePlace: KeelDropWay.Place?
 
     private static let rangeAir: CGFloat = 2
-    private static let titleBarEdgeInset: CGFloat = 8
+    private static let titleBarEdgeInset: CGFloat = 14
 
     private static func tabBarPlainFill(theme: KeelTheme) -> NSColor {
         // On light, `glassBar` already supplies the 6% dark well; on dark, `glassBar` is clear.
@@ -492,12 +492,17 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         return nil
     }
 
+    /// The kind glyph badge (`qp-glyph`, 22 × 22), 8 pt to the right of the round close circle.
+    var kindGlyphRect: CGRect {
+        CGRect(x: closeButtonRect.maxX + 8.0, y: (Self.titleBarHeight - 22.0) * 0.5, width: 22.0, height: 22.0)
+    }
+
     override public func accessibilityChildren() -> [Any]? {
         recomputeHitRects()
         let loc = localizer
         let inset = CGFloat(PeekPanelMetrics.contentInsetX)
         let width = max(0, bounds.width - 2 * inset)
-        let titleX = closeButtonRect.maxX + 42
+        let titleX = kindGlyphRect.maxX + 8.0
         let titleEnd = titleBar.hasOpenButton ? openButtonRect.minX - 10 : bounds.width - inset
         var parts: [PeekSpokenPart] = [
             .text(
@@ -615,21 +620,21 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         let insetX = CGFloat(PeekPanelMetrics.contentInsetX)
         let rightEdge = max(insetX + 80, bounds.width - insetX)
 
-        // 1. Title Bar (`y = 0..40`): round glass close at 8/8 and Open at 8/8 from top-right (`GLASS-ALL.md` rule 5)
-        let barInset = Self.titleBarEdgeInset
+        // 1. Title Bar (`y = 0..52`): 14 pt round glass close at 19/19, and Open 14 pt from the right centered in 52 (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
+        closeButton.placeInHead()
         closeButtonRect = CGRect(
-            x: barInset,
-            y: (Self.titleBarHeight - KeelPanelCloseButton.discSize) * 0.5,
+            x: KeelPanelCloseButton.edgeInset,
+            y: KeelPanelCloseButton.edgeInset,
             width: KeelPanelCloseButton.discSize,
             height: KeelPanelCloseButton.discSize
         )
-        closeButton.place(discLeft: closeButtonRect.minX, midY: closeButtonRect.midY)
 
         if titleBar.hasOpenButton {
             let openLabel = localizer.string("peek.bar.open")
             let openFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
             let openW = max(54.0, ceil(KeelTypography.measureSingleLine(openLabel, font: openFont).width + 24.0))
-            let barRightEdge = max(insetX + 80, bounds.width - barInset)
+            let openInset = Self.titleBarEdgeInset
+            let barRightEdge = max(insetX + 80, bounds.width - openInset)
             openButtonRect = CGRect(
                 x: barRightEdge - openW,
                 y: (Self.titleBarHeight - 24.0) * 0.5,
@@ -1130,13 +1135,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         theme.separator.setStroke()
         sep.stroke()
 
-        // 1. Kind glyph badge (`qp-glyph`, 22 × 22, radius 7), after the round close button
-        let glyphRect = CGRect(
-            x: closeButtonRect.maxX + 12.0,
-            y: (barH - 22.0) * 0.5,
-            width: 22.0,
-            height: 22.0
-        )
+        // 1. Kind glyph badge (`qp-glyph`, 22 × 22, radius 7), 8 pt after the round close circle
+        let glyphRect = kindGlyphRect
         let glyphColors = PeekThemePalette.glyphBadgeColors(for: titleBar.glyphTone, theme: theme)
         KeelDrawing.fillRoundedRect(glyphRect, radius: 7.0, color: glyphColors.fill)
         PeekThemePalette.drawIcon(

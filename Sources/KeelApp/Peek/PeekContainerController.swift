@@ -16,7 +16,7 @@ import KeelUI
 @MainActor
 public final class PeekContainerController: NSViewController {
     public static let dockedWidth: CGFloat = KeelMetrics.peekPanelWidth
-    /// The title bar grew from 38 to 40 pt for the 24 pt round glass close at 8/8 (`GLASS-ALL.md` rule 5); everything below keeps its distances.
+    /// Title bar height follows `KeelPanelCloseButton.headHeight` (52 pt), which `PeekPanelMetrics.titleBarHeight` shares (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
     private static let titleBarHeightGrowth: CGFloat = PeekHeaderAndTabsView.titleBarHeight - CGFloat(PeekPanelMetrics.titleBarHeight)
     public static let floatingHeight: CGFloat = CGFloat(PeekPanelMetrics.referenceHeightWithFoot) + titleBarHeightGrowth
 
@@ -169,7 +169,7 @@ public final class PeekContainerController: NSViewController {
         view = rootHostView
     }
 
-    /// Exact card height (`584 pt` with footer, `556 pt` without footer; invariant across all tabs of a kind per `PANEL.md` R9).
+    /// Exact card height (`596 pt` with footer, `568 pt` without footer; invariant across all tabs of a kind per `PANEL.md` R9).
     public var preferredPanelHeight: CGFloat {
         CGFloat(viewModel.panelHeight) + Self.titleBarHeightGrowth
     }

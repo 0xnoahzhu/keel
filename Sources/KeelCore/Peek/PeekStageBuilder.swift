@@ -169,21 +169,31 @@ public enum PeekTooltipAlignment: String, Sendable, Hashable, Codable {
     case trailing = "qp-tr"
 }
 
+/// Shared geometry for the round panel close button and the head strip that holds it
+/// (`design/docs/LIQUID-GLASS-RULES.md`, section 0: 14 pt glass circle at 19/19 in a 52 pt head).
+public enum KeelPanelHeadMetrics: Sendable {
+    public static let closeDiscSize: Double = 14.0
+    public static let closeEdgeInset: Double = 19.0
+    public static let headHeight: Double = closeEdgeInset * 2.0 + closeDiscSize
+}
+
 /// Exact coordinate & height constants of the 520 pt Peek panel (`PANEL.md` §2 & §W.4 `QP.G`).
 public enum PeekPanelMetrics: Sendable {
     public static let panelWidth: Double = 520.0
     public static let dockedGutter: Double = 14.0
     public static let contentInsetX: Double = 16.0
     public static let contentWidth: Double = 488.0
-    public static let titleBarHeight: Double = 38.0
+    public static let titleBarHeight: Double = KeelPanelHeadMetrics.headHeight
     public static let headHeight: Double = 94.0
     public static let tabRowHeight: Double = 36.0
     public static let bodyHeight: Double = 336.0
     public static let commandBarHeight: Double = 50.0
     public static let footHeight: Double = 28.0
-    public static let referenceHeightWithFoot: Double = 582.0
-    public static let referenceHeightWithoutFoot: Double = 554.0
-    public static let maxPanelHeight: Double = 600.0
+    public static let referenceHeightWithFoot: Double =
+        titleBarHeight + headHeight + tabRowHeight + bodyHeight + commandBarHeight + footHeight
+    public static let referenceHeightWithoutFoot: Double =
+        titleBarHeight + headHeight + tabRowHeight + bodyHeight + commandBarHeight
+    public static let maxPanelHeight: Double = referenceHeightWithFoot + 18.0
 
     // Answer-line pixel width budgets (`PANEL.md` §W.5)
     public static let answerWidthBudgetBesideQuote: Double = 368.0

@@ -1,21 +1,25 @@
 import AppKit
+import KeelCore
 
-/// Closes a panel or sheet inside the window: a 24 pt circle of Liquid Glass with a 9–10 pt cross (`GLASS-ALL.md` rule 5).
-/// Always visible, has no word and no help tag, keeps a 28 × 28 pt hit target, and like standard window buttons is no stop
-/// of Tab (Esc closes the panel too).
+/// Closes a panel or sheet inside the window: a 14 pt circle of Liquid Glass with a 7 pt cross (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
+/// Always visible, sits 19 pt from the left and top edges of a 52 pt head (matching macOS window buttons on a toolbar),
+/// has no word and no help tag, keeps a 28 × 28 pt hit target, and is no stop of Tab (Esc closes the panel too).
 public final class KeelPanelCloseButton: NSButton, KeelThemeable {
-    /// The glass circle that is seen, and the area that hears the click.
-    public static let discSize: CGFloat = 24
+    /// The glass circle that is seen, its distance from the panel's left and top edges, the head height, and the hit area.
+    public static let discSize: CGFloat = CGFloat(KeelPanelHeadMetrics.closeDiscSize)
+    public static let edgeInset: CGFloat = CGFloat(KeelPanelHeadMetrics.closeEdgeInset)
+    public static let headHeight: CGFloat = CGFloat(KeelPanelHeadMetrics.headHeight)
     public static let hitSize: CGFloat = 28
 
     /// The Liquid Glass circle centered inside the 28 × 28 hit target.
     let glassBody: KeelGlassBody
 
-    /// The frame of the visible 24 pt glass circle in this button's coordinates.
+    /// The frame of the visible 14 pt glass circle in this button's coordinates.
     public var discFrame: CGRect { glassBody.frame }
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             syncGlassBody()
             needsDisplay = true
         }
@@ -23,6 +27,7 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
 
     override public var isEnabled: Bool {
         didSet {
+            guard isEnabled != oldValue else { return }
             if !isEnabled { cancelPointerState(clearHover: true) }
             syncGlassBody()
             needsDisplay = true
@@ -114,7 +119,13 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
     /// Puts the glass circle with its left edge at `x` and its middle at `midY`; the 28 × 28 hit area stands around it.
     public func place(discLeft x: CGFloat, midY: CGFloat) {
         let side = Self.hitSize
-        frame = CGRect(x: x + Self.discSize / 2 - side / 2, y: midY - side / 2, width: side, height: side)
+        let next = CGRect(x: x + Self.discSize / 2 - side / 2, y: midY - side / 2, width: side, height: side)
+        if frame != next { frame = next }
+    }
+
+    /// Places the 14 pt glass circle at `edgeInset` (19 pt) from the left and top of the 52 pt panel head starting at `origin`.
+    public func placeInHead(origin: CGPoint = .zero) {
+        place(discLeft: origin.x + Self.edgeInset, midY: origin.y + Self.headHeight * 0.5)
     }
 
     @objc private func close() {
@@ -218,7 +229,7 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
         } else {
             crossColor = theme.glassSecondaryInk
         }
-        KeelDrawing.drawSymbol(named: "xmark", in: rect, pointSize: 10.5, weight: .semibold, color: crossColor)
+        KeelDrawing.drawCross(in: rect, radius: 2.8, lineWidth: 1.4, color: crossColor)
     }
 
     override public func draw(_ dirtyRect: NSRect) {

@@ -44,6 +44,8 @@ public final class OrderWindowSheetController: NSViewController {
     private let overlayRootView: OrderWindowRootOverlayView
     /// How often the whole window was drawn while the order window stood over it (for tests).
     var timesDrawnWhole: Int { overlayRootView.timesDrawnWhole }
+    /// Leading x coordinate where the header title is drawn in the overlay's coordinates.
+    var headerTitleLeadingX: CGFloat { overlayRootView.headerTitleLeadingX }
     private var activeTicket: OrderTicketViewModel?
     private weak var observedReviewSession: OrderReviewSession?
     private var storeObserverToken: UUID?
@@ -1209,7 +1211,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
 
     private static let impactTitleWidth: CGFloat = 62
     private static let footerHeight: CGFloat = 112
-    private static let headerHeight: CGFloat = 56
+    private static let headerHeight: CGFloat = KeelPanelCloseButton.headHeight
     private var impactLayout = ImpactLayout(cells: [], width: 0)
     /// A review without figures of what comes after the fill has the buttons only: the room goes to its table (`PRF-strategies-10`, A122).
     private var footHeight: CGFloat { isReviewMode && !showsImpactRow ? 56 : Self.footerHeight + impactLayout.extraHeight }
@@ -1261,8 +1263,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         formView.frame = rightFrame
         reviewView.frame = rightFrame
 
-        let closeInset = (headerH - KeelPanelCloseButton.discSize) * 0.5
-        panelCloseButton.place(discLeft: card.minX + closeInset, midY: card.minY + headerH * 0.5)
+        panelCloseButton.placeInHead(origin: card.origin)
 
         let actionsCenterY = card.maxY - 28
         func place(_ button: KeelButton, width: CGFloat, fromLeading leading: CGFloat) {
@@ -1331,6 +1332,10 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         drawFooter(in: CGRect(x: card.minX, y: card.maxY - footerH, width: card.width, height: footerH))
     }
 
+    var headerTitleLeadingX: CGFloat {
+        panelCloseButton.frame.midX + KeelPanelCloseButton.discSize / 2 + 10
+    }
+
     private func drawHeader(in rect: CGRect) {
         let padX: CGFloat = 20
 
@@ -1369,7 +1374,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         case .neutral: titleColor = theme.text
         }
 
-        var cursorX = panelCloseButton.frame.midX + KeelPanelCloseButton.discSize / 2 + 10
+        var cursorX = headerTitleLeadingX
         let titleW = min(380, KeelTypography.measureSingleLine(headerTitle, font: titleFont).width)
         KeelTypography.drawSingleLine(
             headerTitle,

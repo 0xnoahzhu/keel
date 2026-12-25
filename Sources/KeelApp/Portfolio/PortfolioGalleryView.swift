@@ -81,15 +81,17 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
         self.assetFilterSegment = KeelSegmentedControl(
             segments: [],
             visualStyle: .content,
-            size: .small,
+            size: .largeCapsule,
             theme: theme
         )
+        self.assetFilterSegment.titleSize = 12
         self.symbolFilterChip = KeelChip(
             title: "",
             isSelected: true,
             showsRemoveButton: true,
             theme: theme
         )
+        self.symbolFilterChip.preferredHeight = KeelMetrics.controlHeightLarge
         self.gridDocumentView = GalleryTilesDocumentView(
             portfolioViewModel: portfolioViewModel,
             localizer: localizer,
@@ -209,8 +211,10 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
 
     /// Where the hint of the header stands: only whole, in what the filters beside the tabs leave free (C20).
     var hintRect: CGRect? {
+        let visible = headerControls.filter { !$0.isHidden }
+        guard visible.allSatisfy({ $0.frame.maxY <= 36 }) else { return nil }
         let width = ceil(KeelTypography.measureSingleLine(portfolioViewModel.gallery.footerGuidanceNote, font: Self.hintFont).width)
-        let headerEnd = headerControls.filter { !$0.isHidden }.map(\.frame.maxX).max() ?? 0
+        let headerEnd = visible.map(\.frame.maxX).max() ?? 0
         let start = bounds.width - (roomForTools > 0 ? 32 : 24) - roomForTools - width
         return start >= headerEnd + 12 ? CGRect(x: start, y: 0, width: width, height: 36) : nil
     }
@@ -221,25 +225,28 @@ public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyS
         needsDisplay = true
         let padX: CGFloat = 14
         let headerH: CGFloat = 36
+        let startX = padX + 10
+        var cursorX = startX
+        var rowY: CGFloat = 0
 
-        var cursorX = padX + 10
         var tabSize = tabBar.intrinsicContentSize
-        let filters = [assetFilterSegment, symbolFilterChip].filter { !$0.isHidden }.map { $0.intrinsicContentSize.width + 8 }.reduce(0, +)
-        tabSize.width = min(tabSize.width, max(160, bounds.width - 2 * cursorX - roomForTools - (roomForTools > 0 ? filters : 0)))
+        let firstRowEnd = bounds.width - startX - roomForTools
+        tabSize.width = min(tabSize.width, max(160, firstRowEnd - startX))
         tabBar.frame = CGRect(x: cursorX, y: (headerH - tabSize.height) * 0.5, width: tabSize.width, height: tabSize.height)
         cursorX += tabSize.width + 8
 
-        if !assetFilterSegment.isHidden {
-            let s = assetFilterSegment.intrinsicContentSize
-            assetFilterSegment.frame = CGRect(x: cursorX, y: (headerH - s.height) * 0.5, width: s.width, height: s.height)
+        for control in [assetFilterSegment, symbolFilterChip] as [NSView] where !control.isHidden {
+            let s = control.intrinsicContentSize
+            let rowEnd = rowY == 0 ? firstRowEnd : bounds.width - startX
+            if cursorX > startX, cursorX + s.width > rowEnd {
+                cursorX = startX
+                rowY += 34
+            }
+            control.frame = CGRect(x: cursorX, y: rowY + (headerH - s.height) * 0.5, width: s.width, height: s.height)
             cursorX += s.width + 8
         }
-        if !symbolFilterChip.isHidden {
-            let s = symbolFilterChip.intrinsicContentSize
-            symbolFilterChip.frame = CGRect(x: cursorX, y: (headerH - s.height) * 0.5, width: s.width, height: s.height)
-        }
 
-        let scrollY = headerH
+        let scrollY = rowY + headerH
         let scrollW = max(0, bounds.width - padX * 2)
         let scrollH = max(0, bounds.height - scrollY)
         scrollView.frame = CGRect(x: padX, y: scrollY, width: scrollW, height: scrollH)

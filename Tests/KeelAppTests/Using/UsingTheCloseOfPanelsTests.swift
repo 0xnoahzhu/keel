@@ -114,10 +114,10 @@ struct UsingTheCloseOfPanelsTests {
         }
     }
 
-    @Test("The round close is a 24 pt glass circle with a 9-10 pt cross, full under the pointer, quiet when hidden, and no stop of Tab")
+    @Test("The round close is a 14 pt glass circle with a 7 pt cross, full under the pointer, quiet when hidden, and no stop of Tab")
     func looks() throws {
         let button = KeelPanelCloseButton(spokenTitle: Self.name)
-        #expect(KeelPanelCloseButton.discSize == 24 && KeelPanelCloseButton.hitSize >= 28)
+        #expect(KeelPanelCloseButton.discSize == 14 && KeelPanelCloseButton.hitSize >= 28)
         #expect(!button.isCrossFullInk && !button.acceptsFirstResponder)
         var pressed = 0
         button.onClose = { pressed += 1 }
@@ -132,21 +132,21 @@ struct UsingTheCloseOfPanelsTests {
         panel.isHidden = false
         #expect(!button.isCrossFullInk)
         for name in [NSAppearance.Name.darkAqua, .aqua] {
-            // 24 pt circle centered inside the 28 × 28 pt hit area (48 px wide at 2x).
+            // 14 pt circle centered inside the 28 × 28 pt hit area (28 px wide at 2x).
             let bitmap = try OffscreenRenderer.renderBitmap(view: button, size: CGSize(width: 28, height: 28), appearance: name)
             let inked = (0..<bitmap.pixelsWide).filter { x in
                 (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.04 }
             }
             let (first, last) = (try #require(inked.first), try #require(inked.last))
-            #expect((46...50).contains(last - first + 1), "disc \(last - first + 1) pixels wide (expected ~48 px for 24 pt)")
+            #expect((26...30).contains(last - first + 1), "disc \(last - first + 1) pixels wide (expected ~28 px for 14 pt)")
             #expect(abs(first - (55 - last)) <= 2, "in the middle")
-            // Cross inside the disc: 9 to 10 pt (18 to 20 px at 2x), clearly higher alpha than the translucent well.
+            // Cross inside the disc: radius 2.8 + stroke 1.4 = 7.0 pt (14 px at 2x), clearly higher alpha than the translucent well.
             let crossCols = (0..<bitmap.pixelsWide).filter { x in
                 (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.35 }
             }
             let (cFirst, cLast) = (try #require(crossCols.first), try #require(crossCols.last))
             let crossWidthPts = Double(cLast - cFirst + 1) / 2.0
-            #expect((8.5...10.5).contains(crossWidthPts), "cross width \(crossWidthPts) pt (expected 9–10 pt)")
+            #expect((6.0...8.0).contains(crossWidthPts), "cross width \(crossWidthPts) pt (expected ~7 pt)")
         }
     }
 }

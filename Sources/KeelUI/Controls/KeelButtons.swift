@@ -817,6 +817,14 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
     }
 
+    /// Explicit symbol point size override (when a 28 pt circle stands in a content bar beside 12–13 pt controls rather than the 36 pt toolbar).
+    public var symbolPointSize: CGFloat? {
+        didSet {
+            guard symbolPointSize != oldValue else { return }
+            iconGlyphView.needsDisplay = true
+        }
+    }
+
     public var badgeText: String? {
         didSet {
             guard badgeText != oldValue else { return }
@@ -1215,10 +1223,11 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
         let iconColor = isEnabled ? baseColor : (glass != .none || sizeStyle == .toolbar28 ? theme.glassInk.faded(by: 0.38) : theme.faint.faded(by: 0.6))
         let iconBox = rect.insetBy(dx: 3, dy: 3)
+        let pointSize = symbolPointSize ?? KeelDrawing.symbolPointSize(for: symbolName, box: sizeStyle.iconBox) ?? sizeStyle.symbolPointSize
         KeelDrawing.drawSymbol(
             named: symbolName,
             in: iconBox,
-            pointSize: KeelDrawing.symbolPointSize(for: symbolName, box: sizeStyle.iconBox) ?? sizeStyle.symbolPointSize,
+            pointSize: pointSize,
             color: iconColor
         )
     }
