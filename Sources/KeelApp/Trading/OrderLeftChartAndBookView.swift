@@ -3,7 +3,7 @@ import KeelCore
 import KeelDomain
 import KeelUI
 
-/// Left `440 × 512 pt` context column of the `1040 × 680` Order Window (`Q-Peek.src.html` `.tw-ctx`, `TICKET.md`, `PLAN.md` A06):
+/// Left `440 × 512 pt` context column of the `1060 × 706` Order Window (`Q-Peek.src.html` `.tw-ctx`, `TICKET.md`, `PLAN.md` A06):
 /// - Upper `292 pt`: underlying symbol header (`NVDA 184.35 +3.34% [5m]`), compact OHLC + change readout (`Latest` / `Pinned`),
 ///   and interactive `ChartCanvasView(style: .order)` (`424 × 242 pt`) with draggable draft price lines, shaded risk/reward/trail zones,
 ///   position `Avg` line, working order lines, and price alert lines.

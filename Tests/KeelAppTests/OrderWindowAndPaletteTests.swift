@@ -8,7 +8,7 @@ import Testing
 @testable import KeelUI
 @testable import KeelApp
 
-@Suite("KeelApp A06 — 1040 × 680 Order Window, In-Window Review, and Order Type Menu")
+@Suite("KeelApp A06 — 1060 × 706 Order Window, In-Window Review, and Order Type Menu")
 @MainActor
 struct OrderWindowAndPaletteTests {
 

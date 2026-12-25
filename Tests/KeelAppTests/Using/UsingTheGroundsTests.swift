@@ -67,7 +67,7 @@ struct UsingTheGroundsTests {
             await user.settle()
             #expect(user.draft != nil)
             // The card with its shadow, not the dimmed window around it.
-            #expect(largePaintings(user) == ["KeelGroundPart 1208 x 874"], "the order window")
+            #expect(largePaintings(user) == ["KeelGroundPart 1228 x 874"], "the order window")
             await user.store.closeOrderWindow()
             await user.settle()
         }

@@ -324,7 +324,7 @@ struct UsingOrdersTests {
                 id: "outsideMargin", title: "Margin outside regular hours (IBKR estimate)", value: "$96,904.50", detail: "Preview", tone: .neutral
             )]
             let window = try await user.frame(of: "Buy NVDA").width
-            let room = min(1040, window - 24) - 40 - 62
+            let room = min(1060, window - 24) - 40 - 62
             let layout = ImpactLayout(cells: cells, width: room)
             for (cell, column) in zip(cells, layout.columns) {
                 #expect(column.title.joined(separator: " ") == cell.title)

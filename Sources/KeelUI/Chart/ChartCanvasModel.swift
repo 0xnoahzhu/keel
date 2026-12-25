@@ -12,7 +12,7 @@ public enum ChartStyle: String, Sendable, Hashable, Codable, CaseIterable {
     case tile
     /// Space Quick Look (`Peek`) 488 × 232 stage with 24 pt Bézier leader rail (`PANEL.md` §2 region 4a & §W.4).
     case stage
-    /// Centered 1040 × 680 Order Window left-column chart (`Q-Peek.src.html` `.tw-chart`, `TICKET.md`).
+    /// Centered 1060 × 706 Order Window left-column chart (`Q-Peek.src.html` `.tw-chart`, `TICKET.md`).
     case order
     /// 1180 × 744 New Alert sheet 5-day 1-hour preview chart with optional indicator sub-pane (`ALERTS2.md`, `alertwin.*`).
     case alert

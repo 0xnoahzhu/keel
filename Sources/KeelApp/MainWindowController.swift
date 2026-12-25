@@ -542,7 +542,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             }
         }
 
-        // Layer 2: Modal Sheets (`1040 × 680` Order Window, `1180 × 744` New Alert Window)
+        // Layer 2: Modal Sheets (`1060 × 706` Order Window, `1180 × 744` New Alert Window)
         rootView.addSubview(orderWindowSheetController.view)
         rootView.addSubview(alertWindowSheetController.view)
 

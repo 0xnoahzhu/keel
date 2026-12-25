@@ -3,7 +3,7 @@ import KeelCore
 import KeelDomain
 import KeelSimulate
 
-/// `A06` Order Window (`1040 × 680`), In-Window Review, and search of the toolbar (`⌘K`) snapshot registry
+/// `A06` Order Window (`1060 × 706`), In-Window Review, and search of the toolbar (`⌘K`) snapshot registry
 /// (`PLAN.md` A06 & "Working at the same time" item 4, `reference/ui-shots/README.md`).
 public enum TradingSnapshots {
     public static let cases: [SnapshotCase] = [

@@ -116,7 +116,7 @@ struct AppShellAndSnapshotTests {
         _ = await store.dispatchCommand(.quickLook)
         #expect(winCtrl.peekContainerController.view.isHidden)
 
-        // 4. Sheets (`1040 × 680` OrderWindowSheetController, `1180 × 744` AlertWindowSheetController)
+        // 4. Sheets (`1060 × 706` OrderWindowSheetController, `1180 × 744` AlertWindowSheetController)
         _ = await store.dispatchCommand(.buy)
         #expect(!winCtrl.orderWindowSheetController.view.isHidden)
         _ = await store.handleEscape()

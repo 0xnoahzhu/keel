@@ -4,7 +4,7 @@ import KeelDomain
 import KeelStorage
 import KeelUI
 
-/// Centered `1040 × 680` opaque Order Window & In-Window Review sheet controller over dimmed scrim
+/// Centered `1060 × 706` opaque Order Window & In-Window Review sheet controller over dimmed scrim
 /// (`FEATURE-SPEC.md` §4 & §8, `TICKET.md`, `ORDER-TYPES.md`, `ORDER-WINDOW-TYPES.md`, `Q-Peek.src.html` `.sheet.tw`, `PLAN.md` A06).
 ///
 /// Hosts:
@@ -809,7 +809,7 @@ public final class OrderWindowSheetController: NSViewController {
     }
 }
 
-// MARK: - Full-Window Scrim + Centered `1040 × 680` Opaque Card (`Q-Peek.src.html` `.sheet.tw`)
+// MARK: - Full-Window Scrim + Centered `1060 × 706` Opaque Card (`Q-Peek.src.html` `.sheet.tw`)
 
 @MainActor
 private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, KeelChoiceSurface, NumberFormKeys {
@@ -1489,7 +1489,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
     override var paintedParts: [CGRect] { [KeelLayerCard.reach(of: sheetCardFrame)] }
 
     override func paint(_ dirtyRect: CGRect) {
-        // Centered `1040 × 680` opaque Graphite sheet card (`theme.panel`, never glass per `LIQUID-GLASS-RULES.md`).
+        // Centered `1060 × 706` opaque Graphite sheet card (`theme.panel`, never glass per `LIQUID-GLASS-RULES.md`).
         // Static hairlines paint on the card backdrop while dynamic header and footer text paint in non-overlapping
         // strip subviews clear of every Liquid Glass control (`A138`).
         let card = sheetCardFrame
