@@ -503,10 +503,9 @@ struct CloseSearchAndBarsA147Tests {
             let closeBtn = try #require(win.standardWindowButton(.closeButton), "\(id) must have macOS close button")
             #expect(!closeBtn.isHidden)
 
-            // Compare close button frame against a fresh system window with the same styleMask & content size: Keel never moves it.
+            // Compare with a fresh window that has the same mask, content size and empty toolbar (`A149`): Keel never moves the button.
             let ref = NSWindow(contentRect: CGRect(origin: .zero, size: card.frame.size), styleMask: win.styleMask, backing: .buffered, defer: true)
-            ref.titlebarAppearsTransparent = true
-            ref.titleVisibility = .hidden
+            WindowHeadChrome.attachEmptyUnifiedToolbar(to: ref, kind: "reference")
             let refClose = try #require(ref.standardWindowButton(.closeButton))
             #expect(closeBtn.frame == refClose.frame, "\(id) close button was moved: \(closeBtn.frame) vs \(refClose.frame)")
             #expect(findViews(of: KeelPanelCloseButton.self, in: card as NSView).isEmpty, "\(id) must not contain a KeelPanelCloseButton")
@@ -520,8 +519,7 @@ struct CloseSearchAndBarsA147Tests {
         let chartClose = try #require(chartWin.standardWindowButton(.closeButton))
         #expect(!chartClose.isHidden)
         let chartRef = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 640, height: 460), styleMask: chartWin.styleMask, backing: .buffered, defer: true)
-        chartRef.titlebarAppearsTransparent = true
-        chartRef.titleVisibility = .hidden
+        WindowHeadChrome.attachEmptyUnifiedToolbar(to: chartRef, kind: "reference")
         let chartRefClose = try #require(chartRef.standardWindowButton(.closeButton))
         #expect(chartClose.frame == chartRefClose.frame, "Chart window close button was moved")
         #expect(findViews(of: KeelPanelCloseButton.self, in: pane).isEmpty, "Chart window must not contain a KeelPanelCloseButton")

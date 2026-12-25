@@ -11,10 +11,11 @@ import ObjectiveC
 /// never affects another window.
 @MainActor
 enum WindowHeadChrome {
-    /// Measured macOS 27 standard close-button origin from the top-left of a unified-toolbar window.
-    static let closeButtonOrigin = CGPoint(x: 19, y: 19)
+    /// Measured macOS 27 standard close-button origin from the top-left of a unified-toolbar window. The round close of a panel stands
+    /// at the same distance and has the same size, so both come from one place.
+    static let closeButtonOrigin = CGPoint(x: KeelPanelCloseButton.edgeInset, y: KeelPanelCloseButton.edgeInset)
     /// Standard window button width and height on macOS 27.
-    static let buttonDiameter: CGFloat = 14
+    static let buttonDiameter: CGFloat = KeelPanelCloseButton.discSize
     /// Horizontal distance from one standard window button's left edge to the next on macOS 27.
     static let buttonStep: CGFloat = 23
     /// Bounding width of the three standard window buttons (`close`, `miniaturize`, `zoom`).
