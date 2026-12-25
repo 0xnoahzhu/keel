@@ -446,6 +446,11 @@ struct OrdersSecondHalfStoreTests {
             days.clock.advance(seconds: OrderAnswers.patience)
             for _ in 0..<50 { await Task.yield() }
             @MainActor func isTold() -> Bool { store.notificationEntries.contains { $0.item.order?.news == .cancelRefused && $0.item.body.contains("still working") } }
+            // The simulated market still answers Cancel All, with lists that know neither order: only when its last word is read do these count.
+            try await comes("the simulated Cancel All is settled") { store.trading.answers.questions.isEmpty }
+            await store.flushBrokerEvents()
+            await days.broker.say([.ordersSnapshot(accountId: account, open: [entry, part], completed: [])])
+            await store.flushBrokerEvents()
             // The entry has ended, and the stop is in the list for one moment more.
             store.trading.answers.questions = [OrderAnswers.Question(number: 77, orders: [entry, part], isAll: true, isDue: true)]
             let ended = CompletedOrder(order: try order(901, .buy, "LMT", status: .cancelled), completedAt: days.clock.now, outcome: .cancelled)

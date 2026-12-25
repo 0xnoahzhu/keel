@@ -375,6 +375,11 @@ struct IBClientSessionTests {
         if case .heartbeatTimedOut(let missedCount, _) = timeoutEvent {
             #expect(missedCount == 2)
         }
+        // The event leaves before the session is torn down.
+        for _ in 0..<1000 {
+            if await client.state == .disconnected(reason: .heartbeatTimedOut(missedCount: 2)), await pair.client.isConnected == false { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
         #expect(await client.state == .disconnected(reason: .heartbeatTimedOut(missedCount: 2)))
         #expect(await pair.client.isConnected == false)
     }
