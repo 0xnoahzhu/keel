@@ -261,11 +261,12 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
         }
     }
 
-    /// Uses Menlo (`KeelTypography.figures`) for numeric inputs typed into this field (`A150`).
+    /// Figures typed here are in Menlo, and the placeholder stays in the system font (`TEXT-SIZES.md` §1).
     public var usesFiguresFont = false {
         didSet {
             guard usesFiguresFont != oldValue else { return }
             updateFieldStyling()
+            needsLayout = true
         }
     }
 
@@ -281,14 +282,6 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
 
     /// A picture that somebody else may see does not show what is typed here (`KeelTextField.cover`).
     public var isPrivate = false
-
-    /// When `true`, typed figures use Menlo while placeholders keep the system font (`TEXT-SIZES.md` §1).
-    public var usesFiguresFont = false {
-        didSet {
-            guard usesFiguresFont != oldValue else { return }
-            updateFieldStyling()
-        }
-    }
 
     public var onTextChanged: ((String) -> Void)?
     /// Return, and nothing else.
