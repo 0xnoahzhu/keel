@@ -112,7 +112,7 @@ extension MockGateway {
         if !start.isQuiet { for conId in start.walks.keys.sorted() { walk(conId, until: now) } }
         if now >= start.nextSecond {
             living?.nextSecond = now.addingTimeInterval(1)
-            if !start.isQuiet, !isServerLost, !hasCompetitor {
+            if !start.isQuiet, !isServerLost, !hasCompetitor, !isPriceFarmLost {
                 moveIndices()
                 tellOptions()
             }
@@ -291,10 +291,15 @@ extension MockGateway {
         if isConnected {
             for place in quotesWithoutFarm.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
                 guard let line = sessions[place[0]]?.quotes[place[1]] else { continue }
+                if !line.isDelayed {
+                    let code = instrument(of: line)?.kind == .option ? Self.exchangesOfOptions : "9c0001"
+                    send(WireMessage("TickReqParams", ["reqId": place[1], "minTick": "0.01", "bboExchange": code, "snapshotPermissions": 3]), to: place[0])
+                }
                 send(WireMessage("MarketDataType", ["reqId": place[1], "marketDataType": line.isDelayed ? 3 : 1]), to: place[0])
                 sendQuote(place[1], line, to: place[0], parts: QuotePart.all)
             }
             quotesWithoutFarm = []
+            flush()
         }
         setQuiet(!isConnected)
     }

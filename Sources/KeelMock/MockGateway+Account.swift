@@ -23,16 +23,29 @@ extension MockGateway {
 
     public var figures: Figures {
         var result = Figures()
-        var (stockBefore, optionBefore) = (0.0, 0.0)
+        var (stockBefore, optionBefore, stockGrossBefore, optionGrossBefore) = (0.0, 0.0, 0.0, 0.0)
         for position in market.positions {
             guard let instrument = market.instrument(position.conId) else { continue }
             let value = worth(position, instrument.openingLast)
-            if instrument.kind == .option { optionBefore += value } else { stockBefore += value }
+            if instrument.kind == .option {
+                optionBefore += value
+                optionGrossBefore += abs(value)
+            } else {
+                stockBefore += value
+                stockGrossBefore += abs(value)
+            }
         }
+        var (stockGross, optionGross) = (0.0, 0.0)
         for position in book.positions {
             guard let instrument = market.instrument(position.conId, at: clock.now) else { continue }
             let value = worth(position, instrument.quote.mark)
-            if instrument.kind == .option { result.option += value } else { result.stock += value }
+            if instrument.kind == .option {
+                result.option += value
+                optionGross += abs(value)
+            } else {
+                result.stock += value
+                stockGross += abs(value)
+            }
             result.unrealized += value - NSDecimalNumber(decimal: position.quantity).doubleValue * position.averageCost
         }
         result.realized = book.realizedToday
@@ -43,12 +56,14 @@ extension MockGateway {
         result.cash = (money["TotalCashValue"] ?? 0) + book.cash
         let stockChange = result.stock - stockBefore
         let optionChange = result.option - optionBefore
+        let stockGrossChange = stockGross - stockGrossBefore
+        let optionGrossChange = optionGross - optionGrossBefore
         let change = book.cash + stockChange + optionChange
         // A made-up but steady margin model: 30 % of the shares at first, 25 % to keep them.
-        let (initial, maintenance) = (stockChange * 0.30, stockChange * 0.25)
+        let (initial, maintenance) = (stockGrossChange * 0.30, stockGrossChange * 0.25)
         for (tag, by) in [
             ("NetLiquidation", change), ("EquityWithLoanValue", change), ("TotalCashValue", book.cash), ("SettledCash", book.cash),
-            ("GrossPositionValue", stockChange + abs(result.option) - abs(optionBefore)), ("InitMarginReq", initial), ("MaintMarginReq", maintenance),
+            ("GrossPositionValue", stockGrossChange + optionGrossChange), ("InitMarginReq", initial), ("MaintMarginReq", maintenance),
             ("AvailableFunds", change - initial), ("ExcessLiquidity", change - maintenance), ("BuyingPower", 4 * (change - initial)),
             ("LookAheadInitMarginReq", initial), ("LookAheadMaintMarginReq", maintenance),
             ("LookAheadAvailableFunds", change - initial), ("LookAheadExcessLiquidity", change - maintenance)
@@ -109,11 +124,20 @@ extension MockGateway {
         ])
     }
 
+    private func plainValue(for tag: String, _ now: Figures) -> String? {
+        if tag == "Leverage-S" {
+            let liquidation = now.money["NetLiquidation"] ?? 0
+            let gross = max(0, now.money["GrossPositionValue"] ?? 0)
+            return liquidation > 0 ? WireNumber.money(gross / liquidation) : "0.00"
+        }
+        return market.account.plain[tag]
+    }
+
     /// Key, value and currency of every account value, in the forms of `reqAccountUpdates`.
     private var accountRows: [(key: String, value: String, currency: String)] {
         let now = figures
         var rows: [(key: String, value: String, currency: String)] = [("AccountCode", market.accountId, "")]
-        for tag in market.account.plain.keys.sorted() { rows.append((tag, market.account.plain[tag] ?? "", "")) }
+        for tag in market.account.plain.keys.sorted() { rows.append((tag, plainValue(for: tag, now) ?? "", "")) }
         for tag in now.money.keys.sorted() { rows.append((tag, WireNumber.money(now.money[tag] ?? 0), market.account.currency)) }
         for (key, value) in ledger(now) {
             rows.append((key, value, "BASE"))
@@ -201,7 +225,7 @@ extension MockGateway {
                 continue
             } else if let amount = now.money[tag] {
                 row(tag, WireNumber.money(amount), market.account.currency)
-            } else if let text = market.account.plain[tag] {
+            } else if let text = plainValue(for: tag, now) {
                 row(tag, text, "")
             }
         }

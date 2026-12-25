@@ -71,14 +71,18 @@ struct PagesAskAgainTests {
         let rig = try await rig(limits: limits)
         let symbols = ["AAPL", "NVDA", "MSFT"]
         for symbol in symbols { await rig.broker.gateway.setBook(symbol, bids: [], asks: []) }
+        rig.broker.holdsClock(true)
         for (place, symbol) in symbols.enumerated() {
             rig.hub.setNeeds([.book(try .stock(symbol))], for: .tradeBook)
             try await rig.broker.until("\(symbol) is asked for") { await rig.asked("MarketDepthRequest") == place + 1 }
         }
         let fourth = try Contract.stock("TSLA")
         rig.hub.setNeeds([.book(fourth)], for: .tradeBook)
+        rig.broker.holdsClock(false)
         try await rig.broker.until("the fourth book is there") { rig.hub.book(fourth).value?.bids.isEmpty == false }
-        #expect(await rig.broker.gateway.openLines.filter { $0.hasPrefix("depth") }.count == 1)
+        try await rig.broker.until("only the fourth book stays open") {
+            await rig.broker.gateway.openLines.filter { $0.hasPrefix("depth") }.count == 1
+        }
         await rig.end()
     }
 
@@ -109,7 +113,10 @@ struct PagesAskAgainTests {
             try await rig.broker.until("\(symbol) is asked for") { await rig.asked("MarketDepthRequest") == place + 1 }
         }
         rig.hub.setNeeds([], for: .tradeBook)
-        try await rig.waits(5)
+        let wantedIds = Set(try symbols.map { try Contract.stock($0).id })
+        try await rig.broker.until("all three books wait for their first rows to end") {
+            wantedIds.isSubset(of: rig.hub.pendingUnsubscribeBookContractIds)
+        }
         // The second before the next attempt is a fiftieth of one here: the Gateway takes nobody until the hub has struck out its books.
         await rig.broker.gateway.failConnections(with: .connectionRefused("away"))
         await rig.broker.gateway.dropConnections()
@@ -118,6 +125,26 @@ struct PagesAskAgainTests {
         await rig.broker.gateway.failConnections(with: nil)
         try await rig.broker.until("it is back") { rig.hub.connectionState.isConnected }
         #expect(await rig.asked("MarketDepthRequest") == 3, "nobody wants them any more")
+        await rig.end()
+    }
+
+    @Test("A131: an empty book still in its grace period is dropped when the socket breaks")
+    func emptyBookInGraceDroppedOnLostSocket() async throws {
+        var limits = MockGateway.Limits.none
+        limits.depthLines = 3
+        let rig = try await rig(limits: limits, emptyBookSeconds: 1_000_000)
+        await rig.broker.gateway.setBook("AAPL", bids: [], asks: [])
+        rig.hub.setNeeds([.book(Self.apple)], for: .tradeBook)
+        try await rig.broker.until("AAPL is asked for") { await rig.asked("MarketDepthRequest") == 1 }
+        rig.hub.setNeeds([], for: .tradeBook)
+        await rig.broker.gateway.failConnections(with: .connectionRefused("away"))
+        await rig.broker.gateway.dropConnections()
+        try await rig.broker.until("it is away") { !rig.hub.connectionState.isConnected }
+        try await rig.waits(1)
+        await rig.broker.gateway.failConnections(with: nil)
+        try await rig.broker.until("it is back") { rig.hub.connectionState.isConnected }
+        try await rig.waits(1)
+        #expect(await rig.asked("MarketDepthRequest") == 1, "nobody wants it any more")
         await rig.end()
     }
 

@@ -110,10 +110,7 @@ enum AppUserStage {
     /// stops the innermost run loop whenever an event is posted; the outermost one belongs to the Swift runtime, which takes
     /// the stop for the end of the program and leaves with exit code 0 in the middle of the tests.
     private static func runEventLoop() {
-        EventDelivery.onRunLoop([.default]) {
-            RunLoop.main.add(NSMachPort(), forMode: .default)
-            while true { CFRunLoopRunInMode(.defaultMode, 60, false) }
-        }
+        EventDelivery.startEventLoop()
     }
 
     private static func replace(_ type: AnyClass?, _ selector: Selector, with block: Any) {
@@ -194,22 +191,47 @@ enum AppUserTurn {
 /// released, and the app could never have its turn in between.
 @MainActor
 final class EventDelivery {
+    private static var isEventLoopRequested = false
+    private static var isEventLoopRunning = false
+    private static var pendingBeforeEventLoop: [(modes: [RunLoop.Mode], work: @MainActor () -> Void)] = []
+
     private(set) var hasReturned = false
     /// AppKit follows the mouse in a loop of its own and fetches the next events itself.
     private(set) var isFollowingMouse = false
     private var answer: CheckedContinuation<Void, Never>?
 
+    /// Starts the nested main run loop once. Any `onRunLoop` work queued before that loop actually begins is held until
+    /// right before `CFRunLoopRunInMode`, so `__CFRunLoopDoBlocks` of the outer loop can never trap it behind the infinite loop.
+    static func startEventLoop() {
+        guard !isEventLoopRequested else { return }
+        isEventLoopRequested = true
+        enqueueOnRunLoop([.default]) {
+            eventLoopDidStart()
+            RunLoop.main.add(NSMachPort(), forMode: .default)
+            while true { CFRunLoopRunInMode(.defaultMode, 60, false) }
+        }
+    }
+
+    private static func eventLoopDidStart() {
+        isEventLoopRunning = true
+        let queued = pendingBeforeEventLoop
+        pendingBeforeEventLoop.removeAll()
+        for item in queued {
+            enqueueOnRunLoop(item.modes, item.work)
+        }
+    }
+
     func deliver(_ event: NSEvent, to window: NSWindow, rightAfter before: @escaping @MainActor () -> Void = {}) async {
         await withCheckedContinuation { continuation in
             answer = continuation
-            Self.onRunLoop([.default, .eventTracking]) {
-                Self.onRunLoop([.eventTracking]) {
-                    self.isFollowingMouse = !self.hasReturned
-                    self.resume()
-                }
+            Self.onRunLoop([.default, .eventTracking, .modalPanel]) {
                 // The event is fetched first: AppKit may lay out the window while it is asked for one.
                 let current = Self.throughQueue(event)
                 before()
+                Self.onRunLoop([.eventTracking, .modalPanel]) {
+                    self.isFollowingMouse = !self.hasReturned
+                    self.resume()
+                }
                 window.sendEvent(current)
                 self.hasReturned = true
                 self.isFollowingMouse = false
@@ -232,7 +254,15 @@ final class EventDelivery {
     }
 
     /// Runs `work` in the next pass of the run loop, outside every task.
-    static func onRunLoop(_ modes: [RunLoop.Mode] = [.default, .eventTracking], _ work: @escaping @MainActor () -> Void) {
+    static func onRunLoop(_ modes: [RunLoop.Mode] = [.default, .eventTracking, .modalPanel], _ work: @escaping @MainActor () -> Void) {
+        if isEventLoopRequested && !isEventLoopRunning {
+            pendingBeforeEventLoop.append((modes, work))
+            return
+        }
+        enqueueOnRunLoop(modes, work)
+    }
+
+    private static func enqueueOnRunLoop(_ modes: [RunLoop.Mode], _ work: @escaping @MainActor () -> Void) {
         let names = modes.map { $0.rawValue as CFString } as CFArray
         CFRunLoopPerformBlock(CFRunLoopGetMain(), names) { MainActor.assumeIsolated { work() } }
         CFRunLoopWakeUp(CFRunLoopGetMain())

@@ -74,10 +74,12 @@ extension OptionChain {
     /// The standard strikes the expiry has, as far as it is known.
     public var listedStrikes: [Double] { rows.filter { !$0.isAdjustedNonStandard && !$0.isBeingLookedUp }.map(\.strike) }
 
-    /// The volatility of the options at the money at `price`: of the call, and where IBKR has none for it of the put. `nil` while
-    /// neither has one.
+    /// The volatility of the options at the money at `price`: of the call, and where IBKR has none for it of the put, preferring a
+    /// live streaming leg over a standing one-time quote. `nil` while neither has one.
     public func volatilityAtTheMoney(price: Double) -> Double? {
         guard let row = rowAtTheMoney(price: price) else { return nil }
-        return [row.call.impliedVolatility, row.put.impliedVolatility].lazy.compactMap { $0 }.first { $0 > 0 }
+        let legs = [row.call, row.put]
+        return (legs.filter { $0.standingSince == nil } + legs.filter { $0.standingSince != nil })
+            .lazy.compactMap(\.impliedVolatility).first { $0 > 0 }
     }
 }

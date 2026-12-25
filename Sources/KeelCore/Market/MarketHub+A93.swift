@@ -31,7 +31,14 @@ extension KeelStore {
     func optionAtTheMoney(of underlying: Contract, expiry: String) -> Contract? {
         guard let chain = market.chain(underlying.symbol, expiry: expiry).value?.chain,
               let row = chain.rowAtTheMoney(price: liveQuote(for: underlying)?.last ?? chain.spot) else { return nil }
-        let right: OptionRight = row.call.impliedVolatility == nil && row.put.impliedVolatility != nil ? .put : .call
+        let callContract = row.contract(.call)
+            ?? (try? Contract.option(underlying: underlying.symbol, expiry: expiry, strike: row.strike, right: .call))
+        let callIsAbsent = row.contract(.call) == nil && row.contract(.put) != nil
+        let callIsRefused = callContract.map { market.quoteRefusal(contractId: $0.id) != nil } ?? false
+        let callHasStandingWithoutIV = row.call.hasFigures && row.call.standingSince != nil
+        let usePut = callIsAbsent
+            || (row.call.impliedVolatility == nil && row.put.impliedVolatility != nil && (callIsRefused || callHasStandingWithoutIV))
+        let right: OptionRight = usePut ? .put : .call
         if let named = row.contract(right) { return named }
         return try? Contract.option(underlying: underlying.symbol, expiry: expiry, strike: row.strike, right: right)
     }

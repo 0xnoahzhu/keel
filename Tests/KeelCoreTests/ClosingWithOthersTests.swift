@@ -286,7 +286,12 @@ struct ClosingThroughTheStoreTests {
             await store.flushBrokerEvents()
             try #require(store.effectivePositions.contains { $0.contract.id == share.id } && store.quote(for: share) == nil)
             func waits(_ closing: Task<Bool, Never>) async -> Bool {
-                let ticking = Task { while !Task.isCancelled { clock.advance(seconds: 0.1); for _ in 0..<20 { await Task.yield() } } }
+                let ticking = Task {
+                    while !Task.isCancelled {
+                        clock.advance(seconds: 0.1)
+                        try? await Task.sleep(for: .milliseconds(2))
+                    }
+                }
                 defer { ticking.cancel() }
                 return await closing.value
             }

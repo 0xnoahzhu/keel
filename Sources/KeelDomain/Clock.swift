@@ -218,11 +218,15 @@ public final class TestClock: KeelClock, Sendable {
         deadline: Duration,
         targetDate: Date?
     ) async throws {
+        enum ParkStatus { case parked, alreadyDue, cancelled }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                let outcome = state.withLock { state -> (inserted: Bool, readyObservers: [CheckedContinuation<Void, Never>]) in
+                let outcome = state.withLock { state -> (status: ParkStatus, readyObservers: [CheckedContinuation<Void, Never>]) in
                     guard state.pendingRegistrations.remove(registrationId) != nil, !Task.isCancelled else {
-                        return (false, [])
+                        return (.cancelled, [])
+                    }
+                    if deadline <= state.elapsed || targetDate.map({ $0 <= state.currentDate }) == true {
+                        return (.alreadyDue, [])
                     }
                     state.sleepers.append(
                         Sleeper(
@@ -241,16 +245,20 @@ public final class TestClock: KeelClock, Sendable {
                         }
                         return false
                     }
-                    return (true, fired)
+                    return (.parked, fired)
                 }
 
-                guard outcome.inserted else {
+                switch outcome.status {
+                case .cancelled:
                     continuation.resume(throwing: CancellationError())
                     return
-                }
-
-                for observer in outcome.readyObservers {
-                    observer.resume()
+                case .alreadyDue:
+                    continuation.resume()
+                    return
+                case .parked:
+                    for observer in outcome.readyObservers {
+                        observer.resume()
+                    }
                 }
             }
         } onCancel: {

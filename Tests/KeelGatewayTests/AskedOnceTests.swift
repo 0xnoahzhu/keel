@@ -32,7 +32,11 @@ struct AskedOnceTests {
             session.clientId = 41
             let client = IBClient(transportFactory: { try await gateway.openTransport() }, configuration: session, clock: clock)
             let broker = IBBroker(client: client, configuration: IBBrokerConfiguration(host: "gateway.test", port: 9))
-            (store, root) = try await KeelStore.makeIsolated(broker: broker, clock: clock)
+            (store, root) = try await KeelStore.makeIsolated(
+                broker: broker,
+                clock: clock,
+                refreshInterval: .milliseconds(200)
+            )
             controller = MainWindowController(store: store, createLiveWindow: true)
             let opening = Task { [store] in try await store.start() }
             try await comes("connected", within: 60) { self.store.connectionState.isConnected }
@@ -68,11 +72,13 @@ struct AskedOnceTests {
         func comes(_ what: String, within seconds: Double, _ isTrue: () -> Bool) async throws -> TimeInterval {
             let start = clock.now
             while !isTrue() {
-                guard clock.now.timeIntervalSince(start) < seconds else {
+                let elapsed = clock.now.timeIntervalSince(start)
+                guard elapsed < seconds else {
                     Issue.record("It never came to this: \(what)")
                     throw CancellationError()
                 }
-                await tick(.milliseconds(40))
+                // Keep simulated time at or below wall time while near the wait limit so CPU contention never inflates it.
+                await tick(elapsed < 12 ? .milliseconds(100) : .milliseconds(40))
             }
             return clock.now.timeIntervalSince(start)
         }

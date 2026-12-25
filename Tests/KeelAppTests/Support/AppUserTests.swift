@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import KeelApp
+@testable import KeelUI
 
 /// What `AppUser` promises to the person at this Mac.
 @Suite("The user in front of the app")
@@ -57,5 +58,55 @@ struct AppUserTests {
             await user.type("182")
             #expect(user.draft?.limitPrice == 182)
         }
+    }
+
+    @Test("A131: EventDelivery resumes when sendEvent runs a nested modalPanel run loop", .timeLimit(.minutes(1)))
+    func eventDeliveryResumesInModalPanelMode() async throws {
+        final class ModalTrackingView: NSView {
+            var didReceiveMouseDown = false
+            var keepRunning = true
+            var finishedEarly = false
+
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+            override func mouseDown(with event: NSEvent) {
+                didReceiveMouseDown = true
+                let deadline = Date().addingTimeInterval(0.5)
+                while keepRunning, Date() < deadline {
+                    RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.01))
+                }
+                finishedEarly = !keepRunning
+            }
+        }
+
+        await AppUserTurn.take()
+        defer { AppUserTurn.give() }
+        OffscreenRenderer.prepareHeadlessApplication()
+        AppUserStage.prepared
+
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        let view = ModalTrackingView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        window.contentView = view
+        AppUserStage.putOnStage(window)
+        defer {
+            AppUserStage.takeOffStage(window)
+            window.contentView = nil
+        }
+
+        let down = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: CGPoint(x: 100, y: 100), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ))
+        let delivery = EventDelivery()
+        await delivery.deliver(down, to: window)
+        let wokeInsideNestedLoop = delivery.isFollowingMouse && !delivery.hasReturned
+        view.keepRunning = false
+        for _ in 0..<200 where !delivery.hasReturned {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(view.didReceiveMouseDown)
+        #expect(wokeInsideNestedLoop)
+        #expect(view.finishedEarly)
+        #expect(delivery.hasReturned)
     }
 }

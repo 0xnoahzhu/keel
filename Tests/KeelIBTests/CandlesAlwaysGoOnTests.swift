@@ -133,17 +133,19 @@ struct CandlesAlwaysGoOnTests {
         try await goesOn("twice in a row")
 
         // The connection itself, not only the servers behind it.
+        await broker.gateway.failConnections(with: .connectionRefused("away"))
         await broker.gateway.dropConnections()
         try await broker.until("the hub knows that the Gateway is gone") { !hub.connectionState.isConnected }
+        try await broker.until("the lines are gone with the socket") { await broker.broker.barLines.isEmpty }
         rig.shows(nil, on: .tradeChart)
         rig.shows(Self.chart, on: .tradeChart)
-        try await broker.until("Keel is connected again") {
-            if !hub.connectionState.isConnected { try? await broker.broker.connect() }
-            return hub.connectionState.isConnected
-        }
+        await broker.gateway.failConnections(with: nil)
+        try await broker.until("Keel is connected again") { hub.connectionState.isConnected }
         try await goesOn("the Gateway was gone")
 
-        #expect(await broker.gateway.openLines.count { $0.hasPrefix("bars") } <= 2, "Only what is in sight, and what was a moment ago, runs.")
+        try await broker.until("Only what is in sight, and what was a moment ago, runs.") {
+            await broker.gateway.openLines.count { $0.hasPrefix("bars") } <= 2
+        }
         await rig.end()
     }
 
@@ -158,8 +160,8 @@ struct CandlesAlwaysGoOnTests {
         // The line is ended by IBKR, and its next two questions find nothing yet.
         let text = "Historical Market Data Service error message:HMDS query returned no data: AAPL@SMART Trades"
         let before = await rig.questions().count
-        await rig.broker.gateway.endLiveBars(code: 162, text: text)
         for _ in 0..<2 { await rig.broker.gateway.refuseNext(Self.question, code: 162, text: text) }
+        await rig.broker.gateway.endLiveBars(code: 162, text: text)
         try await rig.broker.until("both questions found nothing") { await rig.questions().count >= before + 2 }
         try await rig.runs(Self.chart, at: 231.5, "after the first trade")
         #expect(rig.hub.bars(Self.chart).error == nil)
@@ -187,8 +189,9 @@ struct CandlesAlwaysGoOnTests {
     func sessionsChange(_ change: Change) async throws {
         var scenario = WireScenarioBuilder.upgradedEvening()
         let moment = TradeDate(year: 2026, month: 12, day: change.day).easternDate(minuteOfDay: change.minute)
-        scenario.moment = moment.addingTimeInterval(-40)
+        scenario.moment = moment.addingTimeInterval(-300)
         let rig = try await rig(scenario)
+        rig.broker.holdsClock(true)
         let (hub, gateway, clock) = (rig.hub, rig.broker.gateway, rig.broker.clock)
         let chart = MarketBarSeriesKey(contract: BrokerRig.apple, interval: .minute5, extendedHours: true, isLive: true)
         hub.setNeeds([.quote(BrokerRig.apple)], for: .tradeQuoteHeader)
@@ -197,15 +200,17 @@ struct CandlesAlwaysGoOnTests {
         let ofAlert = MarketBarSeriesKey(contract: BrokerRig.apple, interval: .day1, isLive: true)
         #expect(try await hub.bars(ofDays: 10, chart)?.isEmpty == false)
         _ = try await hub.bars(ofDays: 60, ofAlert)
-        try await rig.broker.until("the candles are there") { hub.bars(chart).isReady }
-        rig.broker.holdsClock(true)
+        try await rig.broker.until("the candles are there") {
+            guard hub.bars(chart).isReady else { return false }
+            return await rig.broker.broker.barLines.count == 2
+        }
         #expect(clock.now < moment, "The change is still to come.")
         // IBKR ends what runs, and the first questions after the change find nothing.
         let text = "Historical Market Data Service error message:HMDS query returned no data: AAPL@SMART Trades"
-        clock.setNow(moment.addingTimeInterval(1))
-        await gateway.endLiveBars(code: 162, text: text)
         let before = await rig.questions().count
         for _ in 0..<3 { await gateway.refuseNext(Self.question, code: 162, text: text) }
+        clock.setNow(moment.addingTimeInterval(1))
+        await gateway.endLiveBars(code: 162, text: text)
         rig.broker.holdsClock(false)
         try await rig.broker.until("they found nothing") { await rig.questions().count >= before + 3 }
         let price = try #require(hub.bars(chart).value?.last?.close) + 0.5

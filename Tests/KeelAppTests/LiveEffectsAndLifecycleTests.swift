@@ -401,6 +401,7 @@ struct LiveEffectsAndLifecycleTests {
         store1.setDisplayMode(.gallery, for: .trade)
 
         // 5. Add a custom alert on AAPL via `AlertWindowViewModel`.
+        await store1.market.settled()
         let aaplContract = try #require(CanonicalMarket.contract(for: "AAPL"))
         let rulesBefore = Set(store1.alertEngineState.rules.map(\.id))
         let alertVM = try #require(AlertWindowViewModel(request: .symbol("AAPL"), store: store1))

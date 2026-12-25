@@ -589,6 +589,7 @@ public final class KeelStore {
     private var processedBrokerEventCount: UInt64 = 0
     /// Whether the reader below is done with everything the broker has sent.
     private var hasReadBrokerEvents: @Sendable () -> Bool = { true }
+    private var markBrokerEvents: @Sendable () -> @Sendable () -> Bool = { { true } }
     private var simulationTickCount: Int = 0
     private var questionTask: Task<Void, Never>?
     private var nextNotificationSequence: Int = 1
@@ -823,6 +824,7 @@ public final class KeelStore {
         let feed = broker.eventFeed()
         let stream = feed.events
         hasReadBrokerEvents = feed.isRead
+        markBrokerEvents = feed.mark
 
         // Prime initial broker state synchronously before returning so callers never race the async event task.
         let state = await broker.connectionState()
@@ -1074,16 +1076,23 @@ public final class KeelStore {
     /// Drains all pending `broker.events()` emissions and any in-flight actor persistence triggered by them deterministically.
     public func flushBrokerEvents(cycles: Int = 12) async {
         // How many turns a message needs on its way to the reader is not known: on a busy Mac more than a few.
-        await Self.wait(until: hasReadBrokerEvents)
+        let isCaughtUp = markBrokerEvents()
+        await Self.wait(until: isCaughtUp)
         let requiredIdleTurns = max(2, cycles)
+        let maxTotalTurns = max(requiredIdleTurns * 4, 48)
         var idleTurns = 0
-        while idleTurns < requiredIdleTurns {
+        var totalTurns = 0
+        while idleTurns < requiredIdleTurns, !Task.isCancelled {
             let countBefore = processedBrokerEventCount
             await Task.yield()
             // An event of the stream comes by way of the shared threads. On a busy Mac that takes longer than many turns of this one.
             await Self.turnOnSharedThreads()
+            totalTurns += 1
             if isProcessingBrokerEvent || processedBrokerEventCount != countBefore || !hasReadBrokerEvents() {
                 idleTurns = 0
+                if totalTurns >= maxTotalTurns, !isProcessingBrokerEvent, isCaughtUp() {
+                    break
+                }
             } else {
                 idleTurns += 1
             }
@@ -1093,7 +1102,7 @@ public final class KeelStore {
     /// Gives way until the condition holds. A wait that takes longer rests between two looks.
     static func wait(until isDone: @Sendable () -> Bool) async {
         var looks = 0
-        while !isDone() {
+        while !isDone(), !Task.isCancelled {
             looks += 1
             if looks < 200 { await Task.yield() } else { try? await Task.sleep(for: .milliseconds(1)) }
         }

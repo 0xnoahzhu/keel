@@ -186,6 +186,12 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     private var holdNextBars: Bool = false
     private var givenBars: [String: [Bar]] = [:]
     private var barFailures: [String: BrokerError] = [:]
+    private var oneShotBarFailures: [String: BrokerError] = [:]
+    private var givenChains: [String: OptionChainSnapshot] = [:]
+    private var holdNextStopLiveBars: Bool = false
+    private var heldStopContinuation: CheckedContinuation<Void, Never>?
+    private var heldStopEnteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var liveBarOrder: [String] = []
     private var openFees: Set<String> = []
     private var openHours: Set<String> = []
     /// The stocks whose facts were asked for with what it costs to borrow them, one for each question.
@@ -385,6 +391,39 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     /// Questions for bars of this symbol and length fail with `error`, whatever else was given; `nil`: they are answered again.
     public func failBars(for symbol: String, interval: BarInterval, with error: BrokerError?) {
         barFailures["\(symbol) \(interval.rawValue)"] = error
+    }
+
+    /// The very next question for bars of this symbol and length fails once with `error`, then answers normally.
+    public func failNextBars(for symbol: String, interval: BarInterval, with error: BrokerError) {
+        oneShotBarFailures["\(symbol) \(interval.rawValue)"] = error
+    }
+
+    /// Returns this exact snapshot for `optionChain(underlying:expiryId:)`.
+    public func setOptionChain(_ snapshot: OptionChainSnapshot?, for symbol: String, expiryId: String) {
+        givenChains["\(symbol.uppercased()) \(expiryId)"] = snapshot
+    }
+
+    /// Holds the next `stopLiveBars` call until `releaseHeldStopLiveBars()` is called.
+    public func setHoldNextStopLiveBars(_ hold: Bool) {
+        holdNextStopLiveBars = hold
+    }
+
+    /// Suspends until a held `stopLiveBars` call has entered the broker.
+    public func waitForHeldStopLiveBars() async {
+        if heldStopContinuation != nil { return }
+        await withCheckedContinuation { continuation in
+            heldStopEnteredWaiters.append(continuation)
+        }
+    }
+
+    /// Lets a held `stopLiveBars` call finish.
+    public func releaseHeldStopLiveBars() {
+        heldStopContinuation?.resume()
+        heldStopContinuation = nil
+    }
+
+    public func recordedLiveBarOrder() -> [String] {
+        liveBarOrder
     }
 
     /// The facts of `symbol` come before IBKR's calendar of its hours.
@@ -723,6 +762,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         barQuestions.append(query)
         guard interval.composition == nil else { throw BrokerError.noBars(of: interval) }
         guard keepUpToDate else { return try await candles(of: contract, interval: interval, query: query) }
+        liveBarOrder.append("start")
         let liveKey = Self.liveBarKey(contract: contract, interval: interval, extendedHours: extendedHours)
         let isFirst = subscribedLiveBarsByKey.updateValue((contract, interval, extendedHours), forKey: liveKey) == nil
         emitCurrentBudget()
@@ -737,8 +777,10 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     }
 
     private func candles(of contract: Contract, interval: BarInterval, query: BarQuery) async throws -> [Bar] {
-        if let failure = barFailures["\(contract.symbol) \(interval.rawValue)"] { throw failure }
-        if let given = givenBars["\(contract.symbol) \(interval.rawValue)"] {
+        let key = "\(contract.symbol) \(interval.rawValue)"
+        if let oneShot = oneShotBarFailures.removeValue(forKey: key) { throw oneShot }
+        if let failure = barFailures[key] { throw failure }
+        if let given = givenBars[key] {
             return given
         }
 
@@ -764,8 +806,19 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         extendedHours: Bool
     ) async {
         questionCounts.stopLiveBars += 1
+        liveBarOrder.append("stop-enter")
+        if holdNextStopLiveBars {
+            holdNextStopLiveBars = false
+            await withCheckedContinuation { continuation in
+                heldStopContinuation = continuation
+                let waiters = heldStopEnteredWaiters
+                heldStopEnteredWaiters.removeAll()
+                for waiter in waiters { waiter.resume() }
+            }
+        }
         let liveKey = Self.liveBarKey(contract: contract, interval: interval, extendedHours: extendedHours)
         subscribedLiveBarsByKey.removeValue(forKey: liveKey)
+        liveBarOrder.append("stop-exit")
         emitCurrentBudget()
     }
 
@@ -877,6 +930,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         questionCounts.optionChain += 1
         try await applyQueryGate(for: .optionChain)
         let norm = SymbolSearchMatch.normalizeQuery(underlying).uppercased()
+        if let given = givenChains["\(norm) \(expiryId)"] { return given }
         guard let seed = seedsBySymbol[norm], seed.contract.kind != .index else {
             throw BrokerError.unknownSymbol(underlying)
         }

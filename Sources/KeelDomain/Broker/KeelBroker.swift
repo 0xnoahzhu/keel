@@ -230,10 +230,17 @@ public struct BrokerEventFeed: Sendable {
     public let events: AsyncStream<BrokerEvent>
     /// True when nothing waits and the reader has come back for more, or when nobody reads the stream any longer.
     public let isRead: @Sendable () -> Bool
+    /// Marks everything already queued at this instant and returns a check that becomes true once the reader has handled up to it.
+    public let mark: @Sendable () -> @Sendable () -> Bool
 
-    public init(events: AsyncStream<BrokerEvent>, isRead: @escaping @Sendable () -> Bool) {
+    public init(
+        events: AsyncStream<BrokerEvent>,
+        isRead: @escaping @Sendable () -> Bool,
+        mark: (@Sendable () -> @Sendable () -> Bool)? = nil
+    ) {
         self.events = events
         self.isRead = isRead
+        self.mark = mark ?? { isRead }
     }
 }
 

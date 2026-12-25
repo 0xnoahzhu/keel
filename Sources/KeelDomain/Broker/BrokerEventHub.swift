@@ -287,11 +287,19 @@ public final class BrokerEventHub: Sendable {
     private static let mostTurns = 16
 
     private struct SubscriberQueue: Sendable {
+        struct Slot: Sendable {
+            let seq: UInt64
+            let event: BrokerEvent
+        }
+
         var keepsTurns: Bool = false
-        var slots: [BrokerEvent?] = []
+        var slots: [Slot?] = []
         var head: Int = 0
         var liveCount: Int = 0
         var deliveredCount: Int = 0
+        var nextSeq: UInt64 = 0
+        var lastPoppedSeq: UInt64 = 0
+        var completedSeq: UInt64 = 0
         var isTerminated: Bool = false
         var waitingConsumer: CheckedContinuation<BrokerEvent?, Never>?
         var indexByCoalesceKey: [CoalesceKey: Int] = [:]
@@ -329,8 +337,8 @@ public final class BrokerEventHub: Sendable {
 
         /// Whether the course turned at the waiting event `idx`, seen from the one before it and from `next`.
         private func isTurn(at idx: Int, of key: CoalesceKey, before next: BrokerEvent) -> Bool {
-            guard keepsTurns, let here = Self.value(of: slots[idx]), let after = Self.value(of: next) else { return false }
-            let before = turnsByKey[key]?.last.flatMap { Self.value(of: slots[$0]) } ?? lastValueRead[key]
+            guard keepsTurns, let here = Self.value(of: slots[idx]?.event), let after = Self.value(of: next) else { return false }
+            let before = turnsByKey[key]?.last.flatMap { Self.value(of: slots[$0]?.event) } ?? lastValueRead[key]
             guard let before else { return here != after }
             return (here - before) * (after - here) < 0
         }
@@ -339,7 +347,7 @@ public final class BrokerEventHub: Sendable {
             var turns = turnsByKey[key, default: []]
             turns.append(idx)
             if turns.count > BrokerEventHub.mostTurns {
-                let values = turns.map { Self.value(of: slots[$0]) ?? 0 }
+                let values = turns.map { Self.value(of: slots[$0]?.event) ?? 0 }
                 func move(_ place: Int) -> Double { values[place] - values[place + 1] }
                 let place = (0..<turns.count - 1).min { abs(move($0)) < abs(move($1)) } ?? 0
                 // The turns on either side go at least as far, so the pair takes no extreme with it. At the two ends one side is open:
@@ -369,8 +377,9 @@ public final class BrokerEventHub: Sendable {
                 }
             }
 
+            nextSeq &+= 1
             let newIdx = slots.count
-            slots.append(event)
+            slots.append(Slot(seq: nextSeq, event: event))
             liveCount += 1
             if let key {
                 indexByCoalesceKey[key] = newIdx
@@ -382,7 +391,8 @@ public final class BrokerEventHub: Sendable {
             while head < slots.count {
                 let idx = head
                 head += 1
-                guard let event = slots[idx] else { continue }
+                guard let slot = slots[idx] else { continue }
+                let event = slot.event
                 slots[idx] = nil
                 liveCount -= 1
                 if let key = Self.coalesceKey(for: event) {
@@ -394,6 +404,7 @@ public final class BrokerEventHub: Sendable {
                         lastValueRead[key] = Self.value(of: event)
                     }
                 }
+                lastPoppedSeq = liveCount == 0 ? max(lastPoppedSeq, nextSeq) : max(lastPoppedSeq, slot.seq)
                 if liveCount == 0 {
                     slots.removeAll(keepingCapacity: true)
                     head = 0
@@ -414,17 +425,17 @@ public final class BrokerEventHub: Sendable {
             let deadSlots = slots.count - liveCount
             guard deadSlots >= 512 && deadSlots >= liveCount else { return }
 
-            var compacted: [BrokerEvent?] = []
+            var compacted: [Slot?] = []
             compacted.reserveCapacity(liveCount)
             var rebuiltTurns: [CoalesceKey: [Int]] = [:]
             var rebuiltKeys: [CoalesceKey: Int] = [:]
             rebuiltKeys.reserveCapacity(indexByCoalesceKey.count)
 
             for idx in head..<slots.count {
-                guard let event = slots[idx] else { continue }
+                guard let slot = slots[idx] else { continue }
                 let newIdx = compacted.count
-                compacted.append(event)
-                if let key = Self.coalesceKey(for: event) {
+                compacted.append(slot)
+                if let key = Self.coalesceKey(for: slot.event) {
                     if let turn = rebuiltKeys[key] { rebuiltTurns[key, default: []].append(turn) }
                     rebuiltKeys[key] = newIdx
                 }
@@ -515,9 +526,21 @@ public final class BrokerEventHub: Sendable {
     /// The stream for a reader that watches alerts, with word whether it has read everything.
     public func feed() -> BrokerEventFeed {
         let (id, stream) = subscribe(keepsTurns: true)
-        return BrokerEventFeed(events: stream) { [weak self] in
-            self?.state.withLock { $0.subscribers[id]?.isRead ?? true } ?? true
-        }
+        return BrokerEventFeed(
+            events: stream,
+            isRead: { [weak self] in
+                self?.state.withLock { $0.subscribers[id]?.isRead ?? true } ?? true
+            },
+            mark: { [weak self] in
+                let target = self?.state.withLock { $0.subscribers[id]?.nextSeq } ?? 0
+                return { [weak self] in
+                    self?.state.withLock { hubState in
+                        guard let sub = hubState.subscribers[id] else { return true }
+                        return sub.isTerminated || sub.completedSeq >= target
+                    } ?? true
+                }
+            }
+        )
     }
 
     private func subscribe(keepsTurns: Bool) -> (id: UUID, stream: AsyncStream<BrokerEvent>) {
@@ -660,6 +683,7 @@ public final class BrokerEventHub: Sendable {
                     guard var sub = hubState.subscribers[subscriberId] else {
                         return (true, nil, nil)
                     }
+                    sub.completedSeq = max(sub.completedSeq, sub.lastPoppedSeq)
                     if Task.isCancelled {
                         hubState.subscribers.removeValue(forKey: subscriberId)
                         return (true, nil, sub.waitingConsumer)

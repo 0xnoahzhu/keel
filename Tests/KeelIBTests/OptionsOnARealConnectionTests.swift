@@ -161,20 +161,27 @@ struct OptionsOnARealConnectionTests {
             scenario, expiry: expiry, budget: IBMarketDataBudgetConfiguration(softMarketDataLinesLimit: 40, hardMarketDataLinesLimit: 100)
         )
         desk.open()
-        try await desk.until("the chain has the volatility of its options") { desk.isStockPriced && (desk.chain?.impliedVolatility ?? 0) > 0.8 }
+        try await desk.until("the chain has the volatility of its options") {
+            desk.isStockPriced && (desk.chain?.impliedVolatility ?? 0) > 0.8 && desk.chain?.isBeingLookedUp == false
+        }
         let rows = try #require(desk.chain).rows.flatMap { [$0.callContract, $0.putContract] }.compactMap(\.self)
         #expect(rows.count > 40)
         desk.open(rows)
         func isLive(_ contract: Contract) -> Bool {
             desk.store.market.quote(contract).value.map { !$0.feedKind.isFrozen && !$0.awaitsPrices } ?? false
         }
-        try await desk.until("rows have lines") { rows.contains(where: isLive) }
+        try await desk.until("rows have lines") {
+            rows.contains(where: isLive)
+                && desk.store.market.strikeLines.map { $0.live > 0 && $0.live < $0.wanted } == true
+        }
         await desk.store.market.linesAnswered()
         let lines = try #require(desk.store.market.strikeLines)
         #expect(lines.live > 0 && lines.live < lines.wanted, "not enough for all of them: \(lines)")
 
         await desk.rig.gateway.trade("AAPL", price: 226.4)
         try await desk.until("the header has the new price") { desk.chain?.spot == 226.4 }
+        let atm = try #require(desk.store.optionAtTheMoney(of: BrokerRig.apple, expiry: expiry))
+        try await desk.until("the new option at the money has a line") { desk.store.market.quote(atm).value?.greeks != nil }
         await desk.rig.gateway.changeVolatility(of: "AAPL", to: 0.6, expiry: expiry)
         try await desk.until("and the new volatility") { abs((desk.chain?.impliedVolatility ?? 0) - 0.6) < 0.01 }
         await desk.end()
@@ -348,7 +355,9 @@ struct OptionsOnARealConnectionTests {
         }
         let held = try #require(desk.store.effectivePositions.first { $0.contract.option?.tradingClass == "AAPL1" }).contract
         desk.open([held])
-        try await desk.until("the chain is there") { desk.isStockPriced && desk.chain?.rows.isEmpty == false }
+        try await desk.until("the chain is there") {
+            desk.isStockPriced && desk.chain.map { !$0.rows.isEmpty && !$0.isBeingLookedUp } == true
+        }
         var page = desk.page
         let chain = try #require(page.chain)
         let rows = chain.rows.filter(\.isAdjustedNonStandard)

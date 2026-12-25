@@ -162,6 +162,8 @@ public final class MarketHub {
         var pause: TimeInterval = 0
     }
     var liveBarLines: [MarketBarSeriesKey: LiveBarLine] = [:]
+    /// Live bar stops still on their way to the broker, ordered per key so a new series waits for the old stop to finish.
+    private var stoppingLiveBars: [MarketBarSeriesKey: (token: UInt64, task: Task<Void, Never>)] = [:]
     /// What failed for the moment and is asked again (`MarketHub+A96.swift`).
     var questions = QuestionsAgain()
     var volatilityRefusals: [String: BrokerError] = [:]
@@ -276,6 +278,7 @@ public final class MarketHub {
     internal var keptBetas: [String: KeptBeta] = [:]
     /// Says whether what the broker published has arrived; idle turns alone can be over sooner.
     private var hasReadDirectEvents: @Sendable () -> Bool = { true }
+    private var markDirectEvents: @Sendable () -> @Sendable () -> Bool = { { true } }
 
     // MARK: - Initialization
 
@@ -313,7 +316,10 @@ public final class MarketHub {
 
         let feed = attachEventStream ? broker.eventFeed() : nil
         let stream = feed?.events
-        if let feed { hasReadDirectEvents = feed.isRead }
+        if let feed {
+            hasReadDirectEvents = feed.isRead
+            markDirectEvents = feed.mark
+        }
         connectionState = await broker.connectionState()
         isStarted = true
 
@@ -361,6 +367,7 @@ public final class MarketHub {
         tradesWaits.values.forEach { $0.cancel() }
         tradesWaits.removeAll()
         barLeasesByKey.removeAll()
+        stoppingLiveBars.removeAll()
         volumeByPriceLeases.removeAll()
         pastSessionsLeases.removeAll()
         volatilityLeases.removeAll()
@@ -1184,13 +1191,20 @@ public final class MarketHub {
 
     private func drainDirectEventStreamTurns(cycles: Int = 8) async {
         guard eventStreamTask != nil else { return }
-        await KeelStore.wait(until: hasReadDirectEvents)
+        let isCaughtUp = markDirectEvents()
+        await KeelStore.wait(until: isCaughtUp)
+        let maxTotalTurns = max(cycles * 4, 32)
         var idleTurns = 0
-        while idleTurns < cycles {
+        var totalTurns = 0
+        while idleTurns < cycles, !Task.isCancelled {
             let countBefore = directProcessedEventCount
             await Task.yield()
+            totalTurns += 1
             if isProcessingDirectEvent || directProcessedEventCount != countBefore || !hasReadDirectEvents() {
                 idleTurns = 0
+                if totalTurns >= maxTotalTurns, !isProcessingDirectEvent, isCaughtUp() {
+                    break
+                }
             } else {
                 idleTurns += 1
             }
@@ -1626,7 +1640,7 @@ public final class MarketHub {
 
         for cid in unneededIds.sorted() {
             guard var slot = bookSlotsByContractId[cid] else { continue }
-            let mustReclaimImmediately = (wireCount + unsubscribedWinnerCount > maxBooks || slot.isRefused)
+            let mustReclaimImmediately = (wireCount + unsubscribedWinnerCount > maxBooks || slot.isRefused || graceForLines == 0)
                 && slot.isSubscribedOnWire
                 && !slot.pendingUnsubscribeOnFirstRows
             if mustReclaimImmediately {
@@ -1743,9 +1757,14 @@ public final class MarketHub {
         }
     }
 
+    /// Contracts whose empty book slot is waiting for its first rows (or timeout) so it can be unsubscribed.
+    var pendingUnsubscribeBookContractIds: Set<String> {
+        Set(bookSlotsByContractId.values.filter(\.pendingUnsubscribeOnFirstRows).map(\.contract.id))
+    }
+
     private func releaseWireBookSlot(_ slot: inout BookSlot, contractId: String) {
         guard slot.isSubscribedOnWire else { return }
-        if slot.hasReceivedFirstRows || slot.isRefused || isWithoutLine(.book, contractId) {
+        if !connectionState.isConnected || slot.hasReceivedFirstRows || slot.isRefused || isWithoutLine(.book, contractId) {
             slot.isSubscribedOnWire = false
             slot.pendingUnsubscribeOnFirstRows = false
             contractIdsWithoutLine[.book]?.remove(contractId)
@@ -2113,14 +2132,24 @@ public final class MarketHub {
     @discardableResult
     func stopLiveBars(_ key: MarketBarSeriesKey, after cancelled: Task<Void, Never>? = nil) -> Task<Void, Never> {
         let request = cancelled ?? activeTaskByGenerationKey[Self.barsGenKey(for: key)]?.task
+        let previousStop = stoppingLiveBars[key]?.task
         let line = liveBarLines.removeValue(forKey: key)
+        let token = nextInFlightToken
+        nextInFlightToken &+= 1
         let end = Task { @MainActor [weak self, broker] in
-            defer { self?.roomForStrikesChanged() }
+            defer {
+                if let self, self.stoppingLiveBars[key]?.token == token {
+                    self.stoppingLiveBars.removeValue(forKey: key)
+                }
+                self?.roomForStrikesChanged()
+            }
+            await previousStop?.value
             await request?.value
             // Replaced before it had asked: there is nothing to end, and the broker would take the line from another reader, an alert.
             guard line?.isAsked != false else { return }
             await broker.stopLiveBars(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
         }
+        stoppingLiveBars[key] = (token, end)
         launchTrackedOperation { await end.value }
         return end
     }
@@ -2137,6 +2166,7 @@ public final class MarketHub {
     func fetchBarSeries(key: MarketBarSeriesKey, count: Int, isTrial: Bool = false, after pause: TimeInterval = 0, isAgain: Bool = false) {
         let genKey = Self.barsGenKey(for: key)
         let room = key.isLive ? linesOnTheirWayBack : []
+        let pendingStop = key.isLive ? stoppingLiveBars[key]?.task : nil
         let line = LiveBarLine()
         line.pause = pause
         if key.isLive { liveBarLines[key] = line }
@@ -2146,6 +2176,7 @@ public final class MarketHub {
         let before = abandonedBars[key]
         launchGenerationGuardedOperation(key: genKey, attention: attention) { [weak self] isCurrent in
             for line in room { await line.value }
+            await pendingStop?.value
             // The same question is on its way for somebody who has left: its answer is kept, and only the rest is asked for.
             await before?.value
             do {
@@ -2170,7 +2201,7 @@ public final class MarketHub {
                 guard let self, isCurrent() else { return }
                 self.didNotCome(error)
                 // Asked while there was no connection, and told so when there is one again: nobody else would ask once more.
-                if case .notConnected = Self.asBrokerError(error), self.connectionState.isConnected, !isAgain {
+                if Self.saysNoConnection(Self.asBrokerError(error)), self.connectionState.isConnected, !isAgain {
                     return self.fetchBarSeries(key: key, count: count, isTrial: isTrial, isAgain: true)
                 }
                 self.barsDidNotCome(Self.asBrokerError(error), key: key, count: count)
