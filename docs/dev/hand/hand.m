@@ -888,8 +888,8 @@ static void run(NSString *line) {
         NSPoint p = toWindow(w, n(0), n(1));
         NSView *v = under(w, p);
         CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2, (int)n(3), (int)n(2));
-        NSPoint sc = [w convertPointToScreen:p];
-        CGEventSetLocation(e, CGPointMake(sc.x, NSMaxY(NSScreen.screens.firstObject.frame) - sc.y));
+        // An event made like this has no window, and gives its place on the screen as the one in the window: so it gets that of the window.
+        CGEventSetLocation(e, CGPointMake(p.x, NSMaxY(NSScreen.screens.firstObject.frame) - p.y));
         NSEvent *ev = [NSEvent eventWithCGEvent:e];
         CFRelease(e);
         say(@"  over %@", NSStringFromClass(v.class));
