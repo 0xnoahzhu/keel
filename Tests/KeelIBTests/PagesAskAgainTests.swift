@@ -110,8 +110,12 @@ struct PagesAskAgainTests {
         }
         rig.hub.setNeeds([], for: .tradeBook)
         try await rig.waits(5)
+        // The second before the next attempt is a fiftieth of one here: the Gateway takes nobody until the hub has struck out its books.
+        await rig.broker.gateway.failConnections(with: .connectionRefused("away"))
         await rig.broker.gateway.dropConnections()
         try await rig.broker.until("it is away") { !rig.hub.connectionState.isConnected }
+        try await rig.broker.until("the books are struck out") { await rig.broker.broker.depthLines.isEmpty }
+        await rig.broker.gateway.failConnections(with: nil)
         try await rig.broker.until("it is back") { rig.hub.connectionState.isConnected }
         #expect(await rig.asked("MarketDepthRequest") == 3, "nobody wants them any more")
         await rig.end()

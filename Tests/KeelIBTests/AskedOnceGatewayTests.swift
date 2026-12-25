@@ -73,11 +73,12 @@ struct AskedOnceGatewayTests {
 
         /// The app waits a second before it tries again, and has struck out its running series by then. This clock passes a second in a
         /// fiftieth of one, so the Gateway takes nobody until that is done.
-        func drop() async throws {
+        func drop(meanwhile change: () -> Void = {}) async throws {
             await broker.gateway.failConnections(with: .connectionRefused("away"))
             await broker.gateway.dropConnections()
             try await broker.until("the outage") { !hub.connectionState.isConnected }
             try await broker.until("the series of before are struck out") { await broker.broker.barLines.isEmpty }
+            change()
             await broker.gateway.failConnections(with: nil)
             try await broker.until("the connection") { hub.connectionState.isConnected }
         }
@@ -190,10 +191,7 @@ struct AskedOnceGatewayTests {
         try await rig.pass(20)
         // On a busy computer the first question can have been asked twice.
         let before = await rig.asked.count
-        await rig.broker.gateway.dropConnections()
-        try await rig.broker.until("the outage") { !rig.hub.connectionState.isConnected }
-        rig.hub.setNeeds([.bars(key, count: 200), .quote(Self.apple)], for: .tradeChart)
-        try await rig.broker.until("the connection") { rig.hub.connectionState.isConnected }
+        try await rig.drop { rig.hub.setNeeds([.bars(key, count: 200), .quote(Self.apple)], for: .tradeChart) }
         try await rig.broker.until("the gap") { await rig.asked.dropFirst(before).contains { $0.runs } }
         try await rig.ready(key)
         let asked = await rig.asked
