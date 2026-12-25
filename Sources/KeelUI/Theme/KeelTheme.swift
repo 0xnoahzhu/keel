@@ -568,6 +568,12 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         riseAndFallSwapped ? baseGreenSoft : dangerSoft
     }
 
+    /// The light of a figure that just rose, where it lies over the figure and not behind it (`riseSoft`): one reads the figure through it.
+    public var riseLight: NSColor { riseFill.withAlphaComponent(0.14) }
+
+    /// The same for a figure that just fell.
+    public var fallLight: NSColor { fallFill.withAlphaComponent(0.14) }
+
     /// Green of areas, candles and marks (`--c-g`). In light it is brighter than the green of text.
     public var baseGreenFill: NSColor {
         dynamicColor(

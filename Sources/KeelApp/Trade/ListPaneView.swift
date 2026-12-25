@@ -2154,19 +2154,24 @@ private final class ListRowsContentView: NSView, KeelThemeable {
         )
     }
 
-    /// A price that moved lights up in its colour and fades. The light lies in layers of its own: no row is drawn again for it.
+    /// A price that moved lights up in its colour and fades. The light lies in layers of its own over the drawn rows, so that no row is
+    /// drawn again for it: its colour is one that the price can be read through.
     func lightUp(_ moved: [String: Bool]) {
         guard !moved.isEmpty, window?.occlusionState.contains(.visible) == true, !isHiddenOrHasHiddenAncestor,
               let column = columnFramesProvider?(bounds.width).first(where: { $0.column == .last })?.rect else { return }
         wantsLayer = true
         let shown = visibleRect
+        var colors = (up: theme.riseLight.cgColor, down: theme.fallLight.cgColor)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            colors = (theme.riseLight.cgColor, theme.fallLight.cgColor)
+        }
         for (index, row) in rows.enumerated() {
             let cell = CGRect(x: 6 + column.minX, y: CGFloat(index) * 28 + 6, width: column.width + 1, height: 16)
             guard let isUp = moved[row.symbol], !row.isLiftedForDrag, !isStrong(row), shown.intersects(cell) else { continue }
             let light = CALayer()
             light.frame = cell
             light.cornerRadius = 4
-            light.backgroundColor = (isUp ? theme.riseSoft : theme.fallSoft).cgColor
+            light.backgroundColor = isUp ? colors.up : colors.down
             light.opacity = 0
             layer?.addSublayer(light)
             let fade = CABasicAnimation(keyPath: "opacity")
