@@ -234,6 +234,7 @@ public final class KeelButton: NSView, KeelThemeable {
         guard let glassBody else { return }
         glassBody.theme = theme
         glassBody.isUsable = isEnabled
+        glassBody.isFlat = glass == .tinted && theme.isWindowInactive
         if !isEnabled {
             glassBody.tint = nil
             glassBody.plainFill = theme.controlSubtleFill.faded(by: Self.disabledStrength)
@@ -832,6 +833,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         guard let glassBody else { return }
         glassBody.theme = theme
         glassBody.isUsable = isEnabled
+        glassBody.isFlat = glass == .tinted && theme.isWindowInactive
         if !isEnabled {
             glassBody.tint = nil
             glassBody.plainFill = theme.controlSubtleFill.faded(by: 0.6)

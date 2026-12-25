@@ -40,6 +40,11 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         didSet { if isUsable != oldValue { updateLook() } }
     }
 
+    /// On for a control that can be used and stays a plain ground all the same: the main button of a window behind.
+    public var isFlat = false {
+        didSet { if isFlat != oldValue { updateLook() } }
+    }
+
     /// Off while another glass carries this control (for example, a message capsule growing out of the bell): hides the body's
     /// own glass and plain ground without hiding what lies on it.
     public var showsSurface = true {
@@ -89,7 +94,7 @@ public final class KeelGlassBody: NSView, KeelThemeable {
 
     /// Whether a plain ground stands here in place of the glass.
     public var isPlain: Bool {
-        window == nil || OffscreenRenderer.isRenderingOffscreen || !isUsable || theme.isGlassPlain
+        window == nil || OffscreenRenderer.isRenderingOffscreen || !isUsable || isFlat || theme.isGlassPlain
     }
 
     override public func setFrameSize(_ newSize: NSSize) {
