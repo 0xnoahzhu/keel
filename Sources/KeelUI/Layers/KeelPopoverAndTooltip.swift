@@ -198,6 +198,7 @@ public final class KeelPopoverView: NSView, KeelThemeable, KeelGlassGround {
         self.onCancel = onCancel
         self.surface = KeelLayerSurfaceView(kind: .popover, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
         addSubview(surface)
         addSubview(contentView)
         setAccessibilityElement(true)

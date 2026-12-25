@@ -215,6 +215,7 @@ final class AnotherMacSheetView: KeelFlippedView {
         cancelButton = KeelButton(title: "", size: .medium, theme: theme)
         secondButton = KeelButton(title: "", size: .medium, theme: theme)
         mainButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
+        mainButton.glass = .tinted
         super.init(frame: .zero)
         for button in [cancelButton, secondButton, mainButton] { addSubview(button) }
         show(content)

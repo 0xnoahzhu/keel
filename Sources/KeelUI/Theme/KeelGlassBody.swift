@@ -53,6 +53,11 @@ public final class KeelGlassBody: NSView, KeelThemeable {
     /// What lies on the glass: controls that carry child views put them here so clicks still reach the glass content.
     public var contentView: NSView { content }
 
+    /// Margin around tinted glass so `clipsToBounds` keeps the full glass shadow while preventing macOS 27's tinted `NSGlassEffectView`
+    /// from blanking out `cacheDisplay(in:)` on unrelated subrects of ancestor views.
+    private static let clipPad: CGFloat = 24
+
+    private let glassClip = KeelFlippedView()
     private let glass = NSGlassEffectView()
     private let flat = KeelPaintView()
     private let content = KeelGlassContentView()
@@ -64,8 +69,9 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         self.theme = theme
         super.init(frame: .zero)
         wantsLayer = true
-        for view in [glass, flat, content] as [NSView] { view.autoresizingMask = [.width, .height] }
+        for view in [glassClip, glass, flat, content] as [NSView] { view.autoresizingMask = [.width, .height] }
         glass.effectIsInteractive = isInteractive
+        glassClip.addSubview(glass)
         flat.onDraw = { [weak self] rect in self?.drawPlainGround(in: rect) }
         addSubview(flat)
         updateLook()
@@ -94,7 +100,7 @@ public final class KeelGlassBody: NSView, KeelThemeable {
     override public func layout() {
         super.layout()
         let wantsGlass = showsSurface && !isPlain
-        if (glass.superview === self) != wantsGlass {
+        if (glassClip.superview === self) != wantsGlass {
             updateLook()
         } else {
             placeAll()
@@ -123,14 +129,20 @@ public final class KeelGlassBody: NSView, KeelThemeable {
     private var radius: CGFloat { min(cornerRadius ?? .infinity, min(bounds.width, bounds.height) * 0.5) }
 
     private func placeAll() {
-        if glass.superview === self {
-            glass.frame = bounds
-            glass.cornerRadius = radius
+        if glassClip.superview === self {
+            placeGlass()
         } else {
             content.frame = bounds
         }
         flat.frame = bounds
         flat.needsDisplay = true
+    }
+
+    private func placeGlass() {
+        let pad = tint == nil ? 0 : Self.clipPad
+        glassClip.frame = bounds.isEmpty ? .zero : bounds.insetBy(dx: -pad, dy: -pad)
+        glass.frame = bounds.isEmpty ? .zero : CGRect(origin: CGPoint(x: pad, y: pad), size: bounds.size)
+        glass.cornerRadius = radius
     }
 
     /// Glass or plain ground. What lies on it moves from the one to the other.
@@ -140,16 +152,16 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         flat.isHidden = !showsSurface || !plain
         glass.tintColor = isUsable ? tint : nil
         glass.effectIsInteractive = isInteractive
+        glassClip.clipsToBounds = tint != nil
         if !wantsGlass, content.superview !== self {
             glass.contentView = nil
-            glass.removeFromSuperview()
+            glassClip.removeFromSuperview()
             content.frame = bounds
             addSubview(content)
-        } else if wantsGlass, glass.superview !== self {
+        } else if wantsGlass, glassClip.superview !== self {
             content.removeFromSuperview()
-            glass.frame = bounds
-            glass.cornerRadius = radius
-            addSubview(glass)
+            placeGlass()
+            addSubview(glassClip)
             content.frame = bounds
             glass.contentView = content
         }
@@ -159,7 +171,7 @@ public final class KeelGlassBody: NSView, KeelThemeable {
 
     /// A picture is drawn while the view hangs in a window too: then the glass cannot be seen, and the ground is drawn below the words.
     fileprivate func drawGroundOfPicture(in rect: CGRect) {
-        if showsSurface, OffscreenRenderer.isRenderingOffscreen, glass.superview === self { drawPlainGround(in: rect) }
+        if showsSurface, OffscreenRenderer.isRenderingOffscreen, glassClip.superview === self { drawPlainGround(in: rect) }
     }
 
     private func drawPlainGround(in rect: CGRect) {

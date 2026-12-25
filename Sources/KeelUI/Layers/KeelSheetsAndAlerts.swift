@@ -296,6 +296,7 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable, KeelGlassGr
         self.onToggleSuppression = onToggleSuppression
         self.surface = KeelLayerSurfaceView(kind: .alert, theme: theme)
         super.init(frame: .zero)
+        words.wantsLayer = true
         words.onDraw = { [weak self] _ in self?.drawWords() }
         addSubview(surface)
         addSubview(words)
@@ -338,7 +339,7 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable, KeelGlassGr
             let chk = KeelCheckbox(
                 state: overlay.isSuppressionChecked ? .on : .off,
                 labelText: supLabel,
-                theme: theme,
+                theme: theme.onGlass,
                 onChange: { [weak self] newState in
                     guard let self else { return }
                     let checked = (newState == .on)

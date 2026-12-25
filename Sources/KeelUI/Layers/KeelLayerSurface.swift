@@ -20,12 +20,17 @@ public enum KeelLayerCard {
     static let shadowReach: CGFloat = 84
 
     /// The outline of a card in one line, so that no seam shows where the arrow stands.
-    public static func outline(_ card: CGRect, radius: CGFloat, arrow: Arrow? = nil) -> NSBezierPath {
+    public static func outline(
+        _ card: CGRect,
+        radius: CGFloat,
+        arrow: Arrow? = nil,
+        arrowHeight: CGFloat = KeelMetrics.popoverArrowHeight
+    ) -> NSBezierPath {
         guard let arrow else { return NSBezierPath(roundedRect: card, xRadius: radius, yRadius: radius) }
         // Drawn with the arrow on top and turned to its side afterwards.
         let isUpright = arrow.side == .top || arrow.side == .bottom
         let box = isUpright ? card : CGRect(x: card.minY, y: card.minX, width: card.height, height: card.width)
-        let half = KeelMetrics.popoverArrowWidth * 0.5, high = KeelMetrics.popoverArrowHeight
+        let half = KeelMetrics.popoverArrowWidth * 0.5, high = arrowHeight
         let r = min(radius, min(box.width, box.height) * 0.5)
         let start = isUpright ? card.minX : card.minY
         let least = min(half + 2.5, box.width * 0.5)
@@ -163,32 +168,47 @@ public enum KeelLayerCard {
     }
 }
 
-/// What a popover, a menu, a question or a sheet lies on: the shadow, the blur of the glass and the fill with its edges.
+/// What a popover, a menu, a question or a sheet lies on: real Liquid Glass (`NSGlassEffectView`, with a small melted arrow piece
+/// in an `NSGlassEffectContainerView` for arrowed popovers), or the opaque sheet / plain fallback where there can be no glass.
 /// It takes no clicks; the view that holds it stays the one that is hit.
 public final class KeelLayerSurfaceView: NSView {
+    private static let arrowDotDiameter: CGFloat = 12
+    private static let arrowDotReach: CGFloat = 8
+    private static let meltSpacing: CGFloat = 24
+    private static let meltPad: CGFloat = 24
+
     private let shadowView = KeelPaintView()
-    private let effectView = NSVisualEffectView()
     private let paint = KeelPaintView()
+    private let cardGlass = NSGlassEffectView()
+    private var arrowGlass: NSGlassEffectView?
+    private var meltContainer: NSGlassEffectContainerView?
+    private var meltInner: KeelFlippedView?
+
     /// Nil for a sheet, which is opaque.
     private let kind: KeelGlassKind?
     private var card = CGRect.zero
     private var radius: CGFloat = 0
     private var arrow: KeelLayerCard.Arrow?
     private var theme: KeelTheme
+    private var lastWasPlain = true
+    private var lastUsedVeil = false
+    private weak var observedWindow: NSWindow?
 
     public init(kind: KeelGlassKind?, theme: KeelTheme) {
         self.kind = kind
         self.theme = theme
         super.init(frame: .zero)
-        effectView.blendingMode = .withinWindow
+        wantsLayer = true
+        cardGlass.effectIsInteractive = false
         shadowView.onDraw = { [weak self] _ in
             guard let self else { return }
             let outline = KeelLayerCard.outline(card, radius: radius, arrow: arrow)
             outline.transform(using: AffineTransform(translationByX: -shadowView.frame.minX, byY: -shadowView.frame.minY))
             KeelLayerCard.drawShadow(of: outline, kind: self.kind)
         }
-        paint.onDraw = { [weak self] _ in self?.drawCard() }
-        for view in [shadowView, effectView, paint] { addSubview(view) }
+        paint.onDraw = { [weak self] _ in self?.drawPaint() }
+        addSubview(shadowView)
+        addSubview(paint)
     }
 
     @available(*, unavailable)
@@ -198,55 +218,256 @@ public final class KeelLayerSurfaceView: NSView {
 
     override public var isFlipped: Bool { true }
     override public func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override public func accessibilityChildren() -> [Any]? { [] }
+
+    /// Whether a plain fill stands here in place of real Liquid Glass.
+    public var isPlain: Bool {
+        kind == nil || window == nil || OffscreenRenderer.isRenderingOffscreen || theme.isGlassPlain
+    }
 
     /// Lays the surface out behind `card`, which is measured in the bounds of the view that holds it.
     public func place(in bounds: CGRect, card: CGRect, radius: CGFloat, arrow: KeelLayerCard.Arrow? = nil, theme: KeelTheme) {
-        let isSame = frame == bounds && self.card == card && self.radius == radius && self.arrow == arrow && self.theme == theme
-            && effectView.isHidden == usesPlainFill
+        let plain = kind == nil || window == nil || OffscreenRenderer.isRenderingOffscreen || theme.isGlassPlain
+        let veil = needsInactiveTintVeil
+        let isSame = frame == bounds && self.card == card && self.radius == radius && self.arrow == arrow
+            && self.theme == theme && lastWasPlain == plain && lastUsedVeil == veil
         guard !isSame else { return }
         self.card = card
         self.radius = radius
         self.arrow = arrow
         self.theme = theme
         frame = bounds
-        shadowView.frame = card.insetBy(dx: -KeelLayerCard.shadowReach, dy: -KeelLayerCard.shadowReach)
-        paint.frame = CGRect(origin: .zero, size: bounds.size)
-        effectView.frame = paint.frame
-        effectView.isHidden = usesPlainFill
-        if let kind, !usesPlainFill {
-            effectView.material = theme.visualEffectMaterial(for: kind)
-            // Menus, popovers and questions never dim with the window.
-            effectView.state = .active
-            effectView.maskImage = NSImage(size: bounds.size, flipped: true) { _ in
-                NSColor.black.setFill()
-                KeelLayerCard.outline(card, radius: radius, arrow: arrow).fill()
-                return true
-            }
-        }
-        shadowView.needsDisplay = true
-        paint.needsDisplay = true
+        syncViews()
     }
 
-    private var usesPlainFill: Bool {
-        kind == nil || window == nil || OffscreenRenderer.isRenderingOffscreen || theme.reduceTransparency || theme.increaseContrast
+    override public func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let old = observedWindow {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: old)
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: old)
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeMainNotification, object: old)
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignMainNotification, object: old)
+            observedWindow = nil
+        }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        effectView.isHidden = usesPlainFill
+        if let window {
+            observedWindow = window
+            for name in [
+                NSWindow.didBecomeKeyNotification,
+                NSWindow.didResignKeyNotification,
+                NSWindow.didBecomeMainNotification,
+                NSWindow.didResignMainNotification
+            ] {
+                NotificationCenter.default.addObserver(self, selector: #selector(windowKeyStateChanged(_:)), name: name, object: window)
+            }
+        }
+        syncViews()
         superview?.needsLayout = true
     }
 
-    private func drawCard() {
-        let outline = KeelLayerCard.outline(card, radius: radius, arrow: arrow)
+    @objc private func windowKeyStateChanged(_ notification: Notification) {
+        syncViews()
+    }
+
+    override public func layout() {
+        super.layout()
+        if lastWasPlain != isPlain || lastUsedVeil != needsInactiveTintVeil {
+            syncViews()
+        }
+    }
+
+    /// macOS 27 `NSGlassEffectView` ignores `tintColor` when its window lacks active appearance (such as a non-activating
+    /// floating panel that can never become key, or a window behind another). When that holds, `paint` adds the same tint
+    /// veil over the glass so text keeps >= 4.5:1 contrast.
+    private var needsInactiveTintVeil: Bool {
+        guard let window, kind != nil else { return false }
+        return !window.canBecomeKey || (!window.isKeyWindow && !window.isMainWindow)
+    }
+
+    /// Dynamic glass tint measured with `CARenderer` so text maintains >= 4.5:1 contrast over bright charts, white, and transparent windows.
+    private var glassTintColor: NSColor? {
+        guard kind != nil else { return nil }
+        let (darkAlpha, lightAlpha): (CGFloat, CGFloat) = switch theme.glassLevel {
+        case .clear: (0.55, 0.55)
+        case .default: (0.72, 0.80)
+        case .tinted: (0.90, 0.92)
+        }
+        return NSColor(name: nil) { appearance in
+            let match = appearance.bestMatch(from: [
+                .accessibilityHighContrastDarkAqua,
+                .darkAqua,
+                .accessibilityHighContrastAqua,
+                .aqua
+            ])
+            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+            return isDark
+                ? KeelTheme.srgb(0x26, 0x26, 0x2E, alpha: darkAlpha)
+                : KeelTheme.srgb(0xF6, 0xF8, 0xF6, alpha: lightAlpha)
+        }
+    }
+
+    private func arrowDotRect(for card: CGRect, arrow: KeelLayerCard.Arrow) -> CGRect {
+        let d = Self.arrowDotDiameter
+        let halfD = d * 0.5
+        let reach = Self.arrowDotReach
+        let halfArrow = KeelMetrics.popoverArrowWidth * 0.5
+        switch arrow.side {
+        case .top:
+            let least = min(halfArrow + 2.5, card.width * 0.5)
+            let cx = min(card.maxX - least, max(card.minX + least, card.minX + arrow.center))
+            return CGRect(x: cx - halfD, y: card.minY - reach, width: d, height: d)
+        case .bottom:
+            let least = min(halfArrow + 2.5, card.width * 0.5)
+            let cx = min(card.maxX - least, max(card.minX + least, card.minX + arrow.center))
+            return CGRect(x: cx - halfD, y: card.maxY + reach - d, width: d, height: d)
+        case .left:
+            let least = min(halfArrow + 2.5, card.height * 0.5)
+            let cy = min(card.maxY - least, max(card.minY + least, card.minY + arrow.center))
+            return CGRect(x: card.minX - reach, y: cy - halfD, width: d, height: d)
+        case .right:
+            let least = min(halfArrow + 2.5, card.height * 0.5)
+            let cy = min(card.maxY - least, max(card.minY + least, card.minY + arrow.center))
+            return CGRect(x: card.maxX + reach - d, y: cy - halfD, width: d, height: d)
+        }
+    }
+
+    private func paintBounds(for card: CGRect, arrow: KeelLayerCard.Arrow?) -> CGRect {
+        var box = card
+        if let arrow {
+            let h = KeelMetrics.popoverArrowHeight
+            switch arrow.side {
+            case .top: box = CGRect(x: box.minX, y: box.minY - h, width: box.width, height: box.height + h)
+            case .bottom: box = CGRect(x: box.minX, y: box.minY, width: box.width, height: box.height + h)
+            case .left: box = CGRect(x: box.minX - h, y: box.minY, width: box.width + h, height: box.height)
+            case .right: box = CGRect(x: box.minX, y: box.minY, width: box.width + h, height: box.height)
+            }
+        }
+        return box.insetBy(dx: -4, dy: -4)
+    }
+
+    private func syncViews() {
+        let plain = isPlain
+        let veil = !plain && needsInactiveTintVeil
+        lastWasPlain = plain
+        lastUsedVeil = veil
+        let hasSize = card.width > 0 && card.height > 0
+
+        if plain || !hasSize {
+            // Remove glass views rather than hiding: `cacheDisplay` draws hidden `NSGlassEffectView` as a flat block.
+            cardGlass.removeFromSuperview()
+            meltContainer?.removeFromSuperview()
+            shadowView.isHidden = !hasSize
+            paint.isHidden = !hasSize
+            if hasSize {
+                shadowView.frame = card.insetBy(dx: -KeelLayerCard.shadowReach, dy: -KeelLayerCard.shadowReach)
+                paint.frame = paintBounds(for: card, arrow: arrow)
+                shadowView.needsDisplay = true
+                paint.needsDisplay = true
+            } else {
+                shadowView.frame = .zero
+                paint.frame = .zero
+            }
+            return
+        }
+
+        // Real Liquid Glass: NSGlassEffectView renders its own rim, refraction, and shadow.
+        shadowView.isHidden = true
+        shadowView.frame = .zero
+
+        let tint = glassTintColor
+        let clampedRadius = min(radius, min(card.width, card.height) * 0.5)
+        cardGlass.cornerRadius = clampedRadius
+        cardGlass.tintColor = tint
+
+        if let arrow {
+            let dotRect = arrowDotRect(for: card, arrow: arrow)
+            let containerFrame = card.union(dotRect).insetBy(dx: -Self.meltPad, dy: -Self.meltPad)
+
+            let container: NSGlassEffectContainerView
+            let inner: KeelFlippedView
+            let dot: NSGlassEffectView
+            if let existingContainer = meltContainer, let existingInner = meltInner, let existingDot = arrowGlass {
+                container = existingContainer
+                inner = existingInner
+                dot = existingDot
+            } else {
+                container = NSGlassEffectContainerView()
+                container.spacing = Self.meltSpacing
+                inner = KeelFlippedView()
+                inner.wantsLayer = true
+                container.contentView = inner
+                dot = NSGlassEffectView()
+                dot.effectIsInteractive = false
+                dot.cornerRadius = Self.arrowDotDiameter * 0.5
+                meltContainer = container
+                meltInner = inner
+                arrowGlass = dot
+            }
+
+            container.frame = containerFrame
+            inner.frame = CGRect(origin: .zero, size: containerFrame.size)
+            if cardGlass.superview !== inner {
+                cardGlass.removeFromSuperview()
+                inner.addSubview(cardGlass)
+            }
+            if dot.superview !== inner {
+                dot.removeFromSuperview()
+                inner.addSubview(dot)
+            }
+            cardGlass.frame = card.offsetBy(dx: -containerFrame.minX, dy: -containerFrame.minY)
+            dot.frame = dotRect.offsetBy(dx: -containerFrame.minX, dy: -containerFrame.minY)
+            dot.cornerRadius = Self.arrowDotDiameter * 0.5
+            dot.tintColor = tint
+            if container.superview !== self {
+                addSubview(container, positioned: .below, relativeTo: paint)
+            }
+        } else {
+            meltContainer?.removeFromSuperview()
+            if cardGlass.superview !== self {
+                cardGlass.removeFromSuperview()
+                addSubview(cardGlass, positioned: .below, relativeTo: paint)
+            }
+            cardGlass.frame = card
+        }
+
+        if veil || theme.showBorders {
+            paint.isHidden = false
+            paint.frame = paintBounds(for: card, arrow: arrow)
+            paint.needsDisplay = true
+        } else {
+            paint.isHidden = true
+            paint.frame = .zero
+        }
+    }
+
+    private func drawPaint() {
+        let localCard = card.offsetBy(dx: -paint.frame.minX, dy: -paint.frame.minY)
+        let outline = KeelLayerCard.outline(localCard, radius: radius, arrow: arrow)
         guard let kind else {
             KeelLayerCard.drawSheet(outline, theme: theme)
             return
         }
-        effectView.isHidden = usesPlainFill
-        theme.glassFill(for: kind, isOffscreen: usesPlainFill).setFill()
+        if !isPlain {
+            if needsInactiveTintVeil, let veilColor = glassTintColor {
+                veilColor.setFill()
+                KeelLayerCard.outline(localCard, radius: radius, arrow: arrow, arrowHeight: Self.arrowDotReach).fill()
+            }
+            if theme.showBorders {
+                NSGraphicsContext.current?.saveGraphicsState()
+                outline.addClip()
+                outline.lineWidth = 2
+                theme.glassBorderRing.setStroke()
+                outline.stroke()
+                NSGraphicsContext.current?.restoreGraphicsState()
+            }
+            return
+        }
+        theme.glassFill(for: kind, isOffscreen: true).setFill()
         outline.fill()
-        KeelLayerCard.drawEdges(card, radius: radius, arrow: arrow, theme: theme)
+        KeelLayerCard.drawEdges(localCard, radius: radius, arrow: arrow, theme: theme)
     }
 }
 

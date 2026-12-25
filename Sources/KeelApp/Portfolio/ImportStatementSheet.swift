@@ -126,6 +126,7 @@ final class ImportStatementView: KeelFlippedView {
         self.theme = theme
         portalButton = KeelButton(title: "", size: .small, theme: theme)
         chooseButton = KeelButton(title: "", role: .primary, size: .small, theme: theme)
+        chooseButton.glass = .tinted
         cancelButton = KeelButton(title: "", size: .medium, theme: theme)
         super.init(frame: .zero)
         for button in [portalButton, chooseButton, cancelButton] { addSubview(button) }

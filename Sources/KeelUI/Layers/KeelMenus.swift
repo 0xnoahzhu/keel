@@ -338,6 +338,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
         self.onSelectItem = onSelectItem
         self.surface = KeelLayerSurfaceView(kind: .menu, theme: theme)
         super.init(frame: .zero)
+        entries.wantsLayer = true
         entries.onDraw = { [weak self] _ in self?.drawEntries() }
         addSubview(surface)
         addSubview(entries)

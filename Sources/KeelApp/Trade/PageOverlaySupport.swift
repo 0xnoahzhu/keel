@@ -58,7 +58,12 @@ enum PageOverlaySupport {
 /// The plate of a popover that opens under its button without an arrow.
 @MainActor
 final class PagePopoverCard: KeelFlippedView, KeelThemeable {
-    var theme: KeelTheme { didSet { needsLayout = true } }
+    var theme: KeelTheme {
+        didSet {
+            for child in subviews where child !== surface { child.applyKeelTheme(theme.onGlass) }
+            needsLayout = true
+        }
+    }
     var onCancel: (() -> Void)?
 
     /// Blurs what lies below: the figures of the page must not be read through it.
@@ -93,8 +98,16 @@ final class PagePopoverCard: KeelFlippedView, KeelThemeable {
         hasToOpen = window != nil
     }
 
+    private static func hasPageTheme(_ view: NSView) -> Bool {
+        if let themeable = view as? any KeelThemeable, !themeable.theme.isOnGlass { return true }
+        return view.subviews.contains(where: hasPageTheme)
+    }
+
     override func layout() {
         super.layout()
+        for child in subviews where child !== surface && Self.hasPageTheme(child) {
+            child.applyKeelTheme(theme.onGlass)
+        }
         surface.place(in: bounds, card: bounds, radius: KeelMetrics.popoverCornerRadius, theme: theme)
         if hasToOpen, bounds.width > 0 {
             hasToOpen = false

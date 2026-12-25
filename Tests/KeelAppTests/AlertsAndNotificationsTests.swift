@@ -236,7 +236,8 @@ struct AlertsAndNotificationsTests {
             #expect(chart.series?.marks.contains { $0.isFilled } == true)
             #expect(count(app.form.repeatRules.buttons[2].item?.countText) ?? 0 > 0)
 
-            field.upButton.onPress?(false)
+            field.stepper.integerValue = 1
+            field.stepper.sendAction(field.stepper.action, to: field.stepper.target)
             #expect((chart.series?.level ?? 0) > 184)
             #expect(Double(field.input.stringValue) == chart.series?.level)
             let stepped = chart.series?.level

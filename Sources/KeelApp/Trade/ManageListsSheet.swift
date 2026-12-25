@@ -81,6 +81,7 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
             size: .medium,
             theme: theme
         )
+        self.doneButton.glass = .tinted
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)

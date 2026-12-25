@@ -261,7 +261,6 @@ final class AlertSentenceRowView: AlertsSurfaceView {
 @MainActor
 final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     private static let boxHeight: CGFloat = 24
-    private static let stepperSize = CGSize(width: 14, height: 12)
     private static let gap: CGFloat = 2
 
     var onType: ((String) -> Void)?
@@ -272,15 +271,13 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
 
     private(set) var token: AlertNumberToken?
     let input = AlertInputField()
-    let upButton: AlertStepButton
-    let downButton: AlertStepButton
+    let stepper: NSStepper
 
     private static var font: NSFont { KeelTypography.systemFont(ofSize: 14, weight: .semibold) }
     private static var suffixFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .semibold) }
 
     override init(theme: KeelTheme) {
-        upButton = AlertStepButton(isUp: true, theme: theme)
-        downButton = AlertStepButton(isUp: false, theme: theme)
+        stepper = AlertNumberStepper()
         super.init(theme: theme)
         input.font = Self.font
         input.alignment = .right
@@ -290,9 +287,25 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
             self?.needsDisplay = true
         }
         input.onAccessibilityStep = { [weak self] in self?.onStep?($0, false) }
-        upButton.onPress = { [weak self] in self?.onStep?(1, $0) }
-        downButton.onPress = { [weak self] in self?.onStep?(-1, $0) }
-        [input, upButton, downButton].forEach(addSubview)
+        stepper.controlSize = .small
+        stepper.minValue = -1_000_000
+        stepper.maxValue = 1_000_000
+        stepper.increment = 1
+        stepper.integerValue = 0
+        stepper.valueWraps = false
+        stepper.autorepeat = true
+        stepper.refusesFirstResponder = true
+        stepper.target = self
+        stepper.action = #selector(stepperChanged(_:))
+        [input, stepper].forEach(addSubview)
+    }
+
+    @objc private func stepperChanged(_ sender: NSStepper) {
+        let delta = sender.integerValue
+        sender.integerValue = 0
+        guard delta != 0 else { return }
+        let tenSteps = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+        onStep?(delta > 0 ? 1 : -1, tenSteps)
     }
 
     override var theme: KeelTheme {
@@ -348,9 +361,14 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
         suffix.isEmpty ? 0 : KeelTypography.measureSingleLine(suffix, font: Self.suffixFont).width + 1
     }
 
+    private var stepperSize: CGSize {
+        let fit = stepper.fittingSize
+        return CGSize(width: ceil(fit.width), height: min(Self.boxHeight, ceil(fit.height)))
+    }
+
     override var intrinsicContentSize: NSSize {
         let unit = suffixWidth == 0 ? 0 : Self.gap + suffixWidth
-        return NSSize(width: boxWidth + Self.gap + Self.stepperSize.width + unit, height: Self.boxHeight)
+        return NSSize(width: boxWidth + Self.gap + stepperSize.width + unit, height: Self.boxHeight)
     }
 
     private var box: CGRect {
@@ -361,9 +379,10 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
         super.layout()
         let box = box
         input.frame = CGRect(x: box.minX + 5, y: box.minY + 3, width: box.width - 10, height: 18)
+        let stepSize = stepperSize
         let stepperX = boxWidth + Self.gap
-        place(upButton, x: stepperX, y: box.minY, width: Self.stepperSize.width, height: Self.stepperSize.height)
-        place(downButton, x: stepperX, y: box.midY, width: Self.stepperSize.width, height: Self.stepperSize.height)
+        let stepperY = box.minY + ((Self.boxHeight - stepSize.height) * 0.5).rounded()
+        place(stepper, x: stepperX, y: stepperY, width: stepSize.width, height: stepSize.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -375,7 +394,7 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
         } else {
             KeelDrawing.strokeEdgeIfAsked(box, radius: 6, theme: theme)
         }
-        let suffixX = boxWidth + Self.gap + Self.stepperSize.width + Self.gap
+        let suffixX = boxWidth + Self.gap + stepperSize.width + Self.gap
         KeelTypography.drawSingleLine(
             suffix,
             in: CGRect(x: suffixX, y: 0, width: suffixWidth, height: bounds.height),
@@ -455,50 +474,11 @@ final class AlertInputField: NSTextField {
     }
 }
 
-/// One of the two small arrows beside a number. Shift takes ten steps.
+/// System stepper beside a number in the alert sentence; VoiceOver steps the field itself.
 @MainActor
-final class AlertStepButton: AlertsSurfaceView {
-    var onPress: ((_ tenSteps: Bool) -> Void)?
-    private let isUp: Bool
-    private var isHovered = false { didSet { needsDisplay = true } }
-
-    init(isUp: Bool, theme: KeelTheme) {
-        self.isUp = isUp
-        super.init(theme: theme)
-        // VoiceOver steps the field itself.
-        setAccessibilityElement(false)
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self
-        ))
-    }
-
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
-    override func mouseDown(with event: NSEvent) { onPress?(event.modifierFlags.contains(.shift)) }
-
-    override func draw(_ dirtyRect: NSRect) {
-        if isHovered {
-            KeelDrawing.fillRoundedRect(bounds, radius: 3, color: theme.hoverOverlay)
-        }
-        // Smaller than the arrow of a pull-down button: two of them stand in the height of one line.
-        let tip: CGFloat = isUp ? -1.4 : 1.4
-        let arrow = NSBezierPath()
-        arrow.move(to: CGPoint(x: bounds.midX - 2.6, y: bounds.midY - tip))
-        arrow.line(to: CGPoint(x: bounds.midX, y: bounds.midY + tip))
-        arrow.line(to: CGPoint(x: bounds.midX + 2.6, y: bounds.midY - tip))
-        arrow.lineWidth = 0.9
-        arrow.lineCapStyle = .round
-        arrow.lineJoinStyle = .round
-        (isHovered ? theme.text : theme.muted).setStroke()
-        arrow.stroke()
-    }
+private final class AlertNumberStepper: NSStepper {
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? { [] }
 }
 
 // MARK: - Repeat

@@ -889,8 +889,10 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         self.panelCloseButton = KeelPanelCloseButton(spokenTitle: "", theme: theme)
         self.discardButton = KeelButton(title: "", role: .standard, size: .medium, theme: theme)
         self.reviewButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
+        self.reviewButton.glass = .tinted
         self.reviewCancelButton = KeelButton(title: "", role: .standard, size: .largeCapsule, theme: theme)
         self.confirmButton = KeelButton(title: "", role: .primary, size: .largeCapsule, theme: theme)
+        self.confirmButton.glass = .tinted
 
         self.confirmFace = ConfirmFaceView(theme: theme)
 
@@ -1135,6 +1137,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         confirmButton.isHidden = false
         confirmButton.title = rFoot.confirmTitle
         confirmButton.role = rFoot.isLive ? .standard : .primary
+        confirmButton.glass = rFoot.isLive ? .none : .tinted
         confirmButton.isEnabled = rFoot.isConfirmEnabled
         confirmButton.customToolTip = rFoot.confirmHelp
         confirmButton.disabledReason = rFoot.statusText.isEmpty ? nil : rFoot.statusText
@@ -1597,6 +1600,8 @@ private final class ConfirmFaceView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.zPosition = 1
         setAccessibilityElement(false)
     }
 
