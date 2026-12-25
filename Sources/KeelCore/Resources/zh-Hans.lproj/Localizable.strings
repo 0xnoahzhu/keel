@@ -1017,6 +1017,7 @@
 "settings.pin.mismatch" = "两次输入的新 PIN 码不一致。";
 "settings.pin.changed" = "PIN 码已更改。";
 "settings.pin.needed" = "请在“设置 › 隐私与安全”中设置 6 位 PIN 码以锁定 Keel。";
+"settings.pin.neededHere" = "请设置 6 位 PIN 码以锁定 Keel。";
 "settings.autoLock" = "自动锁定";
 "settings.autoLock.5" = "5 分钟后";
 "settings.autoLock.15" = "15 分钟后";

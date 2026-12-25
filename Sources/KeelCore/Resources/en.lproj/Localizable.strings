@@ -1017,6 +1017,7 @@
 "settings.pin.mismatch" = "The two new PINs are not the same.";
 "settings.pin.changed" = "PIN changed.";
 "settings.pin.needed" = "Set a 6-character PIN in Settings › Privacy and Security to lock Keel.";
+"settings.pin.neededHere" = "Set a 6-character PIN to lock Keel.";
 "settings.autoLock" = "Lock automatically";
 "settings.autoLock.5" = "After 5 minutes";
 "settings.autoLock.15" = "After 15 minutes";

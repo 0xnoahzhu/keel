@@ -945,7 +945,7 @@ public final class SettingsViewModel {
                     title: text(hasPIN ? "pin.change" : "pin.setUp"),
                     command: .changePIN,
                     offReason: nil
-                )), help: isPINAskedFor ? localizer.string("settings.pin.needed") : nil),
+                )), help: isPINAskedFor ? localizer.string("settings.pin.neededHere") : nil),
                 row("autoLock", .popUp(options(
                     AutoLockTimeoutChoice.allCases, selected: settings.autoLockTimeout, title: { text("autoLock.\($0.rawValue)") }
                 ) { .autoLock($0) })),
