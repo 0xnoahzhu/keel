@@ -16,7 +16,9 @@ import KeelUI
 @MainActor
 public final class PeekContainerController: NSViewController {
     public static let dockedWidth: CGFloat = KeelMetrics.peekPanelWidth
-    public static let floatingHeight: CGFloat = CGFloat(PeekPanelMetrics.referenceHeightWithFoot)
+    /// The title bar grew from 38 to 40 pt for the 24 pt round glass close at 8/8 (`GLASS-ALL.md` rule 5); everything below keeps its distances.
+    private static let titleBarHeightGrowth: CGFloat = PeekHeaderAndTabsView.titleBarHeight - CGFloat(PeekPanelMetrics.titleBarHeight)
+    public static let floatingHeight: CGFloat = CGFloat(PeekPanelMetrics.referenceHeightWithFoot) + titleBarHeightGrowth
 
     public let store: KeelStore
     /// Using the preview while it is a window of its own.
@@ -167,9 +169,9 @@ public final class PeekContainerController: NSViewController {
         view = rootHostView
     }
 
-    /// Exact card height (`582 pt` with footer, `554 pt` without footer; invariant across all tabs of a kind per `PANEL.md` R9).
+    /// Exact card height (`584 pt` with footer, `556 pt` without footer; invariant across all tabs of a kind per `PANEL.md` R9).
     public var preferredPanelHeight: CGFloat {
-        CGFloat(viewModel.panelHeight)
+        CGFloat(viewModel.panelHeight) + Self.titleBarHeightGrowth
     }
 
     /// The height that the card gets: in a low window less than it would like to have.
@@ -201,8 +203,13 @@ public final class PeekContainerController: NSViewController {
             windowHeight: Double(workspaceBounds.height)
         )
         let rect = vm.layout.panelRect
+        let height = min(
+            CGFloat(PeekPanelMetrics.maxPanelHeight),
+            CGFloat(rect.height) + Self.titleBarHeightGrowth,
+            max(180.0, workspaceBounds.height - CGFloat(rect.y) - 8.0)
+        )
         // The shadow falls outside of this frame (`PeekCardShadowView`).
-        return CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height))
+        return CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: height)
     }
 
     /// Creates or returns the detached `PeekFloatingPanel` (`NSPanel`, `defer: true`, never ordered on screen in headless mode per Rule 15).
@@ -280,6 +287,7 @@ public final class PeekContainerController: NSViewController {
             if panel.parent !== liveHost {
                 liveHost.addChildWindow(panel, ordered: .above)
             }
+            panel.notifyGlassOfKeyAppearanceChange()
             panel.orderFront(nil)
         } else {
             if let fp = floatingPanel {
@@ -605,7 +613,7 @@ internal final class PeekRootHostView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    var cardHeight: CGFloat = CGFloat(PeekPanelMetrics.referenceHeightWithFoot) {
+    var cardHeight: CGFloat = PeekContainerController.floatingHeight {
         didSet {
             if cardHeight != oldValue {
                 needsDisplay = true

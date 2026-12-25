@@ -1211,7 +1211,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
 
     private static let impactTitleWidth: CGFloat = 62
     private static let footerHeight: CGFloat = 112
-    private static let headInset: CGFloat = 20
+    private static let headerHeight: CGFloat = 56
     private var impactLayout = ImpactLayout(cells: [], width: 0)
     /// A review without figures of what comes after the fill has the buttons only: the room goes to its table (`PRF-strategies-10`, A122).
     private var footHeight: CGFloat { isReviewMode && !showsImpactRow ? 56 : Self.footerHeight + impactLayout.extraHeight }
@@ -1248,7 +1248,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
     override func layout() {
         super.layout()
         let card = sheetCardFrame
-        let headerH: CGFloat = 56
+        let headerH = Self.headerHeight
         impactLayout = ImpactLayout(
             cells: showsImpactRow ? impactCells : [], width: max(0, card.width - 40 - Self.impactTitleWidth)
         )
@@ -1263,7 +1263,8 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         formView.frame = rightFrame
         reviewView.frame = rightFrame
 
-        panelCloseButton.place(discLeft: card.minX + Self.headInset, midY: card.minY + headerH / 2)
+        let closeInset = (headerH - KeelPanelCloseButton.discSize) * 0.5
+        panelCloseButton.place(discLeft: card.minX + closeInset, midY: card.minY + headerH * 0.5)
 
         let actionsCenterY = card.maxY - 28
         func place(_ button: KeelButton, width: CGFloat, fromLeading leading: CGFloat) {
@@ -1327,7 +1328,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         if dirtyRect.contains(KeelLayerCard.reach(of: card).intersection(bounds)) { timesDrawnWhole += 1 }
         KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
-        drawHeader(in: CGRect(x: card.minX, y: card.minY, width: card.width, height: 56))
+        drawHeader(in: CGRect(x: card.minX, y: card.minY, width: card.width, height: Self.headerHeight))
         let footerH = footHeight
         drawFooter(in: CGRect(x: card.minX, y: card.maxY - footerH, width: card.width, height: footerH))
     }

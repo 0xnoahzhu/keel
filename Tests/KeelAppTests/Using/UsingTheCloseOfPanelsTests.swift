@@ -114,31 +114,39 @@ struct UsingTheCloseOfPanelsTests {
         }
     }
 
-    @Test("The disc is quiet, stronger under the pointer and strongest while it is held; it is no stop of Tab")
+    @Test("The round close is a 24 pt glass circle with a 9-10 pt cross, full under the pointer, quiet when hidden, and no stop of Tab")
     func looks() throws {
         let button = KeelPanelCloseButton(spokenTitle: Self.name)
-        #expect(button.strength == 0.6 && !button.acceptsFirstResponder)
+        #expect(KeelPanelCloseButton.discSize == 24 && KeelPanelCloseButton.hitSize >= 28)
+        #expect(!button.isCrossFullInk && !button.acceptsFirstResponder)
         var pressed = 0
         button.onClose = { pressed += 1 }
         button.performClick(nil)
         #expect(pressed == 1)
         button.mouseEntered(with: NSEvent())
-        #expect(button.strength > 0.6 && button.strength < 1)
+        #expect(button.isCrossFullInk)
         // It goes with its panel while the pointer is on it, and comes back quiet.
         let panel = NSView(frame: button.bounds)
         panel.addSubview(button)
         panel.isHidden = true
         panel.isHidden = false
-        #expect(button.strength == 0.6)
+        #expect(!button.isCrossFullInk)
         for name in [NSAppearance.Name.darkAqua, .aqua] {
-            // About fifteen points of disc in the middle of the room to hit.
+            // 24 pt circle centered inside the 28 × 28 pt hit area (48 px wide at 2x).
             let bitmap = try OffscreenRenderer.renderBitmap(view: button, size: CGSize(width: 28, height: 28), appearance: name)
             let inked = (0..<bitmap.pixelsWide).filter { x in
-                (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 }
+                (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.04 }
             }
             let (first, last) = (try #require(inked.first), try #require(inked.last))
-            #expect((28...33).contains(last - first + 1), "\(last - first + 1) pixels wide")
+            #expect((46...50).contains(last - first + 1), "disc \(last - first + 1) pixels wide (expected ~48 px for 24 pt)")
             #expect(abs(first - (55 - last)) <= 2, "in the middle")
+            // Cross inside the disc: 9 to 10 pt (18 to 20 px at 2x), clearly higher alpha than the translucent well.
+            let crossCols = (0..<bitmap.pixelsWide).filter { x in
+                (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.35 }
+            }
+            let (cFirst, cLast) = (try #require(crossCols.first), try #require(crossCols.last))
+            let crossWidthPts = Double(cLast - cFirst + 1) / 2.0
+            #expect((8.5...10.5).contains(crossWidthPts), "cross width \(crossWidthPts) pt (expected 9–10 pt)")
         }
     }
 }

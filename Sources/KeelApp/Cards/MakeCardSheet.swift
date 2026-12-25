@@ -199,6 +199,7 @@ final class MakeCardSheet: KeelFlippedView, KeelThemeable {
 final class MakeCardView: KeelFlippedView {
     static let size = CGSize(width: 900, height: 740)
     static let left: CGFloat = 498
+    private static let headHeight: CGFloat = 56
 
     var theme: KeelTheme {
         didSet {
@@ -364,7 +365,8 @@ final class MakeCardView: KeelFlippedView {
         let x = Self.left + 20, right = bounds.width - 20, caption: CGFloat = 78
         corners.frame = CGRect(x: 1, y: 1, width: Self.left - 1 + KeelMetrics.sheetCornerRadius, height: bounds.height - 2)
         page.frame = CGRect(x: 0, y: 0, width: Self.left - 1, height: corners.frame.height)
-        closeButton.place(discLeft: 18, midY: 25.5)
+        let closeInset = (Self.headHeight - KeelPanelCloseButton.discSize) * 0.5
+        closeButton.place(discLeft: closeInset, midY: Self.headHeight * 0.5)
         let aboutHeight = aboutButton.intrinsicContentSize.height
         aboutButton.frame = CGRect(x: x + caption, y: 56 + (40 - aboutHeight) / 2, width: right - x - caption, height: aboutHeight)
         foot.frame = CGRect(x: 12, y: bounds.height - 34, width: Self.left - 24, height: 18)
@@ -394,7 +396,7 @@ final class MakeCardView: KeelFlippedView {
         func text(_ text: String, _ place: CGRect, _ color: NSColor, font: NSFont = MakeCardView.font) {
             KeelTypography.drawSingleLine(text, in: place, font: font, color: color, alignment: .left)
         }
-        text(localizer.string("cards.title"), CGRect(x: x, y: 18, width: 260, height: 20), theme.text, font: KeelTypography.systemFont(ofSize: 15, weight: .bold))
+        text(localizer.string("cards.title"), CGRect(x: x, y: 16, width: 260, height: 24), theme.text, font: KeelTypography.systemFont(ofSize: 15, weight: .bold))
         text(localizer.string("cards.about"), CGRect(x: x, y: 66, width: 76, height: 20), theme.muted)
         text(localizer.string("cards.style"), CGRect(x: x, y: 104, width: 76, height: 20), theme.muted)
         text(localizer.string("cards.show"), CGRect(x: x, y: amountSwitch.frame.midY - 10, width: 76, height: 20), theme.muted)

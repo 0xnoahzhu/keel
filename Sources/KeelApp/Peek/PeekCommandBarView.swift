@@ -213,9 +213,11 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
                 commandBodies[btn.id] = created
                 body = created
             }
+            let isDestructive = Self.isDestructiveCommand(btn)
             body.theme = theme
             body.isUsable = btn.isEnabled
-            body.plainFill = btn.isEnabled ? nil : theme.controlFill.faded(by: 0.45)
+            body.tint = (isDestructive && btn.isEnabled && !theme.isWindowInactive) ? theme.glassDanger : nil
+            body.plainFill = btn.isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
             if body.frame != rect { body.frame = rect }
             body.needsDisplay = true
         }
@@ -383,11 +385,21 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         moreBody.needsDisplay = true
     }
 
+    private static func isDestructiveCommand(_ btn: PeekCommandButtonViewModel) -> Bool {
+        if case .cancelOrder = btn.action { return true }
+        return false
+    }
+
     private func drawCommandButton(id: String, in rect: CGRect) {
         guard rect.width > 0, rect.height > 0,
               let btn = buttonHitRects.first(where: { $0.button.id == id })?.button else { return }
-        let alpha: CGFloat = btn.isEnabled ? 1.0 : 0.45
-        if btn.isEnabled, !theme.isWindowInactive {
+        let isDestructive = Self.isDestructiveCommand(btn)
+        let alpha: CGFloat = btn.isEnabled ? 1.0 : 0.6
+        if !btn.isEnabled {
+            if theme.controlEdge == nil {
+                KeelDrawing.strokeRoundedRect(rect, radius: rect.height * 0.5, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.1))
+            }
+        } else if !theme.isWindowInactive {
             let isPressed = pressedTarget == .command(btn.id)
             let isHovered = hoveredTarget == .command(btn.id)
             if isPressed || isHovered {
@@ -399,7 +411,14 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
         let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false)
         let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
-        let ink = theme.glassInk.faded(by: alpha)
+        let ink: NSColor
+        if !btn.isEnabled {
+            ink = theme.faint.faded(by: alpha)
+        } else if isDestructive && !theme.isWindowInactive {
+            ink = theme.destructiveInk
+        } else {
+            ink = theme.glassInk
+        }
 
         let tw = KeelTypography.measureSingleLine(btn.title, font: titleFont).width + 1.0
         KeelTypography.drawSingleLine(

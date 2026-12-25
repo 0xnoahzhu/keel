@@ -131,15 +131,15 @@ struct PeekPanelAppTests {
         store.setSelection(.position(id: "NVDA"))
         await syncAndLayout()
         #expect(peek.viewModel.kind == .stockPosition)
-        #expect(peek.preferredPanelHeight == 582.0)
+        #expect(peek.preferredPanelHeight == 584.0)
         verifyZeroRailCollisionsAndOverviewFit(peek, context: "Kind 1 NVDA Overview")
         let overviewTabFrames = peek.headerAndTabsView.tabHitRects.map(\.rect)
 
         for tab in [PeekTabId.book, .news, .details, .overview] {
             store.selectPeekTab(tab)
             await syncAndLayout()
-            #expect(peek.preferredPanelHeight == 582.0)
-            #expect(peek.cardView.frame.height == 582.0)
+            #expect(peek.preferredPanelHeight == 584.0)
+            #expect(peek.cardView.frame.height == 584.0)
             #expect(peek.headerAndTabsView.tabHitRects.map(\.rect) == overviewTabFrames)
             if tab != .overview {
                 #expect(peek.headerAndTabsView.rightSegmentHitRects.isEmpty)

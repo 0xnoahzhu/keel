@@ -15,6 +15,15 @@ public final class PeekFloatingPanel: NSPanel {
     public var onRouteKeyDown: ((NSEvent) -> Bool)?
     public var onDoubleClickHome: (() -> Void)?
 
+    private weak var observedParent: NSWindow?
+
+    private static let parentNotifications: [Notification.Name] = [
+        NSWindow.didBecomeKeyNotification,
+        NSWindow.didResignKeyNotification,
+        NSWindow.didBecomeMainNotification,
+        NSWindow.didResignMainNotification
+    ]
+
     public init(contentRect: CGRect) {
         super.init(
             contentRect: contentRect,
@@ -32,10 +41,86 @@ public final class PeekFloatingPanel: NSPanel {
         isMovableByWindowBackground = false
         isReleasedWhenClosed = false
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+
+        let center = NotificationCenter.default
+        center.addObserver(
+            self,
+            selector: #selector(parentKeyAppearanceChanged(_:)),
+            name: NSApplication.didBecomeActiveNotification,
+            object: NSApp
+        )
+        center.addObserver(
+            self,
+            selector: #selector(parentKeyAppearanceChanged(_:)),
+            name: NSApplication.didResignActiveNotification,
+            object: NSApp
+        )
     }
 
     override public var canBecomeKey: Bool { false }
     override public var canBecomeMain: Bool { false }
+
+    /// macOS draws `NSGlassEffectView` flat in a non-activating panel because `NSWindow.hasKeyAppearance` returns
+    /// `false` even while the panel is a child of the key window. Answering with the parent window's key/main state
+    /// keeps the floating card's Liquid Glass active while the main window is in front and flat when it goes behind,
+    /// without ever taking keyboard focus. If a future macOS drops `hasKeyAppearance`, the panel simply looks flat
+    /// again and nothing breaks.
+    @objc func hasKeyAppearance() -> Bool {
+        guard let parent else { return false }
+        return NSApp.isActive && (parent.isKeyWindow || parent.isMainWindow)
+    }
+
+    override public var parent: NSWindow? {
+        didSet {
+            syncParentObservation()
+            notifyGlassOfKeyAppearanceChange()
+        }
+    }
+
+    private func syncParentObservation() {
+        guard observedParent !== parent else { return }
+        let center = NotificationCenter.default
+        if let old = observedParent {
+            for name in Self.parentNotifications {
+                center.removeObserver(self, name: name, object: old)
+            }
+        }
+        observedParent = parent
+        if let newParent = parent {
+            for name in Self.parentNotifications {
+                center.addObserver(
+                    self,
+                    selector: #selector(parentKeyAppearanceChanged(_:)),
+                    name: name,
+                    object: newParent
+                )
+            }
+        }
+    }
+
+    @objc private func parentKeyAppearanceChanged(_ notification: Notification) {
+        notifyGlassOfKeyAppearanceChange()
+    }
+
+    /// Prompts `NSGlassEffectView` subviews to re-read `hasKeyAppearance` after attachment or parent/app state changes.
+    /// Guarded with `responds(to:)` so a future macOS without `_windowChangedKeyState` degrades cleanly to flat glass.
+    func notifyGlassOfKeyAppearanceChange() {
+        let keyStateSel = NSSelectorFromString("_windowChangedKeyState")
+        func notifyGlass(in view: NSView) {
+            if view is NSGlassEffectView, view.responds(to: keyStateSel) {
+                view.perform(keyStateSel)
+            }
+            for child in view.subviews {
+                notifyGlass(in: child)
+            }
+        }
+        if let contentView {
+            notifyGlass(in: contentView)
+            contentView.needsLayout = true
+            contentView.needsDisplay = true
+        }
+        viewsNeedDisplay = true
+    }
 
     /// Computes the screen-space frame corresponding to `panelRect` (flipped top-left workspace coordinates) inside `hostWindow`.
     public static func screenFrame(

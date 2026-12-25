@@ -1,15 +1,32 @@
 import AppKit
 
-/// Closes a panel inside the window: the round grey disc with a cross that the preview panel of the system has (`panel.css`, `.x-ctl`;
-/// the owner, 2026-12-24). It is always visible, has no word and no help tag, and like the buttons of a window it is no stop of Tab: Esc
-/// does the same.
+/// Closes a panel or sheet inside the window: a 24 pt circle of Liquid Glass with a 9–10 pt cross (`GLASS-ALL.md` rule 5).
+/// Always visible, has no word and no help tag, keeps a 28 × 28 pt hit target, and like standard window buttons is no stop
+/// of Tab (Esc closes the panel too).
 public final class KeelPanelCloseButton: NSButton, KeelThemeable {
-    /// The disc that is seen, and the area that hears the click.
-    public static let discSize: CGFloat = 15
+    /// The glass circle that is seen, and the area that hears the click.
+    public static let discSize: CGFloat = 24
     public static let hitSize: CGFloat = 28
 
+    /// The Liquid Glass circle centered inside the 28 × 28 hit target.
+    let glassBody: KeelGlassBody
+
+    /// The frame of the visible 24 pt glass circle in this button's coordinates.
+    public var discFrame: CGRect { glassBody.frame }
+
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            syncGlassBody()
+            needsDisplay = true
+        }
+    }
+
+    override public var isEnabled: Bool {
+        didSet {
+            if !isEnabled { cancelPointerState(clearHover: true) }
+            syncGlassBody()
+            needsDisplay = true
+        }
     }
 
     public var onClose: (() -> Void)?
@@ -22,16 +39,24 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
         self.spokenTitle = spokenTitle
         self.theme = theme
         self.onClose = onClose
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: CGRect(x: 0, y: 0, width: Self.hitSize, height: Self.hitSize))
+        wantsLayer = true
         title = ""
         isBordered = false
         setButtonType(.momentaryChange)
         imagePosition = .imageOnly
-        image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: nil)
+        image = nil
         refusesFirstResponder = true
         focusRingType = .none
         target = self
         action = #selector(close)
+
+        glassBody.onDraw = { [weak self] rect in self?.drawDiscContent(in: rect) }
+        addSubview(glassBody)
+        KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
+        layoutDisc()
+        syncGlassBody()
     }
 
     @available(*, unavailable)
@@ -45,7 +70,7 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
     override public func isAccessibilityElement() -> Bool { true }
     override public func accessibilityRole() -> NSAccessibility.Role? { .button }
     override public func accessibilityLabel() -> String? { spokenTitle }
-    /// One button, not a button and its cell inside it, as large as the area that hears the click.
+    /// One button, not a button and its glass children inside it, as large as the area that hears the click.
     override public func accessibilityChildren() -> [Any]? { [] }
     override public func accessibilityFrame() -> NSRect {
         window.map { $0.convertToScreen(convert(bounds, to: nil)) } ?? .zero
@@ -56,13 +81,46 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
     override public func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override public var mouseDownCanMoveWindow: Bool { false }
 
-    /// Puts the disc with its left edge at `x` and its middle at `midY`; the area to hit stands around it.
+    override public var needsDisplay: Bool {
+        willSet {
+            guard newValue else { return }
+            glassBody.needsDisplay = true
+        }
+    }
+
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutDisc()
+    }
+
+    override public func layout() {
+        super.layout()
+        layoutDisc()
+    }
+
+    private func layoutDisc() {
+        let d = Self.discSize
+        let next = CGRect(x: (bounds.width - d) * 0.5, y: (bounds.height - d) * 0.5, width: d, height: d)
+        if glassBody.frame != next { glassBody.frame = next }
+    }
+
+    private func syncGlassBody() {
+        glassBody.theme = theme
+        glassBody.isUsable = isEnabled
+        glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        glassBody.needsDisplay = true
+    }
+
+    /// Puts the glass circle with its left edge at `x` and its middle at `midY`; the 28 × 28 hit area stands around it.
     public func place(discLeft x: CGFloat, midY: CGFloat) {
         let side = Self.hitSize
         frame = CGRect(x: x + Self.discSize / 2 - side / 2, y: midY - side / 2, width: side, height: side)
     }
 
-    @objc private func close() { onClose?() }
+    @objc private func close() {
+        guard isEnabled else { return }
+        onClose?()
+    }
 
     override public func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
@@ -82,21 +140,11 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
         pointerArea = area
     }
 
-    /// A panel that went under the pointer comes back quiet: nobody tells a hidden view that the pointer has left.
-    override public func viewDidHide() {
-        super.viewDidHide()
-        letGo()
-    }
-
-    override public func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil { letGo() }
-    }
-
-    private func letGo() {
-        isPointedAt = false
+    private func cancelPointerState(clearHover: Bool) {
+        let had = isHeld || (clearHover && isPointedAt)
         isHeld = false
-        needsDisplay = true
+        if clearHover { isPointedAt = false }
+        if had { needsDisplay = true }
     }
 
     override public func mouseEntered(with event: NSEvent) {
@@ -109,14 +157,24 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
         needsDisplay = true
     }
 
+    private func isExposedAt(_ windowPoint: NSPoint) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor else { return false }
+        guard let window, let contentView = window.contentView else { return true }
+        let hitPoint = contentView.superview.map { $0.convert(windowPoint, from: nil) }
+            ?? contentView.convert(windowPoint, from: nil)
+        guard let hit = contentView.hitTest(hitPoint) else { return false }
+        return hit === self || hit.isDescendant(of: self)
+    }
+
     override public func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
+        guard isEnabled, !isHiddenOrHasHiddenAncestor else { return }
         isHeld = true
         isPointedAt = true
         needsDisplay = true
     }
 
     override public func mouseDragged(with event: NSEvent) {
+        guard isHeld else { return }
         let isInside = bounds.contains(convert(event.locationInWindow, from: nil))
         if isPointedAt != isInside {
             isPointedAt = isInside
@@ -127,25 +185,43 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
     override public func mouseUp(with event: NSEvent) {
         guard isHeld else { return }
         isHeld = false
+        let local = convert(event.locationInWindow, from: nil)
+        let inside = bounds.contains(local)
+        isPointedAt = inside
         needsDisplay = true
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { close() }
+        if isEnabled, inside, isExposedAt(event.locationInWindow) { close() }
     }
 
     // MARK: - Drawing
 
-    /// How strong the ink of the window is in the disc: as a secondary label, stronger under the pointer and full while a press on it would count.
-    var strength: CGFloat {
-        if isHeld && isPointedAt { return 1 }
-        if isPointedAt { return 0.86 }
-        return theme.increaseContrast ? 0.8 : 0.6
+    /// Whether the cross is drawn at full ink (pointed at or held while active and enabled).
+    var isCrossFullInk: Bool {
+        isEnabled && !theme.isWindowInactive && (isPointedAt || isHeld)
+    }
+
+    private func drawDiscContent(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        if !isEnabled {
+            if theme.controlEdge == nil {
+                KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.1))
+            }
+        } else if !theme.isWindowInactive, isPointedAt || isHeld {
+            let glow = isHeld && isPointedAt && glassBody.isPlain ? theme.glassPress : theme.glassGlow
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+        }
+        let crossColor: NSColor
+        if !isEnabled {
+            crossColor = theme.faint.faded(by: 0.6)
+        } else if isCrossFullInk {
+            crossColor = theme.glassInk
+        } else {
+            crossColor = theme.glassSecondaryInk
+        }
+        KeelDrawing.drawSymbol(named: "xmark", in: rect, pointSize: 10.5, weight: .semibold, color: crossColor)
     }
 
     override public func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.drawSymbol(
-            named: "xmark.circle.fill",
-            in: bounds,
-            pointSize: KeelDrawing.symbolPointSize(for: "xmark.circle.fill", box: Self.discSize) ?? Self.discSize,
-            color: theme.text.faded(by: strength)
-        )
+        // Glass body and cross are rendered by `glassBody`.
     }
 }
