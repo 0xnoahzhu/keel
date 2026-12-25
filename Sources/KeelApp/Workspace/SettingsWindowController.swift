@@ -949,15 +949,15 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
 
             switch opt.change {
             case .theme(.light):
-                KeelTheme.srgb(0xF5, 0xF5, 0xF7).setFill()
+                KeelTheme.srgb(0xF4, 0xF6, 0xF4).setFill()
                 thumb.fill()
                 drawPreviewChrome(in: thumb, blockColor: KeelTheme.srgb(0xDC, 0xDC, 0xE1))
             case .theme(.dark):
-                KeelTheme.srgb(0x1E, 0x1E, 0x20).setFill()
+                KeelTheme.srgb(0x16, 0x16, 0x1C).setFill()
                 thumb.fill()
-                drawPreviewChrome(in: thumb, blockColor: KeelTheme.srgb(0x3A, 0x3A, 0x3F))
+                drawPreviewChrome(in: thumb, blockColor: KeelTheme.srgb(0x32, 0x32, 0x3B))
             default:
-                KeelTheme.srgb(0xF5, 0xF5, 0xF7).setFill()
+                KeelTheme.srgb(0xF4, 0xF6, 0xF4).setFill()
                 thumb.fill()
                 // The edge between light and dark leans, 20 degrees from upright.
                 let lean = thumb.height * 0.5 * tan(20 * .pi / 180)
@@ -967,7 +967,7 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
                 dark.line(to: CGPoint(x: thumb.maxX, y: thumb.maxY))
                 dark.line(to: CGPoint(x: thumb.midX - lean, y: thumb.maxY))
                 dark.close()
-                KeelTheme.srgb(0x1E, 0x1E, 0x20).setFill()
+                KeelTheme.srgb(0x16, 0x16, 0x1C).setFill()
                 dark.fill()
                 drawPreviewChrome(in: thumb, blockColor: KeelTheme.srgb(0x80, 0x80, 0x88, alpha: 0.55))
             }

@@ -26,6 +26,7 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
             defer: true
         )
         window.titlebarAppearsTransparent = true
+        window.backgroundColor = KeelTheme.default.background  // before the first drawing
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 320, height: 240)

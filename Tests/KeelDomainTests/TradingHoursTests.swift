@@ -506,11 +506,11 @@ struct TradingHoursTests {
         let halfDay11am = TradeDate(year: 2026, month: 11, day: 27).easternDate(hour: 11, minute: 0)
         #expect(
             schedule.statusSentence(choice: .regular, tif: .day, now: halfDay11am)
-                == "Working now. Ends at 1:00 PM ET."
+                == "Working now. Ends at 1:00 PM ET: the market closes early."
         )
         #expect(
             schedule.statusSentence(choice: .extended, tif: .day, now: halfDay11am)
-                == "Working now. Ends at 5:00 PM ET."
+                == "Working now. Ends at 5:00 PM ET: the market closes early."
         )
         let thanksgivingEve3pm = TradeDate(year: 2026, month: 11, day: 25).easternDate(hour: 15, minute: 0)
         #expect(

@@ -99,43 +99,43 @@ public struct KeelTheme: Sendable, Hashable, Codable {
 
     // MARK: - Content & Chrome Dynamic Colors (`Graphite` Palette)
 
-    /// Primary opaque content background (`--bg`: `#1E1E20` dark, `#F5F5F7` light).
+    /// Primary opaque content background (`--bg`: `#16161C` dark, `#F4F6F4` light).
     public var background: NSColor {
         dynamicColor(
-            dark: srgb(0x1E, 0x1E, 0x20),
-            light: srgb(0xF5, 0xF5, 0xF7)
+            dark: srgb(0x16, 0x16, 0x1C),
+            light: srgb(0xF4, 0xF6, 0xF4)
         )
     }
 
-    /// Sidebar opaque fallback / auxiliary settings sidebar (`--side`: `#18181A` dark, `#ECECEE` light).
+    /// Sidebar opaque fallback / auxiliary settings sidebar (`--side`: `#101015` dark, `#EAEDEA` light).
     public var sidebarBackground: NSColor {
         dynamicColor(
-            dark: srgb(0x18, 0x18, 0x1A),
-            light: srgb(0xEC, 0xEC, 0xEE)
+            dark: srgb(0x10, 0x10, 0x15),
+            light: srgb(0xEA, 0xED, 0xEA)
         )
     }
 
-    /// Card, sheet, and elevated tile surface (`--panel`: `#252528` dark, `#FFFFFF` light).
+    /// Card, sheet, and elevated tile surface (`--panel`: `#1E1E25` dark, `#FFFFFF` light).
     public var panel: NSColor {
         dynamicColor(
-            dark: srgb(0x25, 0x25, 0x28),
+            dark: srgb(0x1E, 0x1E, 0x25),
             light: srgb(0xFF, 0xFF, 0xFF)
         )
     }
 
-    /// Sunk inset well, input background, and day-group banner (`--sunk`: `#2E2E32` dark, `#EBEBEE` light).
+    /// Sunk inset well, input background, and day-group banner (`--sunk`: `#27272F` dark, `#E9ECE9` light).
     public var sunk: NSColor {
         dynamicColor(
-            dark: srgb(0x2E, 0x2E, 0x32),
-            light: srgb(0xEB, 0xEB, 0xEE)
+            dark: srgb(0x27, 0x27, 0x2F),
+            light: srgb(0xE9, 0xEC, 0xE9)
         )
     }
 
-    /// Uniform toolbar / sticky table-header band (`--edge-bg`: `#242426` dark, `#F5F5F7` light).
+    /// Uniform toolbar / sticky table-header band (`--edge-bg`: `#1C1C23` dark, `#F4F6F4` light).
     public var edgeBand: NSColor {
         dynamicColor(
-            dark: srgb(0x24, 0x24, 0x26),
-            light: srgb(0xF5, 0xF5, 0xF7)
+            dark: srgb(0x1C, 0x1C, 0x23),
+            light: srgb(0xF4, 0xF6, 0xF4)
         )
     }
 
@@ -207,8 +207,8 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     /// Fill of a help tag (`--tip-bg`).
     public var tooltipFill: NSColor {
         dynamicColor(
-            dark: srgb(0x3A, 0x3A, 0x3E),
-            light: srgb(0xF2, 0xF2, 0xF4)
+            dark: srgb(0x32, 0x32, 0x3A),
+            light: srgb(0xF1, 0xF3, 0xF1)
         )
     }
 
@@ -223,19 +223,19 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         )
     }
 
-    /// Lifted item surface while dragging (`cr-lift`: `#3C3C40` dark, `#FFFFFF` light).
+    /// Lifted item surface while dragging (`cr-lift`: `#34343C` dark, `#FFFFFF` light).
     public var liftedSurface: NSColor {
         dynamicColor(
-            dark: srgb(0x3C, 0x3C, 0x40),
+            dark: srgb(0x34, 0x34, 0x3C),
             light: srgb(0xFF, 0xFF, 0xFF)
         )
     }
 
-    /// Primary structural rule and border (`--line`: `#38383D` dark, `#DEDEE3` light).
+    /// Primary structural rule and border (`--line`: `#32323B` dark, `#DCE0DC` light).
     public var line: NSColor {
         dynamicColor(
-            dark: srgb(0x38, 0x38, 0x3D),
-            light: srgb(0xDE, 0xDE, 0xE3),
+            dark: srgb(0x32, 0x32, 0x3B),
+            light: srgb(0xDC, 0xE0, 0xDC),
             highContrastDark: srgb(0x6C, 0x6C, 0x74),
             highContrastLight: srgb(0x8C, 0x8C, 0x95)
         )
@@ -261,11 +261,11 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         )
     }
 
-    /// Chart plot grid line (`--grid`: `#29292D` dark, `#ECECEF` light).
+    /// Chart plot grid line (`--grid`: `#212129` dark, `#E9EDE9` light).
     public var grid: NSColor {
         dynamicColor(
-            dark: srgb(0x29, 0x29, 0x2D),
-            light: srgb(0xEC, 0xEC, 0xEF),
+            dark: srgb(0x21, 0x21, 0x29),
+            light: srgb(0xE9, 0xED, 0xE9),
             highContrastDark: srgb(0x3A, 0x3A, 0x40),
             highContrastLight: srgb(0xC9, 0xC9, 0xD0)
         )
@@ -365,10 +365,10 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         )
     }
 
-    /// Soft accent chip fill (`--accent-soft`: `#253145` dark, `#E1EAF7` light).
+    /// Soft accent chip fill (`--accent-soft`: `#1D2A40` dark, `#E1EAF7` light).
     public var accentSoft: NSColor {
         dynamicColor(
-            dark: srgb(0x25, 0x31, 0x45),
+            dark: srgb(0x1D, 0x2A, 0x40),
             light: srgb(0xE1, 0xEA, 0xF7)
         )
     }
@@ -397,13 +397,13 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         return srgb(0xFF, 0xFF, 0xFF)
     }
 
-    /// Soft selection background (`--sel`: `#2A3A55` dark, `#DCE5F3` light).
+    /// Soft selection background (`--sel`: `#233352` dark, `#DCE5F3` light).
     public var selectionSoft: NSColor {
         if isWindowInactive {
             return selectedRowUnfocused
         }
         return dynamicColor(
-            dark: srgb(0x2A, 0x3A, 0x55),
+            dark: srgb(0x23, 0x33, 0x52),
             light: srgb(0xDC, 0xE5, 0xF3)
         )
     }
@@ -416,8 +416,8 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     /// Unfocused or inactive row selection background (`--sel-row-dim`).
     public var selectedRowUnfocused: NSColor {
         dynamicColor(
-            dark: srgb(0x3C, 0x3C, 0x3E),
-            light: srgb(0xDE, 0xDE, 0xE0),
+            dark: srgb(0x35, 0x35, 0x3B),
+            light: srgb(0xDD, 0xDF, 0xDD),
             highContrastDark: srgb(0x58, 0x58, 0x5A),
             highContrastLight: srgb(0xC4, 0xC4, 0xC6)
         )
@@ -445,7 +445,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     }
 
     /// The opaque ground and the edge of the panel that opens on the search field (`--pal-fill`, `--pal-edge`, A60).
-    public var searchPanelFill: NSColor { dynamicColor(dark: srgb(0x2B, 0x2B, 0x2E), light: srgb(0xFF, 0xFF, 0xFF)) }
+    public var searchPanelFill: NSColor { dynamicColor(dark: srgb(0x2B, 0x2B, 0x33), light: srgb(0xFF, 0xFF, 0xFF)) }
     public var searchPanelEdge: NSColor {
         dynamicColor(
             dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.20),
@@ -503,7 +503,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
 
     public var baseGreenSoft: NSColor {
         dynamicColor(
-            dark: srgb(0x26, 0x3C, 0x31),
+            dark: srgb(0x1B, 0x34, 0x2A),
             light: srgb(0xE4, 0xF0, 0xE9)
         )
     }
@@ -520,7 +520,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
 
     public var dangerSoft: NSColor {
         dynamicColor(
-            dark: srgb(0x44, 0x2E, 0x2E),
+            dark: srgb(0x3C, 0x25, 0x2A),
             light: srgb(0xF7, 0xE7, 0xE6)
         )
     }
@@ -545,7 +545,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
 
     public var warningSoft: NSColor {
         dynamicColor(
-            dark: srgb(0x40, 0x36, 0x2B),
+            dark: srgb(0x38, 0x2D, 0x22),
             light: srgb(0xF5, 0xEC, 0xE0)
         )
     }
@@ -674,8 +674,8 @@ public struct KeelTheme: Sendable, Hashable, Codable {
             let opaque = isOffscreen || reduceTransparency || increaseContrast
             let alpha = opaque ? 1.0 : paneAlpha
             return dynamicColor(
-                dark: srgb(0x29, 0x29, 0x2B, alpha: alpha),
-                light: srgb(0xEC, 0xEC, 0xEE, alpha: alpha),
+                dark: srgb(0x1D, 0x1D, 0x24, alpha: alpha),
+                light: opaque ? srgb(0xEA, 0xED, 0xEA) : srgb(0xEB, 0xEE, 0xEB, alpha: alpha),
                 highContrastDark: srgb(0x0E, 0x0E, 0x10, alpha: 1.0),
                 highContrastLight: srgb(0xFA, 0xFA, 0xFC, alpha: 1.0)
             )
@@ -686,8 +686,8 @@ public struct KeelTheme: Sendable, Hashable, Codable {
             if opaque {
                 let isDimmed = kind == .alert && !reduceTransparency
                 return dynamicColor(
-                    dark: reduceTransparency || isDimmed ? srgb(0x35, 0x35, 0x38) : srgb(0x3A, 0x3A, 0x3D),
-                    light: isDimmed ? srgb(0xEB, 0xEB, 0xED) : srgb(0xF6, 0xF6, 0xF8),
+                    dark: reduceTransparency ? srgb(0x2B, 0x2B, 0x33) : isDimmed ? srgb(0x2A, 0x2A, 0x2F) : srgb(0x2E, 0x2E, 0x35),
+                    light: isDimmed ? srgb(0xEB, 0xED, 0xEB) : srgb(0xF6, 0xF8, 0xF6),
                     highContrastDark: srgb(0x0A, 0x0A, 0x0C),
                     highContrastLight: srgb(0xFF, 0xFF, 0xFF)
                 )
@@ -698,8 +698,8 @@ public struct KeelTheme: Sendable, Hashable, Codable {
             case .tinted: (0.95, 0.95)
             }
             return dynamicColor(
-                dark: srgb(0x4E, 0x4E, 0x51, alpha: darkAlpha),
-                light: srgb(0xF6, 0xF6, 0xF8, alpha: lightAlpha)
+                dark: srgb(0x3E, 0x3E, 0x45, alpha: darkAlpha),
+                light: srgb(0xF6, 0xF8, 0xF6, alpha: lightAlpha)
             )
         case .capsule, .floatingPanel, .chip:
             // The controls of the toolbar are flat: a translucent well without a rim (owner, 2026-12-23), in every contrast.

@@ -184,6 +184,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             win.title = ""
             win.titleVisibility = .hidden
             win.titlebarAppearsTransparent = true
+            // What stands in the window before the first drawing.
+            win.backgroundColor = theme.background
             win.isReleasedWhenClosed = false
             win.minSize = NSSize(width: 960, height: 600)
             win.contentView = root

@@ -124,7 +124,7 @@ struct UsingSmallThingsAfterTheProofTests {
             let view = try left()
             #expect(await user.waits { view.pinnedBarIndex != nil })
             // Escape would take the pin first and the window after it: its own button closes at once.
-            try await user.click("Close")
+            try await user.click("Close this panel")
             #expect(await user.waits { user.sight.views(of: OrderLeftChartAndBookView.self).isEmpty })
             await user.press("b")
             #expect(await user.waits { !user.sight.views(of: OrderLeftChartAndBookView.self).isEmpty })

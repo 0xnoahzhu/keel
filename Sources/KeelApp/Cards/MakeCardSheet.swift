@@ -42,7 +42,7 @@ final class MakeCardSheet: KeelFlippedView, KeelThemeable {
         addSubview(overlay)
         overlay.setAccessibilityLabel(store.localizer.string("cards.title"))
         overlay.onCancel = { [weak self] in self?.close() }
-        body.closeButton.onAction = { [weak self] in self?.close() }
+        body.closeButton.onClose = { [weak self] in self?.close() }
         body.aboutButton.onSelect = { [weak self] id in
             guard let self, let place = Int(id), let all = self.body.model?.choices.flatMap(\.self), all.indices.contains(place) else { return }
             self.store.cards.choose(all[place].subject)
@@ -215,7 +215,7 @@ final class MakeCardView: KeelFlippedView {
     }
 
     let page: CardPageView
-    let closeButton: KeelIconButton
+    let closeButton: KeelPanelCloseButton
     let aboutButton: KeelPopUpButton
     let picker: CardStylePicker
     let amountSwitch: KeelSwitch
@@ -239,7 +239,7 @@ final class MakeCardView: KeelFlippedView {
         page = CardPageView(log: log)
         page.ground = theme.sunk
         foot = CardFootnoteView(theme: theme)
-        closeButton = KeelIconButton(symbolName: "xmark", accessibilityTitle: localizer.string("cards.close"), theme: theme)
+        closeButton = KeelPanelCloseButton(spokenTitle: localizer.string("panel.close"), theme: theme)
         aboutButton = KeelPopUpButton(options: [], accessibilityLabel: localizer.string("cards.about"), theme: theme)
         picker = CardStylePicker(localizer: localizer, theme: theme)
         amountSwitch = KeelSwitch(accessibilityLabel: localizer.string("cards.amount"), theme: theme)
@@ -276,8 +276,7 @@ final class MakeCardView: KeelFlippedView {
         if next.subject != model?.subject { say("") }
         model = next
         self.localizer = localizer
-        closeButton.accessibilityTitle = localizer.string("cards.close")
-        closeButton.toolTip = "\(localizer.string("cards.close")) (Esc)"
+        closeButton.spokenTitle = localizer.string("panel.close")
         aboutButton.setAccessibilityLabel(localizer.string("cards.about"))
         amountSwitch.setAccessibilityLabel(localizer.string("cards.amount"))
         copyButton.title = localizer.string("cards.copy")
@@ -364,7 +363,7 @@ final class MakeCardView: KeelFlippedView {
         let x = Self.left + 20, right = bounds.width - 20, caption: CGFloat = 78
         corners.frame = CGRect(x: 1, y: 1, width: Self.left - 1 + KeelMetrics.sheetCornerRadius, height: bounds.height - 2)
         page.frame = CGRect(x: 0, y: 0, width: Self.left - 1, height: corners.frame.height)
-        closeButton.frame = CGRect(x: right - 18, y: 16, width: 24, height: 24)
+        closeButton.place(discLeft: 18, midY: 25.5)
         let aboutHeight = aboutButton.intrinsicContentSize.height
         aboutButton.frame = CGRect(x: x + caption, y: 56 + (40 - aboutHeight) / 2, width: right - x - caption, height: aboutHeight)
         foot.frame = CGRect(x: 12, y: bounds.height - 34, width: Self.left - 24, height: 18)

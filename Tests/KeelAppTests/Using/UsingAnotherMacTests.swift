@@ -150,7 +150,7 @@ struct UsingAnotherMacTests {
             #expect(await user.nowSees("This is not a Keel file."))
             let sheet = try #require(user.sight.views(of: AnotherMacSheet.self).first as? AnotherMacSheet)
             #expect(sheet.body.mainButton.isHidden && sheet.body.secondButton.isHidden)
-            try await user.click(.named("Close", in: AnotherMacSheetView.self))
+            try await user.click(.named("Done", in: AnotherMacSheetView.self))
             #expect(await user.nowMisses(.kind(AnotherMacSheet.self)))
         }
     }

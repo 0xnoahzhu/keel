@@ -714,10 +714,17 @@ public final class OrderWindowSheetController: NSViewController {
         }
         overlayRootView.onCloseWindow = { [weak self] in
             guard let self else { return }
-            let isModifying = self.activeTicket?.isModifying == true
             Task { @MainActor in
-                // Escape leaves a change on its order; this button throws it away.
-                if isModifying { await self.store.discardOrderChange() } else { await self.store.closeOrderWindow() }
+                // Out of the review too, and out of the window under it. What was typed stays, as with Esc.
+                if self.isShowingReview { self.store.cancelReview() }
+                if self.store.activeOrderDraft != nil { await self.store.closeOrderWindow() }
+                self.reloadFromStore()
+            }
+        }
+        overlayRootView.onDiscardChange = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.store.discardOrderChange()
                 self.reloadFromStore()
             }
         }
@@ -815,7 +822,10 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     let reviewView: OrderReviewView
 
     let clearButton: KeelButton
-    let closeButton: KeelButton
+    /// Leaves the window, also out of the review; the draft is kept, as with Esc.
+    let panelCloseButton: KeelPanelCloseButton
+    /// Throws the change of a working order away; an order that is being written has no such button.
+    let discardButton: KeelButton
     let reviewButton: KeelButton
     let reviewCancelButton: KeelButton
     let confirmButton: KeelButton
@@ -824,7 +834,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
     var theme: KeelTheme {
         didSet {
             clearButton.theme = theme
-            closeButton.theme = theme
+            panelCloseButton.theme = theme
+            discardButton.theme = theme
             reviewButton.theme = theme
             reviewCancelButton.theme = theme
             confirmButton.theme = theme
@@ -836,6 +847,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
     var onClear: (() -> Void)?
     var onCloseWindow: (() -> Void)?
+    var onDiscardChange: (() -> Void)?
     var onOpenReview: (() -> Void)?
     var onCancelReview: (() -> Void)?
     var onConfirmReview: (() -> Void)?
@@ -891,7 +903,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         self.theme = theme
 
         self.clearButton = KeelButton(title: "", role: .standard, size: .medium, theme: theme)
-        self.closeButton = KeelButton(title: "", role: .standard, size: .medium, theme: theme)
+        self.panelCloseButton = KeelPanelCloseButton(spokenTitle: "", theme: theme)
+        self.discardButton = KeelButton(title: "", role: .standard, size: .medium, theme: theme)
         self.reviewButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
         self.reviewCancelButton = KeelButton(title: "", role: .standard, size: .largeCapsule, theme: theme)
         self.confirmButton = KeelButton(title: "", role: .primary, size: .largeCapsule, theme: theme)
@@ -906,7 +919,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         addSubview(formView)
         addSubview(reviewView)
         addSubview(clearButton)
-        addSubview(closeButton)
+        addSubview(panelCloseButton)
+        addSubview(discardButton)
         addSubview(reviewButton)
         addSubview(reviewCancelButton)
         addSubview(confirmButton)
@@ -926,7 +940,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         typeMenuView.takesKeyboard(first: { [weak typeMenuView] in typeMenuView })
 
         clearButton.onAction = { [weak self] in self?.onClear?() }
-        closeButton.onAction = { [weak self] in self?.onCloseWindow?() }
+        panelCloseButton.onClose = { [weak self] in self?.onCloseWindow?() }
+        discardButton.onAction = { [weak self] in self?.onDiscardChange?() }
         reviewButton.onAction = { [weak self] in self?.onOpenReview?() }
         reviewCancelButton.onAction = { [weak self] in self?.onCancelReview?() }
         confirmButton.onAction = { [weak self] in self?.onConfirmReview?() }
@@ -1012,9 +1027,10 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         clearButton.title = foot.clearTitle ?? ""
         clearButton.customToolTip = localizer.string("ticket.tip.clear")
 
-        closeButton.isHidden = false
-        closeButton.title = foot.closeTitle
-        closeButton.customToolTip = localizer.string(ticket.isModifying ? "ticket.tip.discardChange" : "ticket.tip.close")
+        panelCloseButton.spokenTitle = localizer.string("panel.close")
+        discardButton.isHidden = foot.discardTitle == nil
+        discardButton.title = foot.discardTitle ?? ""
+        discardButton.customToolTip = localizer.string("ticket.tip.discardChange")
 
         reviewButton.isHidden = false
         reviewButton.title = foot.reviewTitle
@@ -1120,7 +1136,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         }
 
         clearButton.isHidden = true
-        closeButton.isHidden = true
+        panelCloseButton.spokenTitle = localizer.string("panel.close")
+        discardButton.isHidden = true
         reviewButton.isHidden = true
 
         let rFoot = review.footer
@@ -1187,6 +1204,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
     private static let impactTitleWidth: CGFloat = 62
     private static let footerHeight: CGFloat = 112
+    private static let headInset: CGFloat = 20
     private var impactLayout = ImpactLayout(cells: [], width: 0)
     /// A review without figures of what comes after the fill has the buttons only: the room goes to its table (`PRF-strategies-10`, A122).
     private var footHeight: CGFloat { isReviewMode && !showsImpactRow ? 56 : Self.footerHeight + impactLayout.extraHeight }
@@ -1211,7 +1229,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
             footContent: [
                 isReviewMode, showsImpactRow, impactTitle, impactCells, impactChanges, impactEmptyText, footerSentenceText,
                 footerSentenceIsError, reviewLeadingHintText, reviewStatusText,
-            ] + [closeButton, reviewButton, reviewCancelButton, confirmButton].map { NSStringFromRect($0.frame) as AnyHashable }
+            ] + [clearButton, discardButton, reviewButton, reviewCancelButton, confirmButton].map { NSStringFromRect($0.frame) as AnyHashable }
         )
         let last = strips
         strips = now
@@ -1238,6 +1256,8 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         formView.frame = rightFrame
         reviewView.frame = rightFrame
 
+        panelCloseButton.place(discLeft: card.minX + Self.headInset, midY: card.minY + headerH / 2)
+
         let actionsCenterY = card.maxY - 28
         func place(_ button: KeelButton, width: CGFloat, fromLeading leading: CGFloat) {
             let height = button.controlSize.height
@@ -1247,7 +1267,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         }
         if !isReviewMode {
             var leading: CGFloat = 20
-            for button in [clearButton, closeButton] where !button.isHidden {
+            for button in [clearButton, discardButton] where !button.isHidden {
                 let width = button.intrinsicContentSize.width
                 place(button, width: width, fromLeading: leading)
                 leading += width + 8
@@ -1343,7 +1363,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         case .neutral: titleColor = theme.text
         }
 
-        var cursorX = rect.minX + padX
+        var cursorX = panelCloseButton.frame.midX + KeelPanelCloseButton.discSize / 2 + 10
         let titleW = min(380, KeelTypography.measureSingleLine(headerTitle, font: titleFont).width)
         KeelTypography.drawSingleLine(
             headerTitle,
@@ -1531,7 +1551,7 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let actionsY = rect.maxY - 56
         if !isReviewMode {
             guard !footerSentenceText.isEmpty else { return }
-            let leftEdge = closeButton.frame.maxX + 16
+            let leftEdge = ([clearButton, discardButton].filter { !$0.isHidden }.map(\.frame.maxX).max() ?? rect.minX) + 16
             let rightEdge = reviewButton.frame.minX - 16
             let sentW = max(0, rightEdge - leftEdge)
             guard sentW > 20 else { return }

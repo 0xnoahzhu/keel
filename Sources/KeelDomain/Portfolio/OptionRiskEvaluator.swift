@@ -120,7 +120,7 @@ public struct RiskAlert: Sendable, Hashable, Codable, Identifiable {
             body: text,
             lead: text,
             actionGuidance: opensOptionChain
-                ? "Review the position in the option chain: close, roll, or hold if the risk fits your plan."
+                ? "Review the position in the option chain: close the position, roll, or hold if the risk fits your plan."
                 : "Review position sizing in Portfolio or hedge on the chart.",
             destination: opensOptionChain ? "chain" : "chart",
             actionLabel: opensOptionChain ? "Open the option chain" : "Show \(underlyingSymbol) chart",
@@ -294,8 +294,8 @@ public enum OptionRiskEvaluator: Sendable {
                                 whenPhrase = "in \(dte) days"
                             }
                             let actionText = row.quantity < 0
-                                ? "Expiry \(optSpec.longExpiryLabel). Close, roll or let it expire."
-                                : "Expiry \(optSpec.longExpiryLabel). Close, exercise or let it expire."
+                                ? "Expiry \(optSpec.longExpiryLabel). Close the position, roll or let it expire."
+                                : "Expiry \(optSpec.longExpiryLabel). Close the position, exercise or let it expire."
                             let isUrgent = (dte == 0 && (isITM || row.quantity < 0))
 
                             alerts.append(

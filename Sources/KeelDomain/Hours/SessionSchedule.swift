@@ -1282,7 +1282,14 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
     ) -> String {
         switch profile {
         case .usEquities:
-            return choice.hint
+            guard let day = tradeDate, isTradingDay(day) else { return choice.hint }
+            let close = KeelFormat.timeOfDay(minute: choice.closingMinute(on: day, schedule: self))
+            if choice == .regular {
+                let open = KeelFormat.timeOfDay(minute: regularOpenMinute(on: day) ?? defaultRegularOpenMinute)
+                return "Regular hours only, \(open) to \(close) ET."
+            }
+            return choice == .extended && isHalfDay(day)
+                ? "Outside regular hours too, until \(close) ET: the market closes early." : choice.hint
 
         case .regularHoursOnly:
             guard choice == .regular else {
@@ -1368,6 +1375,8 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
 
         let startsSentencePrefix = "Starts \(relativeTimePhrase(fromDay: d, to: nextStart, atPrefix: "at "))"
         let endPhraseNoAt = relativeTimePhrase(fromDay: d, to: currentWindowEnd, atPrefix: "")
+        // A day that ends before the usual time says why.
+        let early = isHalfDay(currentTradeDate) ? ": the market closes early" : ""
 
         if choice.reachesEarlyVenue {
             let words = choice == .always ? "day and night, weekends too" : "in the Early hour and at weekends"
@@ -1378,7 +1387,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
             let end = relativeTimePhrase(fromDay: d, to: currentWindowEnd, atPrefix: "at ")
             if currentSession == .weekend { return "Working now, through the weekend. Ends \(end)." }
             let goesOn = choice == .always && weekend(after: currentTradeDate) != nil ? " GTC goes on through the weekend." : ""
-            return "Working now. Ends \(end).\(goesOn)"
+            return "Working now. Ends \(end)\(early).\(goesOn)"
         }
 
         if tif.isRegularHoursOnly {
@@ -1405,7 +1414,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
                 if profile == .extendedOptions {
                     return "Works now until \(endPhraseNoAt)."
                 }
-                return "Working now. Ends \(relativeTimePhrase(fromDay: d, to: currentWindowEnd, atPrefix: "at "))."
+                return "Working now. Ends \(relativeTimePhrase(fromDay: d, to: currentWindowEnd, atPrefix: "at "))\(early)."
             }
             return "\(startsSentencePrefix)."
         }

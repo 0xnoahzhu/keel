@@ -809,7 +809,7 @@ struct PortfolioAndAccountTests {
         #expect(tslaExpiry.kind == .expiration)
         #expect(!tslaExpiry.isUrgent)
         #expect(tslaExpiry.title == "TSLA Dec 18 340 P expires in 14 days")
-        #expect(tslaExpiry.text == "Expiry Dec 18 2026. Close, roll or let it expire.")
+        #expect(tslaExpiry.text == "Expiry Dec 18 2026. Close the position, roll or let it expire.")
 
         let nvdaConc = try #require(alertsById["cc-NVDA"])
         #expect(nvdaConc.kind == .concentration)
@@ -879,7 +879,7 @@ struct PortfolioAndAccountTests {
 
         let msftLongExp = try #require(edgeById["ex-MSFT-C460"])
         #expect(msftLongExp.title == "MSFT Dec 9 460 C expires within 5 days")
-        #expect(msftLongExp.text == "Expiry Dec 9 2026. Close, exercise or let it expire.")
+        #expect(msftLongExp.text == "Expiry Dec 9 2026. Close the position, exercise or let it expire.")
 
         let notif = nvdaPin.toNotificationItem(timestamp: SampleDay.now)
         #expect(notif.kind == .optionRisk)

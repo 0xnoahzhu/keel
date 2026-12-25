@@ -60,7 +60,7 @@
 "menu.item.asList" = "列表视图";
 "menu.item.asGallery" = "画廊视图";
 "menu.item.quickLook" = "快速查看";
-"menu.item.closeQuickLook" = "关闭快速查看";
+"menu.item.closeQuickLook" = "隐藏快速查看";
 "menu.item.showSidebar" = "显示边栏";
 "menu.item.hideSidebar" = "隐藏边栏";
 "menu.item.showMarketStrip" = "显示大盘条";
@@ -179,7 +179,7 @@
 "phrase.viewOnlyBody" = "IB Gateway 已开启只读 API：无法发送、修改或撤销订单。";
 "phrase.reconnectNow" = "立即重连";
 "phrase.connectionSettings" = "连接设置…";
-"phrase.dismiss" = "关闭";
+"phrase.dismiss" = "隐藏";
 "phrase.undo" = "撤销";
 "phrase.cancelling" = "已请求撤单。在 IBKR 确认前仍可能成交。";
 "phrase.arming" = "确认按钮即将就绪…";
@@ -239,7 +239,7 @@
 "a11y.viewModeGallery" = "以画廊显示";
 "a11y.quickLook" = "快速查看";
 "a11y.quickLookOpenHelp" = "预览所选行";
-"a11y.quickLookCloseHelp" = "关闭预览";
+"a11y.quickLookCloseHelp" = "隐藏预览";
 "a11y.backToToday" = "回到今天";
 "a11y.notificationsBell" = "通知";
 "a11y.notificationsBellUnread" = "通知，%d 条未读";
@@ -256,7 +256,7 @@
 "a11y.replayPreviousDay" = "上一交易日";
 "a11y.replayNextDay" = "下一交易日";
 "a11y.replayCalendar" = "选择回放日期，%@";
-"a11y.dismiss" = "关闭";
+"a11y.dismiss" = "隐藏";
 "a11y.undo" = "撤销";
 "a11y.undoNamed" = "撤销%@";
 
@@ -301,7 +301,7 @@
 "portfolio.filter.stocks" = "股票";
 "portfolio.filter.options" = "期权";
 "portfolio.columns" = "列";
-"portfolio.columnsWhatIfBlocked" = "压力测试使用专用列，关闭压力测试后可自选列。";
+"portfolio.columnsWhatIfBlocked" = "压力测试使用专用列，结束压力测试后可自选列。";
 "portfolio.resetColumns" = "恢复默认";
 "portfolio.orderHeldHint" = "鼠标指向此处时行顺序已锁定，数值继续更新。";
 "portfolio.cellEditPriceHint" = "按回车暂存草稿，不会直接发送订单；按 Esc 退出。";
@@ -549,7 +549,7 @@
 "notifications.text.frozenSince" = "价格自 {t} 起冻结。挂单仍在 IBKR 保持有效。";
 "notifications.text.backSince" = "{t} 起已恢复。";
 "notifications.text.reconnectedAfter" = "{span} 后已重新连接。";
-"notifications.text.noLineBody" = "未监控：{alerts}。请关闭一个图表，或在“设置 › 数据额度”中腾出一条线路。";
+"notifications.text.noLineBody" = "未监控：{alerts}。请少显示一些图表，或在“设置 › 数据额度”中腾出一条线路。";
 "notifications.text.retrying" = "Keel 会继续尝试重连。";
 "notifications.text.resend" = "减少数量或释放保证金后再重新发送。";
 "notifications.text.moreAlert" = "还有 {n} 个提醒触发";
@@ -733,7 +733,7 @@
 "alertwin.save" = "保存提醒";
 "alertwin.add.tip" = "{alert}（回车）";
 "alertwin.cancel" = "取消";
-"alertwin.cancel.tip" = "不添加并关闭（Esc）";
+"alertwin.cancel.tip" = "不添加，直接离开（Esc）";
 "alertwin.question" = "提醒条件";
 "alertwin.keys" = "← → 选择 · Tab 编辑 · 1 2 3 重复方式";
 "alertwin.repeat" = "重复";
@@ -1319,7 +1319,6 @@
 "ticket.action.reviewChange" = "复核改动…";
 "ticket.action.clear" = "清空";
 "ticket.action.discardChange" = "放弃改动";
-"ticket.action.close" = "关闭";
 "ticket.option.daysLeft" = "剩余 %@ 天";
 "ticket.option.dayLeft" = "剩余 1 天";
 "ticket.option.expiresToday" = "今天到期";
@@ -1886,7 +1885,7 @@
 "review.blocked.ok" = "好";
 
 /* A02 */
-"portfolio.quickLookHint" = "选中一行后按空格键预览其图表。箭头键移到下一行，回车打开，Esc 关闭预览。";
+"portfolio.quickLookHint" = "选中一行后按空格键预览其图表。箭头键移到下一行，回车打开，Esc 隐藏预览。";
 "portfolio.hideQuickLookHint" = "隐藏此提示";
 "portfolio.columnsEllipsis" = "列…";
 "portfolio.cancelAllEllipsis" = "全部撤单…";
@@ -1922,7 +1921,7 @@
 "portfolio.margin.nextFourDays" = "未来 4 个交易日";
 "portfolio.whatif.title" = "压力测试";
 "portfolio.whatif.reset" = "还原";
-"portfolio.whatif.close" = "关闭";
+"portfolio.whatif.close" = "完成";
 "portfolio.whatif.marketMove" = "大盘变动";
 "portfolio.whatif.wholeAccount" = "全部账户";
 "portfolio.whatif.pnlAt" = "大盘 %@ 时的盈亏";
@@ -1982,7 +1981,7 @@
 "peek.picture.priceTip" = "标的今日价格、行权价与盈亏平衡点";
 "peek.bar.dragToFloatTip" = "拖动以将预览悬浮于内容上方";
 "peek.bar.doubleClickToDockTip" = "双击将预览放回内容右侧";
-"peek.hint.firstUse" = "选中任意行并按空格键即可预览图表。箭头键切换上一行或下一行，回车打开，Esc 关闭预览。";
+"peek.hint.firstUse" = "选中任意行并按空格键即可预览图表。箭头键切换上一行或下一行，回车打开，Esc 隐藏预览。";
 "peek.several.selectedPositionsListName" = "已选持仓";
 "peek.replayMoment.title" = "这一时刻 · %@";
 "peek.replayMoment.empty" = "这一时刻前 1 小时内没有事件发生。";
@@ -2177,11 +2176,9 @@
 "chartsPage.searchHint" = "输入代码或公司名称。支持股票、ETF 和指数。";
 "chartsPage.searchNone" = "没有匹配的股票、ETF 或指数。";
 "chartsPage.keepOnTopTip" = "让此窗口保持在主窗口上方";
-"chartsPage.backTip" = "关闭此窗口，并在“多图”页面显示该图表组";
+"chartsPage.backTip" = "在“多图”页面显示该图表组";
 
 /* A05 */
-"peek.bar.close" = "关闭";
-"peek.bar.closeTip" = "关闭（Esc）";
 "peek.bar.open" = "打开";
 "peek.cmd.more" = "更多";
 "peek.book.depthTitle" = "深度";
@@ -3045,7 +3042,7 @@
 "peek.fact.t.openCharts" = "用多图打开这 %@ 个持仓";
 "peek.fact.t.showFilled" = "在“持仓与订单 › 已成交”中显示";
 "peek.fact.t.showOrders" = "在“持仓与订单 › 挂单”中显示";
-"peek.fact.t.closePreview" = "关闭预览";
+"peek.fact.t.closePreview" = "隐藏预览";
 "peek.fact.t.leavesUnread" = "预览后仍为未读";
 "peek.fact.t.leavesIt" = "预览后仍为%@。";
 "peek.fact.t.markUnreadAgain" = "重新标记为未读";
@@ -3868,7 +3865,7 @@
 "mac.import.leftOut" = "文件里有 %@ 项无法读取，已略过。";
 "mac.import.foot" = "这台 Mac 上的东西不会丢失，导入后可以撤销。";
 "mac.import.cancel" = "取消";
-"mac.import.close" = "关闭";
+"mac.import.close" = "完成";
 "mac.import.ok" = "导入";
 "mac.list.added.one" = "%@ 已加入“%@”。";
 "mac.list.added" = "%@ 已加入“%@”。";
@@ -3991,7 +3988,7 @@
 "gateway.problem.localNetwork" = "系统可能正在询问本地网络的权限：请点按“允许”。否则请检查网络。";
 "gateway.problem.endedAtOnce" = "IB Gateway 立即断开了连接。请在它的 API 设置中确认允许这台 Mac 连接。";
 "gateway.problem.namedNoAccount" = "IB Gateway 没有给出账户。请确认它已登录。";
-"gateway.problem.clientNumberInUse" = "另一个程序正以客户端 ID %@ 连接 IB Gateway。请关闭它，或在设置中为 Keel 换一个 ID。";
+"gateway.problem.clientNumberInUse" = "另一个程序正以客户端 ID %@ 连接 IB Gateway。请退出它，或在设置中为 Keel 换一个 ID。";
 "gateway.problem.notPaper" = "Keel 目前只支持模拟盘账户，已断开连接。这个 IB Gateway 登录的是实盘账户。";
 "gateway.problem.tooOld" = "Keel 需要 IB Gateway 10.50 或更新的版本，这个版本较旧。请从 IBKR 安装当前的稳定版，然后重新连接。";
 "gateway.problem.notInDollars" = "此账户不以美元计价。Keel 只支持美元账户。";
@@ -4120,7 +4117,6 @@
 "cards.about.month" = "本月";
 "cards.menu" = "制作卡片…";
 "cards.title" = "制作卡片";
-"cards.close" = "关闭";
 "cards.about" = "卡片内容";
 "cards.style" = "样式";
 "cards.quiet" = "素雅";
@@ -4376,7 +4372,6 @@
 "ticket.tip.last" = "最新价";
 "ticket.tip.sizes" = "买价 × 卖价（数量 %1$@ × %2$@）";
 "ticket.tip.clear" = "清空下单窗口（可用“撤销”恢复）";
-"ticket.tip.close" = "关闭窗口并保留草稿（Esc）";
 "ticket.tip.review" = "发送前复核订单（回车键）";
 "ticket.tip.discardChange" = "放弃改动，订单照原样继续有效";
 "ticket.tip.reviewChange" = "发送前复核改动（回车键）";
@@ -4389,7 +4384,7 @@
 "ticket.condition.cancelIfPreview" = "如果 %@ 则撤单。";
 "review.outcome.noteLimit" = "%@（Keel 按限价估算）";
 "portfolio.whatif.tip.reset" = "把大盘变动恢复为 0%";
-"portfolio.whatif.tip.close" = "关闭“压力测试”（Esc）";
+"portfolio.whatif.tip.close" = "结束“压力测试”（Esc）";
 "portfolio.whatif.tip.slider" = "拖动以设置大盘变动";
 "portfolio.whatif.tip.wholeAccount" = "重新显示整个账户";
 "portfolio.whatif.tip.margin" = "IB 一次只为一笔订单预估保证金，因此这些数字由 Keel 按压力测试估算";
@@ -4456,10 +4451,10 @@
 /* A69 */
 "shortcuts.pointer.stepReplay" = "回放步进 5 分钟";
 "shortcuts.pointer.stepReplayHour" = "回放步进 1 小时";
-"shortcuts.pointer.escape" = "取消、关闭或取消固定";
+"shortcuts.pointer.escape" = "取消、离开或取消固定";
 "shortcuts.group.lists" = "列表";
 "shortcuts.lists.move" = "选择上一行或下一行";
-"shortcuts.lists.quickLook" = "打开或关闭快速查看";
+"shortcuts.lists.quickLook" = "显示或隐藏快速查看";
 "shortcuts.group.orderTicket" = "下单";
 "shortcuts.ticket.review" = "复核；就绪后确认";
 "shortcuts.group.chain" = "期权链";
@@ -4901,7 +4896,7 @@
 "settings.gateway.reconnect.help" = "连接中断或被拒绝后，Keel 会自动重试。";
 "gateway.problem.refused.here" = "IB Gateway 拒绝了连接。请确认它已打开并已登录，并检查上面的端口。";
 "gateway.problem.unknownName.here" = "找不到这个主机名对应的电脑。请检查上面的主机。";
-"gateway.problem.clientNumberInUse.here" = "另一个程序正以客户端 ID %@ 连接 IB Gateway。请关闭它，或在上面为 Keel 换一个编号。";
+"gateway.problem.clientNumberInUse.here" = "另一个程序正以客户端 ID %@ 连接 IB Gateway。请退出它，或在上面为 Keel 换一个编号。";
 /* A96 */
 "options.rank.missing" = "暂无 IV 排名：%@";
 "chart.note.noVolumeProfile" = "暂无成交量分布：%@";
@@ -5316,7 +5311,7 @@
 "settings.marketData.depth.refused" = "没有盘口深度的订阅。";
 "settings.budget.depth.none" = "没有打开的盘口。";
 "settings.budget.depth.open" = "当前打开：{names}。";
-"settings.budget.depth.full" = "当前打开：{names}。再打开一个会关闭最久没看的那个。";
+"settings.budget.depth.full" = "当前打开：{names}。再打开一个时，它会取代最久没看的那个。";
 "symbolSearch.suggested" = "建议";
 "symbolSearch.noAnswer" = "IBKR 没有回应。重新输入即可再问一次。";
 "symbolSearch.notAdded" = "{sym} 没有添加成功，请再试一次。";
@@ -5364,3 +5359,12 @@
 /* A119 */
 "chart.fitPrices" = "自动";
 "chart.tip.fitPrices" = "让价格范围贴合当前可见的 K 线";
+
+/* A125 */
+"panel.close" = "关闭此面板";
+"ticket.hours.closesEarly" = "提前收盘";
+"session.short.pre" = "盘前";
+"session.short.regular" = "常规";
+"session.short.after" = "盘后";
+"ticket.fact.endsEarly" = "%@ 结束：当天提前收盘。";
+"ticket.fact.hintExtendedEarly" = "也包括常规时段以外，至美东 %@：当天提前收盘。";

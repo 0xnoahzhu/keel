@@ -234,6 +234,7 @@ public struct TradingPhrases: Sendable, Hashable {
                 TicketCoverageBar.Segment(
                     kind: segment.kind,
                     title: names.sessionName(segment.kind),
+                    shortTitle: names.shortSessionName(segment.kind),
                     from: segment.from,
                     to: segment.to,
                     isCovered: segment.isCovered,
@@ -257,7 +258,7 @@ public struct TradingPhrases: Sendable, Hashable {
         guard let regular = day.segments.first(where: { $0.kind == .regular }) else { return coverageBar(day) }
         let bar = coverageBar(day)
         return TicketCoverageBar(
-            segments: bar.segments.map { .init(kind: $0.kind, title: $0.title, from: $0.from, to: $0.to, isCovered: false, help: $0.help) },
+            segments: bar.segments.map { .init(kind: $0.kind, title: $0.title, shortTitle: $0.shortTitle, from: $0.from, to: $0.to, isCovered: false, help: $0.help) },
             ticks: bar.ticks, nowPosition: bar.nowPosition, nowLabel: bar.nowLabel,
             auctionPosition: auction.kind == .opening ? regular.from : regular.to
         )

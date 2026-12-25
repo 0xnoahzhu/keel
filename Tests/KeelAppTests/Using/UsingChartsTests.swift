@@ -295,7 +295,7 @@ struct UsingChartsTests {
         try await AppUser.opensKeel { user in
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press(.space)
-            for name in ["Close", "Open", "Overview", "Book", "1D", "1Y", "Last", "Average cost", "More"] {
+            for name in ["Close this panel", "Open", "Overview", "Book", "1D", "1Y", "Last", "Average cost", "More"] {
                 #expect(user.sees(.named(name, in: PeekCardSurfaceView.self)), "\(name)")
             }
             // Every number that is drawn is told.
@@ -310,7 +310,7 @@ struct UsingChartsTests {
             #expect(try user.presses("Book", in: PeekHeaderAndTabsView.self))
             #expect(await user.waits { user.spokenTexts(in: PeekCardSurfaceView.self).contains("Time and Sales") })
             #expect(await user.waits { user.spokenTexts(in: PeekBookAndNewsView.self).contains("Bid ") })
-            #expect(try user.presses("Close", in: PeekHeaderAndTabsView.self))
+            #expect(try user.presses("Close this panel", in: PeekHeaderAndTabsView.self))
             #expect(await user.waits { !user.store.overlays.isPeekOpen })
         }
     }

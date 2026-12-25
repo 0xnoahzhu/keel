@@ -24,11 +24,7 @@ enum OrderCoverageBarRenderer {
             let segRect = CGRect(x: x0, y: rect.minY, width: max(1, x1 - x0), height: rect.height)
 
             if seg.kind == .closed {
-                KeelDrawing.fillRoundedRect(
-                    segRect,
-                    radius: 2,
-                    color: theme.text.withAlphaComponent(0.16 * alphaFactor)
-                )
+                drawHatching(in: segRect, color: theme.text.withAlphaComponent(0.20 * alphaFactor))
             } else if seg.isCovered {
                 let fill = isDimmed
                     ? theme.text.withAlphaComponent(0.34 * alphaFactor)
@@ -59,6 +55,21 @@ enum OrderCoverageBarRenderer {
         }
     }
 
+    /// Hours in which nothing trades: slanted lines 1.5 wide, one every 4 points (`hours.css` `.hr-sg.shut`).
+    private static func drawHatching(in rect: CGRect, color: NSColor) {
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).addClip()
+        let lines = NSBezierPath()
+        lines.lineWidth = 1.5
+        for x in stride(from: rect.minX - rect.height, to: rect.maxX, by: 4 * 2.squareRoot()) {
+            lines.move(to: CGPoint(x: x, y: rect.maxY))
+            lines.line(to: CGPoint(x: x + rect.height, y: rect.minY))
+        }
+        color.setStroke()
+        lines.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
     /// The moment of the auction that the order waits for, in the colour of the hours it works in.
     private static func drawAuction(of bar: TicketCoverageBar, in rect: CGRect, theme: KeelTheme) {
         guard let place = bar.auctionPosition else { return }
@@ -67,10 +78,11 @@ enum OrderCoverageBarRenderer {
         KeelDrawing.fillRoundedRect(CGRect(x: x, y: rect.minY, width: width, height: rect.height), radius: 2, color: theme.accent)
     }
 
-    /// Total height consumed by `drawLarge` (`13 pt` Now label + `10 pt` bar + `3 pt` gap + `13 pt` ticks = `39 pt`).
-    static let largeBarTotalHeight: CGFloat = 39
+    /// Total height consumed by `drawLarge` (`13 pt` Now label + `16 pt` bar + `3 pt` gap + `13 pt` ticks = `45 pt`).
+    static let largeBarTotalHeight: CGFloat = 45
+    static let largeBarHeight: CGFloat = 16
 
-    /// Draws the large `10 pt` 5-segment trade-date coverage bar with `"Now"` needle and session ticks (`8 PM`, `4 AM`, `9:30`, `4 PM`, `8 PM`).
+    /// Draws the large `16 pt` bar of a trade date with the names of its sessions, the `"Now"` needle and the ticks below it (`8 PM`, `4 AM`, `9:30`, `4 PM`, `8 PM`).
     static func drawLarge(
         _ bar: TicketCoverageBar,
         in rect: CGRect,
@@ -78,7 +90,7 @@ enum OrderCoverageBarRenderer {
     ) {
         guard rect.width > 12, !bar.segments.isEmpty else { return }
 
-        let barRect = CGRect(x: rect.minX, y: rect.minY + 13, width: rect.width, height: 10)
+        let barRect = CGRect(x: rect.minX, y: rect.minY + 13, width: rect.width, height: largeBarHeight)
 
         for (idx, seg) in bar.segments.enumerated() {
             let isLast = (idx == bar.segments.count - 1)
@@ -89,7 +101,8 @@ enum OrderCoverageBarRenderer {
             NSGraphicsContext.saveGraphicsState()
             if seg.kind == .weekend { clipToCut(of: segRect) }
             if seg.kind == .closed {
-                KeelDrawing.fillRoundedRect(segRect, radius: 3, color: theme.text.withAlphaComponent(0.16))
+                // Nothing trades: an empty frame, with its name.
+                KeelDrawing.strokeRoundedRect(segRect, radius: 3, lineWidth: 1.0, color: theme.text.withAlphaComponent(0.16))
             } else if seg.isCovered {
                 KeelDrawing.fillRoundedRect(segRect, radius: 3, color: theme.accent)
             } else {
@@ -102,6 +115,15 @@ enum OrderCoverageBarRenderer {
                 )
             }
             NSGraphicsContext.restoreGraphicsState()
+        }
+        for name in placedNames(bar, width: barRect.width) {
+            KeelTypography.drawSingleLine(
+                name.label,
+                in: CGRect(x: barRect.minX + name.x, y: barRect.minY, width: name.width + 1, height: barRect.height),
+                font: name.font,
+                color: name.isCovered ? theme.onAccent : theme.muted,
+                alignment: .left
+            )
         }
 
         drawAuction(of: bar, in: barRect, theme: theme)
@@ -138,6 +160,49 @@ enum OrderCoverageBarRenderer {
         }
     }
 
+    /// The name of a session where it stands in its piece, measured from the left end of the bar.
+    struct PlacedName: Equatable {
+        let kind: SessionKind
+        let label: String
+        let x: CGFloat
+        let width: CGFloat
+        let font: NSFont
+        let isCovered: Bool
+    }
+
+    /// The names that have room in their piece, a little smaller or the short one where the long one has none. The mark of now, or of the auction, runs through
+    /// no name: the name stands on the wider side of it. The first hour of the night has none.
+    static func placedNames(_ bar: TicketCoverageBar, width: CGFloat) -> [PlacedName] {
+        let edge: CGFloat = 1, besideMark: CGFloat = 1.5
+        let fonts = [9.5, 9, 8.5].map { KeelTypography.systemFont(ofSize: $0, weight: .regular, tabularDigits: false) }
+        let marks = [bar.nowPosition, bar.auctionPosition].compactMap { $0 }.filter(\.isFinite).map { CGFloat($0) * width }
+        return bar.segments.enumerated().compactMap { index, segment in
+            guard segment.kind != .early else { return nil }
+            let gap: CGFloat = index == bar.segments.count - 1 ? 0 : 1.5
+            let start = CGFloat(segment.from) * width + edge
+            // The cut of a weekend stands behind its name.
+            let end = CGFloat(segment.to) * width - gap - edge - (segment.kind == .weekend ? cutPlace + 3 : 0)
+            // The free stretches between the marks that stand in this piece.
+            var stretches = [(from: start, to: end)]
+            for mark in marks {
+                stretches = stretches.flatMap { part in
+                    guard mark > part.from - besideMark, mark < part.to + besideMark else { return [part] }
+                    return [(part.from, min(part.to, mark - besideMark)), (max(part.from, mark + besideMark), part.to)]
+                }
+            }
+            guard let widest = stretches.max(by: { $0.to - $0.from < $1.to - $1.from }) else { return nil }
+            for label in [segment.title, segment.shortTitle] {
+                for font in fonts {
+                    let needed = KeelTypography.measureSingleLine(label, font: font).width
+                    guard needed <= widest.to - widest.from else { continue }
+                    let x = (widest.from + widest.to - needed) / 2
+                    return PlacedName(kind: segment.kind, label: label, x: x, width: needed, font: font, isCovered: segment.isCovered)
+                }
+            }
+            return nil
+        }
+    }
+
     /// The label of a tick where it is drawn, measured from the left end of the bar.
     struct PlacedTick: Equatable {
         let label: String
@@ -146,7 +211,8 @@ enum OrderCoverageBarRenderer {
     }
 
     /// The labels that fit under a bar of `width`, from left to right. Of two that would touch one gives way: the two ends of the
-    /// bar stay, then the regular session, then the evening after it.
+    /// bar stay, then the regular session, then the evening after it. The end of the after-hours of a day that closes early stands so near
+    /// the end of the bar that its label moves a little to the left.
     static func placedTicks(_ ticks: [CoverageTick], over sessions: [SessionKind], width: CGFloat, font: NSFont) -> [PlacedTick] {
         let gap: CGFloat = 4
         let last = ticks.count - 1
@@ -161,7 +227,11 @@ enum OrderCoverageBarRenderer {
             let tick = ticks[index]
             let labelWidth = ceil(KeelTypography.measureSingleLine(tick.label, font: font).width)
             let end = max(0, width - labelWidth)
-            let x = index == 0 ? 0 : index == last ? end : min(end, max(0, CGFloat(tick.position) * width - labelWidth / 2))
+            var x = index == 0 ? 0 : index == last ? end : min(end, max(0, CGFloat(tick.position) * width - labelWidth / 2))
+            if index == last - 1, index > 0, let final = placed.first(where: { $0.x + $0.width >= width - 0.5 }), x + labelWidth + gap > final.x {
+                let nearer = final.x - gap - labelWidth
+                if x - nearer <= labelWidth / 2 { x = nearer }
+            }
             if placed.allSatisfy({ x >= $0.x + $0.width + gap || x + labelWidth + gap <= $0.x }) {
                 placed.append(PlacedTick(label: tick.label, x: x, width: labelWidth))
             }
@@ -169,12 +239,16 @@ enum OrderCoverageBarRenderer {
         return placed.sorted { $0.x < $1.x }
     }
 
-    /// The weekend is 49 hours drawn as seven: two slanted lines through its middle show the cut (`hours.css` `.hr-sg.wk`).
+    /// How far the cut of a weekend stands from the right end of its piece: behind the name.
+    private static let cutPlace: CGFloat = 10
+
+    /// The weekend is 49 hours drawn as seven: two slanted lines near its end show the cut (`hours.css` `.hr-sg.wk`).
     static func clipToCut(of rect: CGRect) {
         let slant = rect.height * 0.4
         let path = NSBezierPath(rect: rect.insetBy(dx: -1, dy: -1))
         path.windingRule = .evenOdd
-        for middle in [rect.midX - 2.7, rect.midX + 2.7] {
+        let cut = max(rect.midX, rect.maxX - cutPlace)
+        for middle in [cut - 2.7, cut + 2.7] {
             path.move(to: CGPoint(x: middle - 1.1 + slant / 2, y: rect.minY - 1))
             path.line(to: CGPoint(x: middle + 1.1 + slant / 2, y: rect.minY - 1))
             path.line(to: CGPoint(x: middle + 1.1 - slant / 2, y: rect.maxY + 1))
@@ -890,7 +964,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let hoursSec = ticket.hours
         let hoursHeader = rows.hoursHeader(
             titleText: hoursSec.title,
-            tradeDateText: hoursSec.tradeDateText,
+            tradeDateTexts: [hoursSec.tradeDateText, hoursSec.shortTradeDateText],
+            closesEarlyText: hoursSec.closesEarlyText ?? "",
             theme: theme
         )
         hoursHeader.frame = CGRect(x: padX, y: y, width: width, height: 14)
@@ -2179,14 +2254,18 @@ final class FormLargeCoverageBarView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class FormHoursHeaderView: KeelFlippedView, KeelThemeable {
+final class FormHoursHeaderView: KeelFlippedView, KeelThemeable {
     var titleText: String { didSet { needsDisplay = true } }
-    var tradeDateText: String { didSet { needsDisplay = true } }
+    /// The trade date, the longest text first.
+    var tradeDateTexts: [String] { didSet { needsDisplay = true } }
+    /// `"Closes early"` before the trade date, else empty.
+    var closesEarlyText: String { didSet { needsDisplay = true } }
     var theme: KeelTheme { didSet { needsDisplay = true } }
 
-    init(titleText: String, tradeDateText: String, theme: KeelTheme) {
+    init(titleText: String, tradeDateTexts: [String], closesEarlyText: String, theme: KeelTheme) {
         self.titleText = titleText
-        self.tradeDateText = tradeDateText
+        self.tradeDateTexts = tradeDateTexts
+        self.closesEarlyText = closesEarlyText
         self.theme = theme
         super.init(frame: .zero)
     }
@@ -2196,21 +2275,38 @@ private final class FormHoursHeaderView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    private static var titleFont: NSFont { KeelTypography.font(.subheadline) }
+    private static var dateFont: NSFont { KeelTypography.systemFont(ofSize: 10, tabularDigits: true) }
+    private static var earlyFont: NSFont { KeelTypography.systemFont(ofSize: 10, weight: .semibold) }
+
+    /// Where the title, "Closes early" and the trade date stand in a line of this width. In a narrow column the date first loses its
+    /// words and then gives way: that the day closes early is said in any case.
+    func places(width: CGFloat) -> (title: CGRect, early: CGRect?, date: (text: String, rect: CGRect)?) {
+        func measured(_ text: String, _ font: NSFont) -> CGFloat { ceil(KeelTypography.measureSingleLine(text, font: font).width) }
+        let title = measured(titleText, Self.titleFont), early = closesEarlyText.isEmpty ? 0 : measured(closesEarlyText, Self.earlyFont)
+        let left = width - title - 8 - (early > 0 ? early + 8 : 0)
+        var end = width
+        var date: (String, CGRect)?
+        if let text = tradeDateTexts.first(where: { measured($0, Self.dateFont) <= left }) {
+            let room = measured(text, Self.dateFont)
+            date = (text, CGRect(x: end - room, y: 0, width: room, height: bounds.height))
+            end -= room + 8
+        }
+        return (
+            CGRect(x: 0, y: 0, width: min(title, max(0, early > 0 ? end - early - 8 : end)), height: bounds.height),
+            early > 0 ? CGRect(x: max(0, end - early), y: 0, width: early, height: bounds.height) : nil, date
+        )
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        KeelTypography.drawSingleLine(
-            titleText,
-            in: bounds,
-            font: KeelTypography.font(.subheadline),
-            color: theme.muted,
-            alignment: .left
-        )
-        KeelTypography.drawSingleLine(
-            tradeDateText,
-            in: bounds,
-            font: KeelTypography.systemFont(ofSize: 10, tabularDigits: true),
-            color: theme.faint,
-            alignment: .right
-        )
+        let places = places(width: bounds.width)
+        KeelTypography.drawSingleLine(titleText, in: places.title, font: Self.titleFont, color: theme.muted, alignment: .left)
+        if let date = places.date {
+            KeelTypography.drawSingleLine(date.text, in: date.rect, font: Self.dateFont, color: theme.faint, alignment: .right)
+        }
+        if let early = places.early {
+            KeelTypography.drawSingleLine(closesEarlyText, in: early, font: Self.earlyFont, color: theme.warning, alignment: .right)
+        }
     }
 }
 
@@ -2540,10 +2636,11 @@ private extension KeptViews {
         return label
     }
 
-    func hoursHeader(titleText: String, tradeDateText: String, theme: KeelTheme) -> FormHoursHeaderView {
-        let header = view { FormHoursHeaderView(titleText: titleText, tradeDateText: tradeDateText, theme: theme) }
+    func hoursHeader(titleText: String, tradeDateTexts: [String], closesEarlyText: String, theme: KeelTheme) -> FormHoursHeaderView {
+        let header = view { FormHoursHeaderView(titleText: titleText, tradeDateTexts: tradeDateTexts, closesEarlyText: closesEarlyText, theme: theme) }
+        header.set(\.closesEarlyText, closesEarlyText)
         header.set(\.titleText, titleText)
-        header.set(\.tradeDateText, tradeDateText)
+        header.set(\.tradeDateTexts, tradeDateTexts)
         return header
     }
 

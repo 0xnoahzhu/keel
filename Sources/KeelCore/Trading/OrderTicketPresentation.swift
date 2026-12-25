@@ -481,6 +481,9 @@ extension OrderTicketViewModel {
         let validation = metrics.validation
         let offered = isModifying ? [draft.tradingHours] : validation.offeredHoursChoices
         let reasons = offered.map { $0 == draft.tradingHours ? nil : validation.inert.hours[$0].map(phrases.text) }
+        // The bar is that of the day in which the order works, or of its auction.
+        let day = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now)?.tradeDate
+            ?? schedule.workingDay(for: draft.fillingHours, from: now)
         let rows = offered.enumerated().map { index, choice -> TicketHoursRow in
             let reason = reasons[index]
             let repeatsBelow = index + 1 < offered.count && reason != nil && reasons[index + 1] == reason
@@ -490,7 +493,7 @@ extension OrderTicketViewModel {
                 detail: repeatsBelow ? "" : reason ?? (isOption ? optionHoursText(choice) : ""),
                 isSelected: choice == draft.tradingHours,
                 disabledReason: reason,
-                help: reason ?? phrases.text(schedule.hint(for: choice)),
+                help: reason ?? phrases.text(schedule.hint(for: choice, on: schedule.workingDay(for: choice, from: now))),
                 bar: phrases.coverageBar(of: draft, hours: choice, schedule: schedule, now: now)
             )
         }
@@ -504,15 +507,14 @@ extension OrderTicketViewModel {
         if isModifying {
             notices.append(TicketNotice(phrases.text(HoursSentences.workingOrderKeepsHours)))
         }
-        // The bar is that of the day in which the order works, or of its auction.
-        let day = OrderDescriber.auctionTiming(of: draft, schedule: schedule, now: now)?.tradeDate
-            ?? schedule.workingDay(for: draft.fillingHours, from: now)
         // A stock that is not traded 24/7 has its reason as the problem; the status does not say it a second time.
         let timing = OrderDescriber.timing(of: draft, schedule: schedule, now: now).sentence
         let status = environment.statusInHalt(phrases.text(timing), of: timing)
         return TicketHoursSection(
             title: t("ticket.hours.title"),
             tradeDateText: t("ticket.hours.tradeDate", phrases.day(day)),
+            shortTradeDateText: phrases.day(day),
+            closesEarlyText: schedule.isHalfDay(day) ? t("ticket.hours.closesEarly") : nil,
             rows: isOption && !schedule.hasExtendedSessions ? [] : rows,
             bar: isOption ? nil : phrases.coverageBar(of: draft, hours: draft.tradingHours, schedule: schedule, now: now),
             status: notices.contains { $0.text == status } ? "" : status,
@@ -670,7 +672,7 @@ extension OrderTicketViewModel {
             reviewDisabledReason: reviewDisabledReason,
             isReasonAtField: isRiskWithoutStop && fieldErrors[.size] == nil && reviewDisabledReason == error(for: .size),
             clearTitle: isModifying ? nil : t("ticket.action.clear"),
-            closeTitle: t(isModifying ? "ticket.action.discardChange" : "ticket.action.close")
+            discardTitle: isModifying ? t("ticket.action.discardChange") : nil
         )
     }
 

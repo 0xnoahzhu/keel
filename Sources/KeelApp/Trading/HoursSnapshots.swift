@@ -44,6 +44,12 @@ public enum HoursSnapshots {
             _ = await ctx.store.dispatchCommand(.trade)
             await ctx.settle()
             _ = ctx.store.enterReplay(at: moment(day: 5, hour: 20))
+        },
+        // A125: 12:42 PM of a day that closes early. The names in the bar, its ticks, the sentence and the order in words.
+        SnapshotCase(name: "ticket-half-day") { ctx in
+            try await market(of: ctx, goesOnUntil: moment(day: 24, hour: 12).addingTimeInterval(42 * 60), every: 7_200)
+            await openTicket(ctx, tif: .day)
+            ctx.windowController.orderWindowSheetController.applyTicketMutation { $0.chooseHours(.regular) }
         }
     ]
 

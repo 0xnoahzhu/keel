@@ -99,7 +99,7 @@ struct AroundTheClockTests {
         #expect(schedule.session(at: Self.eastern(11, 27, 1_200)) == .weekend)
         #expect(schedule.coverage(for: .always, tif: .gtc, tradeDate: Self.day(11, 27), now: Self.eastern(11, 27, 600)).segments.map(\.kind)
             == [.early, .overnight, .pre, .regular, .after, .closed, .weekend])
-        #expect(schedule.statusSentence(choice: .always, now: Self.eastern(11, 27, 600)) == "Working now. Ends at 5:00 PM ET. GTC goes on through the weekend.")
+        #expect(schedule.statusSentence(choice: .always, now: Self.eastern(11, 27, 600)) == "Working now. Ends at 5:00 PM ET: the market closes early. GTC goes on through the weekend.")
     }
 
     @Test("Over both changes of the clocks a weekend ends on Sunday at 9:00 PM New York time", arguments: [(3, 12, 48), (11, 5, 50)])

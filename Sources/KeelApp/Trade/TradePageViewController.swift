@@ -96,6 +96,10 @@ public final class TradePageViewController: NSViewController {
         containerView.onLayout = { [weak self] in
             self?.layoutRegions()
         }
+        fold.onFrame = { [weak self] in
+            self?.containerView.needsLayout = true
+            self?.containerView.layoutSubtreeIfNeeded()
+        }
         containerView.onKeyDown = { [weak self] event in
             self?.handleChartKeyEvent(event) ?? false
         }
@@ -161,7 +165,10 @@ public final class TradePageViewController: NSViewController {
         chartReadoutView.hide(!isChartList)
         chartCanvasView.hide(!isChartList)
         replayTimelineBarView.hide(!isChartList)
-        detailViewController.view.hide(!showDetails)
+        if !isChartList { fold.stop() }
+        // While it folds the lower half is still seen; the layout after the last frame hides it.
+        let isFolding = isChartList && (fold.isMoving || laidOut?.showsDetails == true && fold.isWanted(containerView, theme))
+        if showDetails || !isFolding { detailViewController.view.hide(!showDetails) }
         quoteHeaderView.isDockedPeekOpen = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
 
         if !isChartList {
@@ -178,8 +185,10 @@ public final class TradePageViewController: NSViewController {
         containerView.needsDisplay = true
     }
 
-    /// Whether the lower half was there at the last layout: when that changes, the line under the chart glides to its new place.
-    private var laidOutDetails: Bool?
+    /// The height of the chart while the lower half folds or opens: the chart, the bar and the lower half are laid out from it.
+    let fold = PageFold()
+    /// What stood here at the last layout: a fold begins from this height, and only in a page of the same size.
+    private var laidOut: (size: CGSize, showsDetails: Bool, chartHeight: CGFloat)?
 
     private func layoutRegions() {
         let bounds = containerView.bounds
@@ -190,6 +199,8 @@ public final class TradePageViewController: NSViewController {
 
         guard store.navigation.tradeSubView == .chart,
               store.navigation.tradeDisplayMode == .list else {
+            fold.stop()
+            laidOut = nil
             return
         }
 
@@ -207,14 +218,17 @@ public final class TradePageViewController: NSViewController {
         let headH: CGFloat = min(TradeQuoteHeaderView.headerHeight, totalH)
         let tlH: CGFloat = min(store.replayEngine.isCollapsed ? 28 : 40, max(0, totalH - headH))
         let showDetails = store.settings.showTradeDetails
-        let chartH: CGFloat
-        if showDetails {
-            let candidate = totalH - headH - tlH - 312
-            chartH = min(max(240, candidate), max(0, totalH - headH - tlH))
+        // The chart at rest, with the lower half and without it.
+        let openH = min(max(240, totalH - headH - tlH - 312), max(0, totalH - headH - tlH))
+        let foldedH = max(0, totalH - headH - tlH)
+        let restingH = showDetails ? openH : foldedH
+        if let laidOut, laidOut.size == bounds.size, fold.isWanted(containerView, theme) {
+            if laidOut.showsDetails != showDetails { fold.begin(from: laidOut.chartHeight, to: restingH, in: containerView) }
         } else {
-            chartH = max(0, totalH - headH - tlH)
+            fold.stop()
         }
-        let detailH = showDetails ? max(0, totalH - headH - tlH - chartH) : 0
+        let chartH = fold.value() ?? restingH
+        let detailH = max(0, totalH - headH - tlH - openH)
 
         quoteHeaderView.frame = CGRect(x: mainX, y: 0, width: mainW, height: headH)
 
@@ -236,21 +250,16 @@ public final class TradePageViewController: NSViewController {
             )
         }
 
-        let barY = replayTimelineBarView.frame.minY
         replayTimelineBarView.frame = CGRect(x: mainX, y: headH + chartH, width: mainW, height: tlH)
-        if showDetails {
+        // It keeps its height on the way and leaves over the lower edge of the window.
+        if showDetails || fold.isMoving {
             detailViewController.view.frame = CGRect(x: mainX, y: headH + chartH + tlH, width: mainW, height: detailH)
         }
-        if let laidOutDetails, laidOutDetails != showDetails, PageMotion.isWanted(for: containerView, theme: theme) {
-            PageMotion.glide(replayTimelineBarView, by: headH + chartH - barY)
-            if showDetails {
-                PageMotion.glide(detailViewController.view, by: -12)
-                PageMotion.fadeIn(detailViewController.view)
-            }
-        }
-        laidOutDetails = showDetails
+        detailViewController.view.hide(!showDetails && !fold.isMoving)
+        laidOut = (bounds.size, showDetails, chartH)
 
-        if mainW >= 200, chartH >= 120 {
+        // What the page knows about the chart follows when it stands; the canvas draws itself at every height.
+        if mainW >= 200, chartH >= 120, !fold.isMoving {
             let newBox = ChartBox(x: 0, y: 0, width: Double(mainW), height: Double(chartH))
             if abs(mainW - lastProjectedWidth) > 0.5
                 || abs(chartH - lastProjectedHeight) > 0.5

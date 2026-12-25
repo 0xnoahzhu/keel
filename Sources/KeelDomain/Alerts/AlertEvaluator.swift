@@ -632,7 +632,7 @@ public enum AlertEvaluator: Sendable {
                     kind: .system,
                     symbol: nil,
                     title: "Alerts not watched: no market data line",
-                    body: "Not watched: \(affected.joined(separator: ", ")). Close a chart or free a line in Settings \u{203A} Data Budget.",
+                    body: "Not watched: \(affected.joined(separator: ", ")). Show fewer charts or free a line in Settings \u{203A} Data Budget.",
                     destination: "settings.budget",
                     actionLabel: "Free a Line\u{2026}",
                     needsAction: false,

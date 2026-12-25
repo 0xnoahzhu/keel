@@ -176,69 +176,17 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Hours bar
 
-    /// One trade date from `8:00 PM` to `8:00 PM`: each session in proportion, open ones filled, closed time hatched.
+    /// One trade date from `8:00 PM` to `8:00 PM`: each session in proportion with its name, open ones filled.
     private func hoursBarItem(_ bar: CoverageBar) -> PageRowList.Item {
-        let nowText = localizer.string("tradeDetail.now")
         let names = PhraseBook(localizer: localizer)
         let spoken = localizer.list(bar.segments.filter { $0.kind != .closed }
             .map { "\(names.sessionName($0.kind)) \(names.sessionEdge($0.startLabel)) – \(names.sessionEdge($0.endLabel))" })
-        let ticks = TradingPhrases(localizer: localizer, today: bar.tradeDate).coverageBar(bar).ticks
-        return PageRowList.Item(id: Self.hoursBarId, height: 50, toolTip: spoken, label: "\(explained(bar.label)): \(spoken)") { row in
-            let theme = row.theme
-            let area = row.box(x: 10, y: 20, width: row.frame.width - 20, height: 10)
-            for segment in bar.segments {
-                let isLast = segment.to >= 1
-                let box = CGRect(
-                    x: area.minX + area.width * CGFloat(segment.from),
-                    y: area.minY,
-                    width: max(1, area.width * CGFloat(segment.widthFraction) - (isLast ? 0 : 1)),
-                    height: area.height
-                )
-                NSGraphicsContext.saveGraphicsState()
-                defer { NSGraphicsContext.restoreGraphicsState() }
-                if segment.kind == .weekend { OrderCoverageBarRenderer.clipToCut(of: box) }
-                if segment.kind == .closed {
-                    Self.hatch(box, color: theme.text.withAlphaComponent(0.2))
-                } else if segment.isCovered {
-                    KeelDrawing.fillRoundedRect(box, radius: 3, color: theme.accent)
-                } else {
-                    KeelDrawing.fillRoundedRect(box, radius: 3, color: theme.text.withAlphaComponent(0.08))
-                    KeelDrawing.strokeRoundedRect(box.insetBy(dx: 0.5, dy: 0.5), radius: 2.5, lineWidth: 1, color: theme.text.withAlphaComponent(0.26))
-                }
-            }
-            let tickFont = KeelTypography.systemFont(ofSize: 9.5)
-            for tick in OrderCoverageBarRenderer.placedTicks(ticks, over: bar.segments.map(\.kind), width: area.width, font: tickFont) {
-                let box = CGRect(x: area.minX + tick.x, y: area.maxY + 3, width: tick.width + 1, height: 12)
-                row.place.draw(tick.label, in: box, font: tickFont, color: theme.faint)
-            }
-            if let now = bar.nowPosition {
-                let x = area.minX + area.width * CGFloat(now)
-                let marker = CGRect(x: x - 1, y: area.minY - 3, width: 2, height: area.height + 6)
-                KeelDrawing.fillRoundedRect(marker.insetBy(dx: -1, dy: -1), radius: 2, color: theme.background.withAlphaComponent(0.85))
-                KeelDrawing.fillRoundedRect(marker, radius: 1, color: theme.text)
-                let font = KeelTypography.systemFont(ofSize: 9.5, weight: .semibold)
-                let width = ceil(KeelTypography.measureSingleLine(nowText, font: font).width) + 1
-                let labelX = min(area.maxX - width, max(area.minX, x - width * 0.5))
-                row.place.draw(nowText, in: CGRect(x: labelX, y: area.minY - 16, width: width, height: 11), font: font, color: theme.text)
-            }
+        let shown = TradingPhrases(localizer: localizer, today: bar.tradeDate).coverageBar(bar)
+        let height = OrderCoverageBarRenderer.largeBarTotalHeight
+        return PageRowList.Item(id: Self.hoursBarId, height: height + 8, toolTip: spoken, label: "\(explained(bar.label)): \(spoken)") { row in
+            // The same bar as in the order window.
+            OrderCoverageBarRenderer.drawLarge(shown, in: row.box(x: 10, y: 4, width: row.frame.width - 20, height: height), theme: row.theme)
         }
-    }
-
-    private static func hatch(_ rect: CGRect, color: NSColor) {
-        guard rect.width > 0 else { return }
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).addClip()
-        color.setStroke()
-        let path = NSBezierPath()
-        path.lineWidth = 1.5
-        var x = rect.minX - rect.height
-        while x < rect.maxX {
-            path.move(to: CGPoint(x: x, y: rect.maxY))
-            path.line(to: CGPoint(x: x + rect.height, y: rect.minY))
-            x += 4
-        }
-        path.stroke()
-        NSGraphicsContext.restoreGraphicsState()
     }
 
     // MARK: - Layout and Drawing

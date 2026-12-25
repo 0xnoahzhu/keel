@@ -60,7 +60,7 @@
 "menu.item.asList" = "as List";
 "menu.item.asGallery" = "as Gallery";
 "menu.item.quickLook" = "Quick Look";
-"menu.item.closeQuickLook" = "Close Quick Look";
+"menu.item.closeQuickLook" = "Hide Quick Look";
 "menu.item.showSidebar" = "Show Sidebar";
 "menu.item.hideSidebar" = "Hide Sidebar";
 "menu.item.showMarketStrip" = "Show Market Strip";
@@ -239,7 +239,7 @@
 "a11y.viewModeGallery" = "Show as a gallery of tiles";
 "a11y.quickLook" = "Quick Look";
 "a11y.quickLookOpenHelp" = "Preview the selected row";
-"a11y.quickLookCloseHelp" = "Close the preview";
+"a11y.quickLookCloseHelp" = "Hide the preview";
 "a11y.backToToday" = "Back to Today";
 "a11y.notificationsBell" = "Notifications";
 "a11y.notificationsBellUnread" = "Notifications, %d unread";
@@ -301,7 +301,7 @@
 "portfolio.filter.stocks" = "Stocks";
 "portfolio.filter.options" = "Options";
 "portfolio.columns" = "Columns";
-"portfolio.columnsWhatIfBlocked" = "What If uses its own columns. Close What If to choose columns.";
+"portfolio.columnsWhatIfBlocked" = "What If uses its own columns. End What If to choose columns.";
 "portfolio.resetColumns" = "Reset to default";
 "portfolio.orderHeldHint" = "Order held while you point here. Numbers keep updating.";
 "portfolio.cellEditPriceHint" = "Return pencils the change; nothing is sent from a cell. Esc leaves it.";
@@ -549,7 +549,7 @@
 "notifications.text.frozenSince" = "Prices are frozen since {t}. Working orders stay live at IBKR.";
 "notifications.text.backSince" = "Back since {t}.";
 "notifications.text.reconnectedAfter" = "Reconnected after {span}.";
-"notifications.text.noLineBody" = "Not watched: {alerts}. Close a chart or free a line in Settings › Data Budget.";
+"notifications.text.noLineBody" = "Not watched: {alerts}. Show fewer charts or free a line in Settings › Data Budget.";
 "notifications.text.retrying" = "Keel keeps trying to reconnect.";
 "notifications.text.resend" = "Reduce the size or free up margin, then send it again.";
 "notifications.text.moreAlert" = "{n} more alert triggered";
@@ -620,8 +620,8 @@
 "notifications.risk.inDelta" = "Short {n} · {p} in the money · delta {delta}";
 "notifications.risk.out" = "Short {n} · {p} out of the money";
 "notifications.risk.in" = "Short {n} · {p} in the money";
-"notifications.risk.closeRoll" = "Expiry {day}. Close, roll or let it expire.";
-"notifications.risk.closeExercise" = "Expiry {day}. Close, exercise or let it expire.";
+"notifications.risk.closeRoll" = "Expiry {day}. Close the position, roll or let it expire.";
+"notifications.risk.closeExercise" = "Expiry {day}. Close the position, exercise or let it expire.";
 "notifications.risk.shareText" = "Above a quarter of the account. A {p} move is ${v}.";
 
 /* Notifications: Bell, List, and Page */
@@ -733,7 +733,7 @@
 "alertwin.save" = "Save Alert";
 "alertwin.add.tip" = "{alert} (Return)";
 "alertwin.cancel" = "Cancel";
-"alertwin.cancel.tip" = "Close without adding (Esc)";
+"alertwin.cancel.tip" = "Leave without adding (Esc)";
 "alertwin.question" = "Alert me when";
 "alertwin.keys" = "← → to choose · Tab to edit · 1 2 3 Repeat";
 "alertwin.repeat" = "Repeat";
@@ -1319,7 +1319,6 @@
 "ticket.action.reviewChange" = "Review Change…";
 "ticket.action.clear" = "Clear";
 "ticket.action.discardChange" = "Discard Change";
-"ticket.action.close" = "Close";
 "ticket.option.daysLeft" = "%@ days left";
 "ticket.option.dayLeft" = "1 day left";
 "ticket.option.expiresToday" = "expires today";
@@ -1886,7 +1885,7 @@
 "review.blocked.ok" = "OK";
 
 /* A02 */
-"portfolio.quickLookHint" = "Select a row and press Space to preview it with its chart. The arrow keys move to the next row, Return opens it, Esc closes the preview.";
+"portfolio.quickLookHint" = "Select a row and press Space to preview it with its chart. The arrow keys move to the next row, Return opens it, Esc hides the preview.";
 "portfolio.hideQuickLookHint" = "Hide this hint";
 "portfolio.columnsEllipsis" = "Columns…";
 "portfolio.cancelAllEllipsis" = "Cancel All…";
@@ -1922,7 +1921,7 @@
 "portfolio.margin.nextFourDays" = "The next four days";
 "portfolio.whatif.title" = "What If";
 "portfolio.whatif.reset" = "Reset";
-"portfolio.whatif.close" = "Close";
+"portfolio.whatif.close" = "Done";
 "portfolio.whatif.marketMove" = "Market move";
 "portfolio.whatif.wholeAccount" = "Whole Account";
 "portfolio.whatif.pnlAt" = "P&L at %@";
@@ -1982,7 +1981,7 @@
 "peek.picture.priceTip" = "Today’s price of the underlying, with strike and breakeven";
 "peek.bar.dragToFloatTip" = "Drag to float the preview over the content";
 "peek.bar.doubleClickToDockTip" = "Double-click to put the preview back beside the content";
-"peek.hint.firstUse" = "Select a row and press Space to preview it with its chart. The arrow keys move to the next row, Return opens it, Esc closes the preview.";
+"peek.hint.firstUse" = "Select a row and press Space to preview it with its chart. The arrow keys move to the next row, Return opens it, Esc hides the preview.";
 "peek.several.selectedPositionsListName" = "Selected positions";
 "peek.replayMoment.title" = "This Moment · %@";
 "peek.replayMoment.empty" = "Nothing happened in the hour before this moment.";
@@ -2177,11 +2176,9 @@
 "chartsPage.searchHint" = "Type a symbol or a company name. Stocks, ETFs and indices.";
 "chartsPage.searchNone" = "No stock, ETF or index matches.";
 "chartsPage.keepOnTopTip" = "Keep this window above the main window";
-"chartsPage.backTip" = "Close this window and show the set on the Charts page";
+"chartsPage.backTip" = "Show this set on the Charts page";
 
 /* A05 */
-"peek.bar.close" = "Close";
-"peek.bar.closeTip" = "Close (Esc)";
 "peek.bar.open" = "Open";
 "peek.cmd.more" = "More";
 "peek.book.depthTitle" = "Depth";
@@ -3000,7 +2997,7 @@
 "peek.fact.b.addStop" = "Add Stop…";
 "peek.fact.b.add" = "Add…";
 "peek.fact.b.reduce" = "Reduce…";
-"peek.fact.b.close" = "Close…";
+"peek.fact.b.close" = "Close Position…";
 "peek.fact.b.buyToClose" = "Buy to Close…";
 "peek.fact.b.sellToClose" = "Sell to Close…";
 "peek.fact.b.openCharts" = "Open as Charts";
@@ -3045,7 +3042,7 @@
 "peek.fact.t.openCharts" = "Open the %@ as Charts";
 "peek.fact.t.showFilled" = "Show it in Portfolio › Filled";
 "peek.fact.t.showOrders" = "Show it in Portfolio › Orders";
-"peek.fact.t.closePreview" = "Close the preview";
+"peek.fact.t.closePreview" = "Hide the preview";
 "peek.fact.t.leavesUnread" = "Previewing leaves it unread";
 "peek.fact.t.leavesIt" = "Previewing leaves it %@.";
 "peek.fact.t.markUnreadAgain" = "Mark it unread again";
@@ -3816,7 +3813,7 @@
 "notifications.otherAccount.text" = "Sign in to IB Gateway with this account to open it.";
 "notifications.text.riskOutside" = "Option Risk on Your {sym} Position";
 "notifications.text.riskOutsideBody" = "Open Keel to see it.";
-"notifications.text.riskGuide" = "Review the position in the option chain: close, roll, or hold if the risk fits your plan.";
+"notifications.text.riskGuide" = "Review the position in the option chain: close the position, roll, or hold if the risk fits your plan.";
 
 /* A50: one file for another Mac. */
 "menu.item.exportForMac" = "Export for Another Mac…";
@@ -3868,7 +3865,7 @@
 "mac.import.leftOut" = "%@ things in this file cannot be read and are left out.";
 "mac.import.foot" = "Nothing on this Mac gets lost. You can undo it.";
 "mac.import.cancel" = "Cancel";
-"mac.import.close" = "Close";
+"mac.import.close" = "Done";
 "mac.import.ok" = "Import";
 "mac.list.added.one" = "%@ was added to %@.";
 "mac.list.added" = "%@ were added to %@.";
@@ -3991,7 +3988,7 @@
 "gateway.problem.localNetwork" = "The system may be asking about the local network: click Allow. Otherwise check the network.";
 "gateway.problem.endedAtOnce" = "IB Gateway ended the connection at once. Check that it allows this Mac to connect, in its API settings.";
 "gateway.problem.namedNoAccount" = "IB Gateway named no account. Check that it is signed in.";
-"gateway.problem.clientNumberInUse" = "Another program is connected to IB Gateway under client ID %@. Close it, or give Keel another number in Settings.";
+"gateway.problem.clientNumberInUse" = "Another program is connected to IB Gateway under client ID %@. Quit it, or give Keel another number in Settings.";
 "gateway.problem.notPaper" = "Keel works with paper accounts only for now, and has closed the connection. This IB Gateway is signed in to a live account.";
 "gateway.problem.tooOld" = "Keel needs IB Gateway 10.50 or newer, and this one is older. Install the current Stable version from IBKR, then connect again.";
 "gateway.problem.notInDollars" = "This account is not kept in US dollars. Keel works with accounts in US dollars only.";
@@ -4120,7 +4117,6 @@
 "cards.about.month" = "This month";
 "cards.menu" = "Make Card…";
 "cards.title" = "Make Card";
-"cards.close" = "Close";
 "cards.about" = "Card about";
 "cards.style" = "Style";
 "cards.quiet" = "Quiet";
@@ -4376,7 +4372,6 @@
 "ticket.tip.last" = "Last price";
 "ticket.tip.sizes" = "Bid × ask (sizes %1$@ × %2$@)";
 "ticket.tip.clear" = "Reset every field of this ticket (with Undo)";
-"ticket.tip.close" = "Close the ticket and keep the draft (Esc)";
 "ticket.tip.review" = "Review the order before anything is sent (Return)";
 "ticket.tip.discardChange" = "Discard the change; the order keeps working as it is";
 "ticket.tip.reviewChange" = "Review the change before anything is sent (Return)";
@@ -4389,7 +4384,7 @@
 "ticket.condition.cancelIfPreview" = "Cancel if %@.";
 "review.outcome.noteLimit" = "%@ (Keel estimate from the limit price)";
 "portfolio.whatif.tip.reset" = "Set the market move back to 0%";
-"portfolio.whatif.tip.close" = "Close What If (Esc)";
+"portfolio.whatif.tip.close" = "End What If (Esc)";
 "portfolio.whatif.tip.slider" = "Drag to set the market move";
 "portfolio.whatif.tip.wholeAccount" = "Show the whole account again";
 "portfolio.whatif.tip.margin" = "IB previews margin for one order at a time, so Keel estimates these from the stress test";
@@ -4456,10 +4451,10 @@
 /* A69 */
 "shortcuts.pointer.stepReplay" = "Step the replay 5 minutes";
 "shortcuts.pointer.stepReplayHour" = "Step the replay 1 hour";
-"shortcuts.pointer.escape" = "Cancel, close or unpin";
+"shortcuts.pointer.escape" = "Cancel, leave or unpin";
 "shortcuts.group.lists" = "Lists";
 "shortcuts.lists.move" = "Move the selection";
-"shortcuts.lists.quickLook" = "Open or close Quick Look";
+"shortcuts.lists.quickLook" = "Show or hide Quick Look";
 "shortcuts.group.orderTicket" = "Order Ticket";
 "shortcuts.ticket.review" = "Review; Confirm once armed";
 "shortcuts.group.chain" = "Option Chain";
@@ -4901,7 +4896,7 @@
 "settings.gateway.reconnect.help" = "After a lost or refused connection Keel tries again by itself.";
 "gateway.problem.refused.here" = "IB Gateway refused the connection. Check that it is open and signed in, and the port above.";
 "gateway.problem.unknownName.here" = "No computer with this host name was found. Check the host above.";
-"gateway.problem.clientNumberInUse.here" = "Another program is connected to IB Gateway under client ID %@. Close it, or give Keel another number above.";
+"gateway.problem.clientNumberInUse.here" = "Another program is connected to IB Gateway under client ID %@. Quit it, or give Keel another number above.";
 /* A96 */
 "options.rank.missing" = "No IV rank: %@";
 "chart.note.noVolumeProfile" = "No volume profile: %@";
@@ -5316,7 +5311,7 @@
 "settings.marketData.depth.refused" = "No subscription for order books.";
 "settings.budget.depth.none" = "No book is open.";
 "settings.budget.depth.open" = "Open now: {names}.";
-"settings.budget.depth.full" = "Open now: {names}. One more closes the one you looked at least recently.";
+"settings.budget.depth.full" = "Open now: {names}. One more takes the place of the one you looked at least recently.";
 "symbolSearch.suggested" = "Suggested";
 "symbolSearch.noAnswer" = "IBKR did not answer. Type again to ask once more.";
 "symbolSearch.notAdded" = "{sym} could not be added. Try again.";
@@ -5364,3 +5359,12 @@
 /* A119 */
 "chart.fitPrices" = "Auto";
 "chart.tip.fitPrices" = "Fit the prices to the candles in view";
+
+/* A125 */
+"panel.close" = "Close this panel";
+"ticket.hours.closesEarly" = "Closes early";
+"session.short.pre" = "Pre";
+"session.short.regular" = "Regular";
+"session.short.after" = "After";
+"ticket.fact.endsEarly" = "Ends %@: the market closes early.";
+"ticket.fact.hintExtendedEarly" = "Outside regular hours too, until %@ ET: the market closes early.";

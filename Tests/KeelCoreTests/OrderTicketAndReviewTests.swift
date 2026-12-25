@@ -150,7 +150,7 @@ struct OrderTicketTests {
         #expect(ticket.header.changeTone == .up)
         #expect(ticket.header.modeTag == "PAPER")
         #expect(ticket.footer.clearTitle == "Clear")
-        #expect(ticket.footer.closeTitle == "Close")
+        #expect(ticket.footer.discardTitle == nil)
         let firstLimit = try #require(ticket.draft.limitPrice)
 
         var moved = try Fixture.environment(quote: Fixture.quote(last: 185.02, bid: 185.00, ask: 185.04))
@@ -666,7 +666,7 @@ struct OrderTicketTests {
         #expect(ticket.footer.reviewDisabledReason == ticket.footer.emptyText)
         // A change has one button for giving it up, as in the prototype.
         #expect(ticket.footer.clearTitle == nil)
-        #expect(ticket.footer.closeTitle == "Discard Change")
+        #expect(ticket.footer.discardTitle == "Discard Change")
 
         // Side, type and hours stay; what IB ignores on a working order is locked.
         ticket.chooseSide(.buy)

@@ -454,7 +454,7 @@ public enum PeekPositionKinds: Sendable {
                 ),
                 PeekCommandButtonViewModel(
                     id: "cmd-close",
-                    title: "Close\u{2026}",
+                    title: "Close Position\u{2026}",
                     keyCap: "C",
                     tooltip: "\(isLong ? "Sell all " : "Buy back all ")\(KeelFormat.integer(wholeQty)) shares: the review opens",
                     tooltipAlignment: .center,

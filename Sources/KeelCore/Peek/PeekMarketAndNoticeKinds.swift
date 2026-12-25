@@ -1564,7 +1564,7 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 glyphTone: glyph.tone,
                 title: answer.text,
                 kindLabel: "Notification",
-                openTooltip: w(goButtonTitle?.replacingOccurrences(of: "\u{2026}", with: "") ?? "Close the preview")
+                openTooltip: w(goButtonTitle?.replacingOccurrences(of: "\u{2026}", with: "") ?? "Hide the preview")
             ),
             head: head,
             tabRow: tabRow,

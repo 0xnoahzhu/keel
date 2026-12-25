@@ -237,13 +237,13 @@ struct UsingOrdersTests {
 
             try await user.click(user.button("Clear"))
             #expect(await user.nowSees(note))
-            try await user.click(user.button("Close"))
+            try await user.click("Close this panel")
             #expect(await user.nowMisses("Sell AAPL"))
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press("b")
             #expect(await user.nowSees("Buy NVDA"))
             #expect(!user.sees(note))
-            try await user.click(user.button("Close"))
+            try await user.click("Close this panel")
             #expect(await user.nowMisses("Buy NVDA"))
             try await user.opensOrder(.init(.sell, 50, "AAPL", limit: 240))
             #expect(await user.nowSees("Sell AAPL"))
@@ -323,7 +323,7 @@ struct UsingOrdersTests {
                 let draft = try #require(user.draft)
                 #expect(draft.limitPrice == user.store.quote(for: draft.contract)?.bid)
             }
-            try await user.click(user.button("Close"))
+            try await user.click("Close this panel")
             try await user.opensOrder(.init(.buy, 10, "NVDA", limit: 180))
             #expect(await user.nowSees("Buy NVDA"))
             for _ in 0..<5 { await user.marketMovesOnce() }

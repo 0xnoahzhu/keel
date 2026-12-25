@@ -368,6 +368,16 @@ public struct PhraseBook: Sendable, Hashable {
         }
     }
 
+    /// The name in a narrow piece of the bar of trading hours: `"Pre"`, `"After"`.
+    public func shortSessionName(_ session: SessionKind) -> String {
+        switch session {
+        case .pre: localizer.string("session.short.pre")
+        case .regular: localizer.string("session.short.regular")
+        case .after: localizer.string("session.short.after")
+        case .weekend, .early, .overnight, .closed: sessionName(session)
+        }
+    }
+
     public func tradingHoursLabel(_ choice: TradingHoursChoice) -> String {
         switch choice {
         case .regular: return localizer.string("hours.choice.regular")

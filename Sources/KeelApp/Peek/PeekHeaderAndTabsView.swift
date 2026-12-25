@@ -177,7 +177,7 @@ internal enum PeekThemePalette {
 
 /// Renders the top three regions of the `520 pt` Peek panel (`PANEL.md` §2 regions 1–3, `panel-bar.html`,
 /// `panel-head.html`, `panel-tabs.html`):
-/// 1. `38 pt` Title Bar (close dot, kind glyph, bold title + `· Kind`, `Open` button, title-bar drag to float & double-click home `R2`).
+/// 1. `38 pt` Title Bar (the round close button, kind glyph, bold title + `· Kind`, `Open` button, title-bar drag to float & double-click home `R2`).
 /// 2. `94 pt` Head (eyebrow, `26 pt` answer figure + word + capsule pill, kind sentence, and `.quote` / `.side` / `.none` right column).
 /// 3. `36 pt` Tab Row (`Overview / Book / News / Details` left tabs and `1D · 5D · 1M · 1Y` or `Payoff | Price` right control,
 ///    preserving exact positions across tab switches `R9`).
@@ -210,6 +210,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
+            closeButton.spokenTitle = localizer.string("panel.close")
             recomputeHitRects()
             needsDisplay = true
         }
@@ -217,6 +218,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            closeButton.theme = theme
             needsDisplay = true
         }
     }
@@ -236,14 +238,15 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
     public var onBackgroundInteraction: (() -> Void)?
 
     // Exposed hit rects for deterministic unit-test verification
+    /// The disc of the button that hides the panel; it hears clicks in a larger area around it.
     public private(set) var closeButtonRect: CGRect = .zero
+    let closeButton: KeelPanelCloseButton
     public private(set) var openButtonRect: CGRect = .zero
     public private(set) var tabHitRects: [(id: PeekTabId, rect: CGRect)] = []
     public private(set) var rightSegmentHitRects: [(id: String, rect: CGRect)] = []
 
     private enum HoverPart: Equatable {
         case none
-        case close
         case open
         case titleBar
         case tab(PeekTabId)
@@ -285,7 +288,10 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         self.tabRow = tabRow
         self.localizer = localizer
         self.theme = theme
+        closeButton = KeelPanelCloseButton(spokenTitle: localizer.string("panel.close"), theme: theme)
         super.init(frame: .zero)
+        closeButton.onClose = { [weak self] in self?.onClose?() }
+        addSubview(closeButton)
     }
 
     override public func accessibilityChildren() -> [Any]? {
@@ -296,7 +302,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         let titleX = closeButtonRect.maxX + 42
         let titleEnd = titleBar.hasOpenButton ? openButtonRect.minX - 10 : bounds.width - inset
         var parts: [PeekSpokenPart] = [
-            .button(loc.string("peek.bar.close"), rect: closeButtonRect, help: loc.string("peek.bar.closeTip")) { [weak self] in self?.onClose?() },
             .text(
                 titleBar.kindLabel.isEmpty ? titleBar.title : "\(titleBar.title) \u{00B7} \(titleBar.kindLabel)",
                 rect: CGRect(x: titleX, y: 0, width: max(0, titleEnd - titleX), height: Self.titleBarHeight)
@@ -329,7 +334,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             parts += spokenQuote(quote, x: inset + leftWidth, width: width - leftWidth, top: top)
         }
 
-        var children: [Any] = parts.compactMap { $0.element(in: self) }
+        var children: [Any] = [closeButton] + parts.compactMap { $0.element(in: self) }
         for (id, rect) in tabHitRects {
             guard let tab = tabRow.tabs.first(where: { $0.id == id }) else { continue }
             children.append(KeelChoiceElement.make(label: tab.title, rect: rect, in: self, isSelected: tab.isSelected) { [weak self] in
@@ -413,7 +418,8 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         let rightEdge = max(insetX + 80, bounds.width - insetX)
 
         // 1. Title Bar (`y = 0..38`)
-        closeButtonRect = CGRect(x: insetX, y: (Self.titleBarHeight - 14.0) * 0.5, width: 14.0, height: 14.0)
+        closeButtonRect = CGRect(x: insetX, y: (Self.titleBarHeight - KeelPanelCloseButton.discSize) * 0.5, width: KeelPanelCloseButton.discSize, height: KeelPanelCloseButton.discSize)
+        closeButton.place(discLeft: closeButtonRect.minX, midY: closeButtonRect.midY)
 
         if titleBar.hasOpenButton {
             let openLabel = localizer.string("peek.bar.open")
@@ -498,9 +504,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
     }
 
     private func partAt(_ point: CGPoint) -> HoverPart {
-        if closeButtonRect.insetBy(dx: -3, dy: -3).contains(point) {
-            return .close
-        }
         if titleBar.hasOpenButton && openButtonRect.contains(point) {
             return .open
         }
@@ -529,8 +532,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
     private func tooltipForPart(_ part: HoverPart) -> String? {
         switch part {
-        case .close:
-            return localizer.string("peek.bar.closeTip")
         case .open:
             return titleBar.openTooltip.isEmpty ? nil : "\(titleBar.openTooltip) (Return)"
         case .titleBar:
@@ -615,8 +616,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
 
         guard wasPressed == nowHit else { return }
         switch nowHit {
-        case .close:
-            onClose?()
         case .open:
             onOpen?()
         case .tab(let tabId):
@@ -655,27 +654,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
         theme.separator.setStroke()
         sep.stroke()
 
-        // 1. Red window close dot (`qp-close`, 14 × 14)
-        let closeFill: NSColor
-        if theme.isWindowInactive {
-            closeFill = theme.muted.withAlphaComponent(0.38)
-        } else if pressedPart == .close {
-            closeFill = KeelTheme.srgb(0xC9, 0x47, 0x40)
-        } else {
-            closeFill = PeekThemePalette.isDarkCurrentAppearance() ? KeelTheme.srgb(0xF5, 0x54, 0x48) : KeelTheme.srgb(0xF2, 0x5A, 0x52)
-        }
-        KeelDrawing.fillRoundedRect(closeButtonRect, radius: 7.0, color: closeFill)
-        drawCloseButtonRim()
-        if hoveredPart == .close || pressedPart == .close {
-            KeelDrawing.drawCross(
-                in: closeButtonRect,
-                radius: 2.6,
-                lineWidth: 1.3,
-                color: NSColor.black.withAlphaComponent(0.62)
-            )
-        }
-
-        // 2. Kind glyph badge (`qp-glyph`, 22 × 22, radius 7, `x = 16 + 14 + 12 = 42`)
+        // 1. Kind glyph badge (`qp-glyph`, 22 × 22, radius 7), after the round close button
         let glyphRect = CGRect(
             x: closeButtonRect.maxX + 12.0,
             y: (barH - 22.0) * 0.5,
@@ -691,7 +670,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             color: glyphColors.foreground
         )
 
-        // 3. `Open` capsule button (`qp-open`, height 24, radius 12)
+        // 2. `Open` capsule button (`qp-open`, height 24, radius 12)
         var titleMaxX = rightEdge
         if titleBar.hasOpenButton {
             KeelDrawing.fillRoundedRect(openButtonRect, radius: 12.0, color: theme.controlFill)
@@ -712,7 +691,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
             titleMaxX = openButtonRect.minX - 10.0
         }
 
-        // 4. Title (`**NVDA** · Position`, 13 pt)
+        // 3. Title (`**NVDA** · Position`, 13 pt)
         let titleStartX = glyphRect.maxX + 8.0
         let titleWidth = max(0, titleMaxX - titleStartX)
         if titleWidth > 12 {
@@ -749,25 +728,6 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable {
                 height: ceil(textSize.height)
             )
             attributed.draw(with: drawRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-        }
-    }
-
-    /// Dark: light on the upper and the lower edge, as if the button were of glass. Light: a hairline.
-    private func drawCloseButtonRim() {
-        guard !theme.isWindowInactive, let context = NSGraphicsContext.current else { return }
-        guard PeekThemePalette.isDarkCurrentAppearance() else {
-            KeelDrawing.strokeRoundedRect(closeButtonRect, radius: 7, lineWidth: 0.5, color: NSColor.black.withAlphaComponent(0.16))
-            return
-        }
-        for (shift, light) in [(0.5, 0.55), (-0.5, 0.4)] as [(CGFloat, CGFloat)] {
-            context.saveGraphicsState()
-            NSBezierPath(ovalIn: closeButtonRect).addClip()
-            let rim = NSBezierPath(ovalIn: closeButtonRect.offsetBy(dx: 0, dy: shift))
-            rim.append(NSBezierPath(rect: closeButtonRect.insetBy(dx: -4, dy: -4)))
-            rim.windingRule = .evenOdd
-            NSColor.white.withAlphaComponent(light).setFill()
-            rim.fill()
-            context.restoreGraphicsState()
         }
     }
 

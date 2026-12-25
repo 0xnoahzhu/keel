@@ -344,6 +344,8 @@ public struct TicketCoverageBar: Sendable, Hashable, Codable {
     public struct Segment: Sendable, Hashable, Codable {
         public let kind: SessionKind
         public let title: String
+        /// The name for a narrow piece of the bar, such as `"Pre"`.
+        public let shortTitle: String
         public let from: Double
         public let to: Double
         public let isCovered: Bool
@@ -377,6 +379,10 @@ public struct TicketHoursSection: Sendable, Hashable, Codable {
     public let title: String
     /// `"Trade date Fri, Dec 4"`.
     public let tradeDateText: String
+    /// `"Fri, Dec 4"`, for a column with too little room for the whole text.
+    public let shortTradeDateText: String
+    /// `"Closes early"` beside a day that ends before the usual time.
+    public let closesEarlyText: String?
     public let rows: [TicketHoursRow]
     /// The large bar of the chosen hours; nil for options.
     public let bar: TicketCoverageBar?
@@ -484,8 +490,8 @@ public struct TicketFooterSection: Sendable, Hashable, Codable {
     public var isReasonAtField = false
     /// Nothing for a working order: its change is discarded instead.
     public let clearTitle: String?
-    /// `Close`, or `Discard Change` for a working order.
-    public let closeTitle: String
+    /// `Discard Change` for a working order; the window itself is left by the round button of its head or by Esc.
+    public let discardTitle: String?
 }
 
 public struct TicketOptionQuoteSection: Sendable, Hashable, Codable {

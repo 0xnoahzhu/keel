@@ -4,7 +4,7 @@ import KeelUI
 
 /// Renders Regions 5 and 6 of the `520 pt` Peek panel (`panel-cmds.html`, `panel.css` lines 263–274, `PANEL.md` §2 regions 5–6 & R10):
 /// - `50 pt` Command Bar: up to 4 capsule action buttons (`height = 30 pt, radius = 15 pt`) with inline key caps (`B`, `S`, `C`, `O`)
-///   plus optional right-aligned `More ⌄` capsule (`x = 504`); nothing here ever transmits an order directly to `KeelBroker`.
+///   plus optional round More button with three dots (`x = 504`); nothing here ever transmits an order directly to `KeelBroker`.
 /// - Optional `28 pt` Footer: one-line consequence or provenance sentence after an info/warning icon.
 @MainActor
 public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
@@ -111,18 +111,13 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
         let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
 
         if commandBar.hasMoreButton {
-            let moreTitle = localizer.string("peek.cmd.more")
-            let mw = ceil(KeelTypography.measureSingleLine(moreTitle, font: titleFont).width + 13.0 + 11.0 + 5.0 + 12.0)
-            moreButtonRect = CGRect(x: rightEdge - mw, y: btnY, width: mw, height: 30.0)
+            moreButtonRect = CGRect(x: rightEdge - 30.0, y: btnY, width: 30.0, height: 30.0)
         } else {
             moreButtonRect = .zero
         }
 
         let maxCommandsX = commandBar.hasMoreButton ? (moreButtonRect.minX - 8.0) : rightEdge
-        buttonHitRects.removeAll()
-        var cursorX = insetX
-
-        for btn in commandBar.buttons {
+        let widths = commandBar.buttons.map { btn -> CGFloat in
             let tw = KeelTypography.measureSingleLine(btn.title, font: titleFont).width
             let keySpace: CGFloat
             if let key = btn.keyCap {
@@ -132,11 +127,19 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
                 keySpace = 0.0
             }
             let rightPad: CGFloat = btn.hasKeyCap ? 9.0 : 13.0
-            let bw = ceil(13.0 + tw + keySpace + rightPad)
+            return ceil(13.0 + tw + keySpace + rightPad)
+        }
+        // A row that is a little too long moves together before one of its commands goes.
+        let room = maxCommandsX + 2.0 - insetX - widths.reduce(0, +)
+        let gap = min(8.0, max(4.0, floor(room / CGFloat(max(1, widths.count - 1)))))
+        buttonHitRects.removeAll()
+        var cursorX = insetX
+
+        for (btn, bw) in zip(commandBar.buttons, widths) {
             guard cursorX + bw <= maxCommandsX + 2.0 else { break }
             let rect = CGRect(x: cursorX, y: btnY, width: bw, height: 30.0)
             buttonHitRects.append((btn, rect))
-            cursorX += bw + 8.0
+            cursorX += bw + gap
         }
     }
 
@@ -330,7 +333,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
             }
         }
 
-        // 2. Right-aligned `More ⌄` capsule
+        // 2. More: a round button with three dots at the right edge
         if commandBar.hasMoreButton {
             KeelDrawing.fillRoundedRect(moreButtonRect, radius: 15.0, color: theme.controlFill)
             if pressedTarget == .more {
@@ -340,21 +343,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable {
             }
             if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(moreButtonRect, radius: 15.0, lineWidth: 1.0, color: edge) }
 
-            let moreTitle = localizer.string("peek.cmd.more")
-            let tw = KeelTypography.measureSingleLine(moreTitle, font: titleFont).width + 1.0
-            KeelTypography.drawSingleLine(
-                moreTitle,
-                in: CGRect(x: moreButtonRect.minX + 13.0, y: moreButtonRect.minY, width: tw, height: moreButtonRect.height),
-                font: titleFont,
-                color: theme.text
-            )
-            let chevRect = CGRect(
-                x: moreButtonRect.maxX - 12.0 - 10.0,
-                y: moreButtonRect.midY - 5.5,
-                width: 10.0,
-                height: 10.0
-            )
-            KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1.2, color: theme.muted)
+            KeelDrawing.drawSymbol(named: "ellipsis", in: moreButtonRect, pointSize: 13, color: theme.text)
         }
 
         // 3. Footer (`28 pt` high when `footer.isVisible`)

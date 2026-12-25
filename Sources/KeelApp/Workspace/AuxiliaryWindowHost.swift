@@ -157,6 +157,7 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
             defer: true
         )
         window.titlebarAppearsTransparent = true
+        window.backgroundColor = KeelTheme.default.background  // before the first drawing
         window.titleVisibility = .hidden
         // These windows are only ever closed: the two buttons that would never work are not drawn (the owner, 2026-12-24).
         for button in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { window.standardWindowButton(button)?.isHidden = true }

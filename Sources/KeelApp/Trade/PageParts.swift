@@ -50,30 +50,14 @@ enum PageLift {
     }
 }
 
-/// Short moves of parts that already stand in their new place: what is drawn glides there. Nothing waits for them, and a layout on the
-/// way does not stop them. None with Reduce Motion, and none in a window that nobody sees.
+/// Short moves of small parts that already stand in their new place. Nothing waits for them, and a layout on the way does not stop them.
+/// None with Reduce Motion, and none in a window that nobody sees. A height that several parts share moves with `PageFold`.
 @MainActor
 enum PageMotion {
     static let duration: TimeInterval = 0.2
 
     static func isWanted(for view: NSView, theme: KeelTheme) -> Bool {
         !theme.reduceMotion && view.window?.occlusionState.contains(.visible) == true && !view.isHiddenOrHasHiddenAncestor
-    }
-
-    /// Down from `distance` above its place, or up from below it when `distance` is negative.
-    static func glide(_ view: NSView, by distance: CGFloat) {
-        let move = CABasicAnimation(keyPath: "position.y")
-        move.isAdditive = true
-        move.fromValue = -distance
-        move.toValue = 0
-        run(move, on: view, key: "glide")
-    }
-
-    static func fadeIn(_ view: NSView) {
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        run(fade, on: view, key: "fade")
     }
 
     /// Half a turn round its middle.
