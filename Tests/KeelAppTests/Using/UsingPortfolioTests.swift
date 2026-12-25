@@ -617,7 +617,7 @@ struct UsingPortfolioTests {
                 #expect(!tag.isHidden)
                 // Beside the preview a window of 960 points leaves the page less room than the tag alone needs.
                 if table.bounds.width >= tag.frame.width + 36 { #expect(tag.frame.minX >= 0 && tag.frame.maxX <= table.bounds.width) }
-                for other in table.subviews where other !== tag && !other.isHidden {
+                for other in table.subviews where other !== tag && !other.isHidden && !(other is KeelGroundPart) {
                     #expect(!other.frame.intersects(tag.frame), "\(type(of: other)), preview open: \(isPreviewOpen)")
                 }
             }

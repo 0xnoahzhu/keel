@@ -9,7 +9,7 @@ import KeelUI
 /// per-unit net limit price (`Bid | Mid | Ask`, `DAY | GTC`, IB model IV), Undo note bar, `Clear`, and `Review…`
 /// (`PLAN.md` A07, `FEATURE-SPEC.md` §6, `options.html` `builder`).
 @MainActor
-public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
+public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
     public static let paneWidth: CGFloat = 340
 
     public private(set) var builder: StrategyBuilderViewModel
@@ -625,15 +625,10 @@ public final class StrategyBuilderView: KeelFlippedView, KeelThemeable {
         return y + 12
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
+    override public var ground: NSColor { theme.background }
 
-        // The hairline between the chain and the pane (`.op-side { box-shadow: inset .5px 0 0 var(--line) }`)
-        let borderX: CGFloat = 0
-        theme.line.setFill()
-        CGRect(x: borderX, y: 0, width: 0.5, height: bounds.height).fill()
-    }
+    /// The hairline between the chain and the pane (`.op-side { box-shadow: inset .5px 0 0 var(--line) }`).
+    override public var lines: [KeelGroundLine] { [KeelGroundLine(CGRect(x: 0, y: 0, width: 0.5, height: bounds.height), theme.line)] }
 }
 
 // MARK: - Compact Net Price Field (`72 × 24 pt`)

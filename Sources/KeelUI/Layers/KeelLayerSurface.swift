@@ -143,6 +143,9 @@ public enum KeelLayerCard {
         context.restoreGraphicsState()
     }
 
+    /// All that `draw` makes of a card: nothing of its shadow lies outside.
+    public static func reach(of card: CGRect) -> CGRect { card.insetBy(dx: -shadowReach, dy: -shadowReach) }
+
     /// Draws a card with its shadow in a view that covers the window: opaque with `kind` nil (a sheet), else the plain tone of the glass.
     public static func draw(_ card: CGRect, radius: CGFloat, kind: KeelGlassKind? = nil, theme: KeelTheme) {
         let outline = outline(card, radius: radius)
@@ -362,7 +365,7 @@ public final class KeelLayerSurfaceView: NSView {
             shadowView.isHidden = !hasSize
             paint.isHidden = !hasSize
             if hasSize {
-                shadowView.frame = card.insetBy(dx: -KeelLayerCard.shadowReach, dy: -KeelLayerCard.shadowReach)
+                shadowView.frame = KeelLayerCard.reach(of: card)
                 paint.frame = paintBounds(for: card, arrow: arrow)
                 shadowView.needsDisplay = true
                 paint.needsDisplay = true

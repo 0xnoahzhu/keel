@@ -801,7 +801,7 @@ public final class OrderWindowSheetController: NSViewController {
 // MARK: - Full-Window Scrim + Centered `1040 × 680` Opaque Card (`Q-Peek.src.html` `.sheet.tw`)
 
 @MainActor
-private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, NumberFormKeys {
+private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, NumberFormKeys {
     let cardSize: CGSize
     let leftColumnView: OrderLeftChartAndBookView
     let formView: OrderFormView
@@ -1216,10 +1216,10 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
         let headContent: [AnyHashable], footContent: [AnyHashable]
     }
     private var strips: Strips?
-    /// How often everything was drawn, the dimmed window behind the card included.
+    /// How often all of the card was drawn, its shadow included.
     fileprivate private(set) var timesDrawnWhole = 0
 
-    /// This view is as large as the window, and every key and every price comes through here: only a strip that changed is drawn again.
+    /// Every key and every price comes through here: only a strip that changed is drawn again.
     private func drawsWhatChanged(head: CGRect, foot: CGRect) {
         let now = Strips(
             head: head, foot: foot,
@@ -1311,14 +1311,14 @@ private final class OrderWindowRootOverlayView: KeelFlippedView, KeelThemeable, 
 
     // MARK: - Core Graphics Card, Header, & Footer Rendering
 
-    override func draw(_ dirtyRect: NSRect) {
-        if dirtyRect.contains(bounds) { timesDrawnWhole += 1 }
-        // 1. Dimmed backdrop scrim
-        theme.scrim.setFill()
-        bounds.fill()
+    /// The window behind the card is dimmed.
+    override var ground: NSColor { theme.scrim }
+    override var paintedParts: [CGRect] { [KeelLayerCard.reach(of: sheetCardFrame)] }
 
-        // 2. Centered `1040 × 680` opaque Graphite sheet card (`theme.panel`, never glass per `LIQUID-GLASS-RULES.md`)
+    override func paint(_ dirtyRect: CGRect) {
+        // Centered `1040 × 680` opaque Graphite sheet card (`theme.panel`, never glass per `LIQUID-GLASS-RULES.md`)
         let card = sheetCardFrame
+        if dirtyRect.contains(KeelLayerCard.reach(of: card).intersection(bounds)) { timesDrawnWhole += 1 }
         KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 
         drawHeader(in: CGRect(x: card.minX, y: card.minY, width: card.width, height: 56))

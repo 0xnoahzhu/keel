@@ -14,7 +14,7 @@ import KeelUI
 /// - Keeps the stock picker usable even during a 5-attempt PIN lockout (`LOCK-SYMBOLS.md` §2).
 /// - Exposes only safe lock elements to VoiceOver while `MainWindowController` hides the underlying workspace accessibility tree.
 @MainActor
-public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
+public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
     public let store: KeelStore
     public let viewModel: LockScreenViewModel
     public let chartView: LockCandleChartView
@@ -416,16 +416,25 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Drawing
 
-    override public func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
-        guard rect.width > 0, rect.height > 0 else { return }
+    /// Complete opaque Graphite cover (`--bg`).
+    override public var ground: NSColor { resolvedTheme.background }
 
-        // 1. Complete opaque Graphite cover (`--bg`)
-        resolvedTheme.background.setFill()
-        rect.fill()
+    /// The line of the bottom strip, above the PIN cells and the message.
+    override public var lines: [KeelGroundLine] {
+        let chartTop: CGFloat = 68
+        let stripTop = max(chartTop + 180, bounds.height - bottomStripHeight)
+        return [KeelGroundLine(CGRect(x: 14, y: stripTop, width: max(0, bounds.width - 28), height: 1), resolvedTheme.line)]
+    }
 
-        // 2. Top-left offscreen window controls (`19, 19`) when rendering headlessly
-        if window == nil || OffscreenRenderer.isRenderingOffscreen {
+    private var isWithoutWindow: Bool { window == nil || OffscreenRenderer.isRenderingOffscreen }
+
+    override public var paintedParts: [CGRect] {
+        [markBox.insetBy(dx: -2, dy: -2)] + (touchIDButton.isHidden ? [touchIDButton.frame] : []) + (isWithoutWindow ? [CGRect(x: 19, y: 19, width: 60, height: 14)] : [])
+    }
+
+    override public func paint(_ dirtyRect: CGRect) {
+        // 1. Top-left offscreen window controls (`19, 19`) when rendering headlessly
+        if isWithoutWindow {
             let trafficColors = [
                 KeelTheme.srgb(0xF2, 0x5C, 0x54),
                 KeelTheme.srgb(0xFC, 0xBE, 0x1D),
@@ -440,7 +449,7 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
             }
         }
 
-        // 3. Top header Keel candlestick mark (`26 × 26`) beside the title and the date
+        // 2. Top header Keel candlestick mark (`26 × 26`) beside the title and the date
         drawKeelCandlestickMark(in: markBox)
         if touchIDButton.isHidden {
             // Without Touch ID the PIN is typed: the shut padlock is a sign and no button.
@@ -448,16 +457,6 @@ public final class LockScreenCoverView: KeelFlippedView, KeelThemeable {
                 named: "lock", in: touchIDButton.frame.insetBy(dx: 7, dy: 7), pointSize: 14.5, color: resolvedTheme.glassSecondaryInk
             )
         }
-
-        // 4. Bottom unlock strip separator above the PIN cells and the message line
-        let chartTop: CGFloat = 68
-        let stripTop = max(chartTop + 180, rect.height - bottomStripHeight)
-        let sep = NSBezierPath()
-        sep.lineWidth = 1.0
-        sep.move(to: CGPoint(x: 14, y: stripTop + 0.5))
-        sep.line(to: CGPoint(x: rect.width - 14, y: stripTop + 0.5))
-        resolvedTheme.line.setStroke()
-        sep.stroke()
     }
 
     private var markBox: CGRect {

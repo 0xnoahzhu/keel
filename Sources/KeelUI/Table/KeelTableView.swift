@@ -8,7 +8,7 @@ import AppKit
 /// - Groups with day/section banners, collapsible disclosure, and per-group subtotals.
 /// - Single/multi-selection (`focused` accent fill vs `unfocused` grey fill), keyboard navigation (`↑`/`↓`/`Home`/`End`/`Return`/`Space`/`Delete`, `⌥↑`/`⌥↓` row reorder), and row drag-reorder (`> 4 pt` lift, `0.16 s` room, `Esc` revert).
 /// - Trailing row action buttons revealed while pointing at a row (or when selected), pointer-hover freeze callback, optional `"Order held while you point"` floating bottom pill, and sticky totals footer.
-public final class KeelTableView: NSView, KeelThemeable {
+public final class KeelTableView: KeelGroundView, KeelThemeable {
     // MARK: - Public Data & Configuration
 
     public var columns: [KeelTableColumn] {
@@ -194,8 +194,6 @@ public final class KeelTableView: NSView, KeelThemeable {
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
     }
-
-    override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { true }
 
     private func setupViews() {
@@ -392,10 +390,7 @@ public final class KeelTableView: NSView, KeelThemeable {
         relayoutTable()
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-    }
+    override public var ground: NSColor { theme.background }
 
     // MARK: - Programmatic & Interactive Table Operations
 

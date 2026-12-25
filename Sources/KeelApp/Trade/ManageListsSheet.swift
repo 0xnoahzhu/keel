@@ -29,7 +29,7 @@ public struct ManageListsRowDisplayItem: Sendable, Hashable, Identifiable {
 }
 
 @MainActor
-public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
+public final class ManageListsSheet: KeelGroundView, KeelThemeable {
     public static let cardWidth: CGFloat = 480
     public static let rowHeight = CGFloat(WatchlistManageSheetViewModel.rowHeightPoints)
 
@@ -507,10 +507,10 @@ public final class ManageListsSheet: KeelFlippedView, KeelThemeable {
         super.keyDown(with: event)
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.scrim.setFill()
-        bounds.fill()
+    override public var ground: NSColor { theme.scrim }
+    override public var paintedParts: [CGRect] { [KeelLayerCard.reach(of: sheetCardFrame)] }
 
+    override public func paint(_ dirtyRect: CGRect) {
         let card = sheetCardFrame
         KeelLayerCard.draw(card, radius: KeelMetrics.sheetCornerRadius, theme: theme)
 

@@ -6,7 +6,7 @@ import KeelUI
 /// `Book` tab of the details pane (`PLAN.md` A04, `detail.html`, `trade-book-and-tape-dark.png`): the SMART depth ladder
 /// beside the Time & Sales tape, or above it when the pane is narrower than `600 pt`.
 @MainActor
-public final class OrderBookAndTapeView: KeelFlippedView, KeelThemeable {
+public final class OrderBookAndTapeView: KeelGroundView, KeelThemeable {
     public let bookPane: OrderBookPaneView
     public let tapePane: TimeAndSalesPaneView
 
@@ -60,16 +60,13 @@ public final class OrderBookAndTapeView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-        theme.line.setFill()
-        let place = PageLeadingLayout(width: bounds.width)
-        if isSideBySide {
-            place.rect(x: bookFrame.maxX, y: 0, width: 0.5, height: bounds.height).fill()
-        } else {
-            CGRect(x: 0, y: bookFrame.maxY, width: bounds.width, height: 0.5).fill()
-        }
+    override public var ground: NSColor { theme.background }
+
+    override public var lines: [KeelGroundLine] {
+        let place = isSideBySide
+            ? PageLeadingLayout(width: bounds.width).rect(x: bookFrame.maxX, y: 0, width: 0.5, height: bounds.height)
+            : CGRect(x: 0, y: bookFrame.maxY, width: bounds.width, height: 0.5)
+        return [KeelGroundLine(place, theme.line)]
     }
 }
 

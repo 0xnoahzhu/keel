@@ -10,7 +10,7 @@ import KeelUI
 /// inline cell pencil-editing, trade-date fill groups with subtotals & provenance pills, and sticky totals footer
 /// (`PLAN.md` A02, `FEATURE-SPEC.md` §2, §9.3, `GLASS-KIT.md` R9, `portfolio.html` / `portfolio.css` / `portfolio.js`).
 @MainActor
-public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
+public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     public static let stickyPocketHeight: CGFloat = KeelMetrics.stickyPocketHeight // 80 pt (52 toolbar + 28 header)
 
     public var portfolioViewModel: PortfolioViewModel {
@@ -1355,10 +1355,14 @@ public final class PortfolioTableView: KeelFlippedView, KeelThemeable {
         return nil
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
+    override public var ground: NSColor { theme.background }
 
+    /// The rows of buttons above the table, and the sentence below them.
+    override public var paintedParts: [CGRect] {
+        [CGRect(x: 0, y: 0, width: bounds.width, height: stickyHeaderView.frame.minY)]
+    }
+
+    override public func paint(_ dirtyRect: CGRect) {
         // Top hint text (`"Order held while you point here. Numbers keep updating."` or cell-edit hint)
         if portfolioViewModel.activeTab == .positions,
            let hint = portfolioViewModel.positionsTab.topHintText,

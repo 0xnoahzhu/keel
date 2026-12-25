@@ -6,7 +6,7 @@ import KeelCore
 /// Modal sheet presentation container drawing a dimmed backdrop scrim and centering an **opaque** Graphite sheet card (`A13` item 5, `GLASS-KIT.md` §1 & R4, `Q-Peek.src.html`).
 ///
 /// Clicking the scrim deliberately does nothing (`APP-KIT.md` §8); `Escape` invokes `onCancel` and `Return` invokes `onConfirm` when armed.
-public final class KeelSheetOverlayView: NSView, KeelThemeable {
+public final class KeelSheetOverlayView: KeelGroundView, KeelThemeable {
     public let contentView: NSView
 
     public var sheetTitle: String? {
@@ -97,8 +97,6 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
     }
-
-    override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { true }
 
     public var sheetCardFrame: CGRect {
@@ -218,11 +216,8 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
         super.keyDown(with: event)
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        // Dimmed backdrop scrim
-        theme.scrim.setFill()
-        bounds.fill()
-    }
+    /// The window behind the card is dimmed.
+    override public var ground: NSColor { theme.scrim }
 
     private func drawTitle() {
         guard let sheetTitle, !sheetTitle.isEmpty else { return }
@@ -244,7 +239,7 @@ public final class KeelSheetOverlayView: NSView, KeelThemeable {
 /// - `Return` activates ONLY a button whose `AlertButtonRole` is `.default`.
 /// - Irreversible order-cancel alerts carry no `.default` button, so pressing `Return` cancels nothing!
 /// - `Escape` (or `⌘.`) triggers the `.cancel` button.
-public final class KeelConfirmationAlertView: NSView, KeelThemeable, KeelGlassGround {
+public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, KeelGlassGround {
     public var overlay: ConfirmationAlertOverlay {
         didSet {
             guard overlay != oldValue else { return }
@@ -314,8 +309,6 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable, KeelGlassGr
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
     }
-
-    override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { true }
 
     public var hasDefaultReturnButton: Bool {
@@ -513,10 +506,7 @@ public final class KeelConfirmationAlertView: NSView, KeelThemeable, KeelGlassGr
         return false
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.scrim.setFill()
-        bounds.fill()
-    }
+    override public var ground: NSColor { theme.scrim }
 
     private func drawWords() {
         let width = max(0, words.bounds.width - Self.inset * 2)

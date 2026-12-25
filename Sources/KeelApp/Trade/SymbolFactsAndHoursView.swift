@@ -6,7 +6,7 @@ import KeelUI
 /// `Facts` tab of the details pane (`PLAN.md` A04, `detail.html`, `trade-facts-and-hours-dark.png`): what IB says about
 /// the contract, with the trade date's sessions on one bar above their hours (`HOURS-SPEC.md` §2).
 @MainActor
-public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
+public final class SymbolFactsAndHoursView: KeelGroundView, KeelThemeable {
     static let hoursBarId = "hours.bar"
 
     public var viewModel: TradeFactsViewModel? {
@@ -198,9 +198,13 @@ public final class SymbolFactsAndHoursView: KeelFlippedView, KeelThemeable {
         list.frame = CGRect(x: 0, y: notesHeight, width: bounds.width, height: max(0, bounds.height - notesHeight))
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
+    override public var ground: NSColor { theme.background }
+
+    override public var paintedParts: [CGRect] {
+        notesHeight > 0 ? [CGRect(x: 0, y: 0, width: bounds.width, height: notesHeight)] : []
+    }
+
+    override public func paint(_ dirtyRect: CGRect) {
         let place = PageLeadingLayout(width: bounds.width)
         for (index, note) in (viewModel?.bannerNotes ?? []).enumerated() {
             place.draw(

@@ -740,7 +740,7 @@ public final class TradePageViewController: NSViewController {
 }
 
 @MainActor
-private final class TradeHostContainerView: KeelFlippedView, KeelThemeable {
+private final class TradeHostContainerView: KeelGroundView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             needsDisplay = true
@@ -774,8 +774,5 @@ private final class TradeHostContainerView: KeelFlippedView, KeelThemeable {
         super.keyDown(with: event)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-    }
+    override var ground: NSColor { theme.background }
 }

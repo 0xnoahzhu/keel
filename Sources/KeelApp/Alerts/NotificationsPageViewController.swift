@@ -89,6 +89,7 @@ final class NotificationsPageView: AlertsSurfaceView {
     private let coordinator: AlertsCoordinator
     private var model: NotificationsViewModel { coordinator.notifications }
 
+    private let ground: NotificationsGround
     let categories: NotificationCategoriesView
     private let categoriesScroll: AlertsScrollColumn
     let categoryButton: KeelPullDownButton
@@ -106,6 +107,7 @@ final class NotificationsPageView: AlertsSurfaceView {
 
     init(coordinator: AlertsCoordinator, theme: KeelTheme) {
         self.coordinator = coordinator
+        ground = NotificationsGround(theme: theme)
         categories = NotificationCategoriesView(theme: theme)
         categoriesScroll = AlertsScrollColumn(documentView: categories)
         categoryButton = KeelPullDownButton(title: "", size: .small, theme: theme)
@@ -119,7 +121,7 @@ final class NotificationsPageView: AlertsSurfaceView {
         readerScroll = AlertsScrollColumn(documentView: reader)
         super.init(theme: theme)
         keyboard = coordinator.menus.keyboard
-        [categoriesScroll, categoryButton, titleLabel, countLabel, markAllButton, replayBox, listScroll,
+        [ground, categoriesScroll, categoryButton, titleLabel, countLabel, markAllButton, replayBox, listScroll,
          readerScroll].forEach(addSubview)
         connect()
         setAccessibilityElement(true)
@@ -244,6 +246,8 @@ final class NotificationsPageView: AlertsSurfaceView {
         titleLabel.isHidden = isNarrow
         countLabel.isHidden = isNarrow
 
+        ground.frame = bounds
+        ground.columnEnds = (isNarrow ? [] : [categoriesColumnWidth]) + [categoriesColumnWidth + listColumnWidth]
         place(categoriesScroll, x: 0, y: 0, width: categoriesColumnWidth, height: height)
         categoriesScroll.fit { _ in categories.height }
 
@@ -293,14 +297,24 @@ final class NotificationsPageView: AlertsSurfaceView {
         list.revealSelection()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-        theme.line.setFill()
-        if !isNarrow {
-            CGRect(x: categoriesColumnWidth - 1, y: 0, width: 1, height: bounds.height).fill()
-        }
-        CGRect(x: categoriesColumnWidth + listColumnWidth - 1, y: 0, width: 1, height: bounds.height).fill()
+}
+
+/// The ground of the page with a line at the end of each column but the last.
+private final class NotificationsGround: KeelGroundView, KeelThemeable {
+    var theme: KeelTheme { didSet { needsDisplay = true } }
+    var columnEnds: [CGFloat] = [] { didSet { if columnEnds != oldValue { needsDisplay = true } } }
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Programmatic AppKit only") }
+
+    override var ground: NSColor { theme.background }
+    override var lines: [KeelGroundLine] {
+        columnEnds.map { KeelGroundLine(CGRect(x: $0 - 1, y: 0, width: 1, height: bounds.height), theme.line) }
     }
 }
 

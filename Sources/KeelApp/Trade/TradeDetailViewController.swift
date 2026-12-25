@@ -396,7 +396,7 @@ public final class TradeDetailViewController: NSViewController {
 }
 
 @MainActor
-private final class TradeDetailSurfaceView: KeelFlippedView, KeelThemeable {
+private final class TradeDetailSurfaceView: KeelGroundView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             needsDisplay = true
@@ -422,10 +422,6 @@ private final class TradeDetailSurfaceView: KeelFlippedView, KeelThemeable {
         onLayout?()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-        theme.line.setFill()
-        CGRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
-    }
+    override var ground: NSColor { theme.background }
+    override var lines: [KeelGroundLine] { [KeelGroundLine(CGRect(x: 0, y: 0, width: bounds.width, height: 1), theme.line)] }
 }

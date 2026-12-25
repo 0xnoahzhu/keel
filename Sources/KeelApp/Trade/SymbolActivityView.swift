@@ -5,7 +5,7 @@ import KeelUI
 /// `Activity` tab of the details pane (`PLAN.md` A04, `detail.html`, `trade-activity-dark.png`): orders, fills, cancels,
 /// alerts and notices of the symbol by trade date. A time goes back to that moment.
 @MainActor
-public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
+public final class SymbolActivityView: KeelGroundView, KeelThemeable {
     static let rowMenuId = "detail.activity"
 
     public var viewModel: TradeActivityViewModel? {
@@ -206,10 +206,7 @@ public final class SymbolActivityView: KeelFlippedView, KeelThemeable {
         emptyState.frame = bounds
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-    }
+    override public var ground: NSColor { theme.background }
 }
 
 /// A sentence and one button in the middle of the pane while nothing has happened in the symbol yet (`.empty`).

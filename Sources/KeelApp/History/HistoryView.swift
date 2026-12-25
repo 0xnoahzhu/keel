@@ -6,7 +6,7 @@ import KeelUI
 /// The page `History`: every stock ever traded, what it earned and what its commissions came to, the curve of it, and every single trade
 /// (`PLAN.md` `A59`, `page-history` in `design/mockup-src/Q-Peek.src.html`).
 @MainActor
-final class HistoryView: KeelFlippedView, KeelThemeable {
+final class HistoryView: KeelGroundView, KeelThemeable {
     enum Content: Equatable {
         case trades
         /// Nothing is imported, and nothing was traded today.
@@ -447,9 +447,25 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
         return CGRect(x: tradeScroll.frame.minX + 8, y: tradeScroll.frame.minY + note + 16, width: tradeScroll.frame.width - 16, height: KeelTypography.lineHeight(20))
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
+    override var ground: NSColor { theme.background }
+
+    override var lines: [KeelGroundLine] {
+        guard content == .trades, showsStocks else { return [] }
+        return [KeelGroundLine(CGRect(x: stockScroll.frame.maxX + 11, y: bodyTop, width: 1, height: bounds.height - bodyTop - 10), theme.line)]
+    }
+
+    override var paintedParts: [CGRect] {
+        // The ring that says a file can be let go here.
+        if isFileOver { return [bounds] }
+        return switch content {
+        case .nothingYet: []
+        case .unreadable: [PageMessage.words(in: messageRect, hasButton: false)]
+        case .empty: [PageMessage.words(in: messageRect, hasButton: true)]
+        case .trades: [CGRect(x: 0, y: 0, width: bounds.width, height: bodyTop)] + (showsStocks ? [footRect] : []) + (model?.emptyText == nil ? [] : [emptyRect])
+        }
+    }
+
+    override func paint(_ dirtyRect: CGRect) {
         switch content {
         case .nothingYet: break
         case .unreadable: message("history.unreadable.title", "history.unreadable.text", hasButton: false)
@@ -471,8 +487,6 @@ final class HistoryView: KeelFlippedView, KeelThemeable {
                 KeelTypography.drawSingleLine(localizer.string("history.per.between"), in: toRect, font: small, color: theme.muted, alignment: .center)
             }
             if showsStocks {
-                theme.line.setFill()
-                CGRect(x: stockScroll.frame.maxX + 11, y: bodyTop, width: 1, height: bounds.height - bodyTop - 10).fill()
                 KeelTypography.drawSingleLine(
                     localizer.string("history.whatCounts"), in: footRect.insetBy(dx: 8, dy: 0), font: KeelTypography.font(.subheadline, tabularDigits: false),
                     color: theme.muted, alignment: .left

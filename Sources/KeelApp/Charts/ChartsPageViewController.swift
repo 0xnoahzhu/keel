@@ -932,7 +932,7 @@ public final class ChartsPageViewController: NSViewController {
 
 /// The ground of the page; it tells the controller about its size and about being shown.
 @MainActor
-private final class ChartsSurfaceView: KeelFlippedView, KeelThemeable {
+private final class ChartsSurfaceView: KeelGroundView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             needsDisplay = true
@@ -962,10 +962,7 @@ private final class ChartsSurfaceView: KeelFlippedView, KeelThemeable {
         onShown?()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-    }
+    override var ground: NSColor { theme.background }
 }
 
 extension NSRect {

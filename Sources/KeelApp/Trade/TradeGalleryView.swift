@@ -6,7 +6,7 @@ import KeelUI
 /// `Gallery` of the `Trade` page (`⌥⌘2`): the list on show as tiles with the line of the day (`Q-Peek.src.html`
 /// `PK.gallery`). A click selects, the arrow keys walk over the tiles, a double click or Return opens the symbol on Trade.
 @MainActor
-public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
+public final class TradeGalleryView: KeelGroundView, KeelThemeable {
     public static let tileMenuId = "tradeGallery.tile"
     public static let tileSize = CGSize(width: 226, height: 148)
     public static let tileGap: CGFloat = 14
@@ -240,10 +240,10 @@ public final class TradeGalleryView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
+    override public var ground: NSColor { theme.background }
+    override public var paintedParts: [CGRect] { [CGRect(x: 0, y: 0, width: bounds.width, height: Self.headHeight)] }
 
+    override public func paint(_ dirtyRect: CGRect) {
         let place = PageLeadingLayout(width: bounds.width)
         let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .bold)
         let countFont = KeelTypography.systemFont(ofSize: 13)

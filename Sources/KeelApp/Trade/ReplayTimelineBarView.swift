@@ -10,7 +10,7 @@ import KeelUI
 /// `Back to Today`, and the chevron that hides Book, News, Facts and Activity (`⇧⌘Y`). Collapsed it keeps a `28 pt` row
 /// with the date, the day's P&L, the number of events and `Live` / `Back to Today`; a click on its empty part opens it.
 @MainActor
-public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
+public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
     public static let calendarPopoverId = "timeline.calendar"
     static let eventMenuPopoverId = "timeline.event"
     static let trackHeight: CGFloat = 28
@@ -556,10 +556,7 @@ public final class ReplayTimelineBarView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-    }
+    override public var ground: NSColor { theme.background }
 }
 
 extension MainWindowController {

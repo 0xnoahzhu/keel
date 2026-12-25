@@ -5,7 +5,7 @@ import KeelUI
 /// `News` tab of the details pane (`PLAN.md` A04, `detail.html`, `trade-news-dark.png`, `trade-news-reader-dark.png`):
 /// the headlines with a filter by provider, IB's bulletins below them, and the article itself in the same place.
 @MainActor
-public final class NewsReaderView: KeelFlippedView, KeelThemeable {
+public final class NewsReaderView: KeelGroundView, KeelThemeable {
     static let providerMenuId = "detail.newsProvider"
     static let headlineMenuId = "detail.news"
 
@@ -256,9 +256,14 @@ public final class NewsReaderView: KeelFlippedView, KeelThemeable {
         KeelTypography.measureSingleLine(localizer.string("detail.tab.news"), font: titleFont)
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
+    override public var ground: NSColor { theme.background }
+
+    override public var paintedParts: [CGRect] {
+        guard let vm = viewModel, vm.openArticle == nil else { return [] }
+        return [CGRect(x: 0, y: 0, width: bounds.width, height: Self.headHeight)]
+    }
+
+    override public func paint(_ dirtyRect: CGRect) {
         guard let vm = viewModel, vm.openArticle == nil else { return }
         let place = PageLeadingLayout(width: bounds.width)
         place.draw(

@@ -78,7 +78,7 @@ public struct OptionChainColumnGeometry: Sendable, Hashable {
 /// strike rails, spot `Buy 100 sh`/`Sell 100 sh` stock-leg row, held (`+5`/`−2P`), working (`W`), and `Adj` tags,
 /// Ask/Bid strategy leg badges, right-click contract menu, and keyboard cursor (`PLAN.md` A07, `options.html` `.op-tbl`).
 @MainActor
-public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
+public final class OptionChainTableView: KeelGroundView, KeelThemeable {
     public static let headerHeight: CGFloat = 28
     public static let rowHeight: CGFloat = 26
     public static let strikeBaseWidth: CGFloat = 96
@@ -366,10 +366,7 @@ public final class OptionChainTableView: KeelFlippedView, KeelThemeable {
         headerView.columnsWidth = scrollView.contentSize.width
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-    }
+    override public var ground: NSColor { theme.background }
 }
 
 // MARK: - Sticky Header Row (`.op-th`)

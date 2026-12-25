@@ -90,7 +90,7 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
 
 /// What a popped-out window shows: a title row with two buttons over the tiles of the set.
 @MainActor
-public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
+public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
     static let titleHeight: CGFloat = 44
 
     var localizer: Localizer {
@@ -207,8 +207,5 @@ public final class ChartPopoutContentView: KeelFlippedView, KeelThemeable {
         gridView.frame = Self.gridFrame(in: bounds)
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-    }
+    override public var ground: NSColor { theme.background }
 }

@@ -10,7 +10,7 @@ import KeelUI
 /// working-order & option-leg lines), `Orders` (day sparkline + dashed trigger/limit level), `Filled` (trade-date tiles
 /// with buy/sell session triangles & execution lines), and `Cancelled` (quiet outline tiles).
 @MainActor
-public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKeyStopping {
+public final class PortfolioGalleryView: KeelGroundView, KeelThemeable, KeelKeyStopping {
     public var keyStop: KeelKeyStop { .itselfAndContents }
 
     public static let tileWidth: CGFloat = 226
@@ -280,10 +280,10 @@ public final class PortfolioGalleryView: KeelFlippedView, KeelThemeable, KeelKey
         }
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
+    override public var ground: NSColor { theme.background }
+    override public var paintedParts: [CGRect] { hintRect.map { [$0.insetBy(dx: -4, dy: 0)] } ?? [] }
 
+    override public func paint(_ dirtyRect: CGRect) {
         // Right-aligned guidance note
         if let hintRect {
             KeelTypography.drawSingleLine(

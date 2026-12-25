@@ -1546,7 +1546,7 @@ extension MainWindowController: KeyRouterOwner {
 // MARK: - Internal Supporting Views
 
 @MainActor
-private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, KeelPointerCovering {
+private final class WorkspaceRootContainerView: KeelGroundView, KeelThemeable, KeelPointerCovering {
     var theme: KeelTheme {
         didSet {
             needsDisplay = true
@@ -1636,10 +1636,7 @@ private final class WorkspaceRootContainerView: KeelFlippedView, KeelThemeable, 
         if event.keyCode == 48 || onKeyDown?(event) != true { super.keyDown(with: event) }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-    }
+    override var ground: NSColor { theme.background }
 }
 
 @MainActor

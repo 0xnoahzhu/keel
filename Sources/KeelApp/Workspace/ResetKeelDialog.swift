@@ -5,7 +5,7 @@ import KeelUI
 /// `Forgot PIN?` -> `Reset Keel?` confirmation dialog requiring exact `RESET` entry
 /// (`PLAN.md` A09, `LOCK-SPEC.md` §5, `lock.html` `.lk-alert`, `LockResetForm`).
 @MainActor
-public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
+public final class ResetKeelDialog: KeelGroundView, KeelThemeable {
     public let viewModel: LockScreenViewModel
 
     public var form: LockResetForm {
@@ -174,10 +174,10 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
         super.keyDown(with: event)
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        theme.scrim.setFill()
-        bounds.fill()
+    override public var ground: NSColor { theme.scrim }
+    override public var paintedParts: [CGRect] { [KeelLayerCard.reach(of: cardFrame)] }
 
+    override public func paint(_ dirtyRect: CGRect) {
         let card = cardFrame
         KeelLayerCard.draw(card, radius: KeelMetrics.alertCornerRadius, kind: .alert, theme: theme)
 

@@ -1147,7 +1147,7 @@ public final class OptionChainViewController: NSViewController {
 // MARK: - Internal Supporting Views
 
 @MainActor
-private final class OptionChainSurfaceView: KeelFlippedView, KeelThemeable {
+private final class OptionChainSurfaceView: KeelGroundView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             needsDisplay = true
@@ -1177,10 +1177,7 @@ private final class OptionChainSurfaceView: KeelFlippedView, KeelThemeable {
         onLayout?()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-    }
+    override var ground: NSColor { theme.background }
 }
 
 // MARK: - Underlying Quote & IV / IV Rank / HV / Expected Move Header (`.op-head`)

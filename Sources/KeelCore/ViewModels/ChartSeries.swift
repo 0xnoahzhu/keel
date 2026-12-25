@@ -84,6 +84,11 @@ struct ChartSeriesRequest: Sendable, Hashable {
         return needsWholeDay && interval.isIntraday ? max(base, barsPerTradeDate + warmUpCount) : base
     }
 
+    /// Returns the last `count` bars without copying when all bars already fit.
+    private func tail(_ bars: [Bar], count: Int) -> [Bar] {
+        count >= bars.count ? bars : Array(bars.suffix(count))
+    }
+
     /// The part of `bars`, oldest first, that belongs on the chart. `tradeDate` names the day of a bar.
     func shownBars(of bars: [Bar], tradeDate: (Bar) -> TradeDate) -> [Bar] {
         guard let last = bars.last else { return [] }
@@ -92,17 +97,17 @@ struct ChartSeriesRequest: Sendable, Hashable {
         if !interval.isIntraday {
             if isYearToDate {
                 let year = tradeDate(last).year
-                return bars.filter { tradeDate($0).year == year }
+                return bars.allSatisfy { tradeDate($0).year == year } ? bars : bars.filter { tradeDate($0).year == year }
             }
-            return Array(bars.suffix(max(fixedCount ?? visibleCount, zoomed) + olderCount))
+            return tail(bars, count: max(fixedCount ?? visibleCount, zoomed) + olderCount)
         }
         if let fixedCount {
-            return Array(bars.suffix(max(fixedCount, zoomed) + olderCount))
+            return tail(bars, count: max(fixedCount, zoomed) + olderCount)
         }
         let day = tradeDate(last)
         let ofDay = bars.reversed().prefix { tradeDate($0) == day }.count
         let base = max(ofDay, min(visibleCount, fewestDayBars))
-        return Array(bars.suffix(max(base, zoomed) + olderCount))
+        return tail(bars, count: max(base, zoomed) + olderCount)
     }
 }
 
@@ -212,7 +217,9 @@ extension KeelStore {
         }
         let schedule = chartSchedule(for: request.contract)
         let regularOnly = request.interval.isIntraday && !request.extendedHours
-        var usable = regularOnly ? bars.filter { $0.session == SessionKind.regular.rawValue } : bars
+        var usable = (regularOnly && !bars.allSatisfy { $0.session == SessionKind.regular.rawValue })
+            ? bars.filter { $0.session == SessionKind.regular.rawValue }
+            : bars
         if replayEngine.isReplaying {
             let answer = market.bars(replayMinutesKey(request.contract))
             guard let minutes = answer.value else {

@@ -28,6 +28,11 @@ enum PageMessage {
     /// From the title to the button.
     static let buttonDrop: CGFloat = 54
 
+    /// Where the title and the sentence stand, which may take two lines.
+    static func words(in rect: CGRect, hasButton: Bool) -> CGRect {
+        CGRect(x: rect.minX, y: top(in: rect, hasButton: hasButton), width: rect.width, height: 58).insetBy(dx: 0, dy: -4)
+    }
+
     static func draw(title: String, text: String, in rect: CGRect, hasButton: Bool, theme: KeelTheme) {
         let y = top(in: rect, hasButton: hasButton), body = KeelTypography.font(.body, tabularDigits: false)
         KeelTypography.drawSingleLine(

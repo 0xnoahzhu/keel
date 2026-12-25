@@ -294,7 +294,7 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
 
 /// One chart of the grid: candles with a readout row, or a small line (`grid.html` `gr-tile`, `chart.html` `ch-tile`).
 @MainActor
-final class ChartTileView: KeelFlippedView, KeelThemeable {
+final class ChartTileView: KeelGroundView, KeelThemeable {
     /// The outline stands outside the tile, the view is larger by this much on every side.
     static let outset: CGFloat = 2
     static let lineHeadHeight: CGFloat = 30
@@ -401,6 +401,7 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
     let intervalButton: KeelButton
     private(set) var canvas: ChartCanvasView?
     private let outlineView: ChartTileOutlineView
+    private let tileGroundLayer = CALayer()
 
     init(content: ChartTileContent, localizer: Localizer, theme: KeelTheme) {
         self.content = content
@@ -939,12 +940,56 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.fillRoundedRect(tileRect, radius: 8, color: showsCandles ? theme.background : theme.panel)
+    override var ground: NSColor { .clear }
+
+    override var paintedParts: [CGRect] {
         if showsCandles {
+            return [CGRect(x: tileRect.minX, y: tileRect.minY, width: tileRect.width, height: headRect.height + readoutRect.height)]
+        }
+        return [tileRect]
+    }
+
+    override func updateLayer() {
+        super.updateLayer()
+        guard let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tileGroundLayer.isHidden = !showsCandles
+        if showsCandles {
+            if tileGroundLayer.superlayer !== layer {
+                tileGroundLayer.zPosition = -2
+                layer.addSublayer(tileGroundLayer)
+            }
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                tileGroundLayer.frame = tileRect
+                tileGroundLayer.cornerRadius = 8
+                tileGroundLayer.backgroundColor = theme.background.cgColor
+            }
+        }
+        CATransaction.commit()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if showsCandles, let context = NSGraphicsContext.current?.cgContext {
+            // Paint only the lower portion here; the header/readout strip paints its own rounded top corners once in `paint(_:)`.
+            let headBottom = tileRect.minY + headRect.height + readoutRect.height
+            let lower = CGRect(x: bounds.minX, y: headBottom, width: bounds.width, height: max(0, bounds.maxY - headBottom))
+            context.saveGState()
+            context.clip(to: lower)
+            KeelDrawing.fillRoundedRect(tileRect, radius: 8, color: theme.background)
+            context.restoreGState()
+        }
+        super.draw(dirtyRect)
+    }
+
+    override func paint(_ dirtyRect: CGRect) {
+        if showsCandles {
+            // Paint the opaque rounded tile ground beneath the head and readout so letters are never drawn on transparency.
+            KeelDrawing.fillRoundedRect(tileRect, radius: 8, color: theme.background)
             drawCandleHead()
             if showsReadoutRow { drawReadoutRow() }
         } else {
+            KeelDrawing.fillRoundedRect(tileRect, radius: 8, color: theme.panel)
             drawLineTile()
         }
     }
@@ -1066,6 +1111,8 @@ final class ChartTileView: KeelFlippedView, KeelThemeable {
 /// The hairline around a tile, or the thicker line around the selected one; above the chart, which has square corners.
 @MainActor
 private final class ChartTileOutlineView: KeelFlippedView {
+    private let borderLayer = CALayer()
+
     var isSelected = false {
         didSet { needsDisplay = true }
     }
@@ -1084,7 +1131,37 @@ private final class ChartTileOutlineView: KeelFlippedView {
         fatalError("Programmatic AppKit only")
     }
 
+    override var wantsUpdateLayer: Bool { NSGraphicsContext.current == nil }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed { needsDisplay = true }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func updateLayer() {
+        guard let layer else { return }
+        let width: CGFloat = isSelected ? 2 : 0.5
+        let outer = bounds.insetBy(dx: ChartTileView.outset - width, dy: ChartTileView.outset - width)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = nil
+        if borderLayer.superlayer !== layer { layer.addSublayer(borderLayer) }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            borderLayer.frame = outer
+            borderLayer.cornerRadius = 8 + width
+            borderLayer.borderWidth = width
+            borderLayer.borderColor = (isSelected ? theme.tint : theme.line).cgColor
+        }
+        CATransaction.commit()
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let width: CGFloat = isSelected ? 2 : 0.5

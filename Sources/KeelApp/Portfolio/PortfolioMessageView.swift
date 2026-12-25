@@ -5,7 +5,7 @@ import KeelUI
 /// Portfolio when there is nothing to list: positions, orders and fills of an earlier day, which IB does not keep (A42), or the time
 /// before Keel is connected (G05). The tabs stay.
 @MainActor
-final class PortfolioMessageView: KeelFlippedView, KeelThemeable {
+final class PortfolioMessageView: KeelGroundView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             tabBar.theme = theme
@@ -61,9 +61,10 @@ final class PortfolioMessageView: KeelFlippedView, KeelThemeable {
         tabBar.frame = CGRect(x: 24, y: (36 - size.height) / 2, width: min(size.width, max(0, bounds.width - 48 - roomForTools)), height: size.height)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
+    override var ground: NSColor { theme.background }
+    override var paintedParts: [CGRect] { [PageMessage.words(in: messageRect, hasButton: false)] }
+
+    override func paint(_ dirtyRect: CGRect) {
         PageMessage.draw(title: title, text: text, in: messageRect, hasButton: false, theme: theme)
     }
 

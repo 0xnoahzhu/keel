@@ -859,7 +859,7 @@ public final class PortfolioPageViewController: NSViewController {
 }
 
 @MainActor
-private final class PortfolioSurfaceView: KeelFlippedView, KeelThemeable {
+private final class PortfolioSurfaceView: KeelGroundView, KeelThemeable {
     var theme: KeelTheme {
         didSet {
             needsDisplay = true
@@ -890,11 +890,9 @@ private final class PortfolioSurfaceView: KeelFlippedView, KeelThemeable {
         onLayout?()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        theme.background.setFill()
-        bounds.fill()
-        guard let lineTop else { return }
-        theme.line.setFill()
-        CGRect(x: 14, y: lineTop, width: max(0, bounds.width - 28), height: 1).fill(using: .sourceOver)
+    override var ground: NSColor { theme.background }
+
+    override var lines: [KeelGroundLine] {
+        lineTop.map { [KeelGroundLine(CGRect(x: 14, y: $0, width: max(0, bounds.width - 28), height: 1), theme.line)] } ?? []
     }
 }
