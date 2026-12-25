@@ -775,7 +775,7 @@ extension StrategyBuilderView {
 }
 
 @MainActor
-private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
+private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     struct LegRowLayout {
         let leg: StrategyLegRow
         let rowRect: CGRect
@@ -831,7 +831,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         let blockedReasonRect: CGRect?
     }
 
-    enum HoverTarget: Equatable {
+    enum HoverTarget: Equatable, Hashable {
         case template(StrategyTemplateId)
         case legSide(String)
         case legMinus(String)
@@ -839,8 +839,30 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         case legRemove(String)
     }
 
+    private struct ButtonSpec: Equatable {
+        enum Kind: Equatable {
+            case template(title: String, isSelected: Bool)
+            case legSide(title: String, isBuy: Bool)
+            case legMinus
+            case legPlus
+            case legRemove
+        }
+
+        let target: HoverTarget
+        let frame: CGRect
+        let kind: Kind
+        let isEnabled: Bool
+        let isHovered: Bool
+        let isPressed: Bool
+        let theme: KeelTheme
+    }
+
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            guard theme != oldValue else { return }
+            syncGlassBodies()
+            needsDisplay = true
+        }
     }
     /// The hairline above the part that stands at the foot.
     var hasTopLine = false {
@@ -861,11 +883,24 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
     private var localizer: Localizer = .english
     private var snapshot: LayoutSnapshot?
     private var hoverTarget: HoverTarget?
+    private var pressedTarget: HoverTarget?
+    private(set) var buttonBodies: [HoverTarget: KeelGlassBody] = [:]
+    private var buttonSpecs: [HoverTarget: ButtonSpec] = [:]
     private var trackingAreaRef: NSTrackingArea?
 
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            let changed = self.pressedTarget != nil || (clearHover && self.hoverTarget != nil)
+            self.pressedTarget = nil
+            if clearHover {
+                self.hoverTarget = nil
+                self.toolTip = nil
+            }
+            if changed { self.syncGlassBodies() }
+        }
     }
 
     @available(*, unavailable)
@@ -881,6 +916,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
 
     func applyLayout(_ snapshot: LayoutSnapshot) {
         self.snapshot = snapshot
+        syncGlassBodies()
         needsDisplay = true
     }
 
@@ -964,7 +1000,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
     }
 
     override func accessibilityChildren() -> [Any]? {
-        var children = super.accessibilityChildren() ?? []
+        var children = (super.accessibilityChildren() ?? []).filter { !($0 is KeelGlassBody) }
         guard let builder, let snap = snapshot else { return children }
         func help(at rect: CGRect) -> String {
             hitTestInteractive(CGPoint(x: rect.midX, y: rect.midY)).tip ?? ""
@@ -1013,13 +1049,26 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         return children
     }
 
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? StrategyDocumentView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        guard let kids = accessibilityChildren() else { return nil }
+        for kid in kids.reversed() {
+            if let el = kid as? NSAccessibilityElement, el.accessibilityFrame().contains(screenPoint) { return el }
+        }
+        return nil
+    }
+
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         let hit = hitTestInteractive(pt)
         toolTip = hit.tip
         if hit.hover != hoverTarget {
             hoverTarget = hit.hover
-            needsDisplay = true
+            syncGlassBodies()
         }
     }
 
@@ -1027,17 +1076,230 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         toolTip = nil
         if hoverTarget != nil {
             hoverTarget = nil
-            needsDisplay = true
+            syncGlassBodies()
         }
     }
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         let hit = hitTestInteractive(pt)
-        if let action = hit.action {
-            action()
+        if let target = hit.hover, hit.action != nil {
+            pressedTarget = target
+            hoverTarget = target
+            syncGlassBodies()
         } else {
             super.mouseDown(with: event)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let pressed = pressedTarget else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let hit = hitTestInteractive(pt)
+        let nextHover: HoverTarget? = (hit.hover == pressed) ? pressed : nil
+        if nextHover != hoverTarget {
+            hoverTarget = nextHover
+            syncGlassBodies()
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let pressed = pressedTarget else { return }
+        pressedTarget = nil
+        let pt = convert(event.locationInWindow, from: nil)
+        let hit = hitTestInteractive(pt)
+        hoverTarget = hit.hover
+        syncGlassBodies()
+        if hit.hover == pressed, !isHiddenOrHasHiddenAncestor {
+            hit.action?()
+        }
+    }
+
+    private func syncGlassBodies() {
+        var specs: [ButtonSpec] = []
+        if let snap = snapshot {
+            for item in snap.templateRects {
+                let chip = item.chip
+                let target = HoverTarget.template(chip.id)
+                let enabled = chip.disabledReason == nil || chip.isSelected
+                specs.append(ButtonSpec(
+                    target: target,
+                    frame: item.rect,
+                    kind: .template(title: chip.title, isSelected: chip.isSelected),
+                    isEnabled: enabled,
+                    isHovered: hoverTarget == target,
+                    isPressed: pressedTarget == target && hoverTarget == target,
+                    theme: theme
+                ))
+            }
+            for row in snap.legRowLayouts {
+                let leg = row.leg
+                let canFlip = (leg.flipDisabledReason == nil)
+                let sideTarget = HoverTarget.legSide(leg.id)
+                specs.append(ButtonSpec(
+                    target: sideTarget,
+                    frame: row.sideButtonRect,
+                    kind: .legSide(title: leg.sideTitle, isBuy: leg.side == .buy),
+                    isEnabled: canFlip,
+                    isHovered: hoverTarget == sideTarget,
+                    isPressed: pressedTarget == sideTarget && hoverTarget == sideTarget,
+                    theme: theme
+                ))
+
+                let minusTarget = HoverTarget.legMinus(leg.id)
+                specs.append(ButtonSpec(
+                    target: minusTarget,
+                    frame: row.minusButtonRect,
+                    kind: .legMinus,
+                    isEnabled: true,
+                    isHovered: hoverTarget == minusTarget,
+                    isPressed: pressedTarget == minusTarget && hoverTarget == minusTarget,
+                    theme: theme
+                ))
+
+                let canPlus = (leg.increaseDisabledReason == nil)
+                let plusTarget = HoverTarget.legPlus(leg.id)
+                specs.append(ButtonSpec(
+                    target: plusTarget,
+                    frame: row.plusButtonRect,
+                    kind: .legPlus,
+                    isEnabled: canPlus,
+                    isHovered: hoverTarget == plusTarget,
+                    isPressed: pressedTarget == plusTarget && hoverTarget == plusTarget,
+                    theme: theme
+                ))
+
+                let removeTarget = HoverTarget.legRemove(leg.id)
+                specs.append(ButtonSpec(
+                    target: removeTarget,
+                    frame: row.removeButtonRect,
+                    kind: .legRemove,
+                    isEnabled: true,
+                    isHovered: hoverTarget == removeTarget,
+                    isPressed: pressedTarget == removeTarget && hoverTarget == removeTarget,
+                    theme: theme
+                ))
+            }
+        }
+
+        let wanted = Set(specs.map(\.target))
+        for (target, body) in buttonBodies where !wanted.contains(target) {
+            body.removeFromSuperview()
+            buttonBodies[target] = nil
+            buttonSpecs[target] = nil
+        }
+
+        for spec in specs {
+            let body: KeelGlassBody
+            let isNew: Bool
+            if let existing = buttonBodies[spec.target] {
+                body = existing
+                isNew = false
+            } else {
+                let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: spec.theme)
+                let target = spec.target
+                created.frame = spec.frame
+                created.onDraw = { [weak self] localRect in self?.drawGlassButton(for: target, in: localRect) }
+                addSubview(created)
+                buttonBodies[spec.target] = created
+                body = created
+                isNew = true
+            }
+
+            if isNew || body.frame != spec.frame {
+                body.frame = spec.frame
+            }
+
+            if isNew || buttonSpecs[spec.target] != spec {
+                buttonSpecs[spec.target] = spec
+                body.theme = spec.theme
+                body.isUsable = spec.isEnabled
+                if !spec.isEnabled {
+                    body.isFlat = false
+                    body.tint = nil
+                    body.plainFill = spec.theme.controlSubtleFill.faded(by: 0.6)
+                } else {
+                    switch spec.kind {
+                    case .template(_, let isSelected):
+                        if isSelected {
+                            body.isFlat = spec.theme.isWindowInactive
+                            body.tint = spec.theme.isWindowInactive ? nil : spec.theme.tint
+                            body.plainFill = spec.theme.isWindowInactive ? spec.theme.tint : nil
+                        } else {
+                            body.isFlat = false
+                            body.tint = nil
+                            body.plainFill = nil
+                        }
+                    case .legSide(_, let isBuy):
+                        body.isFlat = false
+                        body.tint = spec.theme.isWindowInactive ? nil : (isBuy ? spec.theme.riseFill : spec.theme.fallFill)
+                        body.plainFill = spec.theme.isWindowInactive ? spec.theme.controlFill : nil
+                    case .legMinus, .legPlus, .legRemove:
+                        body.isFlat = false
+                        body.tint = nil
+                        body.plainFill = nil
+                    }
+                }
+                body.needsDisplay = true
+            }
+        }
+    }
+
+    private func drawGlassButton(for target: HoverTarget, in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0, let spec = buttonSpecs[target] else { return }
+        let radius = rect.height * 0.5
+        let isPlain = buttonBodies[target]?.isPlain == true
+
+        let isTinted: Bool
+        switch spec.kind {
+        case .template(_, let isSelected): isTinted = isSelected && spec.isEnabled
+        case .legSide: isTinted = spec.isEnabled
+        case .legMinus, .legPlus, .legRemove: isTinted = false
+        }
+
+        if spec.isEnabled, !spec.theme.isWindowInactive, spec.isHovered || spec.isPressed {
+            let glow: NSColor
+            if isTinted {
+                glow = spec.isPressed ? spec.theme.glassPressOnTint : spec.theme.glassGlowOnTint
+            } else {
+                glow = (spec.isPressed && isPlain) ? spec.theme.glassPress : spec.theme.glassGlow
+            }
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+        }
+
+        switch spec.kind {
+        case .template(let title, let isSelected):
+            let ink: NSColor = !spec.isEnabled
+                ? spec.theme.faint.faded(by: 0.6)
+                : isSelected ? spec.theme.onTint : spec.theme.glassInk
+            KeelTypography.drawSingleLine(
+                title,
+                in: rect.insetBy(dx: 8, dy: 0),
+                font: Self.chipFont,
+                color: ink,
+                alignment: .center
+            )
+
+        case .legSide(let title, _):
+            let ink: NSColor = !spec.isEnabled
+                ? spec.theme.faint.faded(by: 0.6)
+                : (spec.theme.isWindowInactive ? spec.theme.glassInk : spec.theme.onAccent)
+            KeelTypography.drawSingleLine(
+                title,
+                in: rect.insetBy(dx: 4, dy: 0),
+                font: OptionsLook.buttonFont,
+                color: ink,
+                alignment: .center
+            )
+
+        case .legMinus:
+            drawMinusGlyph(in: rect, color: spec.isEnabled ? spec.theme.glassInk : spec.theme.faint.faded(by: 0.6))
+
+        case .legPlus:
+            drawPlusGlyph(in: rect, color: spec.isEnabled ? spec.theme.glassInk : spec.theme.faint.faded(by: 0.6))
+
+        case .legRemove:
+            KeelDrawing.drawCross(in: rect, radius: 3.5, lineWidth: 1.1, color: spec.theme.glassInk)
         }
     }
 
@@ -1055,27 +1317,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
         guard let builder, let snap = snapshot else { return }
         if let headerRect = snap.headerRect { drawHeader(of: builder, in: headerRect) }
 
-        // 2. Template capsule chips (`.op-tpls`)
-        for item in snap.templateRects {
-            let chip = item.chip
-            let r = item.rect
-            let radius = r.height * 0.5
-            let fill = chip.isSelected ? theme.selectionSoft
-                : hoverTarget == .template(chip.id) ? theme.controlFill : theme.controlSubtleFill
-            KeelDrawing.fillRoundedRect(r, radius: radius, color: fill)
-            if chip.isSelected {
-                KeelDrawing.strokeRoundedRect(r, radius: radius, lineWidth: 1, color: theme.accent.withAlphaComponent(0.55))
-            } else {
-                OptionsLook.drawEdge(of: r, radius: radius, theme: theme)
-            }
-            KeelTypography.drawSingleLine(
-                chip.title,
-                in: r.insetBy(dx: 8, dy: 0),
-                font: Self.chipFont,
-                color: theme.text.withAlphaComponent(chip.disabledReason == nil || chip.isSelected ? 1 : 0.45),
-                alignment: .center
-            )
-        }
+        // 2. Template capsule chips draw on their own `KeelGlassBody` subviews.
 
         // 3. Empty state
         if let emptyR = snap.emptyTextRect {
@@ -1090,17 +1332,8 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
 
             for row in snap.legRowLayouts {
                 let leg = row.leg
-                let canFlip = (leg.flipDisabledReason == nil)
-                OptionsLook.drawButton(
-                    leg.sideTitle, in: row.sideButtonRect, isHovered: hoverTarget == .legSide(leg.id),
-                    ink: canFlip && leg.side == .sell ? theme.fall : theme.rise, theme: theme
-                )
 
-                // Minus stepper button
-                OptionsLook.drawButton(nil, in: row.minusButtonRect, isHovered: hoverTarget == .legMinus(leg.id), theme: theme)
-                drawMinusGlyph(in: row.minusButtonRect, color: theme.text)
-
-                // Quantity
+                // Quantity (side, minus, plus, and remove buttons draw on their own `KeelGlassBody` subviews)
                 KeelTypography.drawSingleLine(
                     leg.quantityText,
                     in: row.quantityRect,
@@ -1108,11 +1341,6 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
                     color: theme.text,
                     alignment: .center
                 )
-
-                // Plus stepper button
-                let canPlus = (leg.increaseDisabledReason == nil)
-                OptionsLook.drawButton(nil, in: row.plusButtonRect, isHovered: hoverTarget == .legPlus(leg.id), theme: theme)
-                drawPlusGlyph(in: row.plusButtonRect, color: theme.text.withAlphaComponent(canPlus ? 1.0 : 0.40))
 
                 // Name & Price
                 KeelTypography.drawSingleLine(row.shownName, in: row.nameRect, font: legFont, color: theme.text, alignment: .left)
@@ -1126,17 +1354,6 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable {
                         fill: theme.warningSoft, ink: theme.warning
                     )
                 }
-
-                // Remove × button
-                if hoverTarget == .legRemove(leg.id) {
-                    KeelDrawing.fillRoundedRect(row.removeButtonRect, radius: OptionsLook.buttonRadius, color: theme.hoverOverlay)
-                }
-                KeelDrawing.drawCross(
-                    in: row.removeButtonRect,
-                    radius: 3.5,
-                    lineWidth: 1,
-                    color: theme.text
-                )
             }
 
             if let heldR = snap.heldSharesRect, let heldText = builder.heldSharesText {

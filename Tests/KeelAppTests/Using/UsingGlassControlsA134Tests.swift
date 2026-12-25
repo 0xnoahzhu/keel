@@ -177,21 +177,21 @@ struct UsingGlassControlsA134Tests {
         }
     }
 
-    @Test("New Alert uses a real NSStepper beside numbers; clicking upper and lower halves steps up and down")
+    @Test("New Alert uses a glass up/down stepper beside numbers; clicking upper and lower halves steps up and down")
     func alertWindowStepperClicks() async throws {
         try await AppUser.opensKeel { user in
             let model = try await openAlertWindow(user)
             let field = try #require(user.sight.views(of: AlertNumberTokenView.self).first as? AlertNumberTokenView)
-            #expect(field.subviews.contains { $0 is NSStepper })
+            #expect(!field.stepper.glassBody.isPlain)
             let start = try #require(Double(field.input.stringValue))
 
-            // Click upper half of NSStepper -> steps up
+            // Click upper half of glass stepper -> steps up
             try await user.click(Spot.view(field.stepper).part(0.5, 0.25))
             await user.settle()
             let afterUp = try #require(Double(field.input.stringValue))
             #expect(afterUp > start, "expected upper stepper click to increase \(start), got \(afterUp)")
 
-            // Click lower half of NSStepper -> steps back down
+            // Click lower half of glass stepper -> steps back down
             try await user.click(Spot.view(field.stepper).part(0.5, 0.75))
             await user.settle()
             let afterDown = try #require(Double(field.input.stringValue))

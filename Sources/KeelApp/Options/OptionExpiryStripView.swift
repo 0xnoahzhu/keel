@@ -5,7 +5,7 @@ import KeelUI
 
 /// Horizontal expiration chip bar with `←` / `→` window paging, DTE, `±$` expected move, and earnings badge (`PLAN.md` A07, `options.html` `.op-chips`).
 @MainActor
-public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
+public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     public static let stripHeight: CGFloat = 34
     public static let chipHeight: CGFloat = 24
     public static let minimumChipWidth: CGFloat = 126
@@ -13,14 +13,27 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
 
     public var strip: OptionExpiryStrip {
         didSet {
+            guard strip != oldValue else { return }
             syncArrowButtons()
-            needsLayout = true
-            needsDisplay = true
+            if strip.chips.map(\.id) != oldValue.chips.map(\.id)
+                || strip.chips.map(\.title) != oldValue.chips.map(\.title)
+                || strip.chips.map(\.daysText) != oldValue.chips.map(\.daysText)
+                || strip.chips.map(\.moveText) != oldValue.chips.map(\.moveText)
+                || strip.chips.map(\.hasEarnings) != oldValue.chips.map(\.hasEarnings)
+                || strip.canGoBack != oldValue.canGoBack
+                || strip.canGoOn != oldValue.canGoOn {
+                needsLayout = true
+            } else {
+                syncChipBodies()
+            }
         }
     }
 
     public var earningsBadgeText: String {
-        didSet { needsDisplay = true }
+        didSet {
+            guard earningsBadgeText != oldValue else { return }
+            syncChipBodies()
+        }
     }
 
     public var earlierExpiriesHelp: String {
@@ -33,10 +46,10 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             prevButton.theme = theme
             nextButton.theme = theme
-            needsLayout = true
-            needsDisplay = true
+            syncChipBodies()
         }
     }
 
@@ -46,15 +59,31 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
     public let prevButton: KeelIconButton
     public let nextButton: KeelIconButton
 
-    private struct ChipForm {
+    private struct ChipForm: Equatable {
         let padding: CGFloat
         let gap: CGFloat
         let showsDays: Bool
     }
 
+    private struct ChipVisualKey: Equatable {
+        let title: String
+        let daysText: String
+        let moveText: String
+        let hasEarnings: Bool
+        let earningsBadgeText: String
+        let isSelected: Bool
+        let isHovered: Bool
+        let isPressed: Bool
+        let form: ChipForm
+        let theme: KeelTheme
+    }
+
     private var chipForm = ChipForm(padding: 6, gap: 4, showsDays: true)
     private var chipFrames: [(id: String, frame: CGRect, chip: OptionExpiryChip)] = []
+    private(set) var chipBodies: [String: KeelGlassBody] = [:]
+    private var chipVisualKeys: [String: ChipVisualKey] = [:]
     private var hoveredChipId: String?
+    private var pressedChipId: String?
     private static let titleFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: true)
     private static let subFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
     private var badgeWidth: CGFloat { max(OptionsLook.tagHeight, OptionsLook.tagWidth(earningsBadgeText)) }
@@ -108,9 +137,20 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         addSubview(prevButton)
         addSubview(nextButton)
         syncArrowButtons()
+        clipsToBounds = false
 
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            let changed = self.pressedChipId != nil || (clearHover && self.hoveredChipId != nil)
+            self.pressedChipId = nil
+            if clearHover {
+                self.hoveredChipId = nil
+                self.toolTip = nil
+            }
+            if changed { self.syncChipBodies() }
+        }
     }
 
     @available(*, unavailable)
@@ -154,6 +194,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else {
             chipFrames = []
+            syncChipBodies()
             return
         }
 
@@ -188,6 +229,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         let count = strip.chips.count
         guard count > 0, availableW > 0 else {
             chipFrames = []
+            syncChipBodies()
             return
         }
 
@@ -234,6 +276,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
             cursorX += clampedW + Self.chipSpacing
         }
         chipFrames = frames
+        syncChipBodies()
     }
 
     override public func updateTrackingAreas() {
@@ -252,13 +295,29 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
     }
 
     override public func accessibilityChildren() -> [Any]? {
-        let chips = chipFrames.map { id, frame, chip in
+        var children: [Any] = []
+        if !prevButton.isHidden { children.append(prevButton) }
+        for (id, frame, chip) in chipFrames {
             let words = [chip.title, chip.daysText, chip.moveText, chip.kindText, chip.help, chip.earningsHelp ?? ""].filter { !$0.isEmpty }
-            return PageAccessibilityElement.make(
+            children.append(PageAccessibilityElement.make(
                 label: words.spokenList(), rect: frame, in: self, isSelected: chip.isSelected
-            ) { [weak self] in self?.onSelectExpiry?(id) }
+            ) { [weak self] in self?.onSelectExpiry?(id) })
         }
-        return (super.accessibilityChildren() ?? []) + chips
+        if !nextButton.isHidden { children.append(nextButton) }
+        return children
+    }
+
+    override public func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? OptionExpiryStripView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    public func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        guard let kids = accessibilityChildren() else { return nil }
+        for kid in kids.reversed() {
+            if let el = kid as? NSAccessibilityElement, el.accessibilityFrame().contains(screenPoint) { return el }
+        }
+        return nil
     }
 
     override public func mouseMoved(with event: NSEvent) {
@@ -266,7 +325,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         let hit = chipFrames.first(where: { $0.frame.contains(pt) })
         if hit?.id != hoveredChipId {
             hoveredChipId = hit?.id
-            needsDisplay = true
+            syncChipBodies()
         }
         guard let hit else { return toolTip = nil }
         let chip = hit.chip
@@ -281,78 +340,183 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable {
         if hoveredChipId != nil {
             hoveredChipId = nil
             toolTip = nil
-            needsDisplay = true
+            syncChipBodies()
         }
     }
 
     override public func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         if let hit = chipFrames.first(where: { $0.frame.contains(pt) }) {
-            onSelectExpiry?(hit.id)
+            pressedChipId = hit.id
+            hoveredChipId = hit.id
+            syncChipBodies()
         } else {
             super.mouseDown(with: event)
         }
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        let titleFont = Self.titleFont, subFont = Self.subFont
+    override public func mouseDragged(with event: NSEvent) {
+        guard let pressedChipId else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let overPressed = chipFrames.first(where: { $0.id == pressedChipId })?.frame.contains(pt) == true
+        let nextHover = overPressed ? pressedChipId : nil
+        if nextHover != hoveredChipId {
+            hoveredChipId = nextHover
+            syncChipBodies()
+        }
+    }
 
-        for entry in chipFrames {
+    override public func mouseUp(with event: NSEvent) {
+        guard let pressed = pressedChipId else { return }
+        pressedChipId = nil
+        let pt = convert(event.locationInWindow, from: nil)
+        let hit = chipFrames.first(where: { $0.frame.contains(pt) })
+        hoveredChipId = hit?.id
+        syncChipBodies()
+        if hit?.id == pressed, !isHiddenOrHasHiddenAncestor {
+            onSelectExpiry?(pressed)
+        }
+    }
+
+    private func syncChipBodies() {
+        let liveChipsById = Dictionary(uniqueKeysWithValues: strip.chips.map { ($0.id, $0) })
+        let updatedFrames = chipFrames.map { entry in
+            (id: entry.id, frame: entry.frame, chip: liveChipsById[entry.id] ?? entry.chip)
+        }
+        chipFrames = updatedFrames
+
+        let wantedIds = Set(updatedFrames.map(\.id))
+        for (id, body) in chipBodies where !wantedIds.contains(id) {
+            body.removeFromSuperview()
+            chipBodies[id] = nil
+            chipVisualKeys[id] = nil
+        }
+
+        for entry in updatedFrames {
             let chip = entry.chip
-            let r = entry.frame
-            let radius = r.height * 0.5
-
-            let fill = chip.isSelected ? theme.selectionSoft
-                : hoveredChipId == chip.id ? theme.controlFill : theme.controlSubtleFill
-            KeelDrawing.fillRoundedRect(r, radius: radius, color: fill)
-            if chip.isSelected {
-                KeelDrawing.strokeRoundedRect(r, radius: radius, lineWidth: 1, color: theme.accent.withAlphaComponent(0.55))
+            let body: KeelGlassBody
+            let isNew: Bool
+            if let existing = chipBodies[entry.id] {
+                body = existing
+                isNew = false
             } else {
-                OptionsLook.drawEdge(of: r, radius: radius, theme: theme)
+                let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+                let chipId = entry.id
+                created.frame = entry.frame
+                created.onDraw = { [weak self] localRect in self?.drawChip(id: chipId, in: localRect) }
+                addSubview(created)
+                chipBodies[entry.id] = created
+                body = created
+                isNew = true
             }
 
-            var leftX = r.minX + chipForm.padding
-            var rightX = r.maxX - chipForm.padding
-
-            if chip.hasEarnings {
-                let badgeRect = badgeRect(in: r)
-                OptionsLook.drawTag(earningsBadgeText, in: badgeRect, fill: theme.warningSoft, ink: theme.warning)
-                rightX = badgeRect.minX - 5
+            if isNew || body.frame != entry.frame {
+                body.frame = entry.frame
             }
 
-            let moveW = KeelTypography.measureSingleLine(chip.moveText, font: subFont).width
-            let moveRect = CGRect(x: max(leftX, rightX - moveW), y: r.minY, width: moveW, height: r.height)
-            KeelTypography.drawSingleLine(
-                chip.moveText,
-                in: moveRect,
-                font: subFont,
-                color: theme.text,
-                alignment: .right
+            let key = ChipVisualKey(
+                title: chip.title,
+                daysText: chip.daysText,
+                moveText: chip.moveText,
+                hasEarnings: chip.hasEarnings,
+                earningsBadgeText: earningsBadgeText,
+                isSelected: chip.isSelected,
+                isHovered: hoveredChipId == entry.id,
+                isPressed: pressedChipId == entry.id && hoveredChipId == entry.id,
+                form: chipForm,
+                theme: theme
             )
-            rightX = moveRect.minX - chipForm.gap
-
-            let titleW = min(max(0, rightX - leftX), KeelTypography.measureSingleLine(chip.title, font: titleFont).width)
-            let titleRect = CGRect(x: leftX, y: r.minY, width: titleW, height: r.height)
-            KeelTypography.drawSingleLine(
-                chip.title,
-                in: titleRect,
-                font: titleFont,
-                color: theme.text,
-                alignment: .left
-            )
-            leftX += titleW + chipForm.gap
-
-            // Beside the mark of the earnings the days can be too much: then this chip alone goes without them.
-            if chipForm.showsDays, rightX - leftX >= KeelTypography.measureSingleLine(chip.daysText, font: subFont).width {
-                let daysRect = CGRect(x: leftX, y: r.minY, width: rightX - leftX, height: r.height)
-                KeelTypography.drawSingleLine(
-                    chip.daysText,
-                    in: daysRect,
-                    font: subFont,
-                    color: theme.muted,
-                    alignment: .left
-                )
+            if isNew || chipVisualKeys[entry.id] != key {
+                chipVisualKeys[entry.id] = key
+                body.theme = theme
+                body.isUsable = true
+                if chip.isSelected {
+                    body.isFlat = theme.isWindowInactive
+                    body.tint = theme.isWindowInactive ? nil : theme.tint
+                    body.plainFill = theme.isWindowInactive ? theme.tint : nil
+                } else {
+                    body.isFlat = false
+                    body.tint = nil
+                    body.plainFill = nil
+                }
+                body.needsDisplay = true
             }
         }
+    }
+
+    private func drawChip(id: String, in r: CGRect) {
+        guard r.width > 0, r.height > 0,
+              let chip = chipFrames.first(where: { $0.id == id })?.chip else { return }
+        let radius = r.height * 0.5
+        let isHovered = hoveredChipId == id
+        let isPressed = pressedChipId == id && isHovered
+        let isPlain = chipBodies[id]?.isPlain == true
+
+        if !theme.isWindowInactive, isHovered || isPressed {
+            let glow: NSColor
+            if chip.isSelected {
+                glow = isPressed ? theme.glassPressOnTint : theme.glassGlowOnTint
+            } else {
+                glow = (isPressed && isPlain) ? theme.glassPress : theme.glassGlow
+            }
+            KeelDrawing.fillRoundedRect(r, radius: radius, color: glow)
+        }
+
+        let titleFont = Self.titleFont, subFont = Self.subFont
+        let primaryInk = chip.isSelected ? theme.onTint : theme.glassInk
+        let smallOnTint = theme.isWindowInactive ? theme.onTint : theme.onTint.withAlphaComponent(0.92)
+        let moveInk = chip.isSelected ? smallOnTint : theme.glassInk
+        let secondaryInk = chip.isSelected ? smallOnTint : theme.glassSecondaryInk
+
+        var leftX = r.minX + chipForm.padding
+        var rightX = r.maxX - chipForm.padding
+
+        if chip.hasEarnings {
+            let badgeRect = badgeRect(in: r)
+            if chip.isSelected {
+                OptionsLook.drawTag(earningsBadgeText, in: badgeRect, fill: theme.onTint.withAlphaComponent(0.22), ink: theme.onTint)
+            } else {
+                OptionsLook.drawTag(earningsBadgeText, in: badgeRect, fill: theme.warningSoft, ink: theme.warning)
+            }
+            rightX = badgeRect.minX - 5
+        }
+
+        let moveW = KeelTypography.measureSingleLine(chip.moveText, font: subFont).width
+        let moveRect = CGRect(x: max(leftX, rightX - moveW), y: r.minY, width: moveW, height: r.height)
+        KeelTypography.drawSingleLine(
+            chip.moveText,
+            in: moveRect,
+            font: subFont,
+            color: moveInk,
+            alignment: .right
+        )
+        rightX = moveRect.minX - chipForm.gap
+
+        let titleW = min(max(0, rightX - leftX), KeelTypography.measureSingleLine(chip.title, font: titleFont).width)
+        let titleRect = CGRect(x: leftX, y: r.minY, width: titleW, height: r.height)
+        KeelTypography.drawSingleLine(
+            chip.title,
+            in: titleRect,
+            font: titleFont,
+            color: primaryInk,
+            alignment: .left
+        )
+        leftX += titleW + chipForm.gap
+
+        // Beside the mark of the earnings the days can be too much: then this chip alone goes without them.
+        if chipForm.showsDays, rightX - leftX >= KeelTypography.measureSingleLine(chip.daysText, font: subFont).width {
+            let daysRect = CGRect(x: leftX, y: r.minY, width: rightX - leftX, height: r.height)
+            KeelTypography.drawSingleLine(
+                chip.daysText,
+                in: daysRect,
+                font: subFont,
+                color: secondaryInk,
+                alignment: .left
+            )
+        }
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        // Expiry chips draw on their own `KeelGlassBody` subviews.
     }
 }

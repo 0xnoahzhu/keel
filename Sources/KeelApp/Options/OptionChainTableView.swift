@@ -480,21 +480,38 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
 // MARK: - Scrollable Chain Document View (`.op-body`)
 
 @MainActor
-final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
+final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     enum HoverTarget: Equatable {
         case optionCell(rowIndex: Int, right: OptionRight, colIndex: Int)
         case spotBuy
         case spotSell
     }
 
+    private struct SpotButtonsState: Equatable {
+        let isVisible: Bool
+        let buyFrame: CGRect
+        let sellFrame: CGRect
+        let buyTitle: String
+        let sellTitle: String
+        let isBuyHovered: Bool
+        let isSellHovered: Bool
+        let isBuyPressed: Bool
+        let isSellPressed: Bool
+        let theme: KeelTheme
+    }
+
     var columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) {
-        didSet { needsDisplay = true }
+        didSet {
+            syncSpotButtons()
+            needsDisplay = true
+        }
     }
 
     var rows: OptionChainRows {
         didSet {
             // Another expiry has other strikes: the row under the pointer is not the one it was.
             if rows.strikes != oldValue.strikes || rows.spotIndex != oldValue.spotIndex { hoverTarget = nil }
+            syncSpotButtons()
             needsDisplay = true
         }
     }
@@ -508,7 +525,11 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
     var addSellSharesHelpText: String = ""
 
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            guard theme != oldValue else { return }
+            syncSpotButtons()
+            needsDisplay = true
+        }
     }
 
     var onClickOptionCell: ((Double, OptionRight, OrderSide) -> Void)?
@@ -519,7 +540,11 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
 
     private static var cellFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
 
+    let spotBuyBody: KeelGlassBody
+    let spotSellBody: KeelGlassBody
+    private var spotState: SpotButtonsState?
     private var hoverTarget: HoverTarget?
+    private var pressedSpotTarget: HoverTarget?
     private var trackingAreaRef: NSTrackingArea?
     /// Where the pointer stands in the table that is seen, whatever is scrolled below it.
     var pointer: CGPoint?
@@ -539,7 +564,30 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
         self.columnHeads = columnHeads
         self.rows = rows
         self.theme = theme
+        self.spotBuyBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+        self.spotSellBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        spotBuyBody.onDraw = { [weak self] rect in self?.drawSpotButton(isBuy: true, in: rect) }
+        spotSellBody.onDraw = { [weak self] rect in self?.drawSpotButton(isBuy: false, in: rect) }
+        spotBuyBody.isHidden = true
+        spotSellBody.isHidden = true
+        addSubview(spotBuyBody)
+        addSubview(spotSellBody)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            let changed = self.pressedSpotTarget != nil || (clearHover && (self.hoverTarget == .spotBuy || self.hoverTarget == .spotSell))
+            self.pressedSpotTarget = nil
+            if clearHover, self.hoverTarget == .spotBuy || self.hoverTarget == .spotSell {
+                self.hoverTarget = nil
+                self.toolTip = nil
+            }
+            if changed { self.syncSpotButtons() }
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        syncSpotButtons()
     }
 
     @available(*, unavailable)
@@ -704,6 +752,19 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
         return children
     }
 
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? OptionChainRowsDocumentView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        guard let kids = accessibilityChildren() else { return nil }
+        for kid in kids.reversed() {
+            if let el = kid as? NSAccessibilityElement, el.accessibilityFrame().contains(screenPoint) { return el }
+        }
+        return nil
+    }
+
     private func hitTestPoint(_ pt: CGPoint) -> (
         hover: HoverTarget?,
         tip: String?,
@@ -771,8 +832,11 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
         let hit = hitTestPoint(pt)
         toolTip = hit.tip
         if hit.hover != hoverTarget {
+            let oldSpot = hoverTarget == .spotBuy || hoverTarget == .spotSell
             hoverTarget = hit.hover
-            needsDisplay = true
+            let newSpot = hoverTarget == .spotBuy || hoverTarget == .spotSell
+            if oldSpot || newSpot { syncSpotButtons() }
+            if !oldSpot || !newSpot { needsDisplay = true }
         }
     }
 
@@ -780,7 +844,9 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
         toolTip = nil
         pointer = nil
         if hoverTarget != nil {
+            let wasSpot = hoverTarget == .spotBuy || hoverTarget == .spotSell
             hoverTarget = nil
+            if wasSpot { syncSpotButtons() }
             needsDisplay = true
         }
     }
@@ -796,7 +862,125 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
             }
             return
         }
+        if hit.hover == .spotBuy || hit.hover == .spotSell {
+            pressedSpotTarget = hit.hover
+            hoverTarget = hit.hover
+            syncSpotButtons()
+            return
+        }
         hit.clickAction?()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let pressed = pressedSpotTarget else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let hit = hitTestPoint(pt)
+        let nextHover: HoverTarget? = (hit.hover == pressed) ? pressed : nil
+        if nextHover != hoverTarget {
+            hoverTarget = nextHover
+            syncSpotButtons()
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let pressed = pressedSpotTarget else { return }
+        pressedSpotTarget = nil
+        let pt = convert(event.locationInWindow, from: nil)
+        let hit = hitTestPoint(pt)
+        hoverTarget = hit.hover
+        syncSpotButtons()
+        if hit.hover == pressed, !isHiddenOrHasHiddenAncestor {
+            hit.clickAction?()
+        }
+    }
+
+    private func syncSpotButtons() {
+        let next: SpotButtonsState
+        if bounds.width > 0, let idx = rows.spotIndex, rows.indices.contains(idx), case .spot(let spot) = rows[idx] {
+            let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
+            let layout = spotLayout(in: rowFrame(at: idx), strikeRect: geom.strikeRect, spot: spot)
+            next = SpotButtonsState(
+                isVisible: true,
+                buyFrame: layout.buyButton,
+                sellFrame: layout.sellButton,
+                buyTitle: spot.buyTitle,
+                sellTitle: spot.sellTitle,
+                isBuyHovered: hoverTarget == .spotBuy,
+                isSellHovered: hoverTarget == .spotSell,
+                isBuyPressed: pressedSpotTarget == .spotBuy && hoverTarget == .spotBuy,
+                isSellPressed: pressedSpotTarget == .spotSell && hoverTarget == .spotSell,
+                theme: theme
+            )
+        } else {
+            next = SpotButtonsState(
+                isVisible: false,
+                buyFrame: .zero,
+                sellFrame: .zero,
+                buyTitle: "",
+                sellTitle: "",
+                isBuyHovered: false,
+                isSellHovered: false,
+                isBuyPressed: false,
+                isSellPressed: false,
+                theme: theme
+            )
+        }
+        guard next != spotState else { return }
+        let prev = spotState
+        spotState = next
+
+        spotBuyBody.isHidden = !next.isVisible
+        spotSellBody.isHidden = !next.isVisible
+        guard next.isVisible else { return }
+
+        if prev?.buyFrame != next.buyFrame || spotBuyBody.frame != next.buyFrame {
+            spotBuyBody.frame = next.buyFrame
+        }
+        if prev?.sellFrame != next.sellFrame || spotSellBody.frame != next.sellFrame {
+            spotSellBody.frame = next.sellFrame
+        }
+
+        let buyChanged = prev == nil
+            || prev?.isVisible != true
+            || prev?.buyTitle != next.buyTitle
+            || prev?.isBuyHovered != next.isBuyHovered
+            || prev?.isBuyPressed != next.isBuyPressed
+            || prev?.theme != next.theme
+        if buyChanged {
+            spotBuyBody.theme = next.theme
+            spotBuyBody.isUsable = true
+            spotBuyBody.tint = next.theme.isWindowInactive ? nil : next.theme.riseFill
+            spotBuyBody.plainFill = next.theme.isWindowInactive ? next.theme.controlFill : nil
+            spotBuyBody.needsDisplay = true
+        }
+
+        let sellChanged = prev == nil
+            || prev?.isVisible != true
+            || prev?.sellTitle != next.sellTitle
+            || prev?.isSellHovered != next.isSellHovered
+            || prev?.isSellPressed != next.isSellPressed
+            || prev?.theme != next.theme
+        if sellChanged {
+            spotSellBody.theme = next.theme
+            spotSellBody.isUsable = true
+            spotSellBody.tint = next.theme.isWindowInactive ? nil : next.theme.fallFill
+            spotSellBody.plainFill = next.theme.isWindowInactive ? next.theme.controlFill : nil
+            spotSellBody.needsDisplay = true
+        }
+    }
+
+    private func drawSpotButton(isBuy: Bool, in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0, let state = spotState, state.isVisible else { return }
+        let radius = rect.height * 0.5
+        let isHovered = isBuy ? state.isBuyHovered : state.isSellHovered
+        let isPressed = isBuy ? state.isBuyPressed : state.isSellPressed
+        if !state.theme.isWindowInactive, isHovered || isPressed {
+            let glow = isPressed ? state.theme.glassPressOnTint : state.theme.glassGlowOnTint
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+        }
+        let ink = state.theme.isWindowInactive ? state.theme.glassInk : state.theme.onAccent
+        let title = isBuy ? state.buyTitle : state.sellTitle
+        KeelTypography.drawSingleLine(title, in: rect.insetBy(dx: 4, dy: 0), font: OptionsLook.buttonFont, color: ink, alignment: .center)
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -855,9 +1039,6 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
                     )
                 }
 
-                // Buy 100 sh button
-                OptionsLook.drawButton(spot.buyTitle, in: layout.buyButton, isHovered: hoverTarget == .spotBuy, theme: theme)
-
                 // Center spot price capsule
                 KeelDrawing.fillRoundedRect(layout.pillRect, radius: 11, color: theme.accent.withAlphaComponent(spot.standingHelp == nil ? 1 : OptionsLook.frozenAlpha))
                 KeelTypography.drawSingleLine(
@@ -867,9 +1048,6 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable {
                     color: theme.onAccent,
                     alignment: .center
                 )
-
-                // Sell 100 sh button
-                OptionsLook.drawButton(spot.sellTitle, in: layout.sellButton, isHovered: hoverTarget == .spotSell, theme: theme)
 
             case .strike(let strikeRow):
                 // A chain that stands still is dimmed as a whole: figures, strikes, tags and bars.

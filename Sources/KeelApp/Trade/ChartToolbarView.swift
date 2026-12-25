@@ -1300,19 +1300,41 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable {
+private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     struct PlacedPill {
         let item: ChartIntervalGroupDisplayModel.Item
         let pillRect: CGRect
         let starRect: CGRect
     }
 
+    private struct PillVisualState: Equatable {
+        let frame: CGRect
+        let starRect: CGRect
+        let shortLabel: String
+        let isSelected: Bool
+        let isPinned: Bool
+        let isAvailable: Bool
+        let isPillHovered: Bool
+        let isStarHovered: Bool
+        let isPillPressed: Bool
+        let isStarPressed: Bool
+        let theme: KeelTheme
+    }
+
     var groups: [ChartIntervalGroupDisplayModel] {
-        didSet { needsDisplay = true }
+        didSet {
+            guard groups != oldValue else { return }
+            syncPillBodies()
+            needsDisplay = true
+        }
     }
 
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            guard theme != oldValue else { return }
+            syncPillBodies()
+            needsDisplay = true
+        }
     }
 
     var onSelectInterval: ((String) -> Void)?
@@ -1323,6 +1345,8 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         let isStar: Bool
     }
 
+    private(set) var pillBodies: [String: KeelGlassBody] = [:]
+    private var pillStates: [String: PillVisualState] = [:]
     private var hoveredPillId: String?
     private var hoveredStarId: String?
     private var pressed: Target?
@@ -1332,11 +1356,28 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         self.groups = groups
         self.theme = theme
         super.init(frame: .zero)
+        clipsToBounds = false
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            let changed = self.pressed != nil || (clearHover && (self.hoveredPillId != nil || self.hoveredStarId != nil))
+            self.pressed = nil
+            if clearHover {
+                self.hoveredPillId = nil
+                self.hoveredStarId = nil
+                self.toolTip = nil
+            }
+            if changed { self.syncPillBodies() }
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Programmatic AppKit only")
+    }
+
+    override func layout() {
+        super.layout()
+        syncPillBodies()
     }
 
     func measuredHeight(forWidth width: CGFloat) -> CGFloat {
@@ -1410,6 +1451,19 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         }
     }
 
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? ChartIntervalPopoverCardView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        guard let kids = accessibilityChildren() else { return nil }
+        for kid in kids.reversed() {
+            if let el = kid as? NSAccessibilityElement, el.accessibilityFrame().contains(screenPoint) { return el }
+        }
+        return nil
+    }
+
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         let layout = computeLayout(forWidth: bounds.width)
@@ -1430,7 +1484,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             hoveredPillId = nextPill
             hoveredStarId = nextStar
             toolTip = tip
-            needsDisplay = true
+            syncPillBodies()
         }
     }
 
@@ -1438,7 +1492,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         hoveredPillId = nil
         hoveredStarId = nil
         toolTip = nil
-        needsDisplay = true
+        syncPillBodies()
     }
 
     private func target(at event: NSEvent) -> Target? {
@@ -1450,15 +1504,133 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
 
     override func mouseDown(with event: NSEvent) {
         pressed = target(at: event)
-        needsDisplay = true
+        syncPillBodies()
     }
 
     override func mouseUp(with event: NSEvent) {
         guard let pressed else { return }
         self.pressed = nil
-        needsDisplay = true
+        syncPillBodies()
         guard target(at: event) == pressed else { return }
         if pressed.isStar { onToggleStar?(pressed.id) } else { onSelectInterval?(pressed.id) }
+    }
+
+    private func syncPillBodies() {
+        guard bounds.width > 0 else { return }
+        let layout = computeLayout(forWidth: bounds.width)
+        let wantedIds = Set(layout.pills.map(\.item.id))
+        for (id, body) in pillBodies where !wantedIds.contains(id) {
+            body.removeFromSuperview()
+            pillBodies[id] = nil
+            pillStates[id] = nil
+        }
+
+        for p in layout.pills {
+            let id = p.item.id
+            let body: KeelGlassBody
+            let isNew: Bool
+            if let existing = pillBodies[id] {
+                body = existing
+                isNew = false
+            } else {
+                let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+                created.frame = p.pillRect
+                created.onDraw = { [weak self] localRect in self?.drawPill(id: id, in: localRect) }
+                addSubview(created)
+                pillBodies[id] = created
+                body = created
+                isNew = true
+            }
+
+            if isNew || body.frame != p.pillRect {
+                body.frame = p.pillRect
+            }
+
+            let isAvailable = p.item.unavailableReason == nil
+            let localStar = p.starRect.offsetBy(dx: -p.pillRect.minX, dy: -p.pillRect.minY)
+            let state = PillVisualState(
+                frame: p.pillRect,
+                starRect: localStar,
+                shortLabel: p.item.shortLabel,
+                isSelected: p.item.isSelected,
+                isPinned: p.item.isPinned,
+                isAvailable: isAvailable,
+                isPillHovered: hoveredPillId == id && hoveredStarId != id,
+                isStarHovered: hoveredStarId == id,
+                isPillPressed: pressed == Target(id: id, isStar: false),
+                isStarPressed: pressed == Target(id: id, isStar: true),
+                theme: theme
+            )
+
+            if isNew || pillStates[id] != state {
+                pillStates[id] = state
+                body.theme = theme
+                let usable = isAvailable || state.isSelected
+                body.isUsable = usable
+                if state.isSelected {
+                    body.isFlat = theme.isWindowInactive
+                    body.tint = theme.isWindowInactive ? nil : theme.tint
+                    body.plainFill = theme.isWindowInactive ? theme.tint : nil
+                } else if !usable {
+                    body.isFlat = false
+                    body.tint = nil
+                    body.plainFill = theme.controlSubtleFill.faded(by: 0.6)
+                } else {
+                    body.isFlat = false
+                    body.tint = nil
+                    body.plainFill = nil
+                }
+                body.needsDisplay = true
+            }
+        }
+    }
+
+    private func drawPill(id: String, in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0, let state = pillStates[id] else { return }
+        let radius = rect.height * 0.5
+        let isPlain = pillBodies[id]?.isPlain == true
+
+        if !state.theme.isWindowInactive, state.isAvailable || state.isSelected {
+            if state.isPillPressed {
+                let glow = state.isSelected ? state.theme.glassPressOnTint : (isPlain ? state.theme.glassPress : state.theme.glassGlow)
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+            } else if state.isPillHovered {
+                let glow = state.isSelected ? state.theme.glassGlowOnTint : state.theme.glassGlow
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+            }
+        }
+
+        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let fg: NSColor = state.isSelected
+            ? state.theme.onTint
+            : (state.isAvailable ? state.theme.glassInk : state.theme.faint.faded(by: 0.6))
+        let labelRect = CGRect(x: 8, y: 0, width: max(0, state.starRect.minX - 8), height: rect.height)
+        KeelTypography.drawSingleLine(state.shortLabel, in: labelRect, font: pillFont, color: fg, alignment: .left)
+
+        let starRadius = state.starRect.height * 0.5
+        if !state.theme.isWindowInactive, state.isStarPressed || state.isStarHovered {
+            let starBg: NSColor
+            if state.isSelected {
+                starBg = state.isStarPressed ? state.theme.glassPressOnTint : state.theme.glassGlowOnTint
+            } else {
+                starBg = state.isStarPressed ? state.theme.glassPress : state.theme.glassHover
+            }
+            KeelDrawing.fillRoundedRect(state.starRect, radius: starRadius, color: starBg)
+        }
+        let starSymbol = state.isPinned ? "star.fill" : "star"
+        let starColor: NSColor
+        if state.isPinned {
+            starColor = state.isSelected ? state.theme.onTint : state.theme.warningFill
+        } else {
+            starColor = (state.isSelected ? state.theme.onTint : state.theme.glassInk).withAlphaComponent(state.isStarHovered ? 1 : 0.6)
+        }
+        KeelDrawing.drawSymbol(
+            named: starSymbol,
+            in: state.starRect.insetBy(dx: 3.5, dy: 3.5),
+            pointSize: 9.5,
+            weight: .regular,
+            color: starColor
+        )
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1467,49 +1639,12 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         let layout = computeLayout(forWidth: rect.width)
         let headFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
         let noteFont = KeelTypography.font(.subheadline, emphasized: false, tabularDigits: false)
-        let pillFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
 
         for hdr in layout.headers {
             KeelTypography.drawSingleLine(hdr.title, in: hdr.rect, font: headFont, color: theme.glassLabel, alignment: .left)
             if let note = hdr.footnote, !note.isEmpty {
                 KeelTypography.drawSingleLine(note, in: hdr.rect, font: noteFont, color: theme.glassLabel, alignment: .right)
             }
-        }
-
-        for p in layout.pills {
-            let isSelected = p.item.isSelected
-            let pillFill = isSelected ? theme.tint : theme.controlFill
-            KeelDrawing.fillRoundedRect(p.pillRect, radius: 6, color: pillFill)
-            if pressed == Target(id: p.item.id, isStar: false) {
-                KeelDrawing.fillRoundedRect(p.pillRect, radius: 6, color: theme.pressOverlay)
-            } else if hoveredPillId == p.item.id && !isSelected {
-                KeelDrawing.fillRoundedRect(p.pillRect, radius: 6, color: theme.hoverOverlay)
-            }
-            if !isSelected, let border = theme.controlEdge {
-                KeelDrawing.strokeRoundedRect(p.pillRect, radius: 6, color: border)
-            }
-
-            let fg = isSelected ? theme.onTint : (p.item.unavailableReason == nil ? theme.glassInk : theme.faint)
-            let labelRect = CGRect(x: p.pillRect.minX + 7, y: p.pillRect.minY, width: max(0, p.starRect.minX - p.pillRect.minX - 7), height: p.pillRect.height)
-            KeelTypography.drawSingleLine(p.item.shortLabel, in: labelRect, font: pillFont, color: fg, alignment: .left)
-
-            if hoveredStarId == p.item.id {
-                KeelDrawing.fillRoundedRect(p.starRect, radius: 4, color: theme.hoverOverlay)
-            }
-            let starSymbol = p.item.isPinned ? "star.fill" : "star"
-            let starColor: NSColor
-            if p.item.isPinned {
-                starColor = isSelected ? theme.onTint : theme.warningFill
-            } else {
-                starColor = (isSelected ? theme.onTint : theme.glassInk).withAlphaComponent(hoveredStarId == p.item.id ? 1 : 0.55)
-            }
-            KeelDrawing.drawSymbol(
-                named: starSymbol,
-                in: p.starRect.insetBy(dx: 3.5, dy: 3.5),
-                pointSize: 9.5,
-                weight: .regular,
-                color: starColor
-            )
         }
     }
 }

@@ -121,35 +121,60 @@ final class PageAccessibilityElement: NSAccessibilityElement {
     }
 }
 
-/// Text in the accent color that runs one action, for small commands inside a pane (`.link` in the prototype).
+/// Small capsule glass button for commands inside a pane (`Mark Unread`, `Replay`, `A143`).
 @MainActor
 final class PageLinkView: KeelFlippedView, KeelThemeable {
     var title: String {
         didSet {
+            guard title != oldValue else { return }
             setAccessibilityLabel(title)
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            glassBody.needsDisplay = true
         }
     }
 
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            guard theme != oldValue else { return }
+            glassBody.theme = theme
+            glassBody.needsDisplay = true
+            focusOverlay.needsDisplay = true
+        }
     }
 
     var onAction: (() -> Void)?
 
+    let glassBody: KeelGlassBody
+    private let focusOverlay = PageLinkFocusOverlay()
+    private static let focusPad: CGFloat = 6
+
     private var font: NSFont { KeelTypography.font(.callout) }
     private var isHovered = false
+    private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
 
     init(title: String, theme: KeelTheme, onAction: (() -> Void)? = nil) {
         self.title = title
         self.theme = theme
         self.onAction = onAction
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        glassBody.onDraw = { [weak self] rect in self?.drawContent(in: rect) }
+        focusOverlay.onDraw = { [weak self] rect in self?.drawFocus(in: rect) }
+        addSubview(glassBody)
+        addSubview(focusOverlay)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            let changed = self.isPressed || (clearHover && self.isHovered)
+            self.isPressed = false
+            if clearHover { self.isHovered = false }
+            if changed { self.glassBody.needsDisplay = true }
+        }
     }
 
     @available(*, unavailable)
@@ -159,9 +184,38 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
 
     override var acceptsFirstResponder: Bool { !isBeingClicked }
     override var canBecomeKeyView: Bool { true }
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { focusOverlay.needsDisplay = true }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { focusOverlay.needsDisplay = true }
+        return ok
+    }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(KeelTypography.measureSingleLine(title, font: font).width) + 2, height: 20)
+        NSSize(width: ceil(KeelTypography.measureSingleLine(title, font: font).width) + 16, height: 20)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutParts()
+    }
+
+    override func layout() {
+        super.layout()
+        layoutParts()
+    }
+
+    private func layoutParts() {
+        if glassBody.frame != bounds { glassBody.frame = bounds }
+        let focusFrame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
+        if focusOverlay.frame != focusFrame { focusOverlay.frame = focusFrame }
     }
 
     override func updateTrackingAreas() {
@@ -179,25 +233,43 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
 
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
-        needsDisplay = true
+        glassBody.needsDisplay = true
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
-        needsDisplay = true
+        glassBody.needsDisplay = true
     }
 
-    override func mouseDown(with event: NSEvent) {}
+    override func mouseDown(with event: NSEvent) {
+        isHovered = true
+        isPressed = true
+        glassBody.needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isPressed else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if inside != isHovered {
+            isHovered = inside
+            glassBody.needsDisplay = true
+        }
+    }
 
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+        let wasPressed = isPressed
+        isPressed = false
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isHovered = inside
+        glassBody.needsDisplay = true
+        if wasPressed, inside, !isHiddenOrHasHiddenAncestor {
             trigger()
         }
     }
 
     override func keyDown(with event: NSEvent) {
         if [49, 36, 76].contains(event.keyCode) {
-            trigger()
+            if !event.isARepeat { trigger() }
         } else {
             super.keyDown(with: event)
         }
@@ -212,17 +284,46 @@ final class PageLinkView: KeelFlippedView, KeelThemeable {
         onAction?()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        KeelTypography.drawSingleLine(title, in: bounds, font: font, color: theme.accentInk, alignment: .center)
-        if isHovered {
-            let width = KeelTypography.measureSingleLine(title, font: font).width
-            theme.accentInk.setFill()
-            CGRect(x: bounds.midX - width * 0.5, y: bounds.midY + 7, width: width, height: 1).fill()
+    private func drawContent(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        if !theme.isWindowInactive, isHovered || isPressed {
+            let glow = (isPressed && isHovered && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
         }
-        if window?.firstResponder === self {
-            KeelDrawing.drawFocusRing(bounds.insetBy(dx: 0, dy: 2), radius: 4, color: theme.focusRing)
-        }
+        KeelTypography.drawSingleLine(title, in: rect.insetBy(dx: 6, dy: 0), font: font, color: theme.glassInk, alignment: .center)
     }
+
+    private func drawFocus(in rect: CGRect) {
+        guard window?.firstResponder === self else { return }
+        let box = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
+        guard box.width > 0, box.height > 0 else { return }
+        KeelDrawing.drawFocusRing(box, radius: box.height * 0.5, color: theme.focusRing)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Drawn on `glassBody` and `focusOverlay`.
+    }
+}
+
+@MainActor
+private final class PageLinkFocusOverlay: KeelFlippedView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
 }
 
 /// One line of text with its own help tag, for figures that stand between the controls of a bar.

@@ -507,9 +507,46 @@ public final class OrderGoodTillDatePopover: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKeyboardFirst {
+private final class GoodTillDateFocusOverlay: NSView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        clipsToBounds = false
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
+}
+
+@MainActor
+private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKeyboardFirst, KeelAccessibilityHitContainer {
+    private static let dayCornerRadius: CGFloat = 9
+
+    private struct DayVisualKey: Equatable {
+        let weekday: String
+        let dayOfMonth: String
+        let isSelected: Bool
+        let isHovered: Bool
+        let isPressed: Bool
+        let theme: KeelTheme
+    }
+
     var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
+            syncDayBodies()
+            focusOverlay.needsDisplay = true
             needsDisplay = true
         }
     }
@@ -519,12 +556,24 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
     private var titleText: String = ""
     private var dates: [TicketDateOption] = []
     private var footnoteText: String = ""
+    private var dayBodies: [TradeDate: KeelGlassBody] = [:]
+    private var dayVisualKeys: [TradeDate: DayVisualKey] = [:]
+    private let focusOverlay = GoodTillDateFocusOverlay()
+    private var pressedIndex: Int? {
+        didSet { if pressedIndex != oldValue { syncDayBodies() } }
+    }
 
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        focusOverlay.onDraw = { [weak self] _ in self?.drawFocusRingOverlay() }
+        addSubview(focusOverlay)
         KeelPressEnd.watch(self) { [weak self] clearHover in
-            if clearHover { self?.hovered = nil }
+            guard let self else { return }
+            self.pressedIndex = nil
+            if clearHover { self.hovered = nil }
         }
     }
 
@@ -541,6 +590,8 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
         self.footnoteText = footnote
         self.spokenDays = nil
         goToSelectedDay()
+        syncDayBodies()
+        focusOverlay.needsDisplay = true
         needsDisplay = true
     }
 
@@ -553,7 +604,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
     var firstForKeyboard: NSView? { self }
 
     private var focusedIndex: Int = 0 {
-        didSet { if focusedIndex != oldValue { needsDisplay = true } }
+        didSet { if focusedIndex != oldValue { focusOverlay.needsDisplay = true } }
     }
 
     private var spokenDays: [KeelChoiceElement]?
@@ -584,22 +635,26 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
 
     override func accessibilityHitTest(_ point: NSPoint) -> Any? {
         keelAccessibilityHitTestChild(at: point) {
-            (($0 as? GoodTillDateBodyView)?.accessibilityChildren() as? [KeelChoiceElement])?.first { $0.accessibilityFrame().contains(point) }
+            ($0 as? GoodTillDateBodyView)?.keelAccessibilityChild(at: point)
         } ?? super.accessibilityHitTest(point)
     }
 
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        (accessibilityChildren() as? [KeelChoiceElement])?.first { $0.accessibilityFrame().contains(screenPoint) }
+    }
+
     /// The ring belongs to the keyboard: opened with a click, the days show it with the first key.
-    private var showsRing = false { didSet { if showsRing != oldValue { needsDisplay = true } } }
+    private var showsRing = false { didSet { if showsRing != oldValue { focusOverlay.needsDisplay = true } } }
 
     override func becomeFirstResponder() -> Bool {
         showsRing = NSApp.currentEvent?.type == .keyDown
         goToSelectedDay()
-        needsDisplay = true
+        focusOverlay.needsDisplay = true
         return super.becomeFirstResponder()
     }
 
     override func resignFirstResponder() -> Bool {
-        needsDisplay = true
+        focusOverlay.needsDisplay = true
         return super.resignFirstResponder()
     }
 
@@ -626,10 +681,22 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
         }
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        focusOverlay.frame = bounds
+        syncDayBodies()
+    }
+
+    override func layout() {
+        super.layout()
+        focusOverlay.frame = bounds
+        syncDayBodies()
+    }
+
     private static let columns = 5
     private static let dayFont = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
     private static let cellHeight: CGFloat = 36
-    private static let gap: CGFloat = 4
+    private static let gap: CGFloat = 6
     private static let firstRow: CGFloat = 16 + 8
 
     /// Room for five days in a row with nothing cut off.
@@ -678,7 +745,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
     }
 
     /// The day under the pointer.
-    private var hovered: Int? { didSet { if hovered != oldValue { needsDisplay = true } } }
+    private var hovered: Int? { didSet { if hovered != oldValue { syncDayBodies() } } }
     private var pointerArea: NSTrackingArea?
 
     override func updateTrackingAreas() {
@@ -702,8 +769,125 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
         let pt = convert(event.locationInWindow, from: nil)
         let rects = dayCellRects()
         if let idx = rects.firstIndex(where: { $0.contains(pt) }), idx < dates.count {
-            onSelectDate?(dates[idx].date)
+            pressedIndex = idx
+            hovered = idx
         }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let pressedIndex else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let rects = dayCellRects()
+        hovered = (rects.indices.contains(pressedIndex) && rects[pressedIndex].contains(pt)) ? pressedIndex : nil
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let pressed = pressedIndex else { return }
+        pressedIndex = nil
+        let pt = convert(event.locationInWindow, from: nil)
+        let rects = dayCellRects()
+        let hit = rects.firstIndex { $0.contains(pt) }
+        hovered = hit
+        if hit == pressed, dates.indices.contains(pressed), !isHiddenOrHasHiddenAncestor {
+            onSelectDate?(dates[pressed].date)
+        }
+    }
+
+    private func syncDayBodies() {
+        guard bounds.width > 0 else { return }
+        let rects = dayCellRects()
+        let wanted = Set(dates.map(\.date))
+        for (date, body) in dayBodies where !wanted.contains(date) {
+            body.removeFromSuperview()
+            dayBodies[date] = nil
+            dayVisualKeys[date] = nil
+        }
+
+        for (idx, item) in dates.enumerated() where idx < rects.count {
+            let targetFrame = rects[idx]
+            let body: KeelGlassBody
+            let isNew: Bool
+            if let existing = dayBodies[item.date] {
+                body = existing
+                isNew = false
+            } else {
+                let created = KeelGlassBody(cornerRadius: Self.dayCornerRadius, isInteractive: true, theme: theme)
+                let date = item.date
+                created.frame = targetFrame
+                created.onDraw = { [weak self] localRect in self?.drawDay(for: date, in: localRect) }
+                addSubview(created, positioned: .below, relativeTo: focusOverlay)
+                dayBodies[item.date] = created
+                body = created
+                isNew = true
+            }
+
+            if isNew || body.frame != targetFrame {
+                body.frame = targetFrame
+            }
+
+            let key = DayVisualKey(
+                weekday: item.weekday,
+                dayOfMonth: item.dayOfMonth,
+                isSelected: item.isSelected,
+                isHovered: hovered == idx,
+                isPressed: pressedIndex == idx && hovered == idx,
+                theme: theme
+            )
+            if isNew || dayVisualKeys[item.date] != key {
+                dayVisualKeys[item.date] = key
+                body.theme = theme
+                body.isUsable = true
+                if item.isSelected {
+                    body.isFlat = theme.isWindowInactive
+                    body.tint = theme.isWindowInactive ? nil : theme.tint
+                    body.plainFill = theme.isWindowInactive ? theme.tint : nil
+                } else {
+                    body.isFlat = false
+                    body.tint = nil
+                    body.plainFill = nil
+                }
+                body.needsDisplay = true
+            }
+        }
+    }
+
+    private func drawDay(for date: TradeDate, in r: CGRect) {
+        guard r.width > 0, r.height > 0, let key = dayVisualKeys[date] else { return }
+        let isPlain = dayBodies[date]?.isPlain == true
+        if !key.theme.isWindowInactive, key.isHovered || key.isPressed {
+            let glow: NSColor
+            if key.isSelected {
+                glow = key.isPressed ? key.theme.glassPressOnTint : key.theme.glassGlowOnTint
+            } else {
+                glow = (key.isPressed && isPlain) ? key.theme.glassPress : key.theme.glassGlow
+            }
+            KeelDrawing.fillRoundedRect(r, radius: Self.dayCornerRadius, color: glow)
+        }
+        let weekdayInk = key.isSelected
+            ? (key.theme.isWindowInactive ? key.theme.onTint : key.theme.onTint.withAlphaComponent(0.92))
+            : key.theme.glassSecondaryInk
+        let dayInk = key.isSelected ? key.theme.onTint : key.theme.glassInk
+        KeelTypography.drawSingleLine(
+            key.weekday,
+            in: CGRect(x: r.minX + 2, y: r.minY + 3.5, width: r.width - 4, height: 13.0),
+            font: Self.dayFont,
+            color: weekdayInk,
+            alignment: .center
+        )
+        KeelTypography.drawSingleLine(
+            key.dayOfMonth,
+            in: CGRect(x: r.minX + 2, y: r.minY + 16.5, width: r.width - 4, height: 16.0),
+            font: Self.dayFont,
+            color: dayInk,
+            alignment: .center
+        )
+    }
+
+    private func drawFocusRingOverlay() {
+        guard showsRing, window?.firstResponder === self else { return }
+        let rects = dayCellRects()
+        guard rects.indices.contains(focusedIndex) else { return }
+        KeelDrawing.drawFocusRing(rects[focusedIndex], radius: Self.dayCornerRadius, color: theme.focusRing)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -714,30 +898,6 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
             color: theme.glassInk,
             alignment: .left
         )
-
-        let rects = dayCellRects()
-        for (idx, item) in dates.enumerated() where idx < rects.count {
-            let r = rects[idx]
-            let fill = item.isSelected ? theme.tint : theme.controlFill
-            let ink = item.isSelected ? theme.onTint : theme.glassInk
-
-            KeelDrawing.fillRoundedRect(r, radius: 5, color: fill)
-            if hovered == idx {
-                KeelDrawing.fillRoundedRect(r, radius: 5, color: theme.hoverOverlay)
-            }
-            if showsRing, window?.firstResponder === self, focusedIndex == idx {
-                KeelDrawing.drawFocusRing(r, radius: 5, color: theme.focusRing)
-            }
-            for (text, y, height) in [(item.weekday, 3.5, 13.0), (item.dayOfMonth, 16.5, 16.0)] {
-                KeelTypography.drawSingleLine(
-                    text,
-                    in: CGRect(x: r.minX + 2, y: r.minY + y, width: r.width - 4, height: height),
-                    font: Self.dayFont,
-                    color: ink,
-                    alignment: .center
-                )
-            }
-        }
 
         KeelTypography.drawWrapped(
             footnoteText,

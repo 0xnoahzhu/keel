@@ -271,13 +271,13 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
 
     private(set) var token: AlertNumberToken?
     let input = AlertInputField()
-    let stepper: NSStepper
+    let stepper: AlertNumberStepper
 
     private static var font: NSFont { KeelTypography.systemFont(ofSize: 14, weight: .semibold) }
     private static var suffixFont: NSFont { KeelTypography.systemFont(ofSize: 15, weight: .semibold) }
 
     override init(theme: KeelTheme) {
-        stepper = AlertNumberStepper()
+        stepper = AlertNumberStepper(theme: theme)
         super.init(theme: theme)
         input.font = Self.font
         input.alignment = .right
@@ -287,29 +287,15 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
             self?.needsDisplay = true
         }
         input.onAccessibilityStep = { [weak self] in self?.onStep?($0, false) }
-        stepper.controlSize = .small
-        stepper.minValue = -1_000_000
-        stepper.maxValue = 1_000_000
-        stepper.increment = 1
-        stepper.integerValue = 0
-        stepper.valueWraps = false
-        stepper.autorepeat = true
-        stepper.refusesFirstResponder = true
-        stepper.target = self
-        stepper.action = #selector(stepperChanged(_:))
+        stepper.onStep = { [weak self] direction, tenSteps in
+            self?.onStep?(direction, tenSteps)
+        }
         [input, stepper].forEach(addSubview)
-    }
-
-    @objc private func stepperChanged(_ sender: NSStepper) {
-        let delta = sender.integerValue
-        sender.integerValue = 0
-        guard delta != 0 else { return }
-        let tenSteps = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
-        onStep?(delta > 0 ? 1 : -1, tenSteps)
     }
 
     override var theme: KeelTheme {
         didSet {
+            stepper.theme = theme
             updateLook()
         }
     }
@@ -344,6 +330,7 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
 
     /// The field goes away; what its editor still says on leaving concerns nobody.
     func disconnect() {
+        stepper.stopRepeat()
         onType = nil
         onStep = nil
         onFocus = nil
@@ -370,8 +357,7 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     }
 
     private var stepperSize: CGSize {
-        let fit = stepper.fittingSize
-        return CGSize(width: ceil(fit.width), height: min(effectiveBoxHeight, ceil(fit.height)))
+        CGSize(width: AlertNumberStepper.width, height: effectiveBoxHeight)
     }
 
     override var intrinsicContentSize: NSSize {
@@ -382,6 +368,8 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
     private var box: CGRect {
         CGRect(x: 0, y: (bounds.height - effectiveBoxHeight) * 0.5, width: boxWidth, height: effectiveBoxHeight)
     }
+
+    override func accessibilityChildren() -> [Any]? { [input] }
 
     override func layout() {
         super.layout()
@@ -483,11 +471,196 @@ final class AlertInputField: NSTextField {
     }
 }
 
-/// System stepper beside a number in the alert sentence; VoiceOver steps the field itself.
+/// Vertical glass capsule with up and down arrows and a hairline between them (`A143`); VoiceOver steps the field itself.
 @MainActor
-private final class AlertNumberStepper: NSStepper {
+final class AlertNumberStepper: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
+    static let width: CGFloat = 20
+
+    enum Half: Equatable {
+        case up
+        case down
+
+        var direction: Int { self == .up ? 1 : -1 }
+    }
+
+    let glassBody: KeelGlassBody
+    var theme: KeelTheme {
+        didSet {
+            guard theme != oldValue else { return }
+            glassBody.theme = theme
+            glassBody.needsDisplay = true
+        }
+    }
+
+    var onStep: ((_ direction: Int, _ tenSteps: Bool) -> Void)?
+
+    private var hoveredHalf: Half? {
+        didSet { if hoveredHalf != oldValue { glassBody.needsDisplay = true } }
+    }
+    private var pressedHalf: Half? {
+        didSet { if pressedHalf != oldValue { glassBody.needsDisplay = true } }
+    }
+    private var pressedShift = false
+    private var repeatTask: Task<Void, Never>?
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+        super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        glassBody.onDraw = { [weak self] rect in self?.drawContent(in: rect) }
+        addSubview(glassBody)
+        setAccessibilityElement(false)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            self.stopRepeat()
+            self.pressedHalf = nil
+            if clearHover { self.hoveredHalf = nil }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
     override func isAccessibilityElement() -> Bool { false }
     override func accessibilityChildren() -> [Any]? { [] }
+
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        (superview as? AlertNumberTokenView)?.input
+    }
+
+    func step(_ direction: Int, tenSteps: Bool = false) {
+        onStep?(direction, tenSteps)
+    }
+
+    func stopRepeat() {
+        repeatTask?.cancel()
+        repeatTask = nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            stopRepeat()
+            pressedHalf = nil
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if glassBody.frame != bounds { glassBody.frame = bounds }
+    }
+
+    override func layout() {
+        super.layout()
+        if glassBody.frame != bounds { glassBody.frame = bounds }
+    }
+
+    private func halfRects(in rect: CGRect) -> (up: CGRect, down: CGRect) {
+        let mid = (rect.height * 0.5).rounded()
+        return (
+            CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: mid),
+            CGRect(x: rect.minX, y: rect.minY + mid, width: rect.width, height: max(0, rect.height - mid))
+        )
+    }
+
+    private func half(at point: CGPoint) -> Half? {
+        guard bounds.contains(point) else { return nil }
+        return point.y < (bounds.height * 0.5).rounded() ? .up : .down
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        hoveredHalf = half(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hoveredHalf = nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let target = half(at: convert(event.locationInWindow, from: nil)) else { return }
+        hoveredHalf = target
+        pressedHalf = target
+        pressedShift = event.modifierFlags.contains(.shift)
+        onStep?(target.direction, pressedShift)
+        startRepeat(for: target)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard pressedHalf != nil else { return }
+        let current = half(at: convert(event.locationInWindow, from: nil))
+        hoveredHalf = (current == pressedHalf) ? current : nil
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        stopRepeat()
+        pressedHalf = nil
+        hoveredHalf = half(at: convert(event.locationInWindow, from: nil))
+    }
+
+    private func startRepeat(for target: Half) {
+        stopRepeat()
+        repeatTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(380))
+            while !Task.isCancelled {
+                guard let self, self.pressedHalf == target else { return }
+                if self.hoveredHalf == target, !self.isHiddenOrHasHiddenAncestor, self.window != nil {
+                    let tenSteps = self.pressedShift || NSEvent.modifierFlags.contains(.shift)
+                    self.onStep?(target.direction, tenSteps)
+                }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        }
+    }
+
+    private func drawContent(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = min(rect.width, rect.height) * 0.5
+        let halves = halfRects(in: rect)
+
+        if !theme.isWindowInactive {
+            let activeHalf = pressedHalf ?? hoveredHalf
+            if let activeHalf, (pressedHalf == nil || hoveredHalf == activeHalf) {
+                let isPressedNow = pressedHalf == activeHalf && hoveredHalf == activeHalf
+                let glow = (isPressedNow && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+                let clipRect = activeHalf == .up ? halves.up : halves.down
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+                NSBezierPath(rect: clipRect).addClip()
+                glow.setFill()
+                clipRect.fill()
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+
+        let dividerY = halves.up.maxY - 0.5
+        theme.glassDivider.setFill()
+        CGRect(x: rect.minX + 3, y: dividerY, width: max(0, rect.width - 6), height: 1).fill()
+
+        let ink = theme.glassInk
+        KeelDrawing.drawChevron(direction: .up, in: halves.up.insetBy(dx: 3, dy: 1), lineWidth: 1.35, color: ink)
+        KeelDrawing.drawChevron(direction: .down, in: halves.down.insetBy(dx: 3, dy: 1), lineWidth: 1.35, color: ink)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Content draws on `glassBody`.
+    }
 }
 
 // MARK: - Repeat
@@ -533,8 +706,10 @@ final class AlertRepeatRulesView: AlertsSurfaceView {
 
 @MainActor
 final class AlertRepeatButtonView: AlertsSurfaceView {
+    let glassBody: KeelGlassBody
     var onPress: ((AlertRepeatRule) -> Void)?
-    private var isHovered = false { didSet { needsDisplay = true } }
+    private var isHovered = false { didSet { if isHovered != oldValue { glassBody.needsDisplay = true } } }
+    private var isPressed = false { didSet { if isPressed != oldValue { glassBody.needsDisplay = true } } }
 
     var item: AlertRepeatButton? {
         didSet {
@@ -543,14 +718,44 @@ final class AlertRepeatButtonView: AlertsSurfaceView {
             setAccessibilityValue(item.isSelected ? 1 : 0)
             toolTip = "\(item.hint) (\(item.keyDigit))"
             setAccessibilityHelp(item.hint)
-            needsDisplay = true
+            syncGlassBody()
+        }
+    }
+
+    override var theme: KeelTheme {
+        didSet {
+            guard theme != oldValue else { return }
+            syncGlassBody()
         }
     }
 
     override init(theme: KeelTheme) {
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(theme: theme)
+        wantsLayer = true
+        clipsToBounds = false
+        glassBody.onDraw = { [weak self] rect in self?.drawContent(in: rect) }
+        addSubview(glassBody)
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            self.isPressed = false
+            if clearHover { self.isHovered = false }
+        }
+        syncGlassBody()
+    }
+
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if glassBody.frame != bounds { glassBody.frame = bounds }
+    }
+
+    override func layout() {
+        super.layout()
+        if glassBody.frame != bounds { glassBody.frame = bounds }
     }
 
     func press() {
@@ -574,34 +779,82 @@ final class AlertRepeatButtonView: AlertsSurfaceView {
 
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
-    override func mouseDown(with event: NSEvent) { press() }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let item else { return }
-        KeelDrawing.fillRoundedRect(bounds, radius: 8, color: item.isSelected ? theme.tint : theme.controlFill)
-        if isHovered {
-            KeelDrawing.fillRoundedRect(bounds, radius: 8, color: theme.hoverOverlay)
+    override func mouseDown(with event: NSEvent) {
+        isHovered = true
+        isPressed = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isPressed else { return }
+        isHovered = bounds.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isHovered = inside
+        if wasPressed, inside, !isHiddenOrHasHiddenAncestor {
+            press()
         }
-        KeelDrawing.strokeEdgeIfAsked(bounds, radius: 8, theme: theme)
-        let ink = item.isSelected ? theme.onTint : theme.text
+    }
+
+    private func syncGlassBody() {
+        let selected = item?.isSelected ?? false
+        glassBody.theme = theme
+        glassBody.isUsable = true
+        if selected {
+            glassBody.isFlat = theme.isWindowInactive
+            glassBody.tint = theme.isWindowInactive ? nil : theme.tint
+            glassBody.plainFill = theme.isWindowInactive ? theme.tint : nil
+        } else {
+            glassBody.isFlat = false
+            glassBody.tint = nil
+            glassBody.plainFill = nil
+        }
+        glassBody.needsDisplay = true
+    }
+
+    private func drawContent(in rect: CGRect) {
+        guard let item, rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        if !theme.isWindowInactive, isHovered || isPressed {
+            let glow: NSColor
+            if item.isSelected {
+                glow = (isPressed && isHovered) ? theme.glassPressOnTint : theme.glassGlowOnTint
+            } else {
+                glow = (isPressed && isHovered && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+            }
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+        }
+        let titleInk = item.isSelected ? theme.onTint : theme.glassInk
+        let countInk = item.isSelected
+            ? (theme.isWindowInactive ? theme.onTint : theme.onTint.withAlphaComponent(0.92))
+            : theme.glassSecondaryInk
         let titleHeight: CGFloat = 17
         let countHeight: CGFloat = item.countText == nil ? 0 : 14
-        let top = ((bounds.height - titleHeight - countHeight) * 0.5).rounded()
+        let top = ((rect.height - titleHeight - countHeight) * 0.5).rounded()
+        let textInsetX: CGFloat = 14
         KeelTypography.drawSingleLine(
             item.title,
-            in: CGRect(x: 6, y: top, width: bounds.width - 12, height: titleHeight),
+            in: CGRect(x: textInsetX, y: top, width: max(0, rect.width - textInsetX * 2), height: titleHeight),
             font: KeelTypography.systemFont(ofSize: 13, weight: .semibold),
-            color: ink,
+            color: titleInk,
             alignment: .center
         )
         if let countText = item.countText {
             KeelTypography.drawSingleLine(
                 countText,
-                in: CGRect(x: 6, y: top + titleHeight, width: bounds.width - 12, height: countHeight),
+                in: CGRect(x: textInsetX, y: top + titleHeight, width: max(0, rect.width - textInsetX * 2), height: countHeight),
                 font: KeelTypography.systemFont(ofSize: 11),
-                color: ink.withAlphaComponent(0.8),
+                color: countInk,
                 alignment: .center
             )
         }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Content draws on `glassBody`.
     }
 }

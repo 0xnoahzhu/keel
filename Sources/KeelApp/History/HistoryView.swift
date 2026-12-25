@@ -536,24 +536,32 @@ final class HistoryView: KeelGroundView, KeelThemeable {
     }
 }
 
-/// `"Jul 7 – Aug 4, 2026"` with a cross: the days marked in the curve.
+/// `"Jul 7 – Aug 4, 2026"` with a cross: the days marked in the curve (`A143`: single capsule `KeelGlassBody`).
 @MainActor
-final class HistoryMarkChip: KeelFlippedView, KeelThemeable {
+final class HistoryMarkChip: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
+            glassBody.theme = theme
             button.theme = theme
-            needsDisplay = true
+            glassBody.needsDisplay = true
         }
     }
     var onRemove: (() -> Void)?
-    let button: KeelIconButton
+    let glassBody: KeelGlassBody
+    let button: HistoryMarkChipCloseButton
     private(set) var text = ""
 
     init(theme: KeelTheme) {
         self.theme = theme
-        button = KeelIconButton(symbolName: "xmark", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+        button = HistoryMarkChipCloseButton(theme: theme)
         super.init(frame: .zero)
-        addSubview(button)
+        wantsLayer = true
+        clipsToBounds = false
+        glassBody.onDraw = { [weak self] rect in self?.drawContent(in: rect) }
+        addSubview(glassBody)
+        glassBody.contentView.addSubview(button)
         button.onAction = { [weak self] in self?.onRemove?() }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -564,12 +572,26 @@ final class HistoryMarkChip: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    override func accessibilityChildren() -> [Any]? { [button] }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? HistoryMarkChip)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        button.keelAccessibilityScreenFrame().contains(screenPoint) ? button : self
+    }
+
     func show(_ next: String?, help: String) {
-        text = next ?? ""
-        setAccessibilityLabel(text)
+        let nextText = next ?? ""
+        if nextText != text {
+            text = nextText
+            setAccessibilityLabel(text)
+            glassBody.needsDisplay = true
+        }
         button.accessibilityTitle = help
         button.toolTip = help
-        needsDisplay = true
     }
 
     private var font: NSFont { KeelTypography.font(.callout, tabularDigits: true) }
@@ -578,15 +600,136 @@ final class HistoryMarkChip: KeelFlippedView, KeelThemeable {
         NSSize(width: ceil(KeelTypography.measureSingleLine(text, font: font).width) + 33, height: KeelTypography.lineHeight(22))
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutParts()
+    }
+
     override func layout() {
         super.layout()
-        button.frame = CGRect(x: bounds.maxX - 21, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        layoutParts()
+    }
+
+    private func layoutParts() {
+        if glassBody.frame != bounds { glassBody.frame = bounds }
+        let nextButton = CGRect(x: bounds.maxX - 21, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        if button.frame != nextButton { button.frame = nextButton }
+    }
+
+    private func drawContent(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        KeelTypography.drawSingleLine(
+            text, in: CGRect(x: 9, y: 0, width: max(0, rect.width - 31), height: rect.height), font: font, color: theme.glassInk, alignment: .left
+        )
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.fillRoundedRect(bounds, radius: bounds.height / 2, color: theme.controlFill)
-        KeelTypography.drawSingleLine(
-            text, in: CGRect(x: 9, y: 0, width: bounds.width - 31, height: bounds.height), font: font, color: theme.text, alignment: .left
-        )
+        // Content draws on `glassBody`.
+    }
+}
+
+/// Plain close `×` seated inside `HistoryMarkChip`'s single `KeelGlassBody` so there is never glass inside glass.
+@MainActor
+final class HistoryMarkChipCloseButton: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme {
+        didSet { needsDisplay = true }
+    }
+
+    var accessibilityTitle: String = "" {
+        didSet { setAccessibilityLabel(accessibilityTitle) }
+    }
+
+    var onAction: (() -> Void)?
+
+    private var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
+    private var isPressed = false { didSet { if isPressed != oldValue { needsDisplay = true } } }
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            self.isPressed = false
+            if clearHover { self.isHovered = false }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override var acceptsFirstResponder: Bool { !isBeingClicked }
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { needsDisplay = true }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { needsDisplay = true }
+        return ok
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
+    override func mouseDown(with event: NSEvent) {
+        isHovered = true
+        isPressed = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isPressed else { return }
+        isHovered = bounds.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isHovered = inside
+        if wasPressed, inside, !isHiddenOrHasHiddenAncestor {
+            onAction?()
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if [49, 36, 76].contains(event.keyCode) {
+            if !event.isARepeat { onAction?() }
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onAction?()
+        return true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = min(bounds.width, bounds.height) * 0.5
+        if !theme.isWindowInactive, isHovered || isPressed {
+            let fill = (isPressed && isHovered) ? theme.glassPress : theme.glassHover
+            KeelDrawing.fillRoundedRect(bounds, radius: radius, color: fill)
+        }
+        KeelDrawing.drawCross(in: bounds.insetBy(dx: 4, dy: 4), radius: 3.1, lineWidth: 1.1, color: theme.glassInk)
+        if window?.firstResponder === self {
+            KeelDrawing.drawFocusRing(bounds, radius: radius, color: theme.focusRing)
+        }
     }
 }

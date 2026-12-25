@@ -10,7 +10,7 @@ public typealias WatchlistPaneView = ListPaneView
 /// Shared Watchlist view displayed in the `264 pt` Liquid Glass sidebar (`212...340 pt`) and, when the sidebar is hidden,
 /// in the `300 pt` leading column of the `Trade` page (`ANSWERS.md`, `PLAN.md` A01 & A03, `watchlist.html`, `watchlist.css`, `watchlist.js`).
 @MainActor
-public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
+public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAccessibilityHitContainer {
     public var keyStop: KeelKeyStop { .itselfAndContents }
 
     public enum SortColumn: String, Sendable, Hashable, CaseIterable {
@@ -60,6 +60,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             if isEmbeddedInSidebar != oldValue {
                 rowsView.isEmbeddedInSidebar = isEmbeddedInSidebar
                 for btn in headerButtons { btn.isEmbeddedInSidebar = isEmbeddedInSidebar }
+                syncTitleGlassBody()
                 needsDisplay = true
             }
         }
@@ -76,6 +77,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             heldOrderPill.theme = theme
             stateLine.theme = theme
             for btn in headerButtons { btn.theme = theme }
+            syncTitleGlassBody()
             needsLayout = true
             needsDisplay = true
         }
@@ -98,6 +100,17 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     private let plusButton: KeelIconButton
     /// Shows the symbols of this list as tiles in the place of the chart, and the chart again.
     let tilesButton: KeelIconButton
+    let titleGlassBody: KeelGlassBody
+    private struct TitleGlassState: Equatable {
+        let isShown: Bool
+        let frame: CGRect
+        let displayName: String
+        let isPickerOpen: Bool
+        let isHovered: Bool
+        let isEmbeddedInSidebar: Bool
+        let theme: KeelTheme
+    }
+    private var titleGlassState: TitleGlassState?
     private var titleRenameField: KeelTextField?
     private var activeRenameListId: String?
     private var addSymbolField: KeelTextField?
@@ -173,10 +186,14 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             sizeStyle: .compact20,
             theme: theme
         )
+        self.titleGlassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         self.rowsView = ListRowsContentView(theme: theme)
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
+
+        titleGlassBody.onDraw = { [weak self] rect in self?.drawTitleGlassContent(in: rect) }
+        addSubview(titleGlassBody)
 
         plusButton.onAction = { [weak self] in
             self?.handlePlusButtonPressed()
@@ -312,7 +329,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
     /// The name of the list is drawn, and opens the lists.
     override public func accessibilityChildren() -> [Any]? {
-        let children = super.accessibilityChildren() ?? []
+        let children = (super.accessibilityChildren() ?? []).filter { !($0 is KeelGlassBody) }
         guard titleRenameField == nil, addSymbolField == nil else { return children }
         let title = PageAccessibilityElement.make(
             label: activeList.localizedDisplayName(using: store.localizer),
@@ -322,6 +339,23 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         )
         title.setAccessibilityRole(.popUpButton)
         return [title] + children
+    }
+
+    override public func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? ListPaneView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    public func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        guard titleRenameField == nil, addSymbolField == nil else { return nil }
+        let title = PageAccessibilityElement.make(
+            label: activeList.localizedDisplayName(using: store.localizer),
+            rect: titleButtonRect,
+            in: self,
+            onPress: { [weak self] in self?.togglePicker() }
+        )
+        title.setAccessibilityRole(.popUpButton)
+        return title.accessibilityFrame().contains(screenPoint) ? title : nil
     }
 
     /// `184.44, +6.05, +3.39%, held`: what the row shows beside its symbol.
@@ -685,6 +719,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
 
         setAccessibilityLabel(listDisplayName)
         rowsView.setAccessibilityLabel(listDisplayName)
+        syncTitleGlassBody()
         needsLayout = true
         needsDisplay = true
     }
@@ -1311,7 +1346,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         let nameW = KeelTypography.measureSingleLine(listName, font: font).width
         let ibExtra: CGFloat = activeList.isScanner ? 4 + Self.ibTagSize.width : 0
         let maxW = max(64, buttonsMinX - 2 - 8 - ibExtra)
-        return CGRect(x: 8, y: 7, width: min(maxW, nameW + 30), height: 26)
+        return CGRect(x: 8, y: 7, width: min(maxW, ceil(nameW) + 34), height: 26)
     }
 
     private var ibTagRect: CGRect {
@@ -1373,6 +1408,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
         super.layout()
         plusButton.frame = CGRect(x: bounds.width - 27, y: 10, width: 20, height: 20)
         tilesButton.frame = CGRect(x: bounds.width - 49, y: 10, width: 20, height: 20)
+        syncTitleGlassBody()
         heldOrderPill.isHidden = !isHoldingOrderOverlayVisible
         heldOrderPill.text = store.localizer.string("watchlist.orderHeldOverlay")
         heldOrderPill.frame = CGRect(x: 10, y: max(60, bounds.height - 27), width: max(0, bounds.width - 20), height: 21)
@@ -1455,7 +1491,58 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
     private func pointAtTitle(_ isPointedAt: Bool) {
         guard isPointedAt != isTitlePointedAt else { return }
         isTitlePointedAt = isPointedAt
-        setNeedsDisplay(titleButtonRect)
+        syncTitleGlassBody()
+    }
+
+    private func syncTitleGlassBody() {
+        let isShown = (titleRenameField == nil && addSymbolField == nil) && bounds.width > 0
+        let rect = isShown ? titleButtonRect : .zero
+        let name = activeList.localizedDisplayName(using: store.localizer)
+        let isOpen = store.overlays.popover?.id == WatchlistPickerPopoverViewModel.popoverId
+        let next = TitleGlassState(
+            isShown: isShown,
+            frame: rect,
+            displayName: name,
+            isPickerOpen: isOpen,
+            isHovered: isTitlePointedAt,
+            isEmbeddedInSidebar: isEmbeddedInSidebar,
+            theme: theme
+        )
+        guard next != titleGlassState else { return }
+        let prev = titleGlassState
+        titleGlassState = next
+
+        titleGlassBody.isHidden = !isShown
+        guard isShown else { return }
+        if prev?.frame != rect || titleGlassBody.frame != rect {
+            titleGlassBody.frame = rect
+        }
+        let faceChanged = prev == nil
+            || prev?.isShown != true
+            || prev?.displayName != name
+            || prev?.isPickerOpen != isOpen
+            || prev?.isHovered != isTitlePointedAt
+            || prev?.isEmbeddedInSidebar != isEmbeddedInSidebar
+            || prev?.theme != theme
+        if faceChanged {
+            titleGlassBody.theme = theme
+            titleGlassBody.needsDisplay = true
+        }
+    }
+
+    private func drawTitleGlassContent(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0, let state = titleGlassState, state.isShown else { return }
+        let radius = rect.height * 0.5
+        if state.isPickerOpen {
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: state.theme.glassSelectedPill)
+        } else if state.isHovered, !state.theme.isWindowInactive {
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: state.theme.glassGlow)
+        }
+        let titleFont = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
+        let nameRect = CGRect(x: rect.minX + 10, y: rect.minY, width: max(0, rect.width - 32), height: rect.height)
+        KeelTypography.drawSingleLine(state.displayName, in: nameRect, font: titleFont, color: state.theme.glassInk, alignment: .left)
+        let chevRect = CGRect(x: nameRect.maxX + 2, y: rect.midY - 6.5, width: 13, height: 13)
+        KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1, color: state.theme.glassSecondaryInk)
     }
 
     override public func mouseEntered(with event: NSEvent) {
@@ -1546,26 +1633,11 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping {
             CGRect(x: bounds.maxX - 0.5, y: 0, width: 0.5, height: bounds.height).fill()
         }
 
-        let primaryInk = isEmbeddedInSidebar ? theme.glassInk : theme.text
-        let secondaryInk = isEmbeddedInSidebar ? theme.glassLabel : theme.muted
         let list = activeList
         let loc = store.localizer
 
-        // 1. Title pull-down (`Mine ⌄` + optional `IB` tag) when neither renaming nor adding
-        let listDisplayName = list.localizedDisplayName(using: loc)
+        // 1. Title pull-down draws on `titleGlassBody`; optional `IB` tag stays beside it.
         if titleRenameField == nil && addSymbolField == nil {
-            let titleFont = KeelTypography.systemFont(ofSize: 14, weight: .bold, tabularDigits: false)
-            let titleBtn = titleButtonRect
-            if store.overlays.popover?.id == WatchlistPickerPopoverViewModel.popoverId {
-                KeelDrawing.fillRoundedRect(titleBtn, radius: 6, color: theme.pressOverlay)
-            } else if isTitlePointedAt {
-                KeelDrawing.fillRoundedRect(titleBtn, radius: 6, color: theme.hoverOverlay)
-            }
-            let nameRect = CGRect(x: titleBtn.minX + 7, y: titleBtn.minY, width: titleBtn.width - 30, height: titleBtn.height)
-            KeelTypography.drawSingleLine(listDisplayName, in: nameRect, font: titleFont, color: primaryInk, alignment: .left)
-            let chevRect = CGRect(x: nameRect.maxX + 3, y: titleBtn.midY - 6.5, width: 13, height: 13)
-            KeelDrawing.drawChevron(direction: .down, in: chevRect, lineWidth: 1, color: secondaryInk)
-
             if list.isScanner { KeelTagView.draw(model: Self.ibTag, in: ibTagRect, theme: theme) }
         }
 

@@ -795,6 +795,7 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
     public let glassBody: KeelGlassBody
     private let focusOverlay = LockFocusOverlayView()
     private var isHovered = false
+    private var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
 
     private static let focusPad: CGFloat = 6
@@ -810,9 +811,11 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.popUpButton)
         KeelPressEnd.watch(self) { [weak self] clearHover in
-            guard let self, clearHover, self.isHovered else { return }
-            self.isHovered = false
-            self.needsDisplay = true
+            guard let self else { return }
+            let changed = self.isPressed || (clearHover && self.isHovered)
+            self.isPressed = false
+            if clearHover { self.isHovered = false }
+            if changed { self.needsDisplay = true }
         }
     }
 
@@ -861,7 +864,16 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
     }
 
     override public func mouseDown(with event: NSEvent) {
+        isPressed = true
+        needsDisplay = true
         onPress?()
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        if isPressed {
+            isPressed = false
+            needsDisplay = true
+        }
     }
 
     override public func accessibilityPerformPress() -> Bool {
@@ -871,8 +883,11 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
 
     private func drawContent(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
-        if isHovered, !theme.isWindowInactive {
-            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
+        if isMenuOpen {
+            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassSelectedPill)
+        } else if !theme.isWindowInactive, isHovered || isPressed {
+            let glow = (isPressed && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
         }
 
         let symFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
@@ -938,6 +953,8 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     public var isEnabled: Bool = true {
         didSet {
             glassBody.isUsable = isEnabled
+            glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+            if !isEnabled { isPressed = false }
             needsLayout = true
             needsDisplay = true
             onLookChanged?()
@@ -954,6 +971,7 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             glassBody.theme = theme
+            glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
             needsLayout = true
             needsDisplay = true
             onLookChanged?()
@@ -963,6 +981,7 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     public var onPress: (() -> Void)?
 
     private(set) var isHovered = false
+    private(set) var isPressed = false
     private var trackingAreaRef: NSTrackingArea?
 
     private static let focusPad: CGFloat = 6
@@ -979,10 +998,14 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         KeelPressEnd.watch(self) { [weak self] clearHover in
-            guard let self, clearHover, self.isHovered else { return }
-            self.isHovered = false
-            self.needsDisplay = true
-            self.onLookChanged?()
+            guard let self else { return }
+            let changed = self.isPressed || (clearHover && self.isHovered)
+            self.isPressed = false
+            if clearHover { self.isHovered = false }
+            if changed {
+                self.needsDisplay = true
+                self.onLookChanged?()
+            }
         }
     }
 
@@ -1046,7 +1069,18 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled, event.timestamp >= refusesClicksBefore else { return }
+        isPressed = true
+        needsDisplay = true
+        onLookChanged?()
         onPress?()
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        if isPressed {
+            isPressed = false
+            needsDisplay = true
+            onLookChanged?()
+        }
     }
 
     override public func accessibilityPerformPress() -> Bool {
@@ -1056,8 +1090,9 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
     }
 
     private func drawOwnHover(in rect: CGRect) {
-        guard hasOwnGround, isHovered, isEnabled, !theme.isWindowInactive else { return }
-        KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
+        guard hasOwnGround, (isHovered || isPressed), isEnabled, !theme.isWindowInactive else { return }
+        let glow = (isPressed && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+        KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
     }
 
     private func drawOwnFocus(in rect: CGRect) {
@@ -1244,10 +1279,14 @@ final class LockUnlockGroundView: KeelFlippedView, KeelThemeable, KeelAccessibil
     }
 
     override func mouseDown(with event: NSEvent) { button.mouseDown(with: event) }
+    override func mouseUp(with event: NSEvent) { button.mouseUp(with: event) }
 
     private func drawHover(in rect: CGRect) {
-        guard (isHovered || button.isHovered), button.isEnabled, !theme.isWindowInactive else { return }
-        KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
+        let hovered = isHovered || button.isHovered
+        let pressed = button.isPressed
+        guard (hovered || pressed), button.isEnabled, !theme.isWindowInactive else { return }
+        let glow = (pressed && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+        KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
     }
 
     private func drawFocus(in rect: CGRect) {

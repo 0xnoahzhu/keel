@@ -1671,22 +1671,93 @@ private final class OrderFieldEmbeddedInput: NSTextField {
     }
 }
 
-/// `−` or `+` beside a field. It answers the pointer as every button does.
+/// One capsule of glass (`42 × 20`) with `−` and `+` halves and a hairline between them (`A143`, `design/docs/LIQUID-GLASS-RULES.md`, section 0).
+/// Both halves keep repeating while held.
 @MainActor
-private final class OrderStepButton: KeelFlippedView, KeelThemeable {
-    static let side: CGFloat = 20
-    let glyph: String
-    var theme: KeelTheme { didSet { needsDisplay = true } }
-    var isEnabled = true { didSet { needsDisplay = true } }
-    var onPress: ((_ isLarge: Bool) -> Void)?
-    private var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
-    private var isPressed = false { didSet { if isPressed != oldValue { needsDisplay = true } } }
+final class OrderStepCapsuleView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
+    static let height: CGFloat = 20
+    static let width: CGFloat = 42
+
+    enum Half: Equatable {
+        case minus
+        case plus
+
+        var direction: Int { self == .plus ? 1 : -1 }
+    }
+
+    let glassBody: KeelGlassBody
+
+    var theme: KeelTheme {
+        didSet {
+            guard theme != oldValue else { return }
+            syncGlassBody()
+        }
+    }
+
+    var isEnabled = true {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            if !isEnabled {
+                stopRepeat()
+                pressedHalf = nil
+                hoveredHalf = nil
+            }
+            syncGlassBody()
+            updateToolTip()
+        }
+    }
+
+    var downTip = "" {
+        didSet { if downTip != oldValue { updateToolTip() } }
+    }
+
+    var upTip = "" {
+        didSet { if upTip != oldValue { updateToolTip() } }
+    }
+
+    var disabledTip: String? {
+        didSet { if disabledTip != oldValue { updateToolTip() } }
+    }
+
+    var onStep: ((_ direction: Int, _ isLarge: Bool) -> Void)?
+
+    private var hoveredHalf: Half? {
+        didSet {
+            if hoveredHalf != oldValue {
+                glassBody.needsDisplay = true
+                updateToolTip()
+            }
+        }
+    }
+
+    private var pressedHalf: Half? {
+        didSet {
+            if pressedHalf != oldValue {
+                glassBody.needsDisplay = true
+            }
+        }
+    }
+
+    private var pressedShift = false
+    private var repeatTask: Task<Void, Never>?
     private var pointerArea: NSTrackingArea?
 
-    init(glyph: String, theme: KeelTheme) {
-        self.glyph = glyph
+    init(theme: KeelTheme) {
         self.theme = theme
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        glassBody.onDraw = { [weak self] rect in self?.drawContent(in: rect) }
+        addSubview(glassBody)
+        setAccessibilityElement(false)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            self.stopRepeat()
+            self.pressedHalf = nil
+            if clearHover { self.hoveredHalf = nil }
+        }
+        syncGlassBody()
     }
 
     @available(*, unavailable)
@@ -1694,40 +1765,191 @@ private final class OrderStepButton: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    func stopRepeat() {
+        repeatTask?.cancel()
+        repeatTask = nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            stopRepeat()
+            pressedHalf = nil
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if glassBody.frame != bounds { glassBody.frame = bounds }
+    }
+
+    override func layout() {
+        super.layout()
+        if glassBody.frame != bounds { glassBody.frame = bounds }
+    }
+
+    private func halfRects(in rect: CGRect) -> (minus: CGRect, plus: CGRect) {
+        let mid = (rect.width * 0.5).rounded()
+        return (
+            CGRect(x: rect.minX, y: rect.minY, width: mid, height: rect.height),
+            CGRect(x: rect.minX + mid, y: rect.minY, width: max(0, rect.width - mid), height: rect.height)
+        )
+    }
+
+    private func half(at point: CGPoint) -> Half? {
+        guard bounds.contains(point) else { return nil }
+        return point.x < (bounds.width * 0.5).rounded() ? .minus : .plus
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        let halves = halfRects(in: bounds)
+        return [
+            KeelChoiceElement.make(
+                label: downTip,
+                role: .button,
+                rect: halves.minus,
+                in: self,
+                isSelected: nil,
+                isEnabled: isEnabled
+            ) { [weak self] in self?.onStep?(-1, false) },
+            KeelChoiceElement.make(
+                label: upTip,
+                role: .button,
+                rect: halves.plus,
+                in: self,
+                isSelected: nil,
+                isEnabled: isEnabled
+            ) { [weak self] in self?.onStep?(1, false) }
+        ]
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? OrderStepCapsuleView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        guard let kids = accessibilityChildren() else { return nil }
+        for kid in kids.reversed() {
+            if let el = kid as? NSAccessibilityElement, el.accessibilityFrame().contains(screenPoint) { return el }
+        }
+        return nil
+    }
+
+    private func updateToolTip() {
+        if let disabledTip, !isEnabled {
+            toolTip = disabledTip
+            return
+        }
+        switch hoveredHalf {
+        case .minus: toolTip = disabledTip ?? downTip
+        case .plus: toolTip = disabledTip ?? upTip
+        case nil: toolTip = disabledTip
+        }
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let pointerArea { removeTrackingArea(pointerArea) }
-        let area = KeelTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        let area = KeelTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(area)
         pointerArea = area
     }
 
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
-
-    override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
-        isPressed = true
-        onPress?(event.modifierFlags.contains(.shift))
+    override func mouseMoved(with event: NSEvent) {
+        hoveredHalf = half(at: convert(event.locationInWindow, from: nil))
     }
 
-    override func mouseUp(with event: NSEvent) { isPressed = false }
+    override func mouseExited(with event: NSEvent) {
+        hoveredHalf = nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, let target = half(at: convert(event.locationInWindow, from: nil)) else { return }
+        hoveredHalf = target
+        pressedHalf = target
+        pressedShift = event.modifierFlags.contains(.shift)
+        onStep?(target.direction, pressedShift)
+        startRepeat(for: target)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard pressedHalf != nil else { return }
+        let current = half(at: convert(event.locationInWindow, from: nil))
+        hoveredHalf = (current == pressedHalf) ? current : nil
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        stopRepeat()
+        pressedHalf = nil
+        hoveredHalf = half(at: convert(event.locationInWindow, from: nil))
+    }
+
+    private func startRepeat(for target: Half) {
+        stopRepeat()
+        repeatTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(380))
+            while !Task.isCancelled {
+                guard let self, self.isEnabled, self.pressedHalf == target else { return }
+                if self.hoveredHalf == target, !self.isHiddenOrHasHiddenAncestor, self.window != nil {
+                    let isLarge = self.pressedShift || NSEvent.modifierFlags.contains(.shift)
+                    self.onStep?(target.direction, isLarge)
+                }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        }
+    }
+
+    private func syncGlassBody() {
+        glassBody.theme = theme
+        glassBody.isUsable = isEnabled
+        glassBody.tint = nil
+        glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        glassBody.needsDisplay = true
+    }
+
+    private func drawContent(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        let halves = halfRects(in: rect)
+
+        if isEnabled, !theme.isWindowInactive {
+            let activeHalf = pressedHalf ?? hoveredHalf
+            if let activeHalf, (pressedHalf == nil || hoveredHalf == activeHalf) {
+                let isPressedNow = pressedHalf == activeHalf && hoveredHalf == activeHalf
+                let glow = (isPressedNow && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+                let clipRect = activeHalf == .minus ? halves.minus : halves.plus
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+                NSBezierPath(rect: clipRect).addClip()
+                glow.setFill()
+                clipRect.fill()
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+
+        // Hairline between the two halves.
+        let dividerX = halves.minus.maxX - 0.5
+        let dividerColor = isEnabled ? theme.glassDivider : theme.glassDivider.faded(by: 0.45)
+        dividerColor.setFill()
+        CGRect(x: dividerX, y: rect.minY + 3, width: 1, height: max(0, rect.height - 6)).fill()
+
+        let ink = isEnabled ? theme.glassInk : theme.faint.faded(by: 0.6)
+        KeelDrawing.drawStepSign(in: halves.minus, isPlus: false, color: ink)
+        KeelDrawing.drawStepSign(in: halves.plus, isPlus: true, color: ink)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
-        KeelDrawing.fillRoundedRect(bounds, radius: 5, color: isEnabled ? theme.controlFill : theme.controlSubtleFill)
-        if isEnabled, isPressed || isHovered {
-            KeelDrawing.fillRoundedRect(bounds, radius: 5, color: isPressed ? theme.pressOverlay : theme.hoverOverlay)
-        }
-        KeelDrawing.drawStepSign(in: bounds, isPlus: glyph == KeelFormat.plusSign, color: isEnabled ? theme.text : theme.faint)
+        // Content draws on `glassBody`.
     }
 }
 
-/// Right-aligned tabular text field of `96 × 24` and the two buttons that step it, bound directly to `OrderTicketField`.
+/// Right-aligned tabular text field of `96 × 24` and the glass `− | +` capsule beside it, bound directly to `OrderTicketField`.
 @MainActor
 private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelegate, KeelThemeable, LeavingView {
-    /// The box, 6 between, and two buttons that stand 2 apart.
+    /// The box, 6 between, and the `− | +` glass capsule (`42 pt`).
     static let usualWidth: CGFloat = 96 + buttonsWidth
-    private static let buttonsWidth: CGFloat = 6 + OrderStepButton.side * 2 + 2
+    private static let buttonsWidth: CGFloat = 6 + OrderStepCapsuleView.width
 
     let fieldId: OrderTicketField
     private var hasError = false { didSet { needsDisplay = true } }
@@ -1735,8 +1957,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         didSet {
             input.isEnabled = isEnabled
             input.isEditable = isEnabled
-            minus.isEnabled = isEnabled
-            plus.isEnabled = isEnabled
+            stepper.isEnabled = isEnabled
             updateInputStyle()
             needsDisplay = true
         }
@@ -1745,8 +1966,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     var theme: KeelTheme {
         didSet {
             updateInputStyle()
-            minus.theme = theme
-            plus.theme = theme
+            stepper.theme = theme
             needsDisplay = true
         }
     }
@@ -1758,8 +1978,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     var onStep: ((OrderTicketField, Int, Bool) -> Void)?
 
     fileprivate let input = OrderFieldEmbeddedInput()
-    private let minus: OrderStepButton
-    private let plus: OrderStepButton
+    let stepper: OrderStepCapsuleView
     /// How far the wheel was turned since the last step.
     private var turned: CGFloat = 0
 
@@ -1770,8 +1989,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     init(fieldId: OrderTicketField, theme: KeelTheme) {
         self.fieldId = fieldId
         self.theme = theme
-        minus = OrderStepButton(glyph: KeelFormat.minusSign, theme: theme)
-        plus = OrderStepButton(glyph: KeelFormat.plusSign, theme: theme)
+        stepper = OrderStepCapsuleView(theme: theme)
         super.init(frame: .zero)
 
         input.isBordered = false
@@ -1788,13 +2006,11 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
             self.needsDisplay = true
         }
         addSubview(input)
-        for (button, direction) in [(minus, -1), (plus, 1)] {
-            button.onPress = { [weak self] isLarge in
-                guard let self else { return }
-                onStep?(self.fieldId, direction, isLarge)
-            }
-            addSubview(button)
+        stepper.onStep = { [weak self] direction, isLarge in
+            guard let self else { return }
+            self.onStep?(self.fieldId, direction, isLarge)
         }
+        addSubview(stepper)
         updateInputStyle()
     }
 
@@ -1812,8 +2028,9 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         set(\.hasError, hasError)
         set(\.isEnabled, isEnabled)
         set(\.toolTip, disabledTooltip)
-        minus.set(\.toolTip, disabledTooltip ?? stepTips.down)
-        plus.set(\.toolTip, disabledTooltip ?? stepTips.up)
+        stepper.disabledTip = disabledTooltip
+        stepper.downTip = stepTips.down
+        stepper.upTip = stepTips.up
         input.set(\.placeholderString, placeholder)
         input.setSpokenName(accessibilityLabel)
         input.cell?.setAccessibilityLabel(accessibilityLabel)
@@ -1827,6 +2044,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     }
 
     func leave() {
+        stepper.stopRepeat()
         input.delegate = nil
         input.onFocusIn = nil
     }
@@ -1850,9 +2068,9 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         let box = boxRect
         // The text of a field stands 2 inside of it.
         input.frame = CGRect(x: box.minX + 5, y: 4, width: max(0, box.width - 10), height: max(14, box.height - 8))
-        let y = ((bounds.height - OrderStepButton.side) / 2).rounded()
-        minus.frame = CGRect(x: box.maxX + 6, y: y, width: OrderStepButton.side, height: OrderStepButton.side)
-        plus.frame = CGRect(x: minus.frame.maxX + 2, y: y, width: OrderStepButton.side, height: OrderStepButton.side)
+        let y = ((bounds.height - OrderStepCapsuleView.height) / 2).rounded()
+        let nextStepperFrame = CGRect(x: box.maxX + 6, y: y, width: OrderStepCapsuleView.width, height: OrderStepCapsuleView.height)
+        if stepper.frame != nextStepperFrame { stepper.frame = nextStepperFrame }
     }
 
     /// The wheel over the box steps the field that has the keyboard, with Shift by ten; over any other field it scrolls the form.
@@ -1905,20 +2123,44 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
 }
 
 @MainActor
-private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
-    private var title = "" { didSet { needsDisplay = true } }
-    private var isEnabled = true { didSet { needsDisplay = true } }
+final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
+    private var title = "" {
+        didSet {
+            if title != oldValue { glassBody.needsDisplay = true }
+        }
+    }
+    private var isEnabled = true {
+        didSet {
+            if isEnabled != oldValue {
+                if !isEnabled {
+                    isPressed = false
+                    isHovered = false
+                }
+                syncGlassBody()
+            }
+        }
+    }
 
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            if theme != oldValue { syncGlassBody() }
+        }
     }
 
     var onOpenMenu: ((_ byKey: Bool) -> Void)?
     var onTypeSelect: ((String, TimeInterval) -> Void)?
     var isTypingName: ((TimeInterval) -> Bool)?
 
-    private var isPressed = false { didSet { needsDisplay = true } }
-    private var isHovered = false
+    let glassBody: KeelGlassBody
+    private let focusOverlay = OrderFocusOverlayView()
+    private static let focusPad: CGFloat = 6
+
+    private var isPressed = false {
+        didSet { if isPressed != oldValue { glassBody.needsDisplay = true } }
+    }
+    private var isHovered = false {
+        didSet { if isHovered != oldValue { glassBody.needsDisplay = true } }
+    }
     private var trackingAreaRef: NSTrackingArea?
     private static let insets: CGFloat = 31
     static let smallestSize: CGFloat = 10
@@ -1944,9 +2186,22 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
 
     init(theme: KeelTheme) {
         self.theme = theme
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        glassBody.onDraw = { [weak self] rect in self?.drawContent(in: rect) }
+        focusOverlay.onDraw = { [weak self] rect in self?.drawFocus(in: rect) }
+        addSubview(glassBody)
+        addSubview(focusOverlay)
         setAccessibilityElement(true)
         setAccessibilityRole(.popUpButton)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            self.isPressed = false
+            if clearHover { self.isHovered = false }
+        }
+        syncGlassBody()
     }
 
     func show(title: String, accessibilityLabel: String, isEnabled: Bool, help: String) {
@@ -1962,11 +2217,49 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
     }
 
     override var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { focusOverlay.needsDisplay = true }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { focusOverlay.needsDisplay = true }
+        return ok
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutParts()
+    }
+
+    override func layout() {
+        super.layout()
+        layoutParts()
+    }
+
+    private func layoutParts() {
+        if glassBody.frame != bounds { glassBody.frame = bounds }
+        let focusFrame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
+        if focusOverlay.frame != focusFrame { focusOverlay.frame = focusFrame }
+    }
+
+    private func syncGlassBody() {
+        glassBody.theme = theme
+        glassBody.isUsable = isEnabled
+        glassBody.tint = nil
+        glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        glassBody.needsDisplay = true
+        focusOverlay.needsDisplay = true
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(
+        let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
@@ -1978,12 +2271,10 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
 
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
-        needsDisplay = true
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
-        needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -2025,34 +2316,60 @@ private final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
         return true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds
-        let radius = KeelControlSize.small.cornerRadius
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        if !isEnabled { NSGraphicsContext.current?.cgContext.setAlpha(0.4) }
-        KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill)
-        if isEnabled, isPressed || isHovered {
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: isPressed ? theme.pressOverlay : theme.hoverOverlay)
-        }
-        if window?.firstResponder === self && isEnabled {
-            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
+    private func drawContent(in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
+            let glow = (isPressed && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
         }
 
+        let ink = isEnabled ? theme.glassInk : theme.faint.faded(by: 0.6)
         KeelTypography.drawSingleLine(
             title,
-            in: CGRect(x: 7, y: 0, width: max(0, rect.width - Self.insets), height: rect.height),
+            in: CGRect(x: 9, y: 0, width: max(0, rect.width - Self.insets), height: rect.height),
             font: Self.font(for: title, width: rect.width),
-            color: theme.text,
+            color: ink,
             alignment: .left
         )
         KeelDrawing.drawChevron(
             direction: .upDown,
             in: CGRect(x: rect.width - 20, y: rect.midY - 8, width: 16, height: 16),
             lineWidth: 1.6,
-            color: theme.text
+            color: isEnabled ? theme.glassSecondaryInk : ink
         )
     }
+
+    private func drawFocus(in rect: CGRect) {
+        guard window?.firstResponder === self && isEnabled else { return }
+        let box = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
+        guard box.width > 0, box.height > 0 else { return }
+        KeelDrawing.drawFocusRing(box, radius: box.height * 0.5, color: theme.focusRing)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Content and focus ring draw on `glassBody` and `focusOverlay`.
+    }
+}
+
+@MainActor
+private final class OrderFocusOverlayView: KeelFlippedView {
+    var onDraw: ((CGRect) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
 }
 
 @MainActor

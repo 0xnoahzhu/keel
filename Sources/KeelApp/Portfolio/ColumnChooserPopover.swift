@@ -355,19 +355,27 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 }
 
 @MainActor
-private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
+private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     var rows: [PortfolioColumnChooserRowViewModel] {
-        didSet { needsDisplay = true }
+        didSet {
+            syncRemoveBodies()
+            needsDisplay = true
+        }
     }
     let reorderController: KeelReorderController
     var localizer: Localizer
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            syncRemoveBodies()
+            needsDisplay = true
+        }
     }
     var onHideColumn: ((PortfolioColumnId) -> Void)?
 
     private var selectedIndex: Int = 1
     private var hoveredIndex: Int?
+    private var hoveredRemoveId: PortfolioColumnId?
+    private var removeBodies: [PortfolioColumnId: KeelGlassBody] = [:]
     private var trackingAreaRef: NSTrackingArea?
 
     init(
@@ -413,6 +421,24 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? ShownColumnsDocumentView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        guard let kids = accessibilityChildren() else { return nil }
+        for kid in kids.reversed() {
+            if let el = kid as? NSAccessibilityElement, el.accessibilityFrame().contains(screenPoint) { return el }
+        }
+        return nil
+    }
+
+    override func layout() {
+        super.layout()
+        syncRemoveBodies()
+    }
+
     var totalHeight: CGFloat {
         CGFloat(rows.count) * 27 + 2
     }
@@ -442,17 +468,29 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
 
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        let hit = rowFrames().firstIndex(where: { $0.contains(pt) })
-        if hit != hoveredIndex {
+        let frames = rowFrames()
+        let hit = frames.firstIndex(where: { $0.contains(pt) })
+        let nextRemove: PortfolioColumnId? = hit.flatMap { idx in
+            guard rows.indices.contains(idx), rows[idx].canHideAndMove else { return nil }
+            return hideHitRect(for: frames[idx]).contains(pt) ? rows[idx].id : nil
+        }
+        if hit != hoveredIndex || nextRemove != hoveredRemoveId {
+            let oldRemove = hoveredRemoveId
             hoveredIndex = hit
+            hoveredRemoveId = nextRemove
             toolTip = hit.flatMap { rows.indices.contains($0) ? rows[$0].tooltip : nil }
+            if let oldRemove { removeBodies[oldRemove]?.needsDisplay = true }
+            if let nextRemove { removeBodies[nextRemove]?.needsDisplay = true }
             needsDisplay = true
         }
     }
 
     override func mouseExited(with event: NSEvent) {
-        if hoveredIndex != nil {
+        if hoveredIndex != nil || hoveredRemoveId != nil {
+            let oldRemove = hoveredRemoveId
             hoveredIndex = nil
+            hoveredRemoveId = nil
+            if let oldRemove { removeBodies[oldRemove]?.needsDisplay = true }
             needsDisplay = true
         }
     }
@@ -516,7 +554,46 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
         if frames.indices.contains(selectedIndex) { scrollToVisible(frames[selectedIndex]) }
     }
 
+    private func syncRemoveBodies() {
+        let frames = rowFrames()
+        let wantedIds = Set(rows.filter(\.canHideAndMove).map(\.id))
+        for (id, body) in removeBodies where !wantedIds.contains(id) {
+            body.removeFromSuperview()
+            removeBodies[id] = nil
+        }
+        for (idx, row) in rows.enumerated() where row.canHideAndMove && idx < frames.count {
+            let dy = reorderController.translation(forItemAt: idx)
+            let rect = hideHitRect(for: frames[idx].offsetBy(dx: 0, dy: dy))
+            let body: KeelGlassBody
+            if let existing = removeBodies[row.id] {
+                body = existing
+            } else {
+                let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+                let colId = row.id
+                created.frame = rect
+                created.onDraw = { [weak self] localRect in self?.drawRemoveButton(id: colId, in: localRect) }
+                addSubview(created)
+                removeBodies[row.id] = created
+                body = created
+            }
+            if body.theme != theme {
+                body.theme = theme
+                body.needsDisplay = true
+            }
+            if body.frame != rect { body.frame = rect }
+        }
+    }
+
+    private func drawRemoveButton(id: PortfolioColumnId, in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        if hoveredRemoveId == id, !theme.isWindowInactive {
+            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
+        }
+        KeelDrawing.drawCross(in: rect.insetBy(dx: 5, dy: 5), radius: 3.4, lineWidth: 1.1, color: theme.glassInk)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        syncRemoveBodies()
         let frames = rowFrames()
         let bodyFont = KeelTypography.font(.body, tabularDigits: false)
         let subFont = KeelTypography.font(.subheadline, tabularDigits: false)
@@ -581,8 +658,6 @@ private final class ShownColumnsDocumentView: KeelFlippedView, KeelThemeable {
                     color: theme.text,
                     alignment: .left
                 )
-                let xBox = hideHitRect(for: rect).insetBy(dx: 5, dy: 5)
-                KeelDrawing.drawCross(in: xBox, radius: 3.6, lineWidth: 1, color: theme.text)
             }
         }
     }
