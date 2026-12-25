@@ -53,11 +53,6 @@ body { margin: 0; }
 .keel .pk-win>.tb .pk-tb-l .tb-title{flex:0 1 auto;min-width:0}
 .keel .pk-win>.tb .pk-tb-r{flex:1 1 0;display:flex;justify-content:flex-end;align-items:center;gap:8px}
 .keel .pk-win>.tb .pk-search.pk-mid{flex:0 1 440px;min-width:200px}
-/* the bar's controls are flat: a quiet fill, no rim, no shadow (the owner, 2026-12-23: the white capsule on the white bar looked bad) */
-.keel{--tb-well:rgba(255,255,255,.1)}
-.keel.light{--tb-well:rgba(0,0,0,.06)}
-.keel .pk-win>.tb .tb-search,.keel .pk-win>.tb .tb-group:not(.lg-tint){background:var(--tb-well);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
-.keel .pk-win>.tb .tb-search:hover{background:linear-gradient(var(--g-hov),var(--g-hov)),var(--tb-well)}
 .keel .pk-tools{display:flex;align-items:center;gap:8px;flex:none}
 .keel .pk-tools .seg-i{padding:0 8px}
 .keel .pf-bar>.pk-gr{flex:1 1 0}
@@ -326,6 +321,7 @@ body { margin: 0; }
 .keel .pk-f1{animation:pk-fade-b .12s ease-out}
 @keyframes pk-fade-a{from{opacity:.35}to{opacity:1}}
 @keyframes pk-fade-b{from{opacity:.35}to{opacity:1}}
+/* @@INC:r13/glass.css@@ */
 </style></helmet>
 <div class="keel {{app.rootCls}}" data-root="1" style="width:1440px;height:900px" onPointerMove="{{app.poke}}" onMouseOver="{{app.over}}" onMouseOut="{{app.out}}" onContextMenu="{{app.noCtx}}">
 <!-- @@KIT-ICONS@@ -->
@@ -1490,12 +1486,14 @@ const PK = {
 // a replayed earlier day has no portfolio, so its four tabs have nothing to preview; the panel comes back with today, and History keeps it
 const own_past = (A) => A.st.nav.page === 'portfolio' && !KA.known(A) && (A.st.portfolio || {}).tab !== 'history';
 const own_on = (A) => A.own.peek === true && !own_past(A);   // lock round 6: the preview panel stays open while locked (it is redacted with the window, under the lock page)
+/* @@INC:r13/glass.js@@ */
 class Component extends DCLogic {
   state = KA.init({ nav: { page: 'portfolio' }, sel: { kind: 'position', id: 'NVDA' }, prefs: { inspector: false },
     lists: { items: KD.LISTS.concat(['TOP_PERC_GAIN', 'MOST_ACTIVE'].map((id, i) => ({ id: 'scan' + (i + 1), name: KD.SCANNER_NAMES[id], auto: false, syms: (KD.SCANNERS[id] || []).slice(0, 8).map((r) => r.sym).filter((s) => KD.SY[s]), scanner: id }))), sel: 'mine', hidden: [] },
     own: { peek: false, at: null, mode: { portfolio: 'list', trade: 'list' } } });
-  componentDidMount() { KA.mount(this, PK.hooks); }
-  componentWillUnmount() { KA.unmount(this); }
+  componentDidMount() { KA.mount(this, PK.hooks); LG.mount(() => document.querySelector('[data-root]')); }
+  componentDidUpdate() { LG.sync(); }
+  componentWillUnmount() { LG.unmount(); KA.unmount(this); }
   renderVals() { const A = KA.app(this), L = PK.lay(A), pk = PK.peekOf(A), ph = PK.place(A, L).h; return PK.vals(A, L, pk, KA.vals(A, PK.parts(A, L, pk, ph), {})); }
 }
 </script>

@@ -1,0 +1,192 @@
+/* ── r13/glass.css: the Liquid Glass of the controls (the owner, 2026-12-24: "the Liquid Glass effect of the controls has not been made"). Pasted last. Prefix lq.
+   One material in a few variables: a clear body, the rim of light with the glow it throws inward (--lq-in), the hairline and the shadow outside (--lq-out), the light under the
+   pointer (--lq-spot, --lq-lc), the lens at rest and on its way. A button wears it on ::before, so its own box never changes when it gives under a press (popovers measure that box);
+   a row of tabs or of time frames wears it itself: its ::before is the lens at rest, its ::after the lens on its way. r13/glass.js places and moves them.
+   Glass: the toolbar, the two buttons of the lock screen, rows of tabs, time frames, the buttons of a page's or a panel's bar, the main button of a window, menus and popovers.
+   Never glass: tables, rows and the buttons in them, charts, cards, figures, sheets; controls on a menu or a popover stay plain (no glass on glass). ── */
+@property --lit{syntax:"<number>";inherits:false;initial-value:0}
+@property --lq-m{syntax:"<percentage>";inherits:false;initial-value:100%}
+.keel{
+--lq-body:rgba(255,255,255,.1);--lq-spot:.17;--lq-lc:#fff;--lq-ring:0 0 transparent;--lq-behind:blur(12px) saturate(1.5);--lq-over:rgba(62,62,70,.55);
+--lq-in:inset 0 0 0 1px rgba(255,255,255,.075),inset 0 1px 0 rgba(255,255,255,.27),inset 0 -1px 0 rgba(255,255,255,.13),inset 0 6px 8px -5px rgba(255,255,255,.17),inset 0 -6px 9px -6px rgba(255,255,255,.13);
+--lq-out:0 0 0 .5px rgba(0,0,0,.5),0 1px 2px rgba(0,0,0,.3),0 5px 14px -2px rgba(0,0,0,.4);
+--lq-in-s:inset 0 0 0 1px rgba(255,255,255,.06),inset 0 1px 0 rgba(255,255,255,.2),inset 0 -1px 0 rgba(255,255,255,.09),inset 0 4px 5px -4px rgba(255,255,255,.15);
+--lq-out-s:0 0 0 .5px rgba(0,0,0,.45),0 1px 2px rgba(0,0,0,.28),0 2px 6px -1px rgba(0,0,0,.3);
+--lq-tint-in:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -1px 0 rgba(255,255,255,.13),inset 0 5px 6px -5px rgba(255,255,255,.36);
+--lq-tint-in-s:inset 0 0 0 1px rgba(255,255,255,.1),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -1px 0 rgba(255,255,255,.12),inset 0 3px 3px -3px rgba(255,255,255,.36);
+--lq-pri:var(--tint);--lq-glow:rgba(var(--tint-rgb),.6);
+--lq-cell:rgba(255,255,255,.07);--lq-cell-p:rgba(255,255,255,.13);--lq-n:var(--ink2);--lq-n-on:rgba(255,255,255,.88);
+--lq-lens:linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,.125));--lq-lifted:linear-gradient(#515159,#43434B);
+--lq-lens-sh:inset 0 0 0 .5px rgba(255,255,255,.12),inset 0 1px 0 rgba(255,255,255,.3),inset 0 -1px 0 rgba(255,255,255,.12),0 0 0 .5px rgba(0,0,0,.28),0 1px 3px rgba(0,0,0,.34);
+--lq-run:linear-gradient(155deg,rgba(255,255,255,.2),rgba(255,255,255,.03) 42%,rgba(255,255,255,.02) 62%,rgba(255,255,255,.13));
+--lq-run-sh:inset 0 0 0 1px rgba(255,255,255,.2),inset 1px 1.5px 1px rgba(255,255,255,.5),inset -1px -1.5px 1px rgba(255,255,255,.3),inset 5px 0 5px -4px rgba(130,190,255,.32),inset -5px 0 5px -4px rgba(255,190,150,.24),0 0 0 .5px rgba(0,0,0,.4),0 3px 9px rgba(0,0,0,.45)}
+.keel.light{
+--lq-body:rgba(30,46,74,.034);--lq-spot:.95;--lq-over:rgba(240,243,243,.62);
+--lq-in:inset 0 0 0 1px rgba(255,255,255,.82),inset 0 1.5px 0 rgba(255,255,255,.6),inset 0 2.5px 5px rgba(30,46,74,.085),inset 0 -5px 7px -3px rgba(255,255,255,.95);
+--lq-out:0 0 0 .5px rgba(30,46,74,.15),0 1px 1.5px rgba(30,46,74,.08),0 5px 12px -2px rgba(30,46,74,.14);
+--lq-in-s:inset 0 0 0 1px rgba(255,255,255,.8),inset 0 2px 3px rgba(30,46,74,.07),inset 0 -3px 4px -2px rgba(255,255,255,.9);
+--lq-out-s:0 0 0 .5px rgba(30,46,74,.16),0 1px 1.5px rgba(30,46,74,.09),0 2px 5px -1px rgba(30,46,74,.1);
+--lq-tint-in:inset 0 0 0 1px rgba(255,255,255,.14),inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.16),inset 0 5px 6px -5px rgba(255,255,255,.5);
+--lq-tint-in-s:inset 0 0 0 1px rgba(255,255,255,.14),inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(255,255,255,.16),inset 0 3px 3px -3px rgba(255,255,255,.5);
+--lq-cell:rgba(30,46,74,.055);--lq-cell-p:rgba(30,46,74,.1);--lq-n-on:var(--ink2);
+--lq-lens:linear-gradient(rgba(255,255,255,.97),rgba(255,255,255,.84));--lq-lifted:linear-gradient(#FFFFFF,#FBFCFC);
+--lq-lens-sh:inset 0 0 0 .5px #fff,inset 0 -2px 3px -1px rgba(30,46,74,.07),0 0 0 .5px rgba(30,46,74,.15),0 1px 2.5px rgba(30,46,74,.2);
+--lq-run:linear-gradient(155deg,rgba(255,255,255,.42),rgba(255,255,255,.05) 42%,rgba(255,255,255,.04) 62%,rgba(255,255,255,.42));
+--lq-run-sh:inset 0 0 0 1px rgba(255,255,255,.92),inset 0 0 6px rgba(30,46,74,.2),inset 5px 0 5px -4px rgba(60,130,255,.3),inset -5px 0 5px -4px rgba(255,140,80,.22),0 0 0 .5px rgba(30,46,74,.24),0 3px 9px rgba(30,46,74,.24)}
+
+/* == 1. a glass button: in the toolbar, on the lock screen, in the bar of a page or of a panel (the same bars stand in r13/glass.js) == */
+.keel :is(.pk-win>.tb :is(.tb-group,.tb-search),:is(.lk-pick,.lk-unl).btn,:is(.pf-bar,.pk-gal-head,.ch-bar,.ch-acts,.gr-bar,.gr-otitle,.hs-bar,.op-head,.qp-bar,.qp-cmds) :is(.btn,.pull):not(.plain)){
+  position:relative;isolation:isolate;border-radius:999px;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
+  &::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
+    background:radial-gradient(circle var(--lq-r,36px) at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));
+    box-shadow:var(--lq-ring),var(--lq-i,var(--lq-in-s)),var(--lq-o,var(--lq-out-s));transition:transform .34s cubic-bezier(.3,1.55,.5,1),--lit .22s ease-out}
+  &:hover::before{--lit:1}
+  /* pressed: it gives a little; --fx and --fy are 3 px in its own size (r13/glass.js) */
+  &:active::before{--lit:1.7;transform:scale(var(--fx,1),var(--fy,1));transition:transform .1s ease-out,--lit .08s}
+  &.off{--lq-body:var(--ctl-f);--lq-i:0 0 transparent;--lq-o:0 0 0 .5px rgba(var(--text-rgb),.1)}
+}
+/* toolbar and lock screen: larger, and blurred behind, for something may lie there; under the buttons of a page there is only its flat ground */
+.keel :is(.pk-win>.tb :is(.tb-group,.tb-search),:is(.lk-pick,.lk-unl).btn){--lq-i:var(--lq-in);--lq-o:var(--lq-out);--lq-r:62px;
+  &::before{-webkit-backdrop-filter:var(--lq-behind);backdrop-filter:var(--lq-behind)}
+}
+.keel .lk-unl.lk-unl.btn{position:absolute}
+/* the one button of a group lights with its glass, not on a disc of its own; the bell stays lit while its popover is open */
+.keel .pk-win>.tb .tb-group .tb-btn:is(:hover,:active,.on){background:none}
+.keel .pk-win>.tb .tb-group:has(.tb-btn.on)::before{--lit:1}
+.keel:not(.light) :is(.tb-search,.lk-pick){--lq-spot:.075} /* grey words: they keep 4.5:1 under the light */
+/* on: a breath of the accent */
+.keel .ch-bar .btn.on{--lq-body:rgba(var(--accent-rgb),.2)}
+.keel:not(.light) .ch-bar .btn.on{--lq-spot:.045}
+.keel :is(.pf-bar,.pk-gal-head) .btn.danger{--lq-body:rgba(var(--c-r-rgb),.2)}
+/* tinted: lit in its own colour (white would turn it milky), deeper around the light, so that its words keep 4.5:1 */
+.keel .ch-acts .btn.up{--lq-c:var(--up)}
+.keel .ch-acts .btn.down{--lq-c:var(--down)}
+.keel :is(.tb-group.lg-tint,.pull.on,.btn.up,.btn.down):is(.tb *,.ch-bar *,.ch-acts *):not(.off){--lq-spot:.4;--lq-lc:color-mix(in srgb,var(--lq-c,var(--tint)) 90%,#fff);--lq-body:color-mix(in srgb,var(--lq-c,var(--tint)) var(--lq-m),#000);--lq-i:var(--lq-tint-in-s);transition:--lq-m .22s ease-out;
+  &:hover{--lq-m:88%}
+  &:active{--lq-m:78%}
+  &.lg-tint{--lq-i:var(--lq-tint-in)}
+}
+.keel:not(.light) .ch-acts.ch-acts .btn:is(.up,.down):not(.off){--lq-m:100%;--lq-spot:.7;--lq-lc:color-mix(in srgb,var(--lq-c) 72%,#fff)} /* dark words: more light only helps them */
+/* the tools of a chart: one strip of glass, the tools on it plain; Extended Hours, while it is on, is a breath of the accent in it */
+.keel .ch-bar .ch-strip{display:flex;align-items:center;flex:none;border-radius:999px;transition:--lit .22s ease-out;box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s);
+  background:radial-gradient(circle 62px at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));
+  &:hover{--lit:.6}
+  & :is(.btn,.pull):not(.plain){background:none;&::before,&:active::before{inset:2px;background:none;box-shadow:none;transform:none}
+    &:hover::before{background:var(--lq-cell)}
+    &:active::before{background:var(--lq-cell-p)}
+    &.btn.on::before{background:rgba(var(--accent-rgb),.2)}
+    &.pull.on::before{background:var(--tint)}}
+}
+/* two small buttons over a chart tile: one piece of glass, the buttons on it plain */
+.keel .gr-acts{border-radius:999px;background:var(--lq-over);box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s);-webkit-backdrop-filter:var(--lq-behind);backdrop-filter:var(--lq-behind);
+  & :is(.btn,.gr-x){border-radius:999px;background:none;color:var(--text)}
+  & :is(.btn,.gr-x):not(.off):hover{background:var(--lq-cell)}
+  & :is(.btn,.gr-x):not(.off):active{background:var(--lq-cell-p)}
+}
+
+/* == 2. rows of tabs and time frames: a glass bar, and the chosen one under a lens == */
+.keel :is(.tabs,.seg)[data-lq]{position:relative;isolation:isolate;
+  &::before,&::after{content:"";position:absolute;left:calc(var(--lx)*1px + var(--li,0px));width:calc(var(--lw)*1px - 2*var(--li,0px));top:var(--ly,0px);bottom:var(--ly,0px);border-radius:999px;pointer-events:none;transform:scale(var(--sx,1),var(--sy,1))}
+  &::before{z-index:0}
+  &::after{z-index:2;opacity:0;background:var(--lq-run);box-shadow:var(--lq-run-sh)}
+  &>*{position:relative;z-index:1}
+}
+.keel :is(.tabs,.seg)[data-lq=none]::before{opacity:0}
+.keel .tabs[data-lq]{--ly:4px}
+.keel .tabs.sm[data-lq]{--ly:3px}
+.keel .tabs[data-lq]>.tab.on,.keel .tabs[data-lq]>.tab.on:hover,.keel .seg[data-lq]>.seg-i.on,.keel .seg[data-lq]>.seg-i.on:hover{background:none}
+.keel :is(.tabs,.seg.ch-pins,.seg.gr-ivs){border-radius:999px;color:var(--ink);transition:--lit .22s ease-out;
+  background:radial-gradient(circle 62px at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--lq-lc) min(100%,calc(100%*var(--lq-spot)*var(--lit))),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));box-shadow:var(--lq-ring),var(--lq-in),var(--lq-out);
+  &:hover{--lit:.6}
+  &[data-lq]::before{background:var(--lq-lens);box-shadow:var(--lq-lens-sh)}
+}
+.keel .tabs>.tab:hover{background:var(--lq-cell)}
+.keel .tabs>.tab:active{background:var(--lq-cell-p)}
+.keel .seg:is(.ch-pins,.gr-ivs){--ly:2px;--li:2px;box-shadow:var(--lq-ring),var(--lq-in-s),var(--lq-out-s);
+  &>.seg-i{border-radius:999px;background-clip:content-box}
+  &>.seg-i:not(.on):hover{background:none}
+  &>.seg-i.on{color:var(--ink);background:none}
+}
+/* the number beside a name: readable on the bar, on the lens and under the light */
+.keel .tabs>.tab>.pf-n{color:var(--lq-n);transition:color .16s}
+.keel .tabs>.tab:is(.on,:hover)>.pf-n{color:var(--lq-n-on)}
+/* the bar throws its shadow on the table under it: the table's own ground must not cut it off */
+.keel .pf{isolation:isolate}
+.keel .pf-bar{position:relative;z-index:1}
+/* before the script has run the chosen one still shows */
+.keel :is(.tabs,.seg.ch-pins,.seg.gr-ivs):not([data-lq])>.on{background:var(--g-sel);border-radius:999px}
+/* on a popover: plain, the chosen one a quiet fill (no glass on glass) */
+.keel :is(.pop,.menu,.alert) .tabs{background:var(--ctl-f);box-shadow:none;
+  &[data-lq]::before{background:var(--g-sel);box-shadow:none}
+  &[data-lq]::after{display:none}
+  &>.tab:hover{background:var(--g-hov)}
+}
+/* a tab that is carried to another place is the lens, lifted; opaque, for it passes over the other names. The chosen one that waits meanwhile keeps its lens */
+.keel .tabs.cr-mv[data-lq]::before{opacity:0}
+.keel .tabs.cr-mv[data-lq]>.tab.on:not(.cr-lift){border-radius:999px;background:var(--lq-lens);box-shadow:var(--lq-lens-sh)}
+.keel .tabs.cr-mv[data-lq]>.tab.cr-lift{border-radius:999px;background:var(--lq-lifted);box-shadow:var(--lq-lens-sh),0 5px 12px rgba(0,0,0,.24)}
+
+/* == 3. segmented controls: the system's shape at rest; pressed or dragged the thumb is a lens (data-lq=live) == */
+.keel .seg[data-lq]:not(.ch-pins,.gr-ivs)::before{border-radius:inherit;background:var(--tint)}
+.keel .seg[data-lq]::before,.keel .seg[data-lq]::after{transition:opacity .16s ease-out}
+.keel .seg[data-lq]>.seg-i{transition:color .14s ease-out}
+.keel .seg[data-lq=live]::before{opacity:0}
+.keel .seg[data-lq=live]::after{opacity:1}
+.keel .seg[data-lq=live]:not(.ch-pins,.gr-ivs)>.seg-i.on{color:var(--text)}
+.keel .seg[data-lq=live]>.seg-i:hover,.keel .seg[data-lq=live]>.seg-i:active{background-image:none;background-color:transparent}
+
+/* == 4. the main button of a window or of a sheet: tinted glass. Small ones confirm something inside a page or stand for a chosen value (What If): they stay a plain fill == */
+.keel .btn.pri:is(:not(.sm,.mini),.pf-drop *):not(.off,[disabled],.pop *,.menu *,.alert *,.nt-rb *){
+  --lq-body:color-mix(in srgb,var(--lq-pri) var(--lq-m),#000);position:relative;isolation:isolate;overflow:visible;background:none;box-shadow:none;transition:--lq-m .2s;
+  &::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
+    background:radial-gradient(circle 70px at var(--mx,50%) var(--my,50%),color-mix(in srgb,color-mix(in srgb,var(--tint) 90%,#fff) calc(45%*var(--lit)),transparent),transparent),linear-gradient(var(--lq-body),var(--lq-body));
+    box-shadow:var(--lq-ring),var(--lq-tint-in),0 1px 2px rgba(0,0,0,.22),0 4px 10px -4px var(--lq-glow);transition:transform .34s cubic-bezier(.3,1.55,.5,1),--lit .22s ease-out}
+  &:hover{--lq-m:88%}
+  &:hover::before{--lit:1}
+  &:active{--lq-m:78%}
+  &:active::before{--lit:1.55;transform:scale(var(--fx,1),var(--fy,1));transition:transform .1s ease-out,--lit .08s}
+}
+
+/* == 5. the system's own controls: their knob is a lens while it is pressed == */
+.keel{--lq-knob:linear-gradient(155deg,rgba(255,255,255,.72),rgba(255,255,255,.3) 50%,rgba(255,255,255,.55));--lq-knob-sh:inset 0 0 0 .5px rgba(255,255,255,.85),inset 0 0 4px rgba(20,30,50,.18),0 0 0 .5px rgba(20,30,50,.2),0 2px 6px rgba(0,0,0,.32)}
+.keel .sw{transition:background-color .22s;
+  &::after{transition:transform .32s cubic-bezier(.32,1.35,.5,1),background-color .16s,box-shadow .16s}
+  &:active{filter:none}
+}
+.keel :is(.sw:active,.gr-lens:active .sw)::after{transform:scale(1.2,1.34);background:var(--lq-knob);box-shadow:var(--lq-knob-sh)}
+.keel :is(.sw.on:active,.gr-lens:active .sw.on)::after{transform:translateX(12px) scale(1.2,1.34)}
+.keel .slider-knob{transition:transform .26s cubic-bezier(.32,1.4,.5,1),background-color .16s,box-shadow .16s}
+.keel :is(.slider,.ac-wi-sl):active .slider-knob{transform:scale(1.22,1.3);background:var(--lq-knob);box-shadow:var(--lq-knob-sh)}
+
+/* == 6. the message that comes out of the bell: the bell's own glass grows to the left and goes back == */
+.keel .pk-win>.tb .nc-g::before{transition:transform .34s cubic-bezier(.3,1.55,.5,1),--lit .22s ease-out,opacity .1s linear .28s}
+.keel .pk-win>.tb .nc-g:has(>.nc-pill.on)::before{opacity:0;transition:opacity .06s linear}
+.keel .nc-in{right:0;-webkit-mask:linear-gradient(to left,transparent 30px,#000 36px);mask:linear-gradient(to left,transparent 30px,#000 36px)} /* its words end before the bell, also while it still grows */
+.keel .nc-pill{box-shadow:var(--lq-ring),var(--lq-in),var(--lq-out);-webkit-backdrop-filter:var(--lq-behind);backdrop-filter:var(--lq-behind)}
+
+/* == 7. on its way the lens bends the letters it passes; held under the pointer it does not, so that the word below it stays sharp (r13/glass.js puts the filter in where the browser can draw it) == */
+.keel[data-lq-bend]:not(.g-reduced,.g-contrast) :is(.tabs,.seg)[data-lq=run]::after{-webkit-backdrop-filter:url(#lq-bend);backdrop-filter:url(#lq-bend)}
+.keel[data-lq-bend]:not(.g-reduced,.g-contrast) .seg[data-lq=run]::after{-webkit-backdrop-filter:url(#lq-bend-s);backdrop-filter:url(#lq-bend-s)}
+
+/* == 8. the system's settings, and a window that is not in front == */
+/* the two ends of the Liquid Glass slider */
+.keel.g-clear{--lq-body:rgba(255,255,255,.055);--lq-over:rgba(62,62,70,.3);--nc-bg:rgba(50,50,58,.66);--pal-fill:rgba(46,46,53,.6)}
+.keel.light.g-clear{--lq-body:rgba(30,46,74,.016);--lq-over:rgba(240,243,243,.4);--nc-bg:rgba(238,241,241,.7);--pal-fill:rgba(250,251,250,.68)}
+.keel.g-tinted{--lq-body:rgba(255,255,255,.17);--lq-over:rgba(66,66,74,.94);--nc-bg:rgba(58,58,66,.97);--pal-fill:rgba(46,46,53,.97)}
+.keel.light.g-tinted{--lq-body:rgba(255,255,255,.8);--lq-over:rgba(250,251,250,.95);--nc-bg:rgba(250,251,250,.97);--pal-fill:rgba(250,251,250,.98)}
+/* Reduce Transparency: opaque, nothing shines through and nothing bends */
+.keel.g-reduced{--lq-body:#34343C;--lq-over:#34343C;--lq-behind:none;--lq-spot:.08;--nc-bg:#34343C;--pal-fill:#2B2B33;--lq-lens:#5A5A64;--lq-glow:transparent;--lq-knob:var(--knob)}
+.keel.light.g-reduced{--lq-body:#E9ECEA;--lq-over:#F6F8F6;--lq-spot:.5;--nc-bg:#ECEFED;--pal-fill:#F9FAF9;--lq-lens:#FFFFFF}
+/* Show Borders */
+.keel.g-borders{--lq-ring:inset 0 0 0 1px rgba(var(--text-rgb),.3)}
+/* Increase Contrast: black or white with an edge, no light and no shadow */
+.keel.g-contrast{--lq-body:#0A0A0C;--lq-over:#0A0A0C;--lq-behind:none;--lq-spot:.16;--nc-bg:#0E0E10;--pal-fill:#0A0A0C;--lq-lens:#4A4A52;--lq-lens-sh:inset 0 0 0 1px #FFFFFF;--lq-glow:transparent;--lq-n-on:var(--ink);--lq-knob:var(--knob);
+--lq-ring:inset 0 0 0 1px rgba(255,255,255,.72);--lq-in:0 0 transparent;--lq-in-s:0 0 transparent;--lq-tint-in:0 0 transparent;--lq-tint-in-s:0 0 transparent;--lq-out:0 0 transparent;--lq-out-s:0 0 transparent;--lq-cell:rgba(255,255,255,.2);--lq-cell-p:rgba(255,255,255,.3)}
+.keel.light.g-contrast{--lq-body:#FFFFFF;--lq-over:#FFFFFF;--lq-spot:0;--nc-bg:#FFFFFF;--pal-fill:#FFFFFF;--lq-lens:#D9DCDC;--lq-lens-sh:inset 0 0 0 1px #000000;--lq-ring:inset 0 0 0 1px rgba(0,0,0,.75);--lq-cell:rgba(0,0,0,.1);--lq-cell-p:rgba(0,0,0,.18)}
+.keel:is(.g-reduced,.g-contrast) .seg[data-lq]::after{display:none}
+/* a window that is not in front: the glass recedes, the lens turns grey, nothing lights up under the pointer */
+.keel :is(.inactive .win,.win.inactive){--lq-spot:0;--lq-pri:var(--tint);--lq-glow:transparent;--lq-in:inset 0 0 0 1px rgba(255,255,255,.05);--lq-out:0 0 0 .5px rgba(0,0,0,.3);--lq-in-s:var(--lq-in);--lq-out-s:var(--lq-out);--lq-tint-in:0 0 transparent;--lq-tint-in-s:0 0 transparent;--lq-lens:rgba(255,255,255,.11);--lq-lens-sh:0 0 transparent}
+.keel.light :is(.inactive .win,.win.inactive){--lq-in:inset 0 0 0 1px rgba(255,255,255,.5);--lq-out:0 0 0 .5px rgba(30,46,74,.13);--lq-lens:rgba(255,255,255,.62);--lq-lens-sh:0 0 0 .5px rgba(30,46,74,.1)}
+.keel:not(.g-reduced,.g-contrast,.g-tinted) :is(.inactive .win,.win.inactive){--lq-body:rgba(var(--text-rgb),.05)}
+.keel :is(.inactive .win,.win.inactive) .tb-search .kbd{color:inherit} /* the hint dims with the words beside it */
+.keel :is(.inactive .win,.win.inactive) :is(.tb-group.lg-tint,.btn.on):is(.tb *,.ch-bar *):not(.off){--lq-body:rgba(var(--text-rgb),.1);--lq-i:var(--lq-in)}

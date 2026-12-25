@@ -105,15 +105,15 @@
 /* the toolbar of the locked page answers the app's own, place by place (owner, 2026-12-23): in the middle, where the app has its search field, the stock of the chart; in the corner, where the pointer has just
    pressed Lock, the way back in. The padlock stays on the same spot, its words open to the left */
 .keel .lk-pickw{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:6;pointer-events:auto}
-.keel .lk-pick.btn{gap:7px;width:300px;height:36px;padding:0 13px 0 16px;justify-content:flex-start;border-radius:18px;background:var(--tb-well);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.keel .lk-pick.btn{gap:7px;width:300px;height:36px;padding:0 13px 0 16px;justify-content:flex-start}
 .keel .lk-unl{position:absolute;right:8px;top:8px;box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;gap:9px;height:36px;padding:0 10px 0 16px;border-radius:18px;overflow:hidden;white-space:nowrap;font-weight:500;pointer-events:auto}
-.keel .lk-unl.btn{height:36px;padding:0 10px 0 16px;border-radius:18px;background:var(--tb-well);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;animation:lk-grow .3s cubic-bezier(.3,1.1,.4,1)}
-.keel .lk-unl.btn:hover:not(.off):not(.busy){background:linear-gradient(var(--g-hov),var(--g-hov)),var(--tb-well)}
+.keel .lk-unl.btn{height:36px;padding:0 10px 0 16px;overflow:visible;animation:lk-grow .3s cubic-bezier(.3,1.1,.4,1)} /* the words are cut off by their own box while it grows, so the glass keeps its rim and its shadow */
+.keel .lk-unl.btn>span{min-width:0;overflow:hidden}
 .keel .lk-unl.btn.off{opacity:.45}
 .keel .lk-pad{flex:none;width:16px;height:16px}
 .keel .lk-sign{padding:0 10px;color:var(--ink2)}
 .keel .lk-unl.busy .lk-pad{animation:lk-pulse .7s ease-in-out infinite alternate}
-@keyframes lk-grow{from{max-width:36px}to{max-width:260px}}
+@keyframes lk-grow{from{max-width:36px;padding-left:10px}to{max-width:260px}}
 .keel .lk-psym{flex:none;font-weight:600}
 .keel .lk-pname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:var(--ink2)}
 .keel .lk-pchev{flex:none;width:8px;height:12px;margin-left:1px;fill:none;stroke:var(--ink2);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}

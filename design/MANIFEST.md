@@ -1,6 +1,6 @@
 # What is in this folder
 
-Written by `tools/repo-sync.py` (design working tree) on 2026-12-24 10:42. One line per file: path, size in bytes, and when the file last changed in the working tree.
+Written by `tools/repo-sync.py` (design working tree) on 2026-12-25 01:39. One line per file: path, size in bytes, and when the file last changed in the working tree.
 
 | file | bytes | last changed |
 |---|---:|---|
@@ -9,9 +9,9 @@ Written by `tools/repo-sync.py` (design working tree) on 2026-12-24 10:42. One l
 | `docs/BASE-DESIGN.md` | 3707 | 2026-12-14 01:51 |
 | `docs/BUILD-RULES.md` | 9285 | 2026-12-14 00:41 |
 | `docs/EXISTING-DESIGNS.md` | 17043 | 2026-12-13 20:47 |
-| `docs/FEATURE-SPEC.md` | 38810 | 2026-12-23 00:30 |
+| `docs/FEATURE-SPEC.md` | 38601 | 2026-12-24 10:45 |
 | `docs/FRIENDLY.md` | 7550 | 2026-12-13 20:52 |
-| `docs/HOURS-SPEC.md` | 19675 | 2026-12-22 23:56 |
+| `docs/HOURS-SPEC.md` | 20729 | 2026-12-24 10:45 |
 | `docs/IB-CAPABILITIES.md` | 132944 | 2026-12-22 23:56 |
 | `docs/IB-FEATURES.md` | 11843 | 2026-12-13 22:26 |
 | `docs/IB-INTERFACES.md` | 59165 | 2026-12-22 23:56 |

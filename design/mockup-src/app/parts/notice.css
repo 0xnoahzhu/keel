@@ -1,12 +1,12 @@
-/* notice: the capsule grows out of the bell to the left, over the free part of the toolbar, and goes back into it. Flat like the bar's other controls. */
-.keel{--nc-bg:#37373C;--nc-ic:rgba(255,255,255,.12)}
-.keel.light{--nc-bg:#E3E3E8;--nc-ic:rgba(0,0,0,.08)}
+/* notice: the capsule grows out of the bell to the left, over the free part of the toolbar, and goes back into it. It is the bell's own glass that grows (r13/glass.css); --nc-bg is what lies in it. */
+.keel{--nc-bg:rgba(50,50,58,.86);--nc-ic:rgba(255,255,255,.12)}
+.keel.light{--nc-bg:rgba(235,238,238,.88);--nc-ic:rgba(0,0,0,.07)}
 .keel .nc-g{position:relative}
 .keel .nc-g>.nc-bell{position:relative;z-index:1;display:flex}
 .keel .nc-pill{position:absolute;right:0;top:0;height:100%;border-radius:999px;overflow:hidden;background:var(--nc-bg);opacity:0;pointer-events:none;transition:width .34s cubic-bezier(.3,.7,.2,1),opacity .12s linear .26s}
 .keel .nc-pill.on{opacity:1;pointer-events:auto;transition:width .5s cubic-bezier(.2,1.25,.32,1),opacity .06s linear}
-.keel .nc-pill.nc-warn{background:color-mix(in srgb,var(--warn-ink) 22%,var(--bg))}
-.keel .nc-pill.nc-err{background:color-mix(in srgb,var(--c-r-ink) 24%,var(--bg))}
+.keel .nc-pill.nc-warn{background:color-mix(in srgb,var(--warn-ink) 22%,var(--nc-bg))}
+.keel .nc-pill.nc-err{background:color-mix(in srgb,var(--c-r-ink) 24%,var(--nc-bg))}
 .keel .nc-in{position:absolute;left:0;top:0;height:100%;display:flex;align-items:center;padding-left:6px;white-space:nowrap}
 .keel .nc-ic{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:12px;margin-right:8px;background:var(--nc-ic);color:var(--text)}
 .keel .nc-ic .ic{width:15px;height:15px}
