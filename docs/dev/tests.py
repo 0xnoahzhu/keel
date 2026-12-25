@@ -17,6 +17,7 @@ and names it as "unsteady": somebody has to look at it. More than three failed t
 try."""
 import argparse
 import collections
+import ctypes
 import fcntl
 import json
 import math
@@ -28,6 +29,10 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+
+# Whoever works at this computer goes first at the disk: an app that wants a page of itself back does not wait behind the tests
+# (`setiopolicy_np`: disk, process, utility). Everything this script starts inherits it.
+ctypes.CDLL(None).setiopolicy_np(0, 0, 4)
 
 ROOT = os.path.realpath(os.environ.get('KEEL_CHECK_FOLDER') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 BIN = os.path.realpath(os.path.join(ROOT, '.build', 'debug'))
