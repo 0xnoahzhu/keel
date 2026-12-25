@@ -112,7 +112,7 @@ struct OffScaleLastPriceTests {
         let pill = try #require(pagedBack.currentOverlayPlan.priceAxisPills.first { $0.id == "axis-last-price" })
         #expect(pill.primaryText == "\u{2191} 1,240.50")
         let textWidth = KeelTypography.measureSingleLine(pill.primaryText, font: KeelTypography.systemFont(ofSize: 11)).width
-        #expect(pill.rect.width >= textWidth + 2, "\(pill.rect.width) for \(textWidth)")
+        #expect(pill.rect.width >= textWidth + 6, "\(pill.rect.width) for \(textWidth)")
         #expect(pagedBack.currentLayout.priceAxisRect.width == whole.currentLayout.priceAxisRect.width)
     }
 

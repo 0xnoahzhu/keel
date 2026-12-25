@@ -503,41 +503,43 @@ struct KeelStoreAndReplayTests {
             try await store.cancelAllOrders()
         }
 
-        // Playback speeds on TestClock:
-        // Hold broker ticker while testing exact replay clock stepping.
-        // Note: SimulatedBroker has one sleeper on `clock`, the midnight of Filled is the second, the watch for missing prices (A115) the
-        // third, and the replay loop adds the fourth.
+        // Playback speeds on TestClock, with the prices of the broker held. A quarter of a second lies between the replay and everything that
+        // sleeps since the start: nobody but its loop wakes a whole or half a second from now. How many sleep says nothing, others come and go.
         await store.setHoldPrices(true)
-        await clock.waitForSleepers(atLeast: 3)
+        clock.advance(seconds: 0.25)
+        await store.flushBrokerEvents()
+        @MainActor func loopSleeps(_ tick: Duration, sourceLocation: SourceLocation = #_sourceLocation) async {
+            for _ in 0..<10_000 where !clock.hasSleeper(dueIn: tick) { try? await Task.sleep(for: .milliseconds(1)) }
+            #expect(clock.hasSleeper(dueIn: tick), sourceLocation: sourceLocation)
+        }
 
         // 1× speed: +1 minute after 1.0 s on TestClock (570 -> 571).
         store.setReplaySpeed(.x1)
         store.startReplayPlayback()
-        await clock.waitForSleepers(atLeast: 4)
+        await loopSleeps(.seconds(1))
         clock.advance(seconds: 1.0)
-        await store.flushBrokerEvents()
-        await clock.waitForSleepers(atLeast: 4)
+        await loopSleeps(.seconds(1))
         #expect(store.replayEngine.moment.relativeMinuteET == 571)
 
         // 10× speed: +5 minutes after 0.5 s on TestClock (571 -> 576), i.e. 10 min/s.
         store.setReplaySpeed(.x10)
-        await clock.waitForSleepers(atLeast: 4)
+        await loopSleeps(.milliseconds(500))
         clock.advance(seconds: 0.5)
-        await store.flushBrokerEvents()
-        await clock.waitForSleepers(atLeast: 4)
+        await loopSleeps(.milliseconds(500))
         #expect(store.replayEngine.moment.relativeMinuteET == 576)
 
         // 60× speed: +30 minutes after 0.5 s on TestClock (576 -> 606), i.e. 60 min/s.
         store.setReplaySpeed(.x60)
-        await clock.waitForSleepers(atLeast: 4)
+        await loopSleeps(.milliseconds(500))
         clock.advance(seconds: 0.5)
-        await store.flushBrokerEvents()
-        await clock.waitForSleepers(atLeast: 4)
+        await loopSleeps(.milliseconds(500))
         #expect(store.replayEngine.moment.relativeMinuteET == 606)
         store.pauseReplayPlayback()
 
         // While STILL replaying Thu, Dec 3 (minute 606), live broker ticks NVDA to 191.25:
         // Replayed NVDA quote remains Thursday's historical price, while live AlertEvaluator fires the NVDA >= 190.00 alert!
+        // The price of the past comes out of the candles of that day: on a busy Mac they are still on their way here.
+        await store.market.settled()
         let replayedNvdaBefore = try #require(store.quote(for: nvdaContract)?.last)
         soundSpy.reset()
         notifierSpy.reset()

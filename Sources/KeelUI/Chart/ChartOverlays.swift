@@ -2402,12 +2402,10 @@ internal enum ChartOverlays {
         var needed: CGFloat = 0
         if let highest, highest.isFinite { needed = max(needed, width(highest, lead: 12)) }
         if let lastPrice = model.lastPrice ?? model.bars.last?.close, lastPrice.isFinite {
-            needed = max(needed, width(lastPrice, lead: 12))
             // Out of sight its tag has an arrow (`PRF-candles-4`). Room for that is kept whatever part of the candles is shown: the axis stands still (`A119`).
-            if [.full, .tile, .order].contains(style), !model.isPastSeries {
-                let withArrow = "\u{2191} " + KeelFormat.price(lastPrice, upTo: model.decimals)
-                needed = max(needed, KeelTypography.measureSingleLine(withArrow, font: font).width + (style == .full ? 7 : 12))
-            }
+            let arrow = [.full, .tile, .order].contains(style) && !model.isPastSeries ? "\u{2191} " : ""
+            let text = arrow + KeelFormat.price(lastPrice, upTo: model.decimals)
+            needed = max(needed, KeelTypography.measureSingleLine(text, font: font).width + 12)
         }
         // `78h 00m` on a weekend is wider than the price above it (A75). Every digit counts as wide as a 0, so the axis stands still.
         if style == .full || style == .tile, let countdown = model.countdownText, !countdown.isEmpty {

@@ -96,7 +96,7 @@ extension KeelStore {
         noticeDesk.told = noticeDesk.told.suffix(29) + [notice]
         noticeDesk.queue.offer(notice, at: clock.uptime)
         followNoticeQueue()
-        bumpVersion()
+        bumpVersionOncePerMessage()
     }
 
     static func withoutStop(_ text: String) -> String {

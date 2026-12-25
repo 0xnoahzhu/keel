@@ -586,6 +586,8 @@ public final class KeelStore {
     var quietPrices = QuietPricesDesk()
     private var hasPendingCollectedChanges: Bool = false
     private var isProcessingBrokerEvent: Bool = false
+    /// Something was told while a message of the broker was being read; the end of that message shows both at once.
+    private var owesShowing = false
     private var processedBrokerEventCount: UInt64 = 0
     /// Whether the reader below is done with everything the broker has sent.
     private var hasReadBrokerEvents: @Sendable () -> Bool = { true }
@@ -864,6 +866,7 @@ public final class KeelStore {
                 self.isProcessingBrokerEvent = true
                 await self.processBrokerEvent(event)
                 self.isProcessingBrokerEvent = false
+                if self.owesShowing { self.bumpVersion() }
                 self.processedBrokerEventCount &+= 1
             }
         }
@@ -4246,7 +4249,15 @@ public final class KeelStore {
         bumpVersion()
     }
 
+    /// For what Keel tells: a message of the broker that brings a word with it calls the surfaces once, not twice.
+    func bumpVersionOncePerMessage() {
+        guard isProcessingBrokerEvent else { return bumpVersion() }
+        stateVersion &+= 1
+        owesShowing = true
+    }
+
     func bumpVersion() {
+        owesShowing = false
         followConnectionNotice()
         logView()
         collectedFlushTask?.cancel()
