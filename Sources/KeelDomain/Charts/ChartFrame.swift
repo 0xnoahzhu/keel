@@ -125,6 +125,8 @@ public struct ChartFrameOptions: Sendable, Hashable, Codable {
     public var namesTimesToCome = false
     /// The trade date of now, for a chart whose newest candle is of another day.
     public var today: TradeDate?
+    /// Whether the series includes extended hours (`nil` infers from `bars` and `schedule`).
+    public var extendedHours: Bool? = nil
 
     public init(
         showVolume: Bool = true,
@@ -941,6 +943,7 @@ public enum ChartGeometry: Sendable {
         at index: Int,
         closeBefore: Double? = nil,
         decimals: Int = 2,
+        extendedHours: Bool? = nil,
         schedule: SessionSchedule = .usEquities
     ) -> BarReadout {
         let dp = max(0, min(8, decimals))
@@ -974,12 +977,12 @@ public enum ChartGeometry: Sendable {
         case .day1, .week1:
             timeString = wall.calendarDate.shortLabel
         case .month1, .quarter1:
-            let monthPart = wall.calendarDate.shortLabel.split(separator: " ").first.map(String.init) ?? ""
-            timeString = "\(monthPart) \(wall.calendarDate.year)"
+            timeString = CandleDateWords.text(for: wall.calendarDate, interval: bar.interval, yearOfNow: wall.calendarDate.year)
+                ?? wall.calendarDate.shortLabel
         case .year1:
             timeString = String(wall.calendarDate.year)
         default:
-            timeString = spanLabel(wall, interval: bar.interval, schedule: schedule)
+            timeString = spanLabel(of: bars, at: index, interval: bar.interval, extendedHours: extendedHours, schedule: schedule)
         }
 
         return BarReadout(
@@ -1370,9 +1373,14 @@ public enum ChartGeometry: Sendable {
     public static func indexAtTime(
         bars: [Bar],
         at timestamp: Date,
+        extendedHours: Bool? = nil,
         schedule: SessionSchedule = .usEquities
     ) -> Int? {
-        indexAtTime(bars: bars, wallTime: EasternWallTime(date: timestamp), schedule: schedule)
+        guard let firstBar = bars.first else { return nil }
+        if firstBar.interval.isIntraday {
+            return intradayIndexAtTime(bars: bars, at: timestamp, interval: firstBar.interval, extendedHours: extendedHours, schedule: schedule)
+        }
+        return indexAtTime(bars: bars, wallTime: EasternWallTime(date: timestamp), extendedHours: extendedHours, schedule: schedule)
     }
 
     /// The key of the trade date of `bar` in `ChartFrameOptions.customDayLabels`. It comes from the time of the bar: `tradeDayOffset`
@@ -1381,47 +1389,44 @@ public enum ChartGeometry: Sendable {
         BarStatistics.barTradeDate(of: bar, schedule: schedule).epochDay
     }
 
+    private static func intradayIndexAtTime(
+        bars: [Bar],
+        at target: Date,
+        interval: BarInterval,
+        extendedHours: Bool?,
+        schedule: SessionSchedule
+    ) -> Int? {
+        let days = CandleDays.of(bars, interval: interval, extendedHours: extendedHours, schedule: schedule)
+        var lo = 0
+        var hi = days.times.count - 1
+        var found = -1
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if days.times[mid] <= target {
+                found = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        guard found >= 0, found < days.ends.count else { return nil }
+        return target < days.ends[found] ? found : nil
+    }
+
     /// Finds the index of the bar in `bars` containing `wallTime` (`KC.indexAtTime`), handling session boundaries, half-day closes (`KC-02`), and partial current weekly bars (`KC-01`).
     public static func indexAtTime(
         bars: [Bar],
         wallTime: EasternWallTime,
+        extendedHours: Bool? = nil,
         schedule: SessionSchedule = .usEquities
     ) -> Int? {
         guard let firstBar = bars.first else { return nil }
         let interval = firstBar.interval
 
         if interval.isIntraday {
-            let targetSec = wallTime.linearSecond
-            var lo = 0
-            var hi = bars.count - 1
-            var found = -1
-
-            while lo <= hi {
-                let mid = (lo + hi) / 2
-                let midSec = EasternWallTime(date: bars[mid].timestamp).linearSecond
-                if midSec <= targetSec {
-                    found = mid
-                    lo = mid + 1
-                } else {
-                    hi = mid - 1
-                }
-            }
-            guard found >= 0 else { return nil }
-
-            let barWall = EasternWallTime(date: bars[found].timestamp)
-            let barStartSec = barWall.linearSecond
-            let nominalSec = bars[found].interval.durationSeconds ?? inferredIntradaySeconds(bars)
-            let sessionBoundarySec = nextSessionCutLinearSecond(from: barWall, schedule: schedule)
-
-            var barEndSec = min(barStartSec + nominalSec, sessionBoundarySec)
-            if found + 1 < bars.count {
-                let nextBarSec = EasternWallTime(date: bars[found + 1].timestamp).linearSecond
-                if nextBarSec > barStartSec {
-                    barEndSec = min(barEndSec, nextBarSec)
-                }
-            }
-
-            return targetSec < barEndSec ? found : nil
+            return intradayIndexAtTime(
+                bars: bars, at: wallTime.toDate(), interval: interval, extendedHours: extendedHours, schedule: schedule
+            )
         }
 
         let activeSession = schedule.session(wallTime: wallTime)
@@ -1500,9 +1505,12 @@ public enum ChartGeometry: Sendable {
         }
     }
 
-    /// The time left in the candle that runs at `now` (`"2:14"`, `"38:00"`, `"2:08:00"`), and for daily and longer candles the time to
+    /// The time left in the candle that runs at `now` (`"2:14"`, `"8:00"`, `"1:08:00"`), and for daily and longer candles the time to
     /// the regular close of the trade date that runs (`"2h 08m"`, `"78h 00m"` on Christmas Day). Empty when that close is over, and for
-    /// a candle of minutes while nothing trades (`KC.countdown`, `A75`).
+    /// a candle of minutes while nothing trades (`KC.countdown`, `A75`, `A156`).
+    ///
+    /// Prefer `countdown(of:interval:extendedHours:at:schedule:)` whenever the chart's bars are known; this overload uses the same
+    /// grid rule without a series (New York grid for `<= 1h`, UTC grid for `> 1h`, cut where nothing trades).
     public static func countdown(interval: BarInterval, at now: Date, schedule: SessionSchedule = .usEquities) -> String {
         func two(_ number: Int) -> String { number < 10 ? "0\(number)" : "\(number)" }
         let wall = EasternWallTime(date: now)
@@ -1513,12 +1521,9 @@ public enum ChartGeometry: Sendable {
             guard minutes > 0 else { return "" }
             return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(two(minutes % 60))m"
         }
-        // The candles of a session stand from its start on, so the weekend's are not cut by the hours of the Monday after it.
-        guard schedule.session(wallTime: wall).isOpen,
-              let session = schedule.segments(for: tradeDate).first(where: { $0.start <= wall && wall < $0.end }) else { return "" }
-        let length = max(1, Int(interval.durationSeconds ?? 60))
-        let inCandle = length - (wall.linearSecond - session.start.linearSecond) % length
-        let left = min(inCandle, session.end.linearSecond - wall.linearSecond)
+        guard let slot = candleSlot(containing: now, after: [], interval: interval, extendedHours: true, schedule: schedule),
+              slot.end > now else { return "" }
+        let left = max(1, Int(slot.end.timeIntervalSince(now).rounded(.up)))
         let minutes = left % 3_600 / 60
         return left >= 3_600 ? "\(left / 3_600):\(two(minutes)):\(two(left % 60))" : "\(minutes):\(two(left % 60))"
     }

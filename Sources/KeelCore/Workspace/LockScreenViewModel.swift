@@ -570,7 +570,7 @@ public final class LockScreenViewModel {
               let quote = store.liveQuote(for: contract), quote.last != nil else { return nil }
         return LastCandle(
             last: last, interval: key.interval, extendedHours: key.extendedHours, trade: quote.lastTradeTimestamp, now: store.clock.now,
-            schedule: store.chartSchedule(for: contract)
+            schedule: store.chartSchedule(for: contract), bars: bars
         )
     }
 

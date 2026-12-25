@@ -1819,6 +1819,43 @@ public enum BarGenerator: Sendable {
         let segs = barSegments(forTradeDay: T, extendedHours: extendedHours)
         guard !segs.isEmpty else { return [] }
         var out: [(raw: RawComputedBar, tradeDay: Int)] = []
+        if k == 60 {
+            // Real IB Gateway 1h candles run on full NY hours across adjacent sessions (`9:00–10:00` extended; `9:30–10:00`, `10:00–11:00` regular; A156).
+            var idx = 0
+            while idx < segs.count {
+                let day = segs[idx].calendarDay
+                var endIdx = idx
+                while endIdx + 1 < segs.count,
+                      segs[endIdx + 1].calendarDay == day,
+                      segs[endIdx + 1].startMinute == segs[endIdx].endMinute {
+                    endIdx += 1
+                }
+                let stretchStart = segs[idx].startMinute
+                let stretchEnd = segs[endIdx].endMinute
+                let D = fullDayMinutes(S, dayOffset: day)
+                let u = (day < T) ? min(1_440, until + (T - day) * 1_440) : until
+                var s = stretchStart
+                while s < stretchEnd && s < u {
+                    let nextHour = s + (60 - s % 60)
+                    let e = min(nextHour, stretchEnd, u)
+                    let session = segs[idx...endIdx].first { $0.startMinute <= s && s < $0.endMinute }?.session ?? segs[idx].session
+                    let bar = makeRawBar(
+                        S,
+                        prices: D.prices,
+                        volumes: D.volumes,
+                        m0: 0,
+                        day: day,
+                        start: s,
+                        end: e,
+                        session: session
+                    )
+                    out.append((bar, T))
+                    s = nextHour
+                }
+                idx = endIdx + 1
+            }
+            return out
+        }
         for seg in segs {
             let D = fullDayMinutes(S, dayOffset: seg.calendarDay)
             let u = (seg.calendarDay < T) ? min(1_440, until + (T - seg.calendarDay) * 1_440) : until
@@ -2055,22 +2092,53 @@ public enum BarGenerator: Sendable {
                 let D = fullDayMinutes(S, dayOffset: d)
                 let u = (d == day) ? until : 1_440
                 var dayPart: [(raw: RawComputedBar, tradeDay: Int)] = []
-                for seg in segs {
-                    var s = seg.startMinute
-                    while s < seg.endMinute && s < u {
-                        let e = min(s + stepMinutes, seg.endMinute, u)
-                        let rawBar = makeRawBar(
-                            S,
-                            prices: D.prices,
-                            volumes: D.volumes,
-                            m0: 0,
-                            day: d,
-                            start: s,
-                            end: e,
-                            session: seg.session
-                        )
-                        dayPart.append((rawBar, d))
-                        s += stepMinutes
+                if stepMinutes == 60 {
+                    var idx = 0
+                    while idx < segs.count {
+                        var endIdx = idx
+                        while endIdx + 1 < segs.count, segs[endIdx + 1].startMinute == segs[endIdx].endMinute {
+                            endIdx += 1
+                        }
+                        let stretchStart = segs[idx].startMinute
+                        let stretchEnd = segs[endIdx].endMinute
+                        var s = stretchStart
+                        while s < stretchEnd && s < u {
+                            let nextHour = s + (60 - s % 60)
+                            let e = min(nextHour, stretchEnd, u)
+                            let session = segs[idx...endIdx].first { $0.startMinute <= s && s < $0.endMinute }?.session ?? segs[idx].session
+                            let rawBar = makeRawBar(
+                                S,
+                                prices: D.prices,
+                                volumes: D.volumes,
+                                m0: 0,
+                                day: d,
+                                start: s,
+                                end: e,
+                                session: session
+                            )
+                            dayPart.append((rawBar, d))
+                            s = nextHour
+                        }
+                        idx = endIdx + 1
+                    }
+                } else {
+                    for seg in segs {
+                        var s = seg.startMinute
+                        while s < seg.endMinute && s < u {
+                            let e = min(s + stepMinutes, seg.endMinute, u)
+                            let rawBar = makeRawBar(
+                                S,
+                                prices: D.prices,
+                                volumes: D.volumes,
+                                m0: 0,
+                                day: d,
+                                start: s,
+                                end: e,
+                                session: seg.session
+                            )
+                            dayPart.append((rawBar, d))
+                            s += stepMinutes
+                        }
                     }
                 }
                 if !dayPart.isEmpty {

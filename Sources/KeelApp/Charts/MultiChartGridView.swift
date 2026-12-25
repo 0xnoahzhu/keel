@@ -10,6 +10,7 @@ struct ChartTileContent: Equatable {
     var context: ChartTileContext
     var averages: [Int] = []
     var showsVolume = true
+    var extendedHours = true
     var isHollowRising = true
     var isReplaying = false
     var sessionLabels: [SessionKind: String] = [:]
@@ -465,12 +466,16 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             at: shown,
             closeBefore: tile.closeBefore,
             decimals: tile.frame.decimals,
+            extendedHours: content.extendedHours,
             schedule: content.context.schedule
         )
     }
 
     private func readoutOf(_ bar: Int) -> BarReadout? {
-        ChartGeometry.readout(bars: tile.bars, at: bar, closeBefore: tile.closeBefore, decimals: tile.frame.decimals, schedule: content.context.schedule)
+        ChartGeometry.readout(
+            bars: tile.bars, at: bar, closeBefore: tile.closeBefore, decimals: tile.frame.decimals,
+            extendedHours: content.extendedHours, schedule: content.context.schedule
+        )
     }
 
     private func applyContent(previous: ChartTileContent? = nil) {
@@ -602,6 +607,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             decimals: tile.frame.decimals,
             priceStep: tile.frame.decimals > 2 ? 0.0001 : 0.01,
             candleFillStyle: content.isHollowRising ? .hollow : .filled,
+            showsSessionBands: content.extendedHours,
             sessionLabels: content.sessionLabels,
             schedule: content.context.schedule,
             // Without candles no line runs through the words that say why.
@@ -623,6 +629,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             accessibilitySummary: "\(tile.symbol) \(tile.interval.localizedLabel(using: localizer))"
         )
         model.barsBefore = tile.barsBefore
+        model.extendedHours = content.extendedHours
         model.today = content.context.today
         model.fitPricesTitle = localizer.string("chart.fitPrices")
         model.fitPricesTooltip = localizer.string("chart.tip.fitPrices")

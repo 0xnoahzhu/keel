@@ -316,6 +316,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
                 schedule: model.schedule
             )
             opts.writesPaths = false
+            opts.extendedHours = model.extendedHours ?? (model.showsSessionBands ? nil : false)
             opts.part = model.part
             opts.namesTimesToCome = style != .lock
             opts.today = model.today
@@ -437,6 +438,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             schedule: model.schedule
         )
         opts.writesPaths = false
+        opts.extendedHours = model.extendedHours ?? (model.showsSessionBands ? nil : false)
         opts.part = model.part
         opts.today = model.today
         let frame = ChartGeometry.frame(bars: model.bars, box: stageGeom.plot, options: opts)

@@ -443,6 +443,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             accessibilitySummary: ([underlyingSymbol] + spokenLines).filter { !$0.isEmpty }.spokenList()
         )
         model.today = store.chartToday(schedule)
+        model.extendedHours = spec.barInterval.isIntraday
         model.fitPricesTitle = localizer.string("chart.fitPrices")
         model.fitPricesTooltip = localizer.string("chart.tip.fitPrices")
         chartCanvasView.model = model.withDates(inLocale: localizer.language.localeIdentifier)
@@ -617,11 +618,16 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             bars: currentBars,
             at: idx,
             closeBefore: closeBeforeFirstBar,
-            decimals: currentDecimals
+            decimals: currentDecimals,
+            extendedHours: currentInterval.isIntraday,
+            schedule: chartCanvasView.model.schedule
         )
         let wall = EasternWallTime(date: bar.timestamp)
         let timeStr = currentInterval.isIntraday
-            ? ChartGeometry.spanLabel(wall, interval: currentInterval, schedule: chartCanvasView.model.schedule)
+            ? ChartGeometry.spanLabel(
+                of: currentBars, at: idx, interval: currentInterval,
+                extendedHours: currentInterval.isIntraday, schedule: chartCanvasView.model.schedule
+            )
             : wall.calendarDate.shortLabel
         let chgStr = (ro.open == KeelFormat.emDash) ? "" : ro.changeSummary
         let tone: TradingTone = ro.direction > 0 ? .up : (ro.direction < 0 ? .down : .neutral)

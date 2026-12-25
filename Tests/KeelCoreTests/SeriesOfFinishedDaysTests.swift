@@ -76,7 +76,7 @@ struct SeriesOfFinishedDaysTests {
         #expect(month.bars.map(\.close) == [103, 104])
     }
 
-    @Test("An hour candle past its end begins the next one, and none reaches over the end of its session")
+    @Test("An hour candle past its end begins the next one; extended hours run uncut over 9:30 and 16:00 and end at 20:00")
     func hourCandles() {
         let start = Self.dec22.easternDate(hour: 14, minute: 0)
         let hours = Fixture([Self.bar(start, .hour1, close: 100)])
@@ -96,8 +96,13 @@ struct SeriesOfFinishedDaysTests {
         morning.trade(140, at: Self.dec22.easternDate(hour: 19, minute: 59))
         #expect(morning.bars == [early])
 
-        // With all hours the candle that the close cuts off ends there.
-        let around = Fixture([Self.bar(Self.dec22.easternDate(hour: 15, minute: 30), .hour1, close: 100)], extendedHours: true)
+        // With extended hours 1h candles begin on full hours: 9:00 runs uncut over 9:30, and 15:00 ends at 16:00.
+        let bell = Fixture([Self.bar(Self.dec22.easternDate(hour: 9, minute: 0), .hour1, close: 100)], extendedHours: true)
+        bell.trade(115, at: Self.dec22.easternDate(hour: 9, minute: 45))
+        #expect(bell.bars.map(\.close) == [115])
+        #expect(bell.bars.last?.timestamp == Self.dec22.easternDate(hour: 9, minute: 0))
+
+        let around = Fixture([Self.bar(Self.dec22.easternDate(hour: 15, minute: 0), .hour1, close: 100)], extendedHours: true)
         around.trade(110, at: Self.dec22.easternDate(hour: 16, minute: 5))
         #expect(around.bars.map(\.close) == [100, 110])
         #expect(around.bars.last?.timestamp == Self.dec22.easternDate(hour: 16, minute: 0))

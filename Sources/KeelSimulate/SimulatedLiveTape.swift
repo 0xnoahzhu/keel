@@ -183,6 +183,42 @@ internal struct SimulatedLiveTape {
                 tradeDay: tradeDay
             )
         }
+        if interval == .hour1 {
+            let segs: [BarGenerator.CalendarBarSegment]
+            if contract.kind == .option {
+                let schedule = BarGenerator.sessionSchedule(for: contract)
+                let expiry = contract.option.flatMap { TradeDate(yyyymmdd: $0.expiry) }
+                segs = schedule.segments(for: TradeDate(mockDayOffset: day)).compactMap { seg -> BarGenerator.CalendarBarSegment? in
+                    guard seg.kind != .closed, extendedHours || seg.kind == .regular else { return nil }
+                    var end = seg.end.minuteOfDay
+                    if let expiry, day >= expiry.mockDayOffset {
+                        guard day == expiry.mockDayOffset else { return nil }
+                        end = min(end, BarGenerator.lastTrade(expiry: expiry, schedule: schedule).minuteOfDay)
+                    }
+                    guard seg.start.minuteOfDay < end else { return nil }
+                    return BarGenerator.CalendarBarSegment(calendarDay: day, startMinute: seg.start.minuteOfDay, endMinute: end, session: seg.kind)
+                }
+            } else {
+                segs = BarGenerator.barSegments(forTradeDay: tradeDay, extendedHours: extendedHours && contract.kind != .index)
+                    .filter { $0.calendarDay == day }
+            }
+            var stretchStart = segment.startMinute
+            var stretchEnd = segment.endMinute
+            if let hit = segs.firstIndex(where: { $0.startMinute <= minute && minute < $0.endMinute }) {
+                var lo = hit
+                while lo > 0 && segs[lo - 1].endMinute == segs[lo].startMinute { lo -= 1 }
+                var hi = hit
+                while hi + 1 < segs.count && segs[hi + 1].startMinute == segs[hi].endMinute { hi += 1 }
+                stretchStart = segs[lo].startMinute
+                stretchEnd = segs[hi].endMinute
+                let startMinute = max(stretchStart, (minute / 60) * 60)
+                let endMinute = min(((minute / 60) + 1) * 60, stretchEnd)
+                let startSession = segs[lo...hi].first { $0.startMinute <= startMinute && startMinute < $0.endMinute }?.session ?? segment.session
+                let start = BarGenerator.easternTimestamp(dayOffset: day, minuteET: startMinute)
+                let end = BarGenerator.easternTimestamp(dayOffset: day, minuteET: endMinute)
+                return Slot(timestamp: start, start: start, end: end, session: startSession, tradeDay: tradeDay)
+            }
+        }
         let opened = BarGenerator.easternTimestamp(dayOffset: day, minuteET: segment.startMinute)
         let start = opened.addingTimeInterval((time.timeIntervalSince(opened) / Double(seconds)).rounded(.down) * Double(seconds))
         return Slot(

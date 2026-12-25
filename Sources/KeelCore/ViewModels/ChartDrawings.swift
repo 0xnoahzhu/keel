@@ -54,11 +54,17 @@ public struct ChartToolDragState: Sendable, Hashable, Codable {
 
     /// The candles of `bars` that contain both ends. `nil` when one of them is not there, or lies after `replayed`, the moment
     /// that is replayed: the drawing is not shown then, and comes back with its candles.
-    public func place(in bars: [Bar], of symbol: String, schedule: SessionSchedule = .usEquities, replayed: Date? = nil) -> ChartToolPlace? {
+    public func place(
+        in bars: [Bar],
+        of symbol: String,
+        extendedHours: Bool? = nil,
+        schedule: SessionSchedule = .usEquities,
+        replayed: Date? = nil
+    ) -> ChartToolPlace? {
         guard self.symbol == symbol, let end else { return nil }
         if let replayed, max(start.moment, end.moment) > replayed { return nil }
-        guard let first = ChartGeometry.indexAtTime(bars: bars, at: start.moment, schedule: schedule),
-              let last = ChartGeometry.indexAtTime(bars: bars, at: end.moment, schedule: schedule) else { return nil }
+        guard let first = ChartGeometry.indexAtTime(bars: bars, at: start.moment, extendedHours: extendedHours, schedule: schedule),
+              let last = ChartGeometry.indexAtTime(bars: bars, at: end.moment, extendedHours: extendedHours, schedule: schedule) else { return nil }
         return ChartToolPlace(startBar: first, startPrice: start.price, endBar: last, endPrice: end.price)
     }
 }
@@ -101,7 +107,7 @@ extension KeelStore {
 
     func chartToolPlace(of drawing: ChartToolDragState?, in bars: [Bar], symbol: String) -> ChartToolPlace? {
         drawing?.place(
-            in: bars, of: symbol, schedule: chartSchedule(forSymbol: symbol),
+            in: bars, of: symbol, extendedHours: tradeChartState.showExtendedHours, schedule: chartSchedule(forSymbol: symbol),
             replayed: replayEngine.isReplaying ? replayEngine.moment.timestamp : nil
         )
     }

@@ -1718,11 +1718,20 @@ public enum PeekStageBuilder: Sendable {
 
     // MARK: - Internal De-Collision & Path Helpers
 
-    /// Finds the bar that holds `moment` (`QP.barAt`).
-    public static func barIndex(in bars: [Bar], at moment: PeekStageMoment, isDaily: Bool) -> Int? {
+    /// Finds the bar that holds `moment` (`QP.barAt`), following the single candle-end rule (`A156`).
+    public static func barIndex(
+        in bars: [Bar],
+        at moment: PeekStageMoment,
+        isDaily: Bool,
+        schedule: SessionSchedule = .usEquities
+    ) -> Int? {
         guard !bars.isEmpty else { return nil }
         if isDaily {
             return bars.firstIndex { calendarDate(of: $0) == moment.date }
+        }
+        let wall = EasternWallTime(calendarDate: moment.date, minuteOfDay: moment.minuteET)
+        if let matched = ChartGeometry.indexAtTime(bars: bars, wallTime: wall, schedule: schedule) {
+            return matched
         }
         var found: Int?
         for (idx, bar) in bars.enumerated() {

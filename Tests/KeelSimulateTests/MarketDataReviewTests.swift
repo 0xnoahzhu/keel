@@ -42,7 +42,8 @@ struct MarketDataReviewTests {
             #expect(bars.allSatisfy { $0.interval == interval })
             return zip(bars, bars.dropFirst()).map { $1.timestamp.timeIntervalSince($0.timestamp) }
         }
-        #expect(gaps(.hour1, .mockDayOffset(-1)) == Array(repeating: 3_600, count: 6))
+        // Real regular-hours 1h option bars begin 9:30-10:00 (30m) then full hours 10:00..15:00 (A156).
+        #expect(gaps(.hour1, .mockDayOffset(-1)) == [1_800] + Array(repeating: 3_600, count: 5))
         #expect(gaps(.hour4, .mockDayOffset(-1)) == [14_400])
         #expect(gaps(.second15, .latest(count: 8)) == Array(repeating: 15, count: 7))
     }
@@ -136,7 +137,7 @@ struct MarketDataReviewTests {
         #expect(bars(nvda, .hour1, BarQuery(maxCount: 6, durationTradingDays: 5)) == Array(hours.suffix(6)))
         let toMonday = bars(nvda, .hour1, .ending(at: Self.moment(11, 30, 12, 0), durationTradingDays: 2))
         #expect(Set(toMonday.compactMap(\.tradeDayOffset)) == [-4, -7])
-        #expect(toMonday.last?.timestamp == Self.moment(11, 30, 11, 30))
+        #expect(toMonday.last?.timestamp == Self.moment(11, 30, 11, 0))
     }
 
     @Test("The bars of seconds hold all the volume of their minute")

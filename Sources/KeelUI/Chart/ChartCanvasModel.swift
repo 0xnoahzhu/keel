@@ -574,6 +574,8 @@ public struct ChartCanvasModel: Sendable, Hashable, Codable {
     public var dateLocaleIdentifier: String?
     /// The candles before the first of `bars`, which no chart shows: the moving averages are reckoned over them too.
     public var barsBefore: [Bar] = []
+    /// Whether this series carries extended-hours candles (`nil` infers from `bars` and `showsSessionBands`, `A156`).
+    public var extendedHours: Bool? = nil
 
     public init(
         bars: [Bar] = [],

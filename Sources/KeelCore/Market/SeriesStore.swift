@@ -406,7 +406,14 @@ public final class SeriesStore {
             if !key.extendedHours || !key.interval.isIntraday, tradeSession != .regular {
                 continue
             }
-            let place = Self.candle(of: tradeTime, after: last, interval: key.interval)
+            let place = Self.candle(
+                of: tradeTime,
+                after: last,
+                interval: key.interval,
+                extendedHours: key.extendedHours,
+                schedule: key.contract.sessionSchedule(),
+                bars: bars
+            )
             if case .former = place { continue }
             // A trade after the end of the last bar begins the next one; it does not stretch the last bar over the time between.
             if case .next(let start) = place {
@@ -460,26 +467,34 @@ public final class SeriesStore {
         case former
     }
 
-    /// Which candle a trade belongs to: the last one, or one that begins after it. A finished candle keeps its prices (`A74`).
-    nonisolated static func candle(of trade: Date, after last: Bar, interval: BarInterval) -> CandlePlace {
-        let schedule = SessionSchedule.usEquities
-        guard let length = interval.durationSeconds, interval.isIntraday else {
+    /// Which candle a trade belongs to: the last one, or one that begins after it. A finished candle keeps its prices (`A74`, `A156`).
+    nonisolated static func candle(
+        of trade: Date,
+        after last: Bar,
+        interval: BarInterval,
+        extendedHours: Bool = true,
+        schedule: SessionSchedule = .usEquities,
+        bars: [Bar] = []
+    ) -> CandlePlace {
+        guard interval.durationSeconds != nil, interval.isIntraday else {
             let day = TradeDate(easternCalendarDateOf: trade), lastDay = TradeDate(easternCalendarDateOf: last.timestamp)
             let period = periodNumber(of: day, interval: interval), lastPeriod = periodNumber(of: lastDay, interval: interval)
             if period == lastPeriod { return .last }
             guard period > lastPeriod else { return .former }
             return .next(day.easternDate(minuteOfDay: schedule.regularOpenMinute(on: day) ?? schedule.defaultRegularOpenMinute))
         }
-        let passed = trade.timeIntervalSince(last.timestamp)
-        guard passed >= 0 else { return .former }
-        let steps = (passed / Double(length)).rounded(.down)
-        let start = last.timestamp.addingTimeInterval(steps * Double(length))
-        // Up to half an hour every session begins with a candle of its own anyway.
-        guard length > 1_800 else { return steps > 0 ? .next(start) : .last }
-        // The end of a session cuts a longer candle off, and the next session begins its own.
-        let session = schedule.segments(for: schedule.tradeDate(at: trade)).last { $0.start.toDate() <= trade }
-        let begins = max(start, session?.start.toDate() ?? start)
-        return begins > last.timestamp ? .next(begins) : .last
+        guard trade >= last.timestamp else { return .former }
+        let series = (bars.last?.timestamp == last.timestamp) ? bars : [last]
+        let lastEnd = ChartGeometry.candleEnd(
+            of: series, at: series.count - 1, interval: interval, extendedHours: extendedHours, schedule: schedule
+        )
+        if trade < lastEnd { return .last }
+        if let slot = ChartGeometry.candleSlot(
+            containing: trade, after: series, interval: interval, extendedHours: extendedHours, schedule: schedule, allowClosed: true
+        ) {
+            return slot.start > last.timestamp ? .next(slot.start) : .last
+        }
+        return .last
     }
 
     /// A candle of a week or a month bears the date of its first or of its last day, as IBKR likes: it is the same one (`A110`).

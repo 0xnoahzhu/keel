@@ -1273,12 +1273,16 @@ extension KeelStore {
             if computed.bars.indices.contains(hover.barIndex), computed.bars[hover.barIndex].timestamp == ts {
                 resolved = hover.barIndex
             } else {
-                resolved = ChartGeometry.indexAtTime(bars: computed.bars, at: ts, schedule: computed.schedule)
+                resolved = ChartGeometry.indexAtTime(
+                    bars: computed.bars, at: ts, extendedHours: tradeChartState.showExtendedHours, schedule: computed.schedule
+                )
             }
         } else if let date = hover.date, let minute = hover.minuteOfDayET {
             let totalSeconds = Int((minute * 60.0).rounded())
             let wall = EasternWallTime(calendarDate: date, minuteOfDay: totalSeconds / 60, second: totalSeconds % 60)
-            resolved = ChartGeometry.indexAtTime(bars: computed.bars, wallTime: wall, schedule: computed.schedule)
+            resolved = ChartGeometry.indexAtTime(
+                bars: computed.bars, wallTime: wall, extendedHours: tradeChartState.showExtendedHours, schedule: computed.schedule
+            )
         } else {
             let index = ChartGeometry.crosshair(in: computed.frame, px: hover.x, py: hover.y).barIndex
             return computed.bars.indices.contains(index) ? index : nil
@@ -1977,6 +1981,7 @@ extension KeelStore {
             schedule: schedule
         )
         options.writesPaths = false
+        options.extendedHours = tradeChartState.showExtendedHours
         options.part = part
         options.namesTimesToCome = true
         options.today = chartToday(schedule)
@@ -2144,6 +2149,7 @@ extension KeelStore {
         return ChartGeometry.indexAtTime(
             bars: bars,
             wallTime: EasternWallTime(calendarDate: anchor.date, minuteOfDay: anchor.minuteOfDayET, second: anchor.secondET),
+            extendedHours: tradeChartState.showExtendedHours,
             schedule: schedule
         )
     }
@@ -2545,7 +2551,6 @@ extension KeelStore {
         plotWidth: Double
     ) -> TradeChartCrosshairViewModel? {
         if let index = barIndex, let exactPrice = price, exactPrice.isFinite, bars.indices.contains(index) {
-            let bar = bars[index]
             let cx = ChartGeometry.snap(frame.x(forBarAt: index), to: 0.1)
             let clampedY = min(max(frame.y(forPrice: exactPrice), frame.plot.minY), frame.plot.maxY)
             let cy = ChartGeometry.snap(clampedY, to: 0.1)
@@ -2558,7 +2563,7 @@ extension KeelStore {
                 y: cy,
                 price: exactPrice,
                 priceLabel: KeelFormat.price(exactPrice, upTo: frame.decimals),
-                timeLabel: formatChartBarTimestamp(bar, interval: bar.interval),
+                timeLabel: formatChartBarTimestamp(of: bars, at: index),
                 isInsidePlot: insidePlot,
                 isInsideVolume: insideVolume,
                 svgPath: "M\(ChartGeometry.snap(cx)) 0V\(ChartGeometry.snap(frame.box.height))\(hSegment)"
@@ -2567,7 +2572,6 @@ extension KeelStore {
         let cross = ChartGeometry.crosshair(in: frame, px: x, py: y)
         let index = barIndex ?? cross.barIndex
         guard bars.indices.contains(index) else { return nil }
-        let bar = bars[index]
         let insidePlot = isInsidePlot ?? cross.isInsidePlot
         let insideVolume = isInsideVolume ?? cross.isInsideVolume
         let hSegment = insidePlot ? "M0 \(ChartGeometry.snap(cross.y))H\(ChartGeometry.snap(plotWidth))" : ""
@@ -2577,7 +2581,7 @@ extension KeelStore {
             y: cross.y,
             price: cross.price,
             priceLabel: cross.priceLabel,
-            timeLabel: formatChartBarTimestamp(bar, interval: bar.interval),
+            timeLabel: formatChartBarTimestamp(of: bars, at: index),
             isInsidePlot: insidePlot,
             isInsideVolume: insideVolume,
             svgPath: "M\(ChartGeometry.snap(cross.x)) 0V\(ChartGeometry.snap(frame.box.height))\(hSegment)"
@@ -2588,13 +2592,16 @@ extension KeelStore {
         symbol: String, bars: [Bar], at index: Int, closeBefore: Double?, averages: [Int], before: [Bar], decimals: Int,
         source: TradeChartReadoutViewModel.SourceKind, tag: String?
     ) -> TradeChartReadoutViewModel {
-        let numbers = ChartGeometry.readout(bars: bars, at: index, closeBefore: closeBefore, decimals: decimals)
+        let numbers = ChartGeometry.readout(
+            bars: bars, at: index, closeBefore: closeBefore, decimals: decimals,
+            extendedHours: tradeChartState.showExtendedHours, schedule: chartSchedule(forSymbol: symbol)
+        )
         let tone: SemanticValueTone = numbers.direction == 0 ? .neutral : .forChange(Double(numbers.direction), ofSymbol: symbol)
         return TradeChartReadoutViewModel(
             source: source,
             barIndex: index,
             tagText: tag,
-            timeLabel: bars.indices.contains(index) ? formatChartBarTimestamp(bars[index], interval: bars[index].interval) : "",
+            timeLabel: bars.indices.contains(index) ? formatChartBarTimestamp(of: bars, at: index, symbol: symbol) : "",
             openText: numbers.open,
             highText: numbers.high,
             lowText: numbers.low,
@@ -3843,7 +3850,9 @@ extension KeelStore {
         replaceT16ActiveOrderDraft(updated)
     }
 
-    private func formatChartBarTimestamp(_ bar: Bar, interval: BarInterval) -> String {
+    private func formatChartBarTimestamp(of bars: [Bar], at index: Int, symbol: String? = nil) -> String {
+        let bar = bars[index]
+        let interval = bar.interval
         let wall = EasternWallTime(date: bar.timestamp)
         let day = wall.calendarDate
         let now = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
@@ -3851,7 +3860,14 @@ extension KeelStore {
             for: day, interval: interval, yearOfNow: EasternWallTime(date: now).calendarDate.year, localeIdentifier: localizer.language.localeIdentifier
         ) ?? chartDayLabel(day)
         if interval.isIntraday || (interval.durationSeconds ?? 60) < 60 {
-            return "\(dayLabel) \u{00B7} \(localizer.format("ticket.when.time", ChartGeometry.spanLabel(wall, interval: interval, schedule: chartSchedule(forSymbol: navigation.activeSymbol))))"
+            let span = ChartGeometry.spanLabel(
+                of: bars,
+                at: index,
+                interval: interval,
+                extendedHours: tradeChartState.showExtendedHours,
+                schedule: chartSchedule(forSymbol: symbol ?? navigation.activeSymbol)
+            )
+            return "\(dayLabel) \u{00B7} \(localizer.format("ticket.when.time", span))"
         }
         return dayLabel
     }

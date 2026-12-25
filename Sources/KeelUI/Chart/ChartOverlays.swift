@@ -587,8 +587,11 @@ internal enum ChartOverlays {
                         crosshairPricePillInput = (y: c.y, label: c.priceLabel)
                     }
                     if !layout.isCompactSparkTile, layout.timeAxisRect.height >= 16.0,
-                       let start = ChartGeometry.candleStart(bars: model.bars, at: c.slot, interval: model.interval, schedule: model.schedule) {
-                        let tText = explicitTime ?? defaultCrosshairTimeLabel(start: start, model: model)
+                       let start = ChartGeometry.candleStart(
+                           bars: model.bars, at: c.slot, interval: model.interval,
+                           extendedHours: model.extendedHours ?? (model.showsSessionBands ? nil : false), schedule: model.schedule
+                       ) {
+                        let tText = explicitTime ?? defaultCrosshairTimeLabel(start: start, slot: c.slot, model: model)
                         crosshairTimePill = makeTimeAxisCrosshairPill(text: tText, centerX: ChartMath.cg(c.x), timeAxisRect: layout.timeAxisRect)
                     }
                 }
@@ -610,7 +613,9 @@ internal enum ChartOverlays {
                     if !layout.isCompactSparkTile {
                         crosshairPricePillInput = (y: cy, label: KeelFormat.price(price, upTo: model.decimals))
                         if layout.timeAxisRect.height >= 16.0, model.bars.indices.contains(bIdx) {
-                            let tText = explicitTime ?? defaultCrosshairTimeLabel(start: EasternWallTime(date: model.bars[bIdx].timestamp), model: model)
+                            let tText = explicitTime ?? defaultCrosshairTimeLabel(
+                                start: EasternWallTime(date: model.bars[bIdx].timestamp), slot: bIdx, model: model
+                            )
                             crosshairTimePill = makeTimeAxisCrosshairPill(text: tText, centerX: ChartMath.cg(cx), timeAxisRect: layout.timeAxisRect)
                         }
                     }
@@ -2514,7 +2519,7 @@ internal enum ChartOverlays {
         )
     }
 
-    private static func defaultCrosshairTimeLabel(start wall: EasternWallTime, model: ChartCanvasModel) -> String {
+    private static func defaultCrosshairTimeLabel(start wall: EasternWallTime, slot: Int, model: ChartCanvasModel) -> String {
         let yearOfNow = (model.today ?? model.bars.last.map { EasternWallTime(date: $0.timestamp).calendarDate } ?? wall.calendarDate).year
         let day = CandleDateWords.text(
             for: wall.calendarDate, interval: model.interval, yearOfNow: yearOfNow, localeIdentifier: model.dateLocaleIdentifier
@@ -2523,7 +2528,11 @@ internal enum ChartOverlays {
         case .day1, .week1, .month1, .quarter1, .year1:
             return day
         default:
-            return "\(day) \u{00B7} \(ChartGeometry.spanLabel(wall, interval: model.interval, schedule: model.schedule))"
+            let extended = model.extendedHours ?? (model.showsSessionBands ? nil : false)
+            let span = ChartGeometry.spanLabel(
+                of: model.bars, at: slot, interval: model.interval, extendedHours: extended, schedule: model.schedule
+            )
+            return "\(day) \u{00B7} \(span)"
         }
     }
 

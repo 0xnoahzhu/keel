@@ -17,48 +17,21 @@ extension ChartGeometry {
         return left >= 3_600 ? "\(left / 3_600):\(two(minutes)):\(two(left % 60))" : "\(minutes):\(two(left % 60))"
     }
 
-    /// When the candle ends in which `now` lies.
+    /// When the candle ends in which `now` lies, using the single candle-end rule (`PLAN.md` A156).
     static func endOfCandle(
         _ bars: [Bar], interval: BarInterval, extendedHours: Bool, at now: Date, schedule: SessionSchedule
     ) -> Date? {
-        let wall = EasternWallTime(date: now)
         guard let last = bars.last, let seconds = interval.durationSeconds, seconds > 0, last.timestamp <= now else { return nil }
-        let kind = schedule.session(wallTime: wall)
-        guard kind.isOpen, extendedHours || kind == .regular, let session = sessionTimes(at: wall, schedule: schedule) else { return nil }
-        let start = last.timestamp
-        let length = TimeInterval(seconds)
-        let whole = start.addingTimeInterval(length)
-        let first = sessionTimes(at: EasternWallTime(date: start), schedule: schedule)
-
-        // As long as the candle of the same hour was before: the first hour of the day has only thirty minutes.
-        var end = min(whole, first?.end ?? whole)
-        if seconds > 1_800, let before = lengthOfCandleBefore(bars) {
-            if before < length { end = start.addingTimeInterval(before) } else if before == length { end = whole }
-        }
-        if end > now { return end }
-        // It has gone on over the bell all the same.
-        if extendedHours, whole > now, first?.start != session.start { return min(whole, session.end) }
-        // The next one has not come yet: its place is known.
-        guard first?.start == session.start else { return nil }
-        let next = end.addingTimeInterval((floor(now.timeIntervalSince(end) / length) + 1) * length)
-        return min(next, session.end)
-    }
-
-    /// The time from the candle that began at the same time of an earlier day to the one after it.
-    private static func lengthOfCandleBefore(_ bars: [Bar]) -> TimeInterval? {
-        guard let last = bars.last else { return nil }
-        let time = EasternWallTime(date: last.timestamp).minuteOfDay
-        // Candles of more than half an hour: three days of them are not many.
-        for index in bars.indices.dropLast().suffix(150).reversed() where EasternWallTime(date: bars[index].timestamp).minuteOfDay == time {
-            return bars[index + 1].timestamp.timeIntervalSince(bars[index].timestamp)
-        }
-        return nil
-    }
-
-    private static func sessionTimes(at wall: EasternWallTime, schedule: SessionSchedule) -> (start: Date, end: Date)? {
-        guard let segment = schedule.segments(for: schedule.tradeDate(wallTime: wall)).first(where: { $0.start <= wall && wall < $0.end }) else {
-            return nil
-        }
-        return (segment.start.calendarDate.easternDate(minuteOfDay: segment.start.minuteOfDay), segment.end.calendarDate.easternDate(minuteOfDay: segment.end.minuteOfDay))
+        let days = CandleDays.of(bars, interval: interval, extendedHours: extendedHours, schedule: schedule)
+        let nowStretch = CandleDays.openStretches(for: schedule.tradeDate(at: now), kinds: days.kinds, schedule: schedule)
+            .first { $0.start <= now && now < $0.end }
+        let lastStretch = CandleDays.openStretches(for: schedule.tradeDate(at: last.timestamp), kinds: days.kinds, schedule: schedule)
+            .first { $0.start <= last.timestamp && last.timestamp < $0.end }
+        // Without a candle from the currently running trading stretch, nothing is counted.
+        guard let nowStretch, let lastStretch, nowStretch == lastStretch else { return nil }
+        guard let slot = candleSlot(
+            containing: now, after: bars, interval: interval, extendedHours: extendedHours, schedule: schedule
+        ), slot.end > now else { return nil }
+        return slot.end
     }
 }

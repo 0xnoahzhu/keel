@@ -698,6 +698,7 @@ public final class ChartsPageViewController: NSViewController {
             context: store.chartTileContext(for: tile),
             averages: store.settings.showMovingAverages ? store.tradeChartState.enabledMovingAverages : [],
             showsVolume: store.tradeChartState.showVolume,
+            extendedHours: store.tradeChartState.showExtendedHours,
             isHollowRising: store.settings.candleStyle == .hollowRising,
             isReplaying: viewModel.isReplaying,
             sessionLabels: Dictionary(uniqueKeysWithValues: labels)

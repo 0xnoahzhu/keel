@@ -7,21 +7,62 @@ import Testing
 struct TimesOfCandlesTests {
     static let schedule = SessionSchedule.usEquities
 
-    /// The candles of the trade dates from `first` on, as IBKR cuts them; the regular session alone without `isExtended`.
+    /// Hand-written candle starts of the trade dates from `first` on (never built with `candleEnd`, `A156`).
     static func bars(_ interval: BarInterval, from first: TradeDate, dates: Int, isExtended: Bool = true) -> [Bar] {
-        let seconds = interval.durationSeconds ?? 60
         var (bars, date) = ([Bar](), first)
+        func append(_ day: TradeDate, _ minute: Int, _ session: SessionKind) {
+            let price = 100 + Double(bars.count % 9)
+            bars.append(Bar(
+                timestamp: day.easternDate(minuteOfDay: minute), open: price, high: price + 1, low: price - 1,
+                close: price + 0.5, volume: 10, interval: interval, session: session.rawValue
+            ))
+        }
         for _ in 0..<dates {
-            for segment in schedule.segments(for: date) where [.overnight, .pre, .regular, .afterHours].contains(segment.kind) && (isExtended || segment.kind == .regular) {
-                var start = segment.start
-                while start < segment.end {
-                    let price = 100 + Double(bars.count % 9)
-                    bars.append(Bar(
-                        timestamp: start.calendarDate.easternDate(minuteOfDay: start.minuteOfDay), open: price, high: price + 1, low: price - 1,
-                        close: price + 0.5, volume: 10, interval: interval, session: segment.kind.rawValue
-                    ))
-                    start = ChartGeometry.candleEnd(of: start, barSeconds: seconds, schedule: schedule)
+            let prev = date.addingCalendarDays(-1)
+            let isHalf = schedule.isHalfDay(date)
+            let regClose = isHalf ? 13 * 60 : 16 * 60
+            let extClose = isHalf ? 17 * 60 : 20 * 60
+            switch interval {
+            case .minute5, .minute15:
+                let step = interval == .minute5 ? 5 : 15
+                if isExtended {
+                    for m in stride(from: 21 * 60, to: 24 * 60, by: step) { append(prev, m, .overnight) }
+                    for m in stride(from: 0, to: 4 * 60, by: step) { append(date, m, .overnight) }
+                    for m in stride(from: 4 * 60, to: 570, by: step) { append(date, m, .pre) }
+                    for m in stride(from: 570, to: regClose, by: step) { append(date, m, .regular) }
+                    for m in stride(from: regClose, to: extClose, by: step) { append(date, m, .after) }
+                } else {
+                    for m in stride(from: 570, to: regClose, by: step) { append(date, m, .regular) }
                 }
+            case .hour1:
+                if isExtended {
+                    for h in [21, 22, 23] { append(prev, h * 60, .overnight) }
+                    for h in 0..<(extClose / 60) {
+                        let m = h * 60
+                        let session: SessionKind = m < 240 ? .overnight : (m < 570 ? .pre : (m < regClose ? .regular : .after))
+                        append(date, m, session)
+                    }
+                } else {
+                    append(date, 570, .regular)
+                    for h in 10..<(regClose / 60) { append(date, h * 60, .regular) }
+                }
+            case .hour4:
+                let isEDT = TradeDate.easternTimeZone.secondsFromGMT(for: date.easternDate(hour: 12, minute: 0)) == -14_400
+                if isExtended {
+                    let prevHours = isEDT ? [21] : [21, 23]
+                    for h in prevHours { append(prev, h * 60, .overnight) }
+                    let dayHours = isEDT ? [0, 4, 8, 12, 16] : [3, 7, 11, 15, 19]
+                    for h in dayHours where h * 60 < extClose {
+                        let m = h * 60
+                        let session: SessionKind = m < 240 ? .overnight : (m < 570 ? .pre : (m < regClose ? .regular : .after))
+                        append(date, m, session)
+                    }
+                } else {
+                    let starts = isEDT ? [570, 12 * 60] : [570, 11 * 60, 15 * 60]
+                    for m in starts where m < regClose { append(date, m, .regular) }
+                }
+            default:
+                append(date, 570, .regular)
             }
             date = schedule.nextTradingDay(after: date)
         }
@@ -40,20 +81,25 @@ struct TimesOfCandlesTests {
         return ChartGeometry.frame(bars: bars, box: ChartBox(width: width, height: 400), options: options)
     }
 
-    @Test("A candle is named by its whole span, cut short where a session, a day or a half day ends")
+    @Test("A candle is named by its whole span, cut short only where nothing trades (close, half day, or regular hours)")
     func spans() {
-        func span(_ wall: EasternWallTime, _ interval: BarInterval) -> String { ChartGeometry.spanLabel(wall, interval: interval) }
+        func span(_ wall: EasternWallTime, _ interval: BarInterval, extended: Bool = true) -> String {
+            ChartGeometry.spanLabel(wall, interval: interval, extendedHours: extended)
+        }
         #expect(span(wall(4, 15, 45), .minute15) == "3:45\u{2013}4:00 PM")
         #expect(span(wall(4, 9, 30), .minute5) == "9:30\u{2013}9:35 AM")
-        #expect(span(wall(4, 11, 30), .hour1) == "11:30 AM\u{2013}12:30 PM")
-        #expect(span(wall(4, 15, 30), .hour1) == "3:30\u{2013}4:00 PM")
-        #expect(span(wall(4, 13, 30), .hour4) == "1:30\u{2013}4:00 PM")
-        #expect(span(wall(4, 9), .hour1) == "9:00\u{2013}9:30 AM")
+        #expect(span(wall(4, 9), .hour1) == "9:00\u{2013}10:00 AM")
+        #expect(span(wall(4, 10), .hour1) == "10:00\u{2013}11:00 AM")
+        #expect(span(wall(4, 11), .hour1) == "11:00 AM\u{2013}12:00 PM")
+        #expect(span(wall(4, 15), .hour1) == "3:00\u{2013}4:00 PM")
+        #expect(span(wall(4, 9, 30), .hour1, extended: false) == "9:30\u{2013}10:00 AM")
+        #expect(span(wall(4, 13, 30), .hour4, extended: false) == "1:30\u{2013}4:00 PM")
         #expect(span(wall(3, 19), .hour4) == "7:00\u{2013}8:00 PM")
         #expect(span(wall(3, 23), .hour1) == "11:00 PM\u{2013}12:00 AM")
-        // Thanksgiving Friday and Christmas Eve close at 1 PM.
-        #expect(span(wall(27, 12, 30, month: 11), .hour1) == "12:30\u{2013}1:00 PM")
-        #expect(span(wall(24, 12, 45), .minute30) == "12:45\u{2013}1:00 PM")
+        // Thanksgiving Friday and Christmas Eve close at 1 PM regular / 5 PM extended.
+        #expect(span(wall(27, 12, 0, month: 11), .hour1, extended: false) == "12:00\u{2013}1:00 PM")
+        #expect(span(wall(27, 16, 0, month: 11), .hour1, extended: true) == "4:00\u{2013}5:00 PM")
+        #expect(span(wall(24, 12, 30), .minute30, extended: false) == "12:30\u{2013}1:00 PM")
         #expect(span(wall(4, 15, 59), .minute1) == "3:59 PM")
     }
 
@@ -124,8 +170,8 @@ struct TimesOfCandlesTests {
         let friday = TradeDate(year: 2026, month: 12, day: 4)
         let all = Self.bars(.hour1, from: friday, dates: 1), regular = Self.bars(.hour1, from: friday, dates: 1, isExtended: false)
         func start(_ bars: [Bar], _ behind: Int) -> EasternWallTime? { ChartGeometry.candleStart(bars: bars, at: bars.count - 1 + behind, interval: .hour1) }
-        #expect(start(regular, 1) == wall(7, 9, 30) && start(regular, 2) == wall(7, 10, 30))
-        #expect(start(regular, 0) == wall(4, 15, 30))
+        #expect(start(regular, 1) == wall(7, 9, 30) && start(regular, 2) == wall(7, 10, 0))
+        #expect(start(regular, 0) == wall(4, 15, 0))
         #expect(Self.schedule.tradeDate(wallTime: try #require(start(all, 1))) == TradeDate(year: 2026, month: 12, day: 7))
         let frame = frame(regular, .hour1, ChartPart(left: 5, count: 30))
         #expect(frame.xTicks.contains { $0.barIndex >= regular.count && $0.label == "Dec 7" })

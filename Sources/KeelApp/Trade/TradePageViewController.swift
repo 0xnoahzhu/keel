@@ -941,6 +941,7 @@ public final class TradePageViewController: NSViewController {
         )
         model.lastPriceTooltip = vm.lastPriceTag?.tooltip
         model.barsBefore = vm.barsBefore
+        model.extendedHours = vm.toolbar.isExtendedHoursEnabled
         model.part = vm.part
         model.automaticCount = store.automaticTradeChartCount(in: lastProjectedBox)
         model.today = store.chartToday(schedule)

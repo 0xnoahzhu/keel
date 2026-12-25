@@ -12,18 +12,18 @@ public enum ReplayBars {
         schedule: SessionSchedule
     ) -> [Bar] {
         var kept = bars
-        while let last = kept.last, BarStatistics.startTime(of: last, schedule: schedule) >= moment { kept.removeLast() }
+        while let last = kept.last, periodStart(of: last, schedule: schedule) >= moment { kept.removeLast() }
         guard let running = kept.last else { return [] }
         let end = endTime(of: running, schedule: schedule)
         guard !BarStatistics.isOver(end, at: moment) else { return kept }
         kept.removeLast()
 
         var parts: [Bar] = []
-        let start = BarStatistics.startTime(of: running, schedule: schedule)
+        let start = periodStart(of: running, schedule: schedule)
         switch running.interval {
         case .week1, .month1:
             let today = schedule.tradeDate(at: moment)
-            let first = TradeDate(easternCalendarDateOf: running.timestamp)
+            let first = periodStartDate(of: running)
             parts = dailyBars.filter {
                 let day = TradeDate(easternCalendarDateOf: $0.timestamp)
                 return day >= first && day < today
@@ -39,6 +39,25 @@ public enum ReplayBars {
         return kept
     }
 
+    private static func periodStartDate(of bar: Bar) -> TradeDate {
+        let day = TradeDate(easternCalendarDateOf: bar.timestamp)
+        switch bar.interval {
+        case .week1: return day.addingCalendarDays(-day.weekdayIndexFromMonday)
+        case .month1: return TradeDate(year: day.year, month: day.month, day: 1)
+        default: return day
+        }
+    }
+
+    /// Beginning of `bar`: IBKR may date a weekly or monthly candle on its first or last trading day (`A156`).
+    private static func periodStart(of bar: Bar, schedule: SessionSchedule) -> Date {
+        guard bar.interval == .week1 || bar.interval == .month1 else {
+            return BarStatistics.startTime(of: bar, schedule: schedule)
+        }
+        var day = periodStartDate(of: bar)
+        if !schedule.isTradingDay(day) { day = schedule.nextTradingDay(after: day) }
+        return schedule.regularOpenMinute(on: day).map { day.easternDate(minuteOfDay: $0) } ?? day.easternDate(minuteOfDay: 570)
+    }
+
     private static func regular(_ minutes: [Bar], from start: Date, to end: Date, schedule: SessionSchedule) -> [Bar] {
         minutes.filter {
             $0.timestamp >= start && $0.timestamp < end && schedule.session(at: $0.timestamp) == .regular
@@ -50,10 +69,10 @@ public enum ReplayBars {
             return BarStatistics.endTime(of: bar, next: nil, schedule: schedule)
         }
         // A week or month is over with the close of its last trading day.
-        let first = TradeDate(easternCalendarDateOf: bar.timestamp)
+        let first = periodStartDate(of: bar)
         var last = first
         var day = first
-        while bar.interval == .week1 ? day.calendarDays(from: first) < 7 - first.weekdayIndexFromMonday : day.month == first.month {
+        while bar.interval == .week1 ? day.calendarDays(from: first) < 7 : day.month == first.month {
             if schedule.regularCloseMinute(on: day) != nil { last = day }
             day = day.addingCalendarDays(1)
         }

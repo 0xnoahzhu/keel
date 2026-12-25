@@ -1577,6 +1577,7 @@ extension KeelStore {
                 schedule: schedule
             )
             opts.writesPaths = false
+            opts.extendedHours = tradeChartState.showExtendedHours
             frame = ChartGeometry.frame(
                 bars: bars,
                 box: ChartBox(x: 0.0, y: 0.0, width: fw, height: fh),
@@ -1584,7 +1585,10 @@ extension KeelStore {
             )
             readout = bars.isEmpty
                 ? nil
-                : ChartGeometry.readout(bars: bars, at: bars.count - 1, closeBefore: series.closeBefore, decimals: dp)
+                : ChartGeometry.readout(
+                    bars: bars, at: bars.count - 1, closeBefore: series.closeBefore, decimals: dp,
+                    extendedHours: tradeChartState.showExtendedHours, schedule: schedule
+                )
 
             if replayEngine.isReplaying || (isFrozen && !tileFrozen) {
                 countdownText = nil
@@ -1672,6 +1676,7 @@ extension KeelStore {
            let matchedIdx = ChartGeometry.indexAtTime(
                bars: bars,
                wallTime: syncMoment.wallTime,
+               extendedHours: tradeChartState.showExtendedHours,
                schedule: schedule
            ),
            matchedIdx >= frame.fromIndex && matchedIdx <= frame.toIndex,
@@ -1927,6 +1932,7 @@ extension KeelStore {
               let index = ChartGeometry.indexAtTime(
                   bars: tile.bars,
                   wallTime: moment.wallTime,
+                  extendedHours: tradeChartState.showExtendedHours,
                   schedule: chartSchedule(forSymbol: tile.symbol)
               ),
               tile.bars.indices.contains(index),
