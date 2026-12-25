@@ -448,8 +448,11 @@ public actor IBBroker: KeelBroker {
     }
 
     /// Asks for everything the app needs before it shows an account, and publishes it in one go.
-    private func load(_ snapshot: IBSessionSnapshot, isRecovery: Bool, number: Int) async throws {
+    private func load(_ opened: IBSessionSnapshot, isRecovery: Bool, number: Int) async throws {
         await catchUp()
+        // Everything said up to here has been read. What the connection began with is older: IB Gateway speaks of its farms in the same
+        // moment, and one that has gone since then would count as there for as long as nothing else is said of it.
+        let snapshot = await client.state.session ?? opened
         try requireLatest(number)
         let losses = upstreamLosses
         let named = snapshot.managedAccounts.compactMap { try? AccountNumber($0) }

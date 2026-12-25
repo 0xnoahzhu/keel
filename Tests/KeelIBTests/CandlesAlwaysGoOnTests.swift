@@ -3,6 +3,7 @@ import KeelDomain
 import KeelStorage
 import KeelTestSupport
 import KeelWire
+import Synchronization
 import Testing
 @testable import KeelCore
 @testable import KeelIB
@@ -288,6 +289,40 @@ struct CandlesAlwaysGoOnTests {
         #expect(hub.historySilentSince == nil)
         try await rig.runs(Self.chart, at: 232, "the chart after it")
         try await rig.runs(nvidia, at: 188, "the other one after it")
+        await rig.end()
+    }
+
+    /// Holds back the word that the history is away until Keel counts as connected: IB Gateway says it in the same moment.
+    private struct LateWord: IBTransport {
+        let inner: any IBTransport
+        let isOpen: @Sendable () async -> Bool
+
+        var isConnected: Bool { get async { await inner.isConnected } }
+        func connect() async throws { try await inner.connect() }
+        func send(_ data: Data) async throws { try await inner.send(data) }
+        func close() async { await inner.close() }
+        func receive() async throws -> Data? {
+            let chunk = try await inner.receive()
+            if let chunk, chunk.range(of: Data("connection is broken".utf8)) != nil {
+                while await !isOpen() { await Task.yield() }
+            }
+            return chunk
+        }
+    }
+
+    @Test("What IBKR says of its farms in the moment of the connection is not lost to the list that the connection began with")
+    func farmsOfTheFirstMoment() async throws {
+        let client = Mutex<IBClient?>(nil)
+        let rig = await BrokerRig(wrap: { inner in
+            LateWord(inner: inner) { await client.withLock { $0 }?.state.isConnectedToGateway ?? true }
+        })
+        client.withLock { $0 = rig.client }
+        await rig.gateway.losesHistory()
+        for round in 1...40 {
+            try await rig.broker.connect()
+            #expect(await rig.broker.farms.historyFarm?.connectivity == .broken, "connection \(round)")
+            await rig.broker.disconnect()
+        }
         await rig.end()
     }
 
