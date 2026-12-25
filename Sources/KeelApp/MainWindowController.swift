@@ -67,7 +67,13 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private let unlockedWorkspaceLayer = KeelCoveredLayer()
     private let contentColumnView = KeelCoveredLayer()
     private let pageContainerView = KeelFlippedView()
-    private let sidebarResizeHandleView = SidebarResizeDividerView()
+    public let sidebarResizeHandleView: KeelSplitDividerView
+    let sidebarFold = PageFold()
+    private var draggingSidebarWidth: CGFloat?
+    private var dragStartDisplayedSidebarWidth: CGFloat = 0
+    private var lastSidebarLayoutWidth: CGFloat = 0
+    /// True while `"notifications.bell"` was opened from `TradeQuoteHeaderView.alertCountButton` rather than the toolbar bell.
+    private var isBellAnchoredToTradeAlerts = false
     /// Beside a sidebar that lies over the page: a click there sends it away.
     private lazy var sidebarCoverView = MenuCoverView { [weak self] _ in
         guard let store = self?.store else { return }
@@ -135,6 +141,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
 
         self.sidebarViewController = SidebarViewController(store: store, theme: initialTheme)
+        self.sidebarResizeHandleView = KeelSplitDividerView(orientation: .vertical, theme: initialTheme)
         self.toolbarController = ToolbarController(store: store, theme: initialTheme)
         self.marketStripView = MarketStripView(store: store, theme: initialTheme)
 
@@ -192,8 +199,13 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         super.init(window: liveWin)
         connectAccountMenu()
-        tradePageViewController.quoteHeaderView.onShowAlerts = { [weak alerts] symbol, anchor in
+        tradePageViewController.quoteHeaderView.onShowAlerts = { [weak self, weak alerts] symbol, anchor in
+            self?.isBellAnchoredToTradeAlerts = true
             alerts?.notifications.showAlerts(on: symbol, anchor: anchor)
+            self?.rootView.needsLayout = true
+        }
+        toolbarController.toolbarView.onSelectBell = { [weak self] in
+            self?.isBellAnchoredToTradeAlerts = false
         }
 
         if let keyWin = liveWin as? KeyRoutingWindow {
@@ -244,13 +256,37 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         AppearanceAndAccessibilityApplier.resolveTheme(from: store)
     }
 
+    private func sidebarWidthRange() -> ClosedRange<CGFloat> {
+        var room = KeelMetrics.sidebarMaxWidth
+        if rootView.bounds.width > 0 {
+            room = min(room, rootView.bounds.width - 360)
+            if dockedPeekReservedWidth > 0 && !store.isSidebarCrowdedOut {
+                room = min(room, rootView.bounds.width - dockedPeekReservedWidth - Self.narrowestPageBesidePeek)
+            }
+        }
+        let maxW = max(KeelMetrics.sidebarMinWidth, min(KeelMetrics.sidebarMaxWidth, room))
+        return KeelMetrics.sidebarMinWidth...maxW
+    }
+
+    private func clampedSidebarWidth(_ proposedWidth: CGFloat) -> CGFloat {
+        let range = sidebarWidthRange()
+        return min(range.upperBound, max(range.lowerBound, proposedWidth.rounded()))
+    }
+
+    private var currentDisplayedSidebarWidth: CGFloat {
+        if let draggingSidebarWidth { return draggingSidebarWidth }
+        if sidebarFold.isMoving { return sidebarWidth }
+        if rootView.bounds.width > 0, !sidebarViewController.view.isHidden, sidebarViewController.view.frame.width > 0 {
+            return sidebarViewController.view.frame.width
+        }
+        return clampedSidebarWidth(sidebarWidth)
+    }
+
     /// Sets the sidebar width, clamping strictly to `212...340 pt` (`ANSWERS.md`).
     public func setSidebarWidth(_ proposedWidth: CGFloat) {
+        sidebarFold.stop()
         // Beside the docked preview it grows as far as the page can spare it.
-        let room = dockedPeekReservedWidth > 0 && !store.isSidebarCrowdedOut
-            ? rootView.bounds.width - dockedPeekReservedWidth - Self.narrowestPageBesidePeek
-            : KeelMetrics.sidebarMaxWidth
-        let clamped = min(KeelMetrics.sidebarMaxWidth, room, max(KeelMetrics.sidebarMinWidth, proposedWidth.rounded()))
+        let clamped = clampedSidebarWidth(proposedWidth)
         guard clamped != sidebarWidth else { return }
         sidebarWidth = clamped
         toolbarController.sidebarWidth = clamped
@@ -258,6 +294,24 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         rootView.needsLayout = true
         rootView.layoutSubtreeIfNeeded()
         sidebarViewController.listPaneView.reloadFromStore()
+    }
+
+    private func resetSidebarWidthToStandard() {
+        let target = clampedSidebarWidth(KeelMetrics.sidebarDefaultWidth)
+        let start = sidebarWidth
+        store.setWatchlistSidebarWidth(Int(target))
+        if sidebarFold.isWanted(rootView, theme), abs(target - start) > 0.5 {
+            sidebarFold.begin(from: start, to: target, in: rootView)
+            rootView.needsLayout = true
+            rootView.layoutSubtreeIfNeeded()
+        } else {
+            sidebarFold.stop()
+            sidebarWidth = target
+            toolbarController.sidebarWidth = target
+            rootView.needsLayout = true
+            rootView.layoutSubtreeIfNeeded()
+            sidebarViewController.listPaneView.reloadFromStore()
+        }
     }
 
     /// Records user activity (key press, click, or scroll in any window) so the idle auto-lock timer resets (`ANSWERS.md`).
@@ -417,8 +471,84 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         hiddenToolbarTitle.accountTitle.onPress = { [store] in store.togglePopover(KeelStore.accountMenuId) }
         unlockedWorkspaceLayer.addSubview(offscreenWindowControlsView)
 
-        sidebarResizeHandleView.onDragWidth = { [weak self] targetX in
-            self?.setSidebarWidth(targetX)
+        sidebarResizeHandleView.accessibilityTitle = store.localizer.string("sidebar.divider.label")
+        sidebarResizeHandleView.valueProvider = { [weak self] in
+            self?.currentDisplayedSidebarWidth ?? KeelMetrics.sidebarDefaultWidth
+        }
+        sidebarResizeHandleView.boundsProvider = { [weak self] in
+            self?.sidebarWidthRange() ?? KeelMetrics.sidebarMinWidth...KeelMetrics.sidebarMaxWidth
+        }
+        sidebarResizeHandleView.onBeginDrag = { [weak self] in
+            guard let self else { return }
+            self.sidebarFold.stop()
+            let current = self.currentDisplayedSidebarWidth
+            self.dragStartDisplayedSidebarWidth = current
+            self.draggingSidebarWidth = current
+        }
+        sidebarResizeHandleView.onDrag = { [weak self] targetWidth in
+            guard let self else { return }
+            let clamped = self.clampedSidebarWidth(targetWidth)
+            self.draggingSidebarWidth = clamped
+            guard clamped != self.sidebarWidth else { return }
+            self.sidebarWidth = clamped
+            self.toolbarController.sidebarWidth = clamped
+            self.rootView.needsLayout = true
+            self.rootView.layoutSubtreeIfNeeded()
+        }
+        sidebarResizeHandleView.onEndDrag = { [weak self] cancelled, didMove, finalWidth in
+            guard let self else { return }
+            self.draggingSidebarWidth = nil
+            if cancelled {
+                let saved = self.clampedSidebarWidth(CGFloat(self.store.watchlistUIState.sidebarWidth))
+                self.sidebarWidth = saved
+                self.toolbarController.sidebarWidth = saved
+                self.rootView.needsLayout = true
+                self.rootView.layoutSubtreeIfNeeded()
+            } else if didMove {
+                let clamped = self.clampedSidebarWidth(finalWidth)
+                if abs(clamped - self.dragStartDisplayedSidebarWidth) > 0.5 {
+                    self.sidebarWidth = clamped
+                    self.toolbarController.sidebarWidth = clamped
+                    self.store.setWatchlistSidebarWidth(Int(clamped))
+                }
+                self.rootView.needsLayout = true
+                self.rootView.layoutSubtreeIfNeeded()
+            }
+            self.sidebarViewController.listPaneView.reloadFromStore()
+        }
+        sidebarResizeHandleView.onReset = { [weak self] in
+            self?.resetSidebarWidthToStandard()
+        }
+        sidebarResizeHandleView.onStep = { [weak self] delta in
+            guard let self else { return }
+            let current = self.currentDisplayedSidebarWidth
+            let next = self.clampedSidebarWidth(current + delta)
+            guard abs(next - current) > 0.5 else { return }
+            self.setSidebarWidth(next)
+        }
+        sidebarResizeHandleView.onJumpToLimit = { [weak self] limit in
+            guard let self else { return }
+            let current = self.currentDisplayedSidebarWidth
+            let range = self.sidebarWidthRange()
+            let target = (limit == .low ? range.lowerBound : range.upperBound).rounded()
+            guard abs(target - current) > 0.5 else { return }
+            self.setSidebarWidth(target)
+        }
+        sidebarFold.onFrame = { [weak self] in
+            guard let self else { return }
+            if let value = self.sidebarFold.value() {
+                self.sidebarWidth = self.clampedSidebarWidth(value)
+                self.toolbarController.sidebarWidth = self.sidebarWidth
+                self.rootView.needsLayout = true
+                self.rootView.layoutSubtreeIfNeeded()
+            } else {
+                let target = self.clampedSidebarWidth(CGFloat(self.store.watchlistUIState.sidebarWidth))
+                self.sidebarWidth = target
+                self.toolbarController.sidebarWidth = target
+                self.rootView.needsLayout = true
+                self.rootView.layoutSubtreeIfNeeded()
+                self.sidebarViewController.listPaneView.reloadFromStore()
+            }
         }
 
         // Layer 2: Modal Sheets (`1040 × 680` Order Window, `1180 × 744` New Alert Window)
@@ -483,6 +613,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
             rootView.theme = nextTheme
             sidebarViewController.theme = nextTheme
+            sidebarResizeHandleView.theme = nextTheme
             toolbarController.theme = nextTheme
             hiddenToolbarTitle.theme = nextTheme
             marketStripView.theme = nextTheme
@@ -529,7 +660,16 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         updateRoomForSidebar()
         let sideVisible = store.isSidebarVisible
         sidebarViewController.view.hide(!sideVisible)
+        sidebarResizeHandleView.accessibilityTitle = store.localizer.string("sidebar.divider.label")
+        if !sideVisible { _ = sidebarResizeHandleView.cancelDrag() }
         sidebarResizeHandleView.isHidden = !sideVisible
+        if draggingSidebarWidth == nil && !sidebarFold.isMoving {
+            let storedW = clampedSidebarWidth(CGFloat(store.watchlistUIState.sidebarWidth))
+            if storedW != sidebarWidth {
+                sidebarWidth = storedW
+                toolbarController.sidebarWidth = storedW
+            }
+        }
         sidebarCoverView.isHidden = !sideVisible || !store.isSidebarCrowdedOut
         toolbarController.toolbarView.isHidden = !store.isToolbarVisible
         hiddenToolbarTitle.hide(store.isToolbarVisible)
@@ -609,6 +749,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
         commandPalettePopover.isHidden = (pop?.id != "palette")
         bellPopoverController.view.isHidden = (pop?.id != "notifications.bell")
+        if bellPopoverController.view.isHidden { isBellAnchoredToTradeAlerts = false }
         syncAccountMenu(isOpen: pop?.id == KeelStore.accountMenuId)
         let isA03Popover = (
             pop?.id == WatchlistPickerPopoverViewModel.popoverId
@@ -1216,7 +1357,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     /// Beside the docked preview the page keeps at least 440 points; the sidebar makes room, as in the apps of macOS.
     private func updateRoomForSidebar() {
         let reserved = dockedPeekReservedWidth
-        store.setSidebarCrowdedOut(reserved > 0 && rootView.bounds.width - sidebarWidth - reserved < Self.narrowestPageBesidePeek)
+        // The width that was chosen counts, not one that a layout in between has clamped.
+        let wanted = draggingSidebarWidth != nil || sidebarFold.isMoving ? sidebarWidth : CGFloat(store.watchlistUIState.sidebarWidth)
+        store.setSidebarCrowdedOut(reserved > 0 && rootView.bounds.width - wanted - reserved < Self.narrowestPageBesidePeek)
     }
 
     private func layoutWorkspace() {
@@ -1236,12 +1379,32 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         offscreenWindowControlsView.isHidden = !showOffscreenControls
         offscreenWindowControlsView.frame = WindowHeadChrome.threeButtonsFrame
 
+        if bounds.width != lastSidebarLayoutWidth {
+            lastSidebarLayoutWidth = bounds.width
+            if sidebarFold.isMoving {
+                sidebarFold.stop()
+                sidebarWidth = clampedSidebarWidth(CGFloat(store.watchlistUIState.sidebarWidth))
+            }
+        }
         let sideVisible = store.isSidebarVisible
-        let resolvedSideW: CGFloat = sideVisible ? min(sidebarWidth, max(KeelMetrics.sidebarMinWidth, bounds.width - 360)) : 0
+        let resolvedSideW: CGFloat
+        if sideVisible {
+            let desired = (draggingSidebarWidth != nil || sidebarFold.isMoving)
+                ? sidebarWidth
+                : CGFloat(store.watchlistUIState.sidebarWidth)
+            resolvedSideW = clampedSidebarWidth(desired)
+            if draggingSidebarWidth == nil && !sidebarFold.isMoving && resolvedSideW != sidebarWidth {
+                sidebarWidth = resolvedSideW
+                toolbarController.sidebarWidth = resolvedSideW
+            }
+        } else {
+            resolvedSideW = 0
+        }
 
         if sideVisible {
             sidebarViewController.view.frame = CGRect(x: 0, y: 0, width: resolvedSideW, height: bounds.height)
-            sidebarResizeHandleView.frame = CGRect(x: resolvedSideW - 3, y: toolbarH, width: 6, height: max(0, bounds.height - toolbarH))
+            let stripW = KeelSplitDividerView.stripThickness
+            sidebarResizeHandleView.frame = CGRect(x: resolvedSideW - stripW * 0.5, y: toolbarH, width: stripW, height: max(0, bounds.height - toolbarH))
         }
 
         // Docked Peek reflows the content column so zero content ever lies underneath it (`PANEL.md` R1).
@@ -1306,9 +1469,17 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
 
         if !bellPopoverController.view.isHidden {
-            let anchor = store.overlays.popover?.anchor.map {
-                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-            } ?? toolbarController.bellButtonAnchor(in: rootView)
+            let liveAnchor: CGRect?
+            if isBellAnchoredToTradeAlerts, store.navigation.page == .trade {
+                tradePageViewController.view.layoutSubtreeIfNeeded()
+                liveAnchor = tradePageViewController.quoteHeaderView.alertCountButtonAnchor(in: rootView)
+            } else {
+                toolbarController.toolbarView.layoutSubtreeIfNeeded()
+                liveAnchor = toolbarController.bellButtonAnchor(in: rootView)
+            }
+            let anchor = liveAnchor.flatMap { $0.isEmpty ? nil : $0 }
+                ?? store.overlays.popover?.anchor.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+                ?? toolbarController.bellButtonAnchor(in: rootView)
             bellPopoverController.place(at: anchor, within: bounds)
         }
 
@@ -1318,9 +1489,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             let activeListPane = store.isSidebarVisible
                 ? sidebarViewController.listPaneView
                 : tradePageViewController.listPaneView
-            let anchor = store.overlays.popover?.anchor.map {
-                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-            } ?? activeListPane.titleAnchorInRoot(rootView)
+            activeListPane.layoutSubtreeIfNeeded()
+            let live = activeListPane.titleAnchorInRoot(rootView)
+            let anchor = live.isEmpty
+                ? (store.overlays.popover?.anchor.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? live)
+                : live
             pickerPop.place(at: anchor, within: bounds)
         }
 
@@ -1328,16 +1501,20 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             let activeListPane = store.isSidebarVisible
                 ? sidebarViewController.listPaneView
                 : tradePageViewController.listPaneView
-            let anchor = store.overlays.popover?.anchor.map {
-                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-            } ?? activeListPane.addFieldAnchorInRoot(rootView)
+            activeListPane.layoutSubtreeIfNeeded()
+            let live = activeListPane.addFieldAnchorInRoot(rootView)
+            let anchor = live.isEmpty
+                ? (store.overlays.popover?.anchor.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? live)
+                : live
             addPop.place(at: anchor, within: bounds)
         }
 
         if let ivPop = chartIntervalPopoverView {
-            let anchor = store.overlays.popover?.anchor.map {
-                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-            } ?? tradePageViewController.chartToolbarView.moreButtonAnchorInRoot(rootView)
+            tradePageViewController.view.layoutSubtreeIfNeeded()
+            let live = tradePageViewController.chartToolbarView.moreButtonAnchorInRoot(rootView)
+            let anchor = live.isEmpty
+                ? (store.overlays.popover?.anchor.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? live)
+                : live
             ivPop.place(at: anchor, within: bounds)
         }
 
@@ -1638,21 +1815,6 @@ private final class WorkspaceRootContainerView: KeelGroundView, KeelThemeable, K
     }
 
     override var ground: NSColor { theme.background }
-}
-
-@MainActor
-private final class SidebarResizeDividerView: KeelFlippedView {
-    var onDragWidth: ((CGFloat) -> Void)?
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .resizeLeftRight)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let parent = superview else { return }
-        let pt = parent.convert(event.locationInWindow, from: nil)
-        onDragWidth?(pt.x)
-    }
 }
 
 /// Draws macOS 27 `14 × 14` window controls at `x = 19, 42, 65, y = 19` strictly during off-screen snapshot rendering (`MACOS27-MEASURED.md` §1 & §7).

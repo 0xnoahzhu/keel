@@ -146,6 +146,10 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
         CGSize(width: Self.preferredWidth, height: bodyView.preferredHeight + 24)
     }
 
+    func symbolFieldAnchor(in targetView: NSView) -> CGRect {
+        bodyView.symbolAnchor(in: targetView)
+    }
+
     public func place(at anchorRect: CGRect, within windowBounds: CGRect) {
         frame = windowBounds
         _ = popoverView.place(
@@ -156,6 +160,7 @@ public final class OrderConditionsPopover: KeelFlippedView, KeelThemeable {
             gap: 8,
             bounds: windowBounds.insetBy(dx: 8, dy: 8)
         )
+        popoverView.layoutSubtreeIfNeeded()
         placeMatches()
     }
 

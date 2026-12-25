@@ -44,7 +44,7 @@ public final class OptionChainViewController: NSViewController {
 
     private let surfaceView: OptionChainSurfaceView
     private let headerView: OptionUnderlyingHeaderView
-    private let groupBarView: OptionGroupBarView
+    let groupBarView: OptionGroupBarView
     private let indexEmptyStateView: KeelEmptyStateView
     private let statusMessageView: OptionStatusMessageView
 
@@ -1140,11 +1140,15 @@ public final class OptionChainViewController: NSViewController {
                 }
             }
             let hostBounds = host.bounds.width > 0 ? host.bounds : CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
+            groupBarView.layoutSubtreeIfNeeded()
+            let live = groupBarView.columnsButtonAnchorRect(in: host)
             let anchor: CGRect
-            if let a = pop?.anchor, a.width > 0, a.height > 0 {
+            if !live.isEmpty {
+                anchor = live
+            } else if let a = pop?.anchor, a.width > 0, a.height > 0 {
                 anchor = CGRect(x: a.x, y: a.y, width: a.width, height: a.height)
             } else {
-                anchor = groupBarView.columnsButtonAnchorRect(in: host)
+                anchor = live
             }
             _ = columnChooserPopover.place(at: anchor, within: hostBounds)
         }
@@ -1608,7 +1612,7 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
 // MARK: - `Calls | <expiryLine> | Puts | Columns` Group Bar (`.op-grp`)
 
 @MainActor
-private final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
+final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
     static let barHeight: CGFloat = 26
 
     var callsTitle: String

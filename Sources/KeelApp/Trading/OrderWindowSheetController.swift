@@ -761,6 +761,9 @@ public final class OrderWindowSheetController: NSViewController {
 
     private func repositionFloatingOverlaysIfNeeded() {
         guard overlayRootView.bounds.width > 0, overlayRootView.bounds.height > 0 else { return }
+        if (isTypeMenuOpen && !typeMenuView.isHidden) || !conditionsPopover.isHidden || (isGoodTillDatePopoverOpen && !goodTillDatePopover.isHidden) {
+            formView.layoutSubtreeIfNeeded()
+        }
         if isTypeMenuOpen && !typeMenuView.isHidden {
             let anchor = formView.orderTypeAnchor(in: overlayRootView)
             typeMenuView.place(anchorRect: anchor, within: overlayRootView.bounds)

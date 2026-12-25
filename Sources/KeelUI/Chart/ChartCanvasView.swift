@@ -712,9 +712,12 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         cgCtx.restoreGState()
     }
 
+    /// Set while a parent divider is dragging the chart's height so no throwaway offscreen historical bitmap is allocated per frame.
+    public var isLiveResizing = false
+
     private func drawHistory(in cgCtx: CGContext, effectiveModel: ChartCanvasModel, layout: ChartResolvedLayout) {
         // Under a gesture no picture is good for a second time, so none is kept.
-        guard !interaction.isMoving else {
+        guard !interaction.isMoving && !isLiveResizing else {
             ChartDrawing.drawStaticHistoricalLayer(in: cgCtx, model: effectiveModel, layout: layout, theme: theme)
             return
         }
@@ -815,7 +818,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         pointerViews.show(state.plan, layout: state.layout, theme: theme, in: self, isChartNew: isChartNew, showsAxes: style != .stage) { [weak self] ctx, plan in
             guard let self else { return }
             // The chart below is as it was, unless it is drawn anew itself.
-            if let image = self.staticCacheImage, self.staticCacheLayoutSize == state.layout.viewSize, !self.needsDisplay, !self.interaction.isMoving {
+            if let image = self.staticCacheImage, self.staticCacheLayoutSize == state.layout.viewSize, !self.needsDisplay, !self.interaction.isMoving, !self.isLiveResizing {
                 Self.drawPart(of: image, size: state.layout.viewSize, in: ctx)
             } else {
                 self.drawHistory(in: ctx, effectiveModel: state.effectiveModel, layout: state.layout)

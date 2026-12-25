@@ -50,7 +50,8 @@ public enum KeelPlacement {
         preferredSide: KeelPopoverSide = .bottom,
         alignment: KeelPopoverAlignment = .center,
         gap: CGFloat = 11,
-        bounds: CGRect = CGRect(x: 8, y: 28, width: 1424, height: 864)
+        bounds: CGRect = CGRect(x: 8, y: 28, width: 1424, height: 864),
+        hasArrow: Bool = false
     ) -> KeelPlacedGeometry {
         place(
             anchor: CGRect(x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height),
@@ -58,7 +59,8 @@ public enum KeelPlacement {
             preferredSide: preferredSide,
             alignment: alignment,
             gap: gap,
-            bounds: bounds
+            bounds: bounds,
+            hasArrow: hasArrow
         )
     }
 
@@ -68,7 +70,8 @@ public enum KeelPlacement {
         preferredSide: KeelPopoverSide = .bottom,
         alignment: KeelPopoverAlignment = .center,
         gap: CGFloat = 11,
-        bounds: CGRect = CGRect(x: 8, y: 28, width: 1424, height: 864)
+        bounds: CGRect = CGRect(x: 8, y: 28, width: 1424, height: 864),
+        hasArrow: Bool = false
     ) -> KeelPlacedGeometry {
         let isVertical = (preferredSide == .top || preferredSide == .bottom)
 
@@ -99,11 +102,12 @@ public enum KeelPlacement {
         }
 
         let mainCoord = fit(forward ? (m0 + mS + gap) : (m0 - gap - pS), lo: bm, length: pS, room: bS)
+        let anchorMid = c0 + cS * 0.5
 
         var crossCoord: CGFloat
         switch alignment {
         case .center:
-            crossCoord = c0 + cS * 0.5 - qS * 0.5
+            crossCoord = anchorMid - qS * 0.5
         case .end:
             crossCoord = c0 + cS - qS
         case .start:
@@ -114,11 +118,24 @@ public enum KeelPlacement {
         } else if alignment == .end && crossCoord < bc && c0 + qS <= bc + bQ {
             crossCoord = c0
         }
+
+        let pad: CGFloat
+        if hasArrow {
+            // The arrow tip stays at the middle of its control; the panel gives way so the arrow base starts where the round corner ends.
+            pad = KeelLayerCard.Arrow.minimumCornerInset(forSideLength: qS, cardSize: size)
+            let minCrossForArrow = anchorMid - (qS - pad)
+            let maxCrossForArrow = anchorMid - pad
+            if crossCoord < minCrossForArrow {
+                crossCoord = ceil(minCrossForArrow)
+            } else if crossCoord > maxCrossForArrow {
+                crossCoord = floor(maxCrossForArrow)
+            }
+        } else {
+            pad = min(isVertical ? 20 : 13.5, qS * 0.5)
+        }
         crossCoord = fit(crossCoord, lo: bc, length: qS, room: bQ)
 
-        let rawArrowOffset = (c0 + cS * 0.5) - crossCoord
-        // Beside a button of 20 the tip stands near the upper corner, or it would point past the button.
-        let pad = min(isVertical ? 20 : 13.5, qS * 0.5)
+        let rawArrowOffset = anchorMid - crossCoord
         let clampedArrow = min(max(pad, rawArrowOffset), max(pad, qS - pad))
 
         let resolvedSide: KeelPopoverSide
@@ -235,7 +252,8 @@ public final class KeelPopoverView: NSView, KeelThemeable, KeelGlassGround {
             preferredSide: preferredSide,
             alignment: alignment,
             gap: gap,
-            bounds: bounds
+            bounds: bounds,
+            hasArrow: showsArrow
         )
         arrowDirection = placed.side.arrowDirection
         var expanded = placed.frame
@@ -297,6 +315,8 @@ public final class KeelPopoverView: NSView, KeelThemeable, KeelGlassGround {
     }
 
     /// The point of the control that the popover belongs to, in its own bounds.
+    public var arrowTipPoint: CGPoint { arrowTip }
+
     private var arrowTip: CGPoint {
         switch arrowDirection {
         case .top: CGPoint(x: arrowCenterOffset, y: 0)

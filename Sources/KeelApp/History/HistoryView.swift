@@ -49,6 +49,7 @@ final class HistoryView: KeelGroundView, KeelThemeable {
     var onAccount: ((String) -> Void)?
     var onAccountMenu: ((CGRect) -> Void)?
     var onDrop: ((URL) -> Void)?
+    var onLayout: (() -> Void)?
 
     let search: KeelSearchField
     let periodButton: KeelPopUpButton
@@ -347,6 +348,7 @@ final class HistoryView: KeelGroundView, KeelThemeable {
             width: button.width, height: button.height
         )
         if content == .trades { layBody(CGRect(x: edge, y: y, width: max(0, bounds.width - edge * 2), height: max(0, bounds.height - y))) }
+        onLayout?()
     }
 
     /// Clicking anywhere inside either 28 pt date field box reaches its date picker.

@@ -38,7 +38,7 @@ public final class SettingsWindowController: NSWindowController {
         didSet { cardView.onUserActivity = onUserActivity }
     }
 
-    private let cardView: SettingsWindowCardView
+    let cardView: SettingsWindowCardView
     private var observerToken: UUID?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
@@ -152,7 +152,7 @@ public final class SettingsWindowController: NSWindowController {
 // MARK: - Settings Card Container (`720 × 520`)
 
 @MainActor
-private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCard {
+final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCard {
     var isInOwnWindow = false {
         didSet {
             sidebarView.isInOwnWindow = isInOwnWindow
@@ -195,7 +195,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
     var opensPopoversInWindows: Bool?
     private(set) var searchPopoverWindow: SettingsPopoverWindow?
     private var searchPopoverHost: PopoverCatcherView?
-    private var searchPopoverView: KeelPopoverView?
+    private(set) var searchPopoverView: KeelPopoverView?
     private var searchPopoverContent: SymbolSearchPopoverContentView?
 
     private var popUpMenuHost: PopoverCatcherView?

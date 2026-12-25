@@ -350,6 +350,12 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
     /// The number beside `Alert…`: shows the alerts of this symbol, at the place given in the window's coordinates.
     public var onShowAlerts: ((_ symbol: String?, _ anchor: OverlayAnchorRect) -> Void)?
 
+    /// Live frame of the alert-count button in `targetView` coordinates, or `nil` while hidden.
+    public func alertCountButtonAnchor(in targetView: NSView) -> CGRect? {
+        guard !alertCountButton.isHidden, !isHiddenOrHasHiddenAncestor, alertCountButton.bounds.width > 0 else { return nil }
+        return targetView.convert(alertCountButton.bounds, from: alertCountButton)
+    }
+
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
         self.theme = theme

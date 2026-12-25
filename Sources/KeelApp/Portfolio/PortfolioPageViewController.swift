@@ -56,6 +56,7 @@ public final class PortfolioPageViewController: NSViewController {
     private var wasWhatIfOpen: Bool = false
     private var observerToken: UUID?
     private var isSyncingStore: Bool = false
+    private var marginOutlookTileId: AccountFigureId = .excessLiquidity
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -288,8 +289,9 @@ public final class PortfolioPageViewController: NSViewController {
 
     private func wireCallbacks() {
         // 1. AccountSummaryView
-        accountSummaryView.onToggleMarginOutlook = { [weak self] _, rectInSummary in
+        accountSummaryView.onToggleMarginOutlook = { [weak self] tileId, rectInSummary in
             guard let self else { return }
+            self.marginOutlookTileId = tileId
             let anchor = self.makeOverlayAnchor(from: rectInSummary, in: self.accountSummaryView)
             self.store.toggleMarginOutlookPopover(anchor: anchor)
         }
@@ -858,23 +860,31 @@ public final class PortfolioPageViewController: NSViewController {
             let hostBounds = host.bounds.width > 0 ? host.bounds : CGRect(origin: .zero, size: KeelMetrics.windowDefaultSize)
             if isMarginPop {
                 attach(marginOutlookPopover)
-                let anchor = resolvedAnchorRect(from: pop?.anchor, in: host)
-                    ?? accountSummaryView.tileFrame(for: .excessLiquidity).map { host.convert($0, from: accountSummaryView) }
+                accountSummaryView.layoutSubtreeIfNeeded()
+                let liveTile = (accountSummaryView.tileFrame(for: marginOutlookTileId)
+                    ?? accountSummaryView.tileFrame(for: .excessLiquidity))
+                    .map { host.convert($0, from: accountSummaryView) }
+                let anchor = liveTile.flatMap { $0.isEmpty ? nil : $0 }
+                    ?? resolvedAnchorRect(from: pop?.anchor, in: host)
                     ?? CGRect(x: 920, y: 100, width: 140, height: 64)
                 _ = marginOutlookPopover.place(at: anchor, within: hostBounds)
             } else if isColumnsPop {
                 // It opens without the word that was looked for the last time.
                 if columnChooserPopover.superview == nil { columnChooserPopover.searchText = "" }
                 attach(columnChooserPopover)
+                tableView.layoutSubtreeIfNeeded()
                 // Where the button stands now: a note above the table that goes away moves it (A123).
                 let button = tableView.columnsButtonAnchorRect(in: host)
                 let anchor = button.isEmpty ? resolvedAnchorRect(from: pop?.anchor, in: host) ?? button : button
                 _ = columnChooserPopover.place(at: anchor, within: hostBounds)
             } else if isModifyPop {
                 attach(modifyOrderPopover)
+                tableView.layoutSubtreeIfNeeded()
+                galleryView.layoutSubtreeIfNeeded()
                 let targetOid = pop?.argument ?? viewModel.modifyPopover.orderId ?? ""
-                let anchor = resolvedAnchorRect(from: pop?.anchor, in: host)
-                    ?? modifyAnchorRect(forOrderId: targetOid, in: host)
+                let liveModify = modifyAnchorRect(forOrderId: targetOid, in: host)
+                let anchor = liveModify.flatMap { $0.isEmpty ? nil : $0 }
+                    ?? resolvedAnchorRect(from: pop?.anchor, in: host)
                     ?? CGRect(x: hostBounds.width - 200, y: 260, width: 64, height: 22)
                 _ = modifyOrderPopover.place(at: anchor, within: hostBounds)
             }

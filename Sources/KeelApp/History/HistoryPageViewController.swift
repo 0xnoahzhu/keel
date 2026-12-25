@@ -100,6 +100,7 @@ final class HistoryPageViewController: NSViewController {
         view.stockHead.onSort = { HistoryPageState.StockColumn(rawValue: $0).map { history.sort(stocksBy: $0) } }
         view.tradeHead.onSort = { HistoryPageState.TradeColumn(rawValue: $0).map { history.sort(tradesBy: $0) } }
         view.onDrop = { [weak self] in self?.importDropped($0) }
+        view.onLayout = { [weak self] in self?.syncPopovers() }
 
         let isPreviewOpen = { [store] in store.overlays.isPeekOpen }
         view.stocks.isPreviewOpen = isPreviewOpen
@@ -210,21 +211,26 @@ final class HistoryPageViewController: NSViewController {
 
     private func syncPopovers() {
         let open = isOnShow && historyView.content == .trades ? store.overlays.popover : nil, root = PageOverlaySupport.rootView(of: historyView)
-        let anchor = PageOverlaySupport.rect(of: open?.anchor)
-        if open?.id == HistoryView.periodPopoverId, let anchor, let model = historyView.model {
+        func liveAnchor(for control: NSView) -> CGRect? {
+            if !control.isHidden, control.bounds.width > 0, control.bounds.height > 0 {
+                return root.convert(control.bounds, from: control)
+            }
+            return PageOverlaySupport.rect(of: open?.anchor)
+        }
+        if open?.id == HistoryView.periodPopoverId, let anchor = liveAnchor(for: historyView.periodButton), let model = historyView.model {
             periodMenu.show(rows: Self.rows(of: model), at: anchor, in: root)
         } else {
             periodMenu.hide()
         }
         let accounts = store.tradeHistory.accountViewModel(localizer: store.localizer).choices
-        if open?.id == HistoryView.accountPopoverId, let anchor, !accounts.isEmpty {
+        if open?.id == HistoryView.accountPopoverId, let anchor = liveAnchor(for: historyView.accountButton), !accounts.isEmpty {
             accountMenu.show(
                 rows: accounts.map { .item(KeelMenuView.Item(id: $0.id, title: $0.title, isChecked: $0.isShown)) }, at: anchor, in: root
             )
         } else {
             accountMenu.hide()
         }
-        if open?.id == HistoryView.statementsPopoverId, let anchor, let model = historyView.model {
+        if open?.id == HistoryView.statementsPopoverId, let anchor = liveAnchor(for: historyView.statementsButton), let model = historyView.model {
             statementsPopover.show(model.statements, localizer: store.localizer, at: anchor, in: root)
         } else if statementsPopover.superview != nil {
             statementsPopover.removeFromSuperview()

@@ -21,6 +21,7 @@ public final class TradeDetailViewController: NSViewController {
             factsView.theme = theme
             activityView.theme = theme
             menuOverlay.theme = theme
+            needsHeaderLayout = true
             surfaceView.needsLayout = true
         }
     }
@@ -39,6 +40,8 @@ public final class TradeDetailViewController: NSViewController {
     private let titleLabel = PageLabelView(font: KeelTypography.font(.callout), alignment: .right)
     private let menuOverlay: PageMenuOverlayView
     private var builtSize: CGSize
+    private var liveDragCeilingHeight: CGFloat?
+    private var needsHeaderLayout = true
     private var isSyncing = false
     private var holdsReaderMarker = false
     private var observerToken: UUID?
@@ -322,9 +325,21 @@ public final class TradeDetailViewController: NSViewController {
         }
     }
 
+    /// Pre-fills the Book/Tape model once for the maximum height reachable during a live drag or height animation,
+    /// so dragging never rebuilds the model per pixel while steady-state updates only build visible rows.
+    func setLiveDragCeilingHeight(_ ceiling: CGFloat?) {
+        guard liveDragCeilingHeight != ceiling else { return }
+        liveDragCeilingHeight = ceiling
+        if surfaceView.bounds.width > 0, surfaceView.bounds.height > 0 {
+            builtSize = surfaceView.bounds.size
+            rebuildViewModel()
+        }
+    }
+
     private func rebuildViewModel() {
+        let modelHeight = max(builtSize.height, liveDragCeilingHeight ?? 0)
         viewModel = store.tradeDetailViewModelImmediate(
-            box: ChartBox(x: 0, y: 0, width: Double(builtSize.width), height: Double(builtSize.height))
+            box: ChartBox(x: 0, y: 0, width: Double(builtSize.width), height: Double(modelHeight))
         )
         applyViewModel()
     }
@@ -359,7 +374,15 @@ public final class TradeDetailViewController: NSViewController {
         newsView.isHidden = viewModel.activeTab != .news
         factsView.isHidden = viewModel.activeTab != .facts
         activityView.isHidden = viewModel.activeTab != .activity
+        let size = surfaceView.bounds.size
+        if size.width > 0, size.height > 0 {
+            let body = CGRect(x: 0, y: Self.topRowHeight, width: size.width, height: max(0, size.height - Self.topRowHeight))
+            for sub in [bookAndTapeView, newsView, factsView, activityView] as [NSView] where !sub.isHidden && sub.frame != body {
+                sub.frame = body
+            }
+        }
         surfaceView.setAccessibilityLabel(viewModel.title)
+        needsHeaderLayout = true
     }
 
     // MARK: - Layout
@@ -367,22 +390,33 @@ public final class TradeDetailViewController: NSViewController {
     private func layoutSurface() {
         let size = surfaceView.bounds.size
         guard size.width > 0, size.height > 0 else { return }
+        let widthChanged = abs(size.width - builtSize.width) > 0.5
+        let heightChanged = abs(size.height - builtSize.height) > 0.5
         if size != builtSize {
             builtSize = size
-            rebuildViewModel()
+            if widthChanged || (heightChanged && liveDragCeilingHeight == nil) {
+                rebuildViewModel()
+            }
         }
-        let place = PageLeadingLayout(width: size.width)
         let top = Self.topRowHeight
-        let tabsHeight = tabBar.intrinsicContentSize.height
-        let tabsWidth = tabBar.intrinsicContentSize.width
-        tabBar.frame = place.rect(x: 10, y: (top - tabsHeight) * 0.5, width: tabsWidth, height: tabsHeight)
-        let titleX = 10 + tabsWidth + 10
-        titleLabel.frame = place.rect(x: titleX, y: 0, width: max(0, size.width - titleX - 10), height: top)
-        let body = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))
-        for sub in [bookAndTapeView, newsView, factsView, activityView] as [NSView] {
-            sub.frame = body
+        if widthChanged || needsHeaderLayout || tabBar.frame.isEmpty {
+            let place = PageLeadingLayout(width: size.width)
+            let tabsHeight = tabBar.intrinsicContentSize.height
+            let tabsWidth = tabBar.intrinsicContentSize.width
+            tabBar.frame = place.rect(x: 10, y: (top - tabsHeight) * 0.5, width: tabsWidth, height: tabsHeight)
+            let titleX = 10 + tabsWidth + 10
+            titleLabel.frame = place.rect(x: titleX, y: 0, width: max(0, size.width - titleX - 10), height: top)
+            needsHeaderLayout = false
         }
-        syncMenuOverlay()
+        let body = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))
+        for sub in [bookAndTapeView, newsView, factsView, activityView] as [NSView] where !sub.isHidden || sub.frame.isEmpty {
+            if sub.frame != body {
+                sub.frame = body
+            }
+        }
+        if menuOverlay.superview != nil || store.overlays.popover != nil {
+            syncMenuOverlay()
+        }
     }
 
     private func syncMenuOverlay() {
@@ -422,6 +456,7 @@ private final class TradeDetailSurfaceView: KeelGroundView, KeelThemeable {
         onLayout?()
     }
 
+    override var isOpaque: Bool { true }
     override var ground: NSColor { theme.background }
     override var lines: [KeelGroundLine] { [KeelGroundLine(CGRect(x: 0, y: 0, width: bounds.width, height: 1), theme.line)] }
 }

@@ -199,11 +199,12 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
 
     override public func layout() {
         super.layout()
-        if list.frame.size != bounds.size {
-            list.frame = bounds
+        let widthChanged = abs(list.frame.width - bounds.width) > 0.5
+        list.frame = bounds
+        emptyState.frame = bounds
+        if widthChanged {
             rebuild()
         }
-        emptyState.frame = bounds
     }
 
     override public var ground: NSColor { theme.background }

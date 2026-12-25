@@ -60,6 +60,7 @@ public final class OrderBookAndTapeView: KeelGroundView, KeelThemeable {
         }
     }
 
+    override public var isOpaque: Bool { true }
     override public var ground: NSColor { theme.background }
 
     override public var lines: [KeelGroundLine] {
@@ -85,10 +86,10 @@ private enum BookTabParts {
     static var valueFont: NSFont { KeelTypography.font(.body) }
 
     /// The title of a pane with its tags; returns where the next element may start.
-    static func drawHead(title: String, tags: [KeelTagModel], place: PageLeadingLayout, theme: KeelTheme) {
+    static func drawHead(title: String, titleWidth: CGFloat? = nil, tags: [KeelTagModel], place: PageLeadingLayout, theme: KeelTheme) {
         let font = KeelTypography.font(.headline, emphasized: true)
         var x = padding
-        let width = ceil(KeelTypography.measureSingleLine(title, font: font).width) + 2
+        let width = titleWidth ?? (ceil(KeelTypography.measureSingleLine(title, font: font).width) + 2)
         place.draw(title, in: CGRect(x: x, y: 0, width: width, height: headHeight), font: font, color: theme.text)
         x += width + 6
         for tag in tags {
@@ -102,9 +103,10 @@ private enum BookTabParts {
         }
     }
 
-    static func drawNotes(_ notes: [String], place: PageLeadingLayout, theme: KeelTheme) -> CGFloat {
+    static func drawNotes(_ notes: [String], place: PageLeadingLayout, maxHeight: CGFloat, theme: KeelTheme) -> CGFloat {
         var y = headHeight
         for note in notes {
+            guard y + noteHeight <= maxHeight else { break }
             place.draw(
                 note,
                 in: CGRect(x: padding, y: y, width: place.width - padding * 2, height: noteHeight),
@@ -152,18 +154,24 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
     public var viewModel: TradeOrderBookViewModel? {
         didSet {
             guard oldValue != viewModel else { return }
+            invalidateMetricsCache()
             startFlashIfNeeded()
             needsDisplay = true
         }
     }
 
     public var localizer: Localizer {
-        didSet { needsDisplay = true }
+        didSet {
+            cachedTitleWidth = nil
+            needsDisplay = true
+        }
     }
 
     public var theme: KeelTheme {
         didSet { needsDisplay = true }
     }
+
+    override public var isOpaque: Bool { true }
 
     public var onPickLevel: ((TradeOrderBookRowViewModel) -> Void)?
     public var onFlashEnded: (() -> Void)?
@@ -173,6 +181,18 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
     private var flashAmount: CGFloat = 0
     private var flashTask: Task<Void, Never>?
     private var trackingAreaRef: NSTrackingArea?
+    private var cachedFigureWidths: (price: CGFloat, size: CGFloat)?
+    private var cachedVenueRoom: CGFloat?
+    private var cachedFooterWidth: CGFloat = -1
+    private var cachedFooterHeights: [CGFloat] = []
+    private var cachedTitleWidth: CGFloat?
+
+    private func invalidateMetricsCache() {
+        cachedFigureWidths = nil
+        cachedVenueRoom = nil
+        cachedFooterWidth = -1
+        cachedFooterHeights = []
+    }
 
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
@@ -199,50 +219,104 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         viewModel?.isSideBySideWideLayout == true
     }
 
-    /// The rungs that have room above the lines at the foot, which take two rows each when the text is large or the pane narrow.
-    private var shownRungs: (asks: [TradeOrderBookRowViewModel], bids: [TradeOrderBookRowViewModel]) {
-        guard let vm = viewModel else { return ([], []) }
-        let room = bounds.height - footerHeights.reduce(0, +) - ladderTop - BookTabParts.columnHeadHeight - 24
-        let count = max(1, Int(room / BookTabParts.rowHeight) / (isTwoSided ? 1 : 2))
-        // One below the other, the best ask stands last.
-        return (Array(isTwoSided ? vm.asksTop.prefix(count) : vm.asksTop.suffix(count)), Array(vm.bids.prefix(count)))
+    private struct LadderLayout {
+        let asks: [TradeOrderBookRowViewModel]
+        let bids: [TradeOrderBookRowViewModel]
+        let showsColumnHeads: Bool
+        let showsSpread: Bool
+        let visibleFooterCount: Int
+    }
+
+    private var ladderLayout: LadderLayout {
+        guard let vm = viewModel, !vm.isUnavailable else {
+            return LadderLayout(asks: [], bids: [], showsColumnHeads: false, showsSpread: false, visibleFooterCount: 0)
+        }
+        let top = ladderTop
+        let showsColumnHeads = top + BookTabParts.columnHeadHeight <= bounds.height
+        guard showsColumnHeads else {
+            return LadderLayout(asks: [], bids: [], showsColumnHeads: false, showsSpread: false, visibleFooterCount: 0)
+        }
+        let firstY = top + BookTabParts.columnHeadHeight
+        let avail = max(0, bounds.height - firstY)
+        let rowH = BookTabParts.rowHeight
+        let spreadH: CGFloat = vm.spreadText != nil ? 24 : 0
+        let fHeights = footerHeights
+        let totalFooterH = fHeights.reduce(0, +)
+        let pairH: CGFloat = isTwoSided ? rowH : rowH * 2
+
+        func slice(_ count: Int) -> (asks: [TradeOrderBookRowViewModel], bids: [TradeOrderBookRowViewModel]) {
+            (Array(isTwoSided ? vm.asksTop.prefix(count) : vm.asksTop.suffix(count)), Array(vm.bids.prefix(count)))
+        }
+
+        if avail - spreadH - totalFooterH >= pairH {
+            let count = max(1, Int((avail - spreadH - totalFooterH) / pairH))
+            let rungs = slice(count)
+            return LadderLayout(asks: rungs.asks, bids: rungs.bids, showsColumnHeads: true, showsSpread: vm.spreadText != nil, visibleFooterCount: fHeights.count)
+        }
+        if !fHeights.isEmpty, avail - spreadH - fHeights[0] >= pairH {
+            var footerCount = 0
+            var usedFooterH: CGFloat = 0
+            for h in fHeights where avail - spreadH - (usedFooterH + h) >= pairH {
+                usedFooterH += h
+                footerCount += 1
+            }
+            let count = max(1, Int((avail - spreadH - usedFooterH) / pairH))
+            let rungs = slice(count)
+            return LadderLayout(asks: rungs.asks, bids: rungs.bids, showsColumnHeads: true, showsSpread: vm.spreadText != nil, visibleFooterCount: footerCount)
+        }
+        if spreadH > 0, avail - spreadH >= pairH {
+            let count = max(1, Int((avail - spreadH) / pairH))
+            let rungs = slice(count)
+            return LadderLayout(asks: rungs.asks, bids: rungs.bids, showsColumnHeads: true, showsSpread: true, visibleFooterCount: 0)
+        }
+        if avail >= pairH {
+            let count = max(1, Int(avail / pairH))
+            let rungs = slice(count)
+            return LadderLayout(asks: rungs.asks, bids: rungs.bids, showsColumnHeads: true, showsSpread: false, visibleFooterCount: 0)
+        }
+        if !isTwoSided, avail >= rowH {
+            return LadderLayout(asks: Array(vm.asksTop.suffix(1)), bids: [], showsColumnHeads: true, showsSpread: false, visibleFooterCount: 0)
+        }
+        return LadderLayout(asks: [], bids: [], showsColumnHeads: true, showsSpread: false, visibleFooterCount: 0)
     }
 
     /// The rungs with their places in this view.
     public var rowPlacements: [RowPlacement] {
+        rowPlacements(for: ladderLayout)
+    }
+
+    private func rowPlacements(for layout: LadderLayout) -> [RowPlacement] {
         guard viewModel?.isUnavailable == false else { return [] }
-        let rungs = shownRungs
         let rowHeight = BookTabParts.rowHeight
         let firstY = ladderTop + BookTabParts.columnHeadHeight
         if isTwoSided {
             let half = bounds.width * 0.5
-            let bids = rungs.bids.enumerated().map { index, row in
+            let bids = layout.bids.enumerated().map { index, row in
                 RowPlacement(row: row, frame: place.rect(x: 0, y: firstY + CGFloat(index) * rowHeight, width: half, height: rowHeight))
             }
-            let asks = rungs.asks.enumerated().map { index, row in
+            let asks = layout.asks.enumerated().map { index, row in
                 RowPlacement(row: row, frame: place.rect(x: half, y: firstY + CGFloat(index) * rowHeight, width: half, height: rowHeight))
             }
             return bids + asks
         }
-        let asks = rungs.asks.enumerated().map { index, row in
+        let asks = layout.asks.enumerated().map { index, row in
             RowPlacement(row: row, frame: CGRect(x: 0, y: firstY + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight))
         }
-        let bidsY = firstY + CGFloat(rungs.asks.count) * rowHeight + 24
-        let bids = rungs.bids.enumerated().map { index, row in
+        let bidsY = firstY + CGFloat(layout.asks.count) * rowHeight + (layout.showsSpread ? 24 : 0)
+        let bids = layout.bids.enumerated().map { index, row in
             RowPlacement(row: row, frame: CGRect(x: 0, y: bidsY + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight))
         }
         return asks + bids
     }
 
-    private var spreadFrame: CGRect {
-        let rungs = shownRungs
+    private func spreadFrame(for layout: LadderLayout) -> CGRect {
         let firstY = ladderTop + BookTabParts.columnHeadHeight
-        let rows = isTwoSided ? max(rungs.asks.count, rungs.bids.count) : rungs.asks.count
-        return CGRect(x: 0, y: firstY + CGFloat(rows) * BookTabParts.rowHeight, width: bounds.width, height: 24)
+        let rows = isTwoSided ? max(layout.asks.count, layout.bids.count) : layout.asks.count
+        return CGRect(x: 0, y: firstY + CGFloat(rows) * BookTabParts.rowHeight, width: bounds.width, height: layout.showsSpread ? 24 : 0)
     }
 
-    private var ladderBottom: CGFloat {
-        max(spreadFrame.maxY, rowPlacements.map(\.frame.maxY).max() ?? 0)
+    private func ladderBottom(spread: CGRect, placements: [RowPlacement]) -> CGFloat {
+        max(spread.maxY, placements.map(\.frame.maxY).max() ?? (ladderTop + BookTabParts.columnHeadHeight))
     }
 
     private func placement(at point: CGPoint) -> RowPlacement? {
@@ -253,7 +327,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
 
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        guard trackingAreaRef == nil else { return }
         let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -344,57 +418,91 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
     override public func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
-        guard let vm = viewModel else { return }
+        guard let vm = viewModel, bounds.height >= BookTabParts.headHeight else { return }
         let place = self.place
 
         let tags = vm.isDelayed ? [KeelTagModel(text: localizer.string("tradeDetail.delayed"), tone: .warning)] : []
-        BookTabParts.drawHead(title: localizer.string("tradeDetail.orderBook"), tags: tags, place: place, theme: theme)
-        let top = BookTabParts.drawNotes(vm.bannerNotes, place: place, theme: theme)
+        let title = localizer.string("tradeDetail.orderBook")
+        let titleW: CGFloat
+        if let cachedTitleWidth {
+            titleW = cachedTitleWidth
+        } else {
+            titleW = ceil(KeelTypography.measureSingleLine(title, font: KeelTypography.font(.headline, emphasized: true)).width) + 2
+            cachedTitleWidth = titleW
+        }
+        BookTabParts.drawHead(title: title, titleWidth: titleW, tags: tags, place: place, theme: theme)
+        let top = BookTabParts.drawNotes(vm.bannerNotes, place: place, maxHeight: bounds.height, theme: theme)
         if vm.isUnavailable {
             BookTabParts.drawEmpty(vm.unavailableMessage ?? "", top: top, height: bounds.height, width: bounds.width, theme: theme)
             return
         }
 
-        drawColumnHeads(y: top, place: place)
-        for placed in rowPlacements {
-            drawRow(placed)
+        let layout = ladderLayout
+        guard layout.showsColumnHeads else { return }
+        let halfW = isTwoSided ? bounds.width * 0.5 : bounds.width
+        let bidColsBase = columns(in: CGRect(x: 0, y: 0, width: halfW, height: BookTabParts.rowHeight), side: .bid)
+        let askColsBase = columns(in: CGRect(x: 0, y: 0, width: halfW, height: BookTabParts.rowHeight), side: .ask)
+        drawColumnHeads(y: top, place: place, bidBase: bidColsBase, askBase: askColsBase)
+        let placements = rowPlacements(for: layout)
+        let maxCumulative = max(1, (layout.bids + layout.asks).map(\.cumulativeSize).max() ?? 1)
+        for placed in placements where placed.frame.intersects(dirtyRect) {
+            let base = (isTwoSided && placed.row.side == .bid) ? bidColsBase : askColsBase
+            drawRow(placed, maxCumulative: maxCumulative, baseColumns: base)
         }
-        if let spread = vm.spreadText {
+        let spreadRect = spreadFrame(for: layout)
+        if layout.showsSpread, let spread = vm.spreadText {
             theme.sunk.setFill()
-            spreadFrame.fill()
+            spreadRect.fill()
             KeelTypography.drawSingleLine(
                 spread,
-                in: spreadFrame.insetBy(dx: BookTabParts.padding, dy: 0),
+                in: spreadRect.insetBy(dx: BookTabParts.padding, dy: 0),
                 font: KeelTypography.font(.callout),
                 color: theme.text,
                 alignment: .center
             )
         }
         if isTwoSided {
-            theme.line.setFill()
-            CGRect(x: bounds.midX - 0.5, y: top, width: 0.5, height: spreadFrame.minY - top).fill()
+            let lineBottom = layout.showsSpread ? spreadRect.minY : (placements.map(\.frame.maxY).max() ?? (top + BookTabParts.columnHeadHeight))
+            if lineBottom > top {
+                theme.line.setFill()
+                CGRect(x: bounds.midX - 0.5, y: top, width: 0.5, height: lineBottom - top).fill()
+            }
         }
-        drawFooter()
+        drawFooter(footerPlacements(for: layout, spread: spreadRect, placements: placements))
     }
 
     private struct Columns {
         let price: CGRect
         let size: CGRect
         let venue: CGRect
+
+        func shifted(dx: CGFloat, dy: CGFloat, height: CGFloat) -> Columns {
+            Columns(
+                price: CGRect(x: price.minX + dx, y: dy, width: price.width, height: height),
+                size: CGRect(x: size.minX + dx, y: dy, width: size.width, height: height),
+                venue: CGRect(x: venue.minX + dx, y: dy, width: venue.width, height: height)
+            )
+        }
     }
 
     /// What the longest price and the longest size need.
     private var figureWidths: (price: CGFloat, size: CGFloat) {
+        if let cachedFigureWidths { return cachedFigureWidths }
         let rows = (viewModel?.bids ?? []) + (viewModel?.asksTop ?? [])
-        return (
+        let measured = (
             BookTabParts.width(ofLongest: rows.map(\.priceText), font: BookTabParts.valueFont),
             BookTabParts.width(ofLongest: rows.map(\.sizeText), font: BookTabParts.valueFont)
         )
+        cachedFigureWidths = measured
+        return measured
     }
 
     private var venueRoom: CGFloat {
+        if let cachedVenueRoom { return cachedVenueRoom }
         let rows = (viewModel?.bids ?? []) + (viewModel?.asksTop ?? [])
-        return BookTabParts.width(ofLongest: rows.map(\.venueName), font: BookTabParts.noteFont)
+        let measured = BookTabParts.width(ofLongest: rows.map(\.venueName), font: BookTabParts.noteFont)
+        cachedVenueRoom = measured
+        return measured
     }
 
     /// Column boxes of a rung in `frame`, measured inside that frame. Price and size share the room; a price over
@@ -426,11 +534,11 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         )
     }
 
-    private func drawColumnHeads(y: CGFloat, place: PageLeadingLayout) {
+    private func drawColumnHeads(y: CGFloat, place: PageLeadingLayout, bidBase: Columns, askBase: Columns) {
         let height = BookTabParts.columnHeadHeight
         let font = BookTabParts.columnHeadFont
-        func heads(in frame: CGRect, side: TradeOrderBookRowViewModel.Side, title: String) {
-            let cols = columns(in: frame, side: side)
+        func heads(in frame: CGRect, base: Columns, title: String) {
+            let cols = base.shifted(dx: frame.minX, dy: frame.minY, height: frame.height)
             KeelTypography.drawSingleLine(title, in: cols.price, font: font, color: theme.muted, alignment: place.trailing)
             KeelTypography.drawSingleLine(localizer.string("tradeDetail.size"), in: cols.size, font: font, color: theme.muted, alignment: place.trailing)
             KeelTypography.drawSingleLine(
@@ -443,15 +551,15 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         }
         if isTwoSided {
             let half = bounds.width * 0.5
-            heads(in: place.rect(x: 0, y: y, width: half, height: height), side: .bid, title: localizer.string("tradeDetail.bid"))
-            heads(in: place.rect(x: half, y: y, width: half, height: height), side: .ask, title: localizer.string("tradeDetail.ask"))
+            heads(in: place.rect(x: 0, y: y, width: half, height: height), base: bidBase, title: localizer.string("tradeDetail.bid"))
+            heads(in: place.rect(x: half, y: y, width: half, height: height), base: askBase, title: localizer.string("tradeDetail.ask"))
         } else {
-            heads(in: CGRect(x: 0, y: y, width: bounds.width, height: height), side: .ask, title: localizer.string("tradeDetail.price"))
+            heads(in: CGRect(x: 0, y: y, width: bounds.width, height: height), base: askBase, title: localizer.string("tradeDetail.price"))
         }
         BookTabParts.hairline(y: y + height, width: bounds.width, theme: theme)
     }
 
-    private func drawRow(_ placed: RowPlacement) {
+    private func drawRow(_ placed: RowPlacement, maxCumulative: Int, baseColumns: Columns) {
         let row = placed.row
         let frame = placed.frame
         let isAsk = row.side == .ask
@@ -470,7 +578,8 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         }
 
         // Bars grow outwards from the middle of the ladder; in one column they grow from the trailing edge.
-        let barWidth = (frame.width * CGFloat(row.barWidthPercent) / 100).rounded()
+        let fraction = max(0.02, min(1, CGFloat(row.cumulativeSize) / CGFloat(max(1, maxCumulative))))
+        let barWidth = (frame.width * fraction).rounded()
         let isAtLeft = isTwoSided && isAsk
         KeelDrawing.fillRoundedRect(
             CGRect(x: isAtLeft ? frame.minX : frame.maxX - barWidth, y: frame.minY + 3, width: barWidth, height: frame.height - 6),
@@ -478,7 +587,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
             color: ink.withAlphaComponent(0.15)
         )
 
-        let cols = columns(in: frame, side: row.side)
+        let cols = baseColumns.shifted(dx: frame.minX, dy: frame.minY, height: frame.height)
         let trailing = place.trailing
         KeelTypography.drawSingleLine(row.priceText, in: cols.price, font: BookTabParts.valueFont, color: ink, alignment: trailing)
         KeelTypography.drawSingleLine(row.sizeText, in: cols.size, font: BookTabParts.valueFont, color: theme.text, alignment: trailing)
@@ -490,25 +599,45 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
     private var footerHeights: [CGFloat] {
         guard let vm = viewModel, !vm.isUnavailable else { return [] }
         let width = max(0, bounds.width - BookTabParts.padding * 2)
-        return vm.footerLines.map { line in
+        if abs(cachedFooterWidth - width) <= 0.5, cachedFooterHeights.count == vm.footerLines.count {
+            return cachedFooterHeights
+        }
+        let heights = vm.footerLines.map { line -> CGFloat in
             KeelTypography.measureSingleLine(line.text, font: BookTabParts.noteFont).width > width ? 34 : 18
         }
+        cachedFooterWidth = width
+        cachedFooterHeights = heights
+        return heights
     }
 
     var footerPlacements: [(line: TradeOrderBookFooterLineViewModel, frame: CGRect)] {
+        let layout = ladderLayout
+        return footerPlacements(for: layout, spread: spreadFrame(for: layout), placements: rowPlacements(for: layout))
+    }
+
+    private func footerPlacements(
+        for layout: LadderLayout,
+        spread: CGRect,
+        placements: [RowPlacement]
+    ) -> [(line: TradeOrderBookFooterLineViewModel, frame: CGRect)] {
         guard let vm = viewModel, !vm.isUnavailable else { return [] }
+        let count = layout.visibleFooterCount
+        guard count > 0 else { return [] }
         let width = max(0, bounds.width - BookTabParts.padding * 2)
-        let heights = footerHeights
-        // At the foot of the pane; in a low one they come after the ladder, and what has no room is cut off below.
-        var y = max(bounds.height - heights.reduce(0, +), ladderBottom)
-        return zip(vm.footerLines, heights).map { line, height in
+        let heights = Array(footerHeights.prefix(count))
+        let lines = Array(vm.footerLines.prefix(count))
+        let bottom = ladderBottom(spread: spread, placements: placements)
+        // Pinned to the foot of the pane when there is room, and never cut in half at low heights.
+        var y = max(bounds.height - heights.reduce(0, +), bottom)
+        return zip(lines, heights).compactMap { line, height in
+            guard y + height <= bounds.height + 0.5 else { return nil }
             defer { y += height }
             return (line, CGRect(x: BookTabParts.padding, y: y, width: width, height: height))
         }
     }
 
-    private func drawFooter() {
-        for placed in footerPlacements {
+    private func drawFooter(_ placements: [(line: TradeOrderBookFooterLineViewModel, frame: CGRect)]) {
+        for placed in placements {
             if placed.frame.height > 18 {
                 KeelTypography.drawWrapped(
                     placed.line.text,
@@ -538,6 +667,8 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     public var viewModel: TradeTapeViewModel? {
         didSet {
             guard oldValue != viewModel else { return }
+            cachedColumnWidthsKey = nil
+            cachedCaptionWidths = nil
             setAccessibilityValue(viewModel?.caption ?? "")
             needsDisplay = true
         }
@@ -545,6 +676,10 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
+            cachedColumnWidthsKey = nil
+            cachedLegendItems = nil
+            cachedTitleWidth = nil
+            cachedCaptionWidths = nil
             setAccessibilityLabel(localizer.string("tradeDetail.timeAndSales"))
             needsDisplay = true
         }
@@ -554,10 +689,17 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
+    override public var isOpaque: Bool { true }
+
     /// True when the pointer enters the tape, false when it leaves.
     public var onHoverChanged: ((Bool) -> Void)?
 
     private var trackingAreaRef: NSTrackingArea?
+    private var cachedColumnWidthsKey: Bool?
+    private var cachedColumnWidths: [CGFloat] = []
+    private var cachedLegendItems: [(text: String, width: CGFloat)]?
+    private var cachedTitleWidth: CGFloat?
+    private var cachedCaptionWidths: (text: String, callout: CGFloat, compact: CGFloat)?
 
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
@@ -592,8 +734,12 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
 
     /// Time, price and size: as wide as in the design, wider where a head or a figure needs more.
     var columnWidths: [CGFloat] {
+        let isWide = bounds.width >= 420
+        if cachedColumnWidthsKey == isWide, cachedColumnWidths.count == 3 {
+            return cachedColumnWidths
+        }
         let rows = viewModel?.rows ?? []
-        let smallest: [CGFloat] = bounds.width >= 420 ? [90, 110, 70] : [70, 68, 38]
+        let smallest: [CGFloat] = isWide ? [90, 110, 70] : [70, 68, 38]
         let heads = ["tradeDetail.timeET", "tradeDetail.price", "tradeDetail.size"].map {
             BookTabParts.width(ofLongest: [localizer.string($0)], font: BookTabParts.columnHeadFont)
         }
@@ -602,7 +748,10 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
             BookTabParts.width(ofLongest: rows.map(\.priceWithGlyphText), font: BookTabParts.valueFont),
             BookTabParts.width(ofLongest: rows.map(\.sizeText), font: BookTabParts.valueFont)
         ]
-        return smallest.indices.map { max(smallest[$0], heads[$0], figures[$0]) }
+        let widths = smallest.indices.map { max(smallest[$0], heads[$0], figures[$0]) }
+        cachedColumnWidthsKey = isWide
+        cachedColumnWidths = widths
+        return widths
     }
 
     private func columns(_ widths: [CGFloat], y: CGFloat, height: CGFloat) -> Columns {
@@ -628,11 +777,26 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
             + BookTabParts.columnHeadHeight
     }
 
+    private var showsColumnHeads: Bool {
+        rowsTop <= bounds.height
+    }
+
+    private var showsLegend: Bool {
+        showsColumnHeads && rowsTop + BookTabParts.rowHeight + 18 <= bounds.height
+    }
+
+    /// Number of complete trade rows that fit cleanly in `bounds.height` without cutting any row or legend in half.
+    public var visibleRowCount: Int {
+        guard showsColumnHeads, let rows = viewModel?.rows, viewModel?.isUnavailable == false else { return 0 }
+        let rowsLimit = showsLegend ? bounds.height - 18 : bounds.height
+        return min(rows.count, max(0, Int(floor((rowsLimit - rowsTop) / BookTabParts.rowHeight))))
+    }
+
     // MARK: - Pointer
 
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        guard trackingAreaRef == nil else { return }
         let area = KeelTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -655,7 +819,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     override public func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let index = Int(floor((point.y - rowsTop) / BookTabParts.rowHeight))
-        if let rows = viewModel?.rows, rows.indices.contains(index), point.y >= rowsTop {
+        if let rows = viewModel?.rows, index >= 0, index < visibleRowCount, point.y >= rowsTop {
             toolTip = rows[index].tooltip
         } else {
             toolTip = localizer.string("tradeDetail.tapeStreams")
@@ -663,7 +827,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     }
 
     override public func accessibilityChildren() -> [Any]? {
-        (viewModel?.rows ?? []).enumerated().map { index, row in
+        (viewModel?.rows.prefix(visibleRowCount) ?? []).enumerated().map { index, row in
             PageAccessibilityElement.make(
                 label: row.gapText.map { [$0, row.tooltip].spokenList() }
                     ?? [row.timeText, row.priceWithGlyphText, row.tooltip, row.sizeText, row.venueName].spokenList(),
@@ -678,21 +842,30 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     override public func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
-        guard let vm = viewModel else { return }
+        guard let vm = viewModel, bounds.height >= BookTabParts.headHeight else { return }
         let place = self.place
 
         var tags: [KeelTagModel] = []
         if vm.isDelayed { tags.append(KeelTagModel(text: localizer.string("tradeDetail.delayed"), tone: .warning)) }
         if vm.isHalted { tags.append(KeelTagModel(text: localizer.string("tradeDetail.halted"), tone: .danger)) }
-        BookTabParts.drawHead(title: localizer.string("tradeDetail.timeAndSales"), tags: tags, place: place, theme: theme)
-        drawCaption(vm, tags: tags, place: place)
+        let title = localizer.string("tradeDetail.timeAndSales")
+        let titleW: CGFloat
+        if let cachedTitleWidth {
+            titleW = cachedTitleWidth
+        } else {
+            titleW = ceil(KeelTypography.measureSingleLine(title, font: KeelTypography.font(.headline, emphasized: true)).width) + 2
+            cachedTitleWidth = titleW
+        }
+        BookTabParts.drawHead(title: title, titleWidth: titleW, tags: tags, place: place, theme: theme)
+        drawCaption(vm, titleWidth: titleW - 2, tags: tags, place: place)
 
-        let top = BookTabParts.drawNotes(vm.bannerNotes, place: place, theme: theme)
+        let top = BookTabParts.drawNotes(vm.bannerNotes, place: place, maxHeight: bounds.height, theme: theme)
         if vm.isUnavailable {
             BookTabParts.drawEmpty(vm.unavailableMessage ?? "", top: top, height: bounds.height, width: bounds.width, theme: theme)
             return
         }
 
+        guard showsColumnHeads else { return }
         let widths = columnWidths
         let heads = columns(widths, y: top, height: BookTabParts.columnHeadHeight)
         let headFont = BookTabParts.columnHeadFont
@@ -702,10 +875,10 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
         place.draw(localizer.string("tradeDetail.venue"), in: heads.venue, font: headFont, color: theme.muted)
         BookTabParts.hairline(y: top + BookTabParts.columnHeadHeight, width: bounds.width, theme: theme)
 
-        let legendTop = bounds.height - 18
-        for (index, row) in vm.rows.enumerated() {
+        let count = visibleRowCount
+        for (index, row) in vm.rows.prefix(count).enumerated() {
             let y = rowsTop + CGFloat(index) * BookTabParts.rowHeight
-            guard y + BookTabParts.rowHeight <= legendTop else { break }
+            guard y + BookTabParts.rowHeight >= dirtyRect.minY, y <= dirtyRect.maxY else { continue }
             if let gap = row.gapText {
                 drawGap(gap, y: y)
                 continue
@@ -716,7 +889,9 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
             place.draw(row.sizeText, in: cols.size, font: BookTabParts.valueFont, color: theme.text, atEnd: true)
             place.draw(row.venueName, in: cols.venue, font: BookTabParts.noteFont, color: theme.muted)
         }
-        drawLegend(y: legendTop, place: place)
+        if showsLegend {
+            drawLegend(y: bounds.height - 18, place: place)
+        }
     }
 
     /// The break between two prints, on a ground of its own across all columns.
@@ -739,18 +914,27 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
     /// The caption as it was drawn last; empty when it had no room (for tests).
     private(set) var shownCaption = ""
 
-    private func drawCaption(_ vm: TradeTapeViewModel, tags stateTags: [KeelTagModel], place: PageLeadingLayout) {
+    private func drawCaption(_ vm: TradeTapeViewModel, titleWidth: CGFloat, tags stateTags: [KeelTagModel], place: PageLeadingLayout) {
         let height = BookTabParts.headHeight
-        let title = localizer.string("tradeDetail.timeAndSales")
-        let titleEnd = BookTabParts.padding + KeelTypography.measureSingleLine(title, font: KeelTypography.font(.headline, emphasized: true)).width
+        let titleEnd = BookTabParts.padding + titleWidth
             + stateTags.reduce(0) { $0 + KeelTagView.measuredSize(for: $1).width + 6 } + (stateTags.isEmpty ? 0 : 2)
         shownCaption = ""
         guard vm.isPausedOnHover else {
             let room = max(0, bounds.width - titleEnd - 8 - BookTabParts.padding)
-            func width(_ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(vm.caption, font: font).width }
-            let fits = width(KeelTypography.font(.callout)) <= room
+            guard !vm.caption.isEmpty else { return }
+            let calloutW: CGFloat
+            let compactW: CGFloat
+            if let cached = cachedCaptionWidths, cached.text == vm.caption {
+                calloutW = cached.callout
+                compactW = cached.compact
+            } else {
+                calloutW = KeelTypography.measureSingleLine(vm.caption, font: KeelTypography.font(.callout)).width
+                compactW = KeelTypography.measureSingleLine(vm.caption, font: KeelTypography.systemFont(ofSize: 11)).width
+                cachedCaptionWidths = (vm.caption, calloutW, compactW)
+            }
+            let fits = calloutW <= room
             // Beside Delayed or Halted there is room for the caption or there is none: it is never written across them (A122).
-            guard !vm.caption.isEmpty, fits || width(KeelTypography.systemFont(ofSize: 11)) <= room else { return }
+            guard fits || compactW <= room else { return }
             shownCaption = vm.caption
             place.draw(
                 vm.caption,
@@ -780,16 +964,23 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
 
     private func drawLegend(y: CGFloat, place: PageLeadingLayout) {
         let font = BookTabParts.noteFont
+        let measured: [(text: String, width: CGFloat)]
+        if let cachedLegendItems {
+            measured = cachedLegendItems
+        } else {
+            let texts = [
+                "\u{25B2} \(localizer.string("tradeDetail.atAsk"))",
+                "\u{25BC} \(localizer.string("tradeDetail.atBid"))",
+                "\u{2022} \(localizer.string("tradeDetail.between"))"
+            ]
+            measured = texts.map { ($0, KeelTypography.measureSingleLine($0, font: font).width) }
+            cachedLegendItems = measured
+        }
+        let colors = [theme.rise, theme.fall, theme.muted]
         var x = BookTabParts.padding
-        let items: [(text: String, color: NSColor)] = [
-            ("\u{25B2} \(localizer.string("tradeDetail.atAsk"))", theme.rise),
-            ("\u{25BC} \(localizer.string("tradeDetail.atBid"))", theme.fall),
-            ("\u{2022} \(localizer.string("tradeDetail.between"))", theme.muted)
-        ]
-        for item in items {
-            let width = KeelTypography.measureSingleLine(item.text, font: font).width
-            place.draw(item.text, in: CGRect(x: x, y: y, width: width, height: 18), font: font, color: item.color)
-            x += width + 10
+        for (item, color) in zip(measured, colors) {
+            place.draw(item.text, in: CGRect(x: x, y: y, width: item.width, height: 18), font: font, color: color)
+            x += item.width + 10
         }
     }
 }

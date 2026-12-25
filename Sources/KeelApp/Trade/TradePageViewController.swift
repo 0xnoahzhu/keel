@@ -21,6 +21,7 @@ public final class TradePageViewController: NSViewController {
     public let chartReadoutView: ChartReadoutView
     public let chartCanvasView: ChartCanvasView
     public let replayTimelineBarView: ReplayTimelineBarView
+    public let detailResizeDividerView: KeelSplitDividerView
     public let detailViewController: TradeDetailViewController
     public let galleryView: TradeGalleryView
     public let optionChainViewController: OptionChainViewController
@@ -40,6 +41,7 @@ public final class TradePageViewController: NSViewController {
             chartReadoutView.theme = theme
             chartCanvasView.theme = theme
             replayTimelineBarView.theme = theme
+            detailResizeDividerView.theme = theme
             detailViewController.theme = theme
             galleryView.theme = theme
             optionChainViewController.theme = theme
@@ -65,6 +67,7 @@ public final class TradePageViewController: NSViewController {
         self.chartReadoutView = ChartReadoutView(theme: theme)
         self.chartCanvasView = ChartCanvasView(style: .full, theme: theme)
         self.replayTimelineBarView = ReplayTimelineBarView(store: store, theme: theme)
+        self.detailResizeDividerView = KeelSplitDividerView(orientation: .horizontal, theme: theme)
         self.detailViewController = TradeDetailViewController(store: store, theme: theme)
         self.galleryView = TradeGalleryView(store: store, theme: theme)
         self.optionChainViewController = OptionChainViewController(store: store, theme: theme)
@@ -74,6 +77,7 @@ public final class TradePageViewController: NSViewController {
         addChild(detailViewController)
         addChild(optionChainViewController)
         wireChartCanvasClosures()
+        wireDetailResizeDivider()
     }
 
     @available(*, unavailable)
@@ -89,6 +93,7 @@ public final class TradePageViewController: NSViewController {
         containerView.addSubview(chartCanvasView)
         containerView.addSubview(replayTimelineBarView)
         containerView.addSubview(detailViewController.view)
+        containerView.addSubview(detailResizeDividerView)
         containerView.addSubview(galleryView)
         containerView.addSubview(optionChainViewController.view)
         containerView.onLayout = { [weak self] in
@@ -167,6 +172,11 @@ public final class TradePageViewController: NSViewController {
         // While it folds the lower half is still seen; the layout after the last frame hides it.
         let isFolding = isChartList && (fold.isMoving || laidOut?.showsDetails == true && fold.isWanted(containerView, theme))
         if showDetails || !isFolding { detailViewController.view.hide(!showDetails) }
+        detailResizeDividerView.accessibilityTitle = store.localizer.string("tradeDetail.divider.label")
+        if !isChartList || !showDetails {
+            _ = detailResizeDividerView.cancelDrag()
+            detailResizeDividerView.hide(true)
+        }
         quoteHeaderView.isDockedPeekOpen = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
 
         if !isChartList {
@@ -183,27 +193,161 @@ public final class TradePageViewController: NSViewController {
 
     /// The height of the chart while the lower half folds or opens: the chart, the bar and the lower half are laid out from it.
     let fold = PageFold()
+    /// True while `fold` animates a double-click reset of the lower-half height (so the lower half resizes with the edge).
+    private var isHeightResetFold = false
+    /// Active drag height of the lower half while the user drags `detailResizeDividerView`.
+    private var draggingDetailHeight: CGFloat?
+    /// Displayed lower-half height when the current drag began, so a clamped no-op drag does not overwrite a taller wish.
+    private var dragStartDisplayedHeight: CGFloat = 0
     /// What stood here at the last layout: a fold begins from this height, and only in a page of the same size.
     private var laidOut: (size: CGSize, showsDetails: Bool, chartHeight: CGFloat)?
+
+    private static let minChartWithBarsHeight: CGFloat = 240
+
+    private func detailAvailableHeight(for size: CGSize) -> CGFloat {
+        let totalH = size.height
+        let headH = min(TradeQuoteHeaderView.headerHeight, totalH)
+        let tlH = min(store.replayEngine.isCollapsed ? 28 : 40, max(0, totalH - headH))
+        return max(0, totalH - headH - tlH)
+    }
+
+    func detailHeightRange(for size: CGSize) -> ClosedRange<CGFloat> {
+        let available = detailAvailableHeight(for: size)
+        let maxDetailH = max(0, available - Self.minChartWithBarsHeight)
+        let minDetailH = min(CGFloat(KeelStore.minTradeDetailHeight), maxDetailH)
+        return minDetailH...maxDetailH
+    }
+
+    private func clampedDetailHeight(_ proposed: CGFloat, for size: CGSize) -> CGFloat {
+        let range = detailHeightRange(for: size)
+        return min(range.upperBound, max(range.lowerBound, proposed.rounded()))
+    }
+
+    private var currentDisplayedDetailHeight: CGFloat {
+        if let draggingDetailHeight { return draggingDetailHeight }
+        let size = containerView.bounds.size
+        if size.height > 0, detailViewController.view.frame.height > 0, !detailViewController.view.isHidden {
+            return detailViewController.view.frame.height
+        }
+        return clampedDetailHeight(CGFloat(store.tradeDetailHeight), for: size)
+    }
+
+    private func wireDetailResizeDivider() {
+        detailResizeDividerView.accessibilityTitle = store.localizer.string("tradeDetail.divider.label")
+        detailResizeDividerView.valueProvider = { [weak self] in
+            self?.currentDisplayedDetailHeight ?? CGFloat(KeelStore.defaultTradeDetailHeight)
+        }
+        detailResizeDividerView.boundsProvider = { [weak self] in
+            guard let self else { return CGFloat(KeelStore.minTradeDetailHeight)...CGFloat(KeelStore.defaultTradeDetailHeight) }
+            return self.detailHeightRange(for: self.containerView.bounds.size)
+        }
+        detailResizeDividerView.onBeginDrag = { [weak self] in
+            guard let self else { return }
+            self.fold.stop()
+            self.isHeightResetFold = false
+            let size = self.containerView.bounds.size
+            let current = self.currentDisplayedDetailHeight
+            self.dragStartDisplayedHeight = current
+            self.draggingDetailHeight = current
+            self.chartCanvasView.isLiveResizing = true
+            self.detailViewController.setLiveDragCeilingHeight(self.detailHeightRange(for: size).upperBound)
+        }
+        detailResizeDividerView.onDrag = { [weak self] proposed in
+            guard let self else { return }
+            self.draggingDetailHeight = self.clampedDetailHeight(proposed, for: self.containerView.bounds.size)
+            self.layoutRegions()
+            self.detailViewController.view.layoutSubtreeIfNeeded()
+        }
+        detailResizeDividerView.onEndDrag = { [weak self] cancelled, didMove, finalValue in
+            guard let self else { return }
+            let size = self.containerView.bounds.size
+            self.draggingDetailHeight = nil
+            self.chartCanvasView.isLiveResizing = false
+            if !cancelled, didMove {
+                let committed = self.clampedDetailHeight(finalValue, for: size)
+                if abs(committed - self.dragStartDisplayedHeight) > 0.5 {
+                    self.store.setTradeDetailHeight(Int(committed.rounded()))
+                }
+            }
+            self.containerView.needsLayout = true
+            self.containerView.layoutSubtreeIfNeeded()
+            self.detailViewController.setLiveDragCeilingHeight(nil)
+        }
+        detailResizeDividerView.onReset = { [weak self] in
+            self?.resetDetailHeightToStandard()
+        }
+        detailResizeDividerView.onStep = { [weak self] delta in
+            guard let self, self.store.settings.showTradeDetails else { return }
+            let size = self.containerView.bounds.size
+            let current = self.currentDisplayedDetailHeight
+            let next = self.clampedDetailHeight(current + delta, for: size)
+            guard abs(next - current) > 0.5 else { return }
+            self.fold.stop()
+            self.isHeightResetFold = false
+            self.store.setTradeDetailHeight(Int(next.rounded()))
+            self.containerView.needsLayout = true
+            self.containerView.layoutSubtreeIfNeeded()
+        }
+        detailResizeDividerView.onJumpToLimit = { [weak self] limit in
+            guard let self, self.store.settings.showTradeDetails else { return }
+            let range = self.detailHeightRange(for: self.containerView.bounds.size)
+            let current = self.currentDisplayedDetailHeight
+            let target = (limit == .low ? range.lowerBound : range.upperBound).rounded()
+            guard abs(target - current) > 0.5 else { return }
+            self.fold.stop()
+            self.isHeightResetFold = false
+            self.store.setTradeDetailHeight(Int(target))
+            self.containerView.needsLayout = true
+            self.containerView.layoutSubtreeIfNeeded()
+        }
+    }
+
+    private func resetDetailHeightToStandard() {
+        guard store.settings.showTradeDetails else { return }
+        let size = containerView.bounds.size
+        let available = detailAvailableHeight(for: size)
+        let currentChartH = laidOut?.chartHeight ?? max(0, available - currentDisplayedDetailHeight)
+        let targetDetailH = clampedDetailHeight(CGFloat(KeelStore.defaultTradeDetailHeight), for: size)
+        let targetChartH = max(0, available - targetDetailH)
+        if fold.isWanted(containerView, theme), abs(targetChartH - currentChartH) > 0.5 {
+            isHeightResetFold = true
+            detailViewController.setLiveDragCeilingHeight(max(currentDisplayedDetailHeight, targetDetailH))
+            fold.begin(from: currentChartH, to: targetChartH, in: containerView)
+        } else {
+            fold.stop()
+            isHeightResetFold = false
+            detailViewController.setLiveDragCeilingHeight(nil)
+        }
+        store.setTradeDetailHeight(KeelStore.defaultTradeDetailHeight)
+        containerView.needsLayout = true
+        containerView.layoutSubtreeIfNeeded()
+    }
 
     private func layoutRegions() {
         let bounds = containerView.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
 
-        optionChainViewController.view.frame = bounds
-        galleryView.frame = bounds
+        if optionChainViewController.view.frame != bounds {
+            optionChainViewController.view.frame = bounds
+        }
+        if galleryView.frame != bounds {
+            galleryView.frame = bounds
+        }
 
         guard store.navigation.tradeSubView == .chart,
               store.navigation.tradeDisplayMode == .list else {
             fold.stop()
+            isHeightResetFold = false
             laidOut = nil
+            detailResizeDividerView.hide(true)
             return
         }
 
         let showListCol = !store.settings.showSidebar && !store.isSidebarCrowdedOut
         let listW: CGFloat = showListCol ? min(300, max(212, bounds.width * 0.32)) : 0
         if showListCol {
-            listPaneView.frame = CGRect(x: 0, y: 0, width: listW, height: bounds.height)
+            let listRect = CGRect(x: 0, y: 0, width: listW, height: bounds.height)
+            if listPaneView.frame != listRect { listPaneView.frame = listRect }
         }
 
         let gutter: CGFloat = showListCol ? 0 : 14
@@ -213,39 +357,91 @@ public final class TradePageViewController: NSViewController {
 
         let headH: CGFloat = min(TradeQuoteHeaderView.headerHeight, totalH)
         let tlH: CGFloat = min(store.replayEngine.isCollapsed ? 28 : 40, max(0, totalH - headH))
+        let available = max(0, totalH - headH - tlH)
+        let range = detailHeightRange(for: bounds.size)
         let showDetails = store.settings.showTradeDetails
+        let openDetailH = min(range.upperBound, max(range.lowerBound, CGFloat(store.tradeDetailHeight)))
         // The chart at rest, with the lower half and without it.
-        let openH = min(max(240, totalH - headH - tlH - 312), max(0, totalH - headH - tlH))
-        let foldedH = max(0, totalH - headH - tlH)
+        let openH = max(0, available - openDetailH)
+        let foldedH = available
         let restingH = showDetails ? openH : foldedH
-        if let laidOut, laidOut.size == bounds.size, fold.isWanted(containerView, theme) {
-            if laidOut.showsDetails != showDetails { fold.begin(from: laidOut.chartHeight, to: restingH, in: containerView) }
-        } else {
-            fold.stop()
-        }
-        let chartH = fold.value() ?? restingH
-        let detailH = max(0, totalH - headH - tlH - openH)
 
-        quoteHeaderView.frame = CGRect(x: mainX, y: 0, width: mainW, height: headH)
+        let chartH: CGFloat
+        let detailH: CGFloat
+        if let dragged = draggingDetailHeight, showDetails {
+            fold.stop()
+            isHeightResetFold = false
+            let clamped = min(range.upperBound, max(range.lowerBound, dragged.rounded()))
+            draggingDetailHeight = clamped
+            detailH = clamped
+            chartH = max(0, available - clamped)
+        } else {
+            if let laidOut, laidOut.size == bounds.size, fold.isWanted(containerView, theme) {
+                if laidOut.showsDetails != showDetails {
+                    if isHeightResetFold {
+                        isHeightResetFold = false
+                        detailViewController.setLiveDragCeilingHeight(nil)
+                    }
+                    fold.begin(from: laidOut.chartHeight, to: restingH, in: containerView)
+                }
+            } else {
+                fold.stop()
+                if isHeightResetFold {
+                    isHeightResetFold = false
+                    detailViewController.setLiveDragCeilingHeight(nil)
+                }
+            }
+            if let movingChartH = fold.value() {
+                chartH = movingChartH
+                detailH = isHeightResetFold ? max(0, available - movingChartH) : openDetailH
+            } else {
+                if isHeightResetFold {
+                    isHeightResetFold = false
+                    detailViewController.setLiveDragCeilingHeight(nil)
+                }
+                chartH = restingH
+                detailH = openDetailH
+            }
+        }
+
+        let headRect = CGRect(x: mainX, y: 0, width: mainW, height: headH)
+        if quoteHeaderView.frame != headRect { quoteHeaderView.frame = headRect }
 
         let toolbarH = min(ChartToolbarView.barHeight, chartH)
         let readoutH = min(ChartReadoutView.barHeight, max(0, chartH - toolbarH))
         let canvasH = max(0, chartH - toolbarH - readoutH)
 
-        chartToolbarView.frame = CGRect(x: mainX, y: headH, width: mainW, height: toolbarH)
-        chartReadoutView.frame = CGRect(x: mainX, y: headH + toolbarH, width: mainW, height: readoutH)
-        chartCanvasView.frame = CGRect(x: mainX, y: headH + toolbarH + readoutH, width: mainW, height: canvasH)
+        let toolbarRect = CGRect(x: mainX, y: headH, width: mainW, height: toolbarH)
+        if chartToolbarView.frame != toolbarRect { chartToolbarView.frame = toolbarRect }
+        let readoutRect = CGRect(x: mainX, y: headH + toolbarH, width: mainW, height: readoutH)
+        if chartReadoutView.frame != readoutRect { chartReadoutView.frame = readoutRect }
+        let canvasRect = CGRect(x: mainX, y: headH + toolbarH + readoutH, width: mainW, height: canvasH)
+        if chartCanvasView.frame != canvasRect { chartCanvasView.frame = canvasRect }
 
-        replayTimelineBarView.frame = CGRect(x: mainX, y: headH + chartH, width: mainW, height: tlH)
+        let tlRect = CGRect(x: mainX, y: headH + chartH, width: mainW, height: tlH)
+        if replayTimelineBarView.frame != tlRect { replayTimelineBarView.frame = tlRect }
         // It keeps its height on the way and leaves over the lower edge of the window.
         if showDetails || fold.isMoving {
-            detailViewController.view.frame = CGRect(x: mainX, y: headH + chartH + tlH, width: mainW, height: detailH)
+            let detailRect = CGRect(x: mainX, y: headH + chartH + tlH, width: mainW, height: detailH)
+            if detailViewController.view.frame != detailRect { detailViewController.view.frame = detailRect }
         }
         detailViewController.view.hide(!showDetails && !fold.isMoving)
+        let showDivider = showDetails && (!fold.isMoving || isHeightResetFold)
+        detailResizeDividerView.hide(!showDivider)
+        if showDivider {
+            let stripH = KeelSplitDividerView.stripThickness
+            let divRect = CGRect(
+                x: mainX,
+                y: headH + chartH + tlH - stripH * 0.5,
+                width: mainW,
+                height: stripH
+            )
+            if detailResizeDividerView.frame != divRect { detailResizeDividerView.frame = divRect }
+        }
         laidOut = (bounds.size, showDetails, chartH)
 
         // What the page knows about the chart follows when it stands; the canvas draws itself at every height.
-        if mainW >= 200, chartH >= 120, !fold.isMoving {
+        if mainW >= 200, chartH >= 120, !fold.isMoving, draggingDetailHeight == nil {
             let newBox = ChartBox(x: 0, y: 0, width: Double(mainW), height: Double(chartH))
             if abs(mainW - lastProjectedWidth) > 0.5
                 || abs(chartH - lastProjectedHeight) > 0.5

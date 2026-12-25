@@ -310,6 +310,10 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
     private let scrollView = KeelScrollView()
     private let textView = ArticleBodyTextView(frame: .zero)
     private var article: TradeNewsArticleReaderViewModel?
+    private var lastFittedWidth: CGFloat = -1
+    private var fittedTextHeight: CGFloat = 0
+    private var needsTextRefit = true
+    private var pendingScrollOriginY: CGFloat?
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -336,7 +340,17 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
 
     var plainText: String { textView.string }
 
+    var scrollOffsetY: CGFloat { scrollView.contentView.bounds.origin.y }
+
+    func scrollToOffsetY(_ y: CGFloat) {
+        let maxY = max(0, textView.frame.height - scrollView.contentSize.height)
+        let clamped = max(0, min(y, maxY))
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: clamped))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
     func show(_ article: TradeNewsArticleReaderViewModel, scrollsToTop: Bool) {
+        let savedY = scrollsToTop ? 0 : scrollView.contentView.bounds.origin.y
         self.article = article
         let text = NSMutableAttributedString()
         func append(_ string: String, font: NSFont, color: NSColor, lineHeight: CGFloat, before: CGFloat) {
@@ -362,6 +376,8 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
         textView.textStorage?.setAttributedString(text)
         textView.selectedTextAttributes = [.backgroundColor: theme.selectionSoft]
         textView.setAccessibilityLabel(article.cleanHeadline)
+        needsTextRefit = true
+        pendingScrollOriginY = savedY
         if scrollsToTop {
             textView.scrollToBeginningOfDocument(nil)
         }
@@ -370,13 +386,35 @@ final class NewsArticleTextView: KeelFlippedView, KeelThemeable {
 
     override func layout() {
         super.layout()
+        let preservedY = pendingScrollOriginY ?? scrollView.contentView.bounds.origin.y
+        pendingScrollOriginY = nil
         scrollView.frame = bounds
-        scrollView.fitDocument { width in
-            self.textView.minSize = NSSize(width: 0, height: self.scrollView.contentSize.height)
-            self.textView.maxSize = NSSize(width: width, height: .greatestFiniteMagnitude)
-            self.textView.setFrameSize(NSSize(width: width, height: self.textView.frame.height))
-            self.textView.sizeToFit()
-            return self.textView.frame.height
+        let widthChanged = abs(scrollView.contentSize.width - lastFittedWidth) > 0.5
+        if needsTextRefit || widthChanged {
+            scrollView.fitDocument { width in
+                self.textView.minSize = .zero
+                self.textView.maxSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+                self.textView.setFrameSize(NSSize(width: width, height: 0))
+                self.textView.sizeToFit()
+                self.fittedTextHeight = self.textView.frame.height
+                let visibleH = self.scrollView.contentSize.height
+                self.textView.minSize = NSSize(width: 0, height: visibleH)
+                return max(visibleH, self.fittedTextHeight)
+            }
+            lastFittedWidth = scrollView.contentSize.width
+            needsTextRefit = false
+        } else {
+            let free = scrollView.contentSize
+            textView.minSize = NSSize(width: 0, height: free.height)
+            textView.setFrameSize(NSSize(width: free.width, height: max(free.height, fittedTextHeight)))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            scrollView.tile()
+        }
+        let maxY = max(0, textView.frame.height - scrollView.contentSize.height)
+        let targetY = max(0, min(preservedY, maxY))
+        if abs(scrollView.contentView.bounds.origin.y - targetY) > 0.5 {
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: targetY))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
         }
     }
 }

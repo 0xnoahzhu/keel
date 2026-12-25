@@ -5716,3 +5716,7 @@
 "became.all.noneOne" = "全部撤单：这笔订单已不再有效。";
 "notifications.empty.kindOne" = "最近 {n} 天没有此类通知。";
 "notifications.footOne" = "删除通知不会删除交易。通知在这台 Mac 上保留 {n} 天。";
+
+/* A151 */
+"tradeDetail.divider.label" = "盘口、新闻、资料与活动高度";
+"sidebar.divider.label" = "边栏宽度";

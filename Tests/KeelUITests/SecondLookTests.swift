@@ -31,7 +31,7 @@ struct SecondLookTests {
         #expect(hex(inside.theme.text, .aqua) == hex(beside.theme.text, .aqua))
     }
 
-    @Test("A popover stands 6 from its button, and its arrow points at the button from as near as 13.5 to its corner")
+    @Test("A popover stands 6 from its button; an arrowed one gives way so its tip meets the middle, an arrowless one keeps the edge")
     func gapAndArrow() {
         let popover = KeelPopoverView(contentView: NSView())
         let below = popover.place(
@@ -39,13 +39,24 @@ struct SecondLookTests {
             bounds: CGRect(x: 0, y: 0, width: 600, height: 600)
         )
         #expect(below.frame.minY == 66)
+        let anchor = CGRect(x: 400, y: 100, width: 40, height: 28)
         let beside = popover.place(
-            at: CGRect(x: 400, y: 100, width: 40, height: 28), bodySize: CGSize(width: 100, height: 200), preferredSide: .left,
+            at: anchor, bodySize: CGSize(width: 100, height: 200), preferredSide: .left,
             alignment: .start, gap: 8, bounds: CGRect(x: 0, y: 0, width: 600, height: 600)
         )
-        #expect(beside.frame.minY == 100)
+        let inset = KeelLayerCard.Arrow.minimumCornerInset(forSideLength: 200, cardSize: CGSize(width: 100, height: 200))
+        #expect(inset == KeelMetrics.popoverCornerRadius + KeelMetrics.popoverArrowWidth * 0.5)
         #expect(beside.frame.maxX == 392)
-        #expect(popover.arrowCenterOffset == 14)
+        #expect(abs((beside.frame.minY + popover.arrowCenterOffset) - anchor.midY) <= 0.5)
+        #expect(popover.arrowCenterOffset >= inset - 0.5)
+        #expect(beside.frame.minY == (anchor.midY - inset).rounded(.down))
+
+        let plain = KeelPopoverView(contentView: NSView(), showsArrow: false)
+        let plainBeside = plain.place(
+            at: anchor, bodySize: CGSize(width: 100, height: 200), preferredSide: .left,
+            alignment: .start, gap: 8, bounds: CGRect(x: 0, y: 0, width: 600, height: 600)
+        )
+        #expect(plainBeside.frame.minY == 100)
     }
 
     @Test("The search fields: 28 pt glass capsules on pages, popovers, sheets and sidebar; only where it is asked for is there no cross")

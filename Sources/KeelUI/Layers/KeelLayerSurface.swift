@@ -14,6 +14,25 @@ public enum KeelLayerCard {
             self.side = side
             self.center = center
         }
+
+        /// Half the base width of the arrow as drawn by `KeelLayerCard.outline`.
+        public static var halfBase: CGFloat { KeelMetrics.popoverArrowWidth * 0.5 }
+
+        /// Smallest distance from either corner to the arrow tip so the arrow's base begins where the round corner ends
+        /// (`radius + halfBase`), derived from `KeelLayerCard.outline`.
+        public static func minimumCornerInset(
+            forSideLength sideLength: CGFloat,
+            cardSize: CGSize? = nil,
+            radius: CGFloat = KeelMetrics.popoverCornerRadius
+        ) -> CGFloat {
+            let effectiveRadius: CGFloat
+            if let cardSize {
+                effectiveRadius = min(radius, min(cardSize.width, cardSize.height) * 0.5)
+            } else {
+                effectiveRadius = min(radius, sideLength * 0.5)
+            }
+            return min(effectiveRadius + halfBase, sideLength * 0.5)
+        }
     }
 
     /// How far a shadow reaches beyond its card.

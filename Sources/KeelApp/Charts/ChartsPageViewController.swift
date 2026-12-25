@@ -909,8 +909,9 @@ public final class ChartsPageViewController: NSViewController {
         if popover.id == ChartsAddSymbolPopoverViewModel.popoverId {
             menuOverlay.hide()
             PageOverlaySupport.attach(addPopover, to: root)
-            // The key A opens it without a place of its own.
-            let anchor = PageOverlaySupport.rect(of: popover.anchor) ?? root.convert(addButton.bounds, from: addButton)
+            // Always prefer the live button frame so resizing the window moves the popover along with it.
+            let live = (!addButton.isHidden && addButton.bounds.width > 0) ? root.convert(addButton.bounds, from: addButton) : nil
+            let anchor = live ?? PageOverlaySupport.rect(of: popover.anchor) ?? root.convert(addButton.bounds, from: addButton)
             addPopover.place(at: anchor, within: root.bounds)
             return
         }

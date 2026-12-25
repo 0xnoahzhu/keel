@@ -656,10 +656,10 @@ extension KeelStore {
         }
 
         let wideSplit = box.width >= 600.0
-        let contentHeight = max(120.0, box.height - 40.0)
+        let contentHeight = max(0.0, box.height - 40.0)
         let bookWidth = wideSplit ? min(420.0, (box.width * 0.52).rounded()) : box.width
         let bookHeight = wideSplit ? contentHeight : (contentHeight * 0.6).rounded()
-        let tapeHeight = wideSplit ? contentHeight : max(60.0, contentHeight - bookHeight - 1.0)
+        let tapeHeight = wideSplit ? contentHeight : max(0.0, contentHeight - bookHeight - 1.0)
 
         let tabs: [TradeDetailTabButtonViewModel] = TradeDetailTabId.allCases.map { tab in
             TradeDetailTabButtonViewModel(
@@ -839,12 +839,19 @@ extension KeelStore {
         // After a reconnection the rows of before stand here until the new ones come, some seconds later.
         let isOfBefore = lastOutageRecovery.map { reading.asOf ?? .distantFuture < $0.restoredAt } == true
         let bannerNotes = isOfBefore && bannerNotes.isEmpty ? [localizer.string("common.frozen")] : bannerNotes
-        let extraNotesHeight = Double(bannerNotes.count) * 18.0
-        let avail = bookHeight - 30.0 - 22.0 - 26.0 - Double(wideLadder ? 3 : 5) * 18.0 - extraNotesHeight
-        let maxVisibleLevels = max(
-            1,
-            min(10, wideLadder ? Int(floor(avail / 22.0)) : Int(floor((avail - 4.0) / 44.0)))
-        )
+        let avail = max(0.0, bookHeight - 52.0 - Double(bannerNotes.count) * 18.0)
+        let spreadH = (!rawBook.bids.isEmpty && !rawBook.asks.isEmpty) ? 24.0 : 0.0
+        let footerH = Double(wideLadder ? 3 : 5) * 18.0
+        let pairH = wideLadder ? 22.0 : 44.0
+        let rowsAvail: Double
+        if avail - spreadH - footerH >= pairH {
+            rowsAvail = avail - spreadH - footerH
+        } else if avail - spreadH >= pairH {
+            rowsAvail = avail - spreadH
+        } else {
+            rowsAvail = avail
+        }
+        let maxVisibleLevels = max(1, min(10, Int(floor(rowsAvail / pairH))))
         let clippedBook = OrderBookSnapshot(
             symbol: rawBook.symbol,
             bids: Array(rawBook.bids.prefix(maxVisibleLevels)),
@@ -1024,8 +1031,10 @@ extension KeelStore {
             )
         }
 
-        let avail = tapeHeight - 52.0 - Double(bannerNotes.count) * 18.0 - 20.0
-        let visibleCount = max(1, min(30, Int(floor(avail / 22.0))))
+        let top = 52.0 + Double(bannerNotes.count) * 18.0
+        let avail = max(0.0, tapeHeight - top)
+        let rowsAvail = avail >= 22.0 + 18.0 ? avail - 18.0 : avail
+        let visibleCount = max(1, min(50, Int(floor(rowsAvail / 22.0))))
 
         let rows: [TradeTapePrintRowViewModel] = Array(Array(sourcePrints.prefix(visibleCount)).enumerated().flatMap { idx, p in
             let glyph: String

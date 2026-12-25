@@ -5378,6 +5378,8 @@ public final class KeelStore {
         // G07: a name that this Keel does not know is passed over.
         var tradeInterval: String?
         var chainColumns: [String]?
+        // A151: lower half height of Trade; an older file without it keeps the standard 312 pt.
+        var tradeDetailHeight: Int?
 
         /// What of it goes along to another Mac (A50): not the places of windows, nor which set is on show.
         var personSettings: [PersonSetting: SettingValue] {
@@ -5391,7 +5393,8 @@ public final class KeelStore {
                 .chartsIntervalBySymbol: .table((chartsIntervalsBySymbol ?? [:]).mapValues { .text($0.rawValue) }),
                 .quickLookHintClosed: .flag(isQuickLookHintClosed ?? false),
                 .chartInterval: .text(tradeInterval ?? ChartInstanceState().intervalId),
-                .chainColumns: .texts(chainColumns ?? OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue))
+                .chainColumns: .texts(chainColumns ?? OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue)),
+                .tradeDetailHeight: .number(Double(KeelStore.clampTradeDetailHeight(tradeDetailHeight ?? KeelStore.defaultTradeDetailHeight)))
             ]
         }
 
@@ -5424,6 +5427,7 @@ public final class KeelStore {
             if case .flag(let isClosed)? = values[.quickLookHintClosed] { isQuickLookHintClosed = isClosed ? true : nil }
             if case .text(let interval)? = values[.chartInterval] { tradeInterval = interval }
             if let columns = values[.chainColumns]?.texts { chainColumns = columns }
+            if let detailH = values[.tradeDetailHeight]?.wholeNumber { tradeDetailHeight = KeelStore.clampTradeDetailHeight(detailH) }
         }
     }
 
@@ -5496,7 +5500,8 @@ public final class KeelStore {
             mainWindowFrame: mainWindowFrame,
             isQuickLookHintClosed: isQuickLookHintClosed ? true : nil,
             tradeInterval: tradeChartState.instance().intervalId,
-            chainColumns: optionChainColumns.map(\.rawValue)
+            chainColumns: optionChainColumns.map(\.rawValue),
+            tradeDetailHeight: Self.clampTradeDetailHeight(tradeDetailHeight)
         )
     }
 
@@ -5538,6 +5543,27 @@ public final class KeelStore {
         optionChainColumns = OptionChainViewModel.ordered(
             loaded.chainColumns?.compactMap(OptionChainColumn.init(rawValue:)) ?? OptionChainColumn.defaultColumns
         )
+        tradeDetailHeight = Self.clampTradeDetailHeight(loaded.tradeDetailHeight ?? Self.defaultTradeDetailHeight)
+    }
+
+    /// Standard, minimum, and persisted wish height for the lower half of `Trade` (`A151`).
+    public nonisolated static let defaultTradeDetailHeight = 312
+    public nonisolated static let minTradeDetailHeight = 120
+    public nonisolated static let maxTradeDetailHeight = 2_400
+
+    public nonisolated static func clampTradeDetailHeight(_ height: Int) -> Int {
+        min(maxTradeDetailHeight, max(minTradeDetailHeight, height))
+    }
+
+    /// User's chosen wish height for the `Trade` lower half (`Book`, `News`, `Facts`, `Activity`), shared across symbols.
+    public private(set) var tradeDetailHeight: Int = KeelStore.defaultTradeDetailHeight
+
+    public func setTradeDetailHeight(_ rawHeight: Int) {
+        let clamped = Self.clampTradeDetailHeight(rawHeight)
+        guard tradeDetailHeight != clamped else { return }
+        tradeDetailHeight = clamped
+        scheduleWorkspaceLayoutSave()
+        notifyT16StateChanged()
     }
 
     /// The columns of the option chain; its page follows them (`PLAN.md` G07).
@@ -5569,7 +5595,8 @@ public final class KeelStore {
         chartWindows: [],
         chartWindowFrames: [:],
         tradeInterval: ChartInstanceState().intervalId,
-        chainColumns: OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue)
+        chainColumns: OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue),
+        tradeDetailHeight: defaultTradeDetailHeight
     )
 
     private func persistWorkspaceLayoutIfModified() async {

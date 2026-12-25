@@ -249,6 +249,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
 
         bellGroup.onSelect = { [weak self] _ in
             guard let self else { return }
+            self.onSelectBell?()
             let rect = self.bellButtonAnchor(in: self.superview ?? self)
             let anchor = OverlayAnchorRect(
                 x: Double(rect.minX),
@@ -300,7 +301,13 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         bellGroup.swingItem(id: "bell")
     }
 
+    /// Called when the user presses the toolbar bell button (so the window knows the popover is anchored to the bell, not Trade's alerts badge).
+    var onSelectBell: (() -> Void)?
+
     public func bellButtonAnchor(in coordinateView: NSView) -> CGRect {
+        if bellGroup.items.count == 1 {
+            return convert(bellGroup.frame, to: coordinateView)
+        }
         if let localBtn = bellGroup.buttonRect(for: "bell") {
             return bellGroup.convert(localBtn, to: coordinateView)
         }

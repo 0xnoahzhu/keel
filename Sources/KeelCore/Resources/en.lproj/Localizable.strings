@@ -5716,3 +5716,7 @@
 "became.all.noneOne" = "Cancel All: the order does not work any more.";
 "notifications.empty.kindOne" = "No notifications of this kind in the last {n} day.";
 "notifications.footOne" = "Deleting a notification never deletes the trade. Notifications are kept on this Mac for {n} day.";
+
+/* A151 */
+"tradeDetail.divider.label" = "Height of Book, News, Facts and Activity";
+"sidebar.divider.label" = "Sidebar width";

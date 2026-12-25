@@ -287,27 +287,15 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
     public func modifyAnchorRect(forOrderId orderId: String, in targetView: NSView) -> CGRect? {
         if portfolioViewModel.activeTab == .positions {
-            guard let row = portfolioViewModel.positionsTab.rows.firstIndex(where: {
-                $0.orderId == orderId && ($0.kind == .loneWorkingOrder || $0.kind == .orderSentenceSubrow)
-            }) else { return nil }
-            let shown = positionsTableView.rect(ofRow: row).intersection(positionsScrollView.documentVisibleRect)
+            guard let btnRect = positionsTableView.modifyButtonRect(forOrderId: orderId) else { return nil }
+            let shown = btnRect.intersection(positionsScrollView.documentVisibleRect)
             guard !shown.isEmpty else { return nil }
-            return targetView.convert(CGRect(x: shown.maxX - 154, y: shown.minY + 3, width: 62, height: 22), from: positionsTableView)
+            return targetView.convert(btnRect, from: positionsTableView)
         }
-        guard let rowIdx = ordersFlatEntries.firstIndex(where: {
-            if case .working(let r) = $0 { return r.orderId == orderId }
-            return false
-        }) else {
-            return nil
-        }
-        let rowRect = ordersTableView.rect(ofRow: rowIdx)
-        let actionsRect = CGRect(
-            x: max(0, rowRect.maxX - 154),
-            y: rowRect.minY + 3,
-            width: 62,
-            height: 22
-        )
-        return targetView.convert(actionsRect, from: ordersTableView)
+        guard let btnRect = ordersTableView.modifyButtonRect(forOrderId: orderId) else { return nil }
+        let shown = btnRect.intersection(ordersScrollView.documentVisibleRect)
+        guard !shown.isEmpty else { return nil }
+        return targetView.convert(btnRect, from: ordersTableView)
     }
 
     public func positionHeaderRect(for column: PortfolioColumnId) -> CGRect? {
@@ -1973,7 +1961,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 owner.onOpenSymbolOnTrade?(rows[row].underlyingSymbol, false)
                 return true
             }
-            guard let modify = genericRowActionRects(actions: rows[row].hoverActions, in: rect(ofRow: row))
+            guard let modify = genericRowActionRects(actions: rows[row].hoverActions, in: actionLine(of: rect(ofRow: row), owner: owner))
                 .first(where: { $0.1.id.hasPrefix("pf-wm-") }), modify.1.isEnabled else { return false }
             owner.onOpenModifyOrderPopover?(orderId, owner.convert(modify.0, from: self))
         case .orders:
@@ -2539,7 +2527,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
             owner.onSelectWorkspaceItem?(.order(id: oid), [])
             if clickCount == 2 {
-                owner.onOpenModifyOrderPopover?(oid, owner.convert(rowRect, from: self))
+                let targetRect = genericRowActionRects(actions: r.hoverActions, in: buttonLine)
+                    .first(where: { $0.1.id.hasPrefix("pf-wm-") })?.0 ?? rowRect
+                owner.onOpenModifyOrderPopover?(oid, owner.convert(targetRect, from: self))
             }
 
         default:
@@ -3139,6 +3129,28 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     }
 
     private static let actionFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+
+    func modifyButtonRect(forOrderId orderId: String) -> CGRect? {
+        guard let owner else { return nil }
+        switch tabKind {
+        case .positions:
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            guard let rowIdx = rows.firstIndex(where: {
+                $0.orderId == orderId && ($0.kind == .loneWorkingOrder || $0.kind == .orderSentenceSubrow)
+            }) else { return nil }
+            let buttonLine = actionLine(of: rect(ofRow: rowIdx), owner: owner)
+            return genericRowActionRects(actions: rows[rowIdx].hoverActions, in: buttonLine)
+                .first(where: { $0.1.id.hasPrefix("pf-wm-") })?.0
+        case .orders:
+            guard let rowIdx = owner.ordersFlatEntries.firstIndex(where: {
+                if case .working(let r) = $0 { return r.orderId == orderId }
+                return false
+            }), case .working(let order) = owner.ordersFlatEntries[rowIdx] else { return nil }
+            return workingOrderActionRects(in: rect(ofRow: rowIdx), actions: order.actions).mod
+        case .filled, .cancelled:
+            return nil
+        }
+    }
 
     private func workingOrderActionRects(
         in rowRect: CGRect,

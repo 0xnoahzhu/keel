@@ -523,7 +523,9 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
 
         if popover?.id == Self.calendarPopoverId {
             PageOverlaySupport.attach(calendarPopover, to: root)
-            let anchor = PageOverlaySupport.rect(of: popover?.anchor) ?? defaultCalendarAnchor(in: root)
+            let anchor = (!isHiddenOrHasHiddenAncestor && bounds.width > 0 && dateButton.bounds.width > 0)
+                ? root.convert(dateButton.bounds, from: dateButton)
+                : (PageOverlaySupport.rect(of: popover?.anchor) ?? defaultCalendarAnchor(in: root))
             calendarPopover.place(at: anchor, within: root.bounds)
         } else if calendarPopover.superview != nil {
             calendarPopover.removeFromSuperview()

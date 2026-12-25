@@ -179,7 +179,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     // Layouts
     case showsSidebar, sidebarWidth, listColumns, listColumnWidths
     case portfolioView, portfolioColumns, portfolioColumnWidths
-    case tradeView, showsReplayBar, showsTradeDetails
+    case tradeView, showsReplayBar, showsTradeDetails, tradeDetailHeight
     case chartMode, pinnedIntervals, showsExtendedHours, showsVolume, showsVolumeProfile, showsMovingAverages, movingAverages
     case chartsInterval, chartsIntervalBySymbol, chartsSyncIntervals, chartsSyncCrosshair, chartsArrangement
     case quickLookHintClosed
@@ -192,7 +192,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
              .showsReplayBar, .showsTradeDetails, .showsExtendedHours, .showsVolume, .showsVolumeProfile, .showsMovingAverages,
              .chartsSyncIntervals, .chartsSyncCrosshair, .quickLookHintClosed:
             .flag
-        case .notificationDays, .alertQuietMinutes, .alertsPerMinute, .sidebarWidth:
+        case .notificationDays, .alertQuietMinutes, .alertsPerMinute, .sidebarWidth, .tradeDetailHeight:
             .number
         case .theme, .launchPage, .language, .candleStyle, .riseAndFall, .textSize, .tradingHours, .quantityMode, .timeInForce,
              .orderWording, .bracketStopDistance, .bracketTargetDistance, .bracketStopType, .alertRepeat, .portfolioView, .tradeView,
@@ -219,7 +219,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     public var isLayout: Bool {
         switch self {
         case .showsSidebar, .sidebarWidth, .listColumns, .listColumnWidths, .portfolioView, .portfolioColumns, .portfolioColumnWidths,
-             .tradeView, .showsReplayBar, .showsTradeDetails, .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume,
+             .tradeView, .showsReplayBar, .showsTradeDetails, .tradeDetailHeight, .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume,
              .showsVolumeProfile, .showsMovingAverages, .movingAverages, .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals,
              .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed, .chartInterval, .chainColumns:
             true

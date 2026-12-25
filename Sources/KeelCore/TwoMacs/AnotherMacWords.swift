@@ -359,7 +359,7 @@ private extension PersonSetting {
         case .alertRepeat, .alertHours, .alertQuietMinutes, .alertsHideTextWhileLocked, .alertsHideBalances, .alertsOnIndexes, .alertsPassFocus,
              .alertsFindMissed, .alertsPerMinute:
             "alerts"
-        case .showsSidebar, .sidebarWidth, .portfolioView, .tradeView, .showsReplayBar, .showsTradeDetails, .quickLookHintClosed: "window"
+        case .showsSidebar, .sidebarWidth, .portfolioView, .tradeView, .showsReplayBar, .showsTradeDetails, .tradeDetailHeight, .quickLookHintClosed: "window"
         case .listColumns, .listColumnWidths: "lists"
         case .portfolioColumns, .portfolioColumnWidths: "portfolio"
         case .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume, .showsVolumeProfile, .showsMovingAverages, .movingAverages,
