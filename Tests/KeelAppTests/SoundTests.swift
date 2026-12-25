@@ -11,7 +11,7 @@ import Testing
 /// The files of the ten sounds, measured. Nothing here is ever heard: the files are read, no speaker is made.
 @Suite("A63: the files of the sounds")
 struct SoundFileTests {
-    /// What the sounds keep to: the owner wants them "simple and crisp". Another set could take their place (`design/sounds/README.md`).
+    /// What the sounds keep to: one to three plain strokes each, and since the set of glass and water a soft end. Another set could take their place (`design/sounds/README.md`).
     private struct Limits {
         /// Milliseconds until it is 40 dB below its peak for good.
         let audible: ClosedRange<Double>
@@ -22,9 +22,9 @@ struct SoundFileTests {
     private static let limits: [KeelSoundCue: Limits] = [
         .lock: Limits(audible: 40 ... 320, loudness: -30 ... -24),
         .unlock: Limits(audible: 40 ... 320, loudness: -30 ... -24),
-        .order: Limits(audible: 5 ... 60, loudness: -36 ... -30),
-        .systemNotice: Limits(audible: 20 ... 300, loudness: -36 ... -29),
-        .fill: Limits(audible: 20 ... 300, loudness: -30 ... -24),
+        .order: Limits(audible: 20 ... 320, loudness: -36 ... -30),
+        .systemNotice: Limits(audible: 20 ... 520, loudness: -32 ... -26),
+        .fill: Limits(audible: 20 ... 750, loudness: -28 ... -22),
         .reject: Limits(audible: 100 ... 700, loudness: -27 ... -20),
         .optionRisk: Limits(audible: 100 ... 700, loudness: -26 ... -19),
         .connectionLost: Limits(audible: 100 ... 700, loudness: -26 ... -19),
