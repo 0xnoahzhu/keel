@@ -2,49 +2,100 @@ import AppKit
 
 // MARK: - Chip With × (`chip`, `sg-chip`)
 
-/// Filter chip or removable token chip with `×` button and `24 × 24` pt hit area (`settings.css` `.sg-chip`, `A13` item 2).
+/// Filter chip or removable token chip with `×` button and `24 × 24` pt hit area (`settings.css` `.sg-chip`, `A13` item 2, `A142`).
+/// Stands on Liquid Glass whenever it can be clicked or taken away (`showsRemoveButton`, `onSelect`, or `onRemove`).
 public final class KeelChip: NSView, KeelThemeable {
     public var title: String {
         didSet {
+            guard title != oldValue else { return }
             if !hasOwnAccessibilityLabel { super.setAccessibilityLabel(title) }
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            redrawFace()
         }
     }
 
     public var isSelected: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            guard isSelected != oldValue else { return }
+            updateGlassBody()
+            redrawFace()
+        }
     }
+
+    /// When true, `isSelected` marks keyboard focus in a reorderable strip rather than a chosen filter value:
+    /// the chip keeps neutral glass and shows the focus ring instead of the accent capsule (`A142`).
+    public var showsSelectionAsFocus: Bool = false {
+        didSet {
+            guard showsSelectionAsFocus != oldValue else { return }
+            updateGlassBody()
+            redrawFace()
+        }
+    }
+
+    private var isChosenValue: Bool { isSelected && !showsSelectionAsFocus }
 
     public var showsRemoveButton: Bool {
         didSet {
+            guard showsRemoveButton != oldValue else { return }
+            syncGlassHierarchy()
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            redrawFace()
         }
     }
 
     public var isLifted: Bool = false {
-        didSet { needsDisplay = true }
+        didSet {
+            guard isLifted != oldValue else { return }
+            updateGlassBody()
+            redrawFace()
+        }
     }
 
     public var isEnabled: Bool {
-        didSet { needsDisplay = true }
+        didSet {
+            guard isEnabled != oldValue else { return }
+            if !isEnabled {
+                isHovered = false
+                isPressed = false
+                isRemoveHovered = false
+            }
+            updateGlassBody()
+            redrawFace()
+        }
     }
 
     public var removeAccessibilityLabel: String?
 
     public var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            guard theme != oldValue else { return }
+            updateGlassBody()
+            redrawFace()
+        }
     }
 
-    public var onSelect: (() -> Void)?
-    public var onRemove: (() -> Void)?
+    public var onSelect: (() -> Void)? {
+        didSet { syncGlassHierarchy() }
+    }
+
+    public var onRemove: (() -> Void)? {
+        didSet { syncGlassHierarchy() }
+    }
+
+    /// True whenever the chip can be clicked or taken away (`A142`: clickable/removable chips are glass).
+    public var usesGlass: Bool {
+        showsRemoveButton || onSelect != nil || onRemove != nil
+    }
 
     private var isHovered = false
     private var isPressed = false
     private var isRemoveHovered = false
     private var hasOwnAccessibilityLabel = false
     private var trackingAreaRef: NSTrackingArea?
+    private var glassBody: KeelGlassBody?
+    private var focusOverlay: KeelPaintView?
+
+    private static let focusPad: CGFloat = 6
 
     public init(
         title: String,
@@ -70,6 +121,17 @@ public final class KeelChip: NSView, KeelThemeable {
         setAccessibilityRole(.button)
         hasOwnAccessibilityLabel = accessibilityLabel != nil
         super.setAccessibilityLabel(accessibilityLabel ?? title)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            let had = self.isPressed || (clearHover && (self.isHovered || self.isRemoveHovered))
+            self.isPressed = false
+            if clearHover {
+                self.isHovered = false
+                self.isRemoveHovered = false
+            }
+            if had { self.redrawFace() }
+        }
+        syncGlassHierarchy()
     }
 
     @available(*, unavailable)
@@ -79,10 +141,108 @@ public final class KeelChip: NSView, KeelThemeable {
 
     override public var isFlipped: Bool { true }
     override public var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
+    override public func accessibilityChildren() -> [Any]? { [] }
+
+    override public var needsDisplay: Bool {
+        willSet {
+            guard newValue else { return }
+            glassBody?.needsDisplay = true
+            focusOverlay?.needsDisplay = true
+        }
+    }
+
+    override public func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { redrawFace() }
+        return ok
+    }
+
+    override public func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { redrawFace() }
+        return ok
+    }
+
+    override public func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        super.setFrameSize(newSize)
+        layoutChipParts()
+    }
+
+    override public func layout() {
+        super.layout()
+        layoutChipParts()
+    }
+
+    private func layoutChipParts() {
+        guard let glassBody, let focusOverlay else { return }
+        let valid = !bounds.isNull && bounds.width > 0 && bounds.height > 0
+        let bodyFrame = valid ? bounds : .zero
+        let focusFrame = valid ? bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad) : .zero
+        if glassBody.frame != bodyFrame { glassBody.frame = bodyFrame }
+        if focusOverlay.frame != focusFrame { focusOverlay.frame = focusFrame }
+    }
+
+    private func redrawFace() {
+        if let glassBody {
+            glassBody.needsDisplay = true
+            focusOverlay?.needsDisplay = true
+        } else {
+            needsDisplay = true
+        }
+    }
+
+    private func syncGlassHierarchy() {
+        if !usesGlass {
+            glassBody?.removeFromSuperview()
+            focusOverlay?.removeFromSuperview()
+            glassBody = nil
+            focusOverlay = nil
+            needsDisplay = true
+            return
+        }
+        wantsLayer = true
+        if glassBody == nil {
+            let body = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+            body.onDraw = { [weak self] rect in self?.drawGlassContent(in: rect) }
+            addSubview(body)
+            glassBody = body
+        }
+        if focusOverlay == nil {
+            let overlay = KeelPaintView()
+            overlay.wantsLayer = true
+            overlay.onDraw = { [weak self] rect in self?.drawGlassFocusRing(in: rect) }
+            addSubview(overlay)
+            focusOverlay = overlay
+        }
+        layoutChipParts()
+        updateGlassBody()
+    }
+
+    private func updateGlassBody() {
+        guard let glassBody else { return }
+        glassBody.theme = theme
+        glassBody.showsSurface = !isLifted
+        glassBody.isUsable = isEnabled
+        glassBody.isFlat = isChosenValue && theme.isWindowInactive
+        glassBody.tintsPlainFill = !isChosenValue
+        if !isEnabled {
+            glassBody.tint = nil
+            glassBody.plainFill = theme.controlSubtleFill.faded(by: 0.6)
+        } else if isChosenValue {
+            glassBody.tint = theme.isWindowInactive ? nil : theme.tint
+            glassBody.plainFill = theme.isWindowInactive ? theme.selectedRowUnfocused : theme.tint
+        } else {
+            glassBody.tint = nil
+            glassBody.plainFill = nil
+        }
+        glassBody.needsDisplay = true
+        focusOverlay?.needsDisplay = true
+    }
 
     override public var intrinsicContentSize: NSSize {
         let textW = KeelTypography.measureSingleLine(title, font: KeelTypography.font(.callout)).width
-        return NSSize(width: ceil(9 + textW + (showsRemoveButton ? Self.crossRoom : 9)), height: 22)
+        return NSSize(width: ceil(10 + textW + (showsRemoveButton ? Self.crossRoom : 10)), height: 22)
     }
 
     /// Behind the title of a chip that can be taken away: 2, the button of 24 with the cross in its middle, 2.
@@ -109,7 +269,7 @@ public final class KeelChip: NSView, KeelThemeable {
 
     override public func mouseEntered(with event: NSEvent) {
         isHovered = true
-        needsDisplay = true
+        redrawFace()
     }
 
     override public func mouseMoved(with event: NSEvent) {
@@ -117,14 +277,14 @@ public final class KeelChip: NSView, KeelThemeable {
         let overX = showsRemoveButton && removeHitRect.contains(pt)
         if overX != isRemoveHovered {
             isRemoveHovered = overX
-            needsDisplay = true
+            redrawFace()
         }
     }
 
     override public func mouseExited(with event: NSEvent) {
         isHovered = false
         isRemoveHovered = false
-        needsDisplay = true
+        redrawFace()
     }
 
     override public func setAccessibilityLabel(_ accessibilityLabel: String?) {
@@ -151,14 +311,16 @@ public final class KeelChip: NSView, KeelThemeable {
             onRemove?()
         } else {
             isPressed = true
-            needsDisplay = true
+            redrawFace()
             onSelect?()
         }
     }
 
     override public func mouseUp(with event: NSEvent) {
-        isPressed = false
-        needsDisplay = true
+        if isPressed {
+            isPressed = false
+            redrawFace()
+        }
     }
 
     override public func keyDown(with event: NSEvent) {
@@ -175,47 +337,93 @@ public final class KeelChip: NSView, KeelThemeable {
         }
     }
 
+    private func drawGlassFocusRing(in rect: CGRect) {
+        let showFocus = isEnabled && (window?.firstResponder === self || (showsSelectionAsFocus && isSelected && !isLifted))
+        guard showFocus else { return }
+        guard rect.width > Self.focusPad * 2, rect.height > Self.focusPad * 2 else { return }
+        let face = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
+        guard !face.isNull, face.width > 0, face.height > 0 else { return }
+        KeelDrawing.drawFocusRing(face, radius: face.height * 0.5, color: theme.focusRing)
+    }
+
+    private func drawGlassContent(in rect: CGRect) {
+        guard !rect.isNull, rect.width > 0, rect.height > 0 else { return }
+        let radius = rect.height * 0.5
+        if isLifted {
+            KeelDrawing.drawLifted(rect, radius: radius, theme: theme)
+        } else if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
+            let glow: NSColor
+            if isChosenValue {
+                glow = isPressed ? theme.glassPressOnTint : theme.glassGlowOnTint
+            } else {
+                glow = isPressed && glassBody?.isPlain == true ? theme.glassPress : theme.glassGlow
+            }
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+        }
+        let ink: NSColor
+        if !isEnabled {
+            ink = theme.faint.faded(by: 0.6)
+        } else if isChosenValue && !isLifted {
+            ink = theme.onTint
+        } else {
+            ink = theme.glassInk
+        }
+        drawChipForeground(in: rect, ink: ink)
+    }
+
+    private func drawChipForeground(in rect: CGRect, ink: NSColor) {
+        let font = KeelTypography.font(.callout)
+        let cross: CGFloat = showsRemoveButton ? Self.crossRoom : 10
+        let textX: CGFloat = 10
+        let textRect = CGRect(x: textX, y: 0, width: max(0, rect.width - textX - cross), height: rect.height)
+        KeelTypography.drawSingleLine(
+            title,
+            in: textRect,
+            font: font,
+            color: ink,
+            alignment: .left
+        )
+
+        if showsRemoveButton {
+            let hit = removeHitRect
+            if hit.width > 8, hit.height > 8 {
+                let circle = hit.insetBy(dx: 4, dy: 4)
+                if !circle.isNull, circle.width > 0, circle.height > 0 {
+                    if isRemoveHovered && isEnabled {
+                        let hoverFill = isChosenValue && !isLifted
+                            ? NSColor.black.withAlphaComponent(0.18)
+                            : (usesGlass ? theme.glassHover : theme.hoverOverlay)
+                        KeelDrawing.fillRoundedRect(circle, radius: circle.height * 0.5, color: hoverFill)
+                    }
+                    KeelDrawing.drawCross(in: circle, radius: 3.1, lineWidth: 1, color: ink)
+                }
+            }
+        }
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
+        guard !usesGlass else { return }
         let rect = bounds
-        guard rect.width > 0, rect.height > 0 else { return }
+        guard !rect.isNull, rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
 
         let strength: CGFloat = isEnabled ? 1 : 0.4
         if isLifted {
             KeelDrawing.drawLifted(rect, radius: radius, theme: theme)
-        } else if isSelected {
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.selectionSoft.faded(by: strength))
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: theme.accent.withAlphaComponent(0.55 * strength))
+        } else if isChosenValue {
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.tint.faded(by: strength))
         } else {
             let fill = !isEnabled ? theme.controlSubtleFill.faded(by: strength)
                 : isPressed ? theme.controlTrack : isHovered ? theme.controlFill : theme.controlSubtleFill
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: fill)
             if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge.faded(by: strength)) }
         }
-        if window?.firstResponder === self, isEnabled {
+        if isEnabled, (window?.firstResponder === self || (showsSelectionAsFocus && isSelected && !isLifted)) {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 
-        let font = KeelTypography.font(.callout)
-        let cross: CGFloat = showsRemoveButton ? Self.crossRoom : 9
-        let textX: CGFloat = 9
-        let textRect = CGRect(x: textX, y: 0, width: max(0, rect.width - 9 - cross), height: rect.height)
-        KeelTypography.drawSingleLine(
-            title,
-            in: textRect,
-            font: font,
-            color: theme.text.faded(by: strength),
-            alignment: .left
-        )
-
-        if showsRemoveButton {
-            let hit = removeHitRect
-            let circle = hit.insetBy(dx: 4, dy: 4)
-            if isRemoveHovered && isEnabled {
-                KeelDrawing.fillRoundedRect(circle, radius: circle.height * 0.5, color: theme.hoverOverlay)
-            }
-            KeelDrawing.drawCross(in: circle, radius: 3.1, lineWidth: 1, color: theme.text.faded(by: strength))
-        }
+        let ink = isChosenValue && !isLifted ? theme.onTint.faded(by: strength) : theme.text.faded(by: strength)
+        drawChipForeground(in: rect, ink: ink)
     }
 }
 

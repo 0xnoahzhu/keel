@@ -67,8 +67,15 @@ public final class KeelGlassLens: NSView, KeelThemeable {
     /// Layers that go the same way in the same moments: the thumb of a segmented control, the opening for its bright words.
     public var companions: [CALayer] = []
 
+    /// Called whenever the lens settles onto a resting frame, so companion views (such as the tinted glass capsule of
+    /// `KeelSegmentedControl`) resize cleanly alongside the layer transform animation.
+    public var onSettleFrame: ((CGRect) -> Void)?
+
     public var theme: KeelTheme {
-        didSet { updateLook() }
+        didSet {
+            guard theme != oldValue else { return }
+            updateLook()
+        }
     }
 
     private let glass = NSGlassEffectView()
@@ -112,10 +119,12 @@ public final class KeelGlassLens: NSView, KeelThemeable {
         super.layout()
         if (glass.superview === self) == isPlain { updateLook() }
         if glass.superview === self {
-            glass.frame = bounds
-            glass.cornerRadius = bounds.height / 2
+            if glass.frame != bounds { glass.frame = bounds }
+            let r = bounds.height / 2
+            if glass.cornerRadius != r { glass.cornerRadius = r }
         }
-        layer?.cornerRadius = bounds.height / 2
+        let r = bounds.height / 2
+        if layer?.cornerRadius != r { layer?.cornerRadius = r }
     }
 
     override public func viewDidMoveToWindow() {
@@ -130,8 +139,9 @@ public final class KeelGlassLens: NSView, KeelThemeable {
 
     /// Sets the lens down in this row, without a way: the first time, after a new layout, or when another view shows the same row.
     public func put(_ place: KeelDropWay.Place, y: CGFloat, height: CGFloat) {
+        guard place.middle.isFinite, place.width.isFinite, place.height.isFinite, y.isFinite, height.isFinite, height > 0 else { return }
         row = (y, height)
-        rest = KeelDropWay.Place(middle: place.middle, width: place.width)
+        rest = KeelDropWay.Place(middle: place.middle, width: max(0, place.width))
         way = nil
         carried.forEach { $0.removeAnimation(forKey: Self.key) }
         settle()
@@ -139,12 +149,13 @@ public final class KeelGlassLens: NSView, KeelThemeable {
 
     /// Lets the lens glide to this place, from where it is seen now or from `start`.
     public func glide(to place: KeelDropWay.Place, from start: KeelDropWay.Place? = nil, low: CGFloat, high: CGFloat) {
+        guard place.middle.isFinite, place.width.isFinite, place.height.isFinite, low.isFinite, high.isFinite else { return }
         let from = start ?? placeNow
         guard !theme.reduceMotion, window != nil, !OffscreenRenderer.isRenderingOffscreen else {
             put(place, y: row.y, height: row.height)
             return
         }
-        rest = KeelDropWay.Place(middle: place.middle, width: place.width)
+        rest = KeelDropWay.Place(middle: place.middle, width: max(0, place.width))
         settle()
         let drop = KeelDropWay(from: from, to: rest, low: low, high: high)
         let begin = CACurrentMediaTime()
@@ -164,6 +175,7 @@ public final class KeelGlassLens: NSView, KeelThemeable {
 
     /// Holds the lens at this place without a way: under a finger that drags it.
     public func hold(at place: KeelDropWay.Place) {
+        guard place.middle.isFinite, place.width.isFinite, place.height.isFinite else { return }
         way = nil
         rest = place
         carried.forEach { $0.removeAnimation(forKey: Self.key) }
@@ -179,16 +191,21 @@ public final class KeelGlassLens: NSView, KeelThemeable {
     }
 
     private func settle() {
+        let box = restBox
+        guard box.origin.x.isFinite, box.origin.y.isFinite, box.size.width.isFinite, box.size.height.isFinite else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         carried.forEach { $0.transform = CATransform3DIdentity }
-        frame = restBox
-        companions.forEach { $0.frame = restBox }
+        if frame != box { frame = box }
+        companions.forEach { if $0.frame != box { $0.frame = box } }
+        onSettleFrame?(box)
         if glass.superview === self {
-            glass.frame = bounds
-            glass.cornerRadius = bounds.height / 2
+            if glass.frame != bounds { glass.frame = bounds }
+            let r = bounds.height / 2
+            if glass.cornerRadius != r { glass.cornerRadius = r }
         }
-        layer?.cornerRadius = bounds.height / 2
+        let r = bounds.height / 2
+        if layer?.cornerRadius != r { layer?.cornerRadius = r }
         CATransaction.commit()
     }
 

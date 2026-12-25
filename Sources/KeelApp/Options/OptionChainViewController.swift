@@ -1239,7 +1239,6 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
             disabledReason: header.tradeDisabledReason,
             theme: theme
         )
-        self.buySharesButton.glass = .regular
         self.sellSharesButton = KeelButton(
             title: header.sellTitle,
             role: .standard,
@@ -1248,7 +1247,6 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
             disabledReason: header.tradeDisabledReason,
             theme: theme
         )
-        self.sellSharesButton.glass = .regular
         super.init(frame: .zero)
 
         buySharesButton.customToolTip = buySharesHelp

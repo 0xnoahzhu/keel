@@ -8,7 +8,7 @@ import AppKit
 /// answer `mouseDown` passes it to the views above it, and one of them is the control.
 ///
 /// Where there can be no glass a plain ground of the same shape stands here: without a window, in a picture of `OffscreenRenderer`
-/// (`cacheDisplay` draws no glass), on glass, with Reduce Transparency or Increase Contrast, and while the control cannot be used.
+/// (`cacheDisplay` draws no glass), with Reduce Transparency or Increase Contrast, and while the control cannot be used.
 public final class KeelGlassBody: NSView, KeelThemeable {
     /// Draws words, symbol and the light under the pointer, in the coordinates of the body (flipped).
     public var onDraw: ((CGRect) -> Void)? {
@@ -22,22 +22,34 @@ public final class KeelGlassBody: NSView, KeelThemeable {
 
     /// A colour in the glass: in full for the one main button of a window, a breath of it for a meaning (`KeelTheme.glassDanger`).
     public var tint: NSColor? {
-        didSet { updateLook() }
+        didSet {
+            guard !Self.sameColor(tint, oldValue) else { return }
+            updateLook()
+        }
     }
 
     /// The ground where the body is not glass. Nil: the well of `KeelTheme.glassWell`.
     public var plainFill: NSColor? {
-        didSet { flat.needsDisplay = true }
+        didSet {
+            guard !Self.sameColor(plainFill, oldValue) else { return }
+            if isPlain { flat.needsDisplay = true }
+        }
     }
 
     /// Whether `tint` is also painted over `plainFill` when plain. Turn off when `plainFill` already carries the tone.
     public var tintsPlainFill = true {
-        didSet { if tintsPlainFill != oldValue { flat.needsDisplay = true } }
+        didSet {
+            guard tintsPlainFill != oldValue else { return }
+            if isPlain { flat.needsDisplay = true }
+        }
     }
 
     /// Off for a bar that only carries others: the glass does not answer a press then.
     public var isInteractive: Bool {
-        didSet { glass.effectIsInteractive = isInteractive }
+        didSet {
+            guard isInteractive != oldValue else { return }
+            glass.effectIsInteractive = isInteractive
+        }
     }
 
     /// A control that cannot be used has no glass.
@@ -57,7 +69,29 @@ public final class KeelGlassBody: NSView, KeelThemeable {
     }
 
     public var theme: KeelTheme {
-        didSet { updateLook() }
+        didSet {
+            guard theme != oldValue else { return }
+            updateLook()
+        }
+    }
+
+    /// Counters for tests verifying that a price tick neither lays out, moves, nor redraws an unchanged glass body (`A142`).
+    public private(set) var layoutCount = 0
+    public private(set) var moveCount = 0
+    public private(set) var drawCount = 0
+
+    public func resetActivityCounters() {
+        layoutCount = 0
+        moveCount = 0
+        drawCount = 0
+    }
+
+    private static func sameColor(_ a: NSColor?, _ b: NSColor?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): return true
+        case let (lhs?, rhs?): return lhs === rhs || lhs.looksLike(rhs)
+        default: return false
+        }
     }
 
     /// What lies on the glass: controls that carry child views put them here so clicks still reach the glass content.
@@ -103,8 +137,19 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         window == nil || OffscreenRenderer.isRenderingOffscreen || !isUsable || isFlat || theme.isGlassPlain
     }
 
+    private var appliedTint: NSColor?
+    private var hasAppliedLook = false
+
+    override public func setFrameOrigin(_ newOrigin: NSPoint) {
+        guard newOrigin != frame.origin else { return }
+        super.setFrameOrigin(newOrigin)
+        moveCount += 1
+    }
+
     override public func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
         super.setFrameSize(newSize)
+        moveCount += 1
         placeAll()
     }
 
@@ -112,9 +157,10 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         super.layout()
         let wantsGlass = showsSurface && !isPlain
         if (glassClip.superview === self) != wantsGlass {
+            layoutCount += 1
             updateLook()
-        } else {
-            placeAll()
+        } else if placeAll() {
+            layoutCount += 1
         }
     }
 
@@ -125,8 +171,10 @@ public final class KeelGlassBody: NSView, KeelThemeable {
 
     override public func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        glass.tintColor = isUsable ? tint : nil
-        flat.needsDisplay = true
+        let nextTint = isUsable ? tint : nil
+        glass.tintColor = nextTint
+        appliedTint = nextTint
+        if isPlain { flat.needsDisplay = true }
         content.needsDisplay = true
     }
 
@@ -134,40 +182,93 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         willSet {
             guard newValue else { return }
             content.needsDisplay = true
-            flat.needsDisplay = true
+            if isPlain { flat.needsDisplay = true }
         }
     }
 
-    private var radius: CGFloat { min(cornerRadius ?? .infinity, min(bounds.width, bounds.height) * 0.5) }
+    private var radius: CGFloat {
+        guard bounds.width > 0, bounds.height > 0 else { return 0 }
+        return min(cornerRadius ?? .infinity, min(bounds.width, bounds.height) * 0.5)
+    }
 
-    private func placeAll() {
+    @discardableResult
+    private func placeAll() -> Bool {
+        var changed = false
         if glassClip.superview === self {
-            placeGlass()
+            changed = placeGlass()
         } else {
-            content.translatesAutoresizingMaskIntoConstraints = true
-            content.autoresizingMask = [.width, .height]
-            content.frame = bounds
+            if !content.translatesAutoresizingMaskIntoConstraints {
+                content.translatesAutoresizingMaskIntoConstraints = true
+            }
+            if content.autoresizingMask != [.width, .height] {
+                content.autoresizingMask = [.width, .height]
+            }
+            if content.frame != bounds {
+                content.frame = bounds
+                changed = true
+            }
         }
-        flat.frame = bounds
-        flat.needsDisplay = true
+        if flat.frame != bounds {
+            flat.frame = bounds
+            if isPlain { flat.needsDisplay = true }
+            changed = true
+        }
+        return changed
     }
 
-    private func placeGlass() {
+    @discardableResult
+    private func placeGlass() -> Bool {
+        let valid = !bounds.isNull && bounds.width > 0 && bounds.height > 0
         let pad = tint == nil ? 0 : Self.clipPad
-        glassClip.frame = bounds.isEmpty ? .zero : bounds.insetBy(dx: -pad, dy: -pad)
-        glass.frame = bounds.isEmpty ? .zero : CGRect(origin: CGPoint(x: pad, y: pad), size: bounds.size)
-        glass.cornerRadius = radius
-        glass.needsLayout = true
+        let clipFrame = valid ? bounds.insetBy(dx: -pad, dy: -pad) : .zero
+        let glassFrame = valid ? CGRect(origin: CGPoint(x: pad, y: pad), size: bounds.size) : .zero
+        let r = radius
+        var changed = false
+        if glassClip.frame != clipFrame {
+            glassClip.frame = clipFrame
+            changed = true
+        }
+        if glass.frame != glassFrame {
+            glass.frame = glassFrame
+            changed = true
+        }
+        if glass.cornerRadius != r {
+            glass.cornerRadius = r
+            changed = true
+        }
+        if changed {
+            glass.needsLayout = true
+        }
+        return changed
     }
 
     /// Glass or plain ground. What lies on it moves from the one to the other.
     private func updateLook() {
         let plain = isPlain
         let wantsGlass = showsSurface && !plain
-        flat.isHidden = !showsSurface || !plain
-        glass.tintColor = isUsable ? tint : nil
-        glass.effectIsInteractive = isInteractive
-        glassClip.clipsToBounds = tint != nil
+        let flatHidden = !showsSurface || !plain
+        let targetTint = isUsable ? tint : nil
+        let targetClips = tint != nil
+
+        var visualChanged = !hasAppliedLook
+        hasAppliedLook = true
+
+        if flat.isHidden != flatHidden {
+            flat.isHidden = flatHidden
+            visualChanged = true
+        }
+        if !Self.sameColor(appliedTint, targetTint) {
+            glass.tintColor = targetTint
+            appliedTint = targetTint
+            visualChanged = true
+        }
+        if glass.effectIsInteractive != isInteractive {
+            glass.effectIsInteractive = isInteractive
+        }
+        if glassClip.clipsToBounds != targetClips {
+            glassClip.clipsToBounds = targetClips
+            visualChanged = true
+        }
         if !wantsGlass, content.superview !== self {
             glass.contentView = nil
             glassClip.removeFromSuperview()
@@ -175,30 +276,39 @@ public final class KeelGlassBody: NSView, KeelThemeable {
             content.autoresizingMask = [.width, .height]
             content.frame = bounds
             addSubview(content)
+            visualChanged = true
         } else if wantsGlass, glassClip.superview !== self {
             content.removeFromSuperview()
-            placeGlass()
+            _ = placeGlass()
             addSubview(glassClip)
             content.translatesAutoresizingMaskIntoConstraints = true
             content.autoresizingMask = [.width, .height]
             content.frame = bounds
             glass.contentView = content
+            visualChanged = true
         }
-        placeAll()
-        content.needsDisplay = true
+        let placed = placeAll()
+        if visualChanged || placed {
+            content.needsDisplay = true
+            if !flat.isHidden { flat.needsDisplay = true }
+        }
     }
 
     /// A picture is drawn while the view hangs in a window too: then the glass cannot be seen, and the ground is drawn below the words.
     fileprivate func drawGroundOfPicture(in rect: CGRect) {
-        if showsSurface, OffscreenRenderer.isRenderingOffscreen, glassClip.superview === self { drawPlainGround(in: rect) }
+        drawCount += 1
+        if showsSurface, OffscreenRenderer.isRenderingOffscreen, glassClip.superview === self { drawPlainGround(in: rect, countDraw: false) }
     }
 
-    private func drawPlainGround(in rect: CGRect) {
-        guard rect.width > 0, rect.height > 0 else { return }
+    private func drawPlainGround(in rect: CGRect, countDraw: Bool = true) {
+        if countDraw { drawCount += 1 }
+        guard !rect.isNull, rect.width > 0, rect.height > 0 else { return }
         KeelDrawing.fillRoundedRect(rect, radius: radius, color: plainFill ?? theme.glassWell)
         if isUsable, tintsPlainFill, let tint { KeelDrawing.fillRoundedRect(rect, radius: radius, color: tint) }
         if let edge = theme.controlEdge {
             KeelDrawing.strokeRoundedRect(rect, radius: radius, color: isUsable ? edge : edge.faded(by: 0.6))
+        } else if !isUsable {
+            KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.1))
         }
     }
 }

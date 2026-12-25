@@ -534,15 +534,6 @@ struct UsingHandKeyboardVoiceA137Tests {
             )
             segContent.frame = CGRect(origin: CGPoint(x: 24, y: 114), size: segContent.intrinsicContentSize)
 
-            let segTabs = KeelSegmentedControl(
-                segments: [KeelSegmentItem(id: "5m", title: "5m"), KeelSegmentItem(id: "15m", title: "15m")],
-                selectedId: "5m",
-                visualStyle: .tabs,
-                size: .small,
-                theme: .default
-            )
-            segTabs.frame = CGRect(origin: CGPoint(x: 24, y: 158), size: segTabs.intrinsicContentSize)
-
             let pull = KeelPullDownButton(title: "Sync", style: .bordered, size: .small, theme: .default)
             pull.glass = .regular
             pull.frame = CGRect(origin: CGPoint(x: 24, y: 202), size: pull.intrinsicContentSize)
@@ -599,7 +590,6 @@ struct UsingHandKeyboardVoiceA137Tests {
                 ("KeelIconButton(glass)", iconBtn, iconBtn, CGRect(x: iconBtn.frame.minX + 4, y: iconBtn.frame.minY - 5, width: 12, height: 4)),
                 ("KeelTabBar", tabs, tabs, CGRect(x: tabs.frame.minX + 6, y: tabs.frame.minY - 5, width: 24, height: 4)),
                 ("KeelSegmentedControl(.content)", segContent, segContent, CGRect(x: segContent.frame.minX + 6, y: segContent.frame.minY - 5, width: 24, height: 4)),
-                ("KeelSegmentedControl(.tabs)", segTabs, segTabs, CGRect(x: segTabs.frame.minX + 6, y: segTabs.frame.minY - 5, width: 24, height: 4)),
                 ("KeelPullDownButton", pull, pull, CGRect(x: pull.frame.minX + 6, y: pull.frame.minY - 5, width: 24, height: 4)),
                 // Switch track is 16 pt centered in a 22 pt view (y = +3..+19), so its focus ring sits at y = -1..+2.
                 ("KeelSwitch", sw, sw, CGRect(x: sw.frame.minX + 6, y: sw.frame.minY - 2, width: 20, height: 4)),

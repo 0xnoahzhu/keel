@@ -520,6 +520,7 @@ public final class KeelReorderableChipStripView: NSView, KeelThemeable {
                     self?.onRemoveItem?(itemId)
                 }
             )
+            chip.showsSelectionAsFocus = true
             addSubview(chip)
             chipViews.append(chip)
         }

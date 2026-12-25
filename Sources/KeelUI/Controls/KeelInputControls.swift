@@ -501,7 +501,9 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     public var isEnabled: Bool {
         didSet {
+            guard isEnabled != oldValue else { return }
             inputField.apply(isEnabled: isEnabled)
+            updateStepperGlass()
             needsDisplay = true
         }
     }
@@ -510,6 +512,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         didSet {
             guard theme != oldValue else { return }
             updateStyling()
+            updateStepperGlass()
             needsDisplay = true
         }
     }
@@ -519,6 +522,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     public var onCancel: (() -> Void)?
 
     private let inputField = EmbeddedTextInputField()
+    private let stepperGlass: KeelGlassBody
     private var hasOwnAccessibilityLabel = false
 
     public init(
@@ -546,8 +550,13 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         self.isEnabled = isEnabled
         self.theme = theme
         self.onValueChanged = onValueChanged
+        self.stepperGlass = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        wantsLayer = true
+        stepperGlass.onDraw = { [weak self] rect in self?.drawStepperOnGlass(in: rect) }
+        addSubview(stepperGlass)
         setupField(accessibilityLabel: accessibilityLabel)
+        updateStepperGlass()
         syncFieldFromValue()
     }
 
@@ -671,7 +680,10 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     private var stepperGap: CGFloat { 3 }
     /// The step button under the pointer that is held down: -1 or 1.
     private var pressedStep = 0 {
-        didSet { needsDisplay = true }
+        didSet {
+            guard pressedStep != oldValue else { return }
+            stepperGlass.needsDisplay = true
+        }
     }
 
     private var inputBoxRect: CGRect {
@@ -684,13 +696,48 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         )
     }
 
+    private var stepperCapsuleRect: CGRect {
+        CGRect(x: inputBoxRect.maxX + stepperGap, y: inputBoxRect.midY - 10, width: stepperWidth, height: 20)
+    }
+
     private var minusButtonRect: CGRect {
-        let startX = inputBoxRect.maxX + stepperGap
-        return CGRect(x: startX, y: inputBoxRect.midY - 10, width: 20, height: 20)
+        let capsule = stepperCapsuleRect
+        return CGRect(x: capsule.minX, y: capsule.minY, width: capsule.width * 0.5, height: capsule.height)
     }
 
     private var plusButtonRect: CGRect {
-        minusButtonRect.offsetBy(dx: 22, dy: 0)
+        let capsule = stepperCapsuleRect
+        return CGRect(x: capsule.midX, y: capsule.minY, width: capsule.width * 0.5, height: capsule.height)
+    }
+
+    private func updateStepperGlass() {
+        stepperGlass.theme = theme
+        stepperGlass.isUsable = isEnabled
+        stepperGlass.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        stepperGlass.needsDisplay = true
+    }
+
+    private func drawStepperOnGlass(in rect: CGRect) {
+        guard !rect.isNull, rect.width > 0, rect.height > 0 else { return }
+        let halfW = rect.width * 0.5
+        let minus = CGRect(x: 0, y: 0, width: halfW, height: rect.height)
+        let plus = CGRect(x: halfW, y: 0, width: rect.width - halfW, height: rect.height)
+        if isEnabled, pressedStep != 0 {
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: rect, xRadius: rect.height * 0.5, yRadius: rect.height * 0.5).addClip()
+            (stepperGlass.isPlain ? theme.glassPress : theme.glassGlow).setFill()
+            (pressedStep < 0 ? minus : plus).fill(using: .sourceOver)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        theme.glassDivider.faded(by: isEnabled ? 1 : 0.4).setFill()
+        CGRect(x: floor(halfW), y: 4, width: 0.5, height: max(0, rect.height - 8)).fill(using: .sourceOver)
+        let ink = isEnabled ? theme.glassInk : theme.faint.faded(by: 0.6)
+        KeelDrawing.drawStepSign(in: minus, isPlus: false, color: ink)
+        KeelDrawing.drawStepSign(in: plus, isPlus: true, color: ink)
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        NSAccessibility.unignoredChildren(from: [inputField])
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -708,6 +755,9 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
             width: max(0, box.width - controlSize.fieldInset * 2),
             height: textHeight
         )
+        let cap = stepperCapsuleRect
+        let stepperFrame = (!bounds.isNull && bounds.width > 0 && bounds.height > 0) ? cap : .zero
+        if stepperGlass.frame != stepperFrame { stepperGlass.frame = stepperFrame }
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -766,10 +816,6 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
         if let editor = inputField.currentEditor(), window?.firstResponder === editor {
             KeelDrawing.drawFocusRing(box, radius: radius, color: theme.focusRing)
-        }
-
-        for (rect, direction) in [(minusButtonRect, -1), (plusButtonRect, 1)] {
-            KeelDrawing.drawStepButton(rect, isPlus: direction > 0, isPressed: pressedStep == direction, isEnabled: isEnabled, theme: theme)
         }
 
         if let errorText, !errorText.isEmpty {
@@ -1146,8 +1192,11 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     override public func layout() {
         super.layout()
-        glassBody?.frame = bounds
-        focusOverlay?.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
+        let valid = !bounds.isNull && bounds.width > 0 && bounds.height > 0
+        let bodyFrame = valid ? bounds : .zero
+        let focusFrame = valid ? bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad) : .zero
+        if let glassBody, glassBody.frame != bodyFrame { glassBody.frame = bodyFrame }
+        if let focusOverlay, focusOverlay.frame != focusFrame { focusOverlay.frame = focusFrame }
         let leadPad = iconLook.textX - 2
         let trailPad: CGFloat = showsCross ? 34 : shortcutHintWidth.map { $0 + 14 } ?? 12
         // As high as a line of its text: the cell of AppKit writes at the top of a field that is higher.
@@ -1256,8 +1305,9 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
     private func drawGlassFocusRing(in rect: CGRect) {
         guard showsFocusRing else { return }
+        guard rect.width > Self.focusPad * 2, rect.height > Self.focusPad * 2 else { return }
         let box = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
-        guard box.width > 0, box.height > 0 else { return }
+        guard !box.isNull, box.width > 0, box.height > 0 else { return }
         KeelDrawing.drawFocusRing(box, radius: box.height * 0.5, color: theme.focusRing)
     }
 

@@ -26,7 +26,6 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
         self.theme = theme
         modes = KeelSegmentedControl(segments: [], size: .small, theme: theme)
         eye = KeelIconButton(symbolName: "eye", accessibilityTitle: "", sizeStyle: .compact20, isBordered: true, theme: theme)
-        eye.glass = .regular
         super.init(frame: .zero)
         addSubview(modes)
         addSubview(eye)
@@ -47,7 +46,12 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
 
     func syncFromStore(isAccountKnown: Bool) {
         let status = store.toolbarStatus, spoken = store.accessibilityLabels
-        isHidden = !isAccountKnown || status.displayMode == nil
+        let nextHidden = !isAccountKnown || status.displayMode == nil
+        var layoutChanged = false
+        if isHidden != nextHidden {
+            isHidden = nextHidden
+            layoutChanged = true
+        }
         let segments = [(WorkspaceDisplayMode.list, "list.bullet"), (.gallery, "square.grid.2x2")].map { mode, symbol in
             KeelSegmentItem(
                 id: mode.rawValue, symbolName: symbol,
@@ -57,13 +61,18 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
         if modes.segments != segments {
             modes.segments = segments
             modes.setAccessibilityLabel([spoken.displayModeLabel(.list), spoken.displayModeLabel(.gallery)].spokenList())
+            layoutChanged = true
         }
         if let mode = status.displayMode, modes.selectedId != mode.rawValue { modes.selectedId = mode.rawValue }
-        eye.isHidden = status.isQuickLookOpen
+        if eye.isHidden != status.isQuickLookOpen {
+            eye.isHidden = status.isQuickLookOpen
+            layoutChanged = true
+        }
         eye.isEnabled = status.isQuickLookPossible
-        eye.toolTip = spoken.quickLookHelp(isOpen: status.isQuickLookOpen)
-        eye.setAccessibilityLabel(spoken.quickLookLabel())
-        needsLayout = true
+        let help = spoken.quickLookHelp(isOpen: status.isQuickLookOpen)
+        if eye.toolTip != help { eye.toolTip = help }
+        eye.accessibilityTitle = spoken.quickLookLabel()
+        if layoutChanged { needsLayout = true }
     }
 
     /// What the row of tabs leaves free for the tools at its end, the gap before them included.
@@ -72,13 +81,16 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
     private var width: CGFloat { modes.intrinsicContentSize.width + (eye.isHidden ? 0 : 8 + eye.intrinsicContentSize.width) }
 
     func place(endingAt end: CGFloat, y: CGFloat) {
-        frame = CGRect(x: end - width, y: y, width: width, height: Self.rowHeight)
+        let next = CGRect(x: end - width, y: y, width: width, height: Self.rowHeight)
+        if frame != next { frame = next }
     }
 
     override func layout() {
         super.layout()
         let size = modes.intrinsicContentSize, eyeSize = eye.intrinsicContentSize
-        modes.frame = CGRect(x: 0, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
-        eye.frame = CGRect(x: size.width + 8, y: (bounds.height - eyeSize.height) / 2, width: eyeSize.width, height: eyeSize.height)
+        let modesFrame = CGRect(x: 0, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        let eyeFrame = CGRect(x: size.width + 8, y: (bounds.height - eyeSize.height) / 2, width: eyeSize.width, height: eyeSize.height)
+        if modes.frame != modesFrame { modes.frame = modesFrame }
+        if eye.frame != eyeFrame { eye.frame = eyeFrame }
     }
 }

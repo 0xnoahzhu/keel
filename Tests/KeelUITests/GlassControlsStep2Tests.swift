@@ -4,7 +4,7 @@ import Testing
 @testable import KeelUI
 
 /// Step A133 unit & hidden-window tests for the shared Step 2 Liquid Glass controls:
-/// `KeelTabBar`, `KeelSegmentedControl` (`.content` & `.tabs`), `KeelSwitch`, `KeelPullDownButton`,
+/// `KeelTabBar`, `KeelSegmentedControl` (`.content`), `KeelSwitch`, `KeelPullDownButton`,
 /// `KeelButton` / `KeelIconButton` glass stub, and `ChartFitButton`.
 @Suite("KeelUI A133: Glass of Tabs, Segments, Switches, Pull-Downs and Fit", .serialized)
 @MainActor
@@ -108,9 +108,9 @@ struct GlassControlsStep2Tests {
         #expect(abs(tabs.lens.place.middle - frames[0].midX) < 0.5)
         #expect(abs(tabs.lens.place.width - frames[0].width) < 0.5)
 
-        // Plain in the remaining plain states: onGlass, reduceTransparency, increaseContrast.
+        // Stays live glass on popovers/alerts (A142); plain under Reduce Transparency and Increase Contrast.
         tabs.theme = KeelTheme.default.onGlass
-        #expect(tabs.bar.isPlain && tabs.lens.isPlain)
+        #expect(!tabs.bar.isPlain && !tabs.lens.isPlain)
         tabs.theme = KeelTheme(reduceTransparency: true)
         #expect(tabs.bar.isPlain && tabs.lens.isPlain)
         tabs.theme = KeelTheme(increaseContrast: true)
@@ -154,9 +154,9 @@ struct GlassControlsStep2Tests {
         #expect(tabs.lens.layer?.animation(forKey: "keel.drop") == nil)
     }
 
-    // MARK: - KeelSegmentedControl (.content & .tabs)
+    // MARK: - KeelSegmentedControl (.content)
 
-    @Test("KeelSegmentedControl chooses on release, follows drag, cancels beyond 32 pt vertically, keeps keyboard immediate, and supports .tabs glass")
+    @Test("KeelSegmentedControl chooses on release, follows drag, cancels beyond 32 pt vertically, keeps keyboard immediate, and uses tinted glass")
     func segmentedControlDragCancelAndTabsStyle() throws {
         var picked: [String] = []
         let seg = KeelSegmentedControl(
@@ -216,42 +216,16 @@ struct GlassControlsStep2Tests {
         #expect(seg.selectedId == "stocks")
         #expect(picked == ["options", "stocks"])
 
-        // `.tabs` look: glass bar + live glass lens at rest, plain in plain states and when disabled.
-        var tfPicked: [String] = []
-        let tf = KeelSegmentedControl(
-            segments: [
-                KeelSegmentItem(id: "1m", title: "1m"),
-                KeelSegmentItem(id: "5m", title: "5m"),
-                KeelSegmentItem(id: "1d", title: "1D")
-            ],
-            selectedId: "5m",
-            visualStyle: .tabs,
-            size: .small,
-            theme: .default
-        ) { tfPicked.append($0) }
-        tf.frame = CGRect(origin: CGPoint(x: 20, y: 10), size: tf.intrinsicContentSize)
-        #expect(tf.glassBar.isPlain && tf.lens.isPlain)
-        window.contentView?.addSubview(tf)
-        tf.layoutSubtreeIfNeeded()
-        #expect(!tf.glassBar.isPlain && !tf.lens.isPlain)
-        #expect(tf.lens.alphaValue == 1)
-
-        let tfRects = tf.cellRects()
-        tf.mouseDown(with: try mouseEvent(.leftMouseDown, at: CGPoint(x: tfRects[1].midX, y: tfRects[1].midY), in: tf, window: window))
-        tf.mouseDragged(with: try mouseEvent(.leftMouseDragged, at: CGPoint(x: tfRects[2].midX, y: tfRects[2].midY), in: tf, window: window))
-        tf.mouseUp(with: try mouseEvent(.leftMouseUp, at: CGPoint(x: tfRects[2].midX, y: tfRects[2].midY), in: tf, window: window))
-        #expect(tf.selectedId == "1d" && tfPicked == ["1d"])
-
-        // Plain when disabled, onGlass, reduceTransparency, increaseContrast.
-        tf.isEnabled = false
-        #expect(tf.glassBar.isPlain)
-        tf.isEnabled = true
-        tf.theme = KeelTheme.default.onGlass
-        #expect(tf.glassBar.isPlain && tf.lens.isPlain)
-        tf.theme = KeelTheme(reduceTransparency: true)
-        #expect(tf.glassBar.isPlain && tf.lens.isPlain)
-        tf.theme = KeelTheme(increaseContrast: true)
-        #expect(tf.glassBar.isPlain && tf.lens.isPlain)
+        // Live on popovers (A142); plain when disabled, reduceTransparency, increaseContrast.
+        seg.isEnabled = false
+        #expect(seg.glassBar.isPlain && seg.selectedBody.isPlain)
+        seg.isEnabled = true
+        seg.theme = KeelTheme.default.onGlass
+        #expect(!seg.glassBar.isPlain && !seg.selectedBody.isPlain && !seg.lens.isPlain)
+        seg.theme = KeelTheme(reduceTransparency: true)
+        #expect(seg.glassBar.isPlain && seg.selectedBody.isPlain && seg.lens.isPlain)
+        seg.theme = KeelTheme(increaseContrast: true)
+        #expect(seg.glassBar.isPlain && seg.selectedBody.isPlain && seg.lens.isPlain)
     }
 
     // MARK: - KeelSwitch
@@ -300,7 +274,7 @@ struct GlassControlsStep2Tests {
         #expect(toggles == [true, false])
 
         // Plain states hide the lens knob while held.
-        for plainTheme in [KeelTheme.default.onGlass, KeelTheme(reduceTransparency: true), KeelTheme(increaseContrast: true)] {
+        for plainTheme in [KeelTheme(reduceTransparency: true), KeelTheme(increaseContrast: true)] {
             sw.theme = plainTheme
             sw.mouseDown(with: try mouseEvent(.leftMouseDown, at: leftPt, in: sw, window: window))
             #expect(sw.knobLens.isHidden)
@@ -310,24 +284,20 @@ struct GlassControlsStep2Tests {
 
     // MARK: - KeelPullDownButton, KeelButton, KeelIconButton & ChartFitButton
 
-    @Test("KeelPullDownButton, KeelButton and KeelIconButton mount interactive capsule glass bodies that turn plain in every plain case")
+    @Test("KeelPullDownButton, KeelButton and KeelIconButton mount interactive capsule glass bodies by default and turn plain in every plain case")
     func pullDownButtonAndButtonsGlass() throws {
         var fired: [String] = []
         let pull = KeelPullDownButton(title: "Sync", size: .small, theme: .default) { _ in fired.append("pull") }
-        #expect(glassBodies(in: pull).isEmpty)
-        pull.glass = .regular
         let pullBody = try #require(glassBodies(in: pull).first)
         pull.frame = CGRect(origin: CGPoint(x: 20, y: 20), size: pull.intrinsicContentSize)
 
         let btn = KeelButton(title: "Columns\u{2026}", role: .standard, size: .small, theme: .default) { fired.append("btn") }
-        btn.glass = .regular
         let btnBody = try #require(glassBodies(in: btn).first)
         btn.frame = CGRect(origin: CGPoint(x: 120, y: 20), size: btn.intrinsicContentSize)
 
         let icon = KeelIconButton(symbolName: "eye", accessibilityTitle: "Quick Look", sizeStyle: .compact20, isBordered: true, theme: .default) {
             fired.append("icon")
         }
-        icon.glass = .regular
         let iconBody = try #require(glassBodies(in: icon).first)
         icon.frame = CGRect(origin: CGPoint(x: 240, y: 20), size: icon.intrinsicContentSize)
 
@@ -354,11 +324,14 @@ struct GlassControlsStep2Tests {
         }
         #expect(fired == ["pull", "btn", "icon"])
 
-        // Plain when disabled, onGlass, reduceTransparency, increaseContrast.
+        // Live on popovers/alerts (A142); plain when disabled, reduceTransparency, increaseContrast.
+        pull.theme = KeelTheme.default.onGlass; btn.theme = KeelTheme.default.onGlass; icon.theme = KeelTheme.default.onGlass
+        #expect(!pullBody.isPlain && !btnBody.isPlain && !iconBody.isPlain)
+        pull.theme = .default; btn.theme = .default; icon.theme = .default
         pull.isEnabled = false; btn.isEnabled = false; icon.isEnabled = false
         #expect(pullBody.isPlain && btnBody.isPlain && iconBody.isPlain)
         pull.isEnabled = true; btn.isEnabled = true; icon.isEnabled = true
-        for theme in [KeelTheme.default.onGlass, KeelTheme(reduceTransparency: true), KeelTheme(increaseContrast: true)] {
+        for theme in [KeelTheme(reduceTransparency: true), KeelTheme(increaseContrast: true)] {
             pull.theme = theme; btn.theme = theme; icon.theme = theme
             #expect(pullBody.isPlain && btnBody.isPlain && iconBody.isPlain)
         }

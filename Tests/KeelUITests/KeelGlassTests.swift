@@ -93,10 +93,10 @@ struct KeelGlassTests {
         #expect(!body.isPlain)
         #expect(containsGlassEffectView(body))
 
-        // 2. On glass: plain
+        // 2. On glass (popover / menu / alert): real glass stays live (A142)
         body.theme = KeelTheme.default.onGlass
-        #expect(body.isPlain)
-        #expect(!containsGlassEffectView(body))
+        #expect(!body.isPlain)
+        #expect(containsGlassEffectView(body))
 
         // 3. Reduce Transparency: plain
         body.theme = KeelTheme(reduceTransparency: true)
@@ -254,8 +254,11 @@ struct KeelGlassTests {
         #expect(lens.layer?.animation(forKey: "keel.drop") == nil)
         #expect(lens.frame == CGRect(x: 10, y: 10, width: 60, height: 24))
 
-        // Reduce Transparency, Increase Contrast, and onGlass remove NSGlassEffectView
-        for theme in [KeelTheme(reduceTransparency: true), KeelTheme(increaseContrast: true), KeelTheme.default.onGlass] {
+        // On glass (popover / alert), lens stays live glass (A142); Reduce Transparency and Increase Contrast remove NSGlassEffectView.
+        lens.theme = KeelTheme.default.onGlass
+        #expect(!lens.isPlain)
+        #expect(containsGlassEffectView(lens))
+        for theme in [KeelTheme(reduceTransparency: true), KeelTheme(increaseContrast: true)] {
             lens.theme = theme
             #expect(lens.isPlain)
             #expect(!containsGlassEffectView(lens))
@@ -269,20 +272,25 @@ struct KeelGlassTests {
 
     // MARK: - KeelButton & KeelIconButton glass property
 
-    @Test("KeelButton and KeelIconButton default to .none glass, gain glass only when explicitly set, and handle clicks through glass content")
+    @Test("KeelButton and KeelIconButton default to glass by role, allow explicit .none, and handle clicks through glass content")
     func buttonAndIconButtonGlass() throws {
         let window = makeHiddenWindow()
         defer { window.contentView = nil }
         let host = try #require(window.contentView)
 
         var pressedCount = 0
-        let primaryPlain = KeelButton(title: "Connect", role: .primary, size: .small) { pressedCount += 1 }
-        #expect(primaryPlain.glass == .none)
-        primaryPlain.frame = CGRect(x: 10, y: 10, width: 80, height: 24)
-        host.addSubview(primaryPlain)
-        #expect(!containsGlassEffectView(primaryPlain), "role .primary must never imply glass by itself")
+        let primaryDefault = KeelButton(title: "Connect", role: .primary, size: .small) { pressedCount += 1 }
+        #expect(primaryDefault.glass == .tinted)
+        primaryDefault.frame = CGRect(x: 10, y: 10, width: 80, height: 24)
+        host.addSubview(primaryDefault)
+        #expect(containsGlassEffectView(primaryDefault))
 
-        let regularBtn = KeelButton(title: "Columns\u{2026}", role: .standard, size: .small, glass: .regular) { pressedCount += 1 }
+        let plainNone = KeelButton(title: "In Group", role: .plain, size: .small, glass: .none)
+        #expect(plainNone.glass == .none)
+        host.addSubview(plainNone)
+        #expect(!containsGlassEffectView(plainNone))
+
+        let regularBtn = KeelButton(title: "Columns\u{2026}", role: .standard, size: .small) { pressedCount += 1 }
         regularBtn.frame = CGRect(x: 100, y: 10, width: 90, height: 20)
         host.addSubview(regularBtn)
         host.layoutSubtreeIfNeeded()
@@ -312,44 +320,45 @@ struct KeelGlassTests {
         regularBtn.isEnabled = true
         #expect(containsGlassEffectView(regularBtn))
 
-        // Tinted glass button and glass icon button.
-        let tintedBtn = KeelButton(title: "Review\u{2026}", role: .primary, size: .medium, glass: .tinted)
+        // Tinted glass button and glass icon button default to glass.
+        let tintedBtn = KeelButton(title: "Review\u{2026}", role: .primary, size: .medium)
         tintedBtn.frame = CGRect(x: 200, y: 10, width: 90, height: 24)
         host.addSubview(tintedBtn)
         #expect(tintedBtn.glass == .tinted)
         #expect(containsGlassEffectView(tintedBtn))
 
         let iconBtn = KeelIconButton(symbolName: "eye", accessibilityTitle: "Quick Look", sizeStyle: .compact20)
-        #expect(iconBtn.glass == .none)
+        #expect(iconBtn.glass == .regular)
         iconBtn.frame = CGRect(x: 10, y: 50, width: 20, height: 20)
         host.addSubview(iconBtn)
-        #expect(!containsGlassEffectView(iconBtn))
-        iconBtn.glass = .regular
         #expect(containsGlassEffectView(iconBtn))
+        iconBtn.glass = .none
+        #expect(!containsGlassEffectView(iconBtn))
     }
 
-    @Test("The main button of a window has the shape of the button beside it; in a bar Buy, Sell and the grey ones are capsules")
+    @Test("Every glass button is a capsule at every size and role")
     func shapeOfTheMainButton() throws {
         let window = makeHiddenWindow()
         let host = try #require(window.contentView)
         window.orderFrontRegardless()
         defer { window.close() }
 
-        func radius(_ title: String, _ role: KeelButtonRole, _ size: KeelControlSize, _ glass: KeelButtonGlass) throws -> CGFloat {
-            let button = KeelButton(title: title, role: role, size: size, glass: glass)
+        func radius(_ title: String, _ role: KeelButtonRole, _ size: KeelControlSize) throws -> CGFloat {
+            let button = KeelButton(title: title, role: role, size: size)
             button.frame = CGRect(x: 10, y: 10, width: 90, height: size.height)
             host.addSubview(button)
             defer { button.removeFromSuperview() }
             button.layoutSubtreeIfNeeded()
             return try #require(firstGlassEffectView(in: button)).cornerRadius
         }
-        for size in [KeelControlSize.small, .medium] {
-            #expect(try radius("Review\u{2026}", .primary, size, .tinted) == size.cornerRadius, "\(size)")
+        for size in [KeelControlSize.mini, .small, .medium, .largeCapsule, .extraLargeCapsule] {
+            #expect(try radius("Review\u{2026}", .primary, size) == size.height * 0.5, "\(size)")
         }
-        #expect(try radius("Confirm", .primary, .largeCapsule, .tinted) == KeelControlSize.largeCapsule.height * 0.5)
-        #expect(try radius("Buy", .buy, .small, .tinted) == KeelControlSize.small.height * 0.5)
-        #expect(try radius("Sell", .sell, .small, .tinted) == KeelControlSize.small.height * 0.5)
-        #expect(try radius("Options", .standard, .small, .regular) == KeelControlSize.small.height * 0.5)
+        #expect(try radius("Buy", .buy, .small) == KeelControlSize.small.height * 0.5)
+        #expect(try radius("Sell", .sell, .small) == KeelControlSize.small.height * 0.5)
+        #expect(try radius("Options", .standard, .small) == KeelControlSize.small.height * 0.5)
+        #expect(try radius("Unpin", .plain, .small) == KeelControlSize.small.height * 0.5)
+        #expect(try radius("Delete", .destructive, .medium) == KeelControlSize.medium.height * 0.5)
     }
 
     @Test("KeelGlassCapsuleGroup stands on KeelGlassBody, keeps views across updates, and swings only the bell icon")
@@ -493,10 +502,10 @@ struct KeelGlassTests {
         #expect(!containsGlassEffectView(flatField))
         #expect(!containsGlassEffectView(panelField))
 
-        // Enabling `usesGlass` (as Keyboard Shortcuts does) turns a content search field into glass.
+        // Enabling `usesGlass` (as Keyboard Shortcuts does) turns a content search field into glass; Reduce Transparency turns it plain.
         contentField.usesGlass = true
         #expect(containsGlassEffectView(contentField))
-        contentField.theme = KeelTheme.default.onGlass
-        #expect(!containsGlassEffectView(contentField), "no glass on glass")
+        contentField.theme = KeelTheme(reduceTransparency: true)
+        #expect(!containsGlassEffectView(contentField))
     }
 }

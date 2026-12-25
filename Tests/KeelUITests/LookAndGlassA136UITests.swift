@@ -351,11 +351,6 @@ struct LookAndGlassA136UITests {
                 s.frame = CGRect(origin: CGPoint(x: 30, y: 36), size: s.intrinsicContentSize)
                 return s
             }()),
-            ("KeelSegmentedControl.tabs", {
-                let s = KeelSegmentedControl(segments: [.init(id: "1m", title: "1m"), .init(id: "5m", title: "5m")], selectedId: "1m", visualStyle: .tabs, size: .small)
-                s.frame = CGRect(origin: CGPoint(x: 30, y: 36), size: s.intrinsicContentSize)
-                return s
-            }()),
             ("KeelTabBar", {
                 let t = KeelTabBar(tabs: [.init(id: "p", title: "Positions", countText: "8"), .init(id: "o", title: "Orders", countText: "4")], selectedTabId: "p")
                 t.frame = CGRect(origin: CGPoint(x: 30, y: 34), size: t.intrinsicContentSize)
@@ -410,10 +405,10 @@ struct LookAndGlassA136UITests {
         }
     }
 
-    // MARK: - N3: Disabled .tabs KeelSegmentedControl stays visible in light mode
+    // MARK: - N3: Disabled KeelSegmentedControl stays visible in light mode
 
-    @Test("N3: Disabled .tabs KeelSegmentedControl keeps a visible track in light mode")
-    func disabledTabsSegmentVisibleInLightMode() throws {
+    @Test("N3: Disabled KeelSegmentedControl keeps a visible track in light mode")
+    func disabledContentSegmentVisibleInLightMode() throws {
         let host = KeelPaintView(frame: CGRect(x: 0, y: 0, width: 220, height: 60))
         host.onDraw = { rect in
             KeelTheme.default.background.setFill()
@@ -422,7 +417,7 @@ struct LookAndGlassA136UITests {
         let seg = KeelSegmentedControl(
             segments: [.init(id: "1m", title: "1m"), .init(id: "5m", title: "5m"), .init(id: "15m", title: "15m")],
             selectedId: "5m",
-            visualStyle: .tabs,
+            visualStyle: .content,
             size: .small,
             isEnabled: false
         )
@@ -436,7 +431,7 @@ struct LookAndGlassA136UITests {
         let trackPt = CGPoint(x: seg.frame.minX + 4, y: seg.frame.minY + 3)
         let track = try #require(bitmap.colorAt(x: Int(trackPt.x * 2), y: Int(trackPt.y * 2))?.usingColorSpace(.sRGB))
         let diff = abs(bg.redComponent - track.redComponent) + abs(bg.greenComponent - track.greenComponent) + abs(bg.blueComponent - track.blueComponent)
-        #expect(diff > 0.03, "Disabled .tabs track in light mode is invisible against ground (bg=\(bg), track=\(track))")
+        #expect(diff > 0.03, "Disabled track in light mode is invisible against ground (bg=\(bg), track=\(track))")
     }
 
     // MARK: - N6: glassSecondaryInk contrast in light mode + neutral light popover glass tint

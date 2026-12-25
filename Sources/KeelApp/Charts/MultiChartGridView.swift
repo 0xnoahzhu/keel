@@ -416,7 +416,8 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             accessibilityTitle: localizer.string("chartsPage.openOnTradeTip"),
             sizeStyle: .compact20,
             isBordered: false,
-            theme: buttonTheme
+            theme: buttonTheme,
+            glass: .none
         )
         self.removeButton = Self.makeRemoveButton(content.tile, theme: buttonTheme)
         self.intervalButton = KeelButton(title: content.tile.interval.localizedLabel(using: localizer), size: .mini, theme: theme)
@@ -514,7 +515,8 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             accessibilityTitle: tile.removeTooltip,
             sizeStyle: .compact20,
             isQuiet: tile.renderMode != .detailedCandles,
-            theme: theme
+            theme: theme,
+            glass: tile.renderMode == .detailedCandles ? .regular : .none
         )
     }
 

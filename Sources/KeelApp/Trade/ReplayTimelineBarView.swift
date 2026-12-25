@@ -361,7 +361,7 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         liveTag.theme = theme
         calendarPopover.theme = theme
         eventMenu.theme = theme
-        dateLabel.color = theme.text
+        dateLabel.color = theme.glassInk
         timeLabel.color = theme.text
         eventsLabel.color = theme.muted
         pnlNameLabel.color = theme.muted

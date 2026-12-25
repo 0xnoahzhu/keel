@@ -247,7 +247,6 @@ final class MakeCardView: KeelFlippedView {
         quantitySwitch = KeelSwitch(accessibilityLabel: localizer.string("cards.shares"), theme: theme)
         copyButton = KeelButton(title: localizer.string("cards.copy"), size: .medium, theme: theme)
         saveButton = KeelButton(title: localizer.string("cards.save"), role: .primary, size: .medium, theme: theme)
-        saveButton.glass = .tinted
         super.init(frame: .zero)
         scroll.documentView = picker
         scroll.drawsBackground = false

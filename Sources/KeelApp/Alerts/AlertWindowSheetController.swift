@@ -335,7 +335,6 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         footerLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .muted, theme: theme)
         cancelButton = KeelButton(title: "", theme: theme)
         saveButton = KeelButton(title: "", role: .primary, theme: theme)
-        saveButton.glass = .tinted
         refusalLabel = AlertsTextView(size: 13, lineHeight: 18, ink: .muted, wraps: true, placement: .center, theme: theme)
         super.init(theme: theme)
 

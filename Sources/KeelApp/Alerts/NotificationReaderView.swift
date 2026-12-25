@@ -53,6 +53,7 @@ final class NotificationReaderView: AlertsSurfaceView {
         guidance = NotificationQuoteView(style: .guidance, theme: theme)
         readButton = KeelButton(title: "", size: .small, theme: theme)
         deleteButton = KeelIconButton(symbolName: "trash", accessibilityTitle: "", sizeStyle: .compact20, isBordered: true, theme: theme)
+        deleteButton.isDestructive = true
         levelField = KeelTextField(alignment: .right, theme: theme)
         saveLevelButton = KeelButton(title: "", role: .primary, theme: theme)
         cancelLevelButton = KeelButton(title: "", theme: theme)

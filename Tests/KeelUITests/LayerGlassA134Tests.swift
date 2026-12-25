@@ -386,11 +386,10 @@ struct LayerGlassA134Tests {
         #expect(sheetSurface.isPlain)
         #expect(descendants(of: NSGlassEffectView.self, in: sheetSurface).isEmpty)
 
-        // 5. Reduce Transparency, Increase Contrast, and onGlass -> plain & glass views removed
+        // 5. Reduce Transparency and Increase Contrast -> plain & glass views removed
         for plainTheme in [
             KeelTheme(reduceTransparency: true),
-            KeelTheme(increaseContrast: true),
-            KeelTheme.default.onGlass
+            KeelTheme(increaseContrast: true)
         ] {
             surface.place(in: CGRect(x: 40, y: 40, width: 240, height: 140), card: CGRect(x: 0, y: 9, width: 240, height: 131), radius: 14, arrow: .init(side: .top, center: 60), theme: plainTheme)
             #expect(surface.isPlain)
@@ -446,15 +445,14 @@ struct LayerGlassA134Tests {
                     KeelTypography.drawSingleLine("Margin Outlook", in: CGRect(x: 12, y: 10, width: 280, height: 20), font: KeelTypography.font(.headline), color: theme.glassInk, alignment: .left)
                     KeelTypography.drawSingleLine("Excess Liquidity $112,480 \u{00B7} Cushion 39.6%", in: CGRect(x: 12, y: 36, width: 290, height: 18), font: KeelTypography.font(.subheadline), color: theme.glassSecondaryInk, alignment: .left)
                 }
-                let plainBtn = KeelButton(title: "Done", role: .primary, size: .small, theme: theme.onGlass)
-                plainBtn.glass = .tinted // must stay plain on glass (no glass on glass)
-                plainBtn.frame = CGRect(x: 12, y: 80, width: 64, height: 22)
+                let doneBtn = KeelButton(title: "Done", role: .primary, size: .small, theme: theme.onGlass)
+                doneBtn.frame = CGRect(x: 12, y: 80, width: 64, height: 22)
                 content.addSubview(words)
-                content.addSubview(plainBtn)
+                content.addSubview(doneBtn)
                 bg.layoutSubtreeIfNeeded()
                 LayerGlassStage.pass(0.1)
-                let btnBody = descendants(of: KeelGlassBody.self, in: plainBtn).first
-                #expect(btnBody?.isPlain == true, "button on popover must stay plain (no glass on glass)")
+                let btnBody = descendants(of: KeelGlassBody.self, in: doneBtn).first
+                #expect(btnBody?.isPlain == false, "button on popover keeps live glass like on a page (A142)")
                 try LayerGlassCamera.photo(bg).writePNG(
                     to: Self.cameraDir.appendingPathComponent("popover-\(word)-\(isWhite ? "white" : "chart").png")
                 )

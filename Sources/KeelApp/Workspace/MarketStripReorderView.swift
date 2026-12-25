@@ -152,6 +152,7 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
                     }
                 }
             )
+            chip.showsSelectionAsFocus = true
             chip.isLifted = chipModel.isLifted
             chip.toolTip = chipModel.removeTooltip
             addSubview(chip)

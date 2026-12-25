@@ -607,10 +607,10 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     /// Title of a button that cancels or deletes, and of such an entry in a menu (`--danger`).
     public var destructiveInk: NSColor {
         dynamicColor(
-            dark: srgb(0xFF, 0xA0, 0x97),
-            light: srgb(0xA8, 0x32, 0x26),
-            highContrastDark: srgb(0xFF, 0xA0, 0x97),
-            highContrastLight: srgb(0x9B, 0x26, 0x19)
+            dark: srgb(0xFF, 0xC5, 0xBF),
+            light: srgb(0x96, 0x25, 0x1A),
+            highContrastDark: srgb(0xFF, 0xC5, 0xBF),
+            highContrastLight: srgb(0x8A, 0x1E, 0x14)
         )
     }
 
@@ -720,8 +720,9 @@ public struct KeelTheme: Sendable, Hashable, Codable {
 
     // MARK: - Glass of the controls (`KeelGlassBody`, `KeelGlassLens`)
 
-    /// No glass on glass, and none where macOS makes it plain itself: clear glass turns dark there, and dark words on it are lost.
-    public var isGlassPlain: Bool { isOnGlass || reduceTransparency || increaseContrast }
+    /// Plain where macOS makes Liquid Glass plain itself (Reduce Transparency or Increase Contrast): clear glass turns dark there.
+    /// Real `NSGlassEffectView` renders cleanly over `KeelLayerSurfaceView` popovers, menus, and alerts in dark and light (`A142`).
+    public var isGlassPlain: Bool { reduceTransparency || increaseContrast }
 
     /// The ground of a control where it is not glass.
     public var glassWell: NSColor {
@@ -743,9 +744,9 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: srgb(0x00, 0x00, 0x00, alpha: 0.04))
     }
 
-    /// The same on tinted glass.
+    /// The same on tinted glass: deepens slightly so white and black words both stay >= 4.5:1 under hover.
     public var glassGlowOnTint: NSColor {
-        dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1), light: srgb(0x00, 0x00, 0x00, alpha: 0.07))
+        dynamicColor(dark: srgb(0x00, 0x00, 0x00, alpha: 0.06), light: srgb(0x00, 0x00, 0x00, alpha: 0.07))
     }
 
     /// Pressed tinted glass: on white the light of the glass itself would be too bright for white words.
@@ -754,7 +755,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     }
 
     /// A breath of red in the glass of a button that takes something away.
-    public var glassDanger: NSColor { dangerFill.withAlphaComponent(0.2) }
+    public var glassDanger: NSColor { dangerFill.withAlphaComponent(0.14) }
 
     /// A breath of blue in the glass of a button that is switched on.
     public var glassSwitchedOn: NSColor { accent.withAlphaComponent(0.25) }

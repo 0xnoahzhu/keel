@@ -37,12 +37,12 @@ struct UsingGlassControlsA134Tests {
         return try #require(user.controller.alertWindowSheetController.viewModel)
     }
 
-    @Test("The eleven main buttons of windows use tinted glass, while secondary primary buttons stay plain")
+    @Test("Main buttons of windows use tinted glass and other buttons use regular glass (A142)")
     func elevenMainButtonsTintedGlass() async throws {
         try await AppUser.opensKeel { user in
             let mainWindow = user.window
 
-            // 1 & 2: Order window — Review Order and Confirm (paper = tinted, disabled while arming)
+            // 1 & 2: Order window — Review Order and Confirm (paper = tinted, disabled while arming); secondary buttons use regular glass
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             await user.press("b")
             #expect(await user.nowSees("Buy NVDA"))
@@ -50,7 +50,7 @@ struct UsingGlassControlsA134Tests {
             let reviewBtn = try #require(orderButtons.first { !$0.isHidden && $0.role == .primary })
             #expect(reviewBtn.glass == .tinted)
             let nonMainOrderButtons = orderButtons.filter { $0 !== reviewBtn && $0.role != .primary }
-            #expect(nonMainOrderButtons.allSatisfy { $0.glass == .none })
+            #expect(nonMainOrderButtons.allSatisfy { $0.glass == .regular })
 
             // Click Review Order right through its glass body
             try await user.click(.view(reviewBtn))
@@ -138,12 +138,12 @@ struct UsingGlassControlsA134Tests {
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(AnotherMacSheetView.self)))
 
-            // 11: Settings — Change PIN (Save) + Connect stays plain (.none)
+            // 11: Settings — Change PIN (Save) + Connect (also .primary -> tinted glass in A142)
             user.store.openSettings(pane: .connection)
             await user.turns(to: try #require(await user.opensWindow("settings")))
             let settingsRoot = try #require(user.window.contentView)
             let connectBtn = try #require(findButtons(in: settingsRoot).first { $0.role == .primary })
-            #expect(connectBtn.glass == .none)
+            #expect(connectBtn.glass == .tinted)
 
             try await user.click(.at(70, 163)) // Privacy and Security
             try await user.click("Change PIN\u{2026}")

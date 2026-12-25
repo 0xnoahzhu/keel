@@ -179,18 +179,21 @@ struct UsingGlassControls2Tests {
             try await user.click("Extended Hours")
             #expect(user.store.tradeChartState.showExtendedHours != wasExt)
 
-            // Pinned time frames strip has live glass bar + lens, supports drag & > 32 pt cancel.
+            // Pinned time frames strip has live glass bar + tinted selected capsule (A142) + clear lens on hold, supports drag & > 32 pt cancel.
             let pinned = toolbar.pinnedStripView
-            #expect(!pinned.bar.isPlain && !pinned.lens.isPlain)
+            #expect(!pinned.bar.isPlain && !pinned.selectedBody.isPlain && !pinned.lens.isPlain)
+            #expect(pinned.selectedBody.alphaValue == 1 && pinned.lens.alphaValue == 0)
             try await user.click("5 minutes")
             #expect(user.store.tradeChartState.instance().intervalId == "5m")
             let from5m = try await user.frame(of: "5 minutes")
             let to15m = try await user.frame(of: "15 minutes")
             try await user.holdMouse(on: "5 minutes")
+            #expect(pinned.lens.alphaValue == 1 && pinned.selectedBody.alphaValue == 0)
             await user.dragPointer(by: CGVector(dx: to15m.midX - from5m.midX, dy: 0))
             #expect(user.store.tradeChartState.instance().intervalId == "5m")
             await user.letGo()
             #expect(user.store.tradeChartState.instance().intervalId == "15m")
+            #expect(pinned.selectedBody.alphaValue == 1 && pinned.lens.alphaValue == 0)
 
             // Releasing > 32 pt above returns home without changing interval.
             try await user.holdMouse(on: "15 minutes")
@@ -210,7 +213,7 @@ struct UsingGlassControls2Tests {
         }
     }
 
-    @Test("Charts: glass set tabs, .tabs intervals, pull-downs, switch drag, small-tile glass plate and pop-out buttons")
+    @Test("Charts: glass set tabs, tinted value intervals, pull-downs, switch drag, small-tile glass plate and pop-out buttons")
     func chartsGlassControlsTilesAndPopout() async throws {
         try await AppUser.opensKeel { user in
             user.marketMoves = false
@@ -223,9 +226,10 @@ struct UsingGlassControls2Tests {
             #expect(glassBodies(in: page.addButton).first?.isPlain == false)
             #expect(glassBodies(in: page.popOutButton).first?.isPlain == false)
 
-            // Interval segments use `.tabs` glass bar + lens; dragging selects on release and > 32 pt cancels.
-            #expect(page.intervalSegments.visualStyle == .tabs)
-            #expect(!page.intervalSegments.glassBar.isPlain && !page.intervalSegments.lens.isPlain)
+            // Interval segments use `.content` tinted glass capsule (A142) + clear lens on drag; > 32 pt cancels.
+            #expect(page.intervalSegments.visualStyle == .content)
+            #expect(!page.intervalSegments.glassBar.isPlain && !page.intervalSegments.selectedBody.isPlain && !page.intervalSegments.lens.isPlain)
+            #expect(page.intervalSegments.selectedBody.alphaValue == 1 && page.intervalSegments.lens.alphaValue == 0)
             let intervalBefore = page.intervalSegments.selectedId
             let segRects = page.intervalSegments.cellRects()
             let segW = max(1, page.intervalSegments.bounds.width)
@@ -242,10 +246,10 @@ struct UsingGlassControls2Tests {
             await user.letGo()
             #expect(page.intervalSegments.selectedId == chosenNow)
 
-            // Sync & Arrange are regular glass pull-downs; Unpin stays plain.
+            // Sync, Arrange, and Unpin all use regular glass (A142).
             #expect(page.syncButton.glass == .regular && glassBodies(in: page.syncButton).first?.isPlain == false)
             #expect(page.arrangeButton.glass == .regular && glassBodies(in: page.arrangeButton).first?.isPlain == false)
-            #expect(page.unpinButton.glass == .none)
+            #expect(page.unpinButton.glass == .regular && glassBodies(in: page.unpinButton).first?.isPlain == false)
 
             // Dragging Lens switch across midpoint toggles Lens mode.
             let wasLens = user.store.chartsGridState.isLensEnabled
@@ -277,7 +281,7 @@ struct UsingGlassControls2Tests {
         }
     }
 
-    @Test("Options and History: page bar buttons use regular and tinted glass while text buttons stay plain")
+    @Test("Options and History: page bar buttons including text buttons use regular and tinted glass")
     func optionsAndHistoryGlassControls() async throws {
         try await AppUser.opensKeel { user in
             user.marketMoves = false
@@ -294,7 +298,7 @@ struct UsingGlassControls2Tests {
             let chainColumns = try #require(buttons.first { $0.title.hasPrefix("Columns") })
             #expect(buyShares.glass == .regular && glassBodies(in: buyShares).first?.isPlain == false)
             #expect(sellShares.glass == .regular && glassBodies(in: sellShares).first?.isPlain == false)
-            #expect(chainColumns.glass == .none && glassBodies(in: chainColumns).isEmpty)
+            #expect(chainColumns.glass == .regular && glassBodies(in: chainColumns).first?.isPlain == false)
 
             let review = chain.strategyBuilderView.reviewButton
             #expect(review.glass == .tinted)
@@ -311,7 +315,7 @@ struct UsingGlassControls2Tests {
             #expect(history.importButton.glass == .regular)
             #expect(history.cardButton.glass == .regular)
             #expect(history.emptyButton.glass == .tinted)
-            #expect(history.statementsButton.glass == .none && glassBodies(in: history.statementsButton).isEmpty)
+            #expect(history.statementsButton.glass == .regular && glassBodies(in: history.statementsButton).first?.isPlain == false)
 
             // Clicking middle of glass Import Statement… opens the import sheet.
             try await user.click(.named("Import Statement\u{2026}", in: HistoryView.self))

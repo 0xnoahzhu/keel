@@ -238,14 +238,12 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             size: .small,
             theme: theme
         )
-        self.columnsButton.glass = .regular
         self.cancelAllButton = KeelButton(
             title: localizer.string("portfolio.cancelAllEllipsis"),
             role: .destructive,
             size: .small,
             theme: theme
         )
-        self.cancelAllButton.glass = .regular
 
         super.init(frame: .zero)
         setAccessibilityElement(true)

@@ -249,7 +249,7 @@ struct GlassInteractionA137Tests {
                 KeelSegmentItem(id: "1h", title: "1h")
             ],
             selectedId: "5m",
-            visualStyle: .tabs,
+            visualStyle: .content,
             size: .small,
             theme: .default
         ) { picked.append($0) }
@@ -423,7 +423,7 @@ struct GlassInteractionA137Tests {
         let seg = KeelSegmentedControl(
             segments: [KeelSegmentItem(id: "5m", title: "5m"), KeelSegmentItem(id: "15m", title: "15m")],
             selectedId: "5m",
-            visualStyle: .tabs,
+            visualStyle: .content,
             size: .small,
             theme: .default
         )

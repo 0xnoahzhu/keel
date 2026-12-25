@@ -52,7 +52,6 @@ public final class ChangePinSheet: KeelFlippedView, NSTextFieldDelegate, KeelThe
             size: .largeCapsule,
             theme: theme
         )
-        self.submitButton.glass = .tinted
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)

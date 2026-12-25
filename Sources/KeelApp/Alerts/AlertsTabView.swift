@@ -430,6 +430,7 @@ final class AlertListRowView: AlertsTabRowView {
         editButton = KeelIconButton(symbolName: KeelDrawing.pencilSymbolName, accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
         onSwitch = KeelSwitch(theme: theme)
         deleteButton = KeelIconButton(symbolName: "trash", accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
+        deleteButton.isDestructive = true
         levelField = KeelTextField(size: .small, alignment: .right, theme: theme)
         saveLevelButton = KeelButton(title: "", role: .primary, size: .small, theme: theme)
         cancelLevelButton = KeelButton(title: "", size: .small, theme: theme)

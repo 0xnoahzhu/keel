@@ -329,6 +329,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             buyButton.theme = theme
             sellButton.theme = theme
             optionsButton.theme = theme
@@ -359,28 +360,24 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
             size: .small,
             theme: theme
         )
-        self.buyButton.glass = .tinted
         self.sellButton = KeelButton(
             title: loc.string("trade.sell"),
             role: .sell,
             size: .small,
             theme: theme
         )
-        self.sellButton.glass = .tinted
         self.optionsButton = KeelButton(
             title: loc.string("trade.options"),
             role: .standard,
             size: .small,
             theme: theme
         )
-        self.optionsButton.glass = .regular
         self.showProxyButton = KeelButton(
             title: "",
             role: .standard,
             size: .small,
             theme: theme
         )
-        self.showProxyButton.glass = .regular
         self.alertButton = TradeAlertHeaderButton(
             title: loc.string("trade.alertButton"),
             theme: theme
@@ -849,6 +846,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
             pinnedStripView.theme = theme
             toolsStripBody.theme = theme
             moreButton.theme = theme
@@ -892,7 +890,6 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             size: .small,
             theme: theme
         )
-        self.clearToolButton.glass = .regular
         super.init(frame: .zero)
         // Lifted above the readout below so glass shadows are never clipped (`INVENTORY.md` §5.15).
         wantsLayer = true
@@ -1105,6 +1102,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         moreButton.frame = CGRect(x: x, y: cy - moreSize.height * 0.5, width: moreSize.width, height: moreSize.height)
         x += moreSize.width + 8
 
+        let prevSeparatorX = separatorX
         separatorX = x
         x += 9
 
@@ -1133,13 +1131,19 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             x += size.width + 6
         }
         toolsEnd = x - 6
-        toolsStripBody.frame = CGRect(
+        let stripFrame = CGRect(
             x: moreButton.frame.minX,
             y: cy - ChartButtonLook.height * 0.5,
             width: max(0, toolsEnd - moreButton.frame.minX),
             height: ChartButtonLook.height
         )
-        toolsStripBody.needsDisplay = true
+        let stripChanged = toolsStripBody.frame != stripFrame
+        if stripChanged {
+            toolsStripBody.frame = stripFrame
+        }
+        if stripChanged || prevSeparatorX != separatorX {
+            toolsStripBody.needsDisplay = true
+        }
 
         var rightX = bounds.width - 10
         if let badge = replayBadge { rightX -= badge.size.width + 8 }

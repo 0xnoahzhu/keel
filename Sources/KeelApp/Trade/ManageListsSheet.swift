@@ -81,7 +81,6 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
             size: .medium,
             theme: theme
         )
-        self.doneButton.glass = .tinted
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
@@ -310,6 +309,7 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
                             }
                         }
                     )
+                    dBtn.isDestructive = true
                     dBtn.toolTip = loc.string("watchlist.deleteListTip")
                     rowsContainerView.addSubview(dBtn)
                     deleteButtonsByListId[listId] = dBtn

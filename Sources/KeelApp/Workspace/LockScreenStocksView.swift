@@ -45,6 +45,7 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
             toolTipText: viewModel.removeTooltip,
             theme: theme
         )
+        self.minusButton.isDestructive = true
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)

@@ -128,9 +128,7 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
         self.localizer = localizer
         self.theme = theme
         self.keepOnTopButton = KeelButton(title: "", size: .small, theme: theme)
-        self.keepOnTopButton.glass = .regular
         self.backButton = KeelButton(title: "", size: .small, theme: theme)
-        self.backButton.glass = .regular
         self.gridView = MultiChartGridView(localizer: localizer, theme: theme)
         self.menuOverlay = PageMenuOverlayView(theme: theme)
         super.init(frame: .zero)

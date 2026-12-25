@@ -897,10 +897,8 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         self.panelCloseButton = KeelPanelCloseButton(spokenTitle: "", theme: theme)
         self.discardButton = KeelButton(title: "", role: .standard, size: .medium, theme: theme)
         self.reviewButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
-        self.reviewButton.glass = .tinted
         self.reviewCancelButton = KeelButton(title: "", role: .standard, size: .largeCapsule, theme: theme)
         self.confirmButton = KeelButton(title: "", role: .primary, size: .largeCapsule, theme: theme)
-        self.confirmButton.glass = .tinted
 
         self.confirmFace = ConfirmFaceView(theme: theme)
 

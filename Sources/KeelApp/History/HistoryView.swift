@@ -91,11 +91,8 @@ final class HistoryView: KeelGroundView, KeelThemeable {
         markChip = HistoryMarkChip(theme: theme)
         statementsButton = KeelPullDownButton(title: "", style: .plain, size: .small, theme: theme)
         importButton = KeelButton(title: "", size: .small, theme: theme)
-        importButton.glass = .regular
         cardButton = KeelButton(title: "", size: .small, theme: theme)
-        cardButton.glass = .regular
         emptyButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
-        emptyButton.glass = .tinted
         stockHead = HistoryHeadView(theme: theme)
         tradeHead = HistoryHeadView(theme: theme)
         tiles = HistoryTilesView(theme: theme)

@@ -127,7 +127,6 @@ final class ProblemSheetView: KeelFlippedView {
         exportButton = KeelButton(title: "", size: .medium, theme: theme)
         cancelButton = KeelButton(title: "", size: .medium, theme: theme)
         saveButton = KeelButton(title: "", role: .primary, size: .medium, theme: theme)
-        saveButton.glass = .tinted
         super.init(frame: .zero)
         textView.delegate = textView
         textView.onChange = { [weak self] in self?.onChange?() }
