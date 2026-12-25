@@ -2,10 +2,13 @@ import AppKit
 import KeelCore
 import KeelUI
 
-/// `Forgot PIN?` -> `Reset Keel?` confirmation dialog requiring exact `RESET` entry
-/// (`PLAN.md` A09, `LOCK-SPEC.md` §5, `lock.html` `.lk-alert`, `LockResetForm`).
+/// `Forgot PIN?` -> `Reset Keel?` confirmation dialog requiring exact `RESET` entry (`A09`, `A154`).
+/// Wraps `KeelConfirmationAlertView` so Reset Keel shares the single macOS 27 glass alert layout with every other question.
 @MainActor
-public final class ResetKeelDialog: KeelGroundView, KeelThemeable {
+public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
+    private static let cancelButtonId = "cancel"
+    private static let resetButtonId = "reset"
+
     public let viewModel: LockScreenViewModel
 
     public var form: LockResetForm {
@@ -16,87 +19,73 @@ public final class ResetKeelDialog: KeelGroundView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            confirmationField.theme = theme
-            cancelButton.theme = theme
-            resetButton.theme = theme
+            guard theme != oldValue else { return }
+            alertView.theme = theme
+            alertView.attributedMessage = Self.buildAttributedMessage(form: form, theme: theme.onGlass)
             needsLayout = true
-            needsDisplay = true
         }
     }
 
+    public let alertView: KeelConfirmationAlertView
     public let confirmationField: KeelTextField
-    public let cancelButton: KeelButton
-    public let resetButton: KeelButton
+    public var cancelButton: KeelButton { alertView.buttonView(forId: Self.cancelButtonId)! }
+    public var resetButton: KeelButton { alertView.buttonView(forId: Self.resetButtonId)! }
+
+    public var cardFrame: CGRect { alertView.alertCardFrame }
 
     public init(viewModel: LockScreenViewModel, form: LockResetForm, theme: KeelTheme = .default) {
         self.viewModel = viewModel
         self.form = form
         self.theme = theme
-        self.confirmationField = KeelTextField(
+        let field = KeelTextField(
             text: form.typedText,
             placeholder: form.fieldLabel,
             accessibilityLabel: form.fieldLabel,
             size: .medium,
             alignment: .left,
-            theme: theme
+            theme: theme.onGlass
         )
-        self.cancelButton = KeelButton(
-            title: form.cancelTitle,
-            role: .standard,
-            size: .largeCapsule,
-            theme: theme
-        )
-        self.resetButton = KeelButton(
-            title: form.submitTitle,
-            role: .destructive,
-            size: .largeCapsule,
-            isEnabled: form.canSubmit,
+        self.confirmationField = field
+        self.alertView = KeelConfirmationAlertView(
+            overlay: Self.makeOverlay(for: form),
+            attributedMessage: Self.buildAttributedMessage(form: form, theme: theme.onGlass),
+            accessoryField: field,
             theme: theme
         )
         super.init(frame: .zero)
-        confirmationField.textSize = 12
-        (cancelButton.titleSize, resetButton.titleSize) = (12, 12)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.sheet)
-        setAccessibilityLabel(form.title)
 
-        confirmationField.onTextChanged = { [weak self] typed in
+        field.onTextChanged = { [weak self] typed in
             guard let self else { return }
             Task { @MainActor in
                 await self.viewModel.typeResetText(typed)
             }
         }
-        confirmationField.onCommit = { [weak self] _ in
+        field.onCommit = { [weak self] _ in
             guard let self, self.form.canSubmit else { return }
             Task { @MainActor in
                 _ = await self.viewModel.confirmReset()
             }
         }
-        confirmationField.onCancel = { [weak self] in
+        field.onCancel = { [weak self] in
             guard let self else { return }
             Task { @MainActor in
                 await self.viewModel.cancelReset()
             }
         }
 
-        cancelButton.onAction = { [weak self] in
+        alertView.onSelectButton = { [weak self] buttonId, _ in
             guard let self else { return }
             Task { @MainActor in
-                await self.viewModel.cancelReset()
-            }
-        }
-        resetButton.onAction = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                _ = await self.viewModel.confirmReset()
+                if buttonId == Self.resetButtonId {
+                    _ = await self.viewModel.confirmReset()
+                } else {
+                    await self.viewModel.cancelReset()
+                }
             }
         }
 
-        addSubview(confirmationField)
-        addSubview(cancelButton)
-        addSubview(resetButton)
+        addSubview(alertView)
         syncFromForm()
-        takesKeyboard()
     }
 
     @available(*, unavailable)
@@ -104,144 +93,55 @@ public final class ResetKeelDialog: KeelGroundView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    override public var acceptsFirstResponder: Bool { true }
+    override public func layout() {
+        super.layout()
+        alertView.frame = bounds
+    }
 
     private func syncFromForm() {
-        setAccessibilityLabel(form.title)
+        let nextOverlay = Self.makeOverlay(for: form)
+        if alertView.overlay != nextOverlay {
+            alertView.overlay = nextOverlay
+        }
+        alertView.attributedMessage = Self.buildAttributedMessage(form: form, theme: theme.onGlass)
         if confirmationField.text != form.typedText {
             confirmationField.text = form.typedText
         }
         confirmationField.placeholder = form.fieldLabel
-        cancelButton.title = form.cancelTitle
-        resetButton.title = form.submitTitle
-        resetButton.isEnabled = form.canSubmit
+        confirmationField.setAccessibilityLabel(form.fieldLabel)
+        alertView.setButtonEnabled(form.canSubmit, forId: Self.resetButtonId)
         needsLayout = true
-        needsDisplay = true
     }
 
-    public var cardFrame: CGRect {
-        let cardW: CGFloat = min(300, max(260, bounds.width - 36))
-        let innerW = cardW - 36
-        let bodyH = measureAttributed(
-            NSAttributedString(string: form.text, attributes: paragraphAttributes(color: theme.glassInk, bold: false)),
-            width: innerW
-        )
-        let clearsKeeps = buildClearsAndKeepsAttributedString()
-        let detailsH = measureAttributed(clearsKeeps, width: innerW)
-        let cardH = 20 + 16 + 8 + bodyH + 8 + detailsH + 8 + 4 + KeelMetrics.controlHeightMedium + 12 + KeelControlSize.largeCapsule.height + 16
-        return CGRect(
-            x: ((bounds.width - cardW) * 0.5).rounded(),
-            y: ((bounds.height - cardH) * 0.5).rounded(),
-            width: cardW,
-            height: ceil(cardH)
+    private static func makeOverlay(for form: LockResetForm) -> ConfirmationAlertOverlay {
+        let plainMessage = [form.text, form.clears, form.keeps]
+            .map { $0.replacingOccurrences(of: "**", with: "") }
+            .joined(separator: "\n")
+        return ConfirmationAlertOverlay(
+            kind: .informational,
+            title: form.title,
+            message: plainMessage,
+            buttons: [
+                AlertButtonSpec(id: Self.cancelButtonId, title: form.cancelTitle, role: .cancel),
+                AlertButtonSpec(id: Self.resetButtonId, title: form.submitTitle, role: .destructive)
+            ]
         )
     }
 
-    override public func layout() {
-        super.layout()
-        let card = cardFrame
-        let btnH = KeelControlSize.largeCapsule.height
-        let btnY = card.maxY - 16 - btnH
-        let fieldH = KeelMetrics.controlHeightMedium
-        let fieldY = btnY - 12 - fieldH
-
-        confirmationField.frame = CGRect(x: card.minX + 18, y: fieldY, width: card.width - 36, height: fieldH)
-
-        let gap: CGFloat = 8
-        let btnW = floor((card.width - 36 - gap) * 0.5)
-        cancelButton.frame = CGRect(x: card.minX + 18, y: btnY, width: btnW, height: btnH)
-        resetButton.frame = CGRect(x: card.minX + 18 + btnW + gap, y: btnY, width: btnW, height: btnH)
-    }
-
-    /// What the reset clears and keeps is drawn; VoiceOver reads it here, before the field.
-    override public func accessibilityChildren() -> [Any]? {
-        let card = cardFrame
-        let text = CGRect(x: card.minX + 18, y: card.minY + 44, width: card.width - 36, height: max(0, confirmationField.frame.minY - card.minY - 56))
-        let spoken = [form.text, form.clears, form.keeps].map { $0.replacingOccurrences(of: "**", with: "") }.joined(separator: " ")
-        return [KeelChoiceElement.text(spoken, rect: text, in: self)] + (super.accessibilityChildren() ?? [])
-    }
-
-    override public func mouseDown(with event: NSEvent) {
-        // Intercepts clicks behind the Reset Keel dialog.
-    }
-
-    override public func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 {
-            Task { @MainActor in
-                await viewModel.cancelReset()
-            }
-            return
-        }
-        super.keyDown(with: event)
-    }
-
-    override public var ground: NSColor { theme.scrim }
-    override public var paintedParts: [CGRect] { [KeelLayerCard.reach(of: cardFrame)] }
-
-    override public func paint(_ dirtyRect: CGRect) {
-        let card = cardFrame
-        KeelLayerCard.draw(card, radius: KeelMetrics.alertCornerRadius, kind: .alert, theme: theme)
-
-        let innerX = card.minX + 18
-        let innerW = max(0, card.width - 36)
-        var y = card.minY + 20
-
-        KeelTypography.drawSingleLine(
-            form.title,
-            in: CGRect(x: innerX, y: y, width: innerW, height: 16),
-            font: KeelTypography.font(.headline, tabularDigits: false),
-            color: theme.glassInk,
-            alignment: .center
-        )
-        y += 24
-
-        let bodyAttr = NSAttributedString(
-            string: form.text,
-            attributes: paragraphAttributes(color: theme.glassInk, bold: false)
-        )
-        let bodyH = measureAttributed(bodyAttr, width: innerW)
-        bodyAttr.draw(with: CGRect(x: innerX, y: y, width: innerW, height: bodyH + 4), options: [.usesLineFragmentOrigin, .usesFontLeading])
-        y += bodyH + 8
-
-        let detailsAttr = buildClearsAndKeepsAttributedString()
-        let detailsH = measureAttributed(detailsAttr, width: innerW)
-        detailsAttr.draw(with: CGRect(x: innerX, y: y, width: innerW, height: detailsH + 4), options: [.usesLineFragmentOrigin, .usesFontLeading])
-    }
-
-    private func paragraphAttributes(color: NSColor, bold: Bool) -> [NSAttributedString.Key: Any] {
-        let p = NSMutableParagraphStyle()
-        p.alignment = .center
-        p.lineBreakMode = .byWordWrapping
-        p.minimumLineHeight = 16
-        p.maximumLineHeight = 16
-        return [
-            .font: KeelTypography.systemFont(ofSize: 12, weight: bold ? .bold : .regular, tabularDigits: false),
-            .foregroundColor: color,
-            .paragraphStyle: p
-        ]
-    }
-
-    /// Formats `**Clears** ...` and `**Keeps** ...` markdown bold markers into an `NSAttributedString`.
-    private func buildClearsAndKeepsAttributedString() -> NSAttributedString {
-        let combined = "\(form.clears)\n\(form.keeps)"
+    /// Formats the intro paragraph plus `**Clears** ...` and `**Keeps** ...` left-aligned in the shared 12 on 16 alert body style.
+    private static func buildAttributedMessage(form: LockResetForm, theme: KeelTheme) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        let normalAttrs = paragraphAttributes(color: theme.glassInk, bold: false)
-        let boldAttrs = paragraphAttributes(color: theme.glassInk, bold: true)
+        let introAttrs = KeelConfirmationAlertView.messageAttributes(color: theme.glassInk, bold: false, paragraphSpacing: 8)
+        let normalAttrs = KeelConfirmationAlertView.messageAttributes(color: theme.glassInk, bold: false)
+        let boldAttrs = KeelConfirmationAlertView.messageAttributes(color: theme.glassInk, bold: true)
 
+        result.append(NSAttributedString(string: "\(form.text)\n", attributes: introAttrs))
+        let combined = "\(form.clears)\n\(form.keeps)"
         let parts = combined.components(separatedBy: "**")
         for (idx, part) in parts.enumerated() where !part.isEmpty {
             let isBold = (idx % 2 == 1)
             result.append(NSAttributedString(string: part, attributes: isBold ? boldAttrs : normalAttrs))
         }
         return result
-    }
-
-    private func measureAttributed(_ attr: NSAttributedString, width: CGFloat) -> CGFloat {
-        guard attr.length > 0, width > 0 else { return 0 }
-        let box = attr.boundingRect(
-            with: CGSize(width: width, height: 300),
-            options: [.usesLineFragmentOrigin, .usesFontLeading]
-        )
-        return ceil(box.height)
     }
 }

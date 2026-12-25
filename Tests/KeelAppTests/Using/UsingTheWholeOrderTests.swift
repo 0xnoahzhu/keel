@@ -262,7 +262,7 @@ struct UsingTheWholeOrderTests {
             #expect(chart.chartCanvasView.model.averages.allSatisfy { $0.customValues?.count == all.count })
             // In every interval that the chart goes through, also those of which Trade keeps few.
             for interval in ["15m", "1h", "D", "1m"] {
-                let button = try #require(chart.subviews.first { $0 is KeelButton && !$0.isHidden })
+                let button = try #require(user.sight.views(of: KeelButton.self, in: chart).first { !$0.isHidden })
                 try await user.click(.view(button))
                 #expect(chart.selectedIntervalId == interval)
                 let width = interval == "D" ? 5.5 : interval == "1m" ? 3.5 : 4.2

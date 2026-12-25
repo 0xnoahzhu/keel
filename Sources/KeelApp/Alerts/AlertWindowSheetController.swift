@@ -3,7 +3,7 @@ import KeelCore
 import KeelDomain
 import KeelUI
 
-/// The `1180 × 744` New Alert window, also Edit Alert: an opaque sheet over the dimmed app (`⌥⌘A`, `ALERTS2.md`).
+/// The `1180 × 636` New Alert window, also Edit Alert: an opaque sheet over the dimmed app (`⌥⌘A`, `ALERTS2.md`).
 ///
 /// The store says which alert the window is about, `AlertWindowViewModel` holds everything in it. The window is made anew each
 /// time it opens and forgotten when it closes.
@@ -34,7 +34,7 @@ public final class AlertWindowSheetController: NSViewController {
         self.store = store
         self.theme = theme
         self.menus = menus ?? AlertsMenuPresenter(store: store)
-        let body = AlertWindowBodyView(theme: theme)
+        let body = AlertWindowBodyView(theme: theme.onChoiceSurface)
         self.bodyView = body
         self.sheetOverlayView = KeelSheetOverlayView(
             sheetTitle: nil,
@@ -340,8 +340,8 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         subjectButton = KeelPullDownButton(title: "", theme: theme)
         subjectButton.titleWeight = .semibold
         nameLabel = AlertsTextView(size: 13, lineHeight: 16, ink: .muted, theme: theme)
-        lastLabel = AlertsTextView(size: 15, lineHeight: 20, weight: .semibold, theme: theme)
-        changeLabel = AlertsTextView(size: 13, lineHeight: 16, theme: theme)
+        lastLabel = AlertsTextView(size: 15, lineHeight: 20, weight: .semibold, usesFiguresFont: true, theme: theme)
+        changeLabel = AlertsTextView(size: 13, lineHeight: 16, usesFiguresFont: true, theme: theme)
         previewColumn = AlertPreviewColumnView(theme: theme)
         form = AlertFormView(theme: theme)
         footerLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .muted, theme: theme)
@@ -471,9 +471,10 @@ final class AlertWindowBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         guard !isRefusal else { return }
         x = place(subjectButton, x: x, midY: middle) + 10
 
-        let quoteWidth = lastLabel.text.isEmpty ? 0 : 12 + lastLabel.fittingWidth + 8 + changeLabel.fittingWidth
+        let quoteWidth = lastLabel.text.isEmpty ? 0 : 12 + lastLabel.fittingWidth + (changeLabel.text.isEmpty ? 0 : 8 + changeLabel.fittingWidth)
         let room = bounds.width - Self.margin - x - (quoteWidth == 0 ? 0 : quoteWidth + 10)
-        x = place(nameLabel, x: x, midY: middle, width: min(nameLabel.fittingWidth, max(0, room)))
+        let showNameWidth = room >= nameLabel.fittingWidth ? nameLabel.fittingWidth : max(0, room)
+        x = place(nameLabel, x: x, midY: middle, width: showNameWidth)
         quoteEdge = quoteWidth == 0 ? nil : x + 10
         guard quoteWidth > 0 else { return }
         x = place(lastLabel, x: x + 22, midY: middle) + 8
@@ -508,7 +509,7 @@ final class AlertPreviewColumnView: AlertsSurfaceView {
     static let width: CGFloat = 500
     private static let margin: CGFloat = 12
     private static let topPadding: CGFloat = 10
-    private static let captionHeight: CGFloat = 22
+    private static let captionHeight: CGFloat = 16
 
     let captionLabel: AlertsTextView
     let countLabel: AlertsTextView
@@ -568,17 +569,30 @@ final class AlertPreviewColumnView: AlertsSurfaceView {
         super.layout()
         var x = Self.margin
         let top = Self.topPadding
-        for label in [captionLabel, countLabel, rangeLabel] {
-            let width = min(label.fittingWidth, max(0, bounds.width - Self.margin - x))
-            place(label, x: x, y: top, width: width, height: 16)
-            if width > 0 { x += width + 8 }
+        var headerBottom = top + Self.captionHeight
+        let maxRight = bounds.width - Self.margin
+        for (index, label) in [captionLabel, countLabel, rangeLabel].enumerated() {
+            let needed = label.fittingWidth
+            guard needed > 0 else {
+                place(label, x: x, y: top, width: 0, height: 16)
+                continue
+            }
+            if index == 2, x > Self.margin, x + needed > maxRight {
+                // Range label wraps cleanly onto a second line in narrow widths or long locales instead of truncating.
+                place(label, x: Self.margin, y: top + Self.captionHeight + 2, width: min(needed, max(0, maxRight - Self.margin)), height: 16)
+                headerBottom = top + Self.captionHeight * 2 + 2
+            } else {
+                let width = min(needed, max(0, maxRight - x))
+                place(label, x: x, y: top, width: width, height: 16)
+                x += width + 8
+            }
         }
 
         let inner = bounds.width - Self.margin * 2
         let soundedHeight = soundedLabel.height(forWidth: inner)
         let legendHeight = legend.height(forWidth: inner)
         let textHeight = (soundedHeight > 0 ? 8 + soundedHeight : 0) + (legend.isHidden ? 0 : 4 + legendHeight)
-        let chartTop = top + Self.captionHeight + 6
+        let chartTop = headerBottom + 6
         var bottom = chartTop
         if chart.isHidden {
             // The words stand in the middle of the empty column.
@@ -589,8 +603,8 @@ final class AlertPreviewColumnView: AlertsSurfaceView {
         } else {
             let wished = AlertPreviewChartView.height(hasPane: chart.series?.pane != nil)
             let height = max(120, min(wished, bounds.height - chartTop - textHeight - 8))
-            // The candles keep their place from left to right in every language.
-            let chartWidth = min(AlertPreviewChartView.width, bounds.width - Self.margin)
+            // Leave 2 pt trailing clearance so the bell level pill's 1 pt outer stroke never touches the column separator (`A154`).
+            let chartWidth = min(AlertPreviewChartView.width, bounds.width - Self.margin - 2)
             place(chart, x: Self.margin, y: chartTop, width: chartWidth, height: height)
             bottom += height
         }
@@ -612,10 +626,10 @@ final class AlertPreviewColumnView: AlertsSurfaceView {
 /// The right half: the kinds, the sentence with its numbers, Repeat, Hours and the note.
 @MainActor
 final class AlertFormView: AlertsSurfaceView {
-    private static let margin: CGFloat = 20
+    private static let margin: CGFloat = 16
     private static let labelWidth = AlertKindGridView.labelWidth
     private static let fieldEdge = AlertKindGridView.labelWidth + AlertKindGridView.labelGap
-    private static let rowGap: CGFloat = 9
+    private static let rowGap: CGFloat = 8
 
     var onOpenHours: ((NSView) -> Void)?
     var onTypeNote: ((String) -> Void)?
@@ -644,7 +658,7 @@ final class AlertFormView: AlertsSurfaceView {
         repeatRules = AlertRepeatRulesView(theme: theme)
         repeatHintLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .muted, wraps: true, theme: theme)
         hoursButton = KeelPullDownButton(title: "", theme: theme)
-        hoursLabel = AlertsTextView(size: 11, lineHeight: 16, ink: .muted, theme: theme)
+        hoursLabel = AlertsTextView(size: 11, lineHeight: 16, ink: .muted, wraps: true, theme: theme)
         noteField = KeelTextField(theme: theme)
         repeatCaption = caption()
         hoursCaption = caption()
@@ -719,9 +733,15 @@ final class AlertFormView: AlertsSurfaceView {
         var top: CGFloat = 10
 
         let questionWidth = questionLabel.fittingWidth
+        let keyHintWidth = keyHintLabel.fittingWidth
         place(questionLabel, CGRect(x: left, y: top, width: min(questionWidth, inner), height: 16))
-        place(keyHintLabel, CGRect(x: left + questionWidth + 8, y: top, width: max(0, inner - questionWidth - 8), height: 16))
-        top += 22
+        if questionWidth + 8 + keyHintWidth <= inner {
+            place(keyHintLabel, CGRect(x: left + questionWidth + 8, y: top, width: max(0, inner - questionWidth - 8), height: 16))
+            top += 20
+        } else {
+            place(keyHintLabel, CGRect(x: left, y: top + 18, width: inner, height: 16))
+            top += 36
+        }
 
         let gridHeight = grid.height(forWidth: inner)
         place(grid, CGRect(x: left, y: top, width: inner, height: gridHeight))
@@ -736,7 +756,7 @@ final class AlertFormView: AlertsSurfaceView {
         }
         caption(repeatCaption, height: AlertRepeatRulesView.height)
         place(repeatRules, CGRect(x: fields.minX, y: top, width: fields.width, height: AlertRepeatRulesView.height))
-        top += AlertRepeatRulesView.height + 5
+        top += AlertRepeatRulesView.height + 4
         let hintHeight = repeatHintLabel.height(forWidth: fields.width)
         place(repeatHintLabel, CGRect(x: fields.minX, y: top, width: fields.width, height: hintHeight))
         top += hintHeight + Self.rowGap
@@ -746,14 +766,18 @@ final class AlertFormView: AlertsSurfaceView {
         var x = fields.minX
         if !hoursButton.isHidden {
             let size = hoursButton.intrinsicContentSize
-            place(hoursButton, CGRect(x: x, y: top, width: size.width, height: size.height))
+            place(hoursButton, CGRect(x: x, y: top + ((rowHeight - size.height) * 0.5).rounded(), width: size.width, height: size.height))
             x += size.width + 8
         }
-        place(hoursLabel, CGRect(x: x, y: top + 4, width: max(0, fields.maxX - x), height: 16))
-        top += rowHeight + Self.rowGap
+        let hoursAvail = max(0, fields.maxX - x)
+        let hoursTextHeight = max(16, hoursLabel.height(forWidth: hoursAvail))
+        let hoursRowHeight = max(rowHeight, hoursTextHeight)
+        let hoursTextY = hoursTextHeight <= rowHeight ? top + ((rowHeight - hoursTextHeight) * 0.5).rounded() : top
+        place(hoursLabel, CGRect(x: x, y: hoursTextY, width: hoursAvail, height: hoursTextHeight))
+        top += hoursRowHeight + Self.rowGap
 
         caption(noteCaption, height: rowHeight)
         place(noteField, CGRect(x: fields.minX, y: top, width: fields.width, height: rowHeight))
-        return top + rowHeight + 12
+        return top + rowHeight + 10
     }
 }

@@ -168,7 +168,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         self.isEnabled = isEnabled
         self.theme = theme
         self.onSelect = onSelect
-        self.glassBar = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
+        self.glassBar = KeelGlassBody(cornerRadius: nil, tint: theme.choiceGround, isInteractive: false, theme: theme)
         self.lens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
         wantsLayer = true
@@ -259,7 +259,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
     private func syncGlassBodies() {
         glassBar.theme = theme
         glassBar.isUsable = isEnabled
-        glassBar.tint = isEnabled ? theme.glassBar : nil
+        glassBar.tint = isEnabled ? theme.choiceGround : nil
         glassBar.plainFill = isEnabled ? Self.plainBarFill(for: theme) : theme.controlSubtleFill.faded(by: 0.6)
         lens.theme = theme
         lens.isUsable = isEnabled
@@ -812,7 +812,7 @@ public final class KeelTabBar: NSView, KeelThemeable {
             guard theme != oldValue else { return }
             reorderController?.theme = theme
             bar.theme = theme
-            bar.tint = theme.glassBar
+            bar.tint = theme.choiceGround
             bar.plainFill = Self.plainBarFill(for: theme)
             lens.theme = theme
             wordsView.needsDisplay = true
@@ -851,7 +851,7 @@ public final class KeelTabBar: NSView, KeelThemeable {
         self.equalWidths = equalWidths
         self.theme = theme
         self.onSelectTab = onSelectTab
-        self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
+        self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.choiceGround, isInteractive: false, theme: theme)
         self.lens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
         wantsLayer = true
@@ -1327,6 +1327,12 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
 
     public var onSelect: ((String) -> Void)?
     public var onOpenCustomMenu: ((_ anchorRect: CGRect) -> Void)?
+    /// Opens a custom menu while reporting whether it was triggered by keyboard (`true`) or mouse (`false`).
+    public var onOpenCustomMenuWithKey: ((_ anchorRect: CGRect, _ byKey: Bool) -> Void)?
+    /// Optional custom type-select callback (for example, Order type matching both localized and canonical names).
+    public var onCustomTypeSelect: ((_ characters: String, _ timestamp: TimeInterval) -> Void)?
+    /// Reports whether space continues an active custom type-select phrase instead of opening the menu.
+    public var isCustomTypingName: ((_ timestamp: TimeInterval) -> Bool)?
 
     /// Explicit title font size when different from `controlSize.fontSize` (for example, 12 pt in 28 pt page bars).
     public var titleSize: CGFloat? {
@@ -1342,7 +1348,7 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
     private var trackingAreaRef: NSTrackingArea?
     private var typeSelectBuffer = ""
     private var lastTypeSelectTimestamp: TimeInterval = 0
-    private let glassBody: KeelGlassBody
+    public let glassBody: KeelGlassBody
     private let focusOverlay = KeelPaintView()
 
     private static let focusPad: CGFloat = 6
@@ -1480,8 +1486,20 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
     }
 
     private var capsulePadding: (left: CGFloat, right: CGFloat) {
-        let base = controlSize.menuPadding
+        Self.capsulePadding(for: controlSize)
+    }
+
+    private static func capsulePadding(for size: KeelControlSize) -> (left: CGFloat, right: CGFloat) {
+        let base = size.menuPadding
         return (base.left + 2, base.right + 1)
+    }
+
+    /// Preferred capsule width for `title` at `size` without shrinking the title font.
+    public static func preferredWidth(for title: String, size: KeelControlSize = .medium, titleSize: CGFloat? = nil) -> CGFloat {
+        let font = KeelTypography.systemFont(ofSize: titleSize ?? size.fontSize)
+        let textW = KeelTypography.measureSingleLine(title, font: font).width
+        let pad = capsulePadding(for: size)
+        return ceil(textW + pad.left + pad.right)
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -1522,22 +1540,26 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
 
     override public func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
-        openMenu()
+        openMenu(byKey: true)
         return true
     }
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
-        openMenu()
+        openMenu(byKey: false)
     }
 
-    private func openMenu() {
+    private func openMenu(byKey: Bool) {
         // Stays pressed while its menu is open; a menu of macOS keeps the call until it closes.
         isPressed = true
         redrawFace()
         defer {
             isPressed = false
             redrawFace()
+        }
+        if let onOpenCustomMenuWithKey {
+            onOpenCustomMenuWithKey(bounds, byKey)
+            return
         }
         if let onOpenCustomMenu {
             onOpenCustomMenu(bounds)
@@ -1552,19 +1574,37 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
             return
         }
         switch event.keyCode {
+        case 49 where isCustomTypingName?(event.timestamp) == true:
+            onCustomTypeSelect?(" ", event.timestamp)
         case 49, 36, 76: // Space or Return
             if !event.isARepeat {
-                if let onOpenCustomMenu {
-                    onOpenCustomMenu(bounds)
-                } else {
-                    presentNativePopUpMenu()
-                }
+                openMenu(byKey: true)
             }
         case 125: // Down arrow
-            stepOption(delta: 1)
+            if onOpenCustomMenuWithKey != nil {
+                openMenu(byKey: true)
+            } else {
+                stepOption(delta: 1)
+            }
         case 126: // Up arrow
-            stepOption(delta: -1)
+            if onOpenCustomMenuWithKey != nil {
+                openMenu(byKey: true)
+            } else {
+                stepOption(delta: -1)
+            }
+        case 48: // Tab moves focus to the next control.
+            super.keyDown(with: event)
         default:
+            if let onCustomTypeSelect {
+                if let chars = event.charactersIgnoringModifiers,
+                   chars.first?.isLetter == true || chars.first?.isNumber == true,
+                   event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                    onCustomTypeSelect(chars, event.timestamp)
+                    return
+                }
+                super.keyDown(with: event)
+                return
+            }
             if let chars = event.charactersIgnoringModifiers,
                !chars.isEmpty,
                event.modifierFlags.intersection([.command, .control, .option]).isEmpty,

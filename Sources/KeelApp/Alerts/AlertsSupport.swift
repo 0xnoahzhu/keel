@@ -4,6 +4,22 @@ import KeelUI
 
 // MARK: - Surfaces Laid Out from the Leading Edge
 
+/// Flipped non-interactive drawing layer for text, dividers, and hover highlights above a `KeelGlassLens`.
+@MainActor
+final class AlertsPaintView: NSView {
+    var onDraw: ((CGRect) -> Void)? {
+        didSet { needsDisplay = true }
+    }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func draw(_ dirtyRect: NSRect) {
+        onDraw?(bounds)
+    }
+}
+
 /// Base of the alert surfaces. Frames are given from the leading edge.
 @MainActor
 class AlertsSurfaceView: KeelFlippedView, KeelThemeable {
@@ -297,6 +313,12 @@ final class AlertsTextView: NSView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         guard !text.isEmpty, bounds.width > 0 else { return }
         if wraps {
+            DrawnTextRecorder.note(DrawnText(
+                text: text,
+                availableSize: bounds.size,
+                neededSize: CGSize(width: bounds.width, height: height(forWidth: bounds.width)),
+                isWrapped: true
+            ))
             attributedText.draw(with: bounds, options: .usesLineFragmentOrigin)
         } else {
             KeelTypography.drawSingleLine(text, in: bounds, font: font, color: color, alignment: alignment)

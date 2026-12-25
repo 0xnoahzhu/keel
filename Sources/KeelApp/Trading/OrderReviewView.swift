@@ -278,8 +278,8 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
         for (line, spoken) in zip(pv.lines, speech.previewLines) {
             let kvRow = rows.view("line \(line)") { ReviewKeyValueRowView(label: line.label, value: line.value, theme: theme) }
             kvRow.speaks([spoken])
-            kvRow.frame = CGRect(x: padX, y: y, width: contentW, height: 22)
-            y += 22
+            kvRow.frame = CGRect(x: padX, y: y, width: contentW, height: 24)
+            y += 24
         }
 
         if let extText = pv.outsideHoursText, !extText.isEmpty {
@@ -559,59 +559,77 @@ private final class ReviewChangesWellView: ReviewSpokenView, KeelThemeable {
     }
 
     var preferredHeight: CGFloat {
-        8 + 18 + CGFloat(rows.count) * 22
+        8 + 20 + CGFloat(rows.count) * 24
+    }
+
+    private static func isFigureValue(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = trimmed.first else { return false }
+        return first.isNumber || first == "$" || first == "+" || first == "-" || first == "\u{2212}"
     }
 
     override func draw(_ dirtyRect: NSRect) {
         KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
         let inner = bounds.insetBy(dx: 10, dy: 4)
-        let colW: CGFloat = 100
-        let labelW = max(40, inner.width - colW * 2 - 16)
-        let headFont = KeelTypography.font(.body)
+        let headFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
+        let beforeFig = KeelTypography.figures(ofSize: 13, weight: .regular)
+        let afterFig = KeelTypography.figures(ofSize: 13, weight: .semibold)
+        let beforeWord = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+        let afterWord = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
+
+        let neededBefore = max(
+            KeelTypography.measureSingleLine(beforeTitle, font: headFont).width,
+            rows.map { KeelTypography.measureSingleLine($0.before, font: Self.isFigureValue($0.before) ? beforeFig : beforeWord).width }.max() ?? 0
+        ).rounded(.up)
+        let neededAfter = max(
+            KeelTypography.measureSingleLine(afterTitle, font: headFont).width,
+            rows.map { KeelTypography.measureSingleLine($0.after, font: Self.isFigureValue($0.after) ? afterFig : afterWord).width }.max() ?? 0
+        ).rounded(.up)
+        let colBefore = max(100, neededBefore + 4)
+        let colAfter = max(100, neededAfter + 4)
+        let labelW = max(40, inner.width - colBefore - colAfter - 16)
 
         KeelTypography.drawSingleLine(
             beforeTitle,
-            in: CGRect(x: inner.minX + labelW + 8, y: inner.minY, width: colW, height: 18),
+            in: CGRect(x: inner.minX + labelW + 8, y: inner.minY, width: colBefore, height: 20),
             font: headFont,
             color: theme.muted,
             alignment: .right
         )
         KeelTypography.drawSingleLine(
             afterTitle,
-            in: CGRect(x: inner.maxX - colW, y: inner.minY, width: colW, height: 18),
+            in: CGRect(x: inner.maxX - colAfter, y: inner.minY, width: colAfter, height: 20),
             font: headFont,
             color: theme.muted,
             alignment: .right
         )
 
-        var y = inner.minY + 18
+        var y = inner.minY + 20
         let labelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
-        let beforeFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let afterFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
 
         for row in rows {
             KeelTypography.drawSingleLine(
                 row.label,
-                in: CGRect(x: inner.minX, y: y, width: labelW, height: 22),
+                in: CGRect(x: inner.minX, y: y, width: labelW, height: 24),
                 font: labelFont,
                 color: theme.text,
                 alignment: .left
             )
             KeelTypography.drawSingleLine(
                 row.before,
-                in: CGRect(x: inner.minX + labelW + 8, y: y, width: colW, height: 22),
-                font: beforeFont,
+                in: CGRect(x: inner.minX + labelW + 8, y: y, width: colBefore, height: 24),
+                font: Self.isFigureValue(row.before) ? beforeFig : beforeWord,
                 color: theme.muted,
                 alignment: .right
             )
             KeelTypography.drawSingleLine(
                 row.after,
-                in: CGRect(x: inner.maxX - colW, y: y, width: colW, height: 22),
-                font: afterFont,
+                in: CGRect(x: inner.maxX - colAfter, y: y, width: colAfter, height: 24),
+                font: Self.isFigureValue(row.after) ? afterFig : afterWord,
                 color: theme.text,
                 alignment: .right
             )
-            y += 22
+            y += 24
         }
     }
 }
@@ -635,47 +653,51 @@ final class ReviewComboLegsWellView: ReviewSpokenView, KeelThemeable {
     }
 
     var preferredHeight: CGFloat {
-        8 + CGFloat(legs.count) * 24 + (figures.isEmpty ? 0 : 26)
+        8 + CGFloat(legs.count) * 26 + (figures.isEmpty ? 0 : 28)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         KeelDrawing.fillRoundedRect(bounds, radius: 6, color: theme.sunk)
         let inner = bounds.insetBy(dx: 10, dy: 4)
         var y = inner.minY
-        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let bodyFont = KeelTypography.font(.body)
+        let numFont = KeelTypography.figures(ofSize: 13, weight: .regular)
+        let bodyFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
+        let qtyW = max(42, (legs.map { KeelTypography.measureSingleLine($0.quantityText, font: numFont).width }.max() ?? 0).rounded(.up) + 2)
+        let priceW = max(76, (legs.map { KeelTypography.measureSingleLine($0.priceText, font: numFont).width }.max() ?? 0).rounded(.up) + 2)
+        let sideW: CGFloat = 44
 
         for leg in legs {
             let sideColor = leg.isHeld ? theme.muted : (leg.side == .buy) ? theme.rise : theme.fall
             KeelTypography.drawSingleLine(
                 leg.sideText,
-                in: CGRect(x: inner.minX, y: y, width: 42, height: 24),
+                in: CGRect(x: inner.minX, y: y, width: sideW, height: 26),
                 font: bodyFont,
                 color: sideColor,
                 alignment: .left
             )
             KeelTypography.drawSingleLine(
                 leg.quantityText,
-                in: CGRect(x: inner.minX + 46, y: y, width: 34, height: 24),
+                in: CGRect(x: inner.minX + sideW + 4, y: y, width: qtyW, height: 26),
                 font: numFont,
                 color: theme.text,
                 alignment: .right
             )
+            let instX = inner.minX + sideW + 4 + qtyW + 8
             KeelTypography.drawSingleLine(
                 leg.instrumentText,
-                in: CGRect(x: inner.minX + 88, y: y, width: max(40, inner.width - 156), height: 24),
+                in: CGRect(x: instX, y: y, width: max(40, inner.maxX - priceW - 8 - instX), height: 26),
                 font: bodyFont,
                 color: theme.text,
                 alignment: .left
             )
             KeelTypography.drawSingleLine(
                 leg.priceText,
-                in: CGRect(x: inner.maxX - 64, y: y, width: 64, height: 24),
+                in: CGRect(x: inner.maxX - priceW, y: y, width: priceW, height: 26),
                 font: numFont,
                 color: theme.text,
                 alignment: .right
             )
-            y += 24
+            y += 26
         }
 
         if !figures.isEmpty {
@@ -683,27 +705,18 @@ final class ReviewComboLegsWellView: ReviewSpokenView, KeelThemeable {
             CGRect(x: inner.minX, y: y + 2, width: inner.width, height: 0.5).fill()
             y += 2
 
-            if let net = figures.first {
-                KeelTypography.drawSingleLine(
-                    "\(net.label) \(net.value)",
-                    in: CGRect(x: inner.minX, y: y, width: 180, height: 24),
-                    font: KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true),
-                    color: theme.text,
-                    alignment: .left
-                )
-            }
             var trailX = inner.maxX
+            let valFont = KeelTypography.figures(ofSize: 13, weight: .semibold)
+            let lblFont = KeelTypography.font(.callout, emphasized: false, tabularDigits: false)
             for fig in figures.dropFirst().reversed() {
-                let valFont = KeelTypography.systemFont(ofSize: 12.5, weight: .medium, tabularDigits: true)
-                let lblFont = KeelTypography.font(.callout)
-                let vw = KeelTypography.measureSingleLine(fig.value, font: valFont).width + 2
-                let lw = KeelTypography.measureSingleLine(fig.label, font: lblFont).width + 2
+                let vw = ceil(KeelTypography.measureSingleLine(fig.value, font: valFont).width) + 2
+                let lw = ceil(KeelTypography.measureSingleLine(fig.label, font: lblFont).width) + 2
                 let valColor = (fig.id == "loss") ? theme.fall : ((fig.id == "gain") ? theme.rise : theme.text)
 
                 trailX -= vw
                 KeelTypography.drawSingleLine(
                     fig.value,
-                    in: CGRect(x: trailX, y: y, width: vw, height: 24),
+                    in: CGRect(x: trailX, y: y, width: vw, height: 26),
                     font: valFont,
                     color: valColor,
                     alignment: .right
@@ -711,12 +724,34 @@ final class ReviewComboLegsWellView: ReviewSpokenView, KeelThemeable {
                 trailX -= (lw + 6)
                 KeelTypography.drawSingleLine(
                     fig.label,
-                    in: CGRect(x: trailX, y: y, width: lw, height: 24),
+                    in: CGRect(x: trailX, y: y, width: lw, height: 26),
                     font: lblFont,
                     color: theme.muted,
                     alignment: .right
                 )
                 trailX -= 12
+            }
+
+            if let net = figures.first {
+                let netLblFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
+                let netValFont = KeelTypography.figures(ofSize: 13, weight: .semibold)
+                let nlW = ceil(KeelTypography.measureSingleLine(net.label, font: netLblFont).width) + 1
+                let maxLeadW = max(40, trailX - inner.minX)
+                KeelTypography.drawSingleLine(
+                    net.label,
+                    in: CGRect(x: inner.minX, y: y, width: min(nlW, maxLeadW), height: 26),
+                    font: netLblFont,
+                    color: theme.text,
+                    alignment: .left
+                )
+                let valX = inner.minX + nlW + 5
+                KeelTypography.drawSingleLine(
+                    net.value,
+                    in: CGRect(x: valX, y: y, width: max(0, trailX - valX), height: 26),
+                    font: netValFont,
+                    color: theme.text,
+                    alignment: .left
+                )
             }
         }
     }
@@ -803,22 +838,22 @@ private final class ReviewMarginTableView: ReviewSpokenView, KeelThemeable {
     }
 
     var preferredHeight: CGFloat {
-        (headers.isEmpty ? 0 : 18) + CGFloat(rows.count) * 22
+        (headers.isEmpty ? 0 : 20) + CGFloat(rows.count) * 24
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width
-        // As wide as the figures need: those of a large order have nine digits.
+        // As wide as the Menlo figures need: those of a large order have nine digits.
         func column(_ least: CGFloat, _ index: Int, _ font: NSFont, _ value: (OrderReviewMarginRow) -> String) -> CGFloat {
             let title = headers.indices.contains(index)
-                ? KeelTypography.measureSingleLine(headers[index], font: KeelTypography.font(.body)).width : 0
-            return max(least, title, rows.map { KeelTypography.measureSingleLine(value($0), font: font).width }.max() ?? 0).rounded(.up)
+                ? KeelTypography.measureSingleLine(headers[index], font: KeelTypography.font(.body, emphasized: false, tabularDigits: false)).width : 0
+            return max(least, title, rows.map { KeelTypography.measureSingleLine(value($0), font: font).width }.max() ?? 0).rounded(.up) + 2
         }
-        let regFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
-        let colBefore = column(92, 0, regFont, \.before)
-        let colChange = column(84, 1, regFont, \.change)
-        let colAfter = column(92, 2, boldFont, \.after)
+        let regFont = KeelTypography.figures(ofSize: 13, weight: .regular)
+        let boldFont = KeelTypography.figures(ofSize: 13, weight: .semibold)
+        let colBefore = column(106, 0, regFont, \.before)
+        let colChange = column(98, 1, regFont, \.change)
+        let colAfter = column(106, 2, boldFont, \.after)
         let gap: CGFloat = 8
         let afterX = w - colAfter
         let changeX = afterX - gap - colChange
@@ -827,21 +862,21 @@ private final class ReviewMarginTableView: ReviewSpokenView, KeelThemeable {
 
         var y: CGFloat = 0
         if headers.count == 3 {
-            let hFont = KeelTypography.font(.body)
-            KeelTypography.drawSingleLine(headers[0], in: CGRect(x: beforeX, y: y, width: colBefore, height: 18), font: hFont, color: theme.muted, alignment: .right)
-            KeelTypography.drawSingleLine(headers[1], in: CGRect(x: changeX, y: y, width: colChange, height: 18), font: hFont, color: theme.muted, alignment: .right)
-            KeelTypography.drawSingleLine(headers[2], in: CGRect(x: afterX, y: y, width: colAfter, height: 18), font: hFont, color: theme.muted, alignment: .right)
-            y += 18
+            let hFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
+            KeelTypography.drawSingleLine(headers[0], in: CGRect(x: beforeX, y: y, width: colBefore, height: 20), font: hFont, color: theme.muted, alignment: .right)
+            KeelTypography.drawSingleLine(headers[1], in: CGRect(x: changeX, y: y, width: colChange, height: 20), font: hFont, color: theme.muted, alignment: .right)
+            KeelTypography.drawSingleLine(headers[2], in: CGRect(x: afterX, y: y, width: colAfter, height: 20), font: hFont, color: theme.muted, alignment: .right)
+            y += 20
         }
 
         let lblFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
 
         for row in rows {
-            KeelTypography.drawSingleLine(row.label, in: CGRect(x: 0, y: y, width: labelW, height: 22), font: lblFont, color: theme.text, alignment: .left)
-            KeelTypography.drawSingleLine(row.before, in: CGRect(x: beforeX, y: y, width: colBefore, height: 22), font: regFont, color: theme.muted, alignment: .right)
-            KeelTypography.drawSingleLine(row.change, in: CGRect(x: changeX, y: y, width: colChange, height: 22), font: regFont, color: theme.text, alignment: .right)
-            KeelTypography.drawSingleLine(row.after, in: CGRect(x: afterX, y: y, width: colAfter, height: 22), font: boldFont, color: theme.text, alignment: .right)
-            y += 22
+            KeelTypography.drawSingleLine(row.label, in: CGRect(x: 0, y: y, width: labelW, height: 24), font: lblFont, color: theme.text, alignment: .left)
+            KeelTypography.drawSingleLine(row.before, in: CGRect(x: beforeX, y: y, width: colBefore, height: 24), font: regFont, color: theme.muted, alignment: .right)
+            KeelTypography.drawSingleLine(row.change, in: CGRect(x: changeX, y: y, width: colChange, height: 24), font: regFont, color: theme.text, alignment: .right)
+            KeelTypography.drawSingleLine(row.after, in: CGRect(x: afterX, y: y, width: colAfter, height: 24), font: boldFont, color: theme.text, alignment: .right)
+            y += 24
         }
     }
 }
@@ -865,17 +900,20 @@ private final class ReviewKeyValueRowView: ReviewSpokenView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        let valFont = KeelTypography.figures(ofSize: 13, weight: .semibold)
+        let valW = ceil(KeelTypography.measureSingleLine(value, font: valFont).width) + 2
+        let lblW = max(0, bounds.width - valW - 8)
         KeelTypography.drawSingleLine(
             label,
-            in: bounds,
+            in: CGRect(x: bounds.minX, y: bounds.minY, width: lblW, height: bounds.height),
             font: KeelTypography.font(.body, emphasized: false, tabularDigits: false),
             color: theme.text,
             alignment: .left
         )
         KeelTypography.drawSingleLine(
             value,
-            in: bounds,
-            font: KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true),
+            in: CGRect(x: bounds.maxX - valW, y: bounds.minY, width: valW, height: bounds.height),
+            font: valFont,
             color: theme.text,
             alignment: .right
         )
@@ -966,7 +1004,7 @@ private final class ReviewRefusalCardView: KeelFlippedView, KeelThemeable {
         var cursorX: CGFloat = 10
         for btn in fixButtons {
             let bw = btn.intrinsicContentSize.width
-            btn.frame = CGRect(x: cursorX, y: btnY, width: bw, height: 24)
+            btn.frame = CGRect(x: cursorX, y: btnY, width: bw, height: KeelControlSize.medium.height)
             cursorX += bw + 6
         }
     }
@@ -1109,7 +1147,7 @@ private final class ReviewWarningCardView: KeelFlippedView, KeelThemeable {
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs
         )
-        return max(28, ceil(box.height) + 12)
+        return max(30, ceil(box.height) + 12)
     }
 
     override func mouseDown(with event: NSEvent) {

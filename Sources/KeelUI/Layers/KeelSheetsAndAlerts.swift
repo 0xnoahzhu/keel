@@ -6,7 +6,7 @@ import KeelCore
 /// Modal sheet presentation container drawing a dimmed backdrop scrim and centering an **opaque** Graphite sheet card (`A13` item 5, `GLASS-KIT.md` §1 & R4, `Q-Peek.src.html`).
 ///
 /// Clicking the scrim deliberately does nothing (`APP-KIT.md` §8); `Escape` invokes `onCancel` and `Return` invokes `onConfirm` when armed.
-public final class KeelSheetOverlayView: KeelGroundView, KeelThemeable {
+public final class KeelSheetOverlayView: KeelGroundView, KeelThemeable, KeelChoiceSurface {
     public let contentView: NSView
 
     public var sheetTitle: String? {
@@ -37,7 +37,7 @@ public final class KeelSheetOverlayView: KeelGroundView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
-            contentView.applyKeelTheme(theme)
+            contentView.applyKeelTheme(theme.onChoiceSurface)
             cancelButton?.theme = theme
             confirmButton?.theme = theme
             needsLayout = true
@@ -83,6 +83,7 @@ public final class KeelSheetOverlayView: KeelGroundView, KeelThemeable {
         addSubview(surface)
         addSubview(headPaint)
         headPaint.onDraw = { [weak self] _ in self?.drawTitle() }
+        contentView.applyKeelTheme(theme.onChoiceSurface)
         addSubview(contentView)
         rebuildFooterButtons()
         takesKeyboard()
@@ -234,7 +235,9 @@ public final class KeelSheetOverlayView: KeelGroundView, KeelThemeable {
 
 // MARK: - Confirmation Alert View (`ConfirmationAlertOverlay`, `GLASS-KIT.md` R5)
 
-/// Modal confirmation alert built directly from `KeelCore`'s `ConfirmationAlertOverlay` (`portfolio-cancel-order-dark.png`, `LIQUID-GLASS-RULES.md` §9, `A13` item 5).
+/// Modal confirmation alert built directly from `KeelCore`'s `ConfirmationAlertOverlay` (`portfolio-cancel-order-dark.png`,
+/// `LIQUID-GLASS-RULES.md` §9, `A13` item 5, `A154`: unified macOS 27 alert layout — `.alert` glass card, 300 wide, 20 corners,
+/// left-aligned 13 bold on 16 title, 12 on 16 body 8 below, optional field or tick box 12 below, 30-high buttons 16 below).
 ///
 /// Safety rule (`GLASS-KIT.md` R5):
 /// - `Return` activates ONLY a button whose `AlertButtonRole` is `.default`.
@@ -245,7 +248,7 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
         didSet {
             guard overlay != oldValue else { return }
             setAccessibilityLabel(overlay.title)
-            setAccessibilityValue(overlay.message)
+            setAccessibilityValue(spokenMessage)
             if asksTheSame(as: oldValue) {
                 suppressionCheckbox?.state = overlay.isSuppressionChecked ? .on : .off
                 needsLayout = true
@@ -256,9 +259,23 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
         }
     }
 
+    /// Optional styled message body (e.g. `Reset Keel` with bold "Clears" and "Keeps") rendered in the same 12 on 16 left-aligned slot.
+    public var attributedMessage: NSAttributedString? {
+        didSet {
+            guard attributedMessage != oldValue else { return }
+            setAccessibilityValue(spokenMessage)
+            needsLayout = true
+            words.needsDisplay = true
+        }
+    }
+
+    /// Optional confirmation text field mounted 12 pt below the message and 16 pt above the buttons (used by `Reset Keel`).
+    public let accessoryField: KeelTextField?
+
     public var theme: KeelTheme {
         didSet {
             suppressionCheckbox?.theme = theme.onGlass
+            accessoryField?.theme = theme.onGlass
             for btn in buttonViews { btn.theme = theme.onGlass }
             needsLayout = true
             needsDisplay = true
@@ -271,22 +288,33 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
 
     private var suppressionCheckbox: KeelCheckbox?
     private var buttonViews: [KeelButton] = []
+    private var buttonById: [String: KeelButton] = [:]
     private let surface: KeelLayerSurfaceView
     private let words = KeelPaintView()
     private var hasToOpen = false
 
-    // Where things stand in the card (`.alert` of the design).
-    private static let inset: CGFloat = 16
-    private static let headInset: CGFloat = 20
+    // Exact macOS 27 alert card geometry (`A154` point 14).
+    private static let topInset: CGFloat = 20
+    private static let sideInset: CGFloat = 18
+    private static let bottomInset: CGFloat = 16
+    private static let titleMessageGap: CGFloat = 8
+    private static let accessoryGap: CGFloat = 12
+    private static let buttonsGap: CGFloat = 16
     private static let buttonGap: CGFloat = 8
+    private static let checkboxHeight: CGFloat = 20
+    private static let fieldHeight: CGFloat = KeelControlSize.medium.height
 
     public init(
         overlay: ConfirmationAlertOverlay,
+        attributedMessage: NSAttributedString? = nil,
+        accessoryField: KeelTextField? = nil,
         theme: KeelTheme = .default,
         onSelectButton: ((_ buttonId: String, _ isSuppressionChecked: Bool) -> Void)? = nil,
         onToggleSuppression: ((Bool) -> Void)? = nil
     ) {
         self.overlay = overlay
+        self.attributedMessage = attributedMessage
+        self.accessoryField = accessoryField
         self.theme = theme
         self.onSelectButton = onSelectButton
         self.onToggleSuppression = onToggleSuppression
@@ -296,14 +324,18 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
         words.onDraw = { [weak self] _ in self?.drawWords() }
         addSubview(surface)
         addSubview(words)
+        if let accessoryField {
+            accessoryField.theme = theme.onGlass
+            addSubview(accessoryField)
+        }
         setAccessibilityElement(true)
         setAccessibilityRole(.sheet)
         setAccessibilityLabel(overlay.title)
         // Read together with the title when the question opens: which order it is about stands in the message.
-        setAccessibilityValue(overlay.message)
+        setAccessibilityValue(spokenMessage)
         rebuildAlertControls()
-        // A question has no field: Return and Esc answer it, and Tab goes through its buttons.
-        takesKeyboard(first: { [weak self] in self })
+        // Without a field, `self` takes keys so Return/Esc answer it; with an `accessoryField`, `KeelKeyboard` focuses the field immediately.
+        takesKeyboard(first: { [weak self] in self?.accessoryField == nil ? self : nil })
     }
 
     @available(*, unavailable)
@@ -314,6 +346,50 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
 
     public var hasDefaultReturnButton: Bool {
         overlay.buttons.contains(where: { $0.role == .default })
+    }
+
+    /// Returns the button view for `id`, or `nil` if absent.
+    public func buttonView(forId id: String) -> KeelButton? {
+        buttonById[id]
+    }
+
+    /// Updates the enabled state of the button with `id` without rebuilding controls.
+    public func setButtonEnabled(_ isEnabled: Bool, forId id: String) {
+        buttonById[id]?.isEnabled = isEnabled
+    }
+
+    /// Standard left-aligned 12 on 16 attributes for confirmation alert body copy (used directly and by `ResetKeelDialog`).
+    public static func messageAttributes(
+        color: NSColor,
+        bold: Bool = false,
+        paragraphSpacing: CGFloat = 0
+    ) -> [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .left
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.minimumLineHeight = 16
+        paragraph.maximumLineHeight = 16
+        paragraph.paragraphSpacing = paragraphSpacing
+        return [
+            .font: KeelTypography.systemFont(ofSize: 12, weight: bold ? .bold : .regular, tabularDigits: false),
+            .foregroundColor: color,
+            .paragraphStyle: paragraph
+        ]
+    }
+
+    private var spokenMessage: String {
+        attributedMessage?.string ?? overlay.message
+    }
+
+    private var resolvedMessageAttributed: NSAttributedString? {
+        if let attributedMessage, attributedMessage.length > 0 {
+            return attributedMessage
+        }
+        guard !overlay.message.isEmpty else { return nil }
+        return NSAttributedString(
+            string: KeelTypography.withoutHidden(Localizer.nonBreakingClock(overlay.message)),
+            attributes: Self.messageAttributes(color: theme.glassInk)
+        )
     }
 
     /// The same question with the same answers: its buttons stay, so that a press and its release meet the same view whatever
@@ -328,6 +404,7 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
         suppressionCheckbox = nil
         for b in buttonViews { b.removeFromSuperview() }
         buttonViews.removeAll()
+        buttonById.removeAll()
 
         if let supLabel = overlay.suppressionLabel, !supLabel.isEmpty {
             let chk = KeelCheckbox(
@@ -368,19 +445,31 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
             )
             addSubview(btn)
             buttonViews.append(btn)
+            buttonById[buttonId] = btn
         }
 
         needsLayout = true
         needsDisplay = true
     }
 
+    private var resolvedCardWidth: CGFloat {
+        min(max(240, bounds.width - 32), KeelMetrics.alertDefaultWidth)
+    }
+
     public var alertCardFrame: CGRect {
-        let cardW = min(max(240, bounds.width - 32), max(KeelMetrics.alertDefaultWidth, widthOfButtons))
-        let innerW = cardW - Self.inset * 2
-        var cardH = Self.headInset + height(of: overlay.title, style: .headline, width: innerW)
-        if !overlay.message.isEmpty { cardH += 6 + height(of: overlay.message, style: .subheadline, width: innerW) }
-        if suppressionCheckbox != nil { cardH += 12 + Self.checkboxHeight }
-        cardH += 16 + CGFloat(buttonRows) * KeelMetrics.controlHeightLarge + CGFloat(buttonRows - 1) * Self.buttonGap + Self.inset
+        let cardW = resolvedCardWidth
+        let innerW = max(1, cardW - Self.sideInset * 2)
+        var cardH = Self.topInset + height(ofTitle: overlay.title, width: innerW)
+        if let attr = resolvedMessageAttributed {
+            cardH += Self.titleMessageGap + height(ofAttributed: attr, width: innerW)
+        }
+        if accessoryField != nil {
+            cardH += Self.accessoryGap + Self.fieldHeight
+        } else if suppressionCheckbox != nil {
+            cardH += Self.accessoryGap + Self.checkboxHeight
+        }
+        let rows = buttonRows(forInnerWidth: innerW)
+        cardH += Self.buttonsGap + CGFloat(rows) * KeelMetrics.controlHeightLarge + CGFloat(max(0, rows - 1)) * Self.buttonGap + Self.bottomInset
         return CGRect(
             x: ((bounds.width - cardW) * 0.5).rounded(),
             y: ((bounds.height - cardH) * 0.5).rounded(),
@@ -389,51 +478,55 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
         )
     }
 
-    private static let checkboxHeight: CGFloat = 20
-
-    private func height(of text: String, style: KeelTextStyle, width: CGFloat) -> CGFloat {
+    private func height(ofTitle text: String, width: CGFloat) -> CGFloat {
         ceil((text as NSString).boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: KeelTypography.attributes(style: style, color: theme.text, lineBreakMode: .byWordWrapping)
+            attributes: KeelTypography.attributes(style: .headline, color: theme.glassInk, lineBreakMode: .byWordWrapping)
         ).height)
     }
 
-    /// Two answers stand side by side and are equally wide. Where a longer one does not fit, the card grows up to a third;
-    /// beyond that, and with three or more, the answers stand below one another.
-    private var widthOfButtons: CGFloat {
-        guard buttonRows == 1 else { return 0 }
-        let widest = buttonViews.map(\.intrinsicContentSize.width).max() ?? 0
-        return Self.inset * 2 + widest * CGFloat(buttonViews.count) + Self.buttonGap * CGFloat(max(0, buttonViews.count - 1))
+    private func height(ofAttributed attr: NSAttributedString, width: CGFloat) -> CGFloat {
+        guard attr.length > 0, width > 0 else { return 0 }
+        let box = attr.boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        )
+        return max(16, ceil(box.height))
     }
 
-    private var buttonRows: Int {
+    /// Two buttons stand side by side and equally wide when both fit in the 300 pt card with 8 pt between them;
+    /// where they do not fit (or with three or more) they stack one above the other.
+    private func buttonRows(forInnerWidth innerW: CGFloat) -> Int {
         guard buttonViews.count > 1 else { return 1 }
+        guard buttonViews.count == 2 else { return buttonViews.count }
         let widest = buttonViews.map(\.intrinsicContentSize.width).max() ?? 0
-        let needed = Self.inset * 2 + widest * CGFloat(buttonViews.count) + Self.buttonGap * CGFloat(buttonViews.count - 1)
-        return needed <= KeelMetrics.alertDefaultWidth * 4 / 3 ? 1 : buttonViews.count
+        let sideBySideMax = (innerW - Self.buttonGap) * 0.5
+        return widest <= sideBySideMax ? 1 : 2
     }
 
     override public func layout() {
         super.layout()
         let card = alertCardFrame
-        let innerW = card.width - Self.inset * 2
+        let innerW = max(1, card.width - Self.sideInset * 2)
         let high = KeelMetrics.controlHeightLarge
-        let rows = buttonRows
-        let firstY = card.maxY - Self.inset - CGFloat(rows) * high - CGFloat(rows - 1) * Self.buttonGap
+        let rows = buttonRows(forInnerWidth: innerW)
+        let firstY = card.maxY - Self.bottomInset - CGFloat(rows) * high - CGFloat(max(0, rows - 1)) * Self.buttonGap
 
-        if let chk = suppressionCheckbox {
-            chk.frame = CGRect(x: card.minX + Self.inset, y: firstY - 16 - Self.checkboxHeight, width: innerW, height: Self.checkboxHeight)
+        if let field = accessoryField {
+            field.frame = CGRect(x: card.minX + Self.sideInset, y: firstY - Self.buttonsGap - Self.fieldHeight, width: innerW, height: Self.fieldHeight)
+        } else if let chk = suppressionCheckbox {
+            chk.frame = CGRect(x: card.minX + Self.sideInset, y: firstY - Self.buttonsGap - Self.checkboxHeight, width: innerW, height: Self.checkboxHeight)
         }
         for (index, button) in buttonViews.enumerated() {
             if rows == 1 {
                 let count = CGFloat(buttonViews.count)
                 let width = (innerW - Self.buttonGap * (count - 1)) / count
-                button.frame = CGRect(x: card.minX + Self.inset + CGFloat(index) * (width + Self.buttonGap), y: firstY, width: width, height: high)
+                button.frame = CGRect(x: card.minX + Self.sideInset + CGFloat(index) * (width + Self.buttonGap), y: firstY, width: width, height: high)
             } else {
                 // Below one another the answer that does something stands on top, as in the questions of macOS.
                 let row = CGFloat(buttonViews.count - 1 - index)
-                button.frame = CGRect(x: card.minX + Self.inset, y: firstY + row * (high + Self.buttonGap), width: innerW, height: high)
+                button.frame = CGRect(x: card.minX + Self.sideInset, y: firstY + row * (high + Self.buttonGap), width: innerW, height: high)
             }
         }
         surface.place(in: bounds, card: card, radius: KeelMetrics.alertCornerRadius, theme: theme)
@@ -461,8 +554,9 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
     /// The title is the name of the sheet; what the question says besides is drawn, and read here.
     override public func accessibilityChildren() -> [Any]? {
         let card = alertCardFrame
-        let text = CGRect(x: card.minX + 20, y: card.minY + 18, width: card.width - 40, height: max(0, card.height - 72))
-        let message = overlay.message.isEmpty ? [] : [KeelChoiceElement.text(overlay.message, rect: text, in: self)]
+        let text = CGRect(x: card.minX + Self.sideInset, y: card.minY + Self.topInset, width: max(0, card.width - Self.sideInset * 2), height: max(0, card.height - 72))
+        let spoken = spokenMessage
+        let message = spoken.isEmpty ? [] : [KeelChoiceElement.text(spoken, rect: text, in: self)]
         return message + (super.accessibilityChildren() ?? [])
     }
 
@@ -510,15 +604,20 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
     override public var ground: NSColor { theme.scrim }
 
     private func drawWords() {
-        let width = max(0, words.bounds.width - Self.inset * 2)
-        let title = CGRect(
-            x: Self.inset, y: Self.headInset, width: width, height: height(of: overlay.title, style: .headline, width: width)
-        )
-        KeelTypography.drawWrapped(overlay.title, in: title, style: .headline, color: theme.glassInk, alignment: .left)
-        guard !overlay.message.isEmpty else { return }
-        let message = CGRect(
-            x: Self.inset, y: title.maxY + 6, width: width, height: height(of: overlay.message, style: .subheadline, width: width)
-        )
-        KeelTypography.drawWrapped(overlay.message, in: message, style: .subheadline, color: theme.glassInk, alignment: .left)
+        let width = max(0, words.bounds.width - Self.sideInset * 2)
+        guard width > 0 else { return }
+        let titleH = height(ofTitle: overlay.title, width: width)
+        let titleRect = CGRect(x: Self.sideInset, y: Self.topInset, width: width, height: titleH)
+        KeelTypography.drawWrapped(overlay.title, in: titleRect, style: .headline, color: theme.glassInk, alignment: .left)
+        guard let attr = resolvedMessageAttributed else { return }
+        let messageH = height(ofAttributed: attr, width: width)
+        let messageRect = CGRect(x: Self.sideInset, y: titleRect.maxY + Self.titleMessageGap, width: width, height: messageH)
+        DrawnTextRecorder.note(DrawnText(
+            text: attr.string,
+            availableSize: messageRect.size,
+            neededSize: CGSize(width: width, height: messageH),
+            isWrapped: true
+        ))
+        attr.draw(with: messageRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 }

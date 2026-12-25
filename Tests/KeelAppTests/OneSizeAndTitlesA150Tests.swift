@@ -105,7 +105,7 @@ struct OneSizeAndTitlesA150Tests {
             let orderView = user.controller.orderWindowSheetController.view
             let orderTitle = try #require(user.drawnTexts(in: orderView).first { $0.text.hasPrefix("Buy NVDA") })
             #expect(orderTitle.neededSize.height >= 20)
-            #expect(OrderWindowSheetController.preferredSheetSize == CGSize(width: 1040, height: 706))
+            #expect(OrderWindowSheetController.preferredSheetSize == CGSize(width: 1060, height: 706))
             await user.press(.escape)
             await user.settle()
 

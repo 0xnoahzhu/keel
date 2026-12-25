@@ -220,8 +220,8 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         self.kindSegmented = KeelSegmentedControl(segments: [], size: .small, fitsTitles: false, theme: theme)
         self.symbolField = KeelTextField(size: .medium, alignment: .left, theme: theme)
         self.operatorSegmented = KeelSegmentedControl(segments: [], size: .small, theme: theme)
-        self.operatorSegmented.titleSize = 12
         self.priceField = KeelTextField(size: .medium, alignment: .right, theme: theme)
+        self.priceField.usesFiguresFont = true
         self.cancelButton = KeelButton(
             title: localizer.string("settings.cancel"),
             role: .standard,
@@ -307,7 +307,19 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
         let price = symbol + fieldHeight + 8
         let note = price + fieldHeight + 8
         let preview = note + 14 + 8
-        return (symbol, price, note, preview, preview + 16 + 8)
+        let previewH = previewHeight
+        return (symbol, price, note, preview, preview + previewH + 8)
+    }
+
+    private var previewHeight: CGFloat {
+        guard !previewText.isEmpty else { return 16 }
+        let width = max(120, bounds.width > 0 ? bounds.width : OrderConditionsPopover.preferredWidth - 24)
+        let box = (previewText as NSString).boundingRect(
+            with: CGSize(width: width, height: 120),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: KeelTypography.attributes(style: .body, color: theme.glassInk, emphasized: true, lineBreakMode: .byWordWrapping)
+        )
+        return max(16, ceil(box.height))
     }
 
     var preferredWidth: CGFloat {
@@ -435,11 +447,12 @@ private final class ConditionEditorBodyView: KeelFlippedView, KeelThemeable {
 
         // Bold condition preview sentence
         if !previewText.isEmpty {
-            KeelTypography.drawSingleLine(
+            KeelTypography.drawWrapped(
                 previewText,
-                in: CGRect(x: 0, y: rows.preview, width: w, height: 16),
-                font: KeelTypography.font(.body, emphasized: true),
+                in: CGRect(x: 0, y: rows.preview, width: w, height: previewHeight),
+                style: .body,
                 color: theme.glassInk,
+                emphasized: true,
                 alignment: .left
             )
         }
@@ -550,6 +563,7 @@ private final class GoodTillDateFocusOverlay: NSView {
 @MainActor
 private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKeyboardFirst, KeelAccessibilityHitContainer {
     private static let dayCornerRadius: CGFloat = 9
+    private static let lensInset: CGFloat = 2
 
     private struct DayVisualKey: Equatable {
         let weekday: String
@@ -563,7 +577,9 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
     var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
+            selectedLens.theme = theme
             syncDayBodies()
+            wordsOverlay.needsDisplay = true
             focusOverlay.needsDisplay = true
             needsDisplay = true
         }
@@ -576,6 +592,8 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
     private var footnoteText: String = ""
     private var dayBodies: [TradeDate: KeelGlassBody] = [:]
     private var dayVisualKeys: [TradeDate: DayVisualKey] = [:]
+    private let selectedLens: KeelGlassLens
+    private let wordsOverlay = GoodTillDateFocusOverlay()
     private let focusOverlay = GoodTillDateFocusOverlay()
     private var pressedIndex: Int? {
         didSet { if pressedIndex != oldValue { syncDayBodies() } }
@@ -583,10 +601,16 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
 
     init(theme: KeelTheme) {
         self.theme = theme
+        self.selectedLens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
         wantsLayer = true
         clipsToBounds = false
+        selectedLens.customCornerRadius = Self.dayCornerRadius - Self.lensInset
+        selectedLens.isHidden = true
+        wordsOverlay.onDraw = { [weak self] _ in self?.drawAllDayLabels() }
         focusOverlay.onDraw = { [weak self] _ in self?.drawFocusRingOverlay() }
+        addSubview(selectedLens)
+        addSubview(wordsOverlay)
         addSubview(focusOverlay)
         KeelPressEnd.watch(self) { [weak self] clearHover in
             guard let self else { return }
@@ -701,30 +725,33 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        wordsOverlay.frame = bounds
         focusOverlay.frame = bounds
         syncDayBodies()
     }
 
     override func layout() {
         super.layout()
+        wordsOverlay.frame = bounds
         focusOverlay.frame = bounds
         syncDayBodies()
     }
 
     private static let columns = 5
-    private static let dayFont = KeelTypography.systemFont(ofSize: 11, tabularDigits: true)
-    private static let cellHeight: CGFloat = 36
+    private static var weekdayFont: NSFont { KeelTypography.systemFont(ofSize: 11, tabularDigits: false) }
+    private static var dayNumberFont: NSFont { KeelTypography.figures(ofSize: 12, weight: .semibold) }
+    private static let cellHeight: CGFloat = 38
     private static let gap: CGFloat = 6
     private static let firstRow: CGFloat = 16 + 8
 
     /// Room for five days in a row with nothing cut off.
     var neededWidth: CGFloat {
         let widest = dates.map { max(
-            KeelTypography.measureSingleLine($0.weekday, font: Self.dayFont).width,
-            KeelTypography.measureSingleLine($0.dayOfMonth, font: Self.dayFont).width
+            KeelTypography.measureSingleLine($0.weekday, font: Self.weekdayFont).width,
+            KeelTypography.measureSingleLine($0.dayOfMonth, font: Self.dayNumberFont).width
         ) }.max() ?? 0
         return max(
-            5 * (widest + 4) + 4 * Self.gap,
+            5 * (widest + 8) + 4 * Self.gap,
             KeelTypography.measureSingleLine(titleText, font: KeelTypography.font(.body, emphasized: true)).width
         )
     }
@@ -821,19 +848,20 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
             dayVisualKeys[date] = nil
         }
 
+        var selectedRect: CGRect?
         for (idx, item) in dates.enumerated() where idx < rects.count {
             let targetFrame = rects[idx]
+            if item.isSelected { selectedRect = targetFrame }
             let body: KeelGlassBody
             let isNew: Bool
             if let existing = dayBodies[item.date] {
                 body = existing
                 isNew = false
             } else {
-                let created = KeelGlassBody(cornerRadius: Self.dayCornerRadius, isInteractive: true, theme: theme)
-                let date = item.date
+                let created = KeelGlassBody(cornerRadius: Self.dayCornerRadius, tint: theme.choiceGround, isInteractive: true, theme: theme)
                 created.frame = targetFrame
-                created.onDraw = { [weak self] localRect in self?.drawDay(for: date, in: localRect) }
-                addSubview(created, positioned: .below, relativeTo: focusOverlay)
+                created.onDraw = nil
+                addSubview(created, positioned: .below, relativeTo: selectedLens)
                 dayBodies[item.date] = created
                 body = created
                 isNew = true
@@ -855,50 +883,56 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
                 dayVisualKeys[item.date] = key
                 body.theme = theme
                 body.isUsable = true
-                if item.isSelected {
-                    body.isFlat = theme.isWindowInactive
-                    body.tint = theme.isWindowInactive ? nil : theme.tint
-                    body.plainFill = theme.isWindowInactive ? theme.tint : nil
-                } else {
-                    body.isFlat = false
-                    body.tint = nil
-                    body.plainFill = nil
-                }
+                body.isFlat = false
+                body.tint = theme.choiceGround
+                body.tintsPlainFill = false
+                body.plainFill = theme.plainChoiceGround
                 body.needsDisplay = true
             }
         }
+        if let selectedRect {
+            let lensRect = selectedRect.insetBy(dx: Self.lensInset, dy: Self.lensInset)
+            selectedLens.isHidden = false
+            selectedLens.put(KeelDropWay.Place(middle: lensRect.midX, width: lensRect.width), y: lensRect.minY, height: lensRect.height)
+        } else {
+            selectedLens.isHidden = true
+        }
+        wordsOverlay.needsDisplay = true
     }
 
-    private func drawDay(for date: TradeDate, in r: CGRect) {
-        guard r.width > 0, r.height > 0, let key = dayVisualKeys[date] else { return }
-        let isPlain = dayBodies[date]?.isPlain == true
-        if !key.theme.isWindowInactive, key.isHovered || key.isPressed {
-            let glow: NSColor
-            if key.isSelected {
-                glow = key.isPressed ? key.theme.glassPressOnTint : key.theme.glassGlowOnTint
-            } else {
-                glow = (key.isPressed && isPlain) ? key.theme.glassPress : key.theme.glassGlow
+    private func drawAllDayLabels() {
+        let rects = dayCellRects()
+        for (idx, item) in dates.enumerated() where idx < rects.count {
+            let r = rects[idx]
+            guard r.width > 0, r.height > 0, let key = dayVisualKeys[item.date] else { continue }
+            let isPlain = dayBodies[item.date]?.isPlain == true
+            if !key.theme.isWindowInactive, key.isHovered || key.isPressed {
+                let glow = (key.isPressed && isPlain) ? key.theme.glassPress : key.theme.glassHover
+                let pill = key.isSelected ? r.insetBy(dx: Self.lensInset, dy: Self.lensInset) : r
+                KeelDrawing.fillRoundedRect(pill, radius: key.isSelected ? Self.dayCornerRadius - Self.lensInset : Self.dayCornerRadius, color: glow)
             }
-            KeelDrawing.fillRoundedRect(r, radius: Self.dayCornerRadius, color: glow)
+            if key.isSelected, key.theme.increaseContrast, let edge = key.theme.controlEdge {
+                let pill = r.insetBy(dx: Self.lensInset, dy: Self.lensInset)
+                KeelDrawing.strokeRoundedRect(pill, radius: Self.dayCornerRadius - Self.lensInset, color: edge)
+            }
+            let weekdayInk = key.isSelected ? key.theme.glassInk : key.theme.glassSecondaryInk
+            let dayInk = key.theme.glassInk
+            let numFont = key.isSelected ? Self.dayNumberFont : KeelTypography.figures(ofSize: 12, weight: .regular)
+            KeelTypography.drawSingleLine(
+                key.weekday,
+                in: CGRect(x: r.minX + 2, y: r.minY + 4, width: r.width - 4, height: 14),
+                font: Self.weekdayFont,
+                color: weekdayInk,
+                alignment: .center
+            )
+            KeelTypography.drawSingleLine(
+                key.dayOfMonth,
+                in: CGRect(x: r.minX + 2, y: r.minY + 18, width: r.width - 4, height: 16),
+                font: numFont,
+                color: dayInk,
+                alignment: .center
+            )
         }
-        let weekdayInk = key.isSelected
-            ? (key.theme.isWindowInactive ? key.theme.onTint : key.theme.onTint.withAlphaComponent(0.92))
-            : key.theme.glassSecondaryInk
-        let dayInk = key.isSelected ? key.theme.onTint : key.theme.glassInk
-        KeelTypography.drawSingleLine(
-            key.weekday,
-            in: CGRect(x: r.minX + 2, y: r.minY + 3.5, width: r.width - 4, height: 13.0),
-            font: Self.dayFont,
-            color: weekdayInk,
-            alignment: .center
-        )
-        KeelTypography.drawSingleLine(
-            key.dayOfMonth,
-            in: CGRect(x: r.minX + 2, y: r.minY + 16.5, width: r.width - 4, height: 16.0),
-            font: Self.dayFont,
-            color: dayInk,
-            alignment: .center
-        )
     }
 
     private func drawFocusRingOverlay() {

@@ -333,7 +333,7 @@ struct UsingGlassPagesA143Tests {
             #expect(await user.nowSees(.kind(OrderFormView.self)))
 
             let form = user.controller.orderWindowSheetController.formView
-            let typeTrigger = try #require(user.sight.views(of: OrderTypePopUpTriggerView.self, in: form).first as? OrderTypePopUpTriggerView)
+            let typeTrigger = try #require(form.activeOrderTypeButton)
             #expect(!typeTrigger.glassBody.isPlain)
 
             // Clicking order type glass body opens the order type menu.
@@ -342,12 +342,12 @@ struct UsingGlassPagesA143Tests {
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(OrderTypeMenuView.self)))
 
-            // Quantity stepper is ONE capsule of glass (width 42, height 20).
+            // Quantity stepper is ONE capsule of glass (width 48, height 26).
             let steppers = user.sight.views(of: OrderStepCapsuleView.self, in: form).compactMap { $0 as? OrderStepCapsuleView }
             #expect(!steppers.isEmpty)
             let qtyStepper = try #require(steppers.first)
             #expect(!qtyStepper.glassBody.isPlain)
-            #expect(qtyStepper.bounds.width == 42 && qtyStepper.bounds.height == 20)
+            #expect(qtyStepper.bounds.width == 48 && qtyStepper.bounds.height == 26)
 
             let startQty = try #require(user.draft?.quantity)
             // Hold `+` half for 650 ms -> must step multiple times while held, then stop when released.
@@ -402,16 +402,15 @@ struct UsingGlassPagesA143Tests {
             let kindButtons = user.sight.views(of: AlertKindButtonView.self, in: sheet).compactMap { $0 as? AlertKindButtonView }
             #expect(!kindButtons.isEmpty)
             let enabledKinds = kindButtons.filter { $0.item?.isEnabled == true }
-            let disabledKinds = kindButtons.filter { $0.item?.isEnabled == false }
-            #expect(enabledKinds.allSatisfy { !$0.activeGlassBody.isPlain })
-            #expect(disabledKinds.allSatisfy { $0.activeGlassBody.isPlain && !$0.activeGlassBody.isUsable })
+            #expect(enabledKinds.allSatisfy { $0.activeGlassBody?.isPlain == false })
+            #expect(!grid.lens.isPlain && !grid.lens.isHidden)
 
-            // Paired kinds (Rises above | Falls below) share ONE glass capsule of height 22; clicking right half selects it.
+            // Paired kinds (Rises above | Falls below) share ONE glass capsule of height 24; clicking right half selects it.
             let rises = try #require(grid.buttonView(.risesAbove))
             let falls = try #require(grid.buttonView(.fallsBelow))
-            #expect(rises.pairGlassBody != nil && rises.pairGlassBody === falls.pairGlassBody)
-            #expect(rises.pairGlassBody?.frame.height == 22)
-            #expect(abs((rises.pairGlassBody?.frame.width ?? 0) - (rises.frame.width + falls.frame.width)) <= 0.5)
+            #expect(rises.capsuleGlassBody != nil && rises.capsuleGlassBody === falls.capsuleGlassBody)
+            #expect(rises.capsuleGlassBody?.frame.height == 24)
+            #expect(abs((rises.capsuleGlassBody?.frame.width ?? 0) - (rises.frame.width + falls.frame.width + 4)) <= 0.5)
             #expect(rises.item?.isSelected == true)
             let fallsSpot = user.place(of: falls)
             try await user.click(.at(fallsSpot.midX, fallsSpot.midY))
@@ -420,9 +419,10 @@ struct UsingGlassPagesA143Tests {
             try await user.click(.at(risesSpot.midX, risesSpot.midY))
             #expect(await user.waits { rises.item?.isSelected == true })
 
-            // Single kind (Enters range) uses its own glass capsule.
+            // Single kind (Enters a Range) uses its own glass capsule and carries the grey lens when selected.
             let rangeBtn = try #require(grid.buttonView(.entersRange))
-            #expect(rangeBtn.pairGlassBody == nil && rangeBtn.showsOwnGlass && !rangeBtn.glassBody.isPlain)
+            #expect(rangeBtn.capsuleGlassBody != nil && rangeBtn.capsuleGlassBody?.isPlain == false)
+            #expect(rangeBtn.capsuleGlassBody !== rises.capsuleGlassBody)
 
             // Narrow grid forces a pair onto two stacked lines: each half becomes its own capsule.
             let narrowGrid = AlertKindGridView(theme: .default)
@@ -437,15 +437,16 @@ struct UsingGlassPagesA143Tests {
             let narrowLeft = try #require(narrowGrid.buttonView(.risesAbove))
             let narrowRight = try #require(narrowGrid.buttonView(.fallsBelow))
             #expect(narrowLeft.stacks && narrowRight.stacks)
-            #expect(narrowLeft.showsOwnGlass && narrowRight.showsOwnGlass)
-            #expect(narrowLeft.pairGlassBody == nil && narrowRight.pairGlassBody == nil)
+            #expect(narrowLeft.capsuleGlassBody != nil && narrowRight.capsuleGlassBody != nil)
+            #expect(narrowLeft.capsuleGlassBody !== narrowRight.capsuleGlassBody)
 
-            let repeatButtons = user.sight.views(of: AlertRepeatButtonView.self, in: sheet).compactMap { $0 as? AlertRepeatButtonView }
+            let repeatRules = try #require(user.sight.views(of: AlertRepeatRulesView.self, in: sheet).first as? AlertRepeatRulesView)
+            let repeatButtons = repeatRules.buttons
             #expect(repeatButtons.count == 3)
-            #expect(repeatButtons.allSatisfy { !$0.glassBody.isPlain })
-            #expect(repeatButtons.filter { $0.item?.isSelected == true }.first?.glassBody.tint != nil)
+            #expect(!repeatRules.bar.isPlain && !repeatRules.lens.isPlain && !repeatRules.lens.isHidden)
+            #expect(repeatButtons.allSatisfy { $0.capsuleGlassBody === repeatRules.bar })
 
-            // Click "Once a Day" repeat glass button.
+            // Click "Once a Day" repeat choice inside the single capsule.
             try await user.click(.view(repeatButtons[1]))
             #expect(await user.waits { repeatButtons[1].item?.isSelected == true })
 
@@ -460,17 +461,17 @@ struct UsingGlassPagesA143Tests {
             let afterHold = try #require(Double(token.input.stringValue))
             #expect(afterHold > startVal + 0.015, "Holding alert up arrow should repeat (start=\(startVal), after=\(afterHold))")
 
-            // Reduce Transparency & Increase Contrast make all glass bodies plain.
+            // Reduce Transparency & Increase Contrast make all glass bodies and lenses plain.
             user.store.setDisplayOptions(reduceTransparency: true, increaseContrast: false, showBorders: false, reduceMotion: true)
             await user.settle()
-            #expect(kindButtons.allSatisfy { $0.activeGlassBody.isPlain })
-            #expect(repeatButtons.allSatisfy { $0.glassBody.isPlain })
+            #expect(grid.capsuleBodies.values.allSatisfy(\.isPlain) && grid.lens.isPlain)
+            #expect(repeatRules.bar.isPlain && repeatRules.lens.isPlain)
             #expect(token.stepper.glassBody.isPlain)
 
             user.store.setDisplayOptions(reduceTransparency: false, increaseContrast: true, showBorders: false, reduceMotion: true)
             await user.settle()
-            #expect(kindButtons.allSatisfy { $0.activeGlassBody.isPlain })
-            #expect(repeatButtons.allSatisfy { $0.glassBody.isPlain })
+            #expect(grid.capsuleBodies.values.allSatisfy(\.isPlain) && grid.lens.isPlain)
+            #expect(repeatRules.bar.isPlain && repeatRules.lens.isPlain)
             #expect(token.stepper.glassBody.isPlain)
 
             user.store.setDisplayOptions(reduceTransparency: false, increaseContrast: false, showBorders: false, reduceMotion: true)
@@ -596,28 +597,33 @@ struct UsingGlassPagesA143Tests {
             bg.onDraw = { rect in theme.background.setFill(); rect.fill() }
             showWin.contentView = bg
 
-            let orderType = OrderTypePopUpTriggerView(theme: theme)
-            orderType.show(title: "Limit", accessibilityLabel: "Order type", isEnabled: true, help: "")
-            orderType.frame = CGRect(x: 20, y: 20, width: 160, height: 20)
+            let orderType = KeelPopUpButton(
+                options: [KeelMenuChoiceOption(id: "limit", title: "Limit")],
+                selectedId: "limit",
+                size: .medium,
+                accessibilityLabel: "Order type",
+                theme: theme
+            )
+            orderType.frame = CGRect(x: 20, y: 18, width: 160, height: 26)
 
             let orderStepper = OrderStepCapsuleView(theme: theme)
-            orderStepper.frame = CGRect(x: 196, y: 20, width: 42, height: 20)
+            orderStepper.frame = CGRect(x: 196, y: 18, width: 48, height: 26)
 
             let orderStepperOff = OrderStepCapsuleView(theme: theme)
             orderStepperOff.isEnabled = false
-            orderStepperOff.frame = CGRect(x: 252, y: 20, width: 42, height: 20)
+            orderStepperOff.frame = CGRect(x: 256, y: 18, width: 48, height: 26)
 
             let alertArrows = AlertNumberStepper(theme: theme)
-            alertArrows.frame = CGRect(x: 310, y: 18, width: 20, height: 24)
+            alertArrows.frame = CGRect(x: 316, y: 18, width: 20, height: 26)
 
             let newsBtn = PageLinkView(title: "Mark Unread", theme: theme)
-            newsBtn.frame = CGRect(origin: CGPoint(x: 348, y: 20), size: newsBtn.intrinsicContentSize)
+            newsBtn.frame = CGRect(origin: CGPoint(x: 350, y: 20), size: newsBtn.intrinsicContentSize)
 
             let markChip = HistoryMarkChip(theme: theme)
             markChip.show("Jul 7 \u{2013} Aug 4", help: "Clear")
             markChip.frame = CGRect(origin: CGPoint(x: 470, y: 19), size: markChip.intrinsicContentSize)
 
-            let kindGrid = AlertKindGridView(theme: theme)
+            let kindGrid = AlertKindGridView(theme: theme.onChoiceSurface)
             kindGrid.show([
                 AlertKindRow(id: .price, title: "Price", cells: [
                     [
@@ -640,13 +646,13 @@ struct UsingGlassPagesA143Tests {
             ])
             kindGrid.frame = CGRect(x: 20, y: 58, width: 680, height: 68)
 
-            let repeatOn = AlertRepeatButtonView(theme: theme)
-            repeatOn.item = AlertRepeatButton(id: .onlyOnce, title: "Only Once", countText: "Would have sounded 2 times", isSelected: true, hint: "", keyDigit: 1)
-            repeatOn.frame = CGRect(x: 20, y: 136, width: 210, height: 40)
-
-            let repeatOff = AlertRepeatButtonView(theme: theme)
-            repeatOff.item = AlertRepeatButton(id: .everyTime, title: "Every Time", countText: "5 min quiet time", isSelected: false, hint: "", keyDigit: 3)
-            repeatOff.frame = CGRect(x: 240, y: 136, width: 210, height: 40)
+            let repeatRules = AlertRepeatRulesView(theme: theme.onChoiceSurface)
+            repeatRules.show([
+                AlertRepeatButton(id: .onlyOnce, title: "Only Once", countText: "2 times", isSelected: true, hint: "", keyDigit: 1),
+                AlertRepeatButton(id: .onceADay, title: "Once a Day", countText: "2 times", isSelected: false, hint: "", keyDigit: 2),
+                AlertRepeatButton(id: .everyTime, title: "Every Time", countText: "5 times", isSelected: false, hint: "", keyDigit: 3)
+            ], caption: "Repeat")
+            repeatRules.frame = CGRect(x: 20, y: 136, width: 440, height: 40)
 
             let expiryStrip = OptionExpiryStripView(
                 strip: OptionExpiryStrip(
@@ -661,7 +667,7 @@ struct UsingGlassPagesA143Tests {
             )
             expiryStrip.frame = CGRect(x: 8, y: 192, width: 420, height: OptionExpiryStripView.stripHeight)
 
-            for sub in [orderType, orderStepper, orderStepperOff, alertArrows, newsBtn, markChip, kindGrid, repeatOn, repeatOff, expiryStrip] as [NSView] {
+            for sub in [orderType, orderStepper, orderStepperOff, alertArrows, newsBtn, markChip, kindGrid, repeatRules, expiryStrip] as [NSView] {
                 bg.addSubview(sub)
             }
             bg.layoutSubtreeIfNeeded()
@@ -701,10 +707,9 @@ struct UsingGlassPagesA143Tests {
             // Switch to Reduce Transparency and verify visible difference between real glass and plain ground.
             let plainTheme = KeelTheme(reduceTransparency: true)
             for sub in bg.subviews { (sub as? any KeelThemeable)?.theme = plainTheme }
-            // Verify both paired capsules and standalone kind buttons inside `kindGrid` switched to plain mode.
-            let allPairsPlain = kindGrid.pairBodies.values.allSatisfy(\.isPlain)
-            #expect(allPairsPlain)
-            #expect(kindGrid.buttonView(.entersRange)?.glassBody.isPlain == true)
+            // Verify all alert kind capsules, lens, and repeat capsule switched to plain mode.
+            #expect(kindGrid.capsuleBodies.values.allSatisfy(\.isPlain) && kindGrid.lens.isPlain)
+            #expect(repeatRules.bar.isPlain && repeatRules.lens.isPlain)
             bg.layoutSubtreeIfNeeded()
             GlassStage.pass(0.2)
             let plainControlsShot = try #require(GlassCamera.photo(bg, scale: 2))
@@ -717,7 +722,7 @@ struct UsingGlassPagesA143Tests {
                 ("newsBtn", newsBtn),
                 ("markChip", markChip),
                 ("kindGrid", kindGrid),
-                ("repeatOff", repeatOff)
+                ("repeatRules", repeatRules)
             ] {
                 let peak = controlsShot.maxDifference(from: plainControlsShot, in: view.frame.insetBy(dx: -4, dy: -4))
                 #expect(peak >= 8.0, "\(mode) \(name) glass vs plain peak diff too small: \(peak)")

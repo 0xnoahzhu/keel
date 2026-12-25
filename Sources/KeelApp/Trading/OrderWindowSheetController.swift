@@ -21,10 +21,11 @@ public final class OrderWindowSheetController: NSViewController {
 
     public var theme: KeelTheme {
         didSet {
-            overlayRootView.theme = theme
-            leftColumnView.theme = theme
-            formView.theme = theme
-            reviewView.theme = theme
+            let sheetTheme = theme.onChoiceSurface
+            overlayRootView.theme = sheetTheme
+            leftColumnView.theme = sheetTheme
+            formView.theme = sheetTheme
+            reviewView.theme = sheetTheme
             typeMenuView.theme = theme
             conditionsPopover.theme = theme
             goodTillDatePopover.theme = theme
@@ -53,9 +54,10 @@ public final class OrderWindowSheetController: NSViewController {
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
         self.theme = theme
-        self.leftColumnView = OrderLeftChartAndBookView(theme: theme)
-        self.formView = OrderFormView(theme: theme)
-        self.reviewView = OrderReviewView(theme: theme)
+        let sheetTheme = theme.onChoiceSurface
+        self.leftColumnView = OrderLeftChartAndBookView(theme: sheetTheme)
+        self.formView = OrderFormView(theme: sheetTheme)
+        self.reviewView = OrderReviewView(theme: sheetTheme)
         self.typeMenuView = OrderTypeMenuView(theme: theme)
         self.conditionsPopover = OrderConditionsPopover(localizer: store.localizer, theme: theme)
         self.goodTillDatePopover = OrderGoodTillDatePopover(theme: theme)
@@ -67,7 +69,7 @@ public final class OrderWindowSheetController: NSViewController {
             typeMenuView: typeMenuView,
             conditionsPopover: conditionsPopover,
             goodTillDatePopover: goodTillDatePopover,
-            theme: theme
+            theme: sheetTheme
         )
         super.init(nibName: nil, bundle: nil)
 
@@ -810,7 +812,7 @@ public final class OrderWindowSheetController: NSViewController {
 // MARK: - Full-Window Scrim + Centered `1040 × 680` Opaque Card (`Q-Peek.src.html` `.sheet.tw`)
 
 @MainActor
-private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, NumberFormKeys {
+private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, KeelChoiceSurface, NumberFormKeys {
     let cardSize: CGSize
     let leftColumnView: OrderLeftChartAndBookView
     let formView: OrderFormView
@@ -1097,7 +1099,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
 
         let card = sheetCardFrame
         let nextImpactLayout = ImpactLayout(
-            cells: showsImpactRow ? impactCells : [], width: max(0, card.width - 40 - Self.impactTitleWidth)
+            cells: showsImpactRow ? impactCells : [], width: max(0, card.width - 40 - resolvedImpactTitleWidth)
         )
         let nextLayoutKey = TicketLayoutKey(
             size: bounds.size,
@@ -1295,10 +1297,18 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
 
     // MARK: - Layout & Event Interception
 
-    private static let impactTitleWidth: CGFloat = 62
+    private static let impactTitleMinWidth: CGFloat = 62
     private static let footerHeight: CGFloat = 112
     private static let headerHeight: CGFloat = KeelPanelCloseButton.headHeight
     private var impactLayout = ImpactLayout(cells: [], width: 0)
+    /// Width reserved for the `"If it fills"` / `"Change"` caption on the left of the footer.
+    private var resolvedImpactTitleWidth: CGFloat {
+        let measured = KeelTypography.measureSingleLine(
+            impactTitle,
+            font: KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
+        ).width.rounded(.up)
+        return max(Self.impactTitleMinWidth, measured + 12)
+    }
     /// A review without figures of what comes after the fill has the buttons only: the room goes to its table (`PRF-strategies-10`, A122).
     private var footHeight: CGFloat { isReviewMode && !showsImpactRow ? 56 : Self.footerHeight + impactLayout.extraHeight }
 
@@ -1392,7 +1402,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         let card = sheetCardFrame
         let headerH = Self.headerHeight
         impactLayout = ImpactLayout(
-            cells: showsImpactRow ? impactCells : [], width: max(0, card.width - 40 - Self.impactTitleWidth)
+            cells: showsImpactRow ? impactCells : [], width: max(0, card.width - 40 - resolvedImpactTitleWidth)
         )
         let footerH = footHeight
         let bodyY = card.minY + headerH
@@ -1500,7 +1510,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         headTips = []
 
         // Trailing `PAPER` / `LIVE` tag + `Account DU0000000`
-        let acctFont = KeelTypography.font(.body, emphasized: false, tabularDigits: true)
+        let acctFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
         let acctW = KeelTypography.measureSingleLine(accountText, font: acctFont).width
         let modeModel = KeelTagModel(text: modeTagText, tone: isLiveAccount ? .danger : isDemoAccount ? .neutral : .warning, isCompact: false)
         let modeSize = KeelTagView.measuredSize(for: modeModel)
@@ -1530,8 +1540,78 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         case .neutral: titleColor = theme.text
         }
 
+        let lastWordFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false)
+        let lastFigFont = KeelTypography.figures(ofSize: 15, weight: .semibold)
+        let chgWordFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
+        let chgFigFont = KeelTypography.figures(ofSize: 13, weight: .regular)
+        let baLabelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
+        let baValFont = KeelTypography.figures(ofSize: 13, weight: .regular)
+
+        func splitWordPrefixAndFigure(_ text: String) -> (wordPrefix: String?, figure: String) {
+            guard let space = text.firstIndex(of: " ") else {
+                let hasDigit = text.contains(where: \.isNumber)
+                return hasDigit ? (nil, text) : (text, "")
+            }
+            let head = String(text[..<space])
+            let tail = String(text[text.index(after: space)...])
+            if head.contains(where: \.isLetter), !head.contains(where: \.isNumber), tail.contains(where: \.isNumber) {
+                return (head, tail)
+            }
+            let hasDigit = text.contains(where: \.isNumber)
+            return hasDigit ? (nil, text) : (text, "")
+        }
+
+        func measureMixed(_ text: String, wordFont: NSFont, figFont: NSFont) -> CGFloat {
+            guard !text.isEmpty else { return 0 }
+            let split = splitWordPrefixAndFigure(text)
+            var w: CGFloat = 0
+            if let prefix = split.wordPrefix, !prefix.isEmpty {
+                w += KeelTypography.measureSingleLine(prefix, font: wordFont).width
+                if !split.figure.isEmpty { w += 4 }
+            }
+            if !split.figure.isEmpty {
+                w += KeelTypography.measureSingleLine(split.figure, font: figFont).width
+            }
+            return ceil(w)
+        }
+
+        func drawMixed(_ text: String, at startX: CGFloat, in rect: CGRect, wordFont: NSFont, figFont: NSFont, color: NSColor) -> CGFloat {
+            let split = splitWordPrefixAndFigure(text)
+            var x = startX
+            if let prefix = split.wordPrefix, !prefix.isEmpty {
+                let pw = KeelTypography.measureSingleLine(prefix, font: wordFont).width
+                KeelTypography.drawSingleLine(
+                    prefix,
+                    in: CGRect(x: x, y: rect.minY, width: pw + 2, height: rect.height),
+                    font: wordFont,
+                    color: color,
+                    alignment: .left
+                )
+                x += pw + (split.figure.isEmpty ? 0 : 4)
+            }
+            if !split.figure.isEmpty {
+                let fw = KeelTypography.measureSingleLine(split.figure, font: figFont).width
+                KeelTypography.drawSingleLine(
+                    split.figure,
+                    in: CGRect(x: x, y: rect.minY, width: fw + 2, height: rect.height),
+                    font: figFont,
+                    color: color,
+                    alignment: .left
+                )
+                x += fw
+            }
+            return x - startX
+        }
+
+        let lastW = measureMixed(lastPriceText, wordFont: lastWordFont, figFont: lastFigFont)
+        let chgW = measureMixed(changeOrSpotText, wordFont: chgWordFont, figFont: chgFigFont)
+        let baLblW = KeelTypography.measureSingleLine(bidTimesAskLabel, font: baLabelFont).width
+        let baValW = KeelTypography.measureSingleLine(bidAskValueText, font: baValFont).width
+        let minQuoteW = 12 + lastW + (chgW > 0 ? 8 + chgW : 0)
+
         var cursorX = headerTitleLeadingX
-        let titleW = min(380, KeelTypography.measureSingleLine(headerTitle, font: titleFont).width)
+        let measuredTitleW = KeelTypography.measureSingleLine(headerTitle, font: titleFont).width
+        let titleW = min(max(80, maxLeadX - cursorX - minQuoteW - 12), min(420, measuredTitleW))
         KeelTypography.drawSingleLine(
             headerTitle,
             in: CGRect(x: cursorX, y: rect.minY, width: titleW + 2, height: rect.height),
@@ -1541,18 +1621,18 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         )
         cursorX += titleW + 10
 
-        if !headerSubtitle.isEmpty && cursorX < maxLeadX - 180 {
-            let subFont = KeelTypography.font(.body, emphasized: false, tabularDigits: true)
-            let subW = min(max(40, maxLeadX - cursorX - 240), KeelTypography.measureSingleLine(headerSubtitle, font: subFont).width)
+        let subFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
+        let measuredSubW = KeelTypography.measureSingleLine(headerSubtitle, font: subFont).width
+        if !headerSubtitle.isEmpty, cursorX + measuredSubW + 10 + minQuoteW <= maxLeadX {
             KeelTypography.drawSingleLine(
                 headerSubtitle,
-                in: CGRect(x: cursorX, y: rect.minY, width: subW + 2, height: rect.height),
+                in: CGRect(x: cursorX, y: rect.minY, width: measuredSubW + 2, height: rect.height),
                 font: subFont,
                 color: theme.muted,
                 alignment: .left
             )
-            headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: subW, height: 20), headerSubtitle))
-            cursorX += subW + 10
+            headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: measuredSubW, height: 20), headerSubtitle))
+            cursorX += measuredSubW + 10
         }
 
         // The quotes stand behind a line.
@@ -1560,41 +1640,23 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
         CGRect(x: cursorX, y: rect.midY - 10, width: 0.5, height: 20).fill()
         cursorX += 12
 
-        let lastFont = KeelTypography.systemFont(ofSize: 15, weight: .semibold, tabularDigits: true)
-        let lastW = KeelTypography.measureSingleLine(lastPriceText, font: lastFont).width
-        KeelTypography.drawSingleLine(
-            lastPriceText,
-            in: CGRect(x: cursorX, y: rect.minY, width: lastW + 2, height: rect.height),
-            font: lastFont,
-            color: theme.text,
-            alignment: .left
-        )
-        headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: lastW, height: 20), lastHelp))
-        cursorX += lastW + 8
+        if cursorX + lastW <= maxLeadX {
+            let drawnW = drawMixed(lastPriceText, at: cursorX, in: rect, wordFont: lastWordFont, figFont: lastFigFont, color: theme.text)
+            headTips.append((CGRect(x: cursorX, y: rect.midY - 10, width: drawnW, height: 20), lastHelp))
+            cursorX += drawnW + 8
+        }
 
-        if !changeOrSpotText.isEmpty && cursorX < maxLeadX - 40 {
-            let chgFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        if !changeOrSpotText.isEmpty, cursorX + chgW <= maxLeadX {
             let chgColor: NSColor
             switch changeTone {
             case .up: chgColor = theme.rise
             case .down: chgColor = theme.fall
             case .neutral: chgColor = theme.muted
             }
-            let chgW = KeelTypography.measureSingleLine(changeOrSpotText, font: chgFont).width
-            KeelTypography.drawSingleLine(
-                changeOrSpotText,
-                in: CGRect(x: cursorX, y: rect.minY, width: chgW + 2, height: rect.height),
-                font: chgFont,
-                color: chgColor,
-                alignment: .left
-            )
-            cursorX += chgW + 8
+            let drawnW = drawMixed(changeOrSpotText, at: cursorX, in: rect, wordFont: chgWordFont, figFont: chgFigFont, color: chgColor)
+            cursorX += drawnW + 8
         }
 
-        let baLabelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
-        let baValFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-        let baLblW = KeelTypography.measureSingleLine(bidTimesAskLabel, font: baLabelFont).width
-        let baValW = KeelTypography.measureSingleLine(bidAskValueText, font: baValFont).width
         if cursorX + baLblW + 8 + baValW <= maxLeadX {
             KeelTypography.drawSingleLine(
                 bidTimesAskLabel,
@@ -1654,12 +1716,12 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
 
         // 1. Upper `56 pt`: `"If it fills"` / `"Change"` impact strip
         guard showsImpactRow else { return }
-        let impY = rect.minY + 11
-        let capW = Self.impactTitleWidth
+        let impY = rect.minY + 8
+        let capW = resolvedImpactTitleWidth
         let capX = rect.minX + padX
         KeelTypography.drawSingleLine(
             impactTitle,
-            in: CGRect(x: capX, y: impactCells.isEmpty ? impY + 11 : impY, width: capW, height: 15),
+            in: CGRect(x: capX, y: impactCells.isEmpty ? impY + 13 : impY, width: capW, height: 14),
             font: KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false),
             color: theme.muted,
             alignment: .left
@@ -1675,9 +1737,9 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
                 let colW = column.width
                 let cx = cellsStartX + column.x
                 theme.separator.setFill()
-                CGRect(x: cx, y: impY, width: 0.5, height: 45 + impactLayout.extraHeight).fill()
+                CGRect(x: cx, y: impY, width: 0.5, height: 46 + impactLayout.extraHeight).fill()
 
-                let inner = CGRect(x: cx + 9, y: impY, width: max(0, colW - 18), height: 45)
+                let inner = CGRect(x: cx + 8, y: impY, width: max(0, colW - 14), height: 46 + impactLayout.extraHeight)
                 let valColor: NSColor
                 switch cell.tone {
                 case .up: valColor = theme.rise
@@ -1693,17 +1755,17 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
                     draw(line, y: CGFloat(row) * ImpactLayout.lineHeight, height: 14, font: small, color: theme.muted)
                 }
                 let valueY = 14 + impactLayout.extraTitleHeight
-                draw(cell.value, y: valueY, height: 17, font: ImpactLayout.valueFont, color: valColor)
+                draw(cell.value, y: valueY, height: 18, font: ImpactLayout.valueFont, color: valColor)
                 for (row, line) in column.detail.enumerated() {
-                    draw(line, y: valueY + 17 + CGFloat(row) * ImpactLayout.lineHeight, height: 13, font: small, color: theme.muted)
+                    draw(line, y: valueY + 18 + CGFloat(row) * ImpactLayout.lineHeight, height: 14, font: small, color: theme.muted)
                 }
             }
         } else {
             let changes = impactChanges.map { "\($0.label) \($0.before) \u{2192} \($0.after)" }.joined(separator: " \u{00B7} ")
             KeelTypography.drawSingleLine(
                 changes.isEmpty ? impactEmptyText : changes,
-                in: CGRect(x: cellsStartX, y: impY + 11, width: cellsTotalW, height: 16),
-                font: KeelTypography.systemFont(ofSize: 12, tabularDigits: true),
+                in: CGRect(x: cellsStartX, y: impY + 13, width: cellsTotalW, height: 16),
+                font: KeelTypography.systemFont(ofSize: 12, tabularDigits: false),
                 color: theme.muted,
                 alignment: .left
             )
@@ -1730,17 +1792,20 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, N
                 alignment: .right,
                 lineBreakMode: .byWordWrapping
             )
-            let measured = (footerSentenceText as NSString).boundingRect(
-                with: CGSize(width: sentW, height: 36),
+            let needed = (footerSentenceText as NSString).boundingRect(
+                with: CGSize(width: sentW, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
                 attributes: attrs
-            )
-            let drawH = min(36, max(16, ceil(measured.height)))
+            ).size
+            let drawH = min(48, max(16, ceil(needed.height)))
             let sentRect = CGRect(
                 x: leftEdge,
                 y: actionsY + (56 - drawH) * 0.5,
                 width: sentW,
                 height: drawH
+            )
+            DrawnTextRecorder.note(
+                DrawnText(text: footerSentenceText, availableSize: sentRect.size, neededSize: needed, isWrapped: true)
             )
             (KeelTypography.withoutHidden(footerSentenceText) as NSString).draw(
                 with: sentRect,
@@ -1851,10 +1916,10 @@ struct ImpactLayout {
         var detail: [String] = []
     }
 
-    static let lineHeight: CGFloat = 13
-    static var smallFont: NSFont { KeelTypography.font(.subheadline, emphasized: false, tabularDigits: true) }
-    static var valueFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true) }
-    private static let padding: CGFloat = 18
+    static let lineHeight: CGFloat = 14
+    static var smallFont: NSFont { KeelTypography.font(.subheadline, emphasized: false, tabularDigits: false) }
+    static var valueFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .semibold) }
+    private static let padding: CGFloat = 14
 
     private(set) var columns: [Column] = []
     private(set) var extraTitleHeight: CGFloat = 0

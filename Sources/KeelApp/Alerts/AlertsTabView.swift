@@ -38,7 +38,7 @@ final class AlertsTabView: AlertsSurfaceView {
         statusLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .mutedOnGlass, wraps: true, theme: theme)
         alertsTitle = AlertsTextView(size: 11, lineHeight: 14, weight: .semibold, ink: .mutedOnGlass, theme: theme)
         alertsBadge = KeelBadgeView(style: .neutralCount(""), theme: theme)
-        symbolChip = KeelChip(title: "", isSelected: true, theme: theme)
+        symbolChip = KeelChip(title: "", isSelected: false, theme: theme)
         addButton = KeelButton(title: "", role: .standard, size: .small, theme: theme)
         addButton.titleSize = 12
         alertsEmptyLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .mutedOnGlass, wraps: true, theme: theme)
@@ -426,7 +426,7 @@ final class AlertListRowView: AlertsTabRowView {
 
     override init(theme: KeelTheme) {
         sentenceLabel = AlertsTextView(size: 13, lineHeight: 16, ink: .onGlass, wraps: true, theme: theme)
-        noteLabel = AlertsTextView(size: 12, lineHeight: 15, ink: .onGlass, theme: theme)
+        noteLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .onGlass, wraps: true, theme: theme)
         noteLabel.strength = 0.85
         stateLabel = AlertsTextView(size: 11, lineHeight: 14, ink: .mutedOnGlass, wraps: true, theme: theme)
         editButton = KeelIconButton(symbolName: KeelDrawing.pencilSymbolName, accessibilityTitle: "", sizeStyle: .compact20, theme: theme)
@@ -534,7 +534,8 @@ final class AlertListRowView: AlertsTabRowView {
         let textWidth = max(40, width - 6 - controlsWidth - Self.textEdge)
 
         let sentenceHeight = sentenceLabel.height(forWidth: textWidth)
-        let noteHeight: CGFloat = noteLabel.text.isEmpty ? 0 : 15 + 2
+        let noteBodyHeight = noteLabel.text.isEmpty ? 0 : noteLabel.height(forWidth: textWidth)
+        let noteHeight: CGFloat = noteBodyHeight == 0 ? 0 : noteBodyHeight + 2
         let stateHeight = stateLabel.height(forWidth: textWidth)
         let levelRowHeight = KeelControlSize.small.height
         let extraHeight: CGFloat = isMovingLevel ? 6 + levelRowHeight + 4 : (afterSoundButtons.isEmpty ? 0 : 4 + KeelMetrics.controlHeightMini)
@@ -544,15 +545,17 @@ final class AlertListRowView: AlertsTabRowView {
         var top = ((height - textHeight) * 0.5).rounded()
         place(sentenceLabel, CGRect(x: Self.textEdge, y: top, width: textWidth, height: sentenceHeight))
         top += sentenceHeight + 2
-        place(noteLabel, CGRect(x: Self.textEdge, y: top, width: textWidth, height: max(0, noteHeight - 2)))
+        place(noteLabel, CGRect(x: Self.textEdge, y: top, width: textWidth, height: noteBodyHeight))
         top += noteHeight
         place(stateLabel, CGRect(x: Self.textEdge, y: top, width: textWidth, height: stateHeight))
         top += stateHeight
 
         var x = Self.textEdge
         if isMovingLevel {
+            let levelFont = KeelTypography.figures(ofSize: KeelControlSize.small.fontSize)
+            let fieldWidth = max(108, ceil(KeelTypography.measureSingleLine(levelField.text, font: levelFont).width) + 28)
             for (view, viewWidth) in [
-                (levelField as NSView, CGFloat(108)),
+                (levelField as NSView, fieldWidth),
                 (saveLevelButton as NSView, saveLevelButton.intrinsicContentSize.width),
                 (cancelLevelButton as NSView, cancelLevelButton.intrinsicContentSize.width)
             ] {
@@ -589,7 +592,7 @@ final class AlertListRowView: AlertsTabRowView {
         let isRed = row?.freeLine != nil
         KeelDrawing.fillRoundedRect(circle, radius: Self.bellSize * 0.5, color: isRed ? theme.dangerSoft : theme.warningFill.withAlphaComponent(0.16))
         KeelDrawing.drawSymbol(
-            named: "bell", in: circle.insetBy(dx: 5.5, dy: 5.5), pointSize: 10, color: isRed ? theme.dangerFill : theme.warningFill
+            named: "bell", in: circle.insetBy(dx: 5, dy: 5), pointSize: 11.5, color: isRed ? theme.dangerFill : theme.warningFill
         )
     }
 }

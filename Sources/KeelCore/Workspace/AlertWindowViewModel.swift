@@ -334,14 +334,14 @@ public struct AlertTexts: Sendable, Hashable {
 
 // MARK: - New Alert Window
 
-/// State and presentation of the New Alert and Edit Alert window, 1180 × 744 (`ALERTS2.md`, `alertwin.js`).
+/// State and presentation of the New Alert and Edit Alert window, 1180 × 636 (`ALERTS2.md`, `alertwin.js`).
 ///
 /// The window asks one question, `Alert me when`, answers it with one sentence whose numbers are edited in place, and
 /// shows on the left when that alert would have sounded on the last five trading days.
 @MainActor
 public final class AlertWindowViewModel {
     public static let width: Double = 1_180
-    public static let height: Double = 744
+    public static let height: Double = 636
     static let chartBox = ChartBox(width: 484, height: 348)
     static let paneBox = ChartBox(width: 484, height: 74)
     static let axisWidth: Double = 60

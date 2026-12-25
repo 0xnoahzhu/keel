@@ -11,10 +11,11 @@ import KeelUI
 final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
     /// The candles are 424 wide like the design's; the price axis reaches a little into the column's margin.
     static let width: CGFloat = 484
-    private static let mainHeight: CGFloat = 348
+    /// One total height across all kinds: with an indicator sub-pane (84 pt + 4 pt gap) the candles give up 88 pt (`A154`).
+    private static let totalHeight: CGFloat = 416
     private static let timeAxisHeight: CGFloat = 20
     private static let paneGap: CGFloat = 4
-    private static let paneHeight: CGFloat = 92
+    private static let paneHeight: CGFloat = 84
     private static let levelLineId = "alert-level"
 
     let canvas: ChartCanvasView
@@ -32,6 +33,8 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
         self.theme = theme
         self.canvas = ChartCanvasView(style: .alert, theme: theme)
         super.init(frame: .zero)
+        clipsToBounds = false
+        canvas.clipsToBounds = false
         addSubview(canvas)
     }
 
@@ -48,7 +51,7 @@ final class AlertPreviewChartView: NSView, KeelThemeable, NSViewToolTipOwner {
     }
 
     static func height(hasPane: Bool) -> CGFloat {
-        mainHeight + timeAxisHeight + (hasPane ? paneGap + paneHeight : 0)
+        totalHeight
     }
 
     /// The language of the dates below the chart.

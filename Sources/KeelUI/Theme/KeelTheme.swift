@@ -55,6 +55,17 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         return theme
     }
 
+    /// What stands inside a window card, sheet, Settings group, or preview panel: in light mode, capsules with several
+    /// choices get `choiceGround` (`rgba(30, 46, 74, 0.095)`) so the white lens stands out.
+    public private(set) var isOnChoiceSurface = false
+
+    /// The same look for controls standing inside a sheet, window card, Settings group, or preview panel.
+    public var onChoiceSurface: KeelTheme {
+        var theme = self
+        theme.isOnChoiceSurface = true
+        return theme
+    }
+
     public init(
         riseAndFallSwapped: Bool = false,
         glassLevel: LiquidGlassLevel = .default,
@@ -746,6 +757,29 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0), light: srgb(0x00, 0x00, 0x00, alpha: 0.06))
     }
 
+    /// Ground of a capsule with several choices (`KeelTabBar`, `KeelSegmentedControl`, alert choices).
+    /// Inside windows, sheets, popovers, Settings groups, and the preview in light mode (without Reduce Transparency
+    /// or Increase Contrast), returns `rgba(30, 46, 74, 0.095)` so the white lens stands out clearly; page bars,
+    /// dark mode, Reduce Transparency, and Increase Contrast keep `glassBar`.
+    public var choiceGround: NSColor {
+        guard (isOnGlass || isOnChoiceSurface), !isGlassPlain else { return glassBar }
+        return dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0),
+            light: srgb(30, 46, 74, alpha: 0.095)
+        )
+    }
+
+    /// Plain ground for a multi-choice capsule when rendered offscreen or in Reduce Transparency / Increase Contrast:
+    /// uses `choiceGround` in light mode and `glassWell` (`white 0.10`) in dark mode so nothing doubles up when plain.
+    public var plainChoiceGround: NSColor {
+        dynamicColor(
+            dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.1),
+            light: (isOnGlass || isOnChoiceSurface) && !isGlassPlain
+                ? srgb(30, 46, 74, alpha: 0.095)
+                : srgb(0x00, 0x00, 0x00, alpha: 0.06)
+        )
+    }
+
     /// The chosen place of a row of tabs where the lens is not glass.
     public var glassPlainLens: NSColor {
         dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0.16), light: srgb(0x00, 0x00, 0x00, alpha: 0.13))
@@ -955,6 +989,10 @@ public protocol KeelThemeable: AnyObject {
 @MainActor
 protocol KeelGlassGround: NSView {}
 
+/// A sheet, window card, Settings group, or preview panel where one-of-several choice capsules use `KeelTheme.choiceGround`.
+@MainActor
+public protocol KeelChoiceSurface: NSView {}
+
 extension NSView {
     /// Recursively applies `theme` across a view subtree.
     @MainActor
@@ -963,7 +1001,8 @@ extension NSView {
             themeable.theme = theme
         }
         needsDisplay = true
-        let inside = self is any KeelGlassGround ? theme.onGlass : theme
+        var inside = self is any KeelGlassGround ? theme.onGlass : theme
+        if self is any KeelChoiceSurface { inside = inside.onChoiceSurface }
         for child in subviews {
             child.applyKeelTheme(inside)
         }

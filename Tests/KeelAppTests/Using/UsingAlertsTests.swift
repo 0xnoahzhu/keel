@@ -569,7 +569,7 @@ struct UsingAlertsTests {
         try await AppUser.opensKeel { user in
             await user.press("a", [.command, .option])
             #expect(await user.nowSees("New Alert"))
-            try await user.click(.at(273, 104))
+            try await user.click(.view(user.controller.alertWindowSheetController.bodyView.subjectButton))
             try await user.click(.row("My Account"))
             for _ in 0..<3 {
                 await user.marketMovesOnce()

@@ -124,12 +124,10 @@ struct OneSizeAndMenloTests {
         #expect(KeelTypography.fits("Portfolio", font: font, width: exact))
         #expect(!KeelTypography.fits("Portfolio", font: font, width: exact - 1))
 
-        // Source-tree scan: files belonging to A153/A154 are explicitly tracked until those steps clear them.
+        // Source-tree scan: files belonging to A153/A155 are explicitly tracked until those steps clear them.
         let pendingForA153AndA154: Set<String> = [
             "Sources/KeelApp/Options/OptionsLook.swift",
-            "Sources/KeelApp/Trade/ChartToolbarView.swift",
-            "Sources/KeelApp/Trading/OrderLeftChartAndBookView.swift",
-            "Sources/KeelApp/Trading/OrderFormView.swift"
+            "Sources/KeelApp/Trade/ChartToolbarView.swift"
         ]
         let repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -185,7 +183,9 @@ struct OneSizeAndMenloTests {
         #expect(KeelMetrics.sidebarDefaultWidth == 296)
         #expect(KeelMetrics.peekPanelWidth == 560)
         #expect(KeelMetrics.peekFloatingHeight == 610)
-        #expect(KeelMetrics.orderWindowSize == CGSize(width: 1040, height: 706))
+        #expect(KeelMetrics.orderWindowSize == CGSize(width: 1060, height: 706))
+        #expect(KeelMetrics.alertWindowSize == CGSize(width: 1180, height: 636))
+        #expect(KeelMetrics.alertDefaultWidth == 300)
 
         // Shared controls take their height from KeelMetrics / KeelControlSize
         for size in KeelControlSize.allCases {

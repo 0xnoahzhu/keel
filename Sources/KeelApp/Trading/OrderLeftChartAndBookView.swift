@@ -16,11 +16,22 @@ import KeelUI
 public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     public static let columnWidth: CGFloat = 440
     public static let chartBlockHeight: CGFloat = 292
-    private static let lowerBlockHeight: CGFloat = 220
+    private static let minChartBlockHeight: CGFloat = 170
+    private static let lowerBlockMinHeight: CGFloat = 220
 
-    /// In a small window the chart gives way first, so that the book or the option quote stays above the footer.
-    private var chartBlockHeight: CGFloat {
-        min(Self.chartBlockHeight, max(170, bounds.height - Self.lowerBlockHeight), bounds.height)
+    private let scrollView = KeelScrollView()
+    private let documentView = OrderLeftDocumentView()
+
+    /// In a small window the chart gives way down to `minChartBlockHeight` so the book stays above the footer; if the
+    /// lower section still needs more room than remains, the whole column scrolls instead of cutting off rows.
+    private func resolvedBlockHeights(forWidth width: CGFloat) -> (chart: CGFloat, lower: CGFloat) {
+        let lowerNeeded = isShowingOptionQuote
+            ? optionQuoteView.preferredHeight(forWidth: width)
+            : orderBookView.preferredHeight(forWidth: width)
+        let targetLower = max(Self.lowerBlockMinHeight, lowerNeeded)
+        let chartH = min(Self.chartBlockHeight, max(Self.minChartBlockHeight, bounds.height - targetLower))
+        let lowerH = max(targetLower, bounds.height - chartH)
+        return (chartH, lowerH)
     }
 
     public let chartCanvasView: ChartCanvasView
@@ -29,6 +40,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
 
     public var theme: KeelTheme {
         didSet {
+            documentView.theme = theme
             chartHeaderView.theme = theme
             chartCanvasView.theme = theme
             intervalButton.theme = theme
@@ -115,11 +127,20 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         self.optionQuoteView = OptionQuoteListView(theme: theme)
         super.init(frame: .zero)
 
-        addSubview(chartHeaderView)
-        addSubview(intervalButton)
-        addSubview(chartCanvasView)
-        addSubview(orderBookView)
-        addSubview(optionQuoteView)
+        documentView.theme = theme
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.documentView = documentView
+        addSubview(scrollView)
+
+        documentView.addSubview(chartHeaderView)
+        documentView.addSubview(intervalButton)
+        documentView.addSubview(chartCanvasView)
+        documentView.addSubview(orderBookView)
+        documentView.addSubview(optionQuoteView)
 
         intervalButton.onAction = { [weak self] in
             self?.cycleChartInterval()
@@ -487,6 +508,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                 note: nil
             )
             orderBookView.configure(
+                contractId: stockContract.id,
                 book: book,
                 sourceNote: book.note.map(store.bookNote),
                 missingBookText: reading.error.map { store.refusalText(for: $0) } ?? (reading.isWaiting ? store.bookWaitingText(of: stockContract) : nil),
@@ -542,6 +564,16 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     public func clickBookRow(isAsk: Bool, row: Int) -> Bool {
         guard !isShowingOptionQuote, lastAllowsBookClick else { return false }
         return orderBookView.triggerRow(isAsk: isAsk, index: row)
+    }
+
+    /// Column x/width geometry currently cached by the SMART Order Book, for tests.
+    var bookColumnsGeometry: BookColumnsGeometry {
+        orderBookView.columnsGeometry
+    }
+
+    /// The SMART Order Book subview, for tests.
+    var bookView: NSView {
+        orderBookView
     }
 
     // MARK: - Candles that Fit
@@ -652,33 +684,43 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         // Nobody says that the pointer left a window that closed under it.
         chartCanvasView.simulateHoverExit()
         chartCanvasView.resetViewport()
+        orderBookView.resetColumnWidths()
     }
 
     override public func layout() {
         super.layout()
         let w = bounds.width
-        let chartBlockH = chartBlockHeight
+        let h = bounds.height
+        let contentW = max(0, w - 0.5)
+        scrollView.frame = CGRect(x: 0, y: 0, width: contentW, height: h)
+        let blocks = resolvedBlockHeights(forWidth: contentW)
+        let chartBlockH = blocks.chart
+        let totalH = max(h, chartBlockH + blocks.lower)
+        documentView.frame = CGRect(x: 0, y: 0, width: contentW, height: totalH)
+        documentView.dividerY = chartBlockH
+        documentView.fillsLowerBookBackground = !isShowingOptionQuote
 
-        let headerFrame = CGRect(x: 8, y: 6, width: max(0, w - 16), height: 46)
+        let headerFrame = CGRect(x: 8, y: 6, width: max(0, contentW - 16), height: 48)
         if chartHeaderView.frame != headerFrame { chartHeaderView.frame = headerFrame }
         let btnSize = intervalButton.intrinsicContentSize
-        let btnX = min(max(8, w - btnSize.width - 8), 16 + chartHeaderView.symbolClusterWidth + 6)
+        let btnX = min(max(8, contentW - btnSize.width - 8), 16 + chartHeaderView.symbolClusterWidth + 6)
         let btnFrame = CGRect(x: btnX, y: 19 - btnSize.height / 2, width: btnSize.width, height: btnSize.height)
         if intervalButton.frame != btnFrame { intervalButton.frame = btnFrame }
 
-        let canvasY: CGFloat = 52
+        let canvasY: CGFloat = 54
         let canvasH = max(0, chartBlockH - canvasY)
-        let canvasFrame = CGRect(x: 8, y: canvasY, width: max(0, w - 16), height: canvasH)
+        let canvasFrame = CGRect(x: 8, y: canvasY, width: max(0, contentW - 16), height: canvasH)
         if chartCanvasView.frame != canvasFrame { chartCanvasView.frame = canvasFrame }
 
         let lowerRect = CGRect(
             x: 0,
             y: chartBlockH,
-            width: w,
-            height: max(0, bounds.height - chartBlockH)
+            width: contentW,
+            height: max(0, totalH - chartBlockH)
         )
         if orderBookView.frame != lowerRect { orderBookView.frame = lowerRect }
         if optionQuoteView.frame != lowerRect { optionQuoteView.frame = lowerRect }
+        documentView.needsDisplay = true
         lastLayoutKey = LeftLayoutKey(
             isOption: isShowingOptionQuote,
             intervalTitle: intervalButton.title,
@@ -693,18 +735,28 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let h = bounds.height
         guard w > 0, h > 0 else { return }
 
-        // Horizontal hairline separating chart (`292 pt`) from Order Book / Option Quote (`220 pt`)
-        let midY = chartBlockHeight
-        // The chart and an option's figures lie on the panel, the book on the page.
-        if !isShowingOptionQuote {
+        // Vertical hairline on the trailing edge separating left column (`440 pt`) from Form / Review
+        theme.separator.setFill()
+        CGRect(x: w - 0.5, y: 0, width: 0.5, height: h).fill()
+    }
+}
+
+@MainActor
+private final class OrderLeftDocumentView: KeelFlippedView, KeelThemeable {
+    var theme: KeelTheme = .default { didSet { needsDisplay = true } }
+    var dividerY: CGFloat = OrderLeftChartAndBookView.chartBlockHeight
+    var fillsLowerBookBackground: Bool = true
+
+    override func draw(_ dirtyRect: NSRect) {
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 0, h > 0 else { return }
+        if fillsLowerBookBackground {
             theme.background.setFill()
-            CGRect(x: 0, y: midY, width: w, height: max(0, h - midY)).fill()
+            CGRect(x: 0, y: dividerY, width: w, height: max(0, h - dividerY)).fill()
         }
         theme.separator.setFill()
-        CGRect(x: 0, y: midY, width: w, height: 0.5).fill()
-
-        // Vertical hairline on the trailing edge separating left column (`440 pt`) from Form / Review (`600 pt`)
-        CGRect(x: w - 0.5, y: 0, width: 0.5, height: h).fill()
+        CGRect(x: 0, y: dividerY, width: w, height: 0.5).fill()
     }
 }
 
@@ -754,9 +806,9 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         self.percentText = percentText
         self.percentTone = percentTone
 
-        let symFont = KeelTypography.systemFont(ofSize: 12, weight: .bold, tabularDigits: false)
-        let pxFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
-        let pctFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let symFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
+        let pxFont = KeelTypography.figures(ofSize: 13, weight: .semibold)
+        let pctFont = KeelTypography.figures(ofSize: 12, weight: .regular)
         var w = KeelTypography.measureSingleLine(symbol, font: symFont).width + 6
         w += KeelTypography.measureSingleLine(lastText, font: pxFont).width
         if !percentText.isEmpty {
@@ -783,9 +835,9 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
 
     override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width
-        let symFont = KeelTypography.systemFont(ofSize: 12, weight: .bold, tabularDigits: false)
-        let pxFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
-        let pctFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
+        let symFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
+        let pxFont = KeelTypography.figures(ofSize: 13, weight: .semibold)
+        let pctFont = KeelTypography.figures(ofSize: 12, weight: .regular)
 
         let pctColor: NSColor
         switch percentTone {
@@ -813,25 +865,43 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         placeTop(percentText, font: pctFont, color: pctColor)
 
         // Row 2: `1:50 PM  O 184.94  H 185.06  L 184.30  C 184.35  −0.59 (−0.32%)  [Latest]`
-        let roFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true)
-        var roX: CGFloat = 10
-        func placeRO(_ text: String, color: NSColor, gap: CGFloat = 7) {
+        let roWordFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+        let roNumFont = KeelTypography.figures(ofSize: 11, weight: .regular)
+        let badgeFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)
+        let badgeWidth = badgeText.map { ceil(KeelTypography.measureSingleLine($0, font: badgeFont).width) + 10 } ?? 0
+        let maxTextEnd = w - badgeWidth - (badgeWidth > 0 ? 6 : 2)
+
+        var roX: CGFloat = 8
+        func placeRO(_ text: String, font: NSFont, color: NSColor, gap: CGFloat = 5) {
             guard !text.isEmpty else { return }
-            let tw = KeelTypography.measureSingleLine(text, font: roFont).width
+            let tw = KeelTypography.measureSingleLine(text, font: font).width
+            guard roX + tw <= maxTextEnd else { return }
             KeelTypography.drawSingleLine(
                 text,
-                in: CGRect(x: roX, y: 26, width: tw + 2, height: 20),
-                font: roFont,
+                in: CGRect(x: roX, y: 26, width: tw + 2, height: 22),
+                font: font,
                 color: color,
                 alignment: .left
             )
             roX = roX + tw + gap
         }
 
-        placeRO(timeText, color: theme.muted)
+        // Measure figures total so huge prices (`12,345.67`) never push OHLC into the badge.
+        let figTotal = figures.reduce(CGFloat(0)) { sum, item in
+            let lw = KeelTypography.measureSingleLine(item.letter, font: roWordFont).width
+            let pw = KeelTypography.measureSingleLine(item.price, font: roNumFont).width
+            return sum + lw + 2 + pw + 5
+        }
+        let timeW = timeText.isEmpty ? 0 : KeelTypography.measureSingleLine(timeText, font: roWordFont).width + 6
+        if roX + timeW + figTotal <= maxTextEnd {
+            placeRO(timeText, font: roWordFont, color: theme.muted, gap: 6)
+        }
         for (letter, price) in figures {
-            placeRO(letter, color: theme.muted, gap: 2)
-            placeRO(price, color: theme.text)
+            let lw = KeelTypography.measureSingleLine(letter, font: roWordFont).width
+            let pw = KeelTypography.measureSingleLine(price, font: roNumFont).width
+            guard roX + lw + 2 + pw <= maxTextEnd else { break }
+            placeRO(letter, font: roWordFont, color: theme.muted, gap: 2)
+            placeRO(price, font: roNumFont, color: theme.text, gap: 5)
         }
 
         let chgColor: NSColor
@@ -841,17 +911,15 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         case .neutral: chgColor = theme.muted
         }
         // In a narrow column the tag keeps its place and the change is shortened, or left out, instead of lying under it.
-        let badgeFont = KeelTypography.systemFont(ofSize: 10, weight: .semibold)
-        let badgeWidth = badgeText.map { KeelTypography.measureSingleLine($0, font: badgeFont).width + 10 } ?? 0
-        let room = w - roX - badgeWidth - 7
+        let room = maxTextEnd - roX
         let short = changeText.components(separatedBy: " (").first ?? changeText
-        if let fitting = [changeText, short].first(where: { KeelTypography.measureSingleLine($0, font: roFont).width <= room }) {
-            placeRO(fitting, color: chgColor)
+        if let fitting = [changeText, short].first(where: { !($0.isEmpty) && KeelTypography.measureSingleLine($0, font: roNumFont).width <= room }) {
+            placeRO(fitting, font: roNumFont, color: chgColor)
         }
 
         if let badgeText, !badgeText.isEmpty {
             let x = min(max(2, w - badgeWidth - 2), roX)
-            let tag = CGRect(x: x, y: 28, width: badgeWidth, height: 16)
+            let tag = CGRect(x: x, y: 28, width: badgeWidth, height: 18)
             KeelDrawing.fillRoundedRect(tag, radius: 4, color: theme.controlFill)
             KeelTypography.drawSingleLine(badgeText, in: tag, font: badgeFont, color: theme.text, alignment: .center)
         }
@@ -859,6 +927,29 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
 }
 
 // MARK: - Mirrored 2-Column SMART Order Book View (`detail.html` `dt-two`)
+
+struct BookColumnSpan: Equatable, Sendable {
+    let x: CGFloat
+    let width: CGFloat
+}
+
+struct BookColumnsGeometry: Equatable, Sendable {
+    let bidVenue: BookColumnSpan
+    let bidSize: BookColumnSpan
+    let bidPrice: BookColumnSpan
+    let askPrice: BookColumnSpan
+    let askSize: BookColumnSpan
+    let askVenue: BookColumnSpan
+
+    static let zero = BookColumnsGeometry(
+        bidVenue: BookColumnSpan(x: 0, width: 0),
+        bidSize: BookColumnSpan(x: 0, width: 0),
+        bidPrice: BookColumnSpan(x: 0, width: 0),
+        askPrice: BookColumnSpan(x: 0, width: 0),
+        askSize: BookColumnSpan(x: 0, width: 0),
+        askVenue: BookColumnSpan(x: 0, width: 0)
+    )
+}
 
 @MainActor
 private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
@@ -871,14 +962,36 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         let tooltip: String
     }
 
+    private struct HalfColumnWidths: Equatable {
+        let venue: CGFloat
+        let size: CGFloat
+        let price: CGFloat
+    }
+
+    private struct ColumnResetKey: Equatable {
+        let contractId: String
+        let decimals: Int
+        let halfWidth: CGFloat
+        let localeIdentifier: String
+        let venueHead: String
+        let sizeHead: String
+        let bidHead: String
+        let askHead: String
+    }
+
     var theme: KeelTheme {
         didSet {
+            guard theme != oldValue else { return }
+            updateColumnLayout(forceSampleRemeasure: true)
             needsDisplay = true
         }
     }
 
     var onPickLevel: ((Double, Bool) -> Void)?
 
+    private var currentContractId: String = ""
+    private var currentDecimals: Int = 2
+    private var currentLocaleIdentifier: String = ""
     private var titleText: String = ""
     private var venueHeadText: String = ""
     private var sizeHeadText: String = ""
@@ -896,6 +1009,14 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
     private var canClickRows: Bool = true
     private var hoveredCell: (isAsk: Bool, index: Int)?
     private var trackingAreaRef: NSTrackingArea?
+
+    private var lastColumnResetKey: ColumnResetKey?
+    private var lockedVenueNeed: CGFloat = 0
+    private var lockedSizeNeed: CGFloat = 0
+    private var lockedPriceNeed: CGFloat = 0
+    private var activeHalfWidths = HalfColumnWidths(venue: 0, size: 0, price: 0)
+    private var cachedHalfWidth: CGFloat = 0
+    private(set) var columnsGeometry: BookColumnsGeometry = .zero
 
     init(theme: KeelTheme) {
         self.theme = theme
@@ -918,7 +1039,33 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    func resetColumnWidths() {
+        lastColumnResetKey = nil
+        lockedVenueNeed = 0
+        lockedSizeNeed = 0
+        lockedPriceNeed = 0
+        activeHalfWidths = HalfColumnWidths(venue: 0, size: 0, price: 0)
+        cachedHalfWidth = 0
+        columnsGeometry = .zero
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let oldHalfW = floor(bounds.width * 0.5)
+        super.setFrameSize(newSize)
+        if floor(bounds.width * 0.5) != oldHalfW {
+            updateColumnLayout()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        if floor(bounds.width * 0.5) != cachedHalfWidth {
+            updateColumnLayout()
+        }
+    }
+
     func configure(
+        contractId: String,
         book: OrderBookSnapshot,
         sourceNote: String?,
         missingBookText: String?,
@@ -935,6 +1082,9 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         canClickRows: Bool,
         localizer: Localizer
     ) {
+        self.currentContractId = contractId
+        self.currentDecimals = dp
+        self.currentLocaleIdentifier = localizer.language.localeIdentifier
         self.titleText = localizer.string("ticket.ui.orderBook")
         self.venueHeadText = localizer.string("ticket.ui.venue")
         self.sizeHeadText = localizer.string("ticket.ui.size")
@@ -965,6 +1115,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
             self.asks = []
             self.spreadText = ""
             self.footerLines = []
+            updateColumnLayout()
             needsDisplay = true
             return
         }
@@ -1044,6 +1195,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
             localizer.string(book.isFullDepthSubscribed ? "tradeDetail.tip.depthSmart" : "tradeDetail.tip.depthSubscription"),
             localizer.format("tradeDetail.tip.depthLimit", String(depthMax))
         ]
+        updateColumnLayout()
         needsDisplay = true
     }
 
@@ -1060,19 +1212,42 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         30 + (warningLineText == nil ? 0 : 17) + 22
     }
 
-    private static let rowHeight: CGFloat = 22
+    private static let rowHeight: CGFloat = 24
     private static let spreadHeight: CGFloat = 24
-    private static let lineHeight: CGFloat = 18
-    private static var footerFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true) }
+    private static let lineHeight: CGFloat = 15
+    private static var footerFont: NSFont { KeelTypography.font(.subheadline, emphasized: false, tabularDigits: false) }
 
-    /// A line that is longer than the book is wide has a second row, as in Trade: IBKR can name many exchanges.
+    /// A line that is longer than the book is wide wraps across lines cleanly without clipping.
+    private func footerHeights(forWidth width: CGFloat) -> [CGFloat] {
+        let innerW = max(60, width - 20)
+        let attrs = KeelTypography.attributes(style: .subheadline, color: theme.muted, lineBreakMode: .byWordWrapping)
+        return footerLines.map { line in
+            let measured = (line as NSString).boundingRect(
+                with: CGSize(width: innerW, height: 200),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: attrs
+            ).height
+            return max(Self.lineHeight, ceil(measured))
+        }
+    }
+
     private var footerHeights: [CGFloat] {
-        footerLines.map { KeelTypography.measureSingleLine($0, font: Self.footerFont).width > bounds.width - 20 ? 34 : Self.lineHeight }
+        footerHeights(forWidth: bounds.width)
+    }
+
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        guard emptyBookText == nil else {
+            return ladderTopY + 36
+        }
+        let rows = max(bids.count, asks.count)
+        let spread = spreadText.isEmpty ? 0 : Self.spreadHeight
+        let footer = footerHeights(forWidth: width).reduce(0, +)
+        return ladderTopY + CGFloat(rows) * Self.rowHeight + spread + 4 + footer + 8
     }
 
     /// The rows that fit above the spread and the lines below it.
     private var shownRowCount: Int {
-        let below = (spreadText.isEmpty ? 0 : Self.spreadHeight) + 2 + footerHeights.reduce(0, +)
+        let below = (spreadText.isEmpty ? 0 : Self.spreadHeight) + 4 + footerHeights.reduce(0, +)
         let fitting = Int((bounds.height - ladderTopY - below) / Self.rowHeight)
         return min(max(bids.count, asks.count), max(1, fitting))
     }
@@ -1221,15 +1396,15 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         let leftRect = CGRect(x: 0, y: cursorY, width: halfW, height: 21)
         let rightRect = CGRect(x: halfW, y: cursorY, width: w - halfW, height: 21)
 
-        let headFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
-        let venueHeadFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold)
+        let headFont = Self.headFont
         drawBidColumns(
             in: leftRect,
             venue: venueHeadText,
             size: sizeHeadText,
             price: bidHeadText,
-            venueFont: venueHeadFont,
-            numFont: headFont,
+            venueFont: headFont,
+            sizeFont: headFont,
+            priceFont: headFont,
             venueColor: theme.muted,
             sizeColor: theme.muted,
             priceColor: theme.muted
@@ -1239,8 +1414,9 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
             price: askHeadText,
             size: sizeHeadText,
             venue: venueHeadText,
-            venueFont: venueHeadFont,
-            numFont: headFont,
+            venueFont: headFont,
+            sizeFont: headFont,
+            priceFont: headFont,
             priceColor: theme.muted,
             sizeColor: theme.muted,
             venueColor: theme.muted
@@ -1252,10 +1428,11 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         CGRect(x: 0, y: cursorY + 0.5, width: w, height: 0.5).fill()
         cursorY += 1
 
-        // 3. Mirrored Bid & Ask rows (`22 pt` each)
+        // 3. Mirrored Bid & Ask rows (`24 pt` each)
         let rowCount = shownRowCount
         let rowH = Self.rowHeight
-        let numFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let sizeFont = Self.sizeFont
+        let priceFont = Self.priceFont
         let venueFont = Self.venueFont
 
         for idx in 0..<rowCount {
@@ -1279,7 +1456,8 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
                     size: b.sizeText,
                     price: b.priceText,
                     venueFont: venueFont,
-                    numFont: numFont,
+                    sizeFont: sizeFont,
+                    priceFont: priceFont,
                     venueColor: theme.muted,
                     sizeColor: theme.text,
                     priceColor: theme.rise
@@ -1302,7 +1480,8 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
                     size: a.sizeText,
                     venue: a.venueText,
                     venueFont: venueFont,
-                    numFont: numFont,
+                    sizeFont: sizeFont,
+                    priceFont: priceFont,
                     priceColor: theme.fall,
                     sizeColor: theme.text,
                     venueColor: theme.muted
@@ -1321,13 +1500,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
             let spreadRect = CGRect(x: 0, y: cursorY, width: w, height: Self.spreadHeight)
             theme.sunk.setFill()
             spreadRect.fill()
-            KeelTypography.drawSingleLine(
-                spreadText,
-                in: spreadRect.insetBy(dx: padX, dy: 0),
-                font: KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true),
-                color: theme.text,
-                alignment: .center
-            )
+            drawSpreadLine(spreadText, in: spreadRect.insetBy(dx: padX, dy: 0))
             cursorY += Self.spreadHeight
         }
 
@@ -1336,7 +1509,7 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         for (line, height) in zip(footerLines, footerHeights) {
             let place = CGRect(x: padX, y: footY, width: w - padX * 2, height: height)
             if height > Self.lineHeight {
-                KeelTypography.drawWrapped(line, in: place, style: .callout, color: theme.muted, alignment: .left)
+                KeelTypography.drawWrapped(line, in: place, style: .subheadline, color: theme.muted, alignment: .left)
             } else {
                 KeelTypography.drawSingleLine(line, in: place, font: Self.footerFont, color: theme.muted, alignment: .left)
             }
@@ -1344,16 +1517,174 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    private func drawSpreadLine(_ text: String, in rect: CGRect) {
+        let wordFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
+        let figFont = KeelTypography.figures(ofSize: 12, weight: .regular)
+        if let firstDigit = text.firstIndex(where: \.isNumber), firstDigit > text.startIndex {
+            let prefix = String(text[..<firstDigit])
+            let figures = String(text[firstDigit...])
+            let pw = KeelTypography.measureSingleLine(prefix, font: wordFont).width
+            let fw = KeelTypography.measureSingleLine(figures, font: figFont).width
+            let startX = max(rect.minX, rect.midX - (pw + fw) * 0.5)
+            KeelTypography.drawSingleLine(prefix, in: CGRect(x: startX, y: rect.minY, width: pw + 1, height: rect.height), font: wordFont, color: theme.text, alignment: .left)
+            KeelTypography.drawSingleLine(figures, in: CGRect(x: startX + pw, y: rect.minY, width: min(fw + 2, max(0, rect.maxX - startX - pw)), height: rect.height), font: figFont, color: theme.text, alignment: .left)
+        } else {
+            KeelTypography.drawSingleLine(text, in: rect, font: wordFont, color: theme.text, alignment: .center)
+        }
+    }
+
+    private static let halfHorizontalPadding: CGFloat = 8
+    private static let columnGap: CGFloat = 5
+    private static var headFont: NSFont { KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false) }
+    private static var sizeFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .semibold) }
+    private static var priceFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .regular) }
     private static var venueFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false) }
 
-    /// The venue, whose name is never cut (`DRCTEDGE`); size and price share the rest of a half, 6 apart.
-    private var venueWidth: CGFloat {
-        let longest = (bids + asks).map(\.venueText).max { $0.count < $1.count } ?? ""
-        return max(56, ceil(KeelTypography.measureSingleLine(longest, font: Self.venueFont).width) + 1)
+    private static func samplePriceText(decimals: Int) -> String {
+        let clamped = max(0, decimals)
+        switch clamped {
+        case 0: return "9,999"
+        case 1: return "999.9"
+        case 2: return "999.99"
+        case 3: return "99.999"
+        default: return "9." + String(repeating: "9", count: clamped)
+        }
+    }
+
+    /// Shares the free width of one half from the required venue, size, and price widths.
+    private static func distributeColumns(
+        venue needVenue: CGFloat,
+        size needSize: CGFloat,
+        price needPrice: CGFloat,
+        available avail: CGFloat
+    ) -> HalfColumnWidths {
+        let sum = needVenue + needSize + needPrice
+        if sum <= avail {
+            let extra = avail - sum
+            let venueW = min(max(needVenue, 48), needVenue + extra * 0.25)
+            let rem = avail - venueW
+            let figExtra = max(0, rem - needSize - needPrice)
+            return HalfColumnWidths(venue: venueW, size: needSize + figExtra * 0.5, price: needPrice + figExtra * 0.5)
+        }
+        // When tight, give figures their width first and trim venue only if unavoidable.
+        let figSum = needSize + needPrice
+        if figSum + 36 <= avail {
+            return HalfColumnWidths(venue: avail - figSum, size: needSize, price: needPrice)
+        }
+        let scale = avail / max(1, sum)
+        return HalfColumnWidths(venue: needVenue * scale, size: needSize * scale, price: needPrice * scale)
+    }
+
+    private static func makeColumnsGeometry(halfWidth: CGFloat, widths: HalfColumnWidths) -> BookColumnsGeometry {
+        let pad = Self.halfHorizontalPadding
+        let gap = Self.columnGap
+        let innerWidth = max(0, halfWidth - pad * 2)
+
+        let bidVenue = BookColumnSpan(x: pad, width: widths.venue)
+        let bidSize = BookColumnSpan(x: pad + widths.venue + gap, width: widths.size)
+        let bidPrice = BookColumnSpan(x: pad + innerWidth - widths.price, width: widths.price)
+
+        let askInnerX = halfWidth + pad
+        let askPrice = BookColumnSpan(x: askInnerX, width: widths.price)
+        let askSize = BookColumnSpan(x: askInnerX + widths.price + gap, width: widths.size)
+        let askVenue = BookColumnSpan(x: askInnerX + innerWidth - widths.venue, width: widths.venue)
+
+        return BookColumnsGeometry(
+            bidVenue: bidVenue,
+            bidSize: bidSize,
+            bidPrice: bidPrice,
+            askPrice: askPrice,
+            askSize: askSize,
+            askVenue: askVenue
+        )
+    }
+
+    /// Computes fixed sample-based column widths once per contract/width/language/theme, growing monotonically only when an
+    /// active row overflows its column so live quotes never jitter the ladder.
+    private func updateColumnLayout(forceSampleRemeasure: Bool = false) {
+        let halfW = floor(bounds.width * 0.5)
+        let innerWidth = max(0, halfW - Self.halfHorizontalPadding * 2)
+        guard halfW > 0, innerWidth > 0 else {
+            cachedHalfWidth = 0
+            lastColumnResetKey = nil
+            columnsGeometry = .zero
+            return
+        }
+
+        let avail = max(0, innerWidth - Self.columnGap * 2)
+        let resetKey = ColumnResetKey(
+            contractId: currentContractId,
+            decimals: currentDecimals,
+            halfWidth: halfW,
+            localeIdentifier: currentLocaleIdentifier,
+            venueHead: venueHeadText,
+            sizeHead: sizeHeadText,
+            bidHead: bidHeadText,
+            askHead: askHeadText
+        )
+        let headFont = Self.headFont
+        let sizeFont = Self.sizeFont
+        let priceFont = Self.priceFont
+        let venueFont = Self.venueFont
+
+        let needsReset = (resetKey != lastColumnResetKey)
+        if needsReset || forceSampleRemeasure {
+            let sampleVenue = max(
+                KeelTypography.measureSingleLine(venueHeadText, font: headFont).width,
+                KeelTypography.measureSingleLine("NASDAQ", font: venueFont).width
+            ).rounded(.up) + 1
+            let sampleSize = max(
+                KeelTypography.measureSingleLine(sizeHeadText, font: headFont).width,
+                KeelTypography.measureSingleLine("99,999", font: sizeFont).width
+            ).rounded(.up) + 1
+            let samplePrice = max(
+                KeelTypography.measureSingleLine(bidHeadText, font: headFont).width,
+                KeelTypography.measureSingleLine(askHeadText, font: headFont).width,
+                KeelTypography.measureSingleLine(Self.samplePriceText(decimals: currentDecimals), font: priceFont).width
+            ).rounded(.up) + 1
+
+            if needsReset {
+                lockedVenueNeed = sampleVenue
+                lockedSizeNeed = sampleSize
+                lockedPriceNeed = samplePrice
+                lastColumnResetKey = resetKey
+            } else {
+                lockedVenueNeed = max(lockedVenueNeed, sampleVenue)
+                lockedSizeNeed = max(lockedSizeNeed, sampleSize)
+                lockedPriceNeed = max(lockedPriceNeed, samplePrice)
+            }
+            activeHalfWidths = Self.distributeColumns(
+                venue: lockedVenueNeed,
+                size: lockedSizeNeed,
+                price: lockedPriceNeed,
+                available: avail
+            )
+        }
+
+        let all = bids + asks
+        if !all.isEmpty {
+            let rowVenue = (all.map { KeelTypography.measureSingleLine($0.venueText, font: venueFont).width }.max() ?? 0).rounded(.up) + 1
+            let rowSize = (all.map { KeelTypography.measureSingleLine($0.sizeText, font: sizeFont).width }.max() ?? 0).rounded(.up) + 1
+            let rowPrice = (all.map { KeelTypography.measureSingleLine($0.priceText, font: priceFont).width }.max() ?? 0).rounded(.up) + 1
+            if rowVenue > activeHalfWidths.venue || rowSize > activeHalfWidths.size || rowPrice > activeHalfWidths.price {
+                lockedVenueNeed = max(lockedVenueNeed, rowVenue)
+                lockedSizeNeed = max(lockedSizeNeed, rowSize)
+                lockedPriceNeed = max(lockedPriceNeed, rowPrice)
+                activeHalfWidths = Self.distributeColumns(
+                    venue: lockedVenueNeed,
+                    size: lockedSizeNeed,
+                    price: lockedPriceNeed,
+                    available: avail
+                )
+            }
+        }
+
+        cachedHalfWidth = halfW
+        columnsGeometry = Self.makeColumnsGeometry(halfWidth: halfW, widths: activeHalfWidths)
     }
 
     private func footerTop(below ladder: CGFloat) -> CGFloat {
-        ladder + 2
+        ladder + 4
     }
 
     private func drawBidColumns(
@@ -1362,34 +1693,32 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         size: String,
         price: String,
         venueFont: NSFont,
-        numFont: NSFont,
+        sizeFont: NSFont,
+        priceFont: NSFont,
         venueColor: NSColor,
         sizeColor: NSColor,
         priceColor: NSColor
     ) {
-        let venueW = venueWidth
-        let inner = rect.insetBy(dx: 10, dy: 0)
-        let priceW = max(0, inner.width - venueW - 12) / 2
-        let sizeW = priceW
+        let cols = columnsGeometry
 
         KeelTypography.drawSingleLine(
             venue,
-            in: CGRect(x: inner.minX, y: inner.minY, width: venueW, height: inner.height),
+            in: CGRect(x: cols.bidVenue.x, y: rect.minY, width: cols.bidVenue.width, height: rect.height),
             font: venueFont,
             color: venueColor,
             alignment: .left
         )
         KeelTypography.drawSingleLine(
             size,
-            in: CGRect(x: inner.minX + venueW + 6, y: inner.minY, width: sizeW, height: inner.height),
-            font: numFont,
+            in: CGRect(x: cols.bidSize.x, y: rect.minY, width: cols.bidSize.width, height: rect.height),
+            font: sizeFont,
             color: sizeColor,
             alignment: .right
         )
         KeelTypography.drawSingleLine(
             price,
-            in: CGRect(x: inner.maxX - priceW, y: inner.minY, width: priceW, height: inner.height),
-            font: numFont,
+            in: CGRect(x: cols.bidPrice.x, y: rect.minY, width: cols.bidPrice.width, height: rect.height),
+            font: priceFont,
             color: priceColor,
             alignment: .right
         )
@@ -1401,33 +1730,31 @@ private final class OrderBookTwoColumnView: KeelFlippedView, KeelThemeable {
         size: String,
         venue: String,
         venueFont: NSFont,
-        numFont: NSFont,
+        sizeFont: NSFont,
+        priceFont: NSFont,
         priceColor: NSColor,
         sizeColor: NSColor,
         venueColor: NSColor
     ) {
-        let venueW = venueWidth
-        let inner = rect.insetBy(dx: 10, dy: 0)
-        let priceW = max(0, inner.width - venueW - 12) / 2
-        let sizeW = priceW
+        let cols = columnsGeometry
 
         KeelTypography.drawSingleLine(
             price,
-            in: CGRect(x: inner.minX, y: inner.minY, width: priceW, height: inner.height),
-            font: numFont,
+            in: CGRect(x: cols.askPrice.x, y: rect.minY, width: cols.askPrice.width, height: rect.height),
+            font: priceFont,
             color: priceColor,
             alignment: .right
         )
         KeelTypography.drawSingleLine(
             size,
-            in: CGRect(x: inner.minX + priceW + 6, y: inner.minY, width: sizeW, height: inner.height),
-            font: numFont,
+            in: CGRect(x: cols.askSize.x, y: rect.minY, width: cols.askSize.width, height: rect.height),
+            font: sizeFont,
             color: sizeColor,
             alignment: .right
         )
         KeelTypography.drawSingleLine(
             venue,
-            in: CGRect(x: inner.maxX - venueW, y: inner.minY, width: venueW, height: inner.height),
+            in: CGRect(x: cols.askVenue.x, y: rect.minY, width: cols.askVenue.width, height: rect.height),
             font: venueFont,
             color: venueColor,
             alignment: .left
@@ -1462,10 +1789,25 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
-    private static let firstRow: CGFloat = 27
-    /// 21, and less in a small window.
-    private var rowPitch: CGFloat {
-        rows.isEmpty ? 21 : max(12, min(21, (bounds.height - Self.firstRow - 20) / CGFloat(rows.count)))
+    private static let firstRow: CGFloat = 30
+    private static let fixedRowPitch: CGFloat = 24
+    private var rowPitch: CGFloat { Self.fixedRowPitch }
+
+    private func footnoteHeight(forWidth width: CGFloat) -> CGFloat {
+        guard !footnoteText.isEmpty else { return 0 }
+        let innerW = max(60, width - 32)
+        let attrs = KeelTypography.attributes(style: .subheadline, color: theme.muted, lineBreakMode: .byWordWrapping)
+        let box = (footnoteText as NSString).boundingRect(
+            with: CGSize(width: innerW, height: 120),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attrs
+        )
+        return max(14, ceil(box.height))
+    }
+
+    func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        let foot = footnoteHeight(forWidth: width)
+        return Self.firstRow + CGFloat(rows.count) * Self.fixedRowPitch + (foot > 0 ? 6 + foot : 0) + 10
     }
 
     override func layout() {
@@ -1507,30 +1849,32 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
 
         KeelTypography.drawSingleLine(
             contractTitle,
-            in: CGRect(x: padX, y: 7, width: innerW, height: 18),
-            font: KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true),
+            in: CGRect(x: padX, y: 7, width: innerW, height: 20),
+            font: KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: false),
             color: theme.text,
             alignment: .left
         )
 
         var y = Self.firstRow
         let labelFont = KeelTypography.font(.body, emphasized: false, tabularDigits: false)
-        let valFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
+        let valFont = KeelTypography.figures(ofSize: 13, weight: .regular)
         let pitch = rowPitch
         let rowH = pitch - 1
 
         for row in rows {
             let r = CGRect(x: padX, y: y, width: innerW, height: rowH)
+            let valW = ceil(KeelTypography.measureSingleLine(row.value, font: valFont).width) + 2
+            let lblW = max(0, innerW - valW - 8)
             KeelTypography.drawSingleLine(
                 row.title,
-                in: r,
+                in: CGRect(x: padX, y: y, width: lblW, height: rowH),
                 font: labelFont,
                 color: theme.muted,
                 alignment: .left
             )
             KeelTypography.drawSingleLine(
                 row.value,
-                in: r,
+                in: CGRect(x: padX + innerW - valW, y: y, width: valW, height: rowH),
                 font: valFont,
                 color: theme.text,
                 alignment: .right
@@ -1543,10 +1887,11 @@ private final class OptionQuoteListView: KeelFlippedView, KeelThemeable {
         }
 
         if !footnoteText.isEmpty {
-            KeelTypography.drawSingleLine(
+            let fh = footnoteHeight(forWidth: w)
+            KeelTypography.drawWrapped(
                 footnoteText,
-                in: CGRect(x: padX, y: y + 3, width: innerW, height: 16),
-                font: KeelTypography.font(.subheadline, emphasized: false, tabularDigits: true),
+                in: CGRect(x: padX, y: y + 5, width: innerW, height: fh),
+                style: .subheadline,
                 color: theme.muted,
                 alignment: .left
             )

@@ -71,8 +71,8 @@ public enum KeelMetrics {
     public static let inspectorDefaultWidth: CGFloat = 270
     public static let peekPanelWidth: CGFloat = 560
     public static let peekFloatingHeight: CGFloat = 610
-    public static let orderWindowSize = CGSize(width: 1040, height: 706)
-    public static let alertWindowSize = CGSize(width: 1180, height: 744)
+    public static let orderWindowSize = CGSize(width: 1060, height: 706)
+    public static let alertWindowSize = CGSize(width: 1180, height: 636)
 
     // Controls
     public static let controlHeightMini: CGFloat = 18
@@ -126,7 +126,7 @@ public enum KeelMetrics {
     public static let popoverArrowHeight: CGFloat = 9
     public static let sheetCornerRadius: CGFloat = 16
     public static let alertCornerRadius: CGFloat = 20
-    public static let alertDefaultWidth: CGFloat = 268
+    public static let alertDefaultWidth: CGFloat = 300
     public static let cardCornerRadius: CGFloat = 10
     public static let tooltipCornerRadius: CGFloat = 5
     public static let tooltipMaxWidth: CGFloat = 300

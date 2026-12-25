@@ -327,8 +327,10 @@ struct UsingWayOfAnOrderA139Tests {
             await user.press("b")
             #expect(await user.nowSees(.kind(OrderFormView.self)))
             try await user.click(.named("GTD", in: OrderFormView.self))
-            // Open the GTD date picker popover
-            try await user.click(.kind(KeelPopUpButton.self, in: OrderFormView.self))
+            // Open the GTD date picker popover (Order type is now also a KeelPopUpButton, so target the GTD date pop-up).
+            let form = user.controller.orderWindowSheetController.formView
+            let gtdPopUp = try #require(user.sight.views(of: KeelPopUpButton.self, in: form).last)
+            try await user.click(.view(gtdPopUp))
             #expect(await user.nowSees(.kind(OrderGoodTillDatePopover.self)))
 
             await user.press(.return)

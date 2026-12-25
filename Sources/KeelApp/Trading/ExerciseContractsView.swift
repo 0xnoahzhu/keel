@@ -24,6 +24,7 @@ final class ExerciseContractsView: KeelFlippedView, KeelThemeable {
     init(theme: KeelTheme) {
         self.theme = theme
         field = KeelTextField(size: .medium, alignment: .right, theme: theme)
+        field.usesFiguresFont = true
         super.init(frame: .zero)
         // Return and Esc are those of the review.
         field.onCommit = { [weak field] _ in field?.passKeyOn() }

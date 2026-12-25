@@ -161,11 +161,11 @@ struct AlertsAndNotificationsTests {
 
     // MARK: New Alert Window
 
-    @Test("The window is 1180 × 744 and shows every kind of its subject, each with its whole title")
+    @Test("The window is 1180 × 636 and shows every kind of its subject, each with its whole title")
     func windowShowsEveryKind() async throws {
         try await withApp { app in
             await app.openAlertWindow("NVDA")
-            #expect(app.sheet.bodyView.frame.size == CGSize(width: 1_180, height: 744))
+            #expect(app.sheet.bodyView.frame.size == CGSize(width: 1_180, height: 636))
             #expect(app.sheet.bodyView.titleLabel.text == "New Alert")
             #expect(app.form.grid.rows.map(\.title) == ["Price", "Today", "Fast Move", "Volume", "Indicators", "Events"])
 
@@ -264,6 +264,7 @@ struct AlertsAndNotificationsTests {
             await app.openAlertWindow("NVDA")
             let column = app.sheet.bodyView.previewColumn
             let height = column.chart.frame.height
+            let mainHeightWithoutPane = column.chart.canvas.currentLayout.mainBox.height
 
             app.form.grid.buttonView(.entersRange)?.press()
             app.show()
@@ -289,7 +290,9 @@ struct AlertsAndNotificationsTests {
             app.form.grid.buttonView(.rsi)?.press()
             app.show()
             #expect(column.chart.series?.pane?.referenceLevels == [70])
-            #expect(column.chart.frame.height > height)
+            #expect(abs(column.chart.frame.height - height) <= 0.5)
+            #expect(column.chart.canvas.currentLayout.subPane != nil)
+            #expect(abs((mainHeightWithoutPane - column.chart.canvas.currentLayout.mainBox.height) - 88.0) <= 1.5)
             #expect(column.legend.frame.maxY <= column.bounds.maxY)
 
             app.form.grid.buttonView(.newHeadline)?.press()

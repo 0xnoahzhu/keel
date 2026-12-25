@@ -79,6 +79,15 @@ public final class KeelGlassLens: NSView, KeelThemeable {
         }
     }
 
+    /// Optional fixed corner radius when the lens sits inside a rounded-square tile (e.g. GTD day picker); `nil` draws a capsule.
+    public var customCornerRadius: CGFloat? {
+        didSet {
+            guard customCornerRadius != oldValue else { return }
+            needsLayout = true
+            updateLook()
+        }
+    }
+
     private let glass = NSGlassEffectView()
     private var rest = KeelDropWay.Place(middle: 0, width: 10)
     private var row: (y: CGFloat, height: CGFloat) = (0, 10)
@@ -116,10 +125,14 @@ public final class KeelGlassLens: NSView, KeelThemeable {
         return gone < KeelDropWay.duration ? way.drop.place(after: gone) : rest
     }
 
+    private var resolvedCornerRadius: CGFloat {
+        min(customCornerRadius ?? (bounds.height / 2), min(bounds.width, bounds.height) / 2)
+    }
+
     override public func layout() {
         super.layout()
         if (glass.superview === self) == isPlain { updateLook() }
-        let r = bounds.height / 2
+        let r = resolvedCornerRadius
         if glass.superview === self {
             if glass.frame != bounds { glass.frame = bounds }
             if glass.cornerRadius != r { glass.cornerRadius = r }
@@ -198,24 +211,24 @@ public final class KeelGlassLens: NSView, KeelThemeable {
         carried.forEach { $0.transform = CATransform3DIdentity }
         if frame != box { frame = box }
         companions.forEach { if $0.frame != box { $0.frame = box } }
+        let r = resolvedCornerRadius
         if glass.superview === self {
             if glass.frame != bounds { glass.frame = bounds }
-            let r = bounds.height / 2
             if glass.cornerRadius != r { glass.cornerRadius = r }
         }
-        let r = bounds.height / 2
         if layer?.cornerRadius != r { layer?.cornerRadius = r }
         CATransaction.commit()
     }
 
     private func updateLook() {
         let plain = isPlain
+        let r = resolvedCornerRadius
         // Hidden is not enough: `cacheDisplay` draws hidden glass too, as a black or white shape.
         if plain {
             glass.removeFromSuperview()
         } else if glass.superview !== self {
             glass.frame = bounds
-            glass.cornerRadius = bounds.height / 2
+            glass.cornerRadius = r
             addSubview(glass)
         }
         effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -239,7 +252,7 @@ public final class KeelGlassLens: NSView, KeelThemeable {
                 layer?.borderColor = nil
             }
         }
-        layer?.cornerRadius = bounds.height / 2
+        layer?.cornerRadius = r
     }
 
     /// Turns the box at rest into the box of this place, around the middle of the lens.

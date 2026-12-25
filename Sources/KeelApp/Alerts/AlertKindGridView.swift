@@ -3,64 +3,120 @@ import KeelCore
 import KeelDomain
 import KeelUI
 
-/// `Alert me when`: every kind of alert at once, in labelled groups. Two kinds that belong together, such as rises and falls,
-/// are joined into one glass capsule with two halves (`ALERTS2.md`, `A143`); when a pair breaks onto two lines in a narrow window
-/// each half becomes a glass capsule of its own.
+/// `Alert me when`: every kind of alert at once, in labelled groups. Choices on one line share one glass capsule (`A154`),
+/// pairs stay pairs, and the chosen kind wears the shared grey `KeelGlassLens` inside its capsule (2 pt inset, semibold ink).
 @MainActor
 final class AlertKindGridView: AlertsSurfaceView, KeelAccessibilityHitContainer {
-    static let labelWidth: CGFloat = 78
-    static let labelGap: CGFloat = 8
-    private static let buttonHeight: CGFloat = 22
-    private static let rowGap: CGFloat = 5
+    static let labelWidth: CGFloat = 72
+    static let labelGap: CGFloat = 6
+    static let buttonHeight: CGFloat = KeelControlSize.small.height
+    private static let lensInset: CGFloat = 2
+    private static let rowGap: CGFloat = 4
     private static let stackedTwinGap: CGFloat = 3
-    private static let cellGap = CGSize(width: 7, height: 5)
-    private static let topPadding: CGFloat = 6
-    private static let bottomPadding: CGFloat = 10
+    private static let cellGap = CGSize(width: 6, height: 4)
+    private static let topPadding: CGFloat = 4
+    private static let bottomPadding: CGFloat = 8
 
     var onChoose: ((AlertKindId) -> Void)?
 
     private(set) var rows: [AlertKindRow] = []
     private var labels: [AlertGroupId: AlertsTextView] = [:]
     private var buttons: [AlertKindId: AlertKindButtonView] = [:]
-    /// One `KeelGlassBody` per side-by-side pair (keyed by the pair's leading `AlertKindId`).
-    private(set) var pairBodies: [AlertKindId: KeelGlassBody] = [:]
-    private var pairMembers: [AlertKindId: (left: AlertKindButtonView, right: AlertKindButtonView)] = [:]
-    private var hoveredPairedKind: AlertKindId?
-    private var pressedPairedKind: AlertKindId?
+
+    /// Container holding at most one `KeelGlassBody` per capsule, kept strictly below `lens` and `wordsView`.
+    private let capsuleHost = KeelFlippedView()
+    /// One `KeelGlassBody` per capsule, keyed by the capsule's leading `AlertKindId`.
+    private(set) var capsuleBodies: [AlertKindId: KeelGlassBody] = [:]
+    /// Shared grey glass lens sitting under the chosen kind's text and gliding within a capsule.
+    let lens: KeelGlassLens
+    private let wordsView = AlertsPaintView()
+
+    private struct PlacedCapsule {
+        let key: AlertKindId
+        let frame: CGRect
+        let members: [AlertKindButtonView]
+        let pieceFrames: [CGRect]
+    }
+
+    private var placedCapsules: [PlacedCapsule] = []
+    private var hoveredKind: AlertKindId? { didSet { if hoveredKind != oldValue { wordsView.needsDisplay = true } } }
+    private var pressedKind: AlertKindId? { didSet { if pressedKind != oldValue { wordsView.needsDisplay = true } } }
+    private var lastSelectedCapsuleKey: AlertKindId?
+    private var hasPlacedLens = false
+    private var pendingSelectionGlide = false
+    private var lastLaidOutWidth: CGFloat = 0
     private var trackingAreaRef: NSTrackingArea?
+
+    /// Ordered groups of kind IDs currently sharing each capsule, for layout and tests.
+    var arrangedCapsules: [[AlertKindId]] {
+        placedCapsules.map { $0.members.compactMap { $0.item?.id } }
+    }
 
     override var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
             for label in labels.values { label.theme = theme }
             for button in buttons.values { button.theme = theme }
-            for (key, body) in pairBodies { syncPairBody(key: key, body: body) }
+            lens.theme = theme
+            for capsule in placedCapsules {
+                if let body = capsuleBodies[capsule.key] {
+                    syncCapsuleBody(capsule: capsule, body: body)
+                }
+            }
+            wordsView.needsDisplay = true
         }
     }
 
     override init(theme: KeelTheme) {
+        self.lens = KeelGlassLens(theme: theme)
         super.init(theme: theme)
         wantsLayer = true
         clipsToBounds = false
+        capsuleHost.clipsToBounds = false
+        lens.isHidden = true
+        wordsView.wantsLayer = true
+        wordsView.onDraw = { [weak self] _ in self?.drawWords() }
+        addSubview(capsuleHost)
+        addSubview(lens)
+        addSubview(wordsView)
+
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
         KeelPressEnd.watch(self) { [weak self] clearHover in
             guard let self else { return }
-            let prevPress = self.pressedPairedKind
-            let prevHover = self.hoveredPairedKind
-            self.pressedPairedKind = nil
-            if clearHover { self.hoveredPairedKind = nil }
-            if prevPress != nil || (clearHover && prevHover != nil) {
-                self.redrawPairContaining(prevPress)
-                self.redrawPairContaining(prevHover)
+            self.pressedKind = nil
+            if clearHover {
+                self.hoveredKind = nil
+                self.hasPlacedLens = false
             }
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsLayout = true
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        if !hasPlacedLens, !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen,
+           bounds.width > 0, !placedCapsules.isEmpty {
+            syncLens(glide: false)
+            hasPlacedLens = true
         }
     }
 
     func show(_ next: [AlertKindRow]) {
         guard next != rows else { return }
+        let oldKinds = rows.flatMap { $0.cells.flatMap { $0.map(\.id) } }
+        let newKinds = next.flatMap { $0.cells.flatMap { $0.map(\.id) } }
+        let structureSame = oldKinds == newKinds
         rows = next
-        let shownKinds = Set(next.flatMap { $0.cells.flatMap { $0.map(\.id) } })
+        let shownKinds = Set(newKinds)
         for (id, button) in buttons where !shownKinds.contains(id) {
             button.removeFromSuperview()
             buttons[id] = nil
@@ -81,18 +137,35 @@ final class AlertKindGridView: AlertsSurfaceView, KeelAccessibilityHitContainer 
                 }
             }
         }
-        for (key, body) in pairBodies { syncPairBody(key: key, body: body) }
+        pendingSelectionGlide = structureSame
+        for capsule in placedCapsules {
+            if let body = capsuleBodies[capsule.key] {
+                syncCapsuleBody(capsule: capsule, body: body)
+            }
+        }
+        wordsView.needsDisplay = true
         needsLayout = true
     }
 
     /// The view of one kind, for tests.
     func buttonView(_ id: AlertKindId) -> AlertKindButtonView? { buttons[id] }
 
+    /// Sets a programmatic hover state for 3x `GlassCamera` inspection.
+    func setPreviewHover(_ kind: AlertKindId?) {
+        hoveredKind = kind
+    }
+
+    /// Sets a programmatic pressed state for 3x `GlassCamera` inspection.
+    func setPreviewPress(_ kind: AlertKindId?) {
+        pressedKind = kind
+        if kind != nil { hoveredKind = kind }
+    }
+
     private func label(for id: AlertGroupId) -> AlertsTextView {
         if let known = labels[id] { return known }
         let label = AlertsTextView(size: 11, lineHeight: 14, weight: .semibold, ink: .muted, wraps: true, theme: theme)
         labels[id] = label
-        addSubview(label)
+        addSubview(label, positioned: .below, relativeTo: capsuleHost)
         return label
     }
 
@@ -113,21 +186,8 @@ final class AlertKindGridView: AlertsSurfaceView, KeelAccessibilityHitContainer 
             if let label = labels[row.id] { children.append(label) }
             for cell in row.cells {
                 for item in cell {
-                    guard let button = buttons[item.id] else { continue }
-                    if button.showsOwnGlass {
+                    if let button = buttons[item.id] {
                         children.append(button)
-                    } else {
-                        children.append(KeelChoiceElement.make(
-                            label: item.title,
-                            help: item.tooltip,
-                            role: .radioButton,
-                            rect: button.frame,
-                            in: self,
-                            isSelected: item.isSelected,
-                            isEnabled: item.isEnabled
-                        ) { [weak button] in
-                            _ = button?.press()
-                        })
                     }
                 }
             }
@@ -143,9 +203,6 @@ final class AlertKindGridView: AlertsSurfaceView, KeelAccessibilityHitContainer 
     func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
         guard let kids = accessibilityChildren() else { return nil }
         for kid in kids.reversed() {
-            if let el = kid as? NSAccessibilityElement, el.accessibilityFrame().contains(screenPoint) {
-                return el
-            }
             if let view = kid as? NSView,
                let win = view.window,
                win.convertToScreen(view.convert(view.bounds, to: nil)).contains(screenPoint) {
@@ -155,7 +212,7 @@ final class AlertKindGridView: AlertsSurfaceView, KeelAccessibilityHitContainer 
         return nil
     }
 
-    // MARK: Pointer Routing for Joined Pairs
+    // MARK: Pointer Routing
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -169,276 +226,385 @@ final class AlertKindGridView: AlertsSurfaceView, KeelAccessibilityHitContainer 
         trackingAreaRef = area
     }
 
-    private func pairedButton(at point: CGPoint) -> (pairKey: AlertKindId, button: AlertKindButtonView)? {
-        for (key, pair) in pairMembers {
-            if pair.left.frame.contains(point) { return (key, pair.left) }
-            if pair.right.frame.contains(point) { return (key, pair.right) }
+    private func button(at point: CGPoint) -> AlertKindButtonView? {
+        for capsule in placedCapsules {
+            guard capsule.frame.contains(point) else { continue }
+            for (member, frame) in zip(capsule.members, capsule.pieceFrames) where frame.contains(point) {
+                return member
+            }
         }
         return nil
     }
 
-    private func redrawPairContaining(_ kind: AlertKindId?) {
-        guard let kind else { return }
-        for (key, pair) in pairMembers where pair.left.item?.id == kind || pair.right.item?.id == kind {
-            pairBodies[key]?.needsDisplay = true
-            return
-        }
-    }
-
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        let hit = pairedButton(at: pt)
-        let nextId = hit?.button.item?.id
-        if nextId != hoveredPairedKind {
-            let prev = hoveredPairedKind
-            hoveredPairedKind = nextId
-            redrawPairContaining(prev)
-            redrawPairContaining(nextId)
-        }
-        toolTip = hit?.button.item?.tooltip
+        let hit = button(at: pt)
+        hoveredKind = hit?.item?.id
+        toolTip = hit?.item?.tooltip
     }
 
     override func mouseExited(with event: NSEvent) {
-        if let prev = hoveredPairedKind {
-            hoveredPairedKind = nil
-            redrawPairContaining(prev)
-        }
+        hoveredKind = nil
         toolTip = nil
     }
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        guard let hit = pairedButton(at: pt), hit.button.item?.isEnabled == true else {
+        guard let hit = button(at: pt), hit.item?.isEnabled == true else {
             super.mouseDown(with: event)
             return
         }
-        let id = hit.button.item?.id
-        hoveredPairedKind = id
-        pressedPairedKind = id
-        pairBodies[hit.pairKey]?.needsDisplay = true
+        let id = hit.item?.id
+        hoveredKind = id
+        pressedKind = id
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let pressed = pressedPairedKind else {
+        guard let pressed = pressedKind else {
             super.mouseDragged(with: event)
             return
         }
         let pt = convert(event.locationInWindow, from: nil)
-        let hit = pairedButton(at: pt)
-        let nextHover: AlertKindId? = (hit?.button.item?.id == pressed) ? pressed : nil
-        if nextHover != hoveredPairedKind {
-            hoveredPairedKind = nextHover
-            redrawPairContaining(pressed)
-        }
+        let hit = button(at: pt)
+        hoveredKind = (hit?.item?.id == pressed) ? pressed : nil
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let pressed = pressedPairedKind else {
+        guard let pressed = pressedKind else {
             super.mouseUp(with: event)
             return
         }
-        pressedPairedKind = nil
+        pressedKind = nil
         let pt = convert(event.locationInWindow, from: nil)
-        let hit = pairedButton(at: pt)
-        hoveredPairedKind = hit?.button.item?.id
-        redrawPairContaining(pressed)
-        if hit?.button.item?.id == pressed, !isHiddenOrHasHiddenAncestor {
-            _ = hit?.button.press()
+        let hit = button(at: pt)
+        hoveredKind = hit?.item?.id
+        if hit?.item?.id == pressed, !isHiddenOrHasHiddenAncestor {
+            _ = hit?.press()
         }
     }
 
     // MARK: Layout
 
     func height(forWidth width: CGFloat) -> CGFloat {
-        arrange(width: width, commitPairs: false) { _, _ in }
+        arrange(width: width, commit: false) { _, _ in }
     }
 
     override func layout() {
         super.layout()
-        _ = arrange(width: bounds.width, commitPairs: true) { view, frame in
+        if capsuleHost.frame != bounds { capsuleHost.frame = bounds }
+        if wordsView.frame != bounds { wordsView.frame = bounds }
+        let widthChanged = abs(bounds.width - lastLaidOutWidth) > 0.5
+        lastLaidOutWidth = bounds.width
+        let shouldGlide = pendingSelectionGlide && !widthChanged
+        pendingSelectionGlide = false
+        _ = arrange(width: bounds.width, commit: true) { view, frame in
             view.frame = frame
         }
+        syncLens(glide: shouldGlide)
+        wordsView.needsDisplay = true
     }
 
-    /// Walks the groups: their buttons run on and wrap into the next line where the width ends.
-    private func arrange(width: CGFloat, commitPairs: Bool, place: (NSView, CGRect) -> Void) -> CGFloat {
+    private enum LogicalUnit {
+        case pair([AlertKindButtonView])
+        case run([AlertKindButtonView])
+    }
+
+    /// Walks the groups: consecutive single-item kinds on one line share one capsule, pairs stay pairs, and lines break cleanly
+    /// between capsules (or between items of a run) without ever splitting a word.
+    private func arrange(width: CGFloat, commit: Bool, place: (NSView, CGRect) -> Void) -> CGFloat {
         let left = Self.labelWidth + Self.labelGap
+        let maxCapsuleWidth = max(0, width - left)
         var top = Self.topPadding
-        var activePairs: [(key: AlertKindId, frame: CGRect, left: AlertKindButtonView, right: AlertKindButtonView)] = []
+        var activeCapsules: [PlacedCapsule] = []
 
         for (rowIndex, row) in rows.enumerated() {
             if rowIndex > 0 { top += Self.rowGap }
             var labelBottom = top
             if let label = labels[row.id] {
                 let labelHeight = label.height(forWidth: Self.labelWidth)
-                place(label, CGRect(x: 0, y: top + 4, width: Self.labelWidth, height: labelHeight))
-                labelBottom += 4 + labelHeight
+                let labelY = top + ((Self.buttonHeight - min(labelHeight, Self.buttonHeight)) * 0.5).rounded()
+                place(label, CGRect(x: 0, y: labelY, width: Self.labelWidth, height: labelHeight))
+                labelBottom = labelY + labelHeight
             }
-            var x = left
+
+            var units: [LogicalUnit] = []
+            var currentRun: [AlertKindButtonView] = []
+            func flushRun() {
+                if !currentRun.isEmpty {
+                    units.append(.run(currentRun))
+                    currentRun = []
+                }
+            }
             for cell in row.cells {
                 let members = cell.compactMap { buttons[$0.id] }
-                let widths = members.map(\.fittingWidth)
-                let cellWidth = widths.reduce(0, +)
-                if x > left, x + cellWidth > width {
-                    x = left
-                    top += Self.buttonHeight + Self.cellGap.height
-                }
-                // A pair that is wider than the whole line: its two buttons stand under one another, each its own capsule.
-                guard members.count == 1 || left + cellWidth <= width else {
-                    for (index, member) in members.enumerated() {
-                        if index > 0 { top += Self.buttonHeight + Self.stackedTwinGap }
-                        if commitPairs {
-                            member.stacks = true
-                            member.showsOwnGlass = true
-                            member.pairGlassBody = nil
-                        }
-                        place(member, CGRect(x: left, y: top, width: min(widths[index], width - left), height: Self.buttonHeight))
-                    }
-                    x = width
-                    continue
-                }
-                if members.count == 2, let leadId = cell.first?.id {
-                    let pairRect = CGRect(x: x, y: top, width: cellWidth, height: Self.buttonHeight)
-                    if commitPairs {
-                        members[0].stacks = false
-                        members[1].stacks = false
-                        members[0].showsOwnGlass = false
-                        members[1].showsOwnGlass = false
-                        activePairs.append((leadId, pairRect, members[0], members[1]))
-                    }
-                    place(members[0], CGRect(x: x, y: top, width: widths[0], height: Self.buttonHeight))
-                    place(members[1], CGRect(x: x + widths[0], y: top, width: widths[1], height: Self.buttonHeight))
-                    x += cellWidth + Self.cellGap.width
+                guard !members.isEmpty else { continue }
+                if members.count >= 2 {
+                    flushRun()
+                    units.append(.pair(members))
                 } else {
-                    for (member, memberWidth) in zip(members, widths) {
-                        if commitPairs {
-                            member.stacks = false
-                            member.showsOwnGlass = true
-                            member.pairGlassBody = nil
+                    currentRun.append(members[0])
+                }
+            }
+            flushRun()
+
+            var x = left
+            for unit in units {
+                switch unit {
+                case .pair(let members):
+                    let widths = members.map(\.fittingWidth)
+                    let capsuleWidth = widths.reduce(0, +) + Self.lensInset * 2
+                    if x > left, x + capsuleWidth > width {
+                        x = left
+                        top += Self.buttonHeight + Self.cellGap.height
+                    }
+                    if left + capsuleWidth <= width {
+                        let capsuleRect = CGRect(x: x, y: top, width: capsuleWidth, height: Self.buttonHeight)
+                        var px = x + Self.lensInset
+                        var frames: [CGRect] = []
+                        for (member, w) in zip(members, widths) {
+                            if commit { member.stacks = false }
+                            let frame = CGRect(x: px, y: top, width: w, height: Self.buttonHeight)
+                            place(member, frame)
+                            frames.append(frame)
+                            px += w
                         }
-                        place(member, CGRect(x: x, y: top, width: memberWidth, height: Self.buttonHeight))
-                        x += memberWidth + Self.cellGap.width
+                        if commit, let key = members.first?.item?.id {
+                            activeCapsules.append(PlacedCapsule(key: key, frame: capsuleRect, members: members, pieceFrames: frames))
+                        }
+                        x += capsuleWidth + Self.cellGap.width
+                    } else {
+                        for (index, member) in members.enumerated() {
+                            if index > 0 { top += Self.buttonHeight + Self.stackedTwinGap }
+                            let w = min(widths[index], max(0, maxCapsuleWidth - Self.lensInset * 2))
+                            let capW = w + Self.lensInset * 2
+                            let capsuleRect = CGRect(x: left, y: top, width: capW, height: Self.buttonHeight)
+                            let frame = CGRect(x: left + Self.lensInset, y: top, width: w, height: Self.buttonHeight)
+                            if commit { member.stacks = true }
+                            place(member, frame)
+                            if commit, let key = member.item?.id {
+                                activeCapsules.append(PlacedCapsule(key: key, frame: capsuleRect, members: [member], pieceFrames: [frame]))
+                            }
+                        }
+                        x = width
+                    }
+
+                case .run(let members):
+                    let widths = members.map(\.fittingWidth)
+                    let fullWidth = widths.reduce(0, +) + Self.lensInset * 2
+                    if x > left, x + fullWidth > width {
+                        x = left
+                        top += Self.buttonHeight + Self.cellGap.height
+                    }
+                    if left + fullWidth <= width {
+                        let capsuleRect = CGRect(x: x, y: top, width: fullWidth, height: Self.buttonHeight)
+                        var px = x + Self.lensInset
+                        var frames: [CGRect] = []
+                        for (member, w) in zip(members, widths) {
+                            if commit { member.stacks = false }
+                            let frame = CGRect(x: px, y: top, width: w, height: Self.buttonHeight)
+                            place(member, frame)
+                            frames.append(frame)
+                            px += w
+                        }
+                        if commit, let key = members.first?.item?.id {
+                            activeCapsules.append(PlacedCapsule(key: key, frame: capsuleRect, members: members, pieceFrames: frames))
+                        }
+                        x += fullWidth + Self.cellGap.width
+                    } else {
+                        var idx = 0
+                        while idx < members.count {
+                            if idx > 0 {
+                                x = left
+                                top += Self.buttonHeight + Self.cellGap.height
+                            }
+                            var chunk: [AlertKindButtonView] = []
+                            var chunkWidths: [CGFloat] = []
+                            var sumW: CGFloat = 0
+                            while idx < members.count {
+                                let w = min(widths[idx], max(0, maxCapsuleWidth - Self.lensInset * 2))
+                                if !chunk.isEmpty, sumW + w + Self.lensInset * 2 > maxCapsuleWidth {
+                                    break
+                                }
+                                chunk.append(members[idx])
+                                chunkWidths.append(w)
+                                sumW += w
+                                idx += 1
+                            }
+                            let capW = sumW + Self.lensInset * 2
+                            let capsuleRect = CGRect(x: x, y: top, width: capW, height: Self.buttonHeight)
+                            var px = x + Self.lensInset
+                            var frames: [CGRect] = []
+                            for (member, w) in zip(chunk, chunkWidths) {
+                                if commit { member.stacks = false }
+                                let frame = CGRect(x: px, y: top, width: w, height: Self.buttonHeight)
+                                place(member, frame)
+                                frames.append(frame)
+                                px += w
+                            }
+                            if commit, let key = chunk.first?.item?.id {
+                                activeCapsules.append(PlacedCapsule(key: key, frame: capsuleRect, members: chunk, pieceFrames: frames))
+                            }
+                            x += capW + Self.cellGap.width
+                        }
                     }
                 }
             }
             top = max(top + Self.buttonHeight, labelBottom)
         }
 
-        if commitPairs {
-            syncPairs(activePairs)
+        if commit {
+            placedCapsules = activeCapsules
+            syncCapsules(activeCapsules)
         }
         return top + Self.bottomPadding
     }
 
-    private func syncPairs(_ activePairs: [(key: AlertKindId, frame: CGRect, left: AlertKindButtonView, right: AlertKindButtonView)]) {
-        let wanted = Set(activePairs.map(\.key))
-        for (key, body) in pairBodies where !wanted.contains(key) {
+    private func syncCapsules(_ activeCapsules: [PlacedCapsule]) {
+        let wanted = Set(activeCapsules.map(\.key))
+        for (key, body) in capsuleBodies where !wanted.contains(key) {
             body.removeFromSuperview()
-            pairBodies[key] = nil
-            pairMembers[key] = nil
+            capsuleBodies[key] = nil
         }
 
-        for entry in activePairs {
-            pairMembers[entry.key] = (entry.left, entry.right)
+        for capsule in activeCapsules {
             let body: KeelGlassBody
-            if let existing = pairBodies[entry.key] {
+            if let existing = capsuleBodies[capsule.key] {
                 body = existing
             } else {
-                let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
-                let key = entry.key
-                created.frame = entry.frame
-                created.onDraw = { [weak self] rect in self?.drawPair(key: key, in: rect) }
-                addSubview(created)
-                pairBodies[entry.key] = created
+                let created = KeelGlassBody(cornerRadius: nil, tint: theme.choiceGround, isInteractive: false, theme: theme)
+                created.tintsPlainFill = false
+                created.frame = capsule.frame
+                capsuleHost.addSubview(created)
+                capsuleBodies[capsule.key] = created
                 body = created
             }
-            entry.left.pairGlassBody = body
-            entry.right.pairGlassBody = body
-            if body.frame != entry.frame { body.frame = entry.frame }
-            syncPairBody(key: entry.key, body: body)
+            for member in capsule.members {
+                member.capsuleGlassBody = body
+            }
+            if body.frame != capsule.frame { body.frame = capsule.frame }
+            syncCapsuleBody(capsule: capsule, body: body)
         }
     }
 
-    private func syncPairBody(key: AlertKindId, body: KeelGlassBody) {
-        guard let pair = pairMembers[key] else { return }
-        let anyEnabled = (pair.left.item?.isEnabled == true) || (pair.right.item?.isEnabled == true)
+    private func syncCapsuleBody(capsule: PlacedCapsule, body: KeelGlassBody) {
+        let anyEnabled = capsule.members.contains { $0.item?.isEnabled == true }
         body.theme = theme
         body.isUsable = anyEnabled
         body.isFlat = false
-        body.tint = nil
-        body.plainFill = anyEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        body.tint = anyEnabled ? theme.choiceGround : nil
+        body.tintsPlainFill = false
+        body.plainFill = anyEnabled ? theme.plainChoiceGround : theme.controlSubtleFill.faded(by: 0.6)
         body.needsDisplay = true
     }
 
-    private func drawPair(key: AlertKindId, in rect: CGRect) {
-        guard rect.width > 0, rect.height > 0, let pair = pairMembers[key], let body = pairBodies[key] else { return }
-        let leftW = pair.left.frame.width
-        let leftRect = CGRect(x: 0, y: 0, width: leftW, height: rect.height)
-        let rightRect = CGRect(x: leftW, y: 0, width: max(0, rect.width - leftW), height: rect.height)
-
-        let leftSelected = pair.left.item?.isSelected == true
-        let rightSelected = pair.right.item?.isSelected == true
-
-        // 1 pt hairline in `glassDivider`, 5 pt shorter above and below, omitted while either half is chosen.
-        if !leftSelected && !rightSelected {
-            theme.glassDivider.setFill()
-            CGRect(x: leftW - 0.5, y: 5, width: 1, height: max(0, rect.height - 10)).fill()
+    private func syncLens(glide shouldGlide: Bool) {
+        var found: (capsule: PlacedCapsule, pieceFrame: CGRect)?
+        for capsule in placedCapsules {
+            for (member, frame) in zip(capsule.members, capsule.pieceFrames) where member.item?.isSelected == true {
+                found = (capsule, frame)
+                break
+            }
+            if found != nil { break }
+        }
+        guard let found, bounds.width > 0, bounds.height > 0 else {
+            lens.isHidden = true
+            lastSelectedCapsuleKey = nil
+            return
         }
 
-        for (button, halfRect) in [(pair.left, leftRect), (pair.right, rightRect)] {
-            guard let item = button.item else { continue }
-            let pillRect = halfRect.insetBy(dx: 2, dy: 2)
-            let pillRadius = pillRect.height * 0.5
-            let isHovered = hoveredPairedKind == item.id
-            let isPressed = pressedPairedKind == item.id && isHovered
-
-            if item.isSelected {
-                KeelDrawing.fillRoundedRect(pillRect, radius: pillRadius, color: theme.tint)
-                if !theme.isWindowInactive, isHovered || isPressed {
-                    let glow = isPressed ? theme.glassPressOnTint : theme.glassGlowOnTint
-                    KeelDrawing.fillRoundedRect(pillRect, radius: pillRadius, color: glow)
-                }
-            } else if item.isEnabled, !theme.isWindowInactive, isHovered || isPressed {
-                let glow = (isPressed && body.isPlain) ? theme.glassPress : theme.glassGlow
-                KeelDrawing.fillRoundedRect(pillRect, radius: pillRadius, color: glow)
-            }
-
-            let ink: NSColor
-            if !item.isEnabled {
-                ink = theme.faint.faded(by: 0.6)
-            } else if item.isSelected {
-                ink = theme.onTint
-            } else {
-                ink = theme.glassInk
-            }
-            KeelTypography.drawSingleLine(
-                item.title,
-                in: halfRect.insetBy(dx: 4, dy: 0),
-                font: button.titleFont,
-                color: ink,
-                alignment: .center
+        lens.isHidden = false
+        let lensRect = CGRect(
+            x: found.pieceFrame.minX,
+            y: found.capsule.frame.minY + Self.lensInset,
+            width: found.pieceFrame.width,
+            height: max(1, found.capsule.frame.height - Self.lensInset * 2)
+        )
+        let place = KeelDropWay.Place(middle: lensRect.midX, width: lensRect.width)
+        let sameCapsule = lastSelectedCapsuleKey == found.capsule.key
+        let canGlide = shouldGlide && sameCapsule && hasPlacedLens
+            && !isHiddenOrHasHiddenAncestor && window != nil && !OffscreenRenderer.isRenderingOffscreen
+        if canGlide {
+            lens.glide(
+                to: place,
+                low: found.capsule.frame.minX + Self.lensInset,
+                high: found.capsule.frame.maxX - Self.lensInset
             )
+            hasPlacedLens = true
+        } else {
+            lens.put(place, y: lensRect.minY, height: lensRect.height)
+            if !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
+                hasPlacedLens = true
+            }
+        }
+        lastSelectedCapsuleKey = found.capsule.key
+    }
+
+    private func drawWords() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        for capsule in placedCapsules {
+            let dividerHeight = max(0, capsule.frame.height - 10)
+            let dividerY = capsule.frame.minY + 5
+
+            // 1 pt × 14 pt dividers between adjacent unselected pieces inside a multi-piece capsule.
+            if capsule.members.count > 1 {
+                for index in 1..<capsule.members.count {
+                    let prevSelected = capsule.members[index - 1].item?.isSelected == true
+                    let currSelected = capsule.members[index].item?.isSelected == true
+                    if !prevSelected && !currSelected {
+                        theme.glassDivider.setFill()
+                        CGRect(x: capsule.pieceFrames[index].minX - 0.5, y: dividerY, width: 1, height: dividerHeight).fill()
+                    }
+                }
+            }
+
+            for (member, pieceFrame) in zip(capsule.members, capsule.pieceFrames) {
+                guard let item = member.item else { continue }
+                let pillRect = CGRect(
+                    x: pieceFrame.minX,
+                    y: capsule.frame.minY + Self.lensInset,
+                    width: pieceFrame.width,
+                    height: max(1, capsule.frame.height - Self.lensInset * 2)
+                )
+                let pillRadius = pillRect.height * 0.5
+                let isHovered = hoveredKind == item.id
+                let isPressed = pressedKind == item.id && isHovered
+
+                if item.isEnabled, !theme.isWindowInactive {
+                    if isPressed {
+                        KeelDrawing.fillRoundedRect(pillRect, radius: pillRadius, color: theme.glassPress)
+                    } else if isHovered, !item.isSelected {
+                        KeelDrawing.fillRoundedRect(pillRect, radius: pillRadius, color: theme.glassHover)
+                    }
+                }
+                if item.isSelected, theme.increaseContrast, let edge = theme.controlEdge {
+                    let insetRect = pillRect.insetBy(dx: 0.5, dy: 0.5)
+                    if !insetRect.isNull, insetRect.width > 0, insetRect.height > 0 {
+                        KeelDrawing.strokeRoundedRect(insetRect, radius: max(1, pillRadius - 0.5), color: edge)
+                    }
+                }
+
+                let ink = item.isEnabled ? theme.glassInk : theme.faint.faded(by: 0.6)
+                KeelTypography.drawSingleLine(
+                    item.title,
+                    in: pieceFrame.insetBy(dx: 4, dy: 0),
+                    font: member.titleFont,
+                    color: ink,
+                    alignment: .center
+                )
+            }
         }
     }
 }
 
-/// One kind of the grid (`A143`: standalone capsule `KeelGlassBody`, or half of a joined pair `KeelGlassBody`).
+/// Interactive and accessible proxy for one alert kind inside its capsule (`A154`: zero glass bodies of its own;
+/// its capsule's shared `KeelGlassBody` and `AlertKindGridView.lens` carry the glass).
 @MainActor
 final class AlertKindButtonView: AlertsSurfaceView {
-    let glassBody: KeelGlassBody
-    /// When this kind stands side-by-side with its twin, points to the pair's shared `KeelGlassBody`.
-    weak var pairGlassBody: KeelGlassBody?
+    /// The shared capsule `KeelGlassBody` carrying this kind.
+    weak var capsuleGlassBody: KeelGlassBody?
 
-    /// The `KeelGlassBody` currently carrying this button (either the pair's shared capsule or its own).
-    var activeGlassBody: KeelGlassBody { pairGlassBody ?? glassBody }
-
-    var showsOwnGlass: Bool = true {
-        didSet {
-            guard showsOwnGlass != oldValue else { return }
-            glassBody.isHidden = !showsOwnGlass
-            if showsOwnGlass { syncGlassBody() }
-        }
-    }
+    /// The `KeelGlassBody` currently carrying this button.
+    var activeGlassBody: KeelGlassBody? { capsuleGlassBody }
 
     var item: AlertKindButton? {
         didSet {
@@ -448,15 +614,6 @@ final class AlertKindButtonView: AlertsSurfaceView {
             setAccessibilityValue(item.isSelected ? 1 : 0)
             setAccessibilityEnabled(item.isEnabled)
             setAccessibilityHelp(item.tooltip)
-            syncGlassBody()
-            pairGlassBody?.needsDisplay = true
-        }
-    }
-
-    override var theme: KeelTheme {
-        didSet {
-            guard theme != oldValue else { return }
-            syncGlassBody()
         }
     }
 
@@ -466,48 +623,27 @@ final class AlertKindButtonView: AlertsSurfaceView {
     var stacks = false
     var onPress: (() -> Void)?
 
-    private var isHovered = false { didSet { if isHovered != oldValue { glassBody.needsDisplay = true } } }
-    private var isPressed = false { didSet { if isPressed != oldValue { glassBody.needsDisplay = true } } }
-
     override init(theme: KeelTheme) {
-        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(theme: theme)
-        wantsLayer = true
-        clipsToBounds = false
-        glassBody.onDraw = { [weak self] rect in self?.drawContent(in: rect) }
-        addSubview(glassBody)
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
-        KeelPressEnd.watch(self) { [weak self] clearHover in
-            guard let self else { return }
-            self.isPressed = false
-            if clearHover { self.isHovered = false }
-        }
-        syncGlassBody()
     }
 
     override func accessibilityChildren() -> [Any]? { [] }
 
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        showsOwnGlass ? super.hitTest(point) : nil
-    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        if glassBody.frame != bounds { glassBody.frame = bounds }
-    }
-
-    override func layout() {
-        super.layout()
-        if glassBody.frame != bounds { glassBody.frame = bounds }
+    static var semiboldTitleFont: NSFont {
+        KeelTypography.systemFont(ofSize: 12, weight: .semibold)
     }
 
     var titleFont: NSFont {
         KeelTypography.systemFont(ofSize: 12, weight: item?.isSelected == true ? .semibold : .regular)
     }
 
+    /// Always measured in semibold so nothing shifts when chosen (`A154`).
     var fittingWidth: CGFloat {
-        ceil(KeelTypography.measureSingleLine(item?.title ?? "", font: titleFont).width) + 18
+        ceil(KeelTypography.measureSingleLine(item?.title ?? "", font: Self.semiboldTitleFont).width) + 14
     }
 
     @discardableResult
@@ -519,101 +655,7 @@ final class AlertKindButtonView: AlertsSurfaceView {
 
     override func accessibilityPerformPress() -> Bool { press() }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self
-        ))
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        guard showsOwnGlass else { return }
-        isHovered = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        guard showsOwnGlass else { return }
-        isHovered = false
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard showsOwnGlass else { super.mouseDown(with: event); return }
-        guard item?.isEnabled == true else { return }
-        isHovered = true
-        isPressed = true
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard showsOwnGlass, isPressed else { return }
-        isHovered = bounds.contains(convert(event.locationInWindow, from: nil))
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard showsOwnGlass else { return }
-        let wasPressed = isPressed
-        isPressed = false
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
-        isHovered = inside
-        if wasPressed, inside, !isHiddenOrHasHiddenAncestor {
-            _ = press()
-        }
-    }
-
-    private func syncGlassBody() {
-        guard showsOwnGlass else { return }
-        let enabled = item?.isEnabled ?? true
-        let selected = item?.isSelected ?? false
-        glassBody.theme = theme
-        glassBody.isUsable = enabled
-        if !enabled {
-            glassBody.isFlat = false
-            glassBody.tint = nil
-            glassBody.plainFill = theme.controlSubtleFill.faded(by: 0.6)
-        } else if selected {
-            glassBody.isFlat = theme.isWindowInactive
-            glassBody.tint = theme.isWindowInactive ? nil : theme.tint
-            glassBody.plainFill = theme.isWindowInactive ? theme.tint : nil
-        } else {
-            glassBody.isFlat = false
-            glassBody.tint = nil
-            glassBody.plainFill = nil
-        }
-        glassBody.needsDisplay = true
-    }
-
-    private func drawContent(in rect: CGRect) {
-        guard showsOwnGlass, let item, rect.width > 0, rect.height > 0 else { return }
-        let radius = rect.height * 0.5
-        if item.isEnabled, !theme.isWindowInactive, isHovered || isPressed {
-            let glow: NSColor
-            if item.isSelected {
-                glow = (isPressed && isHovered) ? theme.glassPressOnTint : theme.glassGlowOnTint
-            } else {
-                glow = (isPressed && isHovered && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
-            }
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
-        }
-        let ink: NSColor
-        if !item.isEnabled {
-            ink = theme.faint.faded(by: 0.6)
-        } else if item.isSelected {
-            ink = theme.onTint
-        } else {
-            ink = theme.glassInk
-        }
-        KeelTypography.drawSingleLine(
-            item.title,
-            in: rect.insetBy(dx: 7, dy: 0),
-            font: titleFont,
-            color: ink,
-            alignment: .center
-        )
-    }
-
     override func draw(_ dirtyRect: NSRect) {
-        // Content draws on `glassBody` or the pair's shared `KeelGlassBody`.
+        // Capsule glass, lens, dividers, and text draw on `AlertKindGridView`.
     }
 }

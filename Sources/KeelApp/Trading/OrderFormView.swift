@@ -464,7 +464,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     /// What the scroll bars leave of the two columns.
     private var freeWidths: [CGFloat] { [col1ScrollView.contentSize.width, col2ScrollView.contentSize.width] }
 
-    private var activeOrderTypeButton: OrderTypePopUpTriggerView?
+    public private(set) var activeOrderTypeButton: KeelPopUpButton?
     private var activeGtdButton: KeelPopUpButton?
     private var activeConditionEditButton: KeelButton?
     private var fieldInputById: [OrderTicketField: OrderStepperFieldControl] = [:]
@@ -498,7 +498,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
     /// Returns the `Order type` pop-up button's frame in `targetView` coordinates for anchoring `OrderTypeMenuView`.
     public func orderTypeAnchor(in targetView: NSView) -> CGRect {
         guard let btn = activeOrderTypeButton else {
-            return CGRect(x: 200, y: 180, width: 196, height: 24)
+            return CGRect(x: 200, y: 180, width: 196, height: KeelControlSize.medium.height)
         }
         return btn.convert(btn.bounds, to: targetView)
     }
@@ -668,7 +668,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             selectedId: sideSec.options.first(where: \.isSelected)?.id,
             size: .small,
             isEnabled: !isLocked,
-            titleSize: 12,
             accessibilityLabel: localizer.string("ticket.ui.side"),
             theme: theme,
             onSelect: { [weak self] raw in
@@ -724,7 +723,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 size: .small,
                 isEnabled: !isLocked,
                 fitsTitles: true,
-                titleSize: 12,
                 accessibilityLabel: localizer.string("ticket.ui.sizeIn"),
                 theme: theme,
                 onSelect: { [weak self] raw in
@@ -803,31 +801,45 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
         // 3. Order type
         let typeSec = ticket.type
+        let typeSize: KeelControlSize = .medium
+        let typeH = typeSize.height
         let labelW = KeelTypography.measureSingleLine(localizer.string("ticket.ui.orderType"), font: KeelTypography.font(.body)).width.rounded(.up)
-        // Neither the label nor the name of the type is cut. In the narrowest column the longest names stand under the label.
+        // Neither the label nor the name of the type is cut or shrunk below 11 pt: where it has no room beside the label it stands under it.
         let room = width - labelW - 6
-        let isStacked = OrderTypePopUpTriggerView.width(for: typeSec.title, ofSize: OrderTypePopUpTriggerView.smallestSize) > room
-        let popW = isStacked ? min(OrderTypePopUpTriggerView.usualWidth, width) : max(min(OrderTypePopUpTriggerView.usualWidth, room), min(OrderTypePopUpTriggerView.width(for: typeSec.title), room))
+        let neededPopW = KeelPopUpButton.preferredWidth(for: typeSec.title, size: typeSize)
+        let isStacked = neededPopW > room
+        let usualPopW: CGFloat = 196
+        let popW = isStacked ? min(max(usualPopW, neededPopW), width) : max(min(usualPopW, room), min(neededPopW, room))
         let popX = padX + width - popW
-        let popBtn = rows.view("type") { OrderTypePopUpTriggerView(theme: theme) }
-        popBtn.show(
-            title: typeSec.title,
-            accessibilityLabel: "\(localizer.string("ticket.ui.orderType")): \(typeSec.title)",
-            isEnabled: !ticket.isModifying,
-            help: localizer.string(ticket.isModifying ? "ticket.fact.workingKeepsType" : "ticket.tip.orderType")
-        )
+        let typeOption = KeelMenuChoiceOption(id: typeSec.title, title: typeSec.title)
+        let typeA11yLabel = "\(localizer.string("ticket.ui.orderType")): \(typeSec.title)"
+        let popBtn = rows.view("type") {
+            KeelPopUpButton(
+                options: [typeOption],
+                selectedId: typeOption.id,
+                size: typeSize,
+                accessibilityLabel: typeA11yLabel,
+                isEnabled: !ticket.isModifying,
+                theme: theme
+            )
+        }
+        popBtn.set(\.options, [typeOption])
+        popBtn.set(\.selectedId, typeOption.id)
+        popBtn.set(\.isEnabled, !ticket.isModifying)
+        popBtn.set(\.toolTip, localizer.string(ticket.isModifying ? "ticket.fact.workingKeepsType" : "ticket.tip.orderType"))
+        popBtn.setAccessibilityLabel(typeA11yLabel)
         let labelY = y
         if isStacked { y += Self.rowHeight }
-        popBtn.frame = CGRect(x: popX, y: Self.top(of: controlH, inRowAt: y), width: popW, height: controlH)
-        popBtn.onOpenMenu = { [weak self, weak popBtn] byKey in
+        popBtn.frame = CGRect(x: popX, y: Self.top(of: typeH, inRowAt: y), width: popW, height: typeH)
+        popBtn.onOpenCustomMenuWithKey = { [weak self, weak popBtn] _, byKey in
             guard let self, let popBtn else { return }
             let anchor = popBtn.convert(popBtn.bounds, to: self)
             self.onOpenTypeMenu?(anchor, byKey)
         }
-        popBtn.onTypeSelect = { [weak self] chars, ts in
+        popBtn.onCustomTypeSelect = { [weak self] chars, ts in
             self?.onTypeSelectOrderType?(chars, ts)
         }
-        popBtn.isTypingName = { [weak self] ts in self?.isTypingOrderType?(ts) ?? false }
+        popBtn.isCustomTypingName = { [weak self] ts in self?.isTypingOrderType?(ts) ?? false }
         activeOrderTypeButton = popBtn
 
         let typeLabel = rows.staticText(
@@ -877,7 +889,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                     },
                     selectedId: field.units.first(where: \.isSelected)?.id,
                     size: .small,
-                    titleSize: 12,
                     accessibilityLabel: localizer.string(unitTitleKey),
                     theme: theme,
                     onSelect: { [weak self] raw in
@@ -969,7 +980,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             sw.set(\.toolTip, brkTip)
             let swW = KeelMetrics.switchSize.width
             let swX = padX + width - swW
-            sw.frame = CGRect(x: swX, y: y + 2, width: swW, height: 20)
+            sw.frame = CGRect(x: swX, y: Self.top(of: 20, inRowAt: y), width: swW, height: 20)
 
             let brkLbl = rows.staticText(
                 text: brk.title,
@@ -1061,8 +1072,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
 
         if ticket.draft.tif == .opg {
             let roPill = rows.pill(text: tifSec.note, theme: theme)
-            roPill.frame = CGRect(x: padX, y: y, width: width, height: 22)
-            y += 22 + Self.gap
+            roPill.frame = CGRect(x: padX, y: y, width: width, height: KeelControlSize.medium.height)
+            y += KeelControlSize.medium.height + Self.gap
         } else {
             let tifSeg = rows.segmented(
                 "tif",
@@ -1077,7 +1088,6 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 },
                 selectedId: tifSec.options.first(where: \.isSelected)?.id,
                 size: .small,
-                titleSize: 12,
                 accessibilityLabel: localizer.string("ticket.change.tif"),
                 theme: theme,
                 onSelect: { [weak self] raw in
@@ -1150,8 +1160,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             closesEarlyText: hoursSec.closesEarlyText ?? "",
             theme: theme
         )
-        hoursHeader.frame = CGRect(x: padX, y: y, width: width, height: 14)
-        y += 17
+        hoursHeader.frame = CGRect(x: padX, y: y, width: width, height: 15)
+        y += 18
 
         let showsMiniBars = (hoursSec.bar != nil)
         for row in hoursSec.rows {
@@ -1290,7 +1300,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             adaptiveSw.set(\.toolTip, adaptiveTip)
             let swW = KeelMetrics.switchSize.width
             let swX = padX + width - swW
-            adaptiveSw.frame = CGRect(x: swX, y: y + 2, width: swW, height: 20)
+            adaptiveSw.frame = CGRect(x: swX, y: Self.top(of: 20, inRowAt: y), width: swW, height: 20)
 
             let adaptiveLbl = rows.staticText(
                 text: localizer.string("ticket.ui.ibAdaptive"),
@@ -1618,8 +1628,8 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let labelW = ([displayLabel] + sharingWidthWith).map {
             KeelTypography.measureSingleLine($0, font: KeelTypography.font(.body)).width.rounded(.up)
         }.max() ?? 0
-        let isStacked = width - labelW - 8 < OrderStepperFieldControl.usualWidth
-        let ctlW = min(width, OrderStepperFieldControl.usualWidth)
+        let isStacked = width - labelW - 8 < OrderStepperFieldControl.leastWidth
+        let ctlW = min(OrderStepperFieldControl.usualWidth, isStacked ? width : width - labelW - 8)
         let ctlX = x + width - ctlW
         let labelY = y
         let fieldY = isStacked ? y + Self.rowHeight : y
@@ -1907,12 +1917,12 @@ private final class OrderFieldEmbeddedInput: NSTextField {
     }
 }
 
-/// One capsule of glass (`42 × 20`) with `−` and `+` halves and a hairline between them (`A143`, `design/docs/LIQUID-GLASS-RULES.md`, section 0).
+/// One capsule of glass (`48 × 26`) with `−` and `+` halves and a hairline between them (`A143`, `A154`).
 /// Both halves keep repeating while held.
 @MainActor
 final class OrderStepCapsuleView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
-    static let height: CGFloat = 20
-    static let width: CGFloat = 42
+    static let height: CGFloat = KeelControlSize.medium.height
+    static let width: CGFloat = 48
 
     enum Half: Equatable {
         case minus
@@ -2180,13 +2190,14 @@ final class OrderStepCapsuleView: KeelFlippedView, KeelThemeable, KeelAccessibil
     }
 }
 
-/// Right-aligned Liquid Glass tabular text field (`>= 108 pt` wide, height from `KeelMetrics`) and the glass `− | +` capsule beside it, bound directly to `OrderTicketField`.
+/// Right-aligned Liquid Glass Menlo text field (`108` to `125 pt` wide, height from `KeelMetrics`) and the glass `− | +` capsule beside it, bound directly to `OrderTicketField`.
 @MainActor
 private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelegate, KeelThemeable, LeavingView {
     /// Minimum box width so `"12,345.67"` and `"1,000,000"` always fit with 12 pt capsule air on each side.
     static let minBoxWidth: CGFloat = 108
-    /// The box, 6 between, and the `− | +` glass capsule (`42 pt`).
-    static let usualWidth: CGFloat = minBoxWidth + buttonsWidth
+    /// The box (`125 pt`, `TEXT-SIZES.md` §5), 6 between, and the `− | +` glass capsule.
+    static let usualWidth: CGFloat = 125 + buttonsWidth
+    static let leastWidth: CGFloat = minBoxWidth + buttonsWidth
     private static let buttonsWidth: CGFloat = 6 + OrderStepCapsuleView.width
 
     let fieldId: OrderTicketField
@@ -2333,7 +2344,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     }
 
     private func updateInputStyle() {
-        let font = KeelTypography.systemFont(ofSize: 13, tabularDigits: true)
+        let font = KeelTypography.figures(ofSize: 13)
         let disabledInk = theme.faint.faded(by: 0.6)
         input.keepsEditing {
             input.applyLook(
@@ -2373,7 +2384,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         let glassFrame = (!box.isNull && box.width > 0 && box.height > 0) ? box : .zero
         if fieldGlass.frame != glassFrame { fieldGlass.frame = glassFrame }
         let inset = KeelFieldGlassView.textFieldFrameInset(forHeight: box.height)
-        let textH = ceil(KeelTypography.systemFont(ofSize: 13, tabularDigits: true).pointSize + 4)
+        let textH = ceil(KeelTypography.figures(ofSize: 13).pointSize + 4)
         let nextInputFrame = CGRect(
             x: box.minX + inset,
             y: box.minY + ((box.height - textH) * 0.5).rounded(),
@@ -2428,256 +2439,6 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     override func draw(_ dirtyRect: NSRect) {
         // Glass body, focus ring, and error ring are drawn by `fieldGlass`.
     }
-}
-
-@MainActor
-final class OrderTypePopUpTriggerView: KeelFlippedView, KeelThemeable {
-    private var title = "" {
-        didSet {
-            if title != oldValue { glassBody.needsDisplay = true }
-        }
-    }
-    private var isEnabled = true {
-        didSet {
-            if isEnabled != oldValue {
-                if !isEnabled {
-                    isPressed = false
-                    isHovered = false
-                }
-                syncGlassBody()
-            }
-        }
-    }
-
-    var theme: KeelTheme {
-        didSet {
-            if theme != oldValue { syncGlassBody() }
-        }
-    }
-
-    var onOpenMenu: ((_ byKey: Bool) -> Void)?
-    var onTypeSelect: ((String, TimeInterval) -> Void)?
-    var isTypingName: ((TimeInterval) -> Bool)?
-
-    let glassBody: KeelGlassBody
-    private let focusOverlay = OrderFocusOverlayView()
-    private static let focusPad: CGFloat = 6
-
-    private var isPressed = false {
-        didSet { if isPressed != oldValue { glassBody.needsDisplay = true } }
-    }
-    private var isHovered = false {
-        didSet { if isHovered != oldValue { glassBody.needsDisplay = true } }
-    }
-    private var trackingAreaRef: NSTrackingArea?
-    private static let insets: CGFloat = 31
-    static let smallestSize: CGFloat = 10
-    /// As wide as `Trailing Market if Touched` needs.
-    static let usualWidth: CGFloat = 196
-
-    /// The width at which the name of a type stands in its full size.
-    static func width(for title: String, ofSize size: CGFloat = KeelControlSize.small.fontSize) -> CGFloat {
-        KeelTypography.measureSingleLine(title, font: font(ofSize: size)).width.rounded(.up) + insets
-    }
-
-    /// The name of a type is never cut (`ORDER-WINDOW-TYPES.md` 1.1): beside a scroll bar the longest one is a little smaller.
-    private static func font(for title: String, width: CGFloat) -> NSFont {
-        let sizes: [CGFloat] = [KeelControlSize.small.fontSize, 10.5]
-        return sizes.lazy.map(font(ofSize:)).first {
-            KeelTypography.measureSingleLine(title, font: $0).width <= width - insets
-        } ?? font(ofSize: smallestSize)
-    }
-
-    private static func font(ofSize size: CGFloat) -> NSFont {
-        KeelTypography.systemFont(ofSize: size, tabularDigits: false)
-    }
-
-    init(theme: KeelTheme) {
-        self.theme = theme
-        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
-        super.init(frame: .zero)
-        wantsLayer = true
-        clipsToBounds = false
-        glassBody.onDraw = { [weak self] rect in self?.drawContent(in: rect) }
-        focusOverlay.onDraw = { [weak self] rect in self?.drawFocus(in: rect) }
-        addSubview(glassBody)
-        addSubview(focusOverlay)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.popUpButton)
-        KeelPressEnd.watch(self) { [weak self] clearHover in
-            guard let self else { return }
-            self.isPressed = false
-            if clearHover { self.isHovered = false }
-        }
-        syncGlassBody()
-    }
-
-    func show(title: String, accessibilityLabel: String, isEnabled: Bool, help: String) {
-        set(\.title, title)
-        set(\.isEnabled, isEnabled)
-        set(\.toolTip, help)
-        setAccessibilityLabel(accessibilityLabel)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override var acceptsFirstResponder: Bool { isEnabled && !isBeingClicked }
-    override func accessibilityChildren() -> [Any]? { [] }
-
-    override func becomeFirstResponder() -> Bool {
-        let ok = super.becomeFirstResponder()
-        if ok { focusOverlay.needsDisplay = true }
-        return ok
-    }
-
-    override func resignFirstResponder() -> Bool {
-        let ok = super.resignFirstResponder()
-        if ok { focusOverlay.needsDisplay = true }
-        return ok
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        layoutParts()
-    }
-
-    override func layout() {
-        super.layout()
-        layoutParts()
-    }
-
-    private func layoutParts() {
-        if glassBody.frame != bounds { glassBody.frame = bounds }
-        let focusFrame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
-        if focusOverlay.frame != focusFrame { focusOverlay.frame = focusFrame }
-    }
-
-    private func syncGlassBody() {
-        glassBody.theme = theme
-        glassBody.isUsable = isEnabled
-        glassBody.tint = nil
-        glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
-        glassBody.needsDisplay = true
-        focusOverlay.needsDisplay = true
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        isHovered = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        isHovered = false
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
-        isPressed = true
-        onOpenMenu?(false)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        isPressed = false
-    }
-
-    override func keyDown(with event: NSEvent) {
-        guard isEnabled else {
-            super.keyDown(with: event)
-            return
-        }
-        switch event.keyCode {
-        case 49 where isTypingName?(event.timestamp) == true: // the space in "Stop Limit"
-            onTypeSelect?(" ", event.timestamp)
-        case 49, 36, 76, 125, 126: // Space, Return and the arrows
-            onOpenMenu?(true)
-        case 48: // Tab is no letter of a type: it goes to the next control.
-            super.keyDown(with: event)
-        default:
-            if let chars = event.charactersIgnoringModifiers,
-               chars.first?.isLetter == true || chars.first?.isNumber == true,
-               event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-                onTypeSelect?(chars, event.timestamp)
-                return
-            }
-            super.keyDown(with: event)
-        }
-    }
-
-    override func accessibilityPerformPress() -> Bool {
-        guard isEnabled else { return false }
-        onOpenMenu?(true)
-        return true
-    }
-
-    private func drawContent(in rect: CGRect) {
-        guard rect.width > 0, rect.height > 0 else { return }
-        let radius = rect.height * 0.5
-        if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
-            let glow = (isPressed && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
-        }
-
-        let ink = isEnabled ? theme.glassInk : theme.faint.faded(by: 0.6)
-        KeelTypography.drawSingleLine(
-            title,
-            in: CGRect(x: 9, y: 0, width: max(0, rect.width - Self.insets), height: rect.height),
-            font: Self.font(for: title, width: rect.width),
-            color: ink,
-            alignment: .left
-        )
-        KeelDrawing.drawChevron(
-            direction: .upDown,
-            in: CGRect(x: rect.width - 20, y: rect.midY - 8, width: 16, height: 16),
-            lineWidth: 1.6,
-            color: isEnabled ? theme.glassSecondaryInk : ink
-        )
-    }
-
-    private func drawFocus(in rect: CGRect) {
-        guard window?.firstResponder === self && isEnabled else { return }
-        let box = rect.insetBy(dx: Self.focusPad, dy: Self.focusPad)
-        guard box.width > 0, box.height > 0 else { return }
-        KeelDrawing.drawFocusRing(box, radius: box.height * 0.5, color: theme.focusRing)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        // Content and focus ring draw on `glassBody` and `focusOverlay`.
-    }
-}
-
-@MainActor
-private final class OrderFocusOverlayView: KeelFlippedView {
-    var onDraw: ((CGRect) -> Void)?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        setAccessibilityElement(false)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func accessibilityChildren() -> [Any]? { [] }
-    override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
 }
 
 @MainActor
@@ -2876,8 +2637,8 @@ final class FormHoursHeaderView: KeelFlippedView, KeelThemeable {
     }
 
     private static var titleFont: NSFont { KeelTypography.font(.subheadline) }
-    private static var dateFont: NSFont { KeelTypography.systemFont(ofSize: 10, tabularDigits: true) }
-    private static var earlyFont: NSFont { KeelTypography.systemFont(ofSize: 10, weight: .semibold) }
+    private static var dateFont: NSFont { KeelTypography.systemFont(ofSize: 11, tabularDigits: false) }
+    private static var earlyFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold) }
 
     /// Where the title, "Closes early" and the trade date stand in a line of this width. In a narrow column the date first loses its
     /// words and then gives way: that the day closes early is said in any case.
