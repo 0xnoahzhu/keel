@@ -171,3 +171,9 @@ A131	test: hold under load, and let the mock answer like the Gateway	logic
 A132	feat(app): give the toolbar, the lock screen, the search and the preview real glass	ui
 A133	feat(app): give tabs, segments, switches and the buttons of the pages real glass	ui
 A134	feat(app): give menus, popovers, questions and main buttons real glass	ui
+A135	feat(app): let the messages of the bell grow on its glass	ui
+A136	fix(app): repair what fresh eyes saw in light and dark	ui
+A137	fix(app): repair what hand, keyboard and voice met on the glass	ui
+A138	perf(app): draw and keep only what is needed	ui
+A139	fix(app): repair what was found on the way of an order	ui
+A140	fix(app): say one thing one way in both languages	ui
