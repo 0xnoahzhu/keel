@@ -938,7 +938,7 @@
 "settings.quantity.shares" = "股数";
 "settings.quantity.usd" = "美元";
 "settings.quantity.risk" = "风险";
-"settings.risk" = "每笔风险（USD）";
+"settings.risk" = "每笔风险（美元）";
 "settings.risk.help" = "按风险确定数量时使用。";
 "settings.tif" = "有效期";
 "settings.tif.day" = "当日有效";
@@ -1377,9 +1377,9 @@
 "ticket.combo.netDebit" = "净支出 %@";
 "ticket.combo.netCredit" = "净收入 %@";
 "ticket.contract.call" = "%@ %@ %@ 看涨";
-"ticket.contract.calls" = "%@ %@ %@ 看涨期权";
+"ticket.contract.calls" = "%@ %@ %@ 看涨";
 "ticket.contract.put" = "%@ %@ %@ 看跌";
-"ticket.contract.puts" = "%@ %@ %@ 看跌期权";
+"ticket.contract.puts" = "%@ %@ %@ 看跌";
 "ticket.when.time" = "美东 %@";
 "ticket.when.tomorrow" = "明天美东 %@";
 "ticket.when.weekday" = "%@美东 %@";
@@ -2423,7 +2423,7 @@
 "watchlist.youHoldTip" = "你持有 %@";
 "watchlist.alertSetTip" = "%@ 已设置提醒";
 "watchlist.scannerTopTip" = "%@ · %@ · 前 50 名（IB 上限）";
-"tradeDetail.tip.venues" = "处于最优买卖价的交易所（IB tick 32、33）与最近成交的交易所（84）。";
+"tradeDetail.tip.venues" = "处于最优买卖价的交易所（IB 行情项 32、33）与最近成交的交易所（84）。";
 "tradeDetail.tip.depthSmart" = "IB 市场深度（SMART）。";
 "tradeDetail.tip.depthSubscription" = "深度行情需要在 IBKR 订阅对应交易所。";
 "tradeDetail.tip.depthLimit" = "IB 同时最多允许 %@ 个盘口，与 TWS 合并计算。";
@@ -2434,7 +2434,7 @@
 "tradeDetail.fact.sharesPerContract" = "每张 %@ 股";
 "tradeDetail.fact.mark" = "标记价";
 "tradeDetail.tip.mark" = "期权买卖价的中间价，来自 IBKR。";
-"tradeDetail.tip.greeks" = "希腊值来自 IBKR（期权计算 tick）。";
+"tradeDetail.tip.greeks" = "希腊值来自 IBKR（期权计算行情）。";
 "tradeDetail.tip.52wkRange" = "52 周最低与最高价来自 IBKR；竖线为最新价。";
 "tradeDetail.fact.navPremium" = "%@ · 溢价 %@";
 "tradeDetail.tip.nav" = "IB 在常规时段推送 ETF 的参考净值。";
@@ -2445,7 +2445,7 @@
 "tradeDetail.tip.nextDividend" = "IB 对下次股息的预估。";
 "tradeDetail.tip.yield" = "IB 对未来 12 个月股息的预估，除以最新价。";
 "tradeDetail.tip.earnings" = "IB Gateway 不提供已确认的财报日期：此日期根据 IB 的财报扫描估算。";
-"tradeDetail.tip.shortable" = "来自 IBKR（可融券股数 tick）。";
+"tradeDetail.tip.shortable" = "来自 IBKR（可融券股数行情）。";
 "tradeDetail.tip.borrowFee" = "参考借券费率来自 IBKR。";
 "tradeDetail.fact.auctionValue" = "%@ @ %@ · 失衡量 %@";
 "tradeDetail.tip.auction" = "IB 的参考竞价数据。";
@@ -2678,7 +2678,7 @@
 "watchlist.fact.delete.someGoneOne" = "%2$@ 个代码中有 %1$@ 个不在其他任何列表中。";
 "watchlist.fact.delete.someGone" = "%2$@ 个代码中有 %1$@ 个不在其他任何列表中。";
 "watchlist.fact.delete.charts" = "同名的图表组也会一并删除。";
-"portfolio.fact.note.wide" = "%@列宽 %@ px。";
+"portfolio.fact.note.wide" = "%@列宽 %@ 像素。";
 "portfolio.fact.note.defaultWidth" = "%@列已恢复默认宽度。";
 "portfolio.fact.note.defaults" = "各列已恢复默认顺序和宽度。";
 "portfolio.fact.note.parked" = "已存为草稿：%@。";
@@ -3208,7 +3208,7 @@
 "peek.fact.p.lastDayEnds" = "最后一天结束于";
 "peek.fact.p.marginAfter" = "%@ 后的保证金";
 "peek.fact.p.ibOutlook" = "IB 对账户的预估";
-"peek.fact.p.postExpiration" = "IB 对整个账户的 Post-Expiration 保证金";
+"peek.fact.p.postExpiration" = "IB 对整个账户的到期后保证金";
 "peek.fact.p.premiumReceived" = "收取的权利金";
 "peek.fact.p.premiumPaid" = "支付的权利金";
 "peek.fact.p.buyBackAsk" = "按卖价买回";
@@ -3316,18 +3316,18 @@
 "notifications.fact.sample.shortPuts" = "做空 %@ 张看跌期权";
 "notifications.fact.sample.short" = "做空 %@";
 "notifications.fact.sample.assignBuy" = "若被指派将以 %3$@ 买入 %1$@ 股 %2$@。";
-"notifications.fact.sample.riskLead" = "%@ 比你卖出的 %3$@ 看跌期权行权价高 %2$@。若 %5$@收盘低于 %4$@，你很可能被指派 %6$@ 股（需 %7$@ 现金或保证金）。";
+"notifications.fact.sample.riskLead" = "%1$@ 比你卖出的 %3$@ 看跌期权行权价高 %2$@。若 %5$@收盘低于 %4$@，你很可能被指派 %6$@ 股（需 %7$@ 现金或保证金）。";
 "notifications.fact.sample.riskGuide" = "查看期权链：向下或向后展期、买回，或者若愿意以 %2$@ 持有 %1$@，则继续持有。";
 "notifications.fact.sample.delta" = "每张 %@（IB 模型希腊值）";
 "notifications.fact.sample.realizedAfter" = "已实现 %@，已扣佣金 %@。";
 "notifications.fact.sample.realizedDot" = "已实现 %@。";
-"notifications.fact.sample.sellFull" = "你的 %@ 股 %@ 卖出限价单已在 %4$@ 以 %3$@ 全部成交。";
-"notifications.fact.sample.buyFilled" = "你的 %@ 股 %@ 买入限价单已在 %4$@ 以 %3$@ 成交。";
+"notifications.fact.sample.sellFull" = "你的 %1$@ 股 %2$@ 卖出限价单已在 %4$@ 以 %3$@ 全部成交。";
+"notifications.fact.sample.buyFilled" = "你的 %1$@ 股 %2$@ 买入限价单已在 %4$@ 以 %3$@ 成交。";
 "notifications.fact.sample.sellFilled" = "你的 %@ 股 %@ 卖出限价单已以 %@ 成交。";
 "notifications.fact.sample.watchedWhile" = "Keel 打开期间由其监控。";
 "notifications.fact.sample.watched" = "由 Keel 监控。";
-"notifications.fact.sample.tradedThrough" = "%@ 于 %3$@ 升破 %2$@。此提醒由 Keel 监控，仅在 Keel 运行时触发。";
-"notifications.fact.sample.tradedBelow" = "%@ 于 %3$@ 跌破 %2$@。";
+"notifications.fact.sample.tradedThrough" = "%1$@ 于 %3$@ 升破 %2$@。此提醒由 Keel 监控，仅在 Keel 运行时触发。";
+"notifications.fact.sample.tradedBelow" = "%1$@ 于 %3$@ 跌破 %2$@。";
 "notifications.fact.sample.levelGuide" = "若希望在 Keel 关闭时仍监控此价位，请将其改为 IB 的价格条件单。";
 "notifications.fact.sample.aboveValue" = "%@ 高于 %@";
 "notifications.fact.sample.belowValue" = "%@ 低于 %@";
@@ -3346,8 +3346,8 @@
 "notifications.fact.sample.restartLead" = "IB Gateway 按每日计划于 %@ 重启，Keel 于 %@ 重新连接。";
 "notifications.fact.live.reduceSize" = "请减少数量或释放保证金，然后重新发送。";
 "notifications.fact.live.restartDone" = "IB Gateway 每日重启已完成";
-"portfolio.fact.priorEvening" = "此笔成交于美东%@，属于交易日 %@：交易日从前一晚 8:00 PM 开始";
-"portfolio.fact.priorSunday" = "此笔成交于美东%@，属于交易日 %@：周日 6:00 PM 开始该交易日";
+"portfolio.fact.priorEvening" = "此笔成交于美东 %@，属于交易日 %@：交易日从前一晚 8:00 PM 开始";
+"portfolio.fact.priorSunday" = "此笔成交于美东 %@，属于交易日 %@：周日 6:00 PM 开始该交易日";
 "a11y.group.assetFilter" = "资产类型";
 "a11y.group.pricePick" = "组合价格";
 "a11y.group.priceSide" = "高于或低于该价格";
@@ -3665,10 +3665,10 @@
 "peek.fact.o.priceAtRejection" = "被拒时价格";
 /* A45: The Order Window Says What It Sends */
 "ticket.sentence.stopMoves" = "价格到达 %2$@ 时止损移到 %1$@（仅一次）";
-"ticket.fact.adjustTriggerMissing" = "请输入触发移动止损的价格。";
+"ticket.fact.adjustTriggerMissing" = "请输入让止损移动的价格。";
 "ticket.fact.adjustStopMissing" = "请输入新的止损价。";
-"ticket.fact.adjustTriggerAbove" = "触发移动止损的价格必须高于市价（%@）。";
-"ticket.fact.adjustTriggerBelow" = "触发移动止损的价格必须低于市价（%@）。";
+"ticket.fact.adjustTriggerAbove" = "让止损移动的价格必须高于市价（%@）。";
+"ticket.fact.adjustTriggerBelow" = "让止损移动的价格必须低于市价（%@）。";
 "ticket.fact.adjustStopBelow" = "新的止损价必须低于触发移动的价格（%@）。";
 "ticket.fact.adjustStopAbove" = "新的止损价必须高于触发移动的价格（%@）。";
 "ticket.fact.waitsUntil" = "等到美东 %@。";
@@ -3770,7 +3770,7 @@
 "ticket.fact.earlyVenueNow" = "现在有效，仅限早夜盘与周末盘，直到成交或撤单。";
 "ticket.fact.earlyVenueStarts" = "%@ 开始生效，之后只在早夜盘与周末盘有效，直到成交或撤单。";
 "review.fact.anyHour" = "任何时间都可能成交，周末也是，那时交易的人少、价差宽。";
-"portfolio.fact.priorWeekend" = "此笔成交于美东%@，属于交易日 %@：从周五 8:00 PM 开始的周末计入该交易日";
+"portfolio.fact.priorWeekend" = "此笔成交于美东 %@，属于交易日 %@：从周五 8:00 PM 开始的周末计入该交易日";
 /* G05: prices as they are, and Portfolio before a connection */
 "portfolio.priceCell.rel" = "相对";
 /* A53 */
@@ -4790,11 +4790,11 @@
 "ticket.condition.what.margin" = "保证金缓冲比例";
 "ticket.condition.timeAfter" = "时间晚于 %@";
 "ticket.condition.timeBefore" = "时间早于 %@";
-"ticket.condition.timeOfDay" = "%@ ET";
-"ticket.condition.timeOnDay" = "%2$@ %1$@ ET";
+"ticket.condition.timeOfDay" = "美东 %@";
+"ticket.condition.timeOnDay" = "%2$@美东 %1$@";
 "ticket.fact.waitsClosing" = "等待 %@ 的收盘集合竞价。";
-"ticket.tif.goodTill" = "有效至 %1$@ %2$@ ET";
-"peek.fact.o.gtdUntil" = "有效至 %@ %@ ET";
+"ticket.tif.goodTill" = "有效至 %1$@美东 %2$@";
+"peek.fact.o.gtdUntil" = "有效至 %@美东 %@";
 "ticket.fact.clause.gtdUntil" = "有效至 %@";
 "ticket.size.roundedDown" = "只能整股：%@";
 "ticket.fact.reducesLong" = "此订单卖出你持有的股票。";
@@ -5001,7 +5001,7 @@
 "became.note.noPrice" = "IBKR 目前没有提供价格。";
 "became.cancel.goesToo" = "随它一起撤销：%@。";
 "became.cancel.filled" = "已成交 %@，共 %@。";
-"became.cancel.notKnown" = "不确定 IBKR 是否会把它的止损和止盈随其余部分一起撤销：%@。Keel 会在撤单后查看并通知你。";
+"became.cancel.notKnown" = "不确定 IBKR 是否会把它的止损与止盈随其余部分一起撤销：%@。Keel 会在撤单后查看并通知你。";
 "became.calls.one" = "卖出之后，你已卖出或正在挂单卖出的 %@ 张 %@ 看涨期权没有正股对应：若股价持续上涨，亏损没有上限。";
 "became.calls.many" = "卖出之后，你已卖出或正在挂单卖出的 %@ 张 %@ 看涨期权没有正股对应：若股价持续上涨，亏损没有上限。";
 "became.fact.unseen" = "它在 Keel 未连接时结束，IBKR 的列表没有说明是怎样结束的。";
@@ -5179,9 +5179,9 @@
 "closing.action.leave" = "离开";
 "closing.note.goesOn" = "平仓仍在进行：%@。Keel 在等 IBKR 撤销它前面的订单。";
 "hours.fact.stopRegularFill" = "止损单触发后变成市价单，而市价单只在常规时段成交。";
-"hours.fact.trailRegularFill" = "移动止损单触发后变成市价单，而市价单只在常规时段成交。";
+"hours.fact.trailRegularFill" = "跟踪止损单触发后变成市价单，而市价单只在常规时段成交。";
 "hours.fact.useStopLimitOutside" = "要在常规时段外交易，请用止损限价单。";
-"hours.fact.useTrailLimitOutside" = "要在常规时段外交易，请用移动止损限价单。";
+"hours.fact.useTrailLimitOutside" = "要在常规时段外交易，请用跟踪止损限价单。";
 "notKnown.positions" = "IB Gateway 尚未发来持仓。收到之后才能确认。";
 "notKnown.orders.close" = "IB Gateway 尚未发来订单：可能还有止损单或其他订单在生效。收到之后才能确认。";
 "notKnown.orders.stop" = "IB Gateway 尚未发来订单：这个持仓可能已有止损单在生效。";
@@ -5529,7 +5529,7 @@
 "portfolio.column.halt" = "停牌";
 "portfolio.column.halt.help" = "是否停牌";
 "portfolio.column.data" = "行情类型";
-"portfolio.column.data.help" = "实时、延迟或冻结，取决于你的行情订阅";
+"portfolio.column.data.help" = "实时、延时或冻结，取决于你的行情订阅";
 "portfolio.column.earn" = "财报日";
 "portfolio.column.earn.help" = "下次财报日期和剩余天数：根据 IB 扫描器估计";
 "portfolio.column.ddt" = "下次派息日";
@@ -5682,9 +5682,9 @@
 "portfolio.cell.no" = "否";
 "portfolio.cell.yes" = "是";
 "portfolio.cell.live" = "实时";
-"portfolio.cell.delayed" = "延迟";
+"portfolio.cell.delayed" = "延时";
 "portfolio.cell.frozen" = "冻结";
-"portfolio.cell.delayedFrozen" = "延迟冻结";
+"portfolio.cell.delayedFrozen" = "延时冻结";
 "portfolio.cell.easyToBorrow" = "易借";
 "portfolio.cell.toLocate" = "需预约";
 "portfolio.cell.notShortable" = "不可";

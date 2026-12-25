@@ -3074,7 +3074,7 @@ extension KeelStore {
 
     /// With its key beside it, as in the prototype (`TradeMenuSpecCodec.withShortcut`).
     private func quickLookItems(_ id: String) -> [ContextMenuItemSpec] {
-        [ContextMenuItemSpec(id: "key:Space:ql-\(id)", title: localizer.string("portfolio.menu.quickLook")), menuSeparator(1)]
+        [ContextMenuItemSpec(id: "key:\(localizer.string("shortcuts.key.space")):ql-\(id)", title: localizer.string("portfolio.menu.quickLook")), menuSeparator(1)]
     }
 
     private func menuSeparator(_ number: Int) -> ContextMenuItemSpec {

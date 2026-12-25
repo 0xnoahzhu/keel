@@ -55,10 +55,7 @@ extension KeelStore {
     func textOfHeld(_ quantity: Decimal, isOption: Bool) -> String {
         guard isOption else { return KeelFormat.quantity(quantity) }
         let text = KeelFormat.quantity(abs(quantity))
-        if localizer.language == .english {
-            return localizer.string(quantity < 0 ? "portfolio.shortPrefix" : "portfolio.longPrefix") + text
-        }
-        return quantity < 0 ? localizer.format("portfolio.shortQty", text) : "\(localizer.string("peek.word.held")) \(text)"
+        return localizer.string(quantity < 0 ? "portfolio.shortPrefix" : "portfolio.longPrefix") + text
     }
 
     /// The words of a cell. A plus or a minus is coloured only in the columns of gains.

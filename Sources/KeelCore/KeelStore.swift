@@ -509,6 +509,8 @@ public final class KeelStore {
 
     public private(set) var contractsById: [String: Contract] = [:]
     public private(set) var equityAndIndexContractIdsBySymbol: [String: String] = [:]
+    /// Unmet suggested symbols asked of the broker layer once (`PLAN.md` A130).
+    internal var suggestedSymbolCache = SuggestedSymbolCache()
     public private(set) var liveQuotesByContractId: [String: Quote] = [:]
     public private(set) var liveDepthByContractId: [String: OrderBookSnapshot] = [:]
     public private(set) var livePrintsByContractId: [String: [TradePrint]] = [:]

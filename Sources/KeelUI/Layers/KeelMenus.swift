@@ -352,9 +352,10 @@ public final class KeelMenuView: NSView, KeelThemeable {
         includeShortcuts: Bool = true,
         highlightedRowIndex: Int? = nil,
         theme: KeelTheme = .default,
+        localizer: Localizer = .english,
         onSelectCommand: ((CommandId) -> Void)? = nil
     ) {
-        let mapped = Self.mapMenuEntries(entries, includeShortcuts: includeShortcuts)
+        let mapped = Self.mapMenuEntries(entries, includeShortcuts: includeShortcuts, localizer: localizer)
         self.init(rows: mapped, highlightedRowIndex: highlightedRowIndex, theme: theme) { rawId in
             if let cmdId = CommandId(rawValue: rawId) {
                 onSelectCommand?(cmdId)
@@ -362,7 +363,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
         }
     }
 
-    private static func mapMenuEntries(_ entries: [MenuEntry], includeShortcuts: Bool) -> [Row] {
+    private static func mapMenuEntries(_ entries: [MenuEntry], includeShortcuts: Bool, localizer: Localizer) -> [Row] {
         entries.map { entry in
             switch entry {
             case .separator:
@@ -370,11 +371,11 @@ public final class KeelMenuView: NSView, KeelThemeable {
             case .header(let text):
                 return .header(text)
             case .item(let cmd):
-                let childRows = cmd.submenu.map { mapMenuEntries($0, includeShortcuts: includeShortcuts) }
+                let childRows = cmd.submenu.map { mapMenuEntries($0, includeShortcuts: includeShortcuts, localizer: localizer) }
                 return .item(Item(
                     id: cmd.id.rawValue,
                     title: cmd.title,
-                    shortcutText: includeShortcuts ? cmd.shortcut?.displayString : nil,
+                    shortcutText: includeShortcuts ? cmd.shortcut?.displayString(in: localizer) : nil,
                     isChecked: cmd.isChecked,
                     isEnabled: cmd.isSystemCommand ? true : cmd.isEnabled,
                     isDestructive: cmd.isDestructive,

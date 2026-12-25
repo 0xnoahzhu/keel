@@ -64,6 +64,11 @@ struct FoundSymbol: Sendable, Hashable {
         self.init(symbol: symbol, name: known?.name ?? "", kind: known?.kind ?? .stock, exchange: known?.primaryExchange ?? "", conId: known?.conId)
     }
 
+    /// True when Keel has not yet met this symbol's name or exchange (so the broker layer should be asked once).
+    var needsLookup: Bool {
+        kind != .index && (name.isEmpty || exchange.isEmpty)
+    }
+
     /// Nil while nobody has said what it is.
     var lockEntry: LockSymbolEntry? {
         get throws(StorageError) {
@@ -74,6 +79,12 @@ struct FoundSymbol: Sendable, Hashable {
 
     /// The four indexes of Keel and the four funds that follow them, as the strip suggests them.
     static let forStrip: [FoundSymbol] = Contract.builtInIndices.map { FoundSymbol($0) } + ["SPY", "QQQ", "IWM", "DIA"].map { FoundSymbol(unmet: $0) }
+}
+
+/// Per-store memory of unmet suggested symbols already asked of the broker layer, so each is looked up once.
+struct SuggestedSymbolCache: Sendable {
+    var resolved: [String: FoundSymbol?] = [:]
+    var inFlight: Set<String> = []
 }
 
 /// What one of the places that search for a symbol does its own way.
@@ -120,6 +131,7 @@ public final class SymbolSearchViewModel {
     private var pointedAt: String?
     private var isAdding = false
     private let search = DelayedSearch()
+    private var suggestionTask: Task<Void, Never>?
     private let place: SymbolSearchPlace
 
     init(store: KeelStore, place: SymbolSearchPlace) {
@@ -143,6 +155,7 @@ public final class SymbolSearchViewModel {
         reset()
         isOpen = true
         onChange?()
+        lookUpSuggestedIfNeeded()
     }
 
     public func close() { close(hasAdded: false) }
@@ -158,6 +171,8 @@ public final class SymbolSearchViewModel {
 
     private func reset() {
         search.cancel()
+        suggestionTask?.cancel()
+        suggestionTask = nil
         typedText = ""
         answeredQuery = ""
         matches = []
@@ -178,12 +193,53 @@ public final class SymbolSearchViewModel {
             search.cancel()
             answeredQuery = ""
             matches = []
+            lookUpSuggestedIfNeeded()
         } else if query == answeredQuery {
             search.cancel()
+            suggestionTask?.cancel()
+            suggestionTask = nil
         } else {
+            suggestionTask?.cancel()
+            suggestionTask = nil
             search.start(after: SettingsViewModel.searchDelay, clock: store.clock) { [weak self] in await self?.run(query) }
         }
         onChange?()
+    }
+
+    /// Asks the broker layer once for each suggested symbol that has no name or exchange yet, the same way typed search does.
+    private func lookUpSuggestedIfNeeded() {
+        guard isOpen, query.isEmpty, store.connectionState.isConnected else { return }
+        let pending = offered
+            .filter(\.needsLookup)
+            .map(\.symbol)
+            .filter { store.suggestedSymbolCache.resolved.index(forKey: $0) == nil && !store.suggestedSymbolCache.inFlight.contains($0) }
+        guard !pending.isEmpty else { return }
+        suggestionTask?.cancel()
+        suggestionTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for symbol in pending {
+                guard !Task.isCancelled, self.isOpen, self.query.isEmpty, self.store.connectionState.isConnected else { break }
+                guard self.store.suggestedSymbolCache.resolved.index(forKey: symbol) == nil,
+                      self.store.suggestedSymbolCache.inFlight.insert(symbol).inserted else { continue }
+                defer { self.store.suggestedSymbolCache.inFlight.remove(symbol) }
+                let answer = await self.store.log.attempt("look up suggested symbol", ["symbol": symbol]) {
+                    try await self.place.find(symbol)
+                }
+                if let answer {
+                    let exact = answer.first { $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame }
+                    self.store.suggestedSymbolCache.resolved[symbol] = .some(exact)
+                    if let contract = exact?.contract, self.store.knownContract(forSymbol: symbol) == nil {
+                        self.store.rememberContract(contract)
+                    }
+                    if self.isOpen, self.query.isEmpty {
+                        self.onChange?()
+                    }
+                } else if self.store.connectionState.isConnected, !Task.isCancelled {
+                    // Broker failed while connected: remember so Keel does not ask in a loop.
+                    self.store.suggestedSymbolCache.resolved[symbol] = .some(nil)
+                }
+            }
+        }
     }
 
     private var query: String { LockSymbolList.normalizeSearchQuery(typedText) }
@@ -206,6 +262,12 @@ public final class SymbolSearchViewModel {
         guard query.isEmpty else { return query == answeredQuery ? matches : [] }
         var seen = Set<String>()
         return Array(place.suggested().filter { !place.isThere($0.symbol) && seen.insert($0.symbol).inserted }.prefix(Self.mostSuggested))
+            .map(enriched)
+    }
+
+    private func enriched(_ found: FoundSymbol) -> FoundSymbol {
+        guard found.needsLookup, let cached = store.suggestedSymbolCache.resolved[found.symbol], let resolved = cached else { return found }
+        return resolved
     }
 
     private var returnRows: [ReturnInField.Row] {
@@ -316,6 +378,7 @@ public final class SymbolSearchViewModel {
         }
         reset()
         onChange?()
+        lookUpSuggestedIfNeeded()
         return true
     }
 

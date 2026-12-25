@@ -9,7 +9,8 @@ extension Localizer {
         let then = EasternWallTime(date: since)
         let time = format("ticket.when.time", KeelFormat.timeOfDay(minute: then.minuteOfDay))
         guard then.calendarDate != EasternWallTime(date: now).calendarDate else { return time }
-        return "\(WorkspaceDayNames(language: language).translated(then.calendarDate.shortLabel)), \(time)"
+        let day = WorkspaceDayNames(language: language).translated(then.calendarDate.shortLabel)
+        return language == .simplifiedChinese ? "\(day)\(time)" : "\(day), \(time)"
     }
 
     /// The whole sentence, for the help tag and for VoiceOver: since when, and why.

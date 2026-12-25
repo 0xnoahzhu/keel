@@ -1138,6 +1138,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 entries: section.entries,
                 includeShortcuts: true,
                 theme: activeTheme,
+                localizer: store.localizer,
                 onSelectCommand: { [weak self] cmdId in
                     guard let self else { return }
                     self.store.keyAnswers.answer {

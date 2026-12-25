@@ -126,7 +126,7 @@ struct OrderWordsTests {
         #expect(TradingPhrases.timeInForceLabel(of: order, schedule: .usEquities, now: Fixture.now) == "Good till Dec 30, 4:00 PM ET")
         let chinese = TradingPhrases(localizer: Localizer(language: .simplifiedChinese), now: Fixture.now)
         let text = chinese.timeInForceText(of: order, schedule: .usEquities)
-        #expect(text.contains("4:00 PM ET") && EnglishLeftovers.words(in: text).isEmpty, "\(text)")
+        #expect(text.contains("\u{7F8E}\u{4E1C} 4:00 PM") && EnglishLeftovers.words(in: text).isEmpty, "\(text)")
         // What the preview panel writes in English comes out the same in Chinese.
         #expect(PeekWording(localizer: Localizer(language: .simplifiedChinese), now: Fixture.now).text("Good till Dec 30, 4:00 PM ET") == text)
     }

@@ -169,21 +169,19 @@ public struct TradingPhrases: Sendable, Hashable {
         t("hours.choice.\(choice.rawValue)")
     }
 
-    /// `"NVDA"`, or `"NVDA Dec 11 185 Call"` for an option. An order writes `172.50` where the lists write `172.5`.
-    public func contractName(
-        _ contract: Contract, isPlural: Bool = false, strike: KeyPath<OptionSpec, String> = \.strikeLabel
-    ) -> String {
+    /// `"NVDA"`, or `"NVDA Dec 11 185 Call"` for an option.
+    public func contractName(_ contract: Contract, isPlural: Bool = false) -> String {
         guard let option = contract.option else { return contract.symbol }
         let key = "ticket.contract.\(option.right == .call ? "call" : "put")\(isPlural ? "s" : "")"
-        return t(key, contract.symbol, expiryDay(option), option[keyPath: strike])
+        return t(key, contract.symbol, expiryDay(option), option.strikeLabel)
     }
 
-    /// `"NVDA Dec 11 2026 172.50 Put"`.
+    /// `"NVDA Dec 11 2026 172.5 Put"`.
     public func contractNameWithYear(_ contract: Contract) -> String {
         guard let option = contract.option else { return contract.symbol }
         let day = isEnglish ? option.longExpiryLabel
             : TradeDate(yyyymmdd: option.expiry).map { formatted($0, "MMMdyyyy") } ?? option.expiry
-        return t("ticket.contract.\(option.right == .call ? "call" : "put")", contract.symbol, day, option.strikeInFull)
+        return t("ticket.contract.\(option.right == .call ? "call" : "put")", contract.symbol, day, option.strikeLabel)
     }
 
     /// The mark of the trading hours in the tables: `EXT` is a word in Chinese, `24/7` is the same everywhere.
@@ -431,7 +429,7 @@ public struct TradingPhrases: Sendable, Hashable {
         }
         let head: String
         if draft.isOption {
-            let name = contractName(draft.contract, isPlural: quantity != 1, strike: \.strikeInFull)
+            let name = contractName(draft.contract, isPlural: quantity != 1)
             head = t(isBuying ? "ticket.sentence.buyContracts" : "ticket.sentence.sellContracts", KeelFormat.quantity(quantity), name)
         } else {
             head = t(
@@ -862,11 +860,11 @@ public struct TradingPhrases: Sendable, Hashable {
         return parts.count > 1 && shown == parts ? text(english) : shown.joined(separator: separator)
     }
 
-    /// Writes the day of every contract in `text` in the user's language: `"TSLA Dec 18 340 P"`.
+    /// Writes the day and right of every contract in `text` in the user's language: `"TSLA Dec 18 340 P"`, `"NVDA Jan 15 192.5 Call"`.
     public func withDays(ofContractsIn text: String) -> String {
         guard !isEnglish else { return text }
-        return text.replacing(#/([A-Z][A-Z0-9.]*) ([A-Z][a-z]{2} \d{1,2}) ([\d.]+) ([CP])\b/#) { match in
-            t("ticket.contract.\(match.4 == "C" ? "call" : "put")", String(match.1), dayText(String(match.2)), String(match.3))
+        return text.replacing(#/([A-Z][A-Z0-9.]*) ([A-Z][a-z]{2} \d{1,2}) ([\d.]+) (Calls?|Puts?|[CP])\b/#) { match in
+            t("ticket.contract.\(match.4.hasPrefix("C") ? "call" : "put")", String(match.1), dayText(String(match.2)), String(match.3))
         }
     }
 
@@ -941,6 +939,10 @@ public struct TradingPhrases: Sendable, Hashable {
             let symbol = String(match.1 ?? "")
             return t(isCall ? "ticket.contract.call" : "ticket.contract.put", symbol, day, String(match.3))
                 .trimmingCharacters(in: .whitespaces)
+        }
+        // `3 NVDA Jan 15 192.5 C`: how many, and the contract. What else stands beside a contract is read by its template.
+        if english.wholeMatch(of: #/[\d.,]+ [A-Z][A-Z0-9.]* [A-Z][a-z]{2} \d{1,2} [\d.]+ (?:Calls?|Puts?|[CP])/#) != nil {
+            return withDays(ofContractsIn: english)
         }
         if let whole = translation(of: english, depth: depth) { return whole }
         let list = english.components(separatedBy: ", ")

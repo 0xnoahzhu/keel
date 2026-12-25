@@ -15,7 +15,7 @@ extension OrderTicketViewModel {
     private var isBuying: Bool { draft.side == .buy }
 
     /// `NVDA`, or the option contract by its full name.
-    private var instrument: String { phrases.contractName(draft.contract, strike: \.strikeInFull) }
+    private var instrument: String { phrases.contractName(draft.contract) }
 
     // MARK: - Header
 

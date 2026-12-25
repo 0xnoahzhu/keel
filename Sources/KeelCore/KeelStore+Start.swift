@@ -294,8 +294,8 @@ extension UnansweredOrder {
 }
 
 extension KeelStore {
-    /// "Frozen since 1:52 PM"; before the first connection there is no such time, and the line is "Frozen" alone.
-    func frozenLine(ending: String = "") -> String {
-        currentLostConnectionClockLabel().map { phraseBook.frozenSince(explained($0 + ending)) } ?? localizer.string("common.frozen")
+    /// "Frozen since 1:52 PM ET"; before the first connection there is no such time, and the line is "Frozen" alone.
+    func frozenLine() -> String {
+        currentLostConnectionClockLabel().map { phraseBook.frozenSince(explained($0 + " ET")) } ?? localizer.string("common.frozen")
     }
 }

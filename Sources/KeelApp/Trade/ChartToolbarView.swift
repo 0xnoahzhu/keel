@@ -576,10 +576,16 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
     private(set) var drawnEnd: CGFloat = 0
     /// Where the figures stand that explain themselves, as they were drawn last.
     private var tips: [(rect: CGRect, text: String)] = []
+    /// Exposed for tests verifying hover tooltips on header badges.
+    var shownTips: [(rect: CGRect, text: String)] { tips }
     private var tipArea: NSTrackingArea?
 
     private func addTip(_ text: String?, from start: CGFloat, to end: CGFloat) {
-        if let text, !text.isEmpty { tips.append((CGRect(x: start, y: 0, width: end - start, height: bounds.height), text)) }
+        addTip(text, in: CGRect(x: start, y: 0, width: end - start, height: bounds.height))
+    }
+
+    private func addTip(_ text: String?, in rect: CGRect) {
+        if let text, !text.isEmpty { tips.append((rect, text)) }
     }
 
     override public func updateTrackingAreas() {
@@ -594,7 +600,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
     override public func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let text = tips.first { $0.rect.contains(point) }?.text
+        let text = tips.last { $0.rect.contains(point) }?.text
         if toolTip != text { toolTip = text }
     }
 
@@ -693,13 +699,18 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         x += deltaStr.isEmpty ? 0 : deltaW + 12
 
         // 3. Status badges (`Session`, `Delayed 15–20 min`, `Frozen`)
+        let fullDelayed = loc.string("trade.delayedBadge")
+        let shortDelayed = loc.string("phrase.delayed")
+        func badgeWidth(_ text: String) -> CGFloat {
+            KeelTagView.measuredSize(for: KeelTagModel(text: text, tone: .warning, isCompact: false)).width
+        }
         func drawBadge(_ text: String, tone: KeelTagTone, tip: String? = nil) {
             let tagModel = KeelTagModel(text: text, tone: tone, isCompact: false)
             let size = KeelTagView.measuredSize(for: tagModel)
             guard x + size.width <= maxContentX else { return }
             let rect = CGRect(x: x, y: isStacked ? h - size.height - 3 : (h - size.height) * 0.5 + 0.5, width: size.width, height: size.height)
             KeelTagView.draw(model: tagModel, in: rect, theme: theme)
-            addTip(tip, from: rect.minX, to: rect.maxX)
+            addTip(tip, in: isStacked ? rect : CGRect(x: rect.minX, y: 0, width: rect.width, height: h))
             shownBadges.append(text)
             x += size.width + 6
         }
@@ -707,7 +718,7 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         func cut(_ whole: String, before reserved: CGFloat = 0) -> String {
             var text = whole
             func fits() -> Bool {
-                x + KeelTagView.measuredSize(for: KeelTagModel(text: text, tone: .warning, isCompact: false)).width <= maxContentX - reserved
+                x + badgeWidth(text) <= maxContentX - reserved
             }
             while text.count > 3, !fits() { text = text.dropLast(text.hasSuffix("\u{2026}") ? 2 : 1).trimmingCharacters(in: .whitespaces) + "\u{2026}" }
             return text
@@ -717,15 +728,22 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
         if isStacked { x = idStart }
         let badgesStart = x
         shownBadges = []
-        if let halted = vm.haltedText { drawBadge(cut(halted, before: vm.isDelayed ? min(badgeRoom - 6, maxContentX - x) * 0.5 : 0), tone: .danger, tip: vm.haltedTooltip) }
-        let delayedRoom = vm.isDelayed ? KeelTagView.measuredSize(for: KeelTagModel(text: loc.string("trade.delayedBadge"), tone: .warning, isCompact: false)).width + 6 : 0
+        if let halted = vm.haltedText {
+            let delayedWanted = vm.isDelayed
+                ? (x + badgeWidth(halted) + 6 + badgeWidth(fullDelayed) <= maxContentX ? fullDelayed : shortDelayed)
+                : ""
+            let reserve = vm.isDelayed ? min(badgeWidth(delayedWanted) + 6, max(0, maxContentX - x) * 0.5) : 0
+            drawBadge(cut(halted, before: reserve), tone: .danger, tip: vm.haltedTooltip)
+        }
+        let delayedRoom = vm.isDelayed ? badgeWidth(fullDelayed) + 6 : 0
         if let ses = vm.sessionTag, !ses.isEmpty,
-           x + KeelTagView.measuredSize(for: KeelTagModel(text: ses, tone: .info, isCompact: false)).width + delayedRoom <= maxContentX,
-           !needsQuote || x + KeelTagView.measuredSize(for: KeelTagModel(text: ses, tone: .info, isCompact: false)).width + 12 + quoteLabelRoom + quoteRoom <= maxContentX {
+           x + badgeWidth(ses) + delayedRoom <= maxContentX,
+           !needsQuote || x + badgeWidth(ses) + 12 + quoteLabelRoom + quoteRoom <= maxContentX {
             drawBadge(ses, tone: .info, tip: vm.sessionTooltip)
         }
         if vm.isDelayed {
-            drawBadge(cut(loc.string("trade.delayedBadge")), tone: .warning, tip: loc.string("tradeDetail.tip.delayed"))
+            let delayedText = x + badgeWidth(fullDelayed) <= maxContentX ? fullDelayed : shortDelayed
+            drawBadge(cut(delayedText), tone: .warning, tip: loc.string("tradeDetail.tip.delayed"))
         }
         if vm.isFrozen, let frozenText = vm.frozenText, !frozenText.isEmpty {
             // Why the price stands still is never left out: in a narrow window it is cut, and its help has the whole sentence.

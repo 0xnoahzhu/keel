@@ -1577,7 +1577,7 @@ extension KeelStore {
 
         let isFrozen = !connectionState.isConnected && !replayEngine.isReplaying
         let frozenText = isFrozen
-            ? frozenLine(ending: " ET")
+            ? frozenLine()
             : nil
         let replayText: String?
         if replayEngine.isReplaying {

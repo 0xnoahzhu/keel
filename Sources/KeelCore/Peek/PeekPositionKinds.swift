@@ -580,9 +580,11 @@ public enum PeekPositionKinds: Sendable {
         let dayPnL = row?.dayPnL ?? position.dayPnL ?? .nan
         let mv = row?.marketValue ?? position.marketValue ?? (Double(position.quantity) * Double(mult) * mark)
 
-        let strikeDisplay = strike.isFinite && (abs(strike.rounded() - strike) < 1e-6)
-            ? KeelFormat.integer(Int(strike.rounded()))
-            : KeelFormat.price(strike)
+        let strikeDisplay = optSpec?.strikeLabel ?? (
+            strike.isFinite && (abs(strike.rounded() - strike) < 1e-6)
+                ? KeelFormat.integer(Int(strike.rounded()))
+                : KeelFormat.price(strike)
+        )
         let contractTitle = "\(und) \(expShort) \(strikeDisplay) \(rightWord)"
         let contractsWord = "\(absContracts) \(absContracts == 1 ? "contract" : "contracts")"
 
