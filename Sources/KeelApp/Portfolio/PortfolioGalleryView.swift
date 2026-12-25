@@ -694,9 +694,9 @@ final class GalleryTilesDocumentView: KeelFlippedView, KeelThemeable {
                 let subWidth = max(0, innerX + innerW - trailW - leadX - 4)
                 var subtitle = tile.subtitleText
                 if tile.kind == .underlyingPosition, tile.sparkline != nil, !KeelTypography.fits(subtitle, font: subFont, width: subWidth),
-                   let dot = subtitle.range(of: " \u{00B7} ") {
-                    secondSubtitle = String(subtitle[dot.upperBound...])
-                    subtitle = String(subtitle[..<dot.lowerBound])
+                   let held = subtitle.firstMatch(of: /^(\S+ [\d,.]+(?: [^\d]+(?= \u{00B7} ))?) (?:\u{00B7} )?(.+)$/) {
+                    secondSubtitle = String(held.output.2)
+                    subtitle = String(held.output.1)
                 }
                 KeelTypography.drawSingleLine(
                     subtitle,
