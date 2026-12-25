@@ -181,4 +181,6 @@ A141	fix(app): let the chart and its values speak of the same candle	ui
 A142	feat(app): give every shared button glass at rest	ui
 A143	feat(app): give the buttons the pages draw themselves the same glass	ui
 A144	fix(app): keep the glass of a preview that was dragged, and centre the round close	ui
+A145	fix(app): give every button of the app one and the same glass	ui
+A146	fix(app): let glass buttons answer only what one does to them	ui
 MEM1	perf(app): let Core Animation fill the plain grounds	ui

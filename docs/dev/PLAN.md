@@ -2310,6 +2310,13 @@ The owner, 2026-12-25, about 3:12 AM: "Let us make all buttons Liquid Glass afte
 
 - **Tests:** a list of every control of every page, sheet and popover with what it is made of at rest; the heights within a row; the distances of the close in each head; the preview before and after it was dragged, with Keel in front and behind; the camera's pictures in dark and light.
 
+### A145 and A146 Fresh Eyes on the Glass (`ui`, after `A142` to `A144`)
+
+Built by agy: two sessions that have written none of the glass read and use the joined version. They look first, refute what they suspect, weigh it, and repair the rest, each find with a test that failed before.
+
+- **A145 What it looks like:** a test that opens every page, sheet, popover and kind of preview and finds each button without glass; every screen beside the picture of the prototype, dark and light; what three sessions can leave in two forms (hairlines, chosen chips, what is off, the breath of red) gets one number in one place; shadows and rings that are cut off, words below 4.5 to 1, Chinese and large text in the narrowest window.
+- **A146 The hand, the keyboard, the voice:** presses whose control goes away before the release, the one moving set of buttons over the rows of Portfolio, which may never act for another position than the one it stands on, a key that is held, each control once for VoiceOver, windows that are not in front, the dragged preview.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
