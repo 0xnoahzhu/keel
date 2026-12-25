@@ -40,9 +40,11 @@ struct ListsFirstGatewayTests {
         let rig = try await BrokerRig.connected()
         await rig.gateway.loseServer()
         try await rig.until("it is away") { await rig.broker.connectionState().isReconnecting }
+        // Connecting has asked this question already: only the one that is asked now counts.
+        let asked = await rig.gateway.requests(named: "AllOpenOrdersRequest").count
         // The clock of the test runs far: whoever waited for an answer would wait 1,000,000 seconds here.
         let answer = Task { try await rig.client.answer(to: .reqAllOpenOrders, timeoutSeconds: 1_000_000) { _ in .pass } }
-        await rig.gateway.waitForRequest("AllOpenOrdersRequest")
+        await rig.gateway.waitForRequest("AllOpenOrdersRequest", count: asked + 1)
         await rig.gateway.restoreServer(keepingData: true)
         await #expect(throws: IBClientError.self) { _ = try await answer.value }
         try await rig.until("it is back") { await rig.broker.connectionState().isConnected }

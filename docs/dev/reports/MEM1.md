@@ -45,8 +45,8 @@ Hidden copies on the mock gateway, window 2560 x 1410 points, debug builds, the 
 - New: `GroundViewTests`, `UsingTheGroundsTests`, `UsingChartTeardownTests` (a popped-out chart and a removed tile are let go).
 - After the last change: all suites of `KeelAppTests` and `KeelUITests` and the suites of `KeelCoreTests` that know the chart passed, and `accept.sh`. The other targets are unchanged and did not run.
 
-## Not explained
-A copy that had run on a real Gateway for 14 hours logged 660 to 770 MB. The mock never brought the same version above 503.
+## A long day on a real Gateway
+A copy of the version before this one logged 660 to 770 MB there; the mock never brought the same version above 503. Its load lines, read later (one every five minutes, 17 hours), show no climb: 265 to 485 MB in the first two hours, 620 to 827 MB for nine hours, up and down in steps of 47 or 57 MB, 274 MB less at once in the evening, 359 MB from then on. Steps of that size fit pictures as large as the window, which this change takes away behind the pages and sheets. That it is so has to be seen in the same lines after this version has run for a day.
 
 ## Found on the way, not repaired
 - `OptionsOnARealConnectionTests/oneVolatility` and `ListsFirstGatewayTests/questionOfTheOutage` fail now and then when many tests run at once, and pass alone.
