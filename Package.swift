@@ -100,10 +100,15 @@ let package = Package(
                 .swiftLanguageMode(.v6)
             ]
         ),
+        // Keeps a test process alive when macOS stops the run loop of its main thread; every test target has it through KeelTestSupport
+        .target(
+            name: "KeelTestStart",
+            path: "Tests/KeelTestStart"
+        ),
         // A22 — what the tests of several targets need: the store of the sample day, and a broker that knows nothing of it
         .target(
             name: "KeelTestSupport",
-            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore"],
+            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelTestStart"],
             path: "Tests/KeelTestSupport",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -139,7 +144,7 @@ let package = Package(
         ),
         .testTarget(
             name: "KeelUITests",
-            dependencies: ["KeelDomain", "KeelCore", "KeelUI", "KeelTestSupport"],
+            dependencies: ["KeelDomain", "KeelCore", "KeelUI", "KeelTestSupport", "KeelTestStart"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
