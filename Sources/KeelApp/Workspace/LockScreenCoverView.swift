@@ -429,24 +429,13 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
     private var isWithoutWindow: Bool { window == nil || OffscreenRenderer.isRenderingOffscreen }
 
     override public var paintedParts: [CGRect] {
-        [markBox.insetBy(dx: -2, dy: -2)] + (touchIDButton.isHidden ? [touchIDButton.frame] : []) + (isWithoutWindow ? [CGRect(x: 19, y: 19, width: 60, height: 14)] : [])
+        [markBox.insetBy(dx: -2, dy: -2)] + (touchIDButton.isHidden ? [touchIDButton.frame] : []) + (isWithoutWindow ? [WindowHeadChrome.threeButtonsFrame] : [])
     }
 
     override public func paint(_ dirtyRect: CGRect) {
         // 1. Top-left offscreen window controls (`19, 19`) when rendering headlessly
         if isWithoutWindow {
-            let trafficColors = [
-                KeelTheme.srgb(0xF2, 0x5C, 0x54),
-                KeelTheme.srgb(0xFC, 0xBE, 0x1D),
-                KeelTheme.srgb(0x28, 0xC1, 0x3C)
-            ]
-            for (idx, dx) in ([19, 42, 65] as [CGFloat]).enumerated() {
-                KeelDrawing.fillRoundedRect(
-                    CGRect(x: dx, y: 19, width: 14, height: 14),
-                    radius: 7,
-                    color: trafficColors[idx]
-                )
-            }
+            WindowHeadChrome.drawTrafficLights(at: WindowHeadChrome.closeButtonOrigin, theme: resolvedTheme)
         }
 
         // 2. Top header Keel candlestick mark (`26 × 26`) beside the title and the date
@@ -863,6 +852,8 @@ public final class LockStockPickerButton: KeelFlippedView, KeelThemeable {
         needsDisplay = true
     }
 
+    override public var mouseDownCanMoveWindow: Bool { false }
+
     override public func mouseDown(with event: NSEvent) {
         isPressed = true
         needsDisplay = true
@@ -1066,6 +1057,8 @@ public final class LockTouchIDButton: KeelFlippedView, KeelThemeable {
         needsDisplay = true
         onLookChanged?()
     }
+
+    override public var mouseDownCanMoveWindow: Bool { false }
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled, event.timestamp >= refusesClicksBefore else { return }
@@ -1278,6 +1271,7 @@ final class LockUnlockGroundView: KeelFlippedView, KeelThemeable, KeelAccessibil
         glassBody.needsDisplay = true
     }
 
+    override var mouseDownCanMoveWindow: Bool { false }
     override func mouseDown(with event: NSEvent) { button.mouseDown(with: event) }
     override func mouseUp(with event: NSEvent) { button.mouseUp(with: event) }
 
@@ -1339,6 +1333,8 @@ public final class LockForgotPinButton: KeelFlippedView, KeelThemeable {
         let w = KeelTypography.measureSingleLine(title, font: font).width
         return NSSize(width: ceil(w + 16), height: 24)
     }
+
+    override public var mouseDownCanMoveWindow: Bool { false }
 
     override public func mouseDown(with event: NSEvent) {
         onPress?()

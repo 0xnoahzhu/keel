@@ -6,8 +6,8 @@ import KeelUI
 /// It stands in the middle, as macOS shows the title of a window; the window can be moved by it.
 @MainActor
 final class HiddenToolbarTitleView: KeelFlippedView, KeelThemeable {
-    /// Beside the sidebar, which has the three buttons of the window above it.
-    static let height: CGFloat = 28
+    /// Matches the 52 pt head so the page title sits on one line with the standard window buttons at 19 / 19.
+    static let height: CGFloat = KeelMetrics.toolbarHeight
 
     let accountTitle: AccountTitleView
     private(set) var titleText = ""

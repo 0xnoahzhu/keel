@@ -213,7 +213,7 @@ public enum ChartsSnapshots {
         ctx.windowController.workspaceRootView.addSubview(outer)
         pane.frame = outer.bounds.insetBy(dx: 1, dy: 1)
         outer.addSubview(pane)
-        outer.addSubview(SnapshotWindowButtonsView(frame: CGRect(x: 15, y: 16, width: 54, height: 14)))
+        outer.addSubview(SnapshotWindowButtonsView(frame: WindowHeadChrome.threeButtonsFrame.offsetBy(dx: 1, dy: 1), theme: page.theme))
         page.syncFromStore()
     }
 
@@ -246,10 +246,19 @@ private final class SnapshotWindowFrameView: KeelFlippedView {
 }
 
 private final class SnapshotWindowButtonsView: KeelFlippedView {
+    private let theme: KeelTheme
+
+    init(frame: CGRect, theme: KeelTheme) {
+        self.theme = theme
+        super.init(frame: frame)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        for (index, color) in [NSColor.systemRed, .systemYellow, .systemGreen].enumerated() {
-            color.setFill()
-            NSBezierPath(ovalIn: CGRect(x: CGFloat(index) * 20, y: 0, width: 13, height: 13)).fill()
-        }
+        WindowHeadChrome.drawTrafficLights(at: .zero, theme: theme)
     }
 }

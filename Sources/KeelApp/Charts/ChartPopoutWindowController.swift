@@ -25,9 +25,8 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
             backing: .buffered,
             defer: true
         )
-        window.titlebarAppearsTransparent = true
+        WindowHeadChrome.attachEmptyUnifiedToolbar(to: window, kind: "chart")
         window.backgroundColor = KeelTheme.default.background  // before the first drawing
-        window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 320, height: 240)
         window.contentView = pane
@@ -82,6 +81,8 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
     }
     public func windowDidMiniaturize(_ notification: Notification) { onSeen?(setId, false) }
     public func windowDidDeminiaturize(_ notification: Notification) { onSeen?(setId, true) }
+    public func windowWillEnterFullScreen(_ notification: Notification) { window?.toolbar?.isVisible = false }
+    public func windowWillExitFullScreen(_ notification: Notification) { window?.toolbar?.isVisible = true }
 
     private func reportFrame() {
         if let window, window.isVisible, !isClosingFromStore { onMove?(setId, window.frame) }
@@ -91,7 +92,7 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
 /// What a popped-out window shows: a title row with two buttons over the tiles of the set.
 @MainActor
 public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
-    static let titleHeight: CGFloat = 44
+    static let titleHeight: CGFloat = KeelMetrics.toolbarHeight
 
     var localizer: Localizer {
         didSet { applyTexts() }
@@ -155,6 +156,7 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
     }
 
     override public var isOpaque: Bool { true }
+    override public var mouseDownCanMoveWindow: Bool { true }
 
     private func applyTexts() {
         gridView.localizer = localizer
@@ -191,15 +193,29 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
     override public func layout() {
         super.layout()
         let place = PageLeadingLayout(width: bounds.width)
-        let backWidth = backButton.intrinsicContentSize.width
-        let topWidth = keepOnTopButton.intrinsicContentSize.width
-        let y = (Self.titleHeight - KeelControlSize.small.height) * 0.5
-        backButton.frame = place.rect(x: bounds.width - 10 - backWidth, y: y, width: backWidth, height: KeelControlSize.small.height)
-        keepOnTopButton.frame = place.rect(x: bounds.width - 18 - backWidth - topWidth, y: y, width: topWidth, height: KeelControlSize.small.height)
+        let backSize = backButton.intrinsicContentSize
+        let topSize = keepOnTopButton.intrinsicContentSize
+        let rightInset: CGFloat = 14
+        let gap: CGFloat = 8
+        let backX = bounds.width - rightInset - backSize.width
+        let topX = backX - gap - topSize.width
+        backButton.frame = place.rect(
+            x: backX,
+            y: (Self.titleHeight - backSize.height) * 0.5,
+            width: backSize.width,
+            height: backSize.height
+        )
+        keepOnTopButton.frame = place.rect(
+            x: topX,
+            y: (Self.titleHeight - topSize.height) * 0.5,
+            width: topSize.width,
+            height: topSize.height
+        )
+        let titleLeft: CGFloat = 90
         titleLabel.frame = place.rect(
-            x: 80,
+            x: titleLeft,
             y: 0,
-            width: max(0, bounds.width - 26 - backWidth - topWidth - 80),
+            width: max(0, topX - gap - titleLeft),
             height: Self.titleHeight
         )
         gridView.frame = Self.gridFrame(in: bounds)

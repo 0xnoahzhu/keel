@@ -386,6 +386,21 @@ open class KeelWindow: NSWindow {
     override open func selectPreviousKeyView(_ sender: Any?) { KeelKeyboard.of(self).move(forward: false) }
     override open func selectKeyView(following view: NSView) { KeelKeyboard.of(self).move(from: view, forward: true) }
     override open func selectKeyView(preceding view: NSView) { KeelKeyboard.of(self).move(from: view, forward: false) }
+
+    /// The empty unified toolbar exists only to place standard window buttons; macOS toolbar and tab-bar commands must not act on it.
+    override open func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if let action = item.action,
+           action == #selector(NSWindow.toggleToolbarShown(_:))
+            || action == #selector(NSWindow.runToolbarCustomizationPalette(_:))
+            || action == #selector(NSWindow.toggleTabBar(_:))
+            || action == #selector(NSWindow.toggleTabOverview(_:)) {
+            return false
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    override open func toggleToolbarShown(_ sender: Any?) {}
+    override open func runToolbarCustomizationPalette(_ sender: Any?) {}
 }
 
 /// Edits the text of the fields of a window. Undo is done before anybody hears of it: who hears of a text in the middle of it and

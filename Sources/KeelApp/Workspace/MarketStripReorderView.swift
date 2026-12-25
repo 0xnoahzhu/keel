@@ -14,6 +14,7 @@ import KeelUI
 @MainActor
 public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelKeyStopping {
     public var keyStop: KeelKeyStop { .itselfAndContents }
+    override public var mouseDownCanMoveWindow: Bool { false }
 
     public let viewModel: SettingsViewModel
 

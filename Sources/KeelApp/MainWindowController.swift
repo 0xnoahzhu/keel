@@ -179,12 +179,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 defer: false  // Events name their window by its number, which a deferred window gets only when it is shown.
             )
             win.title = ""
-            win.titleVisibility = .hidden
-            win.titlebarAppearsTransparent = true
+            WindowHeadChrome.attachEmptyUnifiedToolbar(to: win, kind: "main")
             // What stands in the window before the first drawing.
             win.backgroundColor = theme.background
             win.isReleasedWhenClosed = false
-            win.minSize = NSSize(width: 960, height: 600)
+            win.contentMinSize = NSSize(width: 960, height: 600)
             win.contentView = root
             liveWin = win
         } else {
@@ -1206,7 +1205,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     static let secondsUntilSameSpotTakesClicks: TimeInterval = 0.6
 
     /// The upper edge of the window that belongs to its three buttons when the toolbar is hidden.
-    private static let windowButtonsHeight: CGFloat = 40
+    private static let windowButtonsHeight: CGFloat = KeelMetrics.toolbarHeight
 
     private static let narrowestPageBesidePeek: CGFloat = 440
 
@@ -1235,7 +1234,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         let showOffscreenControls = (window == nil || OffscreenRenderer.isRenderingOffscreen)
         offscreenWindowControlsView.isHidden = !showOffscreenControls
-        offscreenWindowControlsView.frame = CGRect(x: 19, y: 19, width: 62, height: 14)
+        offscreenWindowControlsView.frame = WindowHeadChrome.threeButtonsFrame
 
         let sideVisible = store.isSidebarVisible
         let resolvedSideW: CGFloat = sideVisible ? min(sidebarWidth, max(KeelMetrics.sidebarMinWidth, bounds.width - 360)) : 0
@@ -1251,7 +1250,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let contentW = max(0, bounds.width - contentX - dockedPeekReservedWidth)
         sidebarCoverView.frame = CGRect(x: resolvedSideW + 3, y: toolbarH, width: max(0, bounds.width - resolvedSideW - 3), height: bounds.height)
         hiddenToolbarTitle.frame = CGRect(x: contentX, y: 0, width: contentW, height: buttonsH)
-        hiddenToolbarTitle.leadingRoom = resolvedSideW > 0 ? resolvedSideW - contentX + 12 : 90
+        hiddenToolbarTitle.leadingRoom = resolvedSideW > 0 ? resolvedSideW - contentX + 12 : 96
         let contentY = toolbarH
         let contentH = max(0, bounds.height - contentY)
         contentColumnView.frame = CGRect(x: contentX, y: contentY, width: contentW, height: contentH)
@@ -1674,22 +1673,7 @@ private final class OffscreenTrafficLightsView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let colors: [NSColor]
-        if theme.isWindowInactive {
-            let inactiveFill = theme.muted.withAlphaComponent(0.35)
-            colors = [inactiveFill, inactiveFill, inactiveFill]
-        } else {
-            colors = [
-                KeelTheme.srgb(0xF2, 0x5C, 0x54),
-                KeelTheme.srgb(0xFC, 0xBE, 0x1D),
-                KeelTheme.srgb(0x28, 0xC1, 0x3C)
-            ]
-        }
-        let offsets: [CGFloat] = [0, 23, 46]
-        for (idx, dx) in offsets.enumerated() {
-            let circle = CGRect(x: dx, y: 0, width: 14, height: 14)
-            KeelDrawing.fillRoundedRect(circle, radius: 7, color: colors[idx])
-        }
+        WindowHeadChrome.drawTrafficLights(at: .zero, isInactive: theme.isWindowInactive, theme: theme)
     }
 }
 

@@ -130,6 +130,7 @@ final class AccountTitleView: KeelFlippedView, KeelThemeable {
     }
 
     override var acceptsFirstResponder: Bool { isButton && !isBeingClicked }
+    override var mouseDownCanMoveWindow: Bool { !isButton }
     override func isAccessibilityEnabled() -> Bool { hasAccount }
 
     override func accessibilityPerformPress() -> Bool {

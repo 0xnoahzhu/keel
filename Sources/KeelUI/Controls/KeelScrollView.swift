@@ -11,6 +11,7 @@ open class KeelScrollView: NSScrollView {
 
     override public init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        automaticallyAdjustsContentInsets = false
         takeStyle()
         NotificationCenter.default.addObserver(
             self, selector: #selector(choiceDidChange), name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil

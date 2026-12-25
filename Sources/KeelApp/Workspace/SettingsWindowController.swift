@@ -635,6 +635,7 @@ private final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, Auxi
 
     override func mouseDown(with event: NSEvent) {
         onUserActivity?()
+        super.mouseDown(with: event)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -756,11 +757,18 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
         }
         if let idx = panes.indices.first(where: { rowRect(at: $0).contains(pt) }) {
             onSelectPane?(panes[idx].id)
+            return
         }
+        super.mouseDown(with: event)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if !isInOwnWindow { PanelLook.drawCloseButton(at: CGPoint(x: 18, y: 18)) }
+        if !isInOwnWindow {
+            PanelLook.drawCloseButton(at: CGPoint(
+                x: WindowHeadChrome.closeButtonOrigin.x - frame.minX,
+                y: WindowHeadChrome.closeButtonOrigin.y - frame.minY
+            ))
+        }
 
         for (idx, pane) in panes.enumerated() {
             let rRect = rowRect(at: idx)
@@ -886,6 +894,8 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
         return CGRect(x: x, y: 12, width: slotW, height: 70)
     }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         if let idx = options.indices.first(where: { cardSlotRect(at: $0).contains(pt) }) {
@@ -970,6 +980,8 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
     let viewModel: SettingsViewModel
     let onUserActivity: () -> Void
     let onOpenPopUpMenu: ([SettingsOption], KeelPopUpButton) -> Void
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     var theme: KeelTheme {
         didSet {
@@ -1477,6 +1489,8 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
     let columns: [String]
     private(set) var rows: [NotificationMatrixRow]
     let onToggle: (SettingChange) -> Void
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     var theme: KeelTheme {
         didSet {

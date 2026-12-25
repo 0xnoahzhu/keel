@@ -7,6 +7,7 @@ import KeelUI
 @MainActor
 public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
     public let viewModel: LockStocksViewModel
+    override public var mouseDownCanMoveWindow: Bool { false }
 
     public var theme: KeelTheme {
         didSet {
@@ -239,6 +240,7 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
 @MainActor
 public final class LockStocksListBoxView: KeelFlippedView, KeelThemeable {
     public let viewModel: LockStocksViewModel
+    override public var mouseDownCanMoveWindow: Bool { false }
 
     public var theme: KeelTheme {
         didSet { needsDisplay = true }

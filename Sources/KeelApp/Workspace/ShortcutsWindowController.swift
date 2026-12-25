@@ -192,7 +192,9 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
         let pt = convert(event.locationInWindow, from: nil)
         if !isInOwnWindow, closeControlsRect.contains(pt) {
             viewModel.store.closeAuxiliaryWindow("settings.shortcuts")
+            return
         }
+        super.mouseDown(with: event)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -219,7 +221,7 @@ private final class ShortcutsWindowCardView: KeelFlippedView, KeelThemeable, Aux
             KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
         }
 
-        if !isInOwnWindow { PanelLook.drawCloseButton(at: CGPoint(x: 19, y: 19)) }
+        if !isInOwnWindow { PanelLook.drawCloseButton() }
 
         let titleRect = CGRect(x: 92, y: 16, width: max(0, searchField.frame.minX - 14 - 92), height: 20)
         KeelTypography.drawSingleLine(

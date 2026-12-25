@@ -130,7 +130,9 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
         let pt = convert(event.locationInWindow, from: nil)
         if !isInOwnWindow, closeControlsRect.contains(pt) {
             viewModel.store.closeAuxiliaryWindow("settings.about")
+            return
         }
+        super.mouseDown(with: event)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -143,7 +145,7 @@ private final class AboutWindowCardView: KeelFlippedView, KeelThemeable, Auxilia
             KeelDrawing.strokeRoundedRect(rect, radius: r, lineWidth: 1.0, color: theme.line)
         }
 
-        if !isInOwnWindow { PanelLook.drawCloseButton(at: CGPoint(x: 19, y: 19)) }
+        if !isInOwnWindow { PanelLook.drawCloseButton() }
 
         // 1. Centered `64 × 64` Keel app icon (`settings.css` `.sg-icon`)
         let iconRect = CGRect(x: (rect.width - 64) * 0.5, y: 53, width: 64, height: 64)

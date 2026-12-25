@@ -157,9 +157,8 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: true
         )
-        window.titlebarAppearsTransparent = true
+        WindowHeadChrome.attachEmptyUnifiedToolbar(to: window, kind: content.id)
         window.backgroundColor = KeelTheme.default.background  // before the first drawing
-        window.titleVisibility = .hidden
         // These windows are only ever closed: the two buttons that would never work are not drawn (the owner, 2026-12-24).
         for button in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { window.standardWindowButton(button)?.isHidden = true }
         window.isReleasedWhenClosed = false
