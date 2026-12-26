@@ -205,3 +205,4 @@ A159	feat(app): let the replay row give way in order, and keep two expiries in a
 A173	fix(app): show nothing of the main window in the Dock while Keel is locked	ui
 A170	feat(app): open the preview of the chosen row of the bell with Space	ui
 A166	fix(app): let a button of a row act on letting go, and only on the row it was pressed in	ui
+A180	fix(core): let an exercise without a price of the stock ask for a tick	logic

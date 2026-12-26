@@ -1173,7 +1173,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
             changeTone = .neutral
         } else if contract.kind == .option {
             let sym = contract.symbol
-            let stockPrice = store.equityOrIndexContract(forSymbol: sym).flatMap { store.quote(for: $0)?.last }
+            let stockPrice = store.equityOrIndexContract(forSymbol: sym).flatMap { store.quote(for: $0)?.last }.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
             changeOrSpotText = "\(sym) \(KeelFormat.price(stockPrice))"
             changeTone = .neutral
         } else {

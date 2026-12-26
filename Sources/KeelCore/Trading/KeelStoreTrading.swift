@@ -194,6 +194,11 @@ extension KeelStore {
         environment.waitsForCancels = trading.closingsUnderWay.values.contains { $0.told?.contract.holdingKey == contract.holdingKey }
         environment.areOrdersKnown = areOrdersKnown || !connectionState.isConnected || replayEngine.isReplaying
         environment.areOrdersSilent = !environment.areOrdersKnown && areOrdersSilent
+        if contract.kind == .option,
+           let stock = known.first(where: { $0.symbol == contract.symbol && $0.kind != .option }) ?? brokerContract(forSymbol: contract.symbol) {
+            let baseSchedule = trading.facts[stock.id]?.schedule ?? market.facts(stock).value?.schedule ?? stock.sessionSchedule()
+            environment.stockSchedule = aroundTheClockHours(of: stock).map(baseSchedule.applying(aroundTheClock:)) ?? baseSchedule
+        }
         if environment.quote?.bid == nil || environment.quote?.ask == nil {
             environment.lastKnownPrice = lastKnownPrice(of: contract, position: environment.position)
             environment.reasonForNoPrice = reasonForNoPrice(of: contract)
@@ -719,7 +724,7 @@ extension KeelStore {
         quantity: Int? = nil
     ) async -> OrderReviewRefusal? {
         guard passesGate(for: contract) else { return OrderReviewRefusal(currentTradeGate(forSymbol: contract.symbol).reason) }
-        guard let environment = orderTicketEnvironment(for: contract) else { return nil }
+        guard let environment = reviewEnvironment(for: contract) else { return nil }
         switch OrderReviewViewModel.exercise(action, quantity: quantity, environment: environment, workingOrders: liveOpenOrders) {
         case .success(let review):
             showReview(argument: nil)
@@ -910,6 +915,18 @@ extension KeelStore {
         }
         // Another order of this contract may have left since the last look.
         if trading.onTheirWay[session.review.environment.contract.id] != nil { refreshReview() }
+        // For an exercise, judge by the store's state of this very moment; if a line changed or re-arming started, send nothing (`A180`).
+        if session.review.kind == .exercise, session.outcome == nil, !session.review.arming.isSending {
+            let warningsBefore = session.review.warnings
+            refreshReview()
+            if !session.review.arming.isArmed || session.review.warnings.map(\.id) != warningsBefore.map(\.id) {
+                log.write(.do, "confirm-review", [
+                    "result": "refused",
+                    "why": session.review.footer.statusText.nilWhenEmpty ?? "exercise warnings changed"
+                ])
+                return
+            }
+        }
         if holdsBackClosing(session) {
             log.write(.do, "confirm-review", ["result": "refused", "why": "the market has left the limit of the closing order"])
             return

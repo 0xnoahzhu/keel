@@ -54,7 +54,10 @@ public struct OrderReviewSpeech: Sendable, Hashable {
             for warning in review.warnings where OrderReviewViewModel.staysTickedWhilePricesMove(warning.id) { moving[warning.id] = warning.text }
         }
         if review.kind == .exercise {
-            for warning in review.warnings where OrderReviewViewModel.exerciseLinesWithPrices.contains(warning.id) { moving[warning.id] = warning.text }
+            for warning in review.warnings where OrderReviewViewModel.exerciseLinesWithPrices.contains(warning.id) {
+                let key = warning.id == "exerciseLoss" ? "\(warning.id):\(review.exerciseStockPriceRegime)" : warning.id
+                moving[key] = warning.text
+            }
         }
         self.moving = moving
     }

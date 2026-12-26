@@ -1790,6 +1790,8 @@ struct OrderReviewTests {
     func exercise() throws {
         let put = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 170, right: .put)
         var environment = try Fixture.environment(put, quote: Fixture.optionQuote(), held: 2)
+        // Supply a live in-the-money stock price (165 < 170 strike, worth $500 > $490 bid) so no price/loss/sale tick is required (A180).
+        environment.conditionQuotes[try Fixture.nvda().id] = Fixture.quote(last: 165)
         environment.sharesBesideExercise = SharesBesideExercise(held: 100)
         var review = try OrderReviewViewModel.exercise(.exercise, quantity: 1, environment: environment).get()
         #expect(review.title == "Exercise Option")

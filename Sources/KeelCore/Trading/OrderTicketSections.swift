@@ -81,6 +81,8 @@ public struct OrderTicketEnvironment: Sendable, Hashable {
     var areExercisesOfToday = true
     /// When the price in `quote` came. Only a review asks for it (A87).
     public var quoteTime: Date?
+    /// Schedule of the underlying stock when reviewing an option (`A180`); `nil` falls back to the stock's default schedule.
+    var stockSchedule: SessionSchedule?
 
     public init(
         contract: Contract,

@@ -5750,3 +5750,17 @@
 "peek.alert.belowHigh" = "{p} below the high";
 "peek.alert.aboveLow" = "{p} above the low";
 "peek.alert.trading" = "Trading";
+
+/* A180 */
+"review.exercise.noStockPrice" = "Keel has no price of %@ now, so it cannot say whether exercising costs more than trading the shares in the market.";
+"review.exercise.lapseNoStockPrice" = "Keel has no price of %@ now, so it cannot say whether letting the option lapse gives money away.";
+"review.exercise.loss.buy" = "exercising pays %@ more than buying the shares in the market.";
+"review.exercise.loss.sell" = "exercising brings %@ less than selling the shares in the market.";
+"review.exercise.loss.lapse" = "letting the option lapse gives away %@.";
+"review.exercise.moment.today" = "at %@";
+"review.exercise.moment.day" = "on %1$@ at %2$@";
+"review.exercise.oldAt" = "%1$@ was at %2$@ %3$@: %4$@";
+"review.exercise.oldUnknownTime" = "%1$@ was at %2$@ (an older price whose time Keel does not know): %3$@";
+"review.exercise.delayedAt" = "%1$@ was at %2$@ %3$@ (delayed): %4$@";
+"review.exercise.delayedUnknownTime" = "%1$@ was at %2$@ (a delayed price whose time Keel does not know): %3$@";
+"review.exercise.priceUnsteady" = "The price of %@ is not steady: Confirm waits until it settles.";

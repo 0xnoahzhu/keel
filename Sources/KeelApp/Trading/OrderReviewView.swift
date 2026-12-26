@@ -90,7 +90,23 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
 
     public func configure(review: OrderReviewViewModel, localizer: Localizer) {
         fill = { view in
+            let focusedWarningId = (view.window?.firstResponder as? ReviewWarningCardView)?.row.id
             view.rows.refill { view.fillDocument(review: review, localizer: localizer) }
+            if let focusedWarningId, view.warningCardsById[focusedWarningId] == nil {
+                // If the replaced no-price/loss card held keyboard focus, hand it cleanly to its replacement or the next checkbox (`A180`).
+                let replacementId: String? = switch focusedWarningId {
+                case OrderReviewViewModel.exerciseNoStockPriceId: "exerciseLoss"
+                case "exerciseLoss": OrderReviewViewModel.exerciseNoStockPriceId
+                default: nil
+                }
+                if let replacementId, let target = view.warningCardsById[replacementId], target.row.mustTick {
+                    view.window?.makeFirstResponder(target)
+                } else if let next = review.warnings.compactMap({ view.warningCardsById[$0.id] }).first(where: { $0.row.mustTick }) {
+                    view.window?.makeFirstResponder(next)
+                } else if let host = view.superview {
+                    view.window?.makeFirstResponder(host)
+                }
+            }
         }
         refill()
     }
@@ -373,14 +389,16 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
                 }
                 card.set(\.row, warn)
                 let wh = card.measuredHeight(forWidth: contentW)
-                card.frame = CGRect(x: padX, y: y, width: contentW, height: wh)
+                let nextFrame = CGRect(x: padX, y: y, width: contentW, height: wh)
+                if card.frame != nextFrame { card.frame = nextFrame }
                 warningCardsById[warn.id] = card
                 y += wh + 4
             }
         }
 
         let minH = max(100, bounds.height)
-        documentView.frame = CGRect(x: 0, y: 0, width: totalW, height: max(minH, y + (review.warnings.isEmpty ? 0 : 8)))
+        let nextDocFrame = CGRect(x: 0, y: 0, width: totalW, height: max(minH, y + (review.warnings.isEmpty ? 0 : 8)))
+        if documentView.frame != nextDocFrame { documentView.frame = nextDocFrame }
         needsLayout = true
         needsDisplay = true
     }

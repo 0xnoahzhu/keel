@@ -204,6 +204,11 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     private let cancelledAtReview: [Order]
     /// The position or the limit has changed so that IBKR has to be asked anew: the session does it, and takes this back.
     private var mustStartAnew = false
+    /// Last freshness/presence regime of the underlying stock price in an exercise review (`A180`).
+    private var lastExerciseStockPriceRegime: ExerciseStockPriceFreshness.Regime = .missing
+    /// Whether the active 0.6 s arming delay was triggered by a stock-price regime change, and whether repeated flips occurred before it settled (`A180`).
+    private var waitingForExercisePriceChange = false
+    private var isExercisePriceUnsteady = false
     /// The user's other working orders on this contract.
     private(set) var otherOrders: [Order]
     /// Orders of another program on the contract of a closing order: Keel cannot cancel them, so they go on working.
@@ -456,6 +461,9 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         hasFailedAsSent = false
         canAskAgain = false
         canReviewAgain = false
+        waitingForExercisePriceChange = false
+        isExercisePriceUnsteady = false
+        lastExerciseStockPriceRegime = exerciseStockPriceRegime
         let ticked = Set(arming.warnings.filter { arming.tickedWarningIds.contains($0.id) })
         let warnings = makeWarnings()
         answer = kind == .exercise ? .notNeeded : .asking
@@ -540,22 +548,44 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         followExercise(in: newEnvironment)
     }
 
-    /// What an exercise gives away goes along with the prices of the option and of its stock (A104). The amounts of a ticked line change
-    /// without a new tick; a line that is new, or says something else, has to be ticked.
+    /// What an exercise gives away goes along with the prices of the option and of its stock (A104, A180). The amounts of a ticked line
+    /// change without a new tick; a price that arrives, leaves, or changes freshness unticks the loss line and waits 0.6 seconds again.
     private mutating func followExercise(in newEnvironment: OrderTicketEnvironment) {
         guard kind == .exercise, !arming.isSending, !isAnswerUnknown else { return }
-        quoteAtReview = newEnvironment.quote ?? quoteAtReview
+        let beforeRegime = lastExerciseStockPriceRegime
+        quoteAtReview = newEnvironment.quote
+        environment.frozenSince = newEnvironment.frozenSince
+        environment.schedule = newEnvironment.schedule
+        environment.stockSchedule = newEnvironment.stockSchedule
         environment.conditionContracts = newEnvironment.conditionContracts
         environment.conditionQuotes = newEnvironment.conditionQuotes
         environment.exercisesSentToday = newEnvironment.exercisesSentToday
         environment.areExercisesOfToday = newEnvironment.areExercisesOfToday
+        let afterRegime = exerciseStockPriceRegime
+        lastExerciseStockPriceRegime = afterRegime
+        let regimeChanged = afterRegime != beforeRegime
         let warnings = makeWarnings()
-        guard warnings != arming.warnings else { return }
-        let before = arming.warnings.filter { arming.tickedWarningIds.contains($0.id) }
-        arming.warnings = warnings
-        arming.tickedWarningIds = Set(warnings.filter { warning in
-            before.contains(warning) || Self.exerciseLinesWithPrices.contains(warning.id) && before.contains { $0.id == warning.id && $0.mustTick }
-        }.map(\.id))
+        let warningsChanged = warnings != arming.warnings
+        guard regimeChanged || warningsChanged else { return }
+        if warningsChanged {
+            let before = arming.warnings.filter { arming.tickedWarningIds.contains($0.id) }
+            arming.warnings = warnings
+            arming.tickedWarningIds = Set(warnings.filter { warning in
+                if before.contains(warning) { return true }
+                if warning.id == "exerciseLoss", regimeChanged { return false }
+                return Self.exerciseLinesWithPrices.contains(warning.id) && before.contains { $0.id == warning.id && $0.mustTick }
+            }.map(\.id))
+        }
+        if regimeChanged {
+            arming.tickedWarningIds.remove("exerciseLoss")
+            arming.tickedWarningIds.remove(Self.exerciseNoStockPriceId)
+            if waitingForExercisePriceChange && !arming.hasWaitedArmingDelay {
+                isExercisePriceUnsteady = true
+            }
+            waitingForExercisePriceChange = true
+            arming.elapsedSeconds = 0
+            mustStartAnew = true
+        }
     }
 
     /// The warnings of a new order, a change or a combination rest on what is held. When that changes they are made anew: a line that says
@@ -906,6 +936,10 @@ public struct OrderReviewViewModel: Sendable, Hashable {
     /// Moves the arming clock.
     public mutating func advanceTime(by seconds: Double) {
         arming.advanceTime(by: seconds)
+        if arming.hasWaitedArmingDelay {
+            waitingForExercisePriceChange = false
+            isExercisePriceUnsteady = false
+        }
     }
 
     public mutating func toggleWarning(_ id: String) {
@@ -1100,14 +1134,20 @@ extension OrderReviewViewModel {
     var exerciseLossWarnings: [ReviewWarning] {
         guard let exercise, let option = exercise.contract.option else { return [] }
         let symbol = exercise.contract.symbol
-        guard let last = priceOfStock(symbol) else { return [] }
-        let inTheMoney = option.right == .call ? last - option.strike : option.strike - last
         let isLapse = exercise.action == .lapse
+        guard let stock = stockPriceForExercise(symbol) else {
+            let key = isLapse ? "review.exercise.lapseNoStockPrice" : "review.exercise.noStockPrice"
+            return [ReviewWarning(id: Self.exerciseNoStockPriceId, text: t(key, symbol), mustTick: true)]
+        }
+        let last = stock.value
+        let inTheMoney = option.right == .call ? last - option.strike : option.strike - last
         let loss = (isLapse ? inTheMoney : -inTheMoney) * Double(exercise.quantity * option.multiplier)
         guard loss >= 0.005 else { return [] }
-        let key = isLapse ? "review.exercise.lapseLoss"
-            : option.right == .call ? "review.exercise.buyLoss" : "review.exercise.sellLoss"
-        return [ReviewWarning(id: "exerciseLoss", text: t(key, symbol, phrases.price(last), KeelFormat.usd(loss)), mustTick: true)]
+        return [ReviewWarning(
+            id: "exerciseLoss",
+            text: exerciseLossText(symbol: symbol, stock: stock, right: option.right, isLapse: isLapse, loss: loss),
+            mustTick: true
+        )]
     }
 
     /// What makes a closing order more than one: it is not sent.
@@ -1620,8 +1660,15 @@ extension OrderReviewViewModel {
     public var footer: OrderReviewFooterSection {
         let isArmed = arming.isArmed
         let isWaitingInDemo = isDemo && arming.previewPhase == .asking && arming.statusReason.hasPrefix("Waiting for the IB preview")
+        let isWaitingInUnsteadyPrice = kind == .exercise && isExercisePriceUnsteady
+            && !arming.isSending && arming.tradingBlockedReason == nil && arming.refusalText == nil
+            && !arming.hasBlockingWarning && arming.problems.isEmpty && arming.previewPhase == .ready
+            && !arming.hasWaitedArmingDelay
         let status = isArmed ? ""
-            : arming.isSending && kind == .close && !cancelledOrders.isEmpty ? t("close.sending", names(of: cancelledOrders)) : isWaitingInDemo ? t("review.preview.demo.waiting") : phrases.text(arming.statusReason)
+            : arming.isSending && kind == .close && !cancelledOrders.isEmpty ? t("close.sending", names(of: cancelledOrders))
+            : isWaitingInDemo ? t("review.preview.demo.waiting")
+            : isWaitingInUnsteadyPrice ? t("review.exercise.priceUnsteady", environment.contract.symbol)
+            : phrases.text(arming.statusReason)
         return OrderReviewFooterSection(
             statusText: arming.refusalText == nil ? status : "",
             cancelTitle: t(canBeLeft ? "closing.action.leave" : "review.action.cancel"),

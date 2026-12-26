@@ -31,11 +31,12 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **Space on an alert shows the alert itself:** its sentence, a chart with its line, what it measures now, and `Edit…`, `Pause`, `Delete` and `Show Symbol` (`A164`).
 - **Space works in the bell too:** it closes the bell and opens the preview of the chosen row; the up and down arrows then walk the list of the bell, on every page (`A170`).
 - **A button of a row acts when the mouse is let go, and only on the row it was pressed in:** when the rows move under a resting pointer, the buttons take no press for 0.6 seconds, a click that brings Keel to the front presses none, and a menu acts only while its row is still there (`A166`).
+- **An exercise says when Keel has no price of the stock:** the review then asks for a tick instead of saying nothing, an old or delayed price is called that, and Confirm looks at the state of that very moment before it sends (`A180`).
 - **`Reduce…` of a stock turns a kept draft and changes nothing else in it;** `Buy Again…` and `Sell Again…` of a fill take the quantity of that fill, and Command-Z brings the replaced draft back (`A174`).
 - **The replay row gives way in order, and a narrow option chain shows two expiries:** the speeds never leave, the chain cuts neither bid nor ask, and a quote works out no strike that is not on the screen (`A159`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
-Being built: `A146`, `A157`, `A165`, `A171`, `A172` and `A175` to `A178`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
+Being built: `A146`, `A157`, `A165`, `A171`, `A172`, `A175` to `A179` and `A183`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
 
 ## What waits for the owner
 

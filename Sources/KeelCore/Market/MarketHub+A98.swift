@@ -8,6 +8,8 @@ struct QuoteStandstills {
     /// The contracts whose price nothing has renewed since it stopped. Only a new price takes one out of here: neither a connection
     /// that is back nor a page that is opened again does.
     var contractIds: Set<String> = []
+    /// Contracts whose stored price arrived already frozen, so `asOf` is only receipt time rather than trade time (`A180`).
+    var arrivedFrozenContractIds: Set<String> = []
     var brokenFarms: [BrokerDataFarmStatus] = []
     /// Another session on the login has the data (`10197`).
     var isDataTaken = false
@@ -20,7 +22,14 @@ extension MarketHub {
     public func standing(contractId: String) -> QuoteStanding? {
         guard case .ready(let quote, let asOf)? = quotesByContractId[contractId] else { return nil }
         guard !connectionState.isConnected || standstills.contractIds.contains(contractId) || quote.feedKind.isFrozen else { return nil }
-        return QuoteStanding(since: quote.hasPrice ? asOf : nil, reason: reasonOfStanding(contractId))
+        let since: Date? = if !quote.hasPrice {
+            nil
+        } else if standstills.arrivedFrozenContractIds.contains(contractId) {
+            kindOfContract(contractId) == .option || Contract.isOptionId(contractId) ? nil : quote.lastTradeTimestamp
+        } else {
+            asOf
+        }
+        return QuoteStanding(since: since, reason: reasonOfStanding(contractId))
     }
 
     /// The quote with its mark.
@@ -72,11 +81,17 @@ extension MarketHub {
 
     /// A quote has come. Whether it says a new price; otherwise the one of before stays and stands.
     func isNewPrice(_ quote: Quote, contractId: String) -> Bool {
-        if quote.feedKind.isFrozen || quote.leavesPrice(of: quotesByContractId[contractId]?.value) {
+        let before = quotesByContractId[contractId]?.value
+        if quote.feedKind.isFrozen || quote.leavesPrice(of: before) {
             standstills.contractIds.insert(contractId)
+            if quote.feedKind.isFrozen
+                && (before == nil || before?.last != quote.last || before?.bid != quote.bid || before?.ask != quote.ask || before?.greeks?.underlyingPrice != quote.greeks?.underlyingPrice) {
+                standstills.arrivedFrozenContractIds.insert(contractId)
+            }
             return false
         }
         standstills.contractIds.remove(contractId)
+        standstills.arrivedFrozenContractIds.remove(contractId)
         return true
     }
 

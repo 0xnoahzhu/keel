@@ -5750,3 +5750,17 @@
 "peek.alert.belowHigh" = "低于高点 {p}";
 "peek.alert.aboveLow" = "高于低点 {p}";
 "peek.alert.trading" = "交易中";
+
+/* A180 */
+"review.exercise.noStockPrice" = "Keel 现在没有 %@ 的价格，说不出行权会不会比在市场上买卖更亏。";
+"review.exercise.lapseNoStockPrice" = "Keel 现在没有 %@ 的价格，说不出放弃行权会不会白白丢掉价值。";
+"review.exercise.loss.buy" = "行权比在市场上买入股票多付 %@。";
+"review.exercise.loss.sell" = "行权比在市场上卖出股票少收 %@。";
+"review.exercise.loss.lapse" = "放弃行权会白白失去 %@。";
+"review.exercise.moment.today" = "%@";
+"review.exercise.moment.day" = "%1$@%2$@";
+"review.exercise.oldAt" = "%1$@ 在%3$@ 为 %2$@：%4$@";
+"review.exercise.oldUnknownTime" = "%1$@ 曾为 %2$@（较早的价格，Keel 不知道具体时间）：%3$@";
+"review.exercise.delayedAt" = "%1$@ 在%3$@ 为 %2$@（延时行情）：%4$@";
+"review.exercise.delayedUnknownTime" = "%1$@ 曾为 %2$@（延时价格，Keel 不知道具体时间）：%3$@";
+"review.exercise.priceUnsteady" = "%@ 的价格状态不稳定：确认按钮需等其稳定后才可用。";
