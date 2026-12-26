@@ -2644,7 +2644,7 @@ extension KeelStore {
             if let position = effectivePositions.first(where: { $0.contract.symbol == symbol && $0.contract.kind != .option && $0.quantity != 0 }) {
                 return act.said(await openProtectiveStopTicket(of: position))
             }
-            return openCustomPeekOrderDraft(
+            return await openCustomPeekOrderDraft(
                 contract: market.knownContract(symbol),
                 rawSymbol: symbol,
                 side: side,
@@ -3365,7 +3365,7 @@ extension KeelStore {
         limitPrice: Double?,
         stopPrice: Double?,
         tif: TimeInForce
-    ) -> Bool {
+    ) async -> Bool {
         let gate = currentTradeGate(forSymbol: rawSymbol)
         guard gate.isAllowed else {
             raiseT16GateAlert(gate)
@@ -3374,10 +3374,6 @@ extension KeelStore {
         guard let resolvedContract = contract ?? market.knownContract(rawSymbol) ?? (try? Contract.stock(rawSymbol)),
               resolvedContract.kind != .index else {
             return false
-        }
-        registerT16Contract(resolvedContract)
-        if let existing = activeOrderDraft, existing.contract.id != resolvedContract.id {
-            closeOrderWindowParkingDraft()
         }
         let upperType = orderType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let q = quote(for: resolvedContract)
@@ -3402,9 +3398,8 @@ extension KeelStore {
             tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: resolvedContract, schedule: orderSchedule(of: resolvedContract)),
             isTouched: true,
             proposedPrices: Set([limitPrice == nil ? .limit : nil, stopPrice == nil ? .stop : nil].compactMap(\.self))
-        )
-        activateT16OrderDraft(draft, removeParkedKey: resolvedContract.id)
-        return true
+        ).onPriceSteps(rule: priceRule(of: resolvedContract))
+        return await openOrderTicket(draft: draft, reviews: false)
     }
 
     private func executeNotificationPrimaryAction(notificationId: String) async -> Bool {
@@ -3424,7 +3419,7 @@ extension KeelStore {
            let parsed = RejectedStop(notificationTitle: n.title) {
             await log.attempt("mark read") { try await notificationStore.markRead(id: n.id, in: shownAccount, isRead: true) }
             await refreshT17NotificationsAndUndo()
-            return openCustomPeekOrderDraft(
+            return await openCustomPeekOrderDraft(
                 contract: market.knownContract(sym),
                 rawSymbol: sym,
                 side: parsed.side,

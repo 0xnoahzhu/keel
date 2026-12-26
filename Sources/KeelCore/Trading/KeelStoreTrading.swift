@@ -592,18 +592,18 @@ extension KeelStore {
             label: localizer.string("ticket.draft.undoDiscard"),
             area: Self.draftNotes,
             noteText: text,
-            undo: { [weak self] in await self?.restoreOrderDraft(draft) },
+            undo: { [weak self] in await self?.restoreOrderDraft(draft, replacing: next) },
             redo: { [weak self] in
-                if let next { await self?.restoreOrderDraft(next) } else { await self?.dropOrderDraft(contractId: contractId) }
+                if let next { await self?.restoreOrderDraft(next, replacing: draft) } else { await self?.dropOrderDraft(contractId: contractId) }
             }
         )
         await refreshTradingNotes()
     }
 
-    private func restoreOrderDraft(_ draft: OrderDraft) {
+    private func restoreOrderDraft(_ draft: OrderDraft, replacing expected: OrderDraft? = nil) {
         if activeOrderDraft?.contract.id == draft.contract.id {
             setOrderDraft(draft, isReviewOpen: false)
-        } else if parkedOrderDraftsByKey[draft.contract.id] == nil {
+        } else if parkedOrderDraftsByKey[draft.contract.id].map({ expected.map($0.isSameOrder(as:)) == true }) ?? true {
             parkOrderDraft(draft, key: draft.contract.id)
         }
     }

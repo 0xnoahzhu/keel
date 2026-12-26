@@ -416,7 +416,7 @@ struct ReduceKeepsDraftA174CoreTests {
             await store.closeOrderWindow()
 
             // 6. openCustomPeekOrderDraft (preview Add Stop without a position on AMZN) replaces a parked AMZN draft
-            //    with the stop order's quantity (and leaves no undo step to restore the replaced draft — reported in A174).
+            //    with the stop order's quantity and records an undo step that restores the replaced draft (fixed in A181).
             let amzn = try #require(store.equityOrIndexContract(forSymbol: "AMZN"))
             #expect(!store.effectivePositions.contains { $0.contract.symbol == "AMZN" && $0.contract.kind != .option })
             _ = try makeEditedStockDraft(
@@ -431,8 +431,11 @@ struct ReduceKeepsDraftA174CoreTests {
             #expect(store.activeOrderDraft?.quantity == 80)
             #expect(store.activeOrderDraft?.stopPrice == 212.00)
             #expect(store.parkedOrderDraftsByKey[amzn.id] == nil)
-            // Documented finding: openCustomPeekOrderDraft does not call recordDiscard.
-            #expect(store.undoSnapshot.undoEntries.count == undoCountBefore)
+            // A181: openCustomPeekOrderDraft now records the discarded draft so Undo restores it.
+            #expect(store.undoSnapshot.undoEntries.count == undoCountBefore + 1)
+            #expect(await store.performUndo())
+            #expect(store.activeOrderDraft?.quantity == 250)
+            #expect(store.activeOrderDraft?.limitPrice == 215.00)
         }
     }
 }
