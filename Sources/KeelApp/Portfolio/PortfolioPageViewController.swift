@@ -79,7 +79,8 @@ public final class PortfolioPageViewController: NSViewController {
         self.tableView = PortfolioTableView(
             portfolioViewModel: initialVM,
             localizer: loc,
-            theme: theme
+            theme: theme,
+            clock: store.clock
         )
         self.galleryView = PortfolioGalleryView(
             portfolioViewModel: initialVM,
@@ -302,7 +303,7 @@ public final class PortfolioPageViewController: NSViewController {
         store.setSelection(.position(id: positionId))
         syncFromStore()
         guard let position = store.effectivePositions.first(where: { $0.id == positionId }) else { return false }
-        let menu = PortfolioItemMenu(items: tableView.contextMenu(forPositionId: positionId), symbol: position.contract.symbol)
+        let menu = PortfolioItemMenu(items: tableView.contextMenu(forPositionId: positionId), symbol: position.contract.symbol, target: .position(positionId))
         guard !menu.items.isEmpty else { return false }
         let host = resolveOverlayHostView()
         let ptInTable = tableView.convert(rootPoint, from: host)
@@ -316,7 +317,7 @@ public final class PortfolioPageViewController: NSViewController {
         store.setSelection(.order(id: orderId))
         syncFromStore()
         guard let order = store.effectiveOpenOrders.first(where: { $0.id == orderId }) else { return false }
-        let menu = PortfolioItemMenu(items: tableView.contextMenu(forWorkingOrderId: orderId), symbol: order.contract.symbol)
+        let menu = PortfolioItemMenu(items: tableView.contextMenu(forWorkingOrderId: orderId), symbol: order.contract.symbol, target: .workingOrder(orderId))
         guard !menu.items.isEmpty else { return false }
         let host = resolveOverlayHostView()
         let ptInTable = tableView.convert(rootPoint, from: host)
@@ -675,16 +676,65 @@ public final class PortfolioPageViewController: NSViewController {
         presentMenuActionItems(items, at: point, in: sourceView)
     }
 
+    private func isMenuTargetPresent(_ target: PortfolioItemMenu.Target?) -> Bool {
+        guard let target else { return true }
+        switch target {
+        case .position(let pid):
+            return viewModel.positionsTab.rows.contains { $0.kind == .position && $0.positionId == pid }
+                || viewModel.gallery.tiles.contains { $0.selectionTarget == .position(id: pid) }
+        case .draft(let key):
+            return viewModel.positionsTab.rows.contains { $0.kind == .draft && $0.draftKey == key }
+        case .workingOrder(let oid):
+            return viewModel.ordersTab.workingRows.contains { $0.orderId == oid }
+                || viewModel.positionsTab.rows.contains {
+                    $0.orderId == oid && ($0.kind == .loneWorkingOrder || $0.kind == .orderSentenceSubrow)
+                }
+                || viewModel.gallery.tiles.contains { $0.selectionTarget == .order(id: oid) }
+        case .doneToday(let kind, let eid):
+            return viewModel.ordersTab.doneTodayRows.contains { $0.kind == kind && $0.entityId == eid }
+        case .fill(let eid):
+            return viewModel.filledTab.daySections.contains { $0.rows.contains { $0.executionId == eid } }
+                || viewModel.gallery.tiles.contains { $0.selectionTarget == .fill(id: eid) }
+        case .cancelledOrder(let oid):
+            return viewModel.cancelledTab.rows.contains { $0.orderId == oid }
+                || viewModel.gallery.tiles.contains { $0.selectionTarget == .cancelledOrder(id: oid) }
+        }
+    }
+
+    private func workspaceSelection(for target: PortfolioItemMenu.Target) -> WorkspaceSelection? {
+        switch target {
+        case .position(let pid): return .position(id: pid)
+        case .workingOrder(let oid): return .order(id: oid)
+        case .doneToday(let kind, let eid):
+            return kind == .fill ? .fill(id: eid) : .cancelledOrder(id: eid)
+        case .fill(let eid): return .fill(id: eid)
+        case .cancelledOrder(let oid): return .cancelledOrder(id: oid)
+        case .draft: return nil
+        }
+    }
+
     /// What an item of a row's or a tile's menu does: the part of its id before the first dash is the action, the rest is the thing.
     func handler(for item: ContextMenuItemSpec, in menu: PortfolioItemMenu) -> (@MainActor () -> Void)? {
         let parts = TradeMenuSpecCodec.actionIdentifier(from: item.id).split(separator: "-", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
-        let id = parts[1], symbol = menu.symbol
+        let id = parts[1], symbol = menu.symbol, target = menu.target
+        func guarded(_ run: @escaping @MainActor (PortfolioPageViewController) -> Void) -> @MainActor () -> Void {
+            { [weak self] in
+                guard let self, self.isMenuTargetPresent(target) else { return }
+                run(self)
+            }
+        }
         func position(_ kind: PortfolioTableView.PositionActionKind) -> @MainActor () -> Void {
-            { [weak self] in self?.handlePositionAction(positionId: id, kind: kind) }
+            guarded { $0.handlePositionAction(positionId: id, kind: kind) }
         }
         switch parts[0] {
-        case "ql": return { [weak self] in self?.store.toggleQuickLook() }
+        case "ql":
+            return guarded { page in
+                if let target, let sel = page.workspaceSelection(for: target), page.store.selection != sel {
+                    page.store.setSelection(sel)
+                }
+                page.store.toggleQuickLook()
+            }
         case "add": return position(.add)
         case "reduce": return position(.reduce)
         case "close": return position(.close)
@@ -692,55 +742,58 @@ public final class PortfolioPageViewController: NSViewController {
         case "lapse": return position(.lapse)
         case "chain": return position(.options)
         case "alert":
-            return { [weak self] in
-                guard let self else { return }
-                if self.store.effectivePositions.contains(where: { $0.id == id }) {
-                    self.handlePositionAction(positionId: id, kind: .addAlert)
+            return guarded { page in
+                if page.store.effectivePositions.contains(where: { $0.id == id }) {
+                    page.handlePositionAction(positionId: id, kind: .addAlert)
                 } else {
-                    self.store.openAlertWindow(forOrder: id)
+                    page.store.openAlertWindow(forOrder: id)
                 }
             }
         case "card":
-            return { [weak self] in
-                guard let store = self?.store else { return }
-                if store.livePositions.contains(where: { $0.id == id }) { store.cards.open(about: .position(id)) } else { store.cards.openForFill(id) }
+            return guarded { page in
+                if page.store.livePositions.contains(where: { $0.id == id }) {
+                    page.store.cards.open(about: .position(id))
+                } else {
+                    page.store.cards.openForFill(id)
+                }
             }
         case "chart":
-            return { [weak self] in
-                self?.store.keyAnswers.answer {
-                    self?.store.setDisplayMode(.list, for: .trade)
-                    await self?.store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+            return guarded { page in
+                page.store.keyAnswers.answer {
+                    page.store.setDisplayMode(.list, for: .trade)
+                    await page.store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
                 }
             }
         case "orders":
-            return { [weak self] in
-                let row = self?.viewModel.positionsTab.rows.first { $0.kind == .position && $0.positionId == id }
-                self?.showOrders(of: symbol, selecting: row?.primaryWorkingOrderId)
+            return guarded { page in
+                let row = page.viewModel.positionsTab.rows.first { $0.kind == .position && $0.positionId == id }
+                page.showOrders(of: symbol, selecting: row?.primaryWorkingOrderId)
             }
-        case "filter": return { [weak self] in self?.showOrders(of: symbol, selecting: id) }
+        case "filter":
+            return guarded { $0.showOrders(of: symbol, selecting: id) }
         case "mod":
-            return { [weak self] in
-                guard let self else { return }
-                let host = self.resolveOverlayHostView()
-                let anchor = self.modifyAnchorRect(forOrderId: id, in: host).map { self.makeOverlayAnchor(from: $0, in: host) }
-                _ = self.store.openModifyOrderPopover(orderId: id, anchor: anchor)
+            return guarded { page in
+                let host = page.resolveOverlayHostView()
+                let anchor = page.modifyAnchorRect(forOrderId: id, in: host).map { page.makeOverlayAnchor(from: $0, in: host) }
+                _ = page.store.openModifyOrderPopover(orderId: id, anchor: anchor)
             }
         case "cancel":
-            return { [weak self] in _ = self?.store.askCancelOrder(id: id) }
+            return guarded { _ = $0.store.askCancelOrder(id: id) }
         case "replay":
             guard let happenedAt = menu.happenedAt else { return nil }
-            return { [weak self] in self?.replay(symbol, at: happenedAt) }
+            return guarded { $0.replay(symbol, at: happenedAt) }
         case "again":
-            return { [weak self] in
-                guard let store = self?.store,
-                      let order = store.endedOrder(id: id) else { return }
-                Task { @MainActor in await store.openOrderTicket(correcting: order) }
+            return guarded { page in
+                guard let order = page.store.endedOrder(id: id) else { return }
+                Task { @MainActor in await page.store.openOrderTicket(correcting: order) }
             }
-        case "clear": return { [weak self] in self?.store.clearRejectedOrder(id: id) }
-        case "resume": return { [weak self] in _ = self?.store.resumeParkedDraft(key: id) }
+        case "clear":
+            return guarded { $0.store.clearRejectedOrder(id: id) }
+        case "resume":
+            return guarded { _ = $0.store.resumeParkedDraft(key: id) }
         case "discard":
-            return { [weak self] in
-                guard let store = self?.store else { return }
+            return guarded { page in
+                let store = page.store
                 Task { @MainActor in _ = await store.discardOrderDraft(key: id) }
             }
         default: return nil

@@ -387,7 +387,7 @@ struct UsingTheWindowTests {
             let table = try #require(user.sight.views(of: PortfolioTableView.self).first as? PortfolioTableView)
             let row = Spot.row("MSFT", in: PortfolioTableView.self)
             try await user.hover(over: row)
-            #expect(table.hoveredRowKey == "positions:2")
+            #expect(table.hoveredRowKey == "positions:position:MSFT")
             let place = try await user.frame(of: row)
             try await user.chooses("Trade", "Cancel All Orders…")
             #expect(await user.nowSees(.kind(KeelConfirmationAlertView.self)))
@@ -396,7 +396,7 @@ struct UsingTheWindowTests {
             #expect(table.hoveredRowKey == nil)
             try await user.click("Keep Orders")
             try await user.hover(over: row)
-            #expect(table.hoveredRowKey == "positions:2")
+            #expect(table.hoveredRowKey == "positions:position:MSFT")
         }
     }
 

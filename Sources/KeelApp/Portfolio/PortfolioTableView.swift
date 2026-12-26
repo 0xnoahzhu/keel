@@ -141,6 +141,40 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     private let filledScrollView = KeelScrollView()
     private let cancelledScrollView = KeelScrollView()
     private var lastPositionsScrollX: CGFloat = 0
+    private var lastLaidOutFrame: CGRect = .zero
+    private static var userScrollDepth = 0
+    private var programmaticScrollDepth = 0
+    private var programmaticClipDidChange = false
+    private var liveUserScrollViews: Set<ObjectIdentifier> = []
+
+    /// Marks window scroll-wheel or scroller delivery as user-initiated without overriding `NSScrollView`/`NSTableView.scrollWheel`.
+    static func withUserScroll(_ run: () -> Void) {
+        userScrollDepth += 1
+        defer { userScrollDepth = max(0, userScrollDepth - 1) }
+        run()
+    }
+
+    fileprivate func withProgrammaticScroll(_ run: () -> Void) {
+        let isOutermost = (programmaticScrollDepth == 0)
+        if isOutermost { programmaticClipDidChange = false }
+        programmaticScrollDepth += 1
+        run()
+        programmaticScrollDepth = max(0, programmaticScrollDepth - 1)
+        if isOutermost && programmaticClipDidChange {
+            programmaticClipDidChange = false
+            reconcilePointerAfterSelfChange(armWhenSpotWasNil: true)
+        }
+    }
+
+    /// Count of row controls (buttons and inline row controls) actually performed, for tests distinguishing button hits from row double-clicks (`A166`).
+    internal private(set) var performedControlCount: Int = 0
+    internal func resetPerformedControlCount() { performedControlCount = 0 }
+    internal func noteControlPerformed() { performedControlCount += 1 }
+
+    /// Clock used for the 0.6-second post-move control press guard (`A166`).
+    public var clock: any KeelClock
+
+    static let postMoveGuardInterval: TimeInterval = 0.6
 
     /// What the page's own buttons take at the end of the first row (A60).
     var roomForTools: CGFloat = 0 {
@@ -205,18 +239,120 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     fileprivate var isDockedTight: Bool { bounds.width - 28 - 8 < 600 }
     /// Beside the docked preview the figures and the buttons may not fit side by side: then the
     /// buttons of the selected row have a line of their own under its figures.
-    fileprivate private(set) var positionsActionsHaveOwnLine = false
+    internal private(set) var positionsActionsHaveOwnLine = false
     fileprivate var positionsDropPercent = false
     fileprivate private(set) var twoLinePositionRows = IndexSet()
     fileprivate var ordersTracks: [ResolvedTrack] = []
     fileprivate var filledTracks: [ResolvedTrack] = []
     fileprivate var cancelledTracks: [ResolvedTrack] = []
 
+    fileprivate enum RowIdentity: Hashable, Sendable {
+        case position(String)
+        case draft(String)
+        case loneWorkingOrder(String)
+        case orderSentenceSubrow(String)
+        case positionsSectionHeader(String)
+        case positionsGroupSubtotal(String)
+        case positionsTotalFooter(String)
+        case workingOrder(String)
+        case doneToday(PortfolioDoneTodayRowViewModel.EntryKind, String)
+        case ordersCaption(String)
+        case ordersEmpty
+        case fill(String)
+        case filledDayHeader(String)
+        case cancelledOrder(String)
+
+        var tab: PortfolioTabId {
+            switch self {
+            case .position, .draft, .loneWorkingOrder, .orderSentenceSubrow,
+                 .positionsSectionHeader, .positionsGroupSubtotal, .positionsTotalFooter:
+                return .positions
+            case .workingOrder, .doneToday, .ordersCaption, .ordersEmpty:
+                return .orders
+            case .fill, .filledDayHeader:
+                return .filled
+            case .cancelledOrder:
+                return .cancelled
+            }
+        }
+
+        /// Canonical identity key: tab, kind and entity id (nowhere a row index).
+        var key: String {
+            switch self {
+            case .position(let id): return "positions:position:\(id)"
+            case .draft(let key): return "positions:draft:\(key)"
+            case .loneWorkingOrder(let id): return "positions:loneWorkingOrder:\(id)"
+            case .orderSentenceSubrow(let id): return "positions:orderSentenceSubrow:\(id)"
+            case .positionsSectionHeader(let id): return "positions:sectionHeader:\(id)"
+            case .positionsGroupSubtotal(let id): return "positions:groupSubtotal:\(id)"
+            case .positionsTotalFooter(let id): return "positions:totalFooter:\(id)"
+            case .workingOrder(let id): return "orders:working:\(id)"
+            case .doneToday(let kind, let id): return "orders:done:\(kind.rawValue):\(id)"
+            case .ordersCaption(let text): return "orders:caption:\(text)"
+            case .ordersEmpty: return "orders:empty"
+            case .fill(let id): return "filled:fill:\(id)"
+            case .filledDayHeader(let id): return "filled:dayHeader:\(id)"
+            case .cancelledOrder(let id): return "cancelled:cancelled:\(id)"
+            }
+        }
+
+        /// Hoverable identity key (`nil` for non-hoverable headers, subtotals, captions, and empty placeholders).
+        var hoverKey: String? {
+            switch self {
+            case .position, .draft, .loneWorkingOrder, .orderSentenceSubrow,
+                 .workingOrder, .doneToday, .fill, .cancelledOrder:
+                return key
+            case .positionsSectionHeader, .positionsGroupSubtotal, .positionsTotalFooter,
+                 .ordersCaption, .ordersEmpty, .filledDayHeader:
+                return nil
+            }
+        }
+    }
+
+    fileprivate struct TableRowsSnapshot: Equatable {
+        struct Entry: Equatable {
+            let identity: RowIdentity?
+            let height: CGFloat
+        }
+
+        let tab: PortfolioTabId
+        let entries: [Entry]
+    }
+
+    fileprivate struct PointerSpotSnapshot: Equatable {
+        let tab: PortfolioTabId
+        let windowPoint: CGPoint
+        let rowIdentity: RowIdentity?
+        let rowTopInWindow: CGFloat?
+        let rowHeight: CGFloat?
+        let controlId: String?
+        let isInTableViewport: Bool
+        let rowsSnapshot: TableRowsSnapshot
+
+        func sameUnderPointer(as other: PointerSpotSnapshot) -> Bool {
+            tab == other.tab
+                && rowIdentity == other.rowIdentity
+                && rowTopInWindow == other.rowTopInWindow
+                && rowHeight == other.rowHeight
+                && controlId == other.controlId
+                && isInTableViewport == other.isInTableViewport
+        }
+    }
+
     fileprivate var ordersFlatEntries: [OrdersFlatEntry] = []
     fileprivate var filledFlatEntries: [FilledFlatEntry] = []
     fileprivate var emptyFilledText = ""
     fileprivate var emptyCancelledText = ""
-    fileprivate(set) var hoveredRowKey: String?
+    fileprivate var hoveredRowIdentity: RowIdentity?
+    var hoveredRowKey: String? { hoveredRowIdentity?.hoverKey }
+    fileprivate var lastPointerWindowPoint: CGPoint?
+    fileprivate var lastPointerSpot: PointerSpotSnapshot?
+    fileprivate var suppressedHoverWindowPoint: CGPoint?
+    fileprivate var cachedTableRowsSnapshot: TableRowsSnapshot?
+    fileprivate var lastRenderedRowsSnapshot: TableRowsSnapshot?
+    fileprivate var needsPostChangeNilSpotCheck = false
+    internal var controlGuardUntil: Date?
+    fileprivate var userSelectedRowIdentity: RowIdentity?
     fileprivate var cancelledProvenanceFrame: CGRect = .zero
     /// What the controls leave free of each row of the bar.
     private var freeBarSpans: [CGRect] = []
@@ -226,11 +362,13 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     public init(
         portfolioViewModel: PortfolioViewModel,
         localizer: Localizer = .english,
-        theme: KeelTheme = .default
+        theme: KeelTheme = .default,
+        clock: any KeelClock = SystemClock()
     ) {
         self.portfolioViewModel = portfolioViewModel
         self.localizer = localizer
         self.theme = theme
+        self.clock = clock
 
         self.positionsTableView = PortfolioCanvasNSTableView(tabKind: .positions)
         self.ordersTableView = PortfolioCanvasNSTableView(tabKind: .orders)
@@ -263,7 +401,22 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
         setupScrollAndTableViews()
         setupControls()
+        KeelPressEnd.watch(self) { [weak self] _ in
+            guard let self else { return }
+            self.lastPointerWindowPoint = nil
+            self.lastPointerSpot = nil
+            self.suppressedHoverWindowPoint = nil
+            self.clearHoverAndControlState()
+        }
         syncFromViewModel()
+    }
+
+    override public func viewDidUnhide() {
+        super.viewDidUnhide()
+        lastPointerSpot = nil
+        lastPointerWindowPoint = nil
+        needsPostChangeNilSpotCheck = true
+        needsLayout = true
     }
 
     @available(*, unavailable)
@@ -273,7 +426,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
     override public var acceptsFirstResponder: Bool { true }
 
-    public var activeNSTableView: NSTableView {
+    fileprivate var activeCanvasTableView: PortfolioCanvasNSTableView {
         switch portfolioViewModel.activeTab {
         case .positions: return positionsTableView
         case .orders: return ordersTableView
@@ -281,6 +434,8 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         case .cancelled: return cancelledTableView
         }
     }
+
+    public var activeNSTableView: NSTableView { activeCanvasTableView }
 
     public var stickyHeaderHeight: CGFloat {
         (usesFullBleedStickyPocket ? KeelMetrics.toolbarHeight : 0) + KeelMetrics.tableHeaderHeight
@@ -317,7 +472,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         stickyHeaderView.owner = self
         stickyFooterView.owner = self
 
-        let pairs: [(NSScrollView, PortfolioCanvasNSTableView)] = [
+        let pairs: [(KeelScrollView, PortfolioCanvasNSTableView)] = [
             (positionsScrollView, positionsTableView),
             (ordersScrollView, ordersTableView),
             (filledScrollView, filledTableView),
@@ -343,16 +498,27 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             sv.hasHorizontalScroller = (tv.tabKind == .positions)
             sv.autohidesScrollers = true
             sv.documentView = tv
+            sv.contentView.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(tableClipBoundsDidChange(_:)),
+                name: NSView.boundsDidChangeNotification,
+                object: sv.contentView
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(tableWillStartLiveScroll(_:)),
+                name: NSScrollView.willStartLiveScrollNotification,
+                object: sv
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(tableDidEndLiveScroll(_:)),
+                name: NSScrollView.didEndLiveScrollNotification,
+                object: sv
+            )
             addSubview(sv)
         }
-
-        positionsScrollView.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(positionsClipBoundsDidChange(_:)),
-            name: NSView.boundsDidChangeNotification,
-            object: positionsScrollView.contentView
-        )
 
         // What is scrolled away to the left must not be drawn beside the table.
         stickyHeaderView.clipsToBounds = true
@@ -486,9 +652,14 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         cancelledScrollView.hide(tab != .cancelled)
         stickyFooterView.isHidden = (tab != .positions)
 
+        let tabChanged = (previous != nil && previous?.activeTab != tab)
+        if tabChanged && lastPointerSpot == nil {
+            needsPostChangeNilSpotCheck = true
+        }
+        invalidateTableRowsSnapshot()
         let prevTracks = positionsTracks
         rebuildColumnTracks()
-        let cellsOnly = reloadActiveTableData()
+        let cellsOnly = reloadActiveTableData(armWhenSpotWasNil: tabChanged)
         for tv in [positionsTableView, ordersTableView, filledTableView, cancelledTableView] where tv.tabKind != tab {
             tv.clearRowActionsOverlay()
         }
@@ -775,9 +946,19 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         if twoLineRows != twoLinePositionRows {
             let changed = twoLineRows.symmetricDifference(twoLinePositionRows).filteredIndexSet { $0 < positionsTableView.numberOfRows }
             twoLinePositionRows = twoLineRows
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0
-                positionsTableView.noteHeightOfRows(withIndexesChanged: changed)
+            invalidateTableRowsSnapshot()
+            withProgrammaticScroll {
+                let savedOrigin = positionsScrollView.contentView.bounds.origin
+                let singleGrownRow = (changed.count == 1 && changed.first.map(twoLineRows.contains) == true) ? changed.first : nil
+                let keepOrigin = singleGrownRow.map { savedOrigin.y <= positionsTableView.rect(ofRow: $0).minY + 0.5 } ?? false
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0
+                    positionsTableView.noteHeightOfRows(withIndexesChanged: changed)
+                }
+                if keepOrigin && abs(positionsScrollView.contentView.bounds.origin.y - savedOrigin.y) > 0.25 {
+                    positionsScrollView.contentView.scroll(to: savedOrigin)
+                    positionsScrollView.reflectScrolledClipView(positionsScrollView.contentView)
+                }
             }
         }
         let actionTailW: CGFloat = isTight ? 0 : max(isWhatIf ? 24 : 0, positionsActionsHaveOwnLine ? 0 : positionsActionsWidth)
@@ -1142,7 +1323,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
     }
 
     @discardableResult
-    private func reloadActiveTableData() -> Bool {
+    private func reloadActiveTableData(armWhenSpotWasNil: Bool = false) -> Bool {
         let tv: PortfolioCanvasNSTableView
         switch portfolioViewModel.activeTab {
         case .positions: tv = positionsTableView
@@ -1158,9 +1339,15 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             selected.formUnion(IndexSet(portfolioViewModel.positionsTab.rows.indices.filter { portfolioViewModel.positionsTab.rows[$0].isMultiSelected }))
         }
         // Rows marked otherwise than the store has them are put right with the next quote.
-        guard !redrawsChangedCells(of: tv) || tv.selectedRowIndexes != selected else { return true }
+        guard !redrawsChangedCells(of: tv) || tv.selectedRowIndexes != selected else {
+            if tv.hasActivePress { tv.validateActivePress(in: self) }
+            return true
+        }
         placesDrawnAgain = nil
-        tv.reloadData()
+        invalidateTableRowsSnapshot()
+        withProgrammaticScroll {
+            tv.reloadData()
+        }
         tv.keyboardRow = first
         if selected.isEmpty {
             if !tv.selectedRowIndexes.isEmpty {
@@ -1169,15 +1356,313 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         } else if tv.selectedRowIndexes != selected {
             tv.selectRowIndexes(selected, byExtendingSelection: false)
         }
+        let currentRows = currentTableRowsSnapshot()
+        let rowsChanged = (lastRenderedRowsSnapshot != nil && lastRenderedRowsSnapshot != currentRows)
+        lastRenderedRowsSnapshot = currentRows
+        if rowsChanged && lastPointerSpot == nil {
+            needsPostChangeNilSpotCheck = true
+        }
+        reconcilePointerAfterSelfChange(armWhenSpotWasNil: armWhenSpotWasNil || rowsChanged)
         tv.syncRowActionsOverlay()
         return false
     }
 
-    @objc private func positionsClipBoundsDidChange(_ notification: Notification) {
-        let x = positionsScrollView.contentView.bounds.origin.x
-        guard abs(x - lastPositionsScrollX) > 0.25 else { return }
-        lastPositionsScrollX = x
-        positionsTableView.syncRowActionsOverlay()
+    fileprivate func invalidateTableRowsSnapshot() {
+        cachedTableRowsSnapshot = nil
+    }
+
+    fileprivate func currentTableRowsSnapshot() -> TableRowsSnapshot {
+        let tab = portfolioViewModel.activeTab
+        if let cached = cachedTableRowsSnapshot, cached.tab == tab {
+            return cached
+        }
+        let tv = activeCanvasTableView
+        let count = tv.numberOfRows(in: tv)
+        var entries: [TableRowsSnapshot.Entry] = []
+        entries.reserveCapacity(count)
+        for idx in 0..<count {
+            let identity = tv.rowIdentity(at: idx, in: self)
+            let h = (tv.tableView(tv, heightOfRow: idx) * 2).rounded() / 2
+            entries.append(.init(identity: identity, height: h))
+        }
+        let snap = TableRowsSnapshot(tab: tab, entries: entries)
+        cachedTableRowsSnapshot = snap
+        return snap
+    }
+
+    @objc private func tableWillStartLiveScroll(_ notification: Notification) {
+        guard let sv = notification.object as? NSScrollView else { return }
+        liveUserScrollViews.insert(ObjectIdentifier(sv))
+    }
+
+    @objc private func tableDidEndLiveScroll(_ notification: Notification) {
+        guard let sv = notification.object as? NSScrollView else { return }
+        liveUserScrollViews.remove(ObjectIdentifier(sv))
+        if sv === activeScrollView {
+            if let beforeRows = lastPointerSpot?.rowsSnapshot, currentTableRowsSnapshot() == beforeRows {
+                syncPointerAfterUserScroll()
+            } else {
+                reconcilePointerAfterSelfChange(armWhenSpotWasNil: true)
+            }
+        }
+    }
+
+    /// A scroll counts as user-initiated only when no programmatic scroll is in progress, a real user scroll mechanism
+    /// (wheel, trackpad/live scroll, or scroller) is active, and the table's rows (identities, order, heights) are
+    /// identical to when the spot was last taken. Never consults stale `NSApp.currentEvent` (`A166`).
+    private func isUserInitiatedScroll(in scrollView: NSScrollView) -> Bool {
+        guard programmaticScrollDepth == 0 else { return false }
+        guard Self.userScrollDepth > 0 || liveUserScrollViews.contains(ObjectIdentifier(scrollView)) else {
+            return false
+        }
+        guard let beforeRows = lastPointerSpot?.rowsSnapshot else { return false }
+        return currentTableRowsSnapshot() == beforeRows
+    }
+
+    @objc private func tableClipBoundsDidChange(_ notification: Notification) {
+        guard let clip = notification.object as? NSClipView,
+              let sv = clip.enclosingScrollView else { return }
+        if sv === positionsScrollView {
+            let x = clip.bounds.origin.x
+            if abs(x - lastPositionsScrollX) > 0.25 {
+                lastPositionsScrollX = x
+                positionsTableView.syncRowActionsOverlay()
+            }
+        }
+        guard sv === activeScrollView else { return }
+        if programmaticScrollDepth > 0 {
+            programmaticClipDidChange = true
+            return
+        }
+        if isUserInitiatedScroll(in: sv) {
+            syncPointerAfterUserScroll()
+        } else {
+            reconcilePointerAfterSelfChange(armWhenSpotWasNil: true)
+        }
+    }
+
+    private func syncPointerAfterUserScroll() {
+        let tv = activeCanvasTableView
+        if tv.hasActivePress { tv.validateActivePress(in: self) }
+        guard let spot = currentPointerSpot() else { return }
+        lastPointerSpot = spot
+        guard suppressedHoverWindowPoint == nil, !tv.hasActivePress else { return }
+        let nextHovered = spot.rowIdentity?.hoverKey != nil ? spot.rowIdentity : nil
+        if hoveredRowIdentity != nextHovered {
+            hoveredRowIdentity = nextHovered
+            tv.clearControlUnderPointerAndTooltip()
+            tv.needsDisplay = true
+            tv.syncRowActionsOverlay()
+        }
+    }
+
+    internal var isControlPressGuarded: Bool {
+        guard let until = controlGuardUntil else { return false }
+        return clock.now < until
+    }
+
+    internal func hasShownControl(atWindowPoint winPt: CGPoint) -> Bool {
+        let tv = activeCanvasTableView
+        guard !tv.isHiddenOrHasHiddenAncestor, tv.isExposedAt(winPt) else { return false }
+        let localPt = tv.convert(winPt, from: nil)
+        let rIdx = tv.row(at: localPt)
+        guard rIdx >= 0 else { return false }
+        return tv.shownControls(at: rIdx, in: self).contains { $0.frame.contains(localPt) }
+    }
+
+    private func effectivePointerWindowPoint(usingWindowLocationFallback: Bool) -> CGPoint? {
+        if let pt = lastPointerWindowPoint { return pt }
+        guard usingWindowLocationFallback, let window, let content = window.contentView else { return nil }
+        let pt = window.mouseLocationOutsideOfEventStream
+        let contentPt = content.convert(pt, from: nil)
+        guard content.bounds.contains(contentPt) else { return nil }
+        return pt
+    }
+
+    fileprivate func rowTopCoordinate(ofRow rowIndex: Int, in tv: PortfolioCanvasNSTableView) -> CGFloat {
+        let rowRect = tv.rect(ofRow: rowIndex)
+        let topPt = CGPoint(x: rowRect.minX, y: rowRect.minY)
+        let refY = window != nil ? tv.convert(topPt, to: nil).y : convert(topPt, from: tv).y
+        return (refY * 2).rounded() / 2
+    }
+
+    fileprivate func currentPointerSpot(
+        usingWindowLocationFallback: Bool = false,
+        knownControlId: String?? = nil
+    ) -> PointerSpotSnapshot? {
+        guard let winPt = effectivePointerWindowPoint(usingWindowLocationFallback: usingWindowLocationFallback) else {
+            return nil
+        }
+        let rowsSnap = currentTableRowsSnapshot()
+        let tv = activeCanvasTableView
+        guard !tv.isHiddenOrHasHiddenAncestor else {
+            return PointerSpotSnapshot(
+                tab: portfolioViewModel.activeTab,
+                windowPoint: winPt,
+                rowIdentity: nil,
+                rowTopInWindow: nil,
+                rowHeight: nil,
+                controlId: nil,
+                isInTableViewport: false,
+                rowsSnapshot: rowsSnap
+            )
+        }
+        let localPt = tv.convert(winPt, from: nil)
+        let visible = tv.visibleRect.intersection(tv.bounds)
+        guard visible.contains(localPt), tv.isExposedAt(winPt) else {
+            return PointerSpotSnapshot(
+                tab: portfolioViewModel.activeTab,
+                windowPoint: winPt,
+                rowIdentity: nil,
+                rowTopInWindow: nil,
+                rowHeight: nil,
+                controlId: nil,
+                isInTableViewport: false,
+                rowsSnapshot: rowsSnap
+            )
+        }
+        let rIdx = tv.row(at: localPt)
+        guard rIdx >= 0 else {
+            return PointerSpotSnapshot(
+                tab: portfolioViewModel.activeTab,
+                windowPoint: winPt,
+                rowIdentity: nil,
+                rowTopInWindow: nil,
+                rowHeight: nil,
+                controlId: nil,
+                isInTableViewport: true,
+                rowsSnapshot: rowsSnap
+            )
+        }
+        let identity = tv.rowIdentity(at: rIdx, in: self)
+        let rowRect = tv.rect(ofRow: rIdx)
+        let roundedTop = rowTopCoordinate(ofRow: rIdx, in: tv)
+        let roundedH = (rowRect.height * 2).rounded() / 2
+        let ctrlId: String?
+        if let knownControlId {
+            ctrlId = knownControlId
+        } else {
+            ctrlId = tv.shownControls(at: rIdx, in: self).first(where: { $0.frame.contains(localPt) && $0.isEnabled })?.id
+        }
+        return PointerSpotSnapshot(
+            tab: portfolioViewModel.activeTab,
+            windowPoint: winPt,
+            rowIdentity: identity,
+            rowTopInWindow: roundedTop,
+            rowHeight: roundedH,
+            controlId: ctrlId,
+            isInTableViewport: true,
+            rowsSnapshot: rowsSnap
+        )
+    }
+
+    fileprivate func clearHoverAndControlState() {
+        let hadHover = hoveredRowIdentity != nil
+        hoveredRowIdentity = nil
+        for tv in [positionsTableView, ordersTableView, filledTableView, cancelledTableView] {
+            let hadCtrl = tv.clearControlUnderPointerAndTooltip()
+            if hadHover || hadCtrl {
+                tv.needsDisplay = true
+                if tv.tabKind == portfolioViewModel.activeTab {
+                    tv.syncRowActionsOverlay()
+                }
+            }
+        }
+    }
+
+    fileprivate func armPostMoveGuard(at windowPoint: CGPoint) {
+        suppressedHoverWindowPoint = windowPoint
+        let guardEnd = clock.now.addingTimeInterval(Self.postMoveGuardInterval)
+        if let existing = controlGuardUntil {
+            controlGuardUntil = max(existing, guardEnd)
+        } else {
+            controlGuardUntil = guardEnd
+        }
+        clearHoverAndControlState()
+    }
+
+    fileprivate func reconcilePointerAfterSelfChange(
+        containerFrameChanged: Bool = false,
+        armWhenSpotWasNil: Bool = false,
+        fromLayout: Bool = false
+    ) {
+        let pendingUserSelection = userSelectedRowIdentity
+        let shouldArmOnNil = armWhenSpotWasNil || needsPostChangeNilSpotCheck
+
+        for tv in [positionsTableView, ordersTableView, filledTableView, cancelledTableView] where tv.hasActivePress {
+            tv.validateActivePress(in: self)
+        }
+
+        guard let after = currentPointerSpot(usingWindowLocationFallback: shouldArmOnNil) else {
+            if fromLayout && !activeCanvasTableView.isHiddenOrHasHiddenAncestor {
+                needsPostChangeNilSpotCheck = false
+            }
+            if let hovered = hoveredRowIdentity, activeCanvasTableView.rowIndex(for: hovered, in: self) == nil {
+                clearHoverAndControlState()
+            }
+            return
+        }
+
+        guard let before = lastPointerSpot else {
+            if shouldArmOnNil && after.isInTableViewport && after.rowIdentity != nil {
+                lastPointerSpot = after
+                lastPointerWindowPoint = after.windowPoint
+                needsPostChangeNilSpotCheck = false
+                userSelectedRowIdentity = nil
+                armPostMoveGuard(at: after.windowPoint)
+            } else if shouldArmOnNil && !fromLayout && (needsLayout || activeCanvasTableView.isHiddenOrHasHiddenAncestor) {
+                // Wait for layout() to position the active tab's scrollView before recording a nil-spot fallback.
+                return
+            } else {
+                lastPointerSpot = after
+                if fromLayout && !activeCanvasTableView.isHiddenOrHasHiddenAncestor {
+                    needsPostChangeNilSpotCheck = false
+                }
+            }
+            return
+        }
+
+        needsPostChangeNilSpotCheck = false
+
+        if before.sameUnderPointer(as: after) {
+            lastPointerSpot = after
+            return
+        }
+
+        guard before.isInTableViewport || after.isInTableViewport else {
+            lastPointerSpot = after
+            userSelectedRowIdentity = nil
+            return
+        }
+
+        if !after.isInTableViewport || (containerFrameChanged && before.tab == after.tab && !shouldArmOnNil) {
+            lastPointerSpot = after
+            userSelectedRowIdentity = nil
+            clearHoverAndControlState()
+            return
+        }
+
+        // Only a row that grew without moving (top edge unchanged and no new control appearing directly under the pointer)
+        // is excepted from the 0.6s post-move guard (`A166`).
+        let isOwnSelectionGrowth = before.tab == after.tab
+            && before.rowIdentity != nil
+            && before.rowIdentity == after.rowIdentity
+            && before.rowIdentity == pendingUserSelection
+            && before.rowTopInWindow == after.rowTopInWindow
+            && (after.controlId == nil || before.controlId == after.controlId)
+        if isOwnSelectionGrowth {
+            lastPointerSpot = after
+            if before.rowHeight != after.rowHeight {
+                userSelectedRowIdentity = nil
+            }
+            return
+        }
+
+        lastPointerSpot = after
+        lastPointerWindowPoint = after.windowPoint
+        userSelectedRowIdentity = nil
+        needsPostChangeNilSpotCheck = false
+        armPostMoveGuard(at: after.windowPoint)
     }
 
     /// The positions as the table last drew them, with everything beside the cells that says where and how they stand.
@@ -1421,43 +1906,49 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             scrollView.frame = scrollFrame
         }
         // Whether a scroll bar takes room is known only when the rows are there: the columns are then fitted once more.
-        for _ in 0..<3 {
-            let free = activeScrollView.contentSize
-            rebuildColumnTracks()
-            sizeTables()
-            activeScrollView.tile()
-            if activeScrollView.contentSize == free { break }
-        }
-        if portfolioViewModel.activeTab == .positions, let prev = drawnPositions {
-            let laidOutFrame = DrawnFrame(
-                tracks: positionsTracks,
-                fitted: positionsFittedColumnIndices,
-                twoLines: twoLinePositionRows,
-                dropsPercent: positionsDropPercent,
-                tableRows: positionsTableView.numberOfRows
-            )
-            if prev.frame != laidOutFrame {
-                if prev.frame.tableRows != laidOutFrame.tableRows {
-                    positionsTableView.reloadData()
-                } else if prev.frame.twoLines != laidOutFrame.twoLines {
-                    positionsTableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<positionsTableView.numberOfRows))
-                }
-                drawnPositions = (
-                    prev.rows,
-                    DrawnFrame(
-                        tracks: positionsTracks,
-                        fitted: positionsFittedColumnIndices,
-                        twoLines: twoLinePositionRows,
-                        dropsPercent: positionsDropPercent,
-                        tableRows: positionsTableView.numberOfRows
-                    )
-                )
-                positionsTableView.needsDisplay = true
+        withProgrammaticScroll {
+            for _ in 0..<3 {
+                let free = activeScrollView.contentSize
+                rebuildColumnTracks()
+                sizeTables()
+                activeScrollView.tile()
+                if activeScrollView.contentSize == free { break }
             }
+            if portfolioViewModel.activeTab == .positions, let prev = drawnPositions {
+                let laidOutFrame = DrawnFrame(
+                    tracks: positionsTracks,
+                    fitted: positionsFittedColumnIndices,
+                    twoLines: twoLinePositionRows,
+                    dropsPercent: positionsDropPercent,
+                    tableRows: positionsTableView.numberOfRows
+                )
+                if prev.frame != laidOutFrame {
+                    invalidateTableRowsSnapshot()
+                    if prev.frame.tableRows != laidOutFrame.tableRows {
+                        positionsTableView.reloadData()
+                    } else if prev.frame.twoLines != laidOutFrame.twoLines {
+                        positionsTableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<positionsTableView.numberOfRows))
+                    }
+                    drawnPositions = (
+                        prev.rows,
+                        DrawnFrame(
+                            tracks: positionsTracks,
+                            fitted: positionsFittedColumnIndices,
+                            twoLines: twoLinePositionRows,
+                            dropsPercent: positionsDropPercent,
+                            tableRows: positionsTableView.numberOfRows
+                        )
+                    )
+                    positionsTableView.needsDisplay = true
+                }
+            }
+            keepSelectionInSight()
         }
-        keepSelectionInSight()
         syncInlineCellEditor()
-        (activeNSTableView as? PortfolioCanvasNSTableView)?.syncRowActionsOverlay()
+        let containerFrameChanged = (lastLaidOutFrame != .zero && lastLaidOutFrame != frame)
+        lastLaidOutFrame = frame
+        reconcilePointerAfterSelfChange(containerFrameChanged: containerFrameChanged, fromLayout: true)
+        activeCanvasTableView.syncRowActionsOverlay()
     }
 
     private var heightOfSelection: (row: Int, height: CGFloat) = (-1, 0)
@@ -1468,7 +1959,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         let row = table.selectedRow, rect = table.rect(ofRow: row), seen = heightOfSelection
         heightOfSelection = (row, rect.height)
         guard seen.row != row || seen.height < rect.height, table.visibleRect.intersects(rect) else { return }
-        table.scrollRowToVisible(row)
+        withProgrammaticScroll {
+            table.scrollRowToVisible(row)
+        }
     }
 
     private var activeScrollView: NSScrollView {
@@ -1595,9 +2088,19 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
 /// The menu of one thing on the page, whether a row or a tile shows it: what it offers, and what it acts on.
 struct PortfolioItemMenu {
+    enum Target: Equatable, Sendable {
+        case position(String)
+        case draft(String)
+        case workingOrder(String)
+        case doneToday(PortfolioDoneTodayRowViewModel.EntryKind, String)
+        case fill(String)
+        case cancelledOrder(String)
+    }
+
     let items: [ContextMenuItemSpec]
     let symbol: String
     var happenedAt: Date?
+    var target: Target?
 }
 
 // MARK: - Sticky Header View (`28 pt` or `80 pt` Full-Bleed Pocket, Drag > 4 pt, Bounded Edge Resize <= 640 pt)
@@ -2008,6 +2511,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     /// Glass capsules for visible clickable working-order chips (`Sell stop 172.00`, etc.) on Positions (`A145`).
     let orderChipsOverlay = PortfolioOrderChipsOverlayView()
 
+    /// Undo `NSTableView`'s click-through override so an activating click brings Keel to the front without
+    /// pressing a row or control (matching plain `NSView` / `rowActionsOverlay`, `A166`).
+    override public func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        rowActionsOverlay.acceptsFirstMouse(for: event)
+    }
+
     override public func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(NSSize(width: max(newSize.width, contentWidth), height: newSize.height))
     }
@@ -2018,6 +2527,44 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             children.append(contentsOf: orderChipsOverlay.spokenChipButtons(in: self))
         }
         return children
+    }
+
+    override public func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        guard let owner, owner.portfolioViewModel.activeTab == tabKind else { return nil }
+        let rowIdx = keyboardRow ?? selectedRow
+        guard rowIdx >= 0, rowIdx < numberOfRows else { return nil }
+        let controls = shownControls(at: rowIdx, in: owner).filter(\.isEnabled)
+        guard !controls.isEmpty else { return nil }
+        return controls.compactMap { control -> NSAccessibilityCustomAction? in
+            let name = accessibilityName(for: control, in: owner)
+            guard !name.isEmpty else { return nil }
+            let action = control.action
+            let rowId = control.rowIdentity
+            let controlId = control.id
+            return NSAccessibilityCustomAction(name: name) { [weak self] in
+                guard let self, let owner = self.owner,
+                      let currentRow = self.rowIndex(for: rowId, in: owner),
+                      let current = self.shownControls(at: currentRow, in: owner)
+                        .first(where: { $0.id == controlId && $0.action == action && $0.isEnabled }) else {
+                    return false
+                }
+                self.perform(action, anchorRect: current.frame, in: owner)
+                return true
+            }
+        }
+    }
+
+    fileprivate func performSpokenOrderChip(for rowIdentity: PortfolioTableView.RowIdentity) {
+        guard let owner,
+              owner.portfolioViewModel.activeTab == tabKind,
+              let currentRow = rowIndex(for: rowIdentity, in: owner),
+              let current = shownControls(at: currentRow, in: owner).first(where: {
+                  if case .orderChip = $0.style { return $0.isEnabled }
+                  return false
+              }) else {
+            return
+        }
+        perform(current.action, anchorRect: current.frame, in: owner)
     }
 
     /// VoiceOver says the name of the column with what stands in it: the heads are a view of their own.
@@ -2034,18 +2581,24 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         allowsTypeSelect = false
         addSubview(orderChipsOverlay)
         addSubview(rowActionsOverlay)
-        KeelPressEnd.watch(self) { [weak self] clearHover in
+        KeelPressEnd.watch(self) { [weak self] _ in
             guard let self else { return }
-            let hadPress = self.pressedControlRect != nil
-            self.pressedControlRect = nil
-            if clearHover, let owner = self.owner {
-                self.controlUnderPointer = nil
-                if owner.hoveredRowKey != nil {
-                    owner.hoveredRowKey = nil
-                    self.needsDisplay = true
-                }
+            let hadPress = self.activePress != nil || self.swallowedPress
+            let hadHover = self.controlUnderPointer != nil || self.toolTip != nil
+                || (self.owner?.hoveredRowIdentity?.tab == self.tabKind)
+            if let oldRect = self.activePress?.currentFrame { self.setNeedsDisplay(oldRect) }
+            self.activePress = nil
+            self.swallowedPress = false
+            self.lastRowClickIdentity = nil
+            if let oldHover = self.controlUnderPointerRect { self.setNeedsDisplay(oldHover) }
+            self.controlUnderPointer = nil
+            self.controlUnderPointerRect = nil
+            if self.toolTip != nil { self.toolTip = nil }
+            if let owner = self.owner, owner.hoveredRowIdentity?.tab == self.tabKind {
+                owner.hoveredRowIdentity = nil
+                self.needsDisplay = true
             }
-            if hadPress || clearHover { self.syncRowActionsOverlay() }
+            if hadPress || hadHover { self.syncRowActionsOverlay() }
         }
     }
 
@@ -2096,7 +2649,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     selectRowIndexes(IndexSet(integer: next), byExtendingSelection: extends)
                     keyboardRow = next
                     owner.isSyncingTableSelection = false
-                    scrollRowToVisible(next)
+                    owner.withProgrammaticScroll {
+                        scrollRowToVisible(next)
+                    }
                     if !extends { owner.onWalkToWorkspaceItem?(selection) }
                     return
                 }
@@ -2394,120 +2949,768 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     }
 
     override public func mouseEntered(with event: NSEvent) {
+        guard let owner else { return }
+        if owner.portfolioViewModel.activeTab == tabKind {
+            owner.lastPointerWindowPoint = event.locationInWindow
+            owner.lastPointerSpot = owner.currentPointerSpot()
+        }
         if tabKind == .positions {
-            owner?.onPositionsHoverChanged?(true)
+            owner.onPositionsHoverChanged?(true)
         }
     }
 
     override public func mouseMoved(with event: NSEvent) {
-        guard let owner else { return }
+        guard let owner, owner.portfolioViewModel.activeTab == tabKind else { return }
+        let winPt = event.locationInWindow
+        let pt = convert(winPt, from: nil)
+        owner.lastPointerWindowPoint = winPt
+
+        // If rows moved under a resting pointer, do not hover the new row until the pointer actually moves (> 0.5 pt).
+        if let suppressed = owner.suppressedHoverWindowPoint {
+            if hypot(winPt.x - suppressed.x, winPt.y - suppressed.y) <= 0.5 {
+                owner.lastPointerSpot = owner.currentPointerSpot()
+                return
+            }
+            owner.suppressedHoverWindowPoint = nil
+        }
+
+        let rIdx = row(at: pt)
+        let identity = rIdx >= 0 ? rowIdentity(at: rIdx, in: owner) : nil
+        let nextHovered = identity?.hoverKey != nil ? identity : nil
+        owner.needsPostChangeNilSpotCheck = false
+        owner.userSelectedRowIdentity = nil
+        var overlayDirty = false
+        if owner.hoveredRowIdentity != nextHovered {
+            if let prev = owner.hoveredRowIdentity, let prevIdx = rowIndex(for: prev, in: owner) {
+                setNeedsDisplay(rect(ofRow: prevIdx))
+            }
+            owner.hoveredRowIdentity = nextHovered
+            if rIdx >= 0, nextHovered != nil {
+                setNeedsDisplay(rect(ofRow: rIdx))
+            }
+            overlayDirty = true
+        }
+
+        let found = rIdx >= 0 ? thing(at: pt, row: rIdx, in: owner) : nil
+        owner.lastPointerSpot = owner.currentPointerSpot(knownControlId: .some(found?.control?.controlId))
         if tabKind == .positions && !owner.portfolioViewModel.positionsTab.isOrderHeldWhilePointing {
             owner.onPositionsHoverChanged?(true)
         }
-        let pt = convert(event.locationInWindow, from: nil)
-        let rIdx = row(at: pt)
-        let key = rIdx >= 0 ? "\(tabKind.rawValue):\(rIdx)" : nil
-        if owner.hoveredRowKey != key {
-            owner.hoveredRowKey = key
-            needsDisplay = true
-            syncRowActionsOverlay()
-        }
-        let found = rIdx >= 0 ? thing(at: pt, row: rIdx, in: owner) : nil
         if controlUnderPointer != found?.control {
-            let changed = [controlUnderPointer, found?.control].compactMap(\.self)
+            let changed = [controlUnderPointerRect, found?.rect].compactMap(\.self)
             controlUnderPointer = found?.control
+            controlUnderPointerRect = found?.rect
             changed.forEach { setNeedsDisplay($0) }
-            syncRowActionsOverlay()
+            overlayDirty = true
         }
+        if overlayDirty { syncRowActionsOverlay() }
         let help = found?.help
         if toolTip != help { toolTip = help }
     }
 
-    /// The button or the label of an order that the pointer is on.
-    private var controlUnderPointer: CGRect?
-    private var pressedControlRect: CGRect?
+    // MARK: - Row Identity, Single Source of Truth for Shown Controls, and Press Tracking (`A166`)
 
-    /// What the pointer is on inside a row: a control, which then looks pointed at, and what its help tag says (A71).
-    private func thing(at point: CGPoint, row: Int, in owner: PortfolioTableView) -> (control: CGRect?, help: String?) {
+    fileprivate struct RowControlIdentity: Hashable {
+        let row: PortfolioTableView.RowIdentity
+        let controlId: String
+    }
+
+    fileprivate enum RowControlAction: Hashable {
+        case positionAction(positionId: String, kind: PortfolioTableView.PositionActionKind)
+        case positionOrderChip(symbol: String, primaryOrderId: String?)
+        case positionPendingReview(orderId: String, columnKey: String)
+        case positionPendingDrop(orderId: String, columnKey: String)
+        case resumeDraft(draftKey: String)
+        case discardDraft(draftKey: String)
+        case modifyOrder(orderId: String)
+        case cancelOrder(orderId: String)
+        case orderChart(orderId: String, symbol: String)
+        case orderPendingReview(orderId: String)
+        case orderPendingDrop(orderId: String)
+        case clearRejected(entityId: String)
+        case replayButton(entityId: String, symbol: String, happenedAt: Date)
+        case replayTime(entityId: String, symbol: String, happenedAt: Date)
+    }
+
+    fileprivate struct RowControl: Equatable {
+        enum InlineKind: Equatable {
+            case replayTime
+            case pendingWords
+            case pendingDrop
+        }
+
+        enum Style: Equatable {
+            case overlayButton(
+                title: String?,
+                symbolName: String?,
+                isDestructive: Bool,
+                isOnSelectedRow: Bool
+            )
+            case orderChip(
+                text: String,
+                isOnSelectedRow: Bool
+            )
+            case inlineControl(InlineKind)
+        }
+
+        let id: String
+        let rowIdentity: PortfolioTableView.RowIdentity
+        let frame: CGRect
+        let action: RowControlAction
+        let isEnabled: Bool
+        let tooltip: String?
+        let style: Style
+
+        var identity: RowControlIdentity { RowControlIdentity(row: rowIdentity, controlId: id) }
+        var overlayKey: String { "\(rowIdentity.key)::\(id)" }
+    }
+
+    private struct ActiveControlPress {
+        let rowIdentity: PortfolioTableView.RowIdentity
+        let controlId: String
+        let action: RowControlAction
+        let pressPoint: CGPoint
+        let initialRowTopInWindow: CGFloat
+        var currentFrame: CGRect
+        var isInside: Bool
+        var isInvalidated: Bool
+
+        var identity: RowControlIdentity { RowControlIdentity(row: rowIdentity, controlId: controlId) }
+    }
+
+    /// The button or inline row control that the pointer is currently pointing at.
+    private var controlUnderPointer: RowControlIdentity?
+    private var controlUnderPointerRect: CGRect?
+    private var activePress: ActiveControlPress?
+    private var swallowedPress = false
+    private var lastRowClickIdentity: PortfolioTableView.RowIdentity?
+
+    internal var hasActivePress: Bool { activePress != nil }
+
+    private var activeVisualPressedControl: RowControlIdentity? {
+        guard let press = activePress, !press.isInvalidated, press.isInside else { return nil }
+        return press.identity
+    }
+
+    @discardableResult
+    fileprivate func clearControlUnderPointerAndTooltip() -> Bool {
+        let hadControl = controlUnderPointer != nil
+        if let rect = controlUnderPointerRect { setNeedsDisplay(rect) }
+        controlUnderPointer = nil
+        controlUnderPointerRect = nil
+        if toolTip != nil { toolTip = nil }
+        return hadControl
+    }
+
+    fileprivate func rowIdentity(at rowIndex: Int, in owner: PortfolioTableView) -> PortfolioTableView.RowIdentity? {
+        guard rowIndex >= 0 else { return nil }
+        switch tabKind {
+        case .positions:
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            guard rows.indices.contains(rowIndex) else { return nil }
+            let r = rows[rowIndex]
+            switch r.kind {
+            case .position:
+                return .position(r.positionId ?? r.id)
+            case .draft:
+                return .draft(r.draftKey ?? r.id)
+            case .loneWorkingOrder:
+                return .loneWorkingOrder(r.orderId ?? r.id)
+            case .orderSentenceSubrow:
+                return .orderSentenceSubrow(r.orderId ?? r.id)
+            case .sectionHeader:
+                return .positionsSectionHeader(r.id)
+            case .groupSubtotal:
+                return .positionsGroupSubtotal(r.id)
+            case .totalFooter:
+                return .positionsTotalFooter(r.id)
+            }
+        case .orders:
+            guard owner.ordersFlatEntries.indices.contains(rowIndex) else { return nil }
+            switch owner.ordersFlatEntries[rowIndex] {
+            case .working(let r): return .workingOrder(r.orderId)
+            case .done(let d): return .doneToday(d.kind, d.entityId)
+            case .doneCaption(let text): return .ordersCaption(text)
+            case .emptyWorking: return .ordersEmpty
+            }
+        case .filled:
+            guard owner.filledFlatEntries.indices.contains(rowIndex) else { return nil }
+            switch owner.filledFlatEntries[rowIndex] {
+            case .dayHeader(let sec): return .filledDayHeader(sec.id)
+            case .fill(let r): return .fill(r.executionId)
+            }
+        case .cancelled:
+            let rows = owner.portfolioViewModel.cancelledTab.rows
+            guard rows.indices.contains(rowIndex) else { return nil }
+            return .cancelledOrder(rows[rowIndex].orderId)
+        }
+    }
+
+    fileprivate func rowIndex(for identity: PortfolioTableView.RowIdentity, in owner: PortfolioTableView) -> Int? {
+        guard identity.tab == tabKind else { return nil }
+        switch tabKind {
+        case .positions:
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            for idx in rows.indices where rowIdentity(at: idx, in: owner) == identity {
+                return idx
+            }
+            return nil
+        case .orders:
+            for idx in owner.ordersFlatEntries.indices where rowIdentity(at: idx, in: owner) == identity {
+                return idx
+            }
+            return nil
+        case .filled:
+            for idx in owner.filledFlatEntries.indices where rowIdentity(at: idx, in: owner) == identity {
+                return idx
+            }
+            return nil
+        case .cancelled:
+            let rows = owner.portfolioViewModel.cancelledTab.rows
+            for idx in rows.indices where rowIdentity(at: idx, in: owner) == identity {
+                return idx
+            }
+            return nil
+        }
+    }
+
+    /// Single source of truth answering "which controls does this row show right now, and where",
+    /// shared by drawing, glass overlay, pointer hover/tooltips, mouse press/release, and VoiceOver (`A166`).
+    fileprivate func shownControls(
+        at rowIndex: Int,
+        in owner: PortfolioTableView,
+        includeInlineControls: Bool = true
+    ) -> [RowControl] {
+        guard let rowId = rowIdentity(at: rowIndex, in: owner) else { return [] }
+        let wholeRow = rect(ofRow: rowIndex)
+        guard wholeRow.width > 0, wholeRow.height > 0 else { return [] }
+        let isHovered = (owner.hoveredRowIdentity == rowId)
+        let theme = owner.theme
+        let localizer = owner.localizer
+        var out: [RowControl] = []
+
+        switch tabKind {
+        case .positions:
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            guard rows.indices.contains(rowIndex) else { return [] }
+            let r = rows[rowIndex]
+            let isFocusedSel = (r.isSelected || r.isMultiSelected) && !theme.isWindowInactive
+
+            // 1. Overlay action buttons (only when drawn right now: never for section headers or orderSentenceSubrow).
+            if r.kind != .sectionHeader, r.kind != .orderSentenceSubrow, r.kind != .groupSubtotal, r.kind != .totalFooter,
+               owner.showsActions(of: r, isHovered: isHovered) {
+                let buttonLine = actionLine(of: wholeRow, owner: owner)
+                switch r.kind {
+                case .position:
+                    if let pid = r.positionId {
+                        for (btnRect, action) in positionActionButtonRects(for: r, in: buttonLine, owner: owner) {
+                            let kind: PortfolioTableView.PositionActionKind?
+                            if action.id.hasPrefix("pf-add-") { kind = .add }
+                            else if action.id.hasPrefix("pf-red-") { kind = .reduce }
+                            else if action.id.hasPrefix("pf-close-") { kind = .close }
+                            else if action.id.hasPrefix("pf-opt-") { kind = .options }
+                            else { kind = nil }
+                            if let kind {
+                                out.append(RowControl(
+                                    id: action.id,
+                                    rowIdentity: rowId,
+                                    frame: btnRect,
+                                    action: .positionAction(positionId: pid, kind: kind),
+                                    isEnabled: action.isEnabled,
+                                    tooltip: action.disabledReason,
+                                    style: .overlayButton(
+                                        title: action.title,
+                                        symbolName: nil,
+                                        isDestructive: action.isDestructive,
+                                        isOnSelectedRow: isFocusedSel
+                                    )
+                                ))
+                            }
+                        }
+                    }
+                case .draft:
+                    if let dKey = r.draftKey {
+                        for (btnRect, action) in genericRowActionRects(actions: r.hoverActions, in: buttonLine) {
+                            let act: RowControlAction?
+                            if action.id.hasPrefix("pf-res-") { act = .resumeDraft(draftKey: dKey) }
+                            else if action.id.hasPrefix("pf-dis-") { act = .discardDraft(draftKey: dKey) }
+                            else { act = nil }
+                            if let act {
+                                out.append(RowControl(
+                                    id: action.id,
+                                    rowIdentity: rowId,
+                                    frame: btnRect,
+                                    action: act,
+                                    isEnabled: action.isEnabled,
+                                    tooltip: action.disabledReason,
+                                    style: .overlayButton(
+                                        title: action.title,
+                                        symbolName: nil,
+                                        isDestructive: action.isDestructive,
+                                        isOnSelectedRow: isFocusedSel
+                                    )
+                                ))
+                            }
+                        }
+                    }
+                case .loneWorkingOrder:
+                    if let oid = r.orderId {
+                        for (btnRect, action) in genericRowActionRects(actions: r.hoverActions, in: buttonLine) {
+                            let act: RowControlAction?
+                            if action.id.hasPrefix("pf-wm-") { act = .modifyOrder(orderId: oid) }
+                            else if action.id.hasPrefix("pf-wc-") { act = .cancelOrder(orderId: oid) }
+                            else { act = nil }
+                            if let act {
+                                out.append(RowControl(
+                                    id: action.id,
+                                    rowIdentity: rowId,
+                                    frame: btnRect,
+                                    action: act,
+                                    isEnabled: action.isEnabled,
+                                    tooltip: action.disabledReason,
+                                    style: .overlayButton(
+                                        title: action.title,
+                                        symbolName: nil,
+                                        isDestructive: action.isDestructive,
+                                        isOnSelectedRow: isFocusedSel
+                                    )
+                                ))
+                            }
+                        }
+                    }
+                default:
+                    break
+                }
+            }
+
+            // 2. Order chip and inline controls on `.position` rows (always drawn when present).
+            if includeInlineControls, r.kind == .position {
+                if Self.leadsToOrders(r),
+                   let primaryOrderId = r.primaryWorkingOrderId,
+                   let chip = Self.orderChip(of: r),
+                   let chipRect = positionOrderChipRect(for: r, in: wholeRow, owner: owner) {
+                    out.append(RowControl(
+                        id: "order-chip:\(primaryOrderId)",
+                        rowIdentity: rowId,
+                        frame: chipRect,
+                        action: .positionOrderChip(symbol: r.underlyingSymbol, primaryOrderId: primaryOrderId),
+                        isEnabled: true,
+                        tooltip: r.workingOrderChipTooltip,
+                        style: .orderChip(text: chip.text, isOnSelectedRow: isFocusedSel)
+                    ))
+                }
+                if let oid = r.primaryWorkingOrderId {
+                    let rowRect = firstLine(of: wholeRow)
+                    for (fOrd, origIdx) in owner.positionsFittedColumnIndices.enumerated() where origIdx > 0 && fOrd < owner.positionsTracks.count {
+                        let cellIdx = origIdx - 1
+                        guard r.cells.indices.contains(cellIdx), r.cells[cellIdx].hasPendingChange else { continue }
+                        let tr = owner.positionsTracks[fOrd]
+                        let cellRect = CGRect(x: tr.x, y: rowRect.minY, width: tr.width, height: rowRect.height)
+                        let parts = cellRect.divided(atDistance: Self.dropWidth, from: .maxXEdge)
+                        let colKey = r.cells[cellIdx].columnKey
+                        out.append(RowControl(
+                            id: "pending-review:\(colKey)",
+                            rowIdentity: rowId,
+                            frame: parts.remainder,
+                            action: .positionPendingReview(orderId: oid, columnKey: colKey),
+                            isEnabled: true,
+                            tooltip: r.cells[cellIdx].tooltip,
+                            style: .inlineControl(.pendingWords)
+                        ))
+                        out.append(RowControl(
+                            id: "pending-drop:\(colKey)",
+                            rowIdentity: rowId,
+                            frame: parts.slice,
+                            action: .positionPendingDrop(orderId: oid, columnKey: colKey),
+                            isEnabled: true,
+                            tooltip: r.cells[cellIdx].tooltip,
+                            style: .inlineControl(.pendingDrop)
+                        ))
+                    }
+                }
+            }
+
+        case .orders:
+            guard owner.ordersFlatEntries.indices.contains(rowIndex) else { return [] }
+            switch owner.ordersFlatEntries[rowIndex] {
+            case .working(let r):
+                let showActs = r.isSelected || isHovered
+                let isFocusedSel = r.isSelected && !theme.isWindowInactive
+                if showActs {
+                    let (modRect, canRect, chartRect) = workingOrderActionRects(in: wholeRow, actions: r.actions)
+                    if let modAct = r.actions.first {
+                        out.append(RowControl(
+                            id: "mod:\(r.orderId)",
+                            rowIdentity: rowId,
+                            frame: modRect,
+                            action: .modifyOrder(orderId: r.orderId),
+                            isEnabled: modAct.isEnabled,
+                            tooltip: modAct.disabledReason,
+                            style: .overlayButton(
+                                title: modAct.title,
+                                symbolName: nil,
+                                isDestructive: false,
+                                isOnSelectedRow: isFocusedSel
+                            )
+                        ))
+                    }
+                    if r.actions.count >= 2 {
+                        let canAct = r.actions[1]
+                        out.append(RowControl(
+                            id: "can:\(r.orderId)",
+                            rowIdentity: rowId,
+                            frame: canRect,
+                            action: .cancelOrder(orderId: r.orderId),
+                            isEnabled: canAct.isEnabled,
+                            tooltip: canAct.disabledReason,
+                            style: .overlayButton(
+                                title: canAct.title,
+                                symbolName: nil,
+                                isDestructive: canAct.isDestructive,
+                                isOnSelectedRow: isFocusedSel
+                            )
+                        ))
+                    }
+                    out.append(RowControl(
+                        id: "chart:\(r.orderId)",
+                        rowIdentity: rowId,
+                        frame: chartRect,
+                        action: .orderChart(orderId: r.orderId, symbol: r.underlyingSymbol),
+                        isEnabled: true,
+                        tooltip: localizer.string("portfolio.action.showOnChart"),
+                        style: .overlayButton(
+                            title: nil,
+                            symbolName: "chart.xyaxis.line",
+                            isDestructive: false,
+                            isOnSelectedRow: isFocusedSel
+                        )
+                    ))
+                }
+                if includeInlineControls, let pend = r.pendingModification, let track = owner.ordersTracks.first(where: { $0.id == "state" }) {
+                    let parts = pendingChangeRects(pend.summaryChipText, in: stateRect(of: r, track: track, in: wholeRow, hasButtons: showActs))
+                    out.append(RowControl(
+                        id: "pending-review:\(r.orderId)",
+                        rowIdentity: rowId,
+                        frame: parts.words,
+                        action: .orderPendingReview(orderId: r.orderId),
+                        isEnabled: true,
+                        tooltip: pend.summaryChipText,
+                        style: .inlineControl(.pendingWords)
+                    ))
+                    out.append(RowControl(
+                        id: "pending-drop:\(r.orderId)",
+                        rowIdentity: rowId,
+                        frame: parts.drop,
+                        action: .orderPendingDrop(orderId: r.orderId),
+                        isEnabled: true,
+                        tooltip: pend.summaryChipText,
+                        style: .inlineControl(.pendingDrop)
+                    ))
+                }
+
+            case .done(let d):
+                let showActs = d.isSelected || isHovered
+                let isFocusedSel = d.isSelected && !theme.isWindowInactive
+                if showActs {
+                    if d.isRejected {
+                        let cRect = doneActionRect(isRejected: true, in: wholeRow)
+                        out.append(RowControl(
+                            id: "clear:\(d.entityId)",
+                            rowIdentity: rowId,
+                            frame: cRect,
+                            action: .clearRejected(entityId: d.entityId),
+                            isEnabled: true,
+                            tooltip: nil,
+                            style: .overlayButton(
+                                title: localizer.string("portfolio.action.clear"),
+                                symbolName: nil,
+                                isDestructive: false,
+                                isOnSelectedRow: isFocusedSel
+                            )
+                        ))
+                    } else if let moment = d.happenedAt {
+                        let rRect = doneActionRect(isRejected: false, in: wholeRow)
+                        out.append(RowControl(
+                            id: "replay:\(d.entityId)",
+                            rowIdentity: rowId,
+                            frame: rRect,
+                            action: .replayButton(entityId: d.entityId, symbol: d.underlyingSymbol, happenedAt: moment),
+                            isEnabled: true,
+                            tooltip: localizer.string("portfolio.action.replayThisMoment"),
+                            style: .overlayButton(
+                                title: nil,
+                                symbolName: "clock.arrow.circlepath",
+                                isDestructive: false,
+                                isOnSelectedRow: isFocusedSel
+                            )
+                        ))
+                    }
+                }
+                if includeInlineControls,
+                   let timeTrack = owner.ordersTracks.first(where: { $0.id == "time" }),
+                   d.timeLabel != nil, let moment = d.happenedAt, !d.isRejected {
+                    let tRect = CGRect(x: timeTrack.x, y: wholeRow.minY, width: timeTrack.width, height: wholeRow.height)
+                    out.append(RowControl(
+                        id: "time:\(d.entityId)",
+                        rowIdentity: rowId,
+                        frame: tRect,
+                        action: .replayTime(entityId: d.entityId, symbol: d.underlyingSymbol, happenedAt: moment),
+                        isEnabled: true,
+                        tooltip: localizer.string("portfolio.replayThisMomentTip"),
+                        style: .inlineControl(.replayTime)
+                    ))
+                }
+
+            case .doneCaption, .emptyWorking:
+                break
+            }
+
+        case .filled:
+            guard owner.filledFlatEntries.indices.contains(rowIndex),
+                  case .fill(let r) = owner.filledFlatEntries[rowIndex] else { return [] }
+            let showActs = r.isSelected || isHovered
+            let isFocusedSel = r.isSelected && !theme.isWindowInactive
+            if showActs {
+                let repRect = doneActionRect(isRejected: false, in: wholeRow)
+                out.append(RowControl(
+                    id: "replay:\(r.executionId)",
+                    rowIdentity: rowId,
+                    frame: repRect,
+                    action: .replayButton(entityId: r.executionId, symbol: r.underlyingSymbol, happenedAt: r.happenedAt),
+                    isEnabled: true,
+                    tooltip: nil,
+                    style: .overlayButton(
+                        title: localizer.string("portfolio.action.replayThisMoment"),
+                        symbolName: nil,
+                        isDestructive: false,
+                        isOnSelectedRow: isFocusedSel
+                    )
+                ))
+            }
+            if includeInlineControls, let timeTrack = owner.filledTracks.first(where: { $0.id == "time" }) {
+                let tRect = CGRect(x: timeTrack.x, y: wholeRow.minY, width: timeTrack.width, height: wholeRow.height)
+                out.append(RowControl(
+                    id: "time:\(r.executionId)",
+                    rowIdentity: rowId,
+                    frame: tRect,
+                    action: .replayTime(entityId: r.executionId, symbol: r.underlyingSymbol, happenedAt: r.happenedAt),
+                    isEnabled: true,
+                    tooltip: r.timeTooltip,
+                    style: .inlineControl(.replayTime)
+                ))
+            }
+
+        case .cancelled:
+            let rows = owner.portfolioViewModel.cancelledTab.rows
+            guard rows.indices.contains(rowIndex) else { return [] }
+            let r = rows[rowIndex]
+            guard let moment = r.happenedAt else { return [] }
+            let showActs = r.isSelected || isHovered
+            let isFocusedSel = r.isSelected && !theme.isWindowInactive
+            if showActs {
+                let repRect = doneActionRect(isRejected: false, in: wholeRow)
+                out.append(RowControl(
+                    id: "replay:\(r.orderId)",
+                    rowIdentity: rowId,
+                    frame: repRect,
+                    action: .replayButton(entityId: r.orderId, symbol: r.underlyingSymbol, happenedAt: moment),
+                    isEnabled: true,
+                    tooltip: nil,
+                    style: .overlayButton(
+                        title: localizer.string("portfolio.action.replayThisMoment"),
+                        symbolName: nil,
+                        isDestructive: false,
+                        isOnSelectedRow: isFocusedSel
+                    )
+                ))
+            }
+            if includeInlineControls, let timeTrack = owner.cancelledTracks.first(where: { $0.id == "time" }) {
+                let tRect = CGRect(x: timeTrack.x, y: wholeRow.minY, width: timeTrack.width, height: wholeRow.height)
+                out.append(RowControl(
+                    id: "time:\(r.orderId)",
+                    rowIdentity: rowId,
+                    frame: tRect,
+                    action: .replayTime(entityId: r.orderId, symbol: r.underlyingSymbol, happenedAt: moment),
+                    isEnabled: true,
+                    tooltip: localizer.string("portfolio.replayThisMomentTip"),
+                    style: .inlineControl(.replayTime)
+                ))
+            }
+        }
+
+        return out
+    }
+
+    private func accessibilityName(for control: RowControl, in owner: PortfolioTableView) -> String {
+        switch control.style {
+        case .overlayButton(let title, _, _, _):
+            if let title, !title.isEmpty { return title }
+            return control.tooltip ?? ""
+        case .orderChip(let text, _):
+            return control.tooltip ?? text
+        case .inlineControl(.replayTime):
+            return owner.localizer.string("portfolio.action.replayThisMoment")
+        case .inlineControl(.pendingWords):
+            return control.tooltip ?? ""
+        case .inlineControl(.pendingDrop):
+            return owner.localizer.string("portfolio.action.clear")
+        }
+    }
+
+    /// Executes a row control using ONLY the remembered entity ids carried in `action` (never a row number).
+    private func perform(_ action: RowControlAction, anchorRect: CGRect, in owner: PortfolioTableView) {
+        owner.noteControlPerformed()
+        switch action {
+        case .positionAction(let positionId, let kind):
+            owner.onSelectWorkspaceItem?(.position(id: positionId), [])
+            owner.onPositionRowAction?(positionId, kind)
+        case .positionOrderChip(let symbol, let primaryOrderId):
+            owner.onJumpToSymbolOrders?(symbol, primaryOrderId)
+        case .positionPendingReview(let orderId, _), .orderPendingReview(let orderId):
+            owner.onReviewPendingOrderModification?(orderId)
+        case .positionPendingDrop(let orderId, _), .orderPendingDrop(let orderId):
+            owner.onDropPendingOrderModification?(orderId)
+        case .resumeDraft(let draftKey):
+            owner.onResumeDraft?(draftKey)
+        case .discardDraft(let draftKey):
+            owner.onDiscardDraft?(draftKey)
+        case .modifyOrder(let orderId):
+            if tabKind == .orders {
+                owner.onSelectWorkspaceItem?(.order(id: orderId), [])
+            }
+            owner.onOpenModifyOrderPopover?(orderId, owner.convert(anchorRect, from: self))
+        case .cancelOrder(let orderId):
+            if tabKind == .orders {
+                owner.onSelectWorkspaceItem?(.order(id: orderId), [])
+            }
+            owner.onAskCancelOrder?(orderId)
+        case .orderChart(_, let symbol):
+            owner.onOpenSymbolOnTrade?(symbol, false)
+        case .clearRejected(let entityId):
+            owner.onClearRejectedOrder?(entityId)
+        case .replayButton(_, let symbol, let happenedAt), .replayTime(_, let symbol, let happenedAt):
+            owner.onReplayMoment?(symbol, happenedAt)
+        }
+    }
+
+    fileprivate func validateActivePress(in owner: PortfolioTableView) {
+        guard var press = activePress, !press.isInvalidated else { return }
+        guard owner.portfolioViewModel.activeTab == tabKind,
+              let rIdx = rowIndex(for: press.rowIdentity, in: owner) else {
+            invalidateActivePress()
+            return
+        }
+        let currentTop = owner.rowTopCoordinate(ofRow: rIdx, in: self)
+        guard abs(currentTop - press.initialRowTopInWindow) <= 0.5 else {
+            invalidateActivePress()
+            return
+        }
+        guard let matching = shownControls(at: rIdx, in: owner).first(where: {
+            $0.id == press.controlId && $0.action == press.action && $0.isEnabled
+        }), matching.frame.contains(press.pressPoint) else {
+            invalidateActivePress()
+            return
+        }
+        press.currentFrame = matching.frame
+        activePress = press
+    }
+
+    private func invalidateActivePress() {
+        guard var press = activePress else { return }
+        let oldRect = press.currentFrame
+        press.isInvalidated = true
+        press.isInside = false
+        activePress = press
+        setNeedsDisplay(oldRect)
+        syncRowActionsOverlay()
+    }
+
+    private func updateActivePressInside(_ isInside: Bool) {
+        guard var press = activePress, !press.isInvalidated, press.isInside != isInside else { return }
+        press.isInside = isInside
+        activePress = press
+        setNeedsDisplay(press.currentFrame)
+        syncRowActionsOverlay()
+    }
+
+    fileprivate func isExposedAt(_ windowPoint: NSPoint) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor else { return false }
+        guard let window, let contentView = window.contentView else { return true }
+        let hitPoint = contentView.superview.map { $0.convert(windowPoint, from: nil) }
+            ?? contentView.convert(windowPoint, from: nil)
+        guard let hit = contentView.hitTest(hitPoint) else { return false }
+        return hit === self || hit.isDescendant(of: self)
+    }
+
+    /// What the pointer is on inside a row: a shown control (which looks pointed at) and what its help tag says (`A71`, `A166`).
+    private func thing(at point: CGPoint, row: Int, in owner: PortfolioTableView) -> (control: RowControlIdentity?, rect: CGRect?, help: String?) {
         let place = rect(ofRow: row), localizer = owner.localizer
         func isIn(_ id: String, _ tracks: [PortfolioTableView.ResolvedTrack]) -> Bool {
             tracks.contains { $0.id == id && point.x >= $0.x && point.x < $0.x + $0.width }
         }
+
+        // First ask the single source of truth for controls that are actually shown right now.
+        if let control = shownControls(at: row, in: owner).first(where: { $0.frame.contains(point) }) {
+            let highlighted = control.isEnabled ? control.identity : nil
+            let rect: CGRect? = control.isEnabled ? control.frame : nil
+            return (highlighted, rect, control.tooltip)
+        }
+
         switch tabKind {
         case .positions:
             let rows = owner.portfolioViewModel.positionsTab.rows
-            guard rows.indices.contains(row) else { return (nil, nil) }
+            guard rows.indices.contains(row) else { return (nil, nil, nil) }
             let item = rows[row]
-            if owner.showsActions(of: item, isHovered: true) {
-                let line = actionLine(of: place, owner: owner)
-                let buttons = item.kind == .position
-                    ? positionActionButtonRects(for: item, in: line, owner: owner) : genericRowActionRects(actions: item.hoverActions, in: line)
-                if let button = buttons.first(where: { $0.0.contains(point) }) {
-                    return (button.1.isEnabled ? button.0 : nil, button.1.disabledReason)
-                }
+            if let chip = positionOrderChipRect(for: item, in: place, owner: owner), chip.contains(point) {
+                return (nil, nil, item.workingOrderChipTooltip)
             }
-            if let chip = positionOrderChipRect(for: item, in: place, owner: owner), chip.contains(point) { return (Self.leadsToOrders(item) ? chip : nil, item.workingOrderChipTooltip) }
             let column = column(at: point), fitted = owner.positionsFittedColumnIndices
             if column == 0 {
                 if let halted = item.haltedHelp, let tagRect = positionHaltedTagRect(for: item, in: place, owner: owner), tagRect.contains(point) {
-                    return (nil, halted)
+                    return (nil, nil, halted)
                 }
-                return (nil, item.subtitleName.isEmpty || item.subtitleName == item.symbolTitle ? nil : item.subtitleName)
+                return (nil, nil, item.subtitleName.isEmpty || item.subtitleName == item.symbolTitle ? nil : item.subtitleName)
             }
-            guard fitted.indices.contains(column), item.cells.indices.contains(fitted[column] - 1) else { return (nil, nil) }
-            return (nil, item.cells[fitted[column] - 1].tooltip)
+            guard fitted.indices.contains(column), item.cells.indices.contains(fitted[column] - 1) else { return (nil, nil, nil) }
+            return (nil, nil, item.cells[fitted[column] - 1].tooltip)
         case .orders:
-            guard owner.ordersFlatEntries.indices.contains(row) else { return (nil, nil) }
+            guard owner.ordersFlatEntries.indices.contains(row) else { return (nil, nil, nil) }
             switch owner.ordersFlatEntries[row] {
             case .working(let order):
-                let rects = workingOrderActionRects(in: place, actions: order.actions)
-                for (rect, action) in zip([rects.mod, rects.cancel], order.actions) where rect.contains(point) {
-                    return (action.isEnabled ? rect : nil, action.disabledReason)
-                }
-                if rects.chart.contains(point) { return (rects.chart, localizer.string("portfolio.action.showOnChart")) }
                 if let track = owner.ordersTracks.first(where: { $0.id == "ord" }), isIn("ord", owner.ordersTracks) {
                     let note = order.placedInAnotherAppNote ?? order.detailText
                     // A name that is shortened or broken stands whole here.
                     let font = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: true)
                     let isWhole = KeelTypography.fits(order.titleText, font: font, width: track.width - 8)
-                    return (nil, isWhole || note.contains(order.titleText) ? note : "\(order.titleText)\n\(note)")
+                    return (nil, nil, isWhole || note.contains(order.titleText) ? note : "\(order.titleText)\n\(note)")
                 }
-                if isIn("sym", owner.ordersTracks), let halted = order.haltedHelp { return (nil, halted) }
-                if isIn("qty", owner.ordersTracks) { return (nil, order.partialFillTooltip) }
-                if isIn("dist", owner.ordersTracks) { return (nil, order.distanceTooltip) }
-                if isIn("hrs", owner.ordersTracks) { return (nil, order.hoursBadgeText == nil ? nil : order.hoursTooltip) }
-                if isIn("state", owner.ordersTracks) { return (nil, order.pendingModification?.summaryChipText ?? order.statusDetailText) }
-                return (nil, nil)
+                if isIn("sym", owner.ordersTracks), let halted = order.haltedHelp { return (nil, nil, halted) }
+                if isIn("qty", owner.ordersTracks) { return (nil, nil, order.partialFillTooltip) }
+                if isIn("dist", owner.ordersTracks) { return (nil, nil, order.distanceTooltip) }
+                if isIn("hrs", owner.ordersTracks) { return (nil, nil, order.hoursBadgeText == nil ? nil : order.hoursTooltip) }
+                if isIn("state", owner.ordersTracks) { return (nil, nil, order.pendingModification?.summaryChipText ?? order.statusDetailText) }
+                return (nil, nil, nil)
             case .done(let order):
-                if order.isRejected || order.happenedAt != nil {
-                    let button = doneActionRect(isRejected: order.isRejected, in: place)
-                    if button.contains(point) { return (button, order.isRejected ? nil : localizer.string("portfolio.action.replayThisMoment")) }
-                }
-                if isIn("ord", owner.ordersTracks) { return (nil, order.summaryLine) }
-                if isIn("state", owner.ordersTracks) { return (nil, order.stateDetail) }
-                if isIn("time", owner.ordersTracks), order.happenedAt != nil, !order.isRejected { return (nil, localizer.string("portfolio.replayThisMomentTip")) }
-                return (nil, nil)
+                if isIn("ord", owner.ordersTracks) { return (nil, nil, order.summaryLine) }
+                if isIn("state", owner.ordersTracks) { return (nil, nil, order.stateDetail) }
+                return (nil, nil, nil)
             case .doneCaption, .emptyWorking:
-                return (nil, nil)
+                return (nil, nil, nil)
             }
         case .filled:
-            guard owner.filledFlatEntries.indices.contains(row) else { return (nil, nil) }
+            guard owner.filledFlatEntries.indices.contains(row) else { return (nil, nil, nil) }
             switch owner.filledFlatEntries[row] {
             case .dayHeader(let day):
                 let tag = KeelTagView.measuredSize(for: Self.provenanceTag(of: day))
-                return (nil, point.x >= bounds.width - 18 - tag.width ? day.provenanceTooltip : nil)
+                return (nil, nil, point.x >= bounds.width - 18 - tag.width ? day.provenanceTooltip : nil)
             case .fill(let fill):
-                let button = doneActionRect(isRejected: false, in: place)
-                if button.contains(point) { return (button, nil) }
-                if isIn("time", owner.filledTracks) { return (nil, fill.timeTooltip) }
-                return (nil, isIn("venue", owner.filledTracks) ? fill.specialMarkTooltip : nil)
+                if isIn("time", owner.filledTracks) { return (nil, nil, fill.timeTooltip) }
+                return (nil, nil, isIn("venue", owner.filledTracks) ? fill.specialMarkTooltip : nil)
             }
         case .cancelled:
             let rows = owner.portfolioViewModel.cancelledTab.rows
-            guard rows.indices.contains(row), rows[row].happenedAt != nil else { return (nil, nil) }
-            let button = doneActionRect(isRejected: false, in: place)
-            if button.contains(point) { return (button, nil) }
-            return (nil, isIn("time", owner.cancelledTracks) ? localizer.string("portfolio.replayThisMomentTip") : nil)
+            guard rows.indices.contains(row), rows[row].happenedAt != nil else { return (nil, nil, nil) }
+            return (nil, nil, isIn("time", owner.cancelledTracks) ? localizer.string("portfolio.replayThisMomentTip") : nil)
         }
     }
 
@@ -2517,12 +3720,28 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
     override public func mouseExited(with event: NSEvent) {
         guard let owner else { return }
-        controlUnderPointer = nil
-        pressedControlRect = nil
-        if owner.hoveredRowKey != nil {
-            owner.hoveredRowKey = nil
-            needsDisplay = true
+        let hadHoverControl = clearControlUnderPointerAndTooltip()
+        if activePress != nil {
+            // Keep the press tracked while dragging outside the table so pulling back restores it;
+            // only draw unpressed until the pointer returns or releases.
+            updateActivePressInside(false)
+            if hadHoverControl { needsDisplay = true }
+            return
         }
+        let activeTV = owner.activeCanvasTableView
+        let exitLocalInActive = activeTV.convert(event.locationInWindow, from: nil)
+        let pointerLeftActiveTable = activeTV.isHiddenOrHasHiddenAncestor
+            || !activeTV.visibleRect.intersection(activeTV.bounds).contains(exitLocalInActive)
+        if (owner.portfolioViewModel.activeTab == tabKind && !isHiddenOrHasHiddenAncestor) || pointerLeftActiveTable {
+            owner.lastPointerWindowPoint = nil
+            owner.lastPointerSpot = nil
+            owner.suppressedHoverWindowPoint = nil
+            if owner.hoveredRowIdentity != nil {
+                owner.hoveredRowIdentity = nil
+                activeTV.needsDisplay = true
+            }
+        }
+        if hadHoverControl { needsDisplay = true }
         syncRowActionsOverlay()
         if tabKind == .positions {
             owner.onPositionsHoverChanged?(false)
@@ -2532,34 +3751,160 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     // MARK: - Pointer Click, Double-Click, & Context Menu Dispatch
 
     override public func mouseDown(with event: NSEvent) {
-        guard let owner else { return }
-        let pt = convert(event.locationInWindow, from: nil)
-        let rIdx = row(at: pt)
-        guard rIdx >= 0 else { return }
-        if let control = thing(at: pt, row: rIdx, in: owner).control,
-           rowActionsOverlay.containsButton(at: pt) || orderChipsOverlay.containsChip(at: pt) {
-            pressedControlRect = control
-            syncRowActionsOverlay()
+        guard let owner, owner.portfolioViewModel.activeTab == tabKind else { return }
+        if let prev = activePress { setNeedsDisplay(prev.currentFrame) }
+        activePress = nil
+        swallowedPress = false
+
+        let winPt = event.locationInWindow
+        let pt = convert(winPt, from: nil)
+        if owner.needsPostChangeNilSpotCheck && owner.lastPointerSpot == nil {
+            owner.lastPointerWindowPoint = winPt
+            owner.reconcilePointerAfterSelfChange(armWhenSpotWasNil: true)
+        } else {
+            owner.needsPostChangeNilSpotCheck = false
+            owner.lastPointerWindowPoint = winPt
+            owner.lastPointerSpot = owner.currentPointerSpot()
         }
+        let rIdx = row(at: pt)
+        guard rIdx >= 0 else {
+            lastRowClickIdentity = nil
+            return
+        }
+
+        // 1. Controls in a row act on mouseUp only, never on mouseDown, and only if shown and unguarded (`A166`).
+        if let control = shownControls(at: rIdx, in: owner).first(where: { $0.frame.contains(pt) }) {
+            lastRowClickIdentity = nil
+            if owner.isControlPressGuarded || !control.isEnabled {
+                swallowedPress = true
+                return
+            }
+            let topY = owner.rowTopCoordinate(ofRow: rIdx, in: self)
+            activePress = ActiveControlPress(
+                rowIdentity: control.rowIdentity,
+                controlId: control.id,
+                action: control.action,
+                pressPoint: pt,
+                initialRowTopInWindow: topY,
+                currentFrame: control.frame,
+                isInside: true,
+                isInvalidated: false
+            )
+            setNeedsDisplay(control.frame)
+            syncRowActionsOverlay()
+            return
+        }
+
+        // 2. Row body click: double-click only counts when the second click lands on the same row identity.
+        let currentIdentity = rowIdentity(at: rIdx, in: owner)
+        let effectiveClickCount = (event.clickCount >= 2 && currentIdentity != nil && currentIdentity == lastRowClickIdentity)
+            ? event.clickCount
+            : 1
+        lastRowClickIdentity = currentIdentity
+        owner.userSelectedRowIdentity = currentIdentity
 
         switch tabKind {
         case .positions:
-            handlePositionsClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, modifiers: event.modifierFlags, owner: owner)
+            handlePositionsRowBodyClick(rowIndex: rIdx, point: pt, clickCount: effectiveClickCount, modifiers: event.modifierFlags, owner: owner)
         case .orders:
-            handleOrdersClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, owner: owner)
+            handleOrdersRowBodyClick(rowIndex: rIdx, clickCount: effectiveClickCount, owner: owner)
         case .filled:
-            handleFilledClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, owner: owner)
+            handleFilledRowBodyClick(rowIndex: rIdx, clickCount: effectiveClickCount, owner: owner)
         case .cancelled:
-            handleCancelledClick(rowIndex: rIdx, point: pt, clickCount: event.clickCount, owner: owner)
+            handleCancelledRowBodyClick(rowIndex: rIdx, clickCount: effectiveClickCount, owner: owner)
         }
     }
 
+    override public func mouseDragged(with event: NSEvent) {
+        if swallowedPress { return }
+        guard let owner, let press = activePress else {
+            super.mouseDragged(with: event)
+            return
+        }
+        validateActivePress(in: owner)
+        guard let currentPress = activePress, !currentPress.isInvalidated else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let rIdx = row(at: pt)
+        let isStillOnSameControl: Bool
+        if rIdx >= 0,
+           rowIdentity(at: rIdx, in: owner) == currentPress.rowIdentity,
+           let matched = shownControls(at: rIdx, in: owner).first(where: {
+               $0.id == currentPress.controlId && $0.action == currentPress.action && $0.isEnabled && $0.frame.contains(pt)
+           }) {
+            activePress?.currentFrame = matched.frame
+            isStillOnSameControl = true
+        } else {
+            isStillOnSameControl = false
+        }
+        _ = press
+        updateActivePressInside(isStillOnSameControl)
+    }
+
     override public func mouseUp(with event: NSEvent) {
-        if pressedControlRect != nil {
-            pressedControlRect = nil
+        if swallowedPress {
+            swallowedPress = false
+            return
+        }
+        guard let owner, let press = activePress else {
+            super.mouseUp(with: event)
+            return
+        }
+        validateActivePress(in: owner)
+        let validated = activePress
+        activePress = nil
+        setNeedsDisplay(press.currentFrame)
+        syncRowActionsOverlay()
+
+        let winPt = event.locationInWindow
+        let pt = convert(winPt, from: nil)
+
+        if let validated,
+           !validated.isInvalidated,
+           !owner.isControlPressGuarded,
+           !isHiddenOrHasHiddenAncestor,
+           owner.portfolioViewModel.activeTab == tabKind,
+           isExposedAt(winPt) {
+            let rIdx = row(at: pt)
+            if rIdx >= 0,
+               rowIdentity(at: rIdx, in: owner) == validated.rowIdentity,
+               let matched = shownControls(at: rIdx, in: owner).first(where: {
+                   $0.id == validated.controlId && $0.action == validated.action && $0.isEnabled && $0.frame.contains(pt)
+               }) {
+                perform(validated.action, anchorRect: matched.frame, in: owner)
+            }
+        }
+
+        // Refresh pointer hover state after release (e.g., if the user released outside the table).
+        let visible = visibleRect.intersection(bounds)
+        if !visible.contains(pt) {
+            owner.lastPointerWindowPoint = nil
+            owner.lastPointerSpot = nil
+            owner.suppressedHoverWindowPoint = nil
+            if owner.hoveredRowIdentity != nil {
+                owner.hoveredRowIdentity = nil
+                needsDisplay = true
+            }
+            _ = clearControlUnderPointerAndTooltip()
+            syncRowActionsOverlay()
+            if tabKind == .positions {
+                owner.onPositionsHoverChanged?(false)
+            }
+        } else if owner.portfolioViewModel.activeTab == tabKind {
+            owner.lastPointerWindowPoint = winPt
+            let rIdx = row(at: pt)
+            let identity = rIdx >= 0 ? rowIdentity(at: rIdx, in: owner) : nil
+            let nextHovered = owner.suppressedHoverWindowPoint == nil ? (identity?.hoverKey != nil ? identity : nil) : nil
+            if owner.hoveredRowIdentity != nextHovered {
+                owner.hoveredRowIdentity = nextHovered
+                needsDisplay = true
+            }
+            let found = rIdx >= 0 ? thing(at: pt, row: rIdx, in: owner) : nil
+            controlUnderPointer = found?.control
+            controlUnderPointerRect = found?.rect
+            if toolTip != found?.help { toolTip = found?.help }
+            owner.lastPointerSpot = owner.currentPointerSpot()
             syncRowActionsOverlay()
         }
-        super.mouseUp(with: event)
     }
 
     override public func rightMouseDown(with event: NSEvent) {
@@ -2577,28 +3922,37 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         case .positions:
             let rows = owner.portfolioViewModel.positionsTab.rows
             guard rows.indices.contains(row) else { return nil }
-            return PortfolioItemMenu(items: rows[row].contextMenuItems, symbol: rows[row].underlyingSymbol)
+            let r = rows[row]
+            let target: PortfolioItemMenu.Target?
+            switch r.kind {
+            case .position: target = r.positionId.map { .position($0) }
+            case .draft: target = r.draftKey.map { .draft($0) }
+            case .loneWorkingOrder, .orderSentenceSubrow: target = r.orderId.map { .workingOrder($0) }
+            default: target = nil
+            }
+            return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol, target: target)
         case .orders:
             guard owner.ordersFlatEntries.indices.contains(row) else { return nil }
             switch owner.ordersFlatEntries[row] {
             case .working(let r):
-                return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol)
+                return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol, target: .workingOrder(r.orderId))
             case .done(let d):
-                return PortfolioItemMenu(items: d.contextMenuItems, symbol: d.underlyingSymbol, happenedAt: d.happenedAt)
+                return PortfolioItemMenu(items: d.contextMenuItems, symbol: d.underlyingSymbol, happenedAt: d.happenedAt, target: .doneToday(d.kind, d.entityId))
             case .doneCaption, .emptyWorking:
                 return nil
             }
         case .filled:
             guard owner.filledFlatEntries.indices.contains(row), case .fill(let r) = owner.filledFlatEntries[row] else { return nil }
-            return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol, happenedAt: r.happenedAt)
+            return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol, happenedAt: r.happenedAt, target: .fill(r.executionId))
         case .cancelled:
             let rows = owner.portfolioViewModel.cancelledTab.rows
             guard rows.indices.contains(row) else { return nil }
-            return PortfolioItemMenu(items: rows[row].contextMenuItems, symbol: rows[row].underlyingSymbol, happenedAt: rows[row].happenedAt)
+            let r = rows[row]
+            return PortfolioItemMenu(items: r.contextMenuItems, symbol: r.underlyingSymbol, happenedAt: r.happenedAt, target: .cancelledOrder(r.orderId))
         }
     }
 
-    private func handlePositionsClick(
+    private func handlePositionsRowBodyClick(
         rowIndex: Int,
         point: CGPoint,
         clickCount: Int,
@@ -2611,33 +3965,10 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let wholeRow = rect(ofRow: rowIndex)
         let rowRect = firstLine(of: wholeRow)
         let buttonLine = actionLine(of: wholeRow, owner: owner)
-        let canPressButtons = owner.showsActions(of: r, isHovered: true)
 
         switch r.kind {
         case .position:
             guard let pid = r.positionId else { return }
-            if owner.showsActions(of: r, isHovered: owner.hoveredRowKey == "positions:\(rowIndex)") {
-                for (btnRect, action) in positionActionButtonRects(for: r, in: buttonLine, owner: owner) where btnRect.contains(point) {
-                    guard action.isEnabled else { return }
-                    owner.onSelectWorkspaceItem?(.position(id: pid), [])
-                    if action.id.hasPrefix("pf-add-") {
-                        owner.onPositionRowAction?(pid, .add)
-                    } else if action.id.hasPrefix("pf-red-") {
-                        owner.onPositionRowAction?(pid, .reduce)
-                    } else if action.id.hasPrefix("pf-close-") {
-                        owner.onPositionRowAction?(pid, .close)
-                    } else if action.id.hasPrefix("pf-opt-") {
-                        owner.onPositionRowAction?(pid, .options)
-                    }
-                    return
-                }
-            }
-
-            // Working-order chip click (`Sell stop 172.00`) -> switches to `Orders` filtered to that symbol!
-            if Self.leadsToOrders(r), let chipRect = positionOrderChipRect(for: r, in: wholeRow, owner: owner), chipRect.contains(point) {
-                owner.onJumpToSymbolOrders?(r.underlyingSymbol, r.primaryWorkingOrderId)
-                return
-            }
 
             // Editable cell click / double-click (`Qty`, `Entry`, `Stop`, `Target`)
             for (fOrd, origIdx) in owner.positionsFittedColumnIndices.enumerated() where origIdx > 0 && fOrd < owner.positionsTracks.count {
@@ -2645,17 +3976,6 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 let cellRect = CGRect(x: tr.x, y: rowRect.minY, width: tr.width, height: rowRect.height)
                 guard cellRect.contains(point) else { continue }
                 let editCol = tr.editableColumn ?? (tr.columnId == .quantity ? .quantity : nil)
-                let cellIdx = origIdx - 1
-                if r.cells.indices.contains(cellIdx), r.cells[cellIdx].hasPendingChange {
-                    if let oid = r.primaryWorkingOrderId {
-                        if point.x >= cellRect.maxX - Self.dropWidth {
-                            owner.onDropPendingOrderModification?(oid)
-                        } else {
-                            owner.onReviewPendingOrderModification?(oid)
-                        }
-                        return
-                    }
-                }
                 if let editCol {
                     if clickCount == 2 {
                         if owner.onBeginCellEdit?(pid, editCol) == true {
@@ -2675,30 +3995,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         case .draft:
             guard let dKey = r.draftKey else { return }
-            for (btnRect, action) in genericRowActionRects(actions: r.hoverActions, in: buttonLine) where canPressButtons && btnRect.contains(point) {
-                guard action.isEnabled else { return }
-                if action.id.hasPrefix("pf-res-") {
-                    owner.onResumeDraft?(dKey)
-                } else if action.id.hasPrefix("pf-dis-") {
-                    owner.onDiscardDraft?(dKey)
-                }
-                return
-            }
             if clickCount == 2 {
                 owner.onResumeDraft?(dKey)
             }
 
         case .loneWorkingOrder, .orderSentenceSubrow:
             guard let oid = r.orderId else { return }
-            for (btnRect, action) in genericRowActionRects(actions: r.hoverActions, in: buttonLine) where canPressButtons && btnRect.contains(point) {
-                guard action.isEnabled else { return }
-                if action.id.hasPrefix("pf-wm-") {
-                    owner.onOpenModifyOrderPopover?(oid, owner.convert(btnRect, from: self))
-                } else if action.id.hasPrefix("pf-wc-") {
-                    owner.onAskCancelOrder?(oid)
-                }
-                return
-            }
             owner.onSelectWorkspaceItem?(.order(id: oid), [])
             if clickCount == 2 {
                 let targetRect = genericRowActionRects(actions: r.hoverActions, in: buttonLine)
@@ -2711,41 +4013,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
     }
 
-    private func handleOrdersClick(rowIndex: Int, point: CGPoint, clickCount: Int, owner: PortfolioTableView) {
+    private func handleOrdersRowBodyClick(rowIndex: Int, clickCount: Int, owner: PortfolioTableView) {
         guard owner.ordersFlatEntries.indices.contains(rowIndex) else { return }
         let rowRect = rect(ofRow: rowIndex)
 
         switch owner.ordersFlatEntries[rowIndex] {
         case .working(let r):
-            let showActs = r.isSelected || (owner.hoveredRowKey == "orders:\(rowIndex)")
-            if showActs {
-                let (modRect, canRect, chartRect) = workingOrderActionRects(in: rowRect, actions: r.actions)
-                if chartRect.contains(point) {
-                    owner.onOpenSymbolOnTrade?(r.underlyingSymbol, false)
-                    return
-                }
-                if canRect.contains(point), r.actions.count >= 2, r.actions[1].isEnabled {
-                    owner.onSelectWorkspaceItem?(.order(id: r.orderId), [])
-                    owner.onAskCancelOrder?(r.orderId)
-                    return
-                }
-                if modRect.contains(point), let modAct = r.actions.first, modAct.isEnabled {
-                    owner.onSelectWorkspaceItem?(.order(id: r.orderId), [])
-                    owner.onOpenModifyOrderPopover?(r.orderId, owner.convert(modRect, from: self))
-                    return
-                }
-            }
-            if let pend = r.pendingModification, let track = owner.ordersTracks.first(where: { $0.id == "state" }) {
-                let parts = pendingChangeRects(pend.summaryChipText, in: stateRect(of: r, track: track, in: rowRect, hasButtons: showActs))
-                if parts.drop.contains(point) {
-                    owner.onDropPendingOrderModification?(r.orderId)
-                    return
-                }
-                if parts.words.contains(point) {
-                    owner.onReviewPendingOrderModification?(r.orderId)
-                    return
-                }
-            }
             owner.onSelectWorkspaceItem?(.order(id: r.orderId), [])
             if clickCount == 2, r.actions.first?.isEnabled == true {
                 let (modRect, _, _) = workingOrderActionRects(in: rowRect, actions: r.actions)
@@ -2753,30 +4026,6 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
 
         case .done(let d):
-            if let timeTrack = owner.ordersTracks.first(where: { $0.id == "time" }),
-               let moment = d.happenedAt, !d.isRejected {
-                let tRect = CGRect(x: timeTrack.x, y: rowRect.minY, width: timeTrack.width, height: rowRect.height)
-                if tRect.contains(point) {
-                    owner.onReplayMoment?(d.underlyingSymbol, moment)
-                    return
-                }
-            }
-            let showActs = d.isSelected || (owner.hoveredRowKey == "orders:\(rowIndex)")
-            if showActs {
-                if d.isRejected {
-                    let clearRect = doneActionRect(isRejected: true, in: rowRect)
-                    if clearRect.contains(point) {
-                        owner.onClearRejectedOrder?(d.entityId)
-                        return
-                    }
-                } else if let moment = d.happenedAt {
-                    let repRect = doneActionRect(isRejected: false, in: rowRect)
-                    if repRect.contains(point) {
-                        owner.onReplayMoment?(d.underlyingSymbol, moment)
-                        return
-                    }
-                }
-            }
             let sel: WorkspaceSelection = d.kind == .fill ? .fill(id: d.entityId) : .cancelledOrder(id: d.entityId)
             owner.onSelectWorkspaceItem?(sel, [])
             if clickCount == 2 {
@@ -2788,49 +4037,19 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
     }
 
-    private func handleFilledClick(rowIndex: Int, point: CGPoint, clickCount: Int, owner: PortfolioTableView) {
+    private func handleFilledRowBodyClick(rowIndex: Int, clickCount: Int, owner: PortfolioTableView) {
         guard owner.filledFlatEntries.indices.contains(rowIndex),
               case .fill(let r) = owner.filledFlatEntries[rowIndex] else { return }
-        let rowRect = rect(ofRow: rowIndex)
-
-        if let timeTrack = owner.filledTracks.first, timeTrack.x <= point.x, point.x <= timeTrack.x + timeTrack.width {
-            owner.onReplayMoment?(r.underlyingSymbol, r.happenedAt)
-            return
-        }
-        let showActs = r.isSelected || (owner.hoveredRowKey == "filled:\(rowIndex)")
-        if showActs {
-            let repRect = doneActionRect(isRejected: false, in: rowRect)
-            if repRect.contains(point) {
-                owner.onReplayMoment?(r.underlyingSymbol, r.happenedAt)
-                return
-            }
-        }
         owner.onSelectWorkspaceItem?(.fill(id: r.executionId), [])
         if clickCount == 2 {
             owner.onOpenSymbolOnTrade?(r.underlyingSymbol, false)
         }
     }
 
-    private func handleCancelledClick(rowIndex: Int, point: CGPoint, clickCount: Int, owner: PortfolioTableView) {
+    private func handleCancelledRowBodyClick(rowIndex: Int, clickCount: Int, owner: PortfolioTableView) {
         let rows = owner.portfolioViewModel.cancelledTab.rows
         guard rows.indices.contains(rowIndex) else { return }
         let r = rows[rowIndex]
-        let rowRect = rect(ofRow: rowIndex)
-
-        if let timeTrack = owner.cancelledTracks.first,
-           let moment = r.happenedAt,
-           timeTrack.x <= point.x, point.x <= timeTrack.x + timeTrack.width {
-            owner.onReplayMoment?(r.underlyingSymbol, moment)
-            return
-        }
-        let showActs = r.isSelected || (owner.hoveredRowKey == "cancelled:\(rowIndex)")
-        if showActs, let moment = r.happenedAt {
-            let repRect = doneActionRect(isRejected: false, in: rowRect)
-            if repRect.contains(point) {
-                owner.onReplayMoment?(r.underlyingSymbol, moment)
-                return
-            }
-        }
         owner.onSelectWorkspaceItem?(.cancelledOrder(id: r.orderId), [])
         if clickCount == 2 {
             owner.onOpenSymbolOnTrade?(r.underlyingSymbol, false)
@@ -2886,7 +4105,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             return
         }
 
-        let isHovered = (owner.hoveredRowKey == "positions:\(index)")
+        let rowId = rowIdentity(at: index, in: owner)
+        let isHovered = (rowId != nil && owner.hoveredRowIdentity == rowId)
         let isFocusedSel = (r.isSelected || r.isMultiSelected) && !theme.isWindowInactive
         let pillRect = wholeRow.insetBy(dx: 4, dy: 0)
 
@@ -2943,6 +4163,16 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 let font = KeelTypography.figures(ofSize: 12, weight: .medium)
                 let color = isFocusedSel ? theme.onTint : theme.accentInk
                 let parts = cellRect.divided(atDistance: Self.dropWidth, from: .maxXEdge)
+                if let rowId {
+                    let revId = RowControlIdentity(row: rowId, controlId: "pending-review:\(cell.columnKey)")
+                    let dropId = RowControlIdentity(row: rowId, controlId: "pending-drop:\(cell.columnKey)")
+                    if activeVisualPressedControl == revId {
+                        KeelDrawing.fillRoundedRect(parts.remainder.insetBy(dx: 1, dy: 4), radius: 5, color: theme.pressOverlay)
+                    }
+                    if activeVisualPressedControl == dropId {
+                        KeelDrawing.fillRoundedRect(parts.slice.insetBy(dx: 1, dy: 4), radius: 5, color: theme.pressOverlay)
+                    }
+                }
                 KeelTypography.drawSingleLine(
                     "\u{270E} \(from) \u{2192} \(to)", in: parts.remainder.insetBy(dx: 2, dy: 0), font: font, color: color, alignment: .right
                 )
@@ -2984,6 +4214,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 color: baseFg.withAlphaComponent(alpha),
                 alignment: tr.isNumeric ? .right : .left
             )
+        }
+
+        let rowControls = shownControls(at: index, in: owner)
+        let chipControl = rowControls.first {
+            if case .orderChip = $0.style { return true }
+            return false
         }
 
         // Pinned leading `Symbol` column + Working Order Chip (`Sell stop 172.00`)
@@ -3057,25 +4293,32 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     }
                 }
             }
-            if (!orderChipsOverlay.isOverlayEnabled || !Self.leadsToOrders(r)),
+            if (!orderChipsOverlay.isOverlayEnabled || chipControl == nil),
                let chip = Self.orderChip(of: r),
-               let place = positionOrderChipRect(for: r, in: wholeRow, owner: owner) {
+               let place = chipControl?.frame ?? positionOrderChipRect(for: r, in: wholeRow, owner: owner) {
                 KeelTagView.draw(model: chip, in: place, theme: theme, isOnFocusedSelectedRow: isFocusedSel)
-                if place == controlUnderPointer {
-                    KeelDrawing.strokeRoundedRect(
-                        place, radius: 5, lineWidth: 1, color: isFocusedSel ? NSColor.white.withAlphaComponent(0.7) : theme.accent
-                    )
+                if let chipControlId = chipControl?.identity {
+                    if activeVisualPressedControl == chipControlId {
+                        KeelDrawing.fillRoundedRect(place, radius: 5, color: theme.pressOverlay)
+                        KeelDrawing.strokeRoundedRect(
+                            place, radius: 5, lineWidth: 1, color: isFocusedSel ? NSColor.white.withAlphaComponent(0.7) : theme.accent
+                        )
+                    } else if controlUnderPointer == chipControlId {
+                        KeelDrawing.strokeRoundedRect(
+                            place, radius: 5, lineWidth: 1, color: isFocusedSel ? NSColor.white.withAlphaComponent(0.7) : theme.accent
+                        )
+                    }
                 }
             }
         }
 
         // Trailing Hover / Selected Row Action Buttons (`Add` / `Reduce` / `Close…` / `Options`)
-        if owner.showsActions(of: r, isHovered: isHovered) {
-            let buttonLine = actionLine(of: wholeRow, owner: owner)
-            let pairs = (r.kind == .position)
-                ? positionActionButtonRects(for: r, in: buttonLine, owner: owner)
-                : genericRowActionRects(actions: r.hoverActions, in: buttonLine)
-            if !owner.positionsActionsHaveOwnLine, let first = pairs.first?.0, let lastTrack = owner.positionsTracks.last, first.minX - 5 < lastTrack.x + lastTrack.width {
+        let overlayControls = rowControls.filter {
+            if case .overlayButton = $0.style { return true }
+            return false
+        }
+        if !overlayControls.isEmpty {
+            if !owner.positionsActionsHaveOwnLine, let first = overlayControls.first?.frame, let lastTrack = owner.positionsTracks.last, first.minX - 5 < lastTrack.x + lastTrack.width {
                 // Scrolled to the side the buttons stand over other columns, which give way as a whole: no half figure
                 // looks out beside them.
                 let edge = first.minX - 5
@@ -3089,16 +4332,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 NSBezierPath(rect: ground).fill()
             }
             if !rowActionsOverlay.isOverlayEnabled {
-                for (btnRect, action) in pairs {
-                    drawInlineActionButton(
-                        title: action.title,
-                        in: btnRect,
-                        isEnabled: action.isEnabled,
-                        isDestructive: action.isDestructive,
-                        isOnSelectedRow: isFocusedSel,
-                        theme: theme
-                    )
-                }
+                drawInlineControls(overlayControls, theme: theme)
             }
         }
     }
@@ -3134,9 +4368,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         }
     }
 
-    /// The word that an exercise was sent leads nowhere: IBKR has no list of them (A104).
+    /// Only a position row with a working order opens Orders from its chip; exercise, draft, and lone-order marks do not (`A104`, `A166`).
     private static func leadsToOrders(_ row: PortfolioPositionsTableRowViewModel) -> Bool {
-        row.kind != .position || row.primaryWorkingOrderId != nil
+        row.kind == .position && row.primaryWorkingOrderId != nil
     }
 
     /// What stands behind the name: that trading is halted, that the contract is adjusted, that its price is delayed.
@@ -3230,15 +4464,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     }
 
     fileprivate func shownActionRects(ofRow index: Int, in owner: PortfolioTableView) -> (row: CGRect, buttons: [CGRect]) {
-        let place = rect(ofRow: index), rows = owner.portfolioViewModel.positionsTab.rows
-        guard rows.indices.contains(index), owner.showsActions(of: rows[index], isHovered: owner.hoveredRowKey == "positions:\(index)") else {
-            return (place, [])
-        }
-        let line = actionLine(of: place, owner: owner)
-        let pairs = rows[index].kind == .position
-            ? positionActionButtonRects(for: rows[index], in: line, owner: owner)
-            : genericRowActionRects(actions: rows[index].hoverActions, in: line)
-        return (place, pairs.map(\.0))
+        let place = rect(ofRow: index)
+        let buttons = shownControls(at: index, in: owner, includeInlineControls: false).map(\.frame)
+        return (place, buttons)
     }
 
     /// Whether the buttons stand behind the last column, as wide as the table is now.
@@ -3419,7 +4647,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         guard owner.ordersFlatEntries.indices.contains(index) else { return }
         let theme = owner.theme
         let tracks = Dictionary(uniqueKeysWithValues: owner.ordersTracks.map { ($0.id, $0) })
-        let isHovered = (owner.hoveredRowKey == "orders:\(index)")
+        let rowId = rowIdentity(at: index, in: owner)
+        let isHovered = (rowId != nil && owner.hoveredRowIdentity == rowId)
 
         // `b` is bold; only the symbols of Positions are semibold.
         let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: true)
@@ -3532,6 +4761,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 if let pend = r.pendingModification {
                     let pendColor = isFocusedSel ? theme.onTint : theme.accentInk
                     let parts = pendingChangeRects(pend.summaryChipText, in: sRect)
+                    if let rowId {
+                        if activeVisualPressedControl == RowControlIdentity(row: rowId, controlId: "pending-review:\(r.orderId)") {
+                            KeelDrawing.fillRoundedRect(parts.words.insetBy(dx: -2, dy: 4), radius: 5, color: theme.pressOverlay)
+                        }
+                        if activeVisualPressedControl == RowControlIdentity(row: rowId, controlId: "pending-drop:\(r.orderId)") {
+                            KeelDrawing.fillRoundedRect(parts.drop.insetBy(dx: 1, dy: 4), radius: 5, color: theme.pressOverlay)
+                        }
+                    }
                     drawWhole(pend.summaryChipText, in: parts.words, font: boldFont, color: pendColor)
                     KeelTypography.drawSingleLine("\u{00D7}", in: parts.drop, font: boldFont, color: pendColor, alignment: .center)
                 } else {
@@ -3543,35 +4780,14 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 }
             }
 
-            if r.isSelected || isHovered {
-                let (modRect, canRect, chartRect) = workingOrderActionRects(in: rowRect, actions: r.actions)
+            let overlayControls = shownControls(at: index, in: owner, includeInlineControls: false)
+            if !overlayControls.isEmpty {
                 clearGround(
-                    behind: [modRect, canRect, chartRect], tracks: owner.ordersTracks, in: rowRect, theme: theme,
+                    behind: overlayControls.map(\.frame), tracks: owner.ordersTracks, in: rowRect, theme: theme,
                     fill: r.isSelected ? (theme.isWindowInactive ? theme.selectedRowUnfocused : theme.selectedRowFocused) : theme.hoverOverlay
                 )
                 if !rowActionsOverlay.isOverlayEnabled {
-                    if let modAct = r.actions.first {
-                        drawInlineActionButton(
-                            title: modAct.title,
-                            in: modRect,
-                            isEnabled: modAct.isEnabled,
-                            isDestructive: false,
-                            isOnSelectedRow: isFocusedSel,
-                            theme: theme
-                        )
-                    }
-                    if r.actions.count >= 2 {
-                        let canAct = r.actions[1]
-                        drawInlineActionButton(
-                            title: canAct.title,
-                            in: canRect,
-                            isEnabled: canAct.isEnabled,
-                            isDestructive: canAct.isDestructive,
-                            isOnSelectedRow: isFocusedSel,
-                            theme: theme
-                        )
-                    }
-                    drawInlineIconButton(symbolName: "chart.xyaxis.line", in: chartRect, isOnSelectedRow: isFocusedSel, theme: theme)
+                    drawInlineControls(overlayControls, theme: theme)
                 }
             }
 
@@ -3605,16 +4821,16 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 drawWhole(d.stateDetail, in: CGRect(x: t.x + 4, y: rowRect.minY, width: max(24, end - t.x - 5), height: rowRect.height), font: bodyFont, color: stColor)
             }
             if let t = tracks["time"], let tm = d.timeLabel {
-                KeelTypography.drawSingleLine(tm, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: numFont, color: isFocusedSel ? theme.onTint : (d.isRejected ? theme.muted : theme.accentInk), alignment: .left)
-            }
-            if (d.isSelected || isHovered), !rowActionsOverlay.isOverlayEnabled {
-                if d.isRejected {
-                    let cRect = doneActionRect(isRejected: true, in: rowRect)
-                    drawInlineActionButton(title: owner.localizer.string("portfolio.action.clear"), in: cRect, isEnabled: true, isDestructive: false, isOnSelectedRow: isFocusedSel, theme: theme)
-                } else if d.happenedAt != nil {
-                    let rRect = doneActionRect(isRejected: false, in: rowRect)
-                    drawInlineIconButton(symbolName: "clock.arrow.circlepath", in: rRect, isOnSelectedRow: isFocusedSel, theme: theme)
+                let tRect = CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height)
+                if let rowId, !d.isRejected, d.happenedAt != nil,
+                   activeVisualPressedControl == RowControlIdentity(row: rowId, controlId: "time:\(d.entityId)") {
+                    KeelDrawing.fillRoundedRect(CGRect(x: t.x + 1, y: rowRect.minY + 4, width: max(0, t.width - 2), height: rowRect.height - 8), radius: 5, color: theme.pressOverlay)
                 }
+                KeelTypography.drawSingleLine(tm, in: tRect, font: numFont, color: isFocusedSel ? theme.onTint : (d.isRejected ? theme.muted : theme.accentInk), alignment: .left)
+            }
+            if !rowActionsOverlay.isOverlayEnabled {
+                let overlayControls = shownControls(at: index, in: owner, includeInlineControls: false)
+                drawInlineControls(overlayControls, theme: theme)
             }
         }
     }
@@ -3687,7 +4903,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
         case .fill(let r):
             let tracks = Dictionary(uniqueKeysWithValues: owner.filledTracks.map { ($0.id, $0) })
-            let isHovered = (owner.hoveredRowKey == "filled:\(index)")
+            let rowId = rowIdentity(at: index, in: owner)
+            let isHovered = (rowId != nil && owner.hoveredRowIdentity == rowId)
             let isFocusedSel = r.isSelected && !theme.isWindowInactive
             let pill = rowRect.insetBy(dx: 4, dy: 0)
             if r.isSelected {
@@ -3703,6 +4920,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let fg = isFocusedSel ? theme.onTint : theme.text
 
             if let t = tracks["time"] {
+                if let rowId, activeVisualPressedControl == RowControlIdentity(row: rowId, controlId: "time:\(r.executionId)") {
+                    KeelDrawing.fillRoundedRect(CGRect(x: t.x + 1, y: rowRect.minY + 4, width: max(0, t.width - 2), height: rowRect.height - 8), radius: 5, color: theme.pressOverlay)
+                }
                 KeelTypography.drawSingleLine(
                     r.timeLabel,
                     in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height),
@@ -3762,16 +4982,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                 KeelTypography.drawSingleLine(r.realizedPnLText, in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height), font: numFont, color: rlColor, alignment: .right)
             }
 
-            if (r.isSelected || isHovered), !rowActionsOverlay.isOverlayEnabled {
-                let repRect = doneActionRect(isRejected: false, in: rowRect)
-                drawInlineActionButton(
-                    title: owner.localizer.string("portfolio.action.replayThisMoment"),
-                    in: repRect,
-                    isEnabled: true,
-                    isDestructive: false,
-                    isOnSelectedRow: isFocusedSel,
-                    theme: theme
-                )
+            if !rowActionsOverlay.isOverlayEnabled {
+                let overlayControls = shownControls(at: index, in: owner, includeInlineControls: false)
+                drawInlineControls(overlayControls, theme: theme)
             }
         }
     }
@@ -3794,7 +5007,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         guard canTab.rows.indices.contains(index) else { return }
         let r = canTab.rows[index]
         let tracks = Dictionary(uniqueKeysWithValues: owner.cancelledTracks.map { ($0.id, $0) })
-        let isHovered = (owner.hoveredRowKey == "cancelled:\(index)")
+        let rowId = rowIdentity(at: index, in: owner)
+        let isHovered = (rowId != nil && owner.hoveredRowIdentity == rowId)
         let isFocusedSel = r.isSelected && !theme.isWindowInactive
 
         let pill = rowRect.insetBy(dx: 4, dy: 0)
@@ -3810,6 +5024,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let fg = isFocusedSel ? theme.onTint : theme.text
 
         if let t = tracks["time"] {
+            if let rowId, r.happenedAt != nil, activeVisualPressedControl == RowControlIdentity(row: rowId, controlId: "time:\(r.orderId)") {
+                KeelDrawing.fillRoundedRect(CGRect(x: t.x + 1, y: rowRect.minY + 4, width: max(0, t.width - 2), height: rowRect.height - 8), radius: 5, color: theme.pressOverlay)
+            }
             KeelTypography.drawSingleLine(
                 r.timeLabel,
                 in: CGRect(x: t.x + 4, y: rowRect.minY, width: t.width - 8, height: rowRect.height),
@@ -3840,16 +5057,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             )
         }
 
-        if (r.isSelected || isHovered) && r.happenedAt != nil && !rowActionsOverlay.isOverlayEnabled {
-            let repRect = doneActionRect(isRejected: false, in: rowRect)
-            drawInlineActionButton(
-                title: owner.localizer.string("portfolio.action.replayThisMoment"),
-                in: repRect,
-                isEnabled: true,
-                isDestructive: false,
-                isOnSelectedRow: isFocusedSel,
-                theme: theme
-            )
+        if !rowActionsOverlay.isOverlayEnabled {
+            let overlayControls = shownControls(at: index, in: owner, includeInlineControls: false)
+            drawInlineControls(overlayControls, theme: theme)
         }
     }
 
@@ -3859,50 +5069,16 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         orderChipsOverlay.sync(specs: [], theme: theme)
     }
 
-    private func syncOrderChipsOverlay() {
-        guard let owner, tabKind == .positions, owner.portfolioViewModel.activeTab == .positions else {
-            orderChipsOverlay.sync(specs: [], theme: owner?.theme ?? .default)
-            return
-        }
-        let theme = owner.theme
-        let rows = owner.portfolioViewModel.positionsTab.rows
-        var specs: [PortfolioOrderChipsOverlayView.ChipSpec] = []
-        for (rowIndex, r) in rows.enumerated() where rowIndex < numberOfRows {
-            guard r.kind != .sectionHeader, r.kind != .orderSentenceSubrow,
-                  Self.leadsToOrders(r),
-                  let chip = Self.orderChip(of: r) else { continue }
-            let wholeRow = rect(ofRow: rowIndex)
-            guard wholeRow.width > 0, wholeRow.height > 0,
-                  let place = positionOrderChipRect(for: r, in: wholeRow, owner: owner) else { continue }
-            let isFocusedSel = (r.isSelected || r.isMultiSelected) && !theme.isWindowInactive
-            let symbol = r.underlyingSymbol
-            let orderId = r.primaryWorkingOrderId
-            specs.append(.init(
-                id: "chip:\(rowIndex):\(r.positionId ?? r.orderId ?? r.symbolTitle)",
-                frame: place,
-                text: chip.text,
-                tooltip: r.workingOrderChipTooltip,
-                isClickable: true,
-                isOnSelectedRow: isFocusedSel,
-                isHovered: place == controlUnderPointer,
-                isPressed: place == pressedControlRect,
-                onPress: { [weak owner] in
-                    owner?.onJumpToSymbolOrders?(symbol, orderId)
-                }
-            ))
-        }
-        orderChipsOverlay.sync(specs: specs, theme: theme)
-    }
-
-    /// Updates the single glass overlay for only the chosen row and the hovered row, without touching unchanged bodies.
+    /// Updates the row-action and order-chip glass overlays from `shownControls` without touching unchanged bodies.
     func syncRowActionsOverlay() {
-        syncOrderChipsOverlay()
         guard let owner else {
             rowActionsOverlay.sync(specs: [], theme: .default)
+            orderChipsOverlay.sync(specs: [], theme: .default)
             return
         }
         guard owner.portfolioViewModel.activeTab == tabKind else {
             rowActionsOverlay.sync(specs: [], theme: owner.theme)
+            orderChipsOverlay.sync(specs: [], theme: owner.theme)
             return
         }
         let theme = owner.theme
@@ -3913,168 +5089,126 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             }
         }
         for idx in selectedRowIndicesInViewModel() { appendCandidate(idx) }
-        if let hoveredKey = owner.hoveredRowKey,
-           hoveredKey.hasPrefix("\(tabKind.rawValue):"),
-           let hoveredIdx = Int(hoveredKey.dropFirst(tabKind.rawValue.count + 1)) {
+        if let hovered = owner.hoveredRowIdentity, let hoveredIdx = rowIndex(for: hovered, in: owner) {
             appendCandidate(hoveredIdx)
         }
+        if let press = activePress, !press.isInvalidated, let pressIdx = rowIndex(for: press.rowIdentity, in: owner) {
+            appendCandidate(pressIdx)
+        }
 
-        var specs: [PortfolioRowActionsOverlayView.ButtonSpec] = []
-        specs.reserveCapacity(8)
+        let visualPressed = activeVisualPressedControl
+        var buttonSpecs: [PortfolioRowActionsOverlayView.ButtonSpec] = []
+        buttonSpecs.reserveCapacity(8)
+        var chipSpecs: [PortfolioOrderChipsOverlayView.ChipSpec] = []
 
-        for rowIndex in candidateRows {
-            let wholeRow = rect(ofRow: rowIndex)
-            guard wholeRow.width > 0, wholeRow.height > 0 else { continue }
-            switch tabKind {
-            case .positions:
-                let rows = owner.portfolioViewModel.positionsTab.rows
-                guard rows.indices.contains(rowIndex) else { continue }
-                let r = rows[rowIndex]
-                guard r.kind != .sectionHeader, r.kind != .orderSentenceSubrow else { continue }
-                let isHovered = (owner.hoveredRowKey == "positions:\(rowIndex)")
-                guard owner.showsActions(of: r, isHovered: isHovered) else { continue }
-                let isFocusedSel = (r.isSelected || r.isMultiSelected) && !theme.isWindowInactive
-                let buttonLine = actionLine(of: wholeRow, owner: owner)
-                let pairs = (r.kind == .position)
-                    ? positionActionButtonRects(for: r, in: buttonLine, owner: owner)
-                    : genericRowActionRects(actions: r.hoverActions, in: buttonLine)
-                for (btnRect, action) in pairs {
-                    specs.append(.init(
-                        id: "pos:\(rowIndex):\(action.id)",
-                        frame: btnRect,
-                        title: action.title,
-                        symbolName: nil,
-                        isEnabled: action.isEnabled,
-                        isDestructive: action.isDestructive,
-                        isOnSelectedRow: isFocusedSel,
-                        isHovered: action.isEnabled && btnRect == controlUnderPointer,
-                        isPressed: action.isEnabled && btnRect == pressedControlRect
+        if tabKind == .positions {
+            let rows = owner.portfolioViewModel.positionsTab.rows
+            let count = min(rows.count, numberOfRows)
+            let candidateSet = Set(candidateRows)
+            for rowIndex in 0..<count {
+                let isCandidate = candidateSet.contains(rowIndex)
+                let mayHaveChip = Self.leadsToOrders(rows[rowIndex])
+                guard isCandidate || mayHaveChip else { continue }
+                for control in shownControls(at: rowIndex, in: owner, includeInlineControls: mayHaveChip) {
+                    let isPressed = control.isEnabled && visualPressed == control.identity
+                    let isHovered = control.isEnabled && (
+                        activePress == nil
+                            ? controlUnderPointer == control.identity
+                            : isPressed
+                    )
+                    switch control.style {
+                    case .overlayButton(let title, let symbolName, let isDestructive, let isOnSelectedRow):
+                        guard isCandidate else { continue }
+                        buttonSpecs.append(.init(
+                            id: control.overlayKey,
+                            frame: control.frame,
+                            title: title,
+                            symbolName: symbolName,
+                            isEnabled: control.isEnabled,
+                            isDestructive: isDestructive,
+                            isOnSelectedRow: isOnSelectedRow,
+                            isHovered: isHovered,
+                            isPressed: isPressed
+                        ))
+                    case .orderChip(let text, let isOnSelectedRow):
+                        chipSpecs.append(.init(
+                            id: "\(control.rowIdentity.key)::order-chip",
+                            rowIdentity: control.rowIdentity,
+                            controlId: control.id,
+                            action: control.action,
+                            frame: control.frame,
+                            text: text,
+                            tooltip: control.tooltip,
+                            isOnSelectedRow: isOnSelectedRow,
+                            isHovered: isHovered,
+                            isPressed: isPressed
+                        ))
+                    case .inlineControl:
+                        break
+                    }
+                }
+            }
+        } else {
+            for rowIndex in candidateRows {
+                for control in shownControls(at: rowIndex, in: owner, includeInlineControls: false) {
+                    guard case .overlayButton(let title, let symbolName, let isDestructive, let isOnSelectedRow) = control.style else {
+                        continue
+                    }
+                    let isPressed = control.isEnabled && visualPressed == control.identity
+                    let isHovered = control.isEnabled && (
+                        activePress == nil
+                            ? controlUnderPointer == control.identity
+                            : isPressed
+                    )
+                    buttonSpecs.append(.init(
+                        id: control.overlayKey,
+                        frame: control.frame,
+                        title: title,
+                        symbolName: symbolName,
+                        isEnabled: control.isEnabled,
+                        isDestructive: isDestructive,
+                        isOnSelectedRow: isOnSelectedRow,
+                        isHovered: isHovered,
+                        isPressed: isPressed
                     ))
                 }
-
-            case .orders:
-                guard owner.ordersFlatEntries.indices.contains(rowIndex) else { continue }
-                let isHovered = (owner.hoveredRowKey == "orders:\(rowIndex)")
-                switch owner.ordersFlatEntries[rowIndex] {
-                case .working(let r):
-                    guard r.isSelected || isHovered else { continue }
-                    let isFocusedSel = r.isSelected && !theme.isWindowInactive
-                    let (modRect, canRect, chartRect) = workingOrderActionRects(in: wholeRow, actions: r.actions)
-                    if let modAct = r.actions.first {
-                        specs.append(.init(
-                            id: "ord:\(rowIndex):mod:\(r.orderId)",
-                            frame: modRect,
-                            title: modAct.title,
-                            symbolName: nil,
-                            isEnabled: modAct.isEnabled,
-                            isDestructive: false,
-                            isOnSelectedRow: isFocusedSel,
-                            isHovered: modAct.isEnabled && modRect == controlUnderPointer,
-                            isPressed: modAct.isEnabled && modRect == pressedControlRect
-                        ))
-                    }
-                    if r.actions.count >= 2 {
-                        let canAct = r.actions[1]
-                        specs.append(.init(
-                            id: "ord:\(rowIndex):can:\(r.orderId)",
-                            frame: canRect,
-                            title: canAct.title,
-                            symbolName: nil,
-                            isEnabled: canAct.isEnabled,
-                            isDestructive: canAct.isDestructive,
-                            isOnSelectedRow: isFocusedSel,
-                            isHovered: canAct.isEnabled && canRect == controlUnderPointer,
-                            isPressed: canAct.isEnabled && canRect == pressedControlRect
-                        ))
-                    }
-                    specs.append(.init(
-                        id: "ord:\(rowIndex):chart:\(r.orderId)",
-                        frame: chartRect,
-                        title: nil,
-                        symbolName: "chart.xyaxis.line",
-                        isEnabled: true,
-                        isDestructive: false,
-                        isOnSelectedRow: isFocusedSel,
-                        isHovered: chartRect == controlUnderPointer,
-                        isPressed: chartRect == pressedControlRect
-                    ))
-
-                case .done(let d):
-                    guard d.isSelected || isHovered else { continue }
-                    let isFocusedSel = d.isSelected && !theme.isWindowInactive
-                    if d.isRejected {
-                        let cRect = doneActionRect(isRejected: true, in: wholeRow)
-                        specs.append(.init(
-                            id: "ord:\(rowIndex):clear:\(d.entityId)",
-                            frame: cRect,
-                            title: owner.localizer.string("portfolio.action.clear"),
-                            symbolName: nil,
-                            isEnabled: true,
-                            isDestructive: false,
-                            isOnSelectedRow: isFocusedSel,
-                            isHovered: cRect == controlUnderPointer,
-                            isPressed: cRect == pressedControlRect
-                        ))
-                    } else if d.happenedAt != nil {
-                        let rRect = doneActionRect(isRejected: false, in: wholeRow)
-                        specs.append(.init(
-                            id: "ord:\(rowIndex):replay:\(d.entityId)",
-                            frame: rRect,
-                            title: nil,
-                            symbolName: "clock.arrow.circlepath",
-                            isEnabled: true,
-                            isDestructive: false,
-                            isOnSelectedRow: isFocusedSel,
-                            isHovered: rRect == controlUnderPointer,
-                            isPressed: rRect == pressedControlRect
-                        ))
-                    }
-
-                case .doneCaption, .emptyWorking:
-                    break
-                }
-
-            case .filled:
-                guard owner.filledFlatEntries.indices.contains(rowIndex),
-                      case .fill(let r) = owner.filledFlatEntries[rowIndex] else { continue }
-                let isHovered = (owner.hoveredRowKey == "filled:\(rowIndex)")
-                guard r.isSelected || isHovered else { continue }
-                let isFocusedSel = r.isSelected && !theme.isWindowInactive
-                let repRect = doneActionRect(isRejected: false, in: wholeRow)
-                specs.append(.init(
-                    id: "fill:\(rowIndex):replay:\(r.executionId)",
-                    frame: repRect,
-                    title: owner.localizer.string("portfolio.action.replayThisMoment"),
-                    symbolName: nil,
-                    isEnabled: true,
-                    isDestructive: false,
-                    isOnSelectedRow: isFocusedSel,
-                    isHovered: repRect == controlUnderPointer,
-                    isPressed: repRect == pressedControlRect
-                ))
-
-            case .cancelled:
-                let rows = owner.portfolioViewModel.cancelledTab.rows
-                guard rows.indices.contains(rowIndex) else { continue }
-                let r = rows[rowIndex]
-                let isHovered = (owner.hoveredRowKey == "cancelled:\(rowIndex)")
-                guard (r.isSelected || isHovered) && r.happenedAt != nil else { continue }
-                let isFocusedSel = r.isSelected && !theme.isWindowInactive
-                let repRect = doneActionRect(isRejected: false, in: wholeRow)
-                specs.append(.init(
-                    id: "can:\(rowIndex):replay:\(r.orderId)",
-                    frame: repRect,
-                    title: owner.localizer.string("portfolio.action.replayThisMoment"),
-                    symbolName: nil,
-                    isEnabled: true,
-                    isDestructive: false,
-                    isOnSelectedRow: isFocusedSel,
-                    isHovered: repRect == controlUnderPointer,
-                    isPressed: repRect == pressedControlRect
-                ))
             }
         }
-        rowActionsOverlay.sync(specs: specs, theme: theme)
+
+        orderChipsOverlay.sync(specs: chipSpecs, theme: theme)
+        rowActionsOverlay.sync(specs: buttonSpecs, theme: theme)
+    }
+
+    private func drawInlineControls(_ controls: [RowControl], theme: KeelTheme) {
+        let visualPressed = activeVisualPressedControl
+        for control in controls {
+            guard case .overlayButton(let title, let symbolName, let isDestructive, let isOnSelectedRow) = control.style else {
+                continue
+            }
+            let isPressed = control.isEnabled && visualPressed == control.identity
+            let isPointedAt = control.isEnabled && (activePress == nil ? controlUnderPointer == control.identity : isPressed)
+            if let symbolName {
+                drawInlineIconButton(
+                    symbolName: symbolName,
+                    in: control.frame,
+                    isOnSelectedRow: isOnSelectedRow,
+                    isPointedAt: isPointedAt,
+                    isPressed: isPressed,
+                    theme: theme
+                )
+            } else if let title {
+                drawInlineActionButton(
+                    title: title,
+                    in: control.frame,
+                    isEnabled: control.isEnabled,
+                    isDestructive: isDestructive,
+                    isOnSelectedRow: isOnSelectedRow,
+                    isPointedAt: isPointedAt,
+                    isPressed: isPressed,
+                    theme: theme
+                )
+            }
+        }
     }
 
     private func drawInlineActionButton(
@@ -4083,10 +5217,12 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         isEnabled: Bool,
         isDestructive: Bool,
         isOnSelectedRow: Bool,
+        isPointedAt: Bool,
+        isPressed: Bool,
         theme: KeelTheme
     ) {
         KeelDrawing.drawRowButton(
-            title, in: rect, isOnChosenRow: isOnSelectedRow, isPointedAt: rect == controlUnderPointer,
+            title, in: rect, isOnChosenRow: isOnSelectedRow, isPointedAt: isPointedAt, isPressed: isPressed,
             isDestructive: isDestructive, isEnabled: isEnabled, theme: theme
         )
     }
@@ -4095,9 +5231,11 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         symbolName: String,
         in rect: CGRect,
         isOnSelectedRow: Bool,
+        isPointedAt: Bool,
+        isPressed: Bool,
         theme: KeelTheme
     ) {
-        KeelDrawing.drawRowButton("", in: rect, isOnChosenRow: isOnSelectedRow, isPointedAt: rect == controlUnderPointer, theme: theme)
+        KeelDrawing.drawRowButton("", in: rect, isOnChosenRow: isOnSelectedRow, isPointedAt: isPointedAt, isPressed: isPressed, theme: theme)
         KeelDrawing.drawSymbol(named: symbolName, in: rect.insetBy(dx: 3, dy: 3), pointSize: 11.5, color: theme.text)
     }
 }
@@ -4479,33 +5617,33 @@ final class PortfolioRowActionsOverlayView: KeelFlippedView, KeelAccessibilityHi
 }
 
 /// Liquid Glass capsules for clickable working-order chips (`Sell stop 172.00`, etc.) in the Positions table (`A145`, `.pf-chip`).
-/// Holds only the visible rows that carry a working-order chip and updates only when frames, labels, selection, or theme change (`churn = 0`).
+/// Holds only the clickable order chips from `shownControls` and updates only when identity, action, frames, labels, selection, or theme change (`churn = 0`).
 @MainActor
 final class PortfolioOrderChipsOverlayView: KeelFlippedView {
-    struct ChipSpec: Equatable {
+    fileprivate struct ChipSpec: Equatable {
         let id: String
+        let rowIdentity: PortfolioTableView.RowIdentity
+        let controlId: String
+        let action: PortfolioCanvasNSTableView.RowControlAction
         let frame: CGRect
         let text: String
         let tooltip: String?
-        let isClickable: Bool
         let isOnSelectedRow: Bool
         let isHovered: Bool
         let isPressed: Bool
-        let onPress: (() -> Void)?
+    }
 
-        static func == (lhs: ChipSpec, rhs: ChipSpec) -> Bool {
-            lhs.id == rhs.id
-                && lhs.frame == rhs.frame
-                && lhs.text == rhs.text
-                && lhs.tooltip == rhs.tooltip
-                && lhs.isClickable == rhs.isClickable
-                && lhs.isOnSelectedRow == rhs.isOnSelectedRow
-                && lhs.isHovered == rhs.isHovered
-                && lhs.isPressed == rhs.isPressed
+    var isOverlayEnabled: Bool = true {
+        didSet {
+            guard isOverlayEnabled != oldValue else { return }
+            if !isOverlayEnabled {
+                removeAllBodies()
+                lastSpecs = []
+                specsById = [:]
+            }
         }
     }
 
-    var isOverlayEnabled: Bool = true
     private(set) var bodiesById: [String: KeelGlassBody] = [:]
     private var specsById: [String: ChipSpec] = [:]
     private var lastSpecs: [ChipSpec] = []
@@ -4533,13 +5671,12 @@ final class PortfolioOrderChipsOverlayView: KeelFlippedView {
 
     func containsChip(at pointInTable: CGPoint) -> Bool {
         guard isOverlayEnabled else { return false }
-        return lastSpecs.contains { $0.isClickable && $0.frame.contains(pointInTable) }
+        return lastSpecs.contains { $0.frame.contains(pointInTable) }
     }
 
-    func spokenChipButtons(in table: NSView) -> [KeelChoiceElement] {
-        lastSpecs.compactMap { spec in
-            guard spec.isClickable else { return nil }
-            let action = spec.onPress
+    fileprivate func spokenChipButtons(in table: PortfolioCanvasNSTableView) -> [KeelChoiceElement] {
+        lastSpecs.map { spec in
+            let rowId = spec.rowIdentity
             return KeelChoiceElement.make(
                 label: spec.text,
                 help: spec.tooltip,
@@ -4548,8 +5685,8 @@ final class PortfolioOrderChipsOverlayView: KeelFlippedView {
                 in: table,
                 isSelected: nil,
                 isEnabled: true
-            ) {
-                action?()
+            ) { [weak table] in
+                table?.performSpokenOrderChip(for: rowId)
             }
         }
     }
@@ -4564,7 +5701,7 @@ final class PortfolioOrderChipsOverlayView: KeelFlippedView {
         return nil
     }
 
-    func sync(specs: [ChipSpec], theme: KeelTheme) {
+    fileprivate func sync(specs: [ChipSpec], theme: KeelTheme) {
         guard isOverlayEnabled else {
             if !bodiesById.isEmpty { removeAllBodies() }
             return
@@ -4611,7 +5748,7 @@ final class PortfolioOrderChipsOverlayView: KeelFlippedView {
                 body = existing
                 isNew = false
             } else {
-                let created = KeelGlassBody(cornerRadius: nil, isInteractive: spec.isClickable, theme: theme)
+                let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
                 let chipId = spec.id
                 created.frame = localFrame
                 created.onDraw = { [weak self] rect in self?.drawChip(id: chipId, in: rect) }
@@ -4630,7 +5767,7 @@ final class PortfolioOrderChipsOverlayView: KeelFlippedView {
 
             if isNew || themeChanged || oldSpec != spec {
                 body.theme = theme
-                body.isInteractive = spec.isClickable
+                body.isInteractive = true
                 body.isUsable = true
                 if spec.isOnSelectedRow && !theme.isWindowInactive {
                     body.tint = theme.glassRowBody
@@ -4665,7 +5802,7 @@ final class PortfolioOrderChipsOverlayView: KeelFlippedView {
         guard rect.width > 0, rect.height > 0, let spec = specsById[id] else { return }
         let theme = lastTheme
         let radius = rect.height * 0.5
-        if spec.isClickable, !theme.isWindowInactive, spec.isHovered || spec.isPressed {
+        if !theme.isWindowInactive, spec.isHovered || spec.isPressed {
             let plain = bodiesById[id]?.isPlain == true
             let glow = theme.glassPointerOverlay(isPressed: spec.isPressed, isPlain: plain)
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)

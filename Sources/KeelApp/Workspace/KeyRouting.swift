@@ -266,10 +266,17 @@ final class KeyRoutingWindow: KeelWindow {
     var onUserActivity: (() -> Void)?
     /// Closes what lies open over the page; false when nothing does, and then the window itself closes.
     var closeInnermost: (() -> Bool)?
+    /// True while a left-mouse drag/click began on an `NSScroller` (never read from stale `NSApp.currentEvent`).
+    private var isTrackingScroller = false
 
     override func performClose(_ sender: Any?) {
         if closeInnermost?() == true { return }
         super.performClose(sender)
+    }
+
+    override func resignKey() {
+        isTrackingScroller = false
+        super.resignKey()
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -283,9 +290,39 @@ final class KeyRoutingWindow: KeelWindow {
         router?.endHeldReturn(at: event)
         switch event.type {
         case .keyDown:
+            isTrackingScroller = false
             if let router { router.take(event) } else { deliver(event) }
         case .leftMouseDown:
-            KeelPointer.deliverClick(event, in: self) { deliver(event) }
+            let hitView = contentView?.superview.flatMap { frame in
+                frame.hitTest(frame.convert(event.locationInWindow, from: nil))
+            }
+            KeelPointer.deliverClick(event, in: self) {
+                if hitView is NSScroller {
+                    isTrackingScroller = true
+                    PortfolioTableView.withUserScroll { deliver(event) }
+                } else {
+                    isTrackingScroller = false
+                    deliver(event)
+                }
+            }
+        case .leftMouseDragged:
+            if isTrackingScroller {
+                PortfolioTableView.withUserScroll { deliver(event) }
+            } else {
+                deliver(event)
+            }
+        case .leftMouseUp:
+            if isTrackingScroller {
+                isTrackingScroller = false
+                PortfolioTableView.withUserScroll { deliver(event) }
+            } else {
+                deliver(event)
+            }
+        case .mouseMoved, .rightMouseDown, .otherMouseDown:
+            isTrackingScroller = false
+            deliver(event)
+        case .scrollWheel:
+            PortfolioTableView.withUserScroll { deliver(event) }
         default:
             deliver(event)
         }
