@@ -54,7 +54,8 @@ struct SecondListFromPaperTests {
         let last = try #require(first.map(\.timestamp).max())
         start = await rig.log.count
         await rig.broker.subscribeTimeAndSales(Self.apple)
-        try await rig.until("the past has come") { await Self.prints(rig, since: start).contains { $0.size == 700 } }
+        // Any print will do: the mock makes up the sizes of the past, and sometimes none of them is one of the test.
+        try await rig.until("the past has come") { await !Self.prints(rig, since: start).isEmpty }
         await rig.gateway.trade("AAPL", price: 221.31, size: 1_235)
         try await rig.until("the newest print is there") { await Self.prints(rig, since: start).contains { $0.size == 1_235 } }
         let marked = await Self.prints(rig, since: start).filter { $0.missingSince != nil }
