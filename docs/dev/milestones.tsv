@@ -213,3 +213,4 @@ A172	fix(app): let a button of the preview act only on what it was pressed for	u
 A176	fix(app): let keys typed on after the PIN do nothing	ui
 A178	fix(app): say when a change of an alert could not be saved, and take it back	ui
 A187	fix(app): give both side bars one colour	ui
+A189	fix(app): give the picture of a card no border	app

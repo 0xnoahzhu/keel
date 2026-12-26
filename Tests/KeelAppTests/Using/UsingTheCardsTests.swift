@@ -249,6 +249,46 @@ struct UsingTheCardsTests {
         }
     }
 
+    @Test("A189: Copy writes a transparent card PNG to the pasteboard, and Save writes one to disk", .timeLimit(.minutes(3)))
+    func copyAndSaveWriteTransparentCardPng() async throws {
+        let board = NSPasteboard.withUniqueName()
+        let previousBoard = MakeCardSheet.pasteboard
+        MakeCardSheet.pasteboard = { board }
+        defer {
+            MakeCardSheet.pasteboard = previousBoard
+            board.releaseGlobally()
+        }
+        try await withFolder(answers: { $0.appendingPathComponent($1) }) { folder in
+            try await AppUser.opensKeel { user in
+                await user.press("k", [.command, .shift])
+                let sheet = try await sheet(user), body = sheet.body
+                await user.press(.down)
+                #expect(await user.waits { body.copyButton.isEnabled && body.saveButton.isEnabled })
+
+                try await user.click(.view(body.copyButton))
+                #expect(await user.waits { body.said == user.store.localizer.string("cards.copied") })
+                let copiedData = try #require(board.data(forType: .png))
+                let copiedRep = try #require(NSBitmapImageRep(data: copiedData))
+                #expect(copiedRep.hasAlpha)
+                #expect(copiedRep.pixelsWide >= 960 && copiedRep.pixelsWide * 680 == copiedRep.pixelsHigh * 480)
+                for (cx, cy) in [(0, 0), (copiedRep.pixelsWide - 1, 0), (0, copiedRep.pixelsHigh - 1), (copiedRep.pixelsWide - 1, copiedRep.pixelsHigh - 1)] {
+                    #expect((copiedRep.colorAt(x: cx, y: cy)?.alphaComponent ?? 1) < 0.005, "pasteboard corner (\(cx),\(cy)) not transparent")
+                }
+
+                try await user.click(.view(body.saveButton))
+                #expect(await user.waits { body.said == "Saved in \u{201C}\(folder.lastPathComponent)\u{201D}." })
+                let savedFiles = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                let fileURL = try #require(savedFiles.first { $0.pathExtension == "png" })
+                let savedRep = try #require(NSBitmapImageRep(data: try Data(contentsOf: fileURL)))
+                #expect(savedRep.hasAlpha)
+                #expect(savedRep.pixelsWide >= 960 && savedRep.pixelsWide * 680 == savedRep.pixelsHigh * 480)
+                for (cx, cy) in [(0, 0), (savedRep.pixelsWide - 1, 0), (0, savedRep.pixelsHigh - 1), (savedRep.pixelsWide - 1, savedRep.pixelsHigh - 1)] {
+                    #expect((savedRep.colorAt(x: cx, y: cy)?.alphaComponent ?? 1) < 0.005, "saved file corner (\(cx),\(cy)) not transparent")
+                }
+            }
+        }
+    }
+
     @Test("Up and down go one row of the small pictures, and nothing goes past an end")
     func rows() {
         func next(_ number: Int, _ across: Int, _ down: Int) -> Int? {

@@ -2410,6 +2410,15 @@ When the disk refused, an alert moved on the chart looked moved, offered Undo, a
 
 The owner wants the side bar of the main window in the colour of the one in Settings. It was glass that took on what lay behind the window; it is now the same solid ground, `#101015` in dark and `#EAEDEA` in light, with the same line of one pixel at its edge. The list title, the `+` and the button that hides the bar stay Liquid Glass. The rows of Settings now show where the pointer is, as those of the main window do, and forget it when the window closes or Keel locks. With Increase Contrast both bars take the ground of that setting. Checked for contrast: what is below the wanted ratio was so before, mostly figures of a chosen row in light and frozen prices; the report lists them.
 
+### A189 The Picture Is the Card (`app`, after `A120`)
+
+The owner found a white border around a saved card, and another icon on its button than in the prototype.
+
+- **Picture:** `card.js` and `CardPageView.picture()` give the card at its own size, 480 x 680, at least twice as many pixels, cut at its outline, with alpha. It is the same from dark and from light Keel. The boat ticket keeps its notches and holes.
+- **Icon:** a card with a line of prices, drawn by Keel (`KeelDrawing.cardSymbolName`). `docs/dev/reports/A189-icons.md` compares every button that shows only an icon with the prototype; nothing else was changed there.
+- **Moment:** a card of today carries the calendar day and the clock of New York. Where the trade date is another day, at a weekend or in the evening, the line under the title says "Trade date Dec 28".
+- **Small results:** two digits below 0.1 %, and `0.00%` without a sign below 0.005 %. Colour and words of a gain or a loss appear only with a sign.
+
 ### A174 Reduce of a Stock Keeps the Draft (`ui`, after `A169`)
 
 Whoever opens the order window now says what happens to a draft of the same contract that is open or kept: it stays and only its side turns, it stays and otherwise a quantity is suggested, or it is replaced. Until now this was guessed from the quantity, so `Reduce…` of a stock could replace a draft, and `Buy Again…` of a fill could open the old one with its old quantity. A suggested quantity that nobody touched leaves no draft behind, and it is a number of shares also when Settings count in dollars. One way in the preview still replaced a kept draft without a way back; `A181` repairs that.

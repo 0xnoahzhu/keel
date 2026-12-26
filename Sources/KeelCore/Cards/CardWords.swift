@@ -72,9 +72,15 @@ struct CardWords {
     /// `+1,998.00`; a result under half a cent has no sign.
     static func signedMoney(_ value: Decimal) -> String { (CardFacts.isFlat(value) ? "" : sign(value)) + money(value) }
 
-    /// The sign and `19.9%`, one digit behind the point.
+    /// The sign and percentage: two digits under 0.1% (unsigned `"0.00%"` under 0.005%), one digit from 0.1% on.
     static func percent(_ value: Decimal) -> [String] {
-        [abs(value) * 20 < 1 ? "" : sign(value), KeelFormat.exact(abs(value), digits: 1...1) + "%"]
+        var magnitude = abs(value), roundedTwo = Decimal()
+        NSDecimalRound(&roundedTwo, &magnitude, 2, .plain)
+        if roundedTwo.isZero { return ["", "0.00%"] }
+        if roundedTwo < Decimal(string: "0.1")! {
+            return [sign(value), KeelFormat.exact(roundedTwo, digits: 2...2) + "%"]
+        }
+        return [sign(value), KeelFormat.exact(abs(value), digits: 1...1) + "%"]
     }
 
     static func quantity(_ value: Decimal) -> String { KeelFormat.exact(value, digits: 0...4) }
@@ -118,9 +124,10 @@ struct CardWords {
     ) -> CardPage {
         let isBig = facts.percent == nil
         let showsAmount = isBig || choices.showsAmount, showsQuantity = facts.quantity != nil && choices.showsQuantity
+        let calendarDay = TradeDate(easternCalendarDateOf: now)
         var card = CardPage.Card()
         card.title = title(facts)
-        card.sub = subtitle(facts)
+        card.sub = subtitle(facts, calendarDay: calendarDay)
         card.named = switch facts.subtitle {
         case .company, .allTrades, .notSold(_, nil), .notBoughtBack(_, nil): true
         default: false
@@ -149,12 +156,15 @@ struct CardWords {
         let amount = NSDecimalNumber(decimal: facts.amount).doubleValue
         card.amt = showsAmount ? amount : amount == 0 ? 0 : amount > 0 ? 1 : -1
 
-        let last = day(facts.lastDay)
-        card.from = facts.firstDay.map(day) ?? t("earlier")
+        let shownLast = facts.isLive ? calendarDay : facts.lastDay
+        let shownFirst = facts.firstDay.map { facts.isLive ? min($0, calendarDay) : $0 }
+        let last = day(shownLast)
+        card.from = shownFirst.map(day) ?? t("earlier")
         card.to = last
-        card.span = facts.firstDay.map { span($0, facts.lastDay) } ?? last
+        card.span = shownFirst.map { span($0, shownLast) } ?? last
         card.date = last
         if facts.title == .today {
+            card.from = last
             card.to = clock(now)
             card.span = last + (isChinese ? " " : ", ") + card.to
         }
@@ -179,7 +189,7 @@ struct CardWords {
         let tag = isDemo ? localizer.string("toolbar.demo") : isPaper ? t("paper") : ""
         options.paper = tag
         (options.p1, options.p2, options.p3) = (t("ticket.from"), t("ticket.to"), t("ticket.hold"))
-        options.words = words(facts, style: style)
+        options.words = words(facts, style: style, hasSign: !card.num[0].isEmpty)
         options.x = drawn(style, isLive: facts.isLive)
         options.alt = spoken(facts, card: card, style: style, tag: tag)
         return CardPage(style: style, card: card, options: options)
@@ -196,8 +206,9 @@ struct CardWords {
         return localizer.format("cards.spoken", Self.name(of: style, localizer), parts.filter { !$0.isEmpty }.spokenList())
     }
 
-    private func words(_ facts: CardFacts, style: CardStyle) -> String {
+    private func words(_ facts: CardFacts, style: CardStyle, hasSign: Bool) -> String {
         guard !style.isQuiet else { return "" }
+        if !hasSign { return t("mood.flat") }
         if let mood = facts.mood { return t("mood.\(mood)") }
         // The letter of the postage stamp has arrived; what is not over yet borrows the words of the journal.
         let number = facts.isLive && style.number == 25 ? 26 : style.number
@@ -226,7 +237,7 @@ struct CardWords {
         }
     }
 
-    private func subtitle(_ facts: CardFacts) -> String {
+    private func subtitle(_ facts: CardFacts, calendarDay: TradeDate) -> String {
         func held(_ symbol: String, _ strike: Decimal?, _ end: String) -> String {
             let what = strike.map { localizer.format("cards.strike", Self.quantity($0)) } ?? company(symbol)
             return "\(what) \u{00B7} \(t(end))"
@@ -238,7 +249,12 @@ struct CardWords {
         case .allTrades(let symbol): "\(company(symbol)) \u{00B7} \(t("allTrades"))"
         case .notSold(let symbol, let strike): held(symbol, strike, "notSold")
         case .notBoughtBack(let symbol, let strike): held(symbol, strike, "stillOpen")
-        case .day(let day): written(day, "longDay")
+        case .day(let tradeDay):
+            if tradeDay == calendarDay {
+                written(tradeDay, "longDay")
+            } else {
+                localizer.format("cards.tradeDate", written(tradeDay, tradeDay.year == calendarDay.year ? "tradeDate" : "tradeDateYear"))
+            }
         case .accountReturn: t("accountReturn")
         case .yearOfMonth(let year): String(year)
         case .soFar: t("soFar")

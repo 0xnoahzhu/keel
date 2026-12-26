@@ -226,28 +226,258 @@ struct CardPageTests {
         }
     }
 
-    @Test("The picture has its size, and no pixel can be seen through", .timeLimit(.minutes(4)))
-    func picture() async throws {
+    @Test(
+        "The picture is exactly the card, with alpha, transparent corners, opaque edges and no trace of the ground (A189)",
+        .timeLimit(.minutes(4)),
+        arguments: [SupportedLanguage.english, .simplifiedChinese]
+    )
+    func picture(language: SupportedLanguage) async throws {
         try await withPage { page in
-            for number in [15, 1, 28, 29, 30] {
-                page.show(try SampleCard.gain.page(#require(CardStyle(number)), .english))
+            let vividGround = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
+            let otherGround = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
+            page.ground = vividGround
+            var faults: [String] = []
+            for style in CardStyle.all {
+                page.show(try SampleCard.gain.page(style, language))
                 let data = try await page.picture()
                 let picture = try #require(NSBitmapImageRep(data: data))
-                #expect(picture.pixelsWide >= 920 && picture.pixelsWide * 1288 == picture.pixelsHigh * 920)
-                var clear = 0, colors = Set<UInt32>()
-                for y in stride(from: 0, to: picture.pixelsHigh, by: 7) {
-                    for x in stride(from: 0, to: picture.pixelsWide, by: 7) {
-                        let color = try #require(picture.colorAt(x: x, y: y))
-                        if color.alphaComponent < 1 { clear += 1 }
-                        colors.insert(UInt32(color.redComponent * 255) << 16 | UInt32(color.greenComponent * 255) << 8 | UInt32(color.blueComponent * 255))
+                let w = picture.pixelsWide, h = picture.pixelsHigh
+                if w < 960 || h < 1360 || w * 680 != h * 480 {
+                    faults.append("s\(style.number) \(language): bad size \(w)x\(h)")
+                    continue
+                }
+                if !picture.hasAlpha {
+                    faults.append("s\(style.number) \(language): missing alpha")
+                    continue
+                }
+                // Four corners must be completely transparent.
+                for (cx, cy) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+                    let a = picture.colorAt(x: cx, y: cy)?.alphaComponent ?? 1
+                    if a > 0.005 { faults.append("s\(style.number) \(language): corner (\(cx),\(cy)) alpha=\(a)") }
+                }
+                // Middle of each edge must be opaque and belong to the card, not the vivid ground.
+                for (ex, ey) in [(w / 2, 2), (w / 2, h - 3), (2, h / 2), (w - 3, h / 2)] {
+                    let c = try #require(picture.colorAt(x: ex, y: ey)?.usingColorSpace(.sRGB))
+                    if c.alphaComponent < 0.99 {
+                        faults.append("s\(style.number) \(language): edge (\(ex),\(ey)) not opaque alpha=\(c.alphaComponent)")
+                    } else if c.redComponent > 0.9 && c.greenComponent < 0.1 && c.blueComponent > 0.9 {
+                        faults.append("s\(style.number) \(language): edge (\(ex),\(ey)) shows ground")
                     }
                 }
-                #expect(clear == 0 && !picture.hasAlpha)
-                #expect(colors.count > 20, "a picture of style \(number) with \(colors.count) colors shows no card")
-                // The ground around the card, in full to the corner.
-                let corner = try #require(picture.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB))
-                #expect(abs(corner.redComponent - 233 / 255) < 0.03)
+                // Style 3 (Boat ticket) has side notches and perforation holes: opaque bounding box touches all four sides, notches and holes stay clear.
+                if style.number == 3 {
+                    let scale = CGFloat(w) / 480
+                    var minX = w, maxX = -1, minY = h, maxY = -1
+                    for y in 0..<h {
+                        for x in 0..<w {
+                            if (picture.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 {
+                                if x < minX { minX = x }; if x > maxX { maxX = x }
+                                if y < minY { minY = y }; if y > maxY { maxY = y }
+                            }
+                        }
+                    }
+                    if minX > 1 || maxX < w - 2 || minY > 1 || maxY < h - 2 {
+                        faults.append("s3 \(language): opaque bounds (\(minX)..\(maxX), \(minY)..\(maxY)) do not touch all 4 sides of \(w)x\(h)")
+                    }
+                    let notchY = Int((462 * scale).rounded())
+                    for (nx, ny, name) in [(2, notchY, "left notch"), (w - 3, notchY, "right notch"), (Int((240 * scale).rounded()), notchY, "perforation hole")] {
+                        let a = picture.colorAt(x: nx, y: ny)?.alphaComponent ?? 1
+                        if a > 0.005 { faults.append("s3 \(language): \(name) not transparent alpha=\(a)") }
+                    }
+                }
             }
+            #expect(faults.isEmpty, "\(faults.count) faults:\n\(faults.joined(separator: "\n"))")
+
+            // Outline pixels must not mix in the ground, and dark vs light Keel must produce the exact same picture.
+            if language == .english {
+                for number in [1, 2, 3, 15, 17, 29, 30] {
+                    let style = try #require(CardStyle(number))
+                    page.ground = vividGround
+                    page.show(try SampleCard.gain.page(style, .english))
+                    let onMagenta = try #require(NSBitmapImageRep(data: try await page.picture()))
+
+                    page.ground = otherGround
+                    let onGreen = try #require(NSBitmapImageRep(data: try await page.picture()))
+
+                    page.ground = KeelTheme.default.sunk
+                    page.appearance = NSAppearance(named: .darkAqua)
+                    let onDark = try #require(NSBitmapImageRep(data: try await page.picture()))
+
+                    page.appearance = NSAppearance(named: .aqua)
+                    let onLight = try #require(NSBitmapImageRep(data: try await page.picture()))
+                    page.appearance = nil
+
+                    #expect(onMagenta.pixelsWide == onGreen.pixelsWide && onMagenta.pixelsHigh == onGreen.pixelsHigh)
+                    var maxGroundDiff: CGFloat = 0, maxThemeDiff: CGFloat = 0, semiCount = 0
+                    let w = onMagenta.pixelsWide, h = onMagenta.pixelsHigh
+                    // Scan the corner arcs and edges where anti-aliased outline pixels live.
+                    for y in 0..<h where y < 70 || y >= h - 70 || y % 12 == 0 {
+                        for x in 0..<w where x < 70 || x >= w - 70 || y < 12 || y >= h - 12 {
+                            let m = try #require(onMagenta.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                            let g = try #require(onGreen.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                            let d = try #require(onDark.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                            let l = try #require(onLight.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                            if m.alphaComponent > 0.02 && m.alphaComponent < 0.98 { semiCount += 1 }
+                            maxGroundDiff = max(maxGroundDiff, abs(m.redComponent - g.redComponent), abs(m.greenComponent - g.greenComponent), abs(m.blueComponent - g.blueComponent), abs(m.alphaComponent - g.alphaComponent))
+                            maxThemeDiff = max(maxThemeDiff, abs(d.redComponent - l.redComponent), abs(d.greenComponent - l.greenComponent), abs(d.blueComponent - l.blueComponent), abs(d.alphaComponent - l.alphaComponent))
+                        }
+                    }
+                    #expect(semiCount > 20, "s\(number) should have smooth anti-aliased corner pixels")
+                    #expect(maxGroundDiff <= 0.01, "s\(number) outline mixed in ground (diff=\(maxGroundDiff))")
+                    #expect(maxThemeDiff <= 0.01, "s\(number) dark vs light differed (diff=\(maxThemeDiff))")
+                }
+            }
+        }
+    }
+
+    @Test("Small percentages and trade-date subtitles fit in all 30 styles, and unsigned 0.00% shows neutral color and flat words (A189)", .timeLimit(.minutes(4)))
+    func smallPercentFitsAndFlatHasNeutralColor() async throws {
+        try await withPage { page in
+            let yearEnd = TradeDate(year: 2026, month: 12, day: 31).easternDate(hour: 21, minute: 0)
+            let tradeDate = SessionSchedule.usEquities.tradeDate(at: yearEnd)
+            let nvda = try Contract.stock("NVDA")
+            let bestPos = try Position(id: "pos-1", accountId: "DU0000000", contract: nvda, quantity: 100, averagePrice: 100, marketPrice: 100.03, previousClose: 100, dayPnL: 3, unrealizedPnL: 3)
+            let smallLossFacts = try CardBook(trades: [], today: tradeDate)
+                .facts(.today, account: CardAccount(positions: [bestPos], dayResult: Decimal(string: "-300"), netLiquidation: 999_700)).get()
+            let tinyLossFacts = try CardBook(trades: [], today: tradeDate)
+                .facts(.today, account: CardAccount(positions: [], dayResult: Decimal(string: "-40"), netLiquidation: 999_960)).get()
+
+            var faults: [String] = []
+            for language in [SupportedLanguage.english, .simplifiedChinese] {
+                let words = CardWords(localizer: Localizer(language: language), today: tradeDate) { "\($0) Inc." }
+                for style in CardStyle.all {
+                    page.show(words.page(smallLossFacts, style: style, choices: CardChoices(style: style), isPaper: false, now: yearEnd))
+                    try await page.whenDrawn()
+                    let cut: [String] = try await say(page, "return keel.cut()")
+                    faults += cut.map { "smallLoss s\(style.number) \(language): \($0)" }
+                    let seen: String = try await say(page, "return keel.text()")
+                    if !seen.contains("\u{2212}0.03%") && style.number != 5 {
+                        faults.append("smallLoss s\(style.number) \(language): missing -0.03%")
+                    }
+                }
+            }
+
+            // Unsigned 0.00% with non-zero amount (-40 USD): never red or green, never loss scene, flat words on illustrated styles.
+            let enWords = CardWords(localizer: Localizer(language: .english), today: tradeDate) { "\($0) Inc." }
+            for style in CardStyle.all {
+                page.show(enWords.page(tinyLossFacts, style: style, choices: CardChoices(style: style), isPaper: false, now: yearEnd))
+                try await page.whenDrawn()
+                let isLoss: Bool = try await say(page, "return !!document.querySelector('.qc\(style.number)-loss')")
+                let isFlat: Bool = try await say(page, "return !!document.querySelector('.is-flat')")
+                if isLoss { faults.append("tinyLoss s\(style.number): rendered as loss") }
+                if !isFlat { faults.append("tinyLoss s\(style.number): missing is-flat class") }
+                if !style.isQuiet {
+                    let seen: String = try await say(page, "return keel.text().replace(/\\s+/g, ' ')")
+                    if !seen.contains("Flat calm.") { faults.append("tinyLoss s\(style.number): missing flat words") }
+                }
+                // Check computed color of the displayed figure (or pixel path in style 5) is neither green nor red.
+                let colorRGB: [Double] = try await say(page, """
+                    if (\(style.number) === 5) {
+                      const p = document.querySelector('#stage g[transform] path:nth-child(2)');
+                      const c = p ? getComputedStyle(p).fill : '';
+                      return (c.match(/[\\d.]+/g) || []).slice(0, 3).map(Number);
+                    }
+                    const sel = '.qc\(style.number)-pct, .qc2-hero .cd-x, .qc3-card .cd-x[style*="letter-spacing:-1.5px"], .qc14-felt';
+                    const el = document.querySelector(sel);
+                    if (!el) return [];
+                    const s = getComputedStyle(el);
+                    const raw = s.webkitTextFillColor && s.webkitTextFillColor !== 'rgba(0, 0, 0, 0)' ? s.webkitTextFillColor : s.color;
+                    return (raw.match(/[\\d.]+/g) || []).slice(0, 3).map(Number);
+                    """)
+                if colorRGB.count == 3 {
+                    let r = colorRGB[0], g = colorRGB[1], b = colorRGB[2]
+                    let looksGreen = g - max(r, b) > 35
+                    let looksRed = r - max(g, b) > 55
+                    if looksGreen || looksRed {
+                        faults.append("tinyLoss s\(style.number): figure still colored rgb(\(Int(r)),\(Int(g)),\(Int(b)))")
+                    }
+                }
+            }
+            #expect(faults.isEmpty, "\(faults.count) faults:\n\(faults.joined(separator: "\n"))")
+        }
+    }
+
+    @Test("The button Make a card of today draws the exact prototype card shape at 1x and 2x (A189)")
+    func makeCardButtonIconMatchesPrototype() throws {
+        let now = TradeDate(year: 2026, month: 12, day: 4).easternDate(hour: 13, minute: 50)
+        let snapshot = try AccountFigures(
+            accountId: AccountNumber(written: "DU0000000"),
+            netLiquidation: 100_000, dayPnL: 500, unrealizedPnL: 1_200, realizedPnL: 0,
+            excessLiquidity: 80_000, buyingPower: 200_000, initialMargin: 10_000, maintenanceMargin: 8_000,
+            cash: 50_000, stockMarketValue: 50_000, optionMarketValue: 0, equityWithLoan: 100_000,
+            availableFunds: 80_000, leverage: 0.5, dayTradesRemaining: 3
+        )
+        let vm = AccountHeaderViewModel.build(
+            snapshot: snapshot, positionRows: [], accountState: AccountWorkspaceState(), localizer: .english, now: now
+        )
+        let summary = AccountSummaryView(viewModel: vm, summaryAccessibilityLabel: "Account", theme: .default)
+        let button = summary.makeCardButton
+        #expect(button.symbolName == KeelDrawing.cardSymbolName, "button should use Keel's own card icon")
+        #expect(button.sizeStyle == .compact20 && button.glass == .regular)
+        #expect(KeelDrawing.symbolPointSize(for: button.symbolName, box: 13) == 13)
+        let template = try #require(KeelDrawing.templateImage(named: KeelDrawing.cardSymbolName, size: CGSize(width: 20, height: 20)))
+        #expect(template.isTemplate)
+
+        // Compare drawn pixels against the exact prototype SVG path in a 20x20 box at 1x and 2x.
+        func rasterize(scale: Int, draw: (CGRect) -> Void) throws -> [UInt8] {
+            let side = 20 * scale
+            let rep = try #require(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ))
+            rep.size = NSSize(width: 20, height: 20)
+            let baseCtx = try #require(NSGraphicsContext(bitmapImageRep: rep))
+            let cg = baseCtx.cgContext
+            cg.translateBy(x: 0, y: 20)
+            cg.scaleBy(x: 1, y: -1)
+            let ctx = NSGraphicsContext(cgContext: cg, flipped: true)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            NSColor.clear.setFill()
+            CGRect(x: 0, y: 0, width: 20, height: 20).fill()
+            draw(CGRect(x: 0, y: 0, width: 20, height: 20))
+            NSGraphicsContext.restoreGraphicsState()
+            var alpha: [UInt8] = []
+            alpha.reserveCapacity(side * side)
+            for y in 0..<side {
+                for x in 0..<side {
+                    alpha.append(UInt8(((rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) * 255).rounded()))
+                }
+            }
+            return alpha
+        }
+
+        for scale in [1, 2] {
+            let expected = try rasterize(scale: scale) { _ in
+                let rect = NSBezierPath(roundedRect: CGRect(x: 4.25, y: 2.75, width: 11.5, height: 14.5), xRadius: 2.25, yRadius: 2.25)
+                rect.lineWidth = 1.5
+                rect.lineCapStyle = .round
+                rect.lineJoinStyle = .round
+                NSColor.black.setStroke()
+                rect.stroke()
+
+                let path = NSBezierPath()
+                path.lineWidth = 1.5
+                path.lineCapStyle = .round
+                path.lineJoinStyle = .round
+                path.move(to: CGPoint(x: 6.75, y: 10.5))
+                path.line(to: CGPoint(x: 9, y: 8.25))
+                path.line(to: CGPoint(x: 10.75, y: 9.75))
+                path.line(to: CGPoint(x: 13.25, y: 6.75))
+                path.move(to: CGPoint(x: 7, y: 13.75))
+                path.line(to: CGPoint(x: 13, y: 13.75))
+                path.stroke()
+            }
+            let actual = try rasterize(scale: scale) { box in
+                KeelDrawing.drawSymbol(named: button.symbolName, in: box, pointSize: 20, color: .black)
+            }
+            let mismatches = zip(expected, actual).count { abs(Int($0) - Int($1)) > 2 }
+            #expect(mismatches == 0, "scale \(scale)x had \(mismatches) pixel mismatches against prototype SVG")
+            let fromTemplate = try rasterize(scale: scale) { box in
+                template.draw(in: box)
+            }
+            let templateMismatches = zip(expected, fromTemplate).count { abs(Int($0) - Int($1)) > 2 }
+            #expect(templateMismatches == 0, "template at \(scale)x had \(templateMismatches) pixel mismatches against prototype SVG")
         }
     }
 
@@ -378,9 +608,138 @@ struct CardPageTests {
     }
 
     /// Whether a picture that is there is to go, the panel of the system asks (A120).
-    @Test("The name that is filled in is good for a file")
+    @Test("The name that is filled in is good for a file, and Saturday uses the calendar day")
     func names() throws {
         let name = MakeCardSheet.fileName(try SampleCard.shortLoss.page(.chart, .english))
         #expect(name.hasPrefix("Keel BRK B ") && !name.contains("/") && !name.contains(":"))
+
+        let saturday = TradeDate(year: 2026, month: 12, day: 26).easternDate(hour: 11, minute: 20)
+        let tradeDate = SessionSchedule.usEquities.tradeDate(at: saturday)
+        let facts = try CardBook(trades: [], today: tradeDate)
+            .facts(.today, account: CardAccount(positions: [], dayResult: -300, netLiquidation: 999_700)).get()
+        let enPage = CardWords(localizer: Localizer(language: .english), today: tradeDate) { "\($0) Inc." }
+            .page(facts, style: .chart, choices: CardChoices(), isPaper: false, now: saturday)
+        #expect(MakeCardSheet.fileName(enPage) == "Keel Today Dec 26, 2026")
+        let zhPage = CardWords(localizer: Localizer(language: .simplifiedChinese), today: tradeDate) { "\($0) Inc." }
+            .page(facts, style: .chart, choices: CardChoices(), isPaper: false, now: saturday)
+        // "Keel Today 2026-12-26"
+        #expect(MakeCardSheet.fileName(zhPage) == "Keel \u{4ECA}\u{5929} 2026-12-26")
+    }
+
+    @Test("A189 report pictures: five styles on black/white/red, card button 2x dark/light, Saturday card", .timeLimit(.minutes(4)))
+    func a189Pictures() async throws {
+        let dir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent(".build/pictures-of-mine", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        func composite(_ images: [NSImage], on background: NSColor) throws -> Data {
+            let pad = 28, cardW = 360, cardH = 510
+            let totalW = pad + images.count * (cardW + pad)
+            let totalH = cardH + pad * 2
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let ctx = CGContext(
+                      data: nil, width: totalW, height: totalH, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  )
+            else { throw CardPageView.PictureError.notWritten }
+            ctx.setFillColor(background.usingColorSpace(.sRGB)?.cgColor ?? CGColor.black)
+            ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
+            ctx.interpolationQuality = .high
+            for (index, img) in images.enumerated() {
+                if let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                    let x = pad + index * (cardW + pad)
+                    ctx.draw(cg, in: CGRect(x: x, y: pad, width: cardW, height: cardH))
+                }
+            }
+            guard let whole = ctx.makeImage(),
+                  let data = NSBitmapImageRep(cgImage: whole).representation(using: .png, properties: [:])
+            else { throw CardPageView.PictureError.notWritten }
+            return data
+        }
+
+        try await withPage { page in
+            page.ground = NSColor(srgbRed: 0.91, green: 0.91, blue: 0.93, alpha: 1)
+            let styleNumbers = [1, 2, 3, 15, 17]
+            var cards: [NSImage] = []
+            for number in styleNumbers {
+                let style = try #require(CardStyle(number))
+                page.show(try SampleCard.gain.page(style, .english))
+                let png = try await page.picture()
+                if number == 3 { try png.write(to: dir.appendingPathComponent("a189-style3-transparent.png")) }
+                cards.append(try #require(NSImage(data: png)))
+            }
+            try composite(cards, on: .black).write(to: dir.appendingPathComponent("a189-five-on-black.png"))
+            try composite(cards, on: .white).write(to: dir.appendingPathComponent("a189-five-on-white.png"))
+            try composite(cards, on: NSColor(srgbRed: 0.85, green: 0.12, blue: 0.12, alpha: 1)).write(to: dir.appendingPathComponent("a189-five-on-red.png"))
+
+            // Saturday 11:20 AM ET card (EN and ZH) with small loss -0.03%, plus flat 0.00% card with non-zero amount.
+            let saturday = TradeDate(year: 2026, month: 12, day: 26).easternDate(hour: 11, minute: 20)
+            let satTradeDate = SessionSchedule.usEquities.tradeDate(at: saturday)
+            let nvda = try Contract.stock("NVDA")
+            let bestPos = try Position(id: "pos-1", accountId: "DU0000000", contract: nvda, quantity: 100, averagePrice: 100, marketPrice: 100.03, previousClose: 100, dayPnL: 3, unrealizedPnL: 3)
+            let satFacts = try CardBook(trades: [], today: satTradeDate)
+                .facts(.today, account: CardAccount(positions: [bestPos], dayResult: Decimal(string: "-300"), netLiquidation: 999_700)).get()
+            let satEN = CardWords(localizer: Localizer(language: .english), today: satTradeDate) { "\($0) Inc." }
+                .page(satFacts, style: .chart, choices: CardChoices(style: .chart), isPaper: false, now: saturday)
+            page.show(satEN)
+            try await page.picture().write(to: dir.appendingPathComponent("a189-saturday-card-en.png"))
+
+            let satZH = CardWords(localizer: Localizer(language: .simplifiedChinese), today: satTradeDate) { "\($0) Inc." }
+                .page(satFacts, style: .chart, choices: CardChoices(style: .chart), isPaper: false, now: saturday)
+            page.show(satZH)
+            try await page.picture().write(to: dir.appendingPathComponent("a189-saturday-card-zh.png"))
+
+            let flatFacts = try CardBook(trades: [], today: satTradeDate)
+                .facts(.today, account: CardAccount(positions: [], dayResult: Decimal(string: "-40"), netLiquidation: 999_960)).get()
+            let night = try #require(CardStyle(1))
+            let flatEN = CardWords(localizer: Localizer(language: .english), today: satTradeDate) { "\($0) Inc." }
+                .page(flatFacts, style: night, choices: CardChoices(style: night), isPaper: false, now: saturday)
+            page.show(flatEN)
+            try await page.picture().write(to: dir.appendingPathComponent("a189-flat-card-en.png"))
+        }
+
+        // Button at rest and under pointer, dark and light, 2x.
+        try GlassStage.withActiveStage {
+            for dark in [true, false] {
+                let mode = dark ? "dark" : "light"
+                for hovered in [false, true] {
+                    let state = hovered ? "hover" : "rest"
+                    let cell = NSSize(width: 60, height: 60)
+                    let win = GlassHiddenWindow(size: cell, dark: dark)
+                    win.fakedScale = 2
+                    win.pretendsActive = true
+                    defer { win.finish() }
+
+                    let bg = KeelPaintView(frame: CGRect(origin: .zero, size: cell))
+                    bg.wantsLayer = true
+                    bg.onDraw = { rect in
+                        KeelTheme.default.background.setFill()
+                        rect.fill()
+                    }
+                    win.contentView = bg
+
+                    let button = KeelIconButton(
+                        symbolName: KeelDrawing.cardSymbolName,
+                        accessibilityTitle: Localizer.english.string("cards.day.button"),
+                        sizeStyle: .compact20,
+                        theme: .default
+                    )
+                    button.frame = CGRect(x: 20, y: 20, width: 20, height: 20)
+                    bg.addSubview(button)
+                    bg.layoutSubtreeIfNeeded()
+                    GlassStage.pass(0.2)
+                    if hovered {
+                        button.mouseEntered(with: NSEvent())
+                        GlassStage.pass(0.15)
+                    }
+                    let shot = try #require(GlassCamera.photo(bg, scale: 2))
+                    try shot.write(to: dir.appendingPathComponent("a189-button-\(state)-\(mode)-2x.png"))
+                }
+            }
+        }
     }
 }

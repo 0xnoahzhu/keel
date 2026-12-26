@@ -185,7 +185,7 @@ const draw = (S, c, o) => {
   const chip = c.tag ? Math.ceil(width(c.tag, 700, 'R') * 12 + 19) : 0, pl = S.n === 12 ? plate(c.title, c.num.join(''), chip) : '', E = {...(FIT[S.n] || FIT0), ...(FIT[S.n] || {})[pl]}, beside = chip && !E.chip ? chip + 9 : 0;
   // the line under the title is the stretch of time already
   const said = c.sub === c.span;
-  const big = c.pct === null, v = big ? c.amt : c.pct, num = c.num, win = !((big ? c.amt : c.pct || c.amt) < 0), i = win ? 0 : 1;
+  const big = c.pct === null, num = c.num, flat = !num[0], win = flat ? true : num[0] !== M, i = win ? 0 : 1;
   const f = {title: c.title, sub: c.sub, pct: num.join(''), sg: num[0], num: num[1], amt: big ? '' : c.amtText, unit: c.unit, l1: c.l1, v1: c.v1, l2: c.l2, v2: c.v2, l3: c.l3, v3: c.v3, n3: c.n3, u3: c.u3, h3: c.h3, qty: c.qty, qk: c.qk, tag: c.tag, tagW: chip, paper: o.paper, span: said ? '' : c.span, date: c.date,
     // more than one trade: both days stand together on one line, once; only the chart of the sea has them at the ends of its course
     from: S.calm || S.n === 4 || c.prices ? c.from : said ? '' : brief(c.span), to: S.calm || S.n === 4 || c.prices ? c.to : '',
@@ -212,7 +212,7 @@ const draw = (S, c, o) => {
   f.w1 = w.L[0]; f.w2 = w.L[1] || ''; f.wy1 = w.L[1] ? 601 : 609; f.wt1 = f.wy1 - 90; f.wt2 = 601 + Math.round(w.s * 1.3) - 90; f.logAt = h.qty ? 'translate(0 0)' : 'translate(-112 0)';
   const x = {}, y = {}; for (const k in S.x) {x[k] = o.x[k] || ''; y[k] = S.x[k][o.zh ? 0 : 1];}
   const m = {}; for (const k in S.m) m[k] = S.m[k][c.short ? 1 : 0];
-  return {f, h, z, x, y, m, g: S.calm ? geo(S.n, c, !o.amt && !big && !c.prices) : {}, q: 'qc' + S.n + (win ? '-win' : '-loss'), sh: KU.cx(c.short && 'is-short', pl), win, px: S.n === 5 ? pixels(f.pct) : {hi: '', mid: '', low: '', at: ''}};
+  return {f, h, z, x, y, m, g: S.calm ? geo(S.n, c, !o.amt && !big && !c.prices) : {}, q: 'qc' + S.n + (win ? '-win' : '-loss'), sh: KU.cx(c.short && 'is-short', flat && 'is-flat', pl), win, px: S.n === 5 ? pixels(f.pct) : {hi: '', mid: '', low: '', at: ''}};
 };
 
 // ---- the holes of the template: {{name}} in a text or an attribute, <sc-if value="{{name}}">, <sc-for list="{{name}}" as="t">
@@ -240,8 +240,47 @@ const fill = (from, to, at) => {
   }
 };
 // ---- what Keel calls
+const stillSheet = document.createElement('style');
+stillSheet.textContent = [
+  '.keel.still{background:transparent!important}',
+  '.keel.still .cd-box.cd-box{left:0;top:0;transform:none;border-radius:0}',
+  '.qc1-card.is-flat .qc1-pct{color:#F1F4FA}',
+  '.qc2-card.is-flat .qc2-hero{fill:#26365A}',
+  '.keel .cd-box .qc2-card.is-flat .qc2-hero .cd-x{color:#26365A}',
+  '.qc3-card.is-flat .cd-x.qc3-r[style*="letter-spacing:-1.5px"]{color:#FBF4E3!important}',
+  '.qc4-card.is-flat .qc4-up,.qc4-card.is-flat .qc4-dn{color:#fff}',
+  '.qc5-card.is-flat{--qc5-num:#F4F1EA}',
+  '.qc5-card.is-flat path[fill="#A6EBC8"]{fill:#FFFFFF}',
+  '.qc5-card.is-flat path[fill="#4CC38A"]{fill:#E6ECF8}',
+  '.qc6-card.is-flat .qc6-pct{color:#1A2A50}',
+  '.qc7-card.is-flat{--qc7-num:var(--qc7-ink)}',
+  '.qc8-card.is-flat .qc8-pct,.qc8-card.is-flat .qc8-amt{color:#211}',
+  '.qc9-card.is-flat .qc9-up,.qc9-card.is-flat .qc9-dn{color:#fff}',
+  '.qc10-card.is-flat{--res:#EAF4FF}',
+  '.qc11-card.is-flat .qc11-pct{color:#2C3557}',
+  '.qc12-card.is-flat{--gain:#1C2F5E;--deep:#0F1A36}',
+  '.qc13-card.is-flat .qc13-pct{color:#FBEFD9}',
+  '.qc14-card.is-flat{--felt:#24365F;--th1:#172442;--th2:#9BB0D6;--deep:#14203B}',
+  '.qc15-card.is-flat{--res:#E6E6EA}',
+  '.qc16-card.is-flat{--res:#ECEDF0}',
+  '.qc17-card.is-flat{--res:#1D1D1F}',
+  '.qc18-card.is-flat{--res:#EEF2F9}',
+  '.qc19-card.is-flat{--res:#1F2B34}',
+  '.qc20-card.is-flat{color:#2A2E35}',
+  '.qc21-card.is-flat{--res:#F4F6FA}',
+  '.qc22-card.is-flat{--res:#1C1D21}',
+  '.qc23-card.is-flat{--res:#F1F4FA}',
+  '.qc24-card.is-flat{--res:#F6FAFD}',
+  '.qc25-card.is-flat{--gain:var(--ink)}',
+  '.qc26-card.is-flat{--pl:var(--ink);--deep:var(--ink)}',
+  '.qc27-card.is-flat .qc27-pct{color:#EEF1F7}',
+  '.qc28-card.is-flat .qc28-pct{color:#FFF3DA;text-shadow:0 0 14px rgba(255,243,218,.42),0 0 46px rgba(255,243,218,.35)}',
+  '.qc29-card.is-flat{--res:#2B2924}',
+  '.qc30-card.is-flat{--ca:#3A4252;--cb:#2A313E;--cc:#1E242E;--st:#242A36;--sd:#0E1218}',
+].join('');
+document.head.append(stillSheet);
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
-let shown = null, held = true;
+let shown = null, held = true, ground = '';
 const settled = () => new Promise(done => {let n = 0; const go = () => {if (n++) return; done();}; requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, document.hidden ? 40 : 400);});  // a page that nobody sees gets no frames
 const hands = el => {[['mouseenter', 'in'], ['mousemove', 'move'], ['mouseleave', 'out'], ['mousedown', 'down'], ['mouseup', 'up']].forEach(([a, b]) => el.addEventListener(a, e => {if (held && !calm.matches && !document.body.classList.contains('still')) HOLD[b](e);}));};
 // c: the card, o: {amt, qty, zh, paper, p1, p2, p3, words, x}. Comes back when the card is drawn.
@@ -251,14 +290,20 @@ const show = async (c, o) => {
   const d = draw(S, c, o), frame = document.createElement('div');
   fill(card, frame, {cards: {...d, c: {win: d.win, loss: !d.win}, zh: o.zh, en: !o.zh, lang: o.zh ? 'zh-Hans' : 'en', live: c.live}});
   const before = stage.querySelector('.hold'), after = frame.querySelector('.hold'); if (before && after && !o.calm) HOLD.take(before, after);
-  held = !o.calm; document.body.style.background = o.ground || '';
+  held = !o.calm; ground = o.ground || ''; document.body.style.background = document.body.classList.contains('still') ? '' : ground;
   stage.replaceChildren(...frame.childNodes); stage.setAttribute('aria-label', o.alt); shown = S.n;
   stage.querySelectorAll('.hold').forEach(hands);
   await document.fonts.ready; await Promise.all([...stage.querySelectorAll('img')].map(i => i.decode().catch(() => {}))); await settled();
   return S.n;
 };
-// the picture is seen from the front, without a shadow, on a plain ground
-const still = async on => {document.body.classList.toggle('still', on); if (on) stage.querySelectorAll('.hold').forEach(e => ['--hx', '--hy', '--hu', '--hd'].forEach(k => e.style.removeProperty(k))); await settled(); return on;};
+// the picture is exactly the card, from the front, without a shadow or ground
+const still = async on => {
+  document.body.classList.toggle('still', on);
+  document.body.style.background = on ? '' : ground;
+  if (on) stage.querySelectorAll('.hold').forEach(e => ['--hx', '--hy', '--hu', '--hd'].forEach(k => e.style.removeProperty(k)));
+  await settled();
+  return on;
+};
 // for the tests: what stands in the page, and every text that is wider than its room or leaves the card
 const text = () => stage.textContent;
 const cut = () => {

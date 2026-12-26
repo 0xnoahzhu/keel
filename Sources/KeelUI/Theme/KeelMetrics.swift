@@ -313,6 +313,9 @@ public enum KeelDrawing {
     /// Name for `drawSymbol` of a pencil in outline; the one of Apple is a single slanted stroke at the size of a small button.
     public static let pencilSymbolName = "keel.pencil"
 
+    /// Name for `drawSymbol` of the result card icon (a card with a line of prices, `account.html` line 3).
+    public static let cardSymbolName = "keel.card"
+
     /// Icon box side for a standalone icon in a segmented piece or a round button beside it (`0.3 * H + 7.5`).
     public static func capsuleIconBox(forHeight height: CGFloat) -> CGFloat {
         0.3 * height + 7.5
@@ -338,9 +341,65 @@ public enum KeelDrawing {
         case "macwindow.on.rectangle": 12.2
         case "play.fill": 15
         case pencilSymbolName: 20
+        case cardSymbolName: 20
         default: nil
         }
         return onGrid.map { $0 * box / 20 }
+    }
+
+    /// The result card icon on a 20-point grid (`account.html` line 3); `pointSize` is the side of the grid as it is drawn.
+    private static func drawCard(in rect: CGRect, pointSize: CGFloat, color: NSColor) {
+        let scale = pointSize / 20, isFlipped = NSGraphicsContext.current?.isFlipped ?? true
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.midX + (x - 10) * scale, y: rect.midY + (y - 10) * scale * (isFlipped ? 1 : -1))
+        }
+        let topLeft = at(4.25, 2.75), bottomRight = at(15.75, 17.25)
+        let cardFrame = CGRect(
+            x: min(topLeft.x, bottomRight.x),
+            y: min(topLeft.y, bottomRight.y),
+            width: abs(bottomRight.x - topLeft.x),
+            height: abs(bottomRight.y - topLeft.y)
+        )
+        let card = NSBezierPath(roundedRect: cardFrame, xRadius: 2.25 * scale, yRadius: 2.25 * scale)
+        card.lineWidth = 1.5 * scale
+        card.lineCapStyle = .round
+        card.lineJoinStyle = .round
+        color.setStroke()
+        card.stroke()
+
+        let lines = NSBezierPath()
+        lines.lineWidth = 1.5 * scale
+        lines.lineCapStyle = .round
+        lines.lineJoinStyle = .round
+        lines.move(to: at(6.75, 10.5))
+        lines.line(to: at(9, 8.25))
+        lines.line(to: at(10.75, 9.75))
+        lines.line(to: at(13.25, 6.75))
+        lines.move(to: at(7, 13.75))
+        lines.line(to: at(13, 13.75))
+        lines.stroke()
+    }
+
+    /// Resolution-independent template picture of one of Keel's own icons, sharp at 1x and 2x.
+    public static func templateImage(named symbolName: String, size: CGSize) -> NSImage? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let pointSize = min(size.width, size.height)
+        guard symbolName == cardSymbolName || symbolName == pencilSymbolName || symbolName == candlesSymbolName else { return nil }
+        let image = NSImage(size: size, flipped: true) { bounds in
+            switch symbolName {
+            case cardSymbolName:
+                drawCard(in: bounds, pointSize: pointSize, color: .black)
+            case pencilSymbolName:
+                drawPencil(in: bounds, pointSize: pointSize, color: .black)
+            case candlesSymbolName:
+                drawCandles(in: bounds, pointSize: pointSize, color: .black)
+            default:
+                return false
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     /// The pencil on a 20-point grid; `pointSize` is the side of the grid as it is drawn.
@@ -405,6 +464,35 @@ public enum KeelDrawing {
         }
         if symbolName == pencilSymbolName {
             drawPencil(in: rect, pointSize: pointSize, color: color)
+            return
+        }
+        if symbolName == cardSymbolName {
+            if let image = templateImage(named: cardSymbolName, size: CGSize(width: pointSize, height: pointSize)),
+               let ctx = NSGraphicsContext.current?.cgContext {
+                let target = CGRect(
+                    x: rect.midX - pointSize * 0.5,
+                    y: rect.midY - pointSize * 0.5,
+                    width: pointSize,
+                    height: pointSize
+                )
+                var imgRect = target
+                if let cgImage = image.cgImage(forProposedRect: &imgRect, context: NSGraphicsContext.current, hints: nil) {
+                    ctx.saveGState()
+                    if NSGraphicsContext.current?.isFlipped ?? true {
+                        ctx.translateBy(x: target.minX, y: target.maxY)
+                        ctx.scaleBy(x: 1, y: -1)
+                    } else {
+                        ctx.translateBy(x: target.minX, y: target.minY)
+                    }
+                    let localRect = CGRect(origin: .zero, size: target.size)
+                    ctx.clip(to: localRect, mask: cgImage)
+                    color.setFill()
+                    ctx.fill(localRect)
+                    ctx.restoreGState()
+                    return
+                }
+            }
+            drawCard(in: rect, pointSize: pointSize, color: color)
             return
         }
         let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)

@@ -5764,3 +5764,8 @@
 "review.exercise.delayedAt" = "%1$@ was at %2$@ %3$@ (delayed): %4$@";
 "review.exercise.delayedUnknownTime" = "%1$@ was at %2$@ (a delayed price whose time Keel does not know): %3$@";
 "review.exercise.priceUnsteady" = "The price of %@ is not steady: Confirm waits until it settles.";
+
+/* A189 */
+"cards.tradeDate" = "Trade date %@";
+"cards.format.tradeDate" = "MMM d";
+"cards.format.tradeDateYear" = "MMM d, yyyy";

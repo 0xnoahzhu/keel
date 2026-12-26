@@ -82,11 +82,12 @@ private final class CardWebView: WKWebView {
 final class CardPageView: KeelFlippedView, WKNavigationDelegate {
     /// The page has its card at 28, 57 of a pane of this size, 442 x 626 points large.
     static let paneSize = CGSize(width: 498, height: 740)
-    /// What the picture shows: the card with a small ground around it.
-    static let pictureSize = CGSize(width: 460, height: 644)
+    /// The card's own size (`480 x 680`), the one source for its picture.
+    static let cardSize = CGSize(width: 480, height: 680)
     /// What the note below the card needs in a low window.
     static let footRoom: CGFloat = 34
-    static let picturePixels = CGSize(width: 920, height: 1288)
+    /// Minimum integer pixel scale for a saved or copied card (`960 x 1360` at 2x).
+    static let minimumPictureScale: CGFloat = 2
 
     enum PictureError: Error { case notDrawn, notWritten }
 
@@ -136,6 +137,7 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         web = CardWebView(frame: CGRect(origin: .zero, size: Self.paneSize), configuration: configuration)
         super.init(frame: CGRect(origin: .zero, size: Self.paneSize))
         web.navigationDelegate = self
+        web.setValue(false, forKey: "drawsBackground")
         web.allowsMagnification = false
         web.allowsLinkPreview = false
         web.isHidden = true
@@ -335,14 +337,17 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         return try await web.takeSnapshot(configuration: configuration)
     }
 
-    /// The card from the front, without a shadow, as a PNG without a transparent pixel.
+    /// The card from the front, cut at its outline with transparent corners, as a PNG with alpha.
     func picture() async throws -> Data {
         try await whenDrawn()
         isTaken = true
-        let scale = max(Self.picturePixels.width / Self.pictureSize.width, window?.backingScaleFactor ?? 2)
+        let scale = max(Self.minimumPictureScale, (window?.backingScaleFactor ?? Self.minimumPictureScale).rounded(.up))
+        let previousUnderPage = web.underPageBackgroundColor
         await coverUp()
         takeFullSize()
+        web.underPageBackgroundColor = .clear
         defer {
+            web.underPageBackgroundColor = previousUnderPage
             cover.isHidden = true
             isTaken = false
             needsLayout = true
@@ -350,21 +355,23 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         }
         _ = try await web.callAsyncJavaScript("return await keel.still(true)", arguments: [:], in: nil, contentWorld: .page)
         let taken: Result<NSImage, any Error>
-        do { taken = .success(try await snapshot(CGRect(origin: .zero, size: Self.pictureSize), scale: scale)) } catch { taken = .failure(error) }
+        do { taken = .success(try await snapshot(CGRect(origin: .zero, size: Self.cardSize), scale: scale)) } catch { taken = .failure(error) }
         _ = try? await web.callAsyncJavaScript("return await keel.still(false)", arguments: [:], in: nil, contentWorld: .page)
-        return try Self.png(taken.get(), size: CGSize(width: Self.pictureSize.width * scale, height: Self.pictureSize.height * scale))
+        return try Self.png(taken.get(), size: CGSize(width: Self.cardSize.width * scale, height: Self.cardSize.height * scale))
     }
 
     private static func png(_ image: NSImage, size: CGSize) throws -> Data {
+        let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         guard let drawn = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
               let space = drawn.colorSpace.flatMap({ $0.model == .rgb ? $0 : nil }) ?? CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
-                  data: nil, width: Int(size.width.rounded()), height: Int(size.height.rounded()), bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
               )
         else { throw PictureError.notWritten }
+        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
         context.interpolationQuality = .high
-        context.draw(drawn, in: CGRect(origin: .zero, size: size))
+        context.draw(drawn, in: CGRect(x: 0, y: 0, width: width, height: height))
         guard let whole = context.makeImage(), let data = NSBitmapImageRep(cgImage: whole).representation(using: .png, properties: [:]) else { throw PictureError.notWritten }
         return data
     }

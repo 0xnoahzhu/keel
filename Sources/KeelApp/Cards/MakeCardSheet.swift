@@ -145,9 +145,12 @@ final class MakeCardSheet: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// `Copy`: the system pasteboard by default; tests give a pasteboard of their own.
+    static var pasteboard: @MainActor () -> NSPasteboard = { .general }
+
     private func copy() {
         work({ picture in
-            let board = NSPasteboard.general
+            let board = Self.pasteboard()
             board.clearContents()
             return board.setData(picture, forType: .png) ? "cards.copied" : "cards.notCopied"
         }, failing: "cards.notDrawn")

@@ -51,7 +51,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     public var onMakeCard: (() -> Void)? {
         didSet { needsLayout = true }
     }
-    let makeCardButton = KeelIconButton(symbolName: "square.and.arrow.up", accessibilityTitle: "", sizeStyle: .compact20)
+    let makeCardButton = KeelIconButton(symbolName: KeelDrawing.cardSymbolName, accessibilityTitle: "", sizeStyle: .compact20)
     private var isPointerOnDayResult = false {
         didSet { if isPointerOnDayResult != oldValue { showMakeCardButton() } }
     }

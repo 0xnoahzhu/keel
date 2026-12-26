@@ -5764,3 +5764,8 @@
 "review.exercise.delayedAt" = "%1$@ 在%3$@ 为 %2$@（延时行情）：%4$@";
 "review.exercise.delayedUnknownTime" = "%1$@ 曾为 %2$@（延时价格，Keel 不知道具体时间）：%3$@";
 "review.exercise.priceUnsteady" = "%@ 的价格状态不稳定：确认按钮需等其稳定后才可用。";
+
+/* A189 */
+"cards.tradeDate" = "交易日 %@";
+"cards.format.tradeDate" = "M月d日";
+"cards.format.tradeDateYear" = "yyyy年M月d日";
