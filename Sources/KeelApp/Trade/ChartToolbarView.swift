@@ -1544,7 +1544,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
 
     private static let labelFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: true)
     private static let selectedLabelFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true)
-    private static let lensInset: CGFloat = 2
+    private static let lensInset: CGFloat = KeelMetrics.chipLensInset
 
     private(set) var pillBodies: [String: KeelGlassBody] = [:]
     let selectedLens: KeelGlassLens
@@ -1600,7 +1600,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
     ) {
         let innerLeft: CGFloat = 10
         let innerRight = max(innerLeft + 80, width - 10)
-        // Reserve width for semibold so nothing shifts when another interval is chosen (`GLASS-ALL.md` §4).
+        // Reserve width for semibold so nothing shifts when another interval is chosen (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
         let measureFont = Self.selectedLabelFont
         let pillHeight = KeelControlSize.small.height
 
@@ -1787,8 +1787,9 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
                 let usable = isAvailable || state.isSelected
                 body.isUsable = usable
                 body.isFlat = false
+                body.tintsPlainFill = false
                 body.tint = nil
-                body.plainFill = usable ? nil : theme.controlSubtleFill.faded(by: 0.6)
+                body.plainFill = usable ? nil : theme.disabledGlassFill
                 body.needsDisplay = true
             }
         }

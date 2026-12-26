@@ -744,7 +744,7 @@ final class AlertNumberStepper: KeelFlippedView, KeelThemeable, KeelAccessibilit
             let activeHalf = pressedHalf ?? hoveredHalf
             if let activeHalf, (pressedHalf == nil || hoveredHalf == activeHalf) {
                 let isPressedNow = pressedHalf == activeHalf && hoveredHalf == activeHalf
-                let glow = (isPressedNow && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+                let glow = theme.glassPointerOverlay(isPressed: isPressedNow, isPlain: glassBody.isPlain)
                 let clipRect = activeHalf == .up ? halves.up : halves.down
                 NSGraphicsContext.saveGraphicsState()
                 NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
@@ -755,9 +755,11 @@ final class AlertNumberStepper: KeelFlippedView, KeelThemeable, KeelAccessibilit
             }
         }
 
-        let dividerY = halves.up.maxY - 0.5
-        theme.glassDivider.setFill()
-        CGRect(x: rect.minX + 3, y: dividerY, width: max(0, rect.width - 6), height: 1).fill()
+        let dividerH = KeelMetrics.stepperDividerThickness
+        let inset = KeelMetrics.stepperVerticalDividerInset
+        let dividerY = halves.up.maxY - dividerH * 0.5
+        theme.stepperDividerColor(isEnabled: true).setFill()
+        CGRect(x: rect.minX + inset, y: dividerY, width: max(0, rect.width - inset * 2), height: dividerH).fill()
 
         let ink = theme.glassInk
         KeelDrawing.drawChevron(direction: .up, in: halves.up.insetBy(dx: 3, dy: 1), lineWidth: 1.35, color: ink)
@@ -776,7 +778,7 @@ final class AlertNumberStepper: KeelFlippedView, KeelThemeable, KeelAccessibilit
 @MainActor
 final class AlertRepeatRulesView: AlertsSurfaceView, KeelAccessibilityHitContainer {
     static let height: CGFloat = 40
-    private static let lensInset: CGFloat = 3
+    private static let lensInset: CGFloat = KeelMetrics.segmentLensInset(forCapsuleHeight: height)
     private static let dividerHeight: CGFloat = 22
 
     var onChoose: ((AlertRepeatRule) -> Void)?

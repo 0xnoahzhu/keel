@@ -403,7 +403,7 @@ final class AlertListRowView: AlertsTabRowView {
     /// Matches `NotificationGlyph.size` (`24 pt`) so text under "Alerts" and "From Your Positions" starts on one vertical line.
     private static let bellSize: CGFloat = NotificationGlyph.size
     private static let textEdge: CGFloat = 8 + bellSize + 9
-    private static let gap: CGFloat = 9
+    private static let gap: CGFloat = KeelMetrics.tableRowButtonGap
 
     var onCommand: ((AlertRowCommand) -> Void)?
     var onTypeLevel: ((String) -> Void)?

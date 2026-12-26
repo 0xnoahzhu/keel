@@ -5,7 +5,7 @@ import KeelStorage
 import KeelUI
 
 /// The popover of the toolbar's bell, `441 × 540` on glass: `Notifications` with its grey-lens filter bar, and `Alerts`
-/// (`FEATURE-SPEC.md` §1 and §7, `TEXT-SIZES.md` §5, `GLASS-ALL.md` §4).
+/// (`FEATURE-SPEC.md` §1 and §7, `TEXT-SIZES.md` §5, `design/docs/LIQUID-GLASS-RULES.md`, section 0).
 @MainActor
 public final class BellPopoverController: NSViewController {
     public static let preferredBodySize = CGSize(width: 441, height: 550)

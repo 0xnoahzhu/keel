@@ -296,8 +296,9 @@ struct UsingGlassControls2Tests {
             let buyShares = try #require(buttons.first { $0.title == "Buy Shares" })
             let sellShares = try #require(buttons.first { $0.title == "Sell Shares" })
             let chainColumns = try #require(buttons.first { $0.title.hasPrefix("Columns") })
-            #expect(buyShares.glass == .regular && glassBodies(in: buyShares).first?.isPlain == false)
-            #expect(sellShares.glass == .regular && glassBodies(in: sellShares).first?.isPlain == false)
+            // Buy Shares / Sell Shares are green and red tinted glass (`proto-size/options-{dark,light}.png`, `design/docs/LIQUID-GLASS-RULES.md`, section 0).
+            #expect(buyShares.role == .buy && buyShares.glass == .tinted && glassBodies(in: buyShares).first?.isPlain == false)
+            #expect(sellShares.role == .sell && sellShares.glass == .tinted && glassBodies(in: sellShares).first?.isPlain == false)
             #expect(chainColumns.glass == .regular && glassBodies(in: chainColumns).first?.isPlain == false)
 
             let review = chain.strategyBuilderView.reviewButton

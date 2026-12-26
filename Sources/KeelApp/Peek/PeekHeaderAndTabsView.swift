@@ -186,7 +186,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     public static let titleBarHeight: CGFloat = KeelPanelCloseButton.headHeight
     public static let headHeight: CGFloat = CGFloat(PeekPanelMetrics.headHeight)
     public static let tabRowHeight: CGFloat = CGFloat(PeekPanelMetrics.tabRowHeight)
-    /// Single height constant shared by both the left tabs and the right range/picture capsule (`TEXT-SIZES.md` §3, `GLASS-ALL.md` rule 6).
+    /// Single height constant shared by both the left tabs and the right range/picture capsule (`TEXT-SIZES.md` §3, `design/docs/LIQUID-GLASS-RULES.md`, section 0).
     public static let tabAndRangeBarHeight: CGFloat = KeelMetrics.controlHeightLarge
 
     public var titleBar: PeekTitleBarViewModel {
@@ -327,7 +327,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     private var rangeDrag: (startX: CGFloat, startIndex: Int, dx: CGFloat, moved: Bool, isFar: Bool)?
     private var rangeLivePlace: KeelDropWay.Place?
 
-    private static let tabAndRangeAir: CGFloat = 3
+    private static let tabAndRangeAir: CGFloat = KeelMetrics.segmentLensInset(forCapsuleHeight: tabAndRangeBarHeight)
     private static let titleBarEdgeInset: CGFloat = 14
 
     private static func tabBarPlainFill(theme: KeelTheme) -> NSColor {

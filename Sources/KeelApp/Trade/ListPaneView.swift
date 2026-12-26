@@ -180,13 +180,13 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         self.plusButton = KeelIconButton(
             symbolName: "plus",
             accessibilityTitle: store.localizer.string("menu.item.addSymbol"),
-            sizeStyle: .compact20,
+            sizeStyle: .medium26,
             theme: theme
         )
         self.tilesButton = KeelIconButton(
             symbolName: "square.grid.2x2",
             accessibilityTitle: store.localizer.string("watchlist.asTiles"),
-            sizeStyle: .compact20,
+            sizeStyle: .medium26,
             theme: theme
         )
         self.titleGlassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
@@ -1444,7 +1444,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
     private static var ibTagSize: CGSize { KeelTagView.measuredSize(for: ibTag) }
 
     /// Where the buttons at the right of the name begin.
-    private var buttonsMinX: CGFloat { bounds.width - 28 - (tilesButton.isHidden ? 0 : 22) }
+    private var buttonsMinX: CGFloat { bounds.width - 36 - (tilesButton.isHidden ? 0 : 30) }
 
     private var headerRowRect: CGRect {
         CGRect(x: 6, y: 36, width: max(0, rowsWidth - 12), height: 22)
@@ -1492,8 +1492,9 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
 
     override public func layout() {
         super.layout()
-        plusButton.frame = CGRect(x: bounds.width - 27, y: 10, width: 20, height: 20)
-        tilesButton.frame = CGRect(x: bounds.width - 49, y: 10, width: 20, height: 20)
+        let btnH = KeelMetrics.controlHeightMedium
+        plusButton.frame = CGRect(x: bounds.width - 8 - btnH, y: 7, width: btnH, height: btnH)
+        tilesButton.frame = CGRect(x: plusButton.frame.minX - 4 - btnH, y: 7, width: btnH, height: btnH)
         syncTitleGlassBody()
         heldOrderPill.isHidden = !isHoldingOrderOverlayVisible
         heldOrderPill.text = store.localizer.string("watchlist.orderHeldOverlay")

@@ -90,6 +90,23 @@ public enum KeelMetrics {
         height >= 24 ? 3 : 2
     }
 
+    /// Inset of the chosen grey lens inside a single-piece small chip or tile (`KeelChip`, `AlertKindGridView`, `ChartIntervalPopover`).
+    public static let chipLensInset: CGFloat = 2
+
+    /// Corner radius of a Good Till Date calendar day cell (`12 pt`).
+    public static let dayCellCornerRadius: CGFloat = 12
+
+    /// Padding around a glass control's bounds so the outward 4 pt focus ring is never clipped.
+    public static let focusRingPad: CGFloat = 6
+
+    /// Hairline between `−` and `+` inside horizontal and vertical glass steppers (`KeelStepper`, order stepper, alert stepper).
+    public static let stepperDividerThickness: CGFloat = 1
+    public static let stepperHorizontalDividerInset: CGFloat = 5
+    public static let stepperVerticalDividerInset: CGFloat = 3
+
+    /// Distance between two buttons in a table row (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
+    public static let tableRowButtonGap: CGFloat = 6
+
     /// Minimum width of a piece in a segmented/choice capsule so its lens is always at least `1.5×` as wide as high.
     public static func segmentMinPieceWidth(forCapsuleHeight height: CGFloat) -> CGFloat {
         max(0, 1.5 * height - 2)

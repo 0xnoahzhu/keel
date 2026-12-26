@@ -5,7 +5,7 @@ import KeelUI
 
 /// Portfolio `What-If` beta-weighted stress bar & Core Graphics `−20%..+20%` P&L curve (`PLAN.md` A02, `portfolio-whatif-dark.png`, `account.html` / `account.css` / `account.js`).
 @MainActor
-public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
+public final class WhatIfStressView: KeelFlippedView, KeelThemeable, KeelChoiceSurface {
     public static let preferredBarHeight: CGFloat = 250
 
     public var viewModel: WhatIfStressViewModel {
@@ -28,7 +28,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             closeButton.theme = theme
             moveField.theme = theme
             sliderView.theme = theme
-            presetControl.theme = theme
+            presetControl.theme = theme.onChoiceSurface
             wholeAccountButton.theme = theme
             plotCanvasView.theme = theme
             needsDisplay = true
@@ -71,7 +71,7 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
 
         self.resetButton = KeelButton(
             title: localizer.string("portfolio.whatif.reset"),
-            role: .standard,
+            role: .destructive,
             size: .small,
             theme: theme
         )
@@ -100,13 +100,13 @@ public final class WhatIfStressView: KeelFlippedView, KeelThemeable {
             size: .small,
             fitsTitles: false,
             accessibilityLabel: localizer.string("portfolio.whatif.marketMove"),
-            theme: theme
+            theme: theme.onChoiceSurface
         )
         self.presetControl.selectedId = Self.selectedPresetId(from: viewModel.presetSteps)
         self.wholeAccountButton = KeelButton(
             title: localizer.string("portfolio.whatif.wholeAccount"),
             role: .standard,
-            size: .mini,
+            size: .small,
             theme: theme
         )
         self.plotCanvasView = WhatIfPlotCanvasView(viewModel: viewModel, theme: theme)

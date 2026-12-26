@@ -2149,7 +2149,7 @@ final class OrderStepCapsuleView: KeelFlippedView, KeelThemeable, KeelAccessibil
         glassBody.theme = theme
         glassBody.isUsable = isEnabled
         glassBody.tint = nil
-        glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        glassBody.plainFill = isEnabled ? nil : theme.disabledGlassFill
         glassBody.needsDisplay = true
     }
 
@@ -2162,7 +2162,7 @@ final class OrderStepCapsuleView: KeelFlippedView, KeelThemeable, KeelAccessibil
             let activeHalf = pressedHalf ?? hoveredHalf
             if let activeHalf, (pressedHalf == nil || hoveredHalf == activeHalf) {
                 let isPressedNow = pressedHalf == activeHalf && hoveredHalf == activeHalf
-                let glow = (isPressedNow && glassBody.isPlain) ? theme.glassPress : theme.glassGlow
+                let glow = theme.glassPointerOverlay(isPressed: isPressedNow, isPlain: glassBody.isPlain)
                 let clipRect = activeHalf == .minus ? halves.minus : halves.plus
                 NSGraphicsContext.saveGraphicsState()
                 NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
@@ -2174,12 +2174,13 @@ final class OrderStepCapsuleView: KeelFlippedView, KeelThemeable, KeelAccessibil
         }
 
         // Hairline between the two halves.
-        let dividerX = halves.minus.maxX - 0.5
-        let dividerColor = isEnabled ? theme.glassDivider : theme.glassDivider.faded(by: 0.45)
-        dividerColor.setFill()
-        CGRect(x: dividerX, y: rect.minY + 3, width: 1, height: max(0, rect.height - 6)).fill()
+        let dividerW = KeelMetrics.stepperDividerThickness
+        let inset = KeelMetrics.stepperHorizontalDividerInset
+        let dividerX = halves.minus.maxX - dividerW * 0.5
+        theme.stepperDividerColor(isEnabled: isEnabled).setFill()
+        CGRect(x: dividerX, y: rect.minY + inset, width: dividerW, height: max(0, rect.height - inset * 2)).fill()
 
-        let ink = isEnabled ? theme.glassInk : theme.faint.faded(by: 0.6)
+        let ink = isEnabled ? theme.glassInk : theme.disabledInk
         KeelDrawing.drawStepSign(in: halves.minus, isPlus: false, color: ink)
         KeelDrawing.drawStepSign(in: halves.plus, isPlus: true, color: ink)
     }

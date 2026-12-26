@@ -675,7 +675,7 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         sellButton: CGRect,
         legRect: CGRect?
     ) {
-        let gap: CGFloat = 6
+        let gap: CGFloat = KeelMetrics.tableRowButtonGap
         let btnH = OptionsLook.buttonHeight
         let btnY = rowRect.midY - btnH * 0.5
         let buyW = OptionsLook.buttonWidth(spot.buyTitle)

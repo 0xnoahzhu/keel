@@ -752,6 +752,61 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         )
     }
 
+    /// Frosted danger body for destructive controls (`Close…`, `Cancel…`) on a chosen (blue) table row (`--lq-row-red`).
+    public var glassRowDanger: NSColor {
+        if increaseContrast {
+            return dynamicColor(dark: srgb(0x4E, 0x16, 0x16), light: srgb(0xFC, 0xDA, 0xD6))
+        }
+        if reduceTransparency {
+            return dynamicColor(dark: srgb(0x4B, 0x24, 0x26), light: srgb(0xFB, 0xE9, 0xE7))
+        }
+        return dynamicColor(
+            dark: srgb(0x44, 0x1A, 0x1E, alpha: 0.84),
+            light: srgb(0xFF, 0xEC, 0xEA, alpha: 0.92)
+        )
+    }
+
+    /// Single disabled strength shared by disabled glass controls across the app (`A145`).
+    public static let disabledStrength: CGFloat = 0.6
+
+    /// Plain ground of a disabled glass control (no glass, flat muted well).
+    public var disabledGlassFill: NSColor {
+        controlSubtleFill.faded(by: Self.disabledStrength)
+    }
+
+    /// Plain ground of a disabled button standing on a chosen (blue) table row.
+    public var disabledSelectedRowGlassFill: NSColor {
+        panel.faded(by: 0.85)
+    }
+
+    /// Foreground ink for words and icons inside a disabled glass control.
+    public var disabledInk: NSColor {
+        faint.faded(by: Self.disabledStrength)
+    }
+
+    /// Hairline dividing the two halves (`−` and `+`, or `▲` and `▼`) of a glass stepper.
+    public func stepperDividerColor(isEnabled: Bool) -> NSColor {
+        text.withAlphaComponent(isEnabled ? 0.18 : 0.18 * Self.disabledStrength)
+    }
+
+    /// Light under the pointer on a neutral glass control: uses `glassPress` only when pressed on a plain ground.
+    public func glassPointerOverlay(isPressed: Bool, isPlain: Bool) -> NSColor {
+        (isPressed && isPlain) ? glassPress : glassGlow
+    }
+
+    /// Light under the pointer on a tinted glass control (primary, buy, sell).
+    public func tintedGlassPointerOverlay(isPressed: Bool) -> NSColor {
+        isPressed ? glassPressOnTint : glassGlowOnTint
+    }
+
+    /// Subtle key-cap badge fill inside a tinted Buy/Sell glass button (`sample/glass.css`).
+    public var tintedKeyCapFill: NSColor {
+        dynamicColor(
+            dark: NSColor.black.withAlphaComponent(0.14),
+            light: NSColor.white.withAlphaComponent(0.20)
+        )
+    }
+
     /// The colour in the bar below a row of tabs: on white a touch darker than the page, so that the white lens on it is seen.
     public var glassBar: NSColor {
         dynamicColor(dark: srgb(0xFF, 0xFF, 0xFF, alpha: 0), light: srgb(0x00, 0x00, 0x00, alpha: 0.06))

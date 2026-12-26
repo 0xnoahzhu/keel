@@ -188,6 +188,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         )
 
         super.init(frame: .zero)
+        searchField.compactPlaceholder = store.localizer.string("shortcuts.search")
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
 
@@ -367,6 +368,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
             // There is one field: while the search is open it is the first line of its panel, on the same place.
             searchField.isHidden = renderKey.isSearchOpen
             searchField.placeholder = store.localizer.string("toolbar.searchPlaceholder")
+            searchField.compactPlaceholder = store.localizer.string("shortcuts.search")
             searchField.toolTip = "\(searchField.placeholder) (\u{2318}K)"
 
             needsLayout = true

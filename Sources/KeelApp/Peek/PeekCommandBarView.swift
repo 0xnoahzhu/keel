@@ -86,6 +86,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         self.theme = theme
         self.moreBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
+        clipsToBounds = false
         moreBody.onDraw = { [weak self] rect in self?.drawMoreButton(in: rect) }
         focusOverlay.onDraw = { [weak self] _ in self?.drawFocusRings() }
         addSubview(moreBody)
@@ -205,7 +206,8 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         recomputeButtonRects()
         syncGlassBodies(forceRedraw: resized)
         placeKeyStops()
-        if focusOverlay.frame != bounds { focusOverlay.frame = bounds }
+        let focusFrame = bounds.insetBy(dx: -KeelMetrics.focusRingPad, dy: -KeelMetrics.focusRingPad)
+        if focusOverlay.frame != focusFrame { focusOverlay.frame = focusFrame }
     }
 
     private func syncGlassBodies(forceRedraw: Bool = false) {
@@ -231,11 +233,28 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
                 body = created
                 isNew = true
             }
-            let isDestructive = Self.isDestructiveCommand(btn)
+            let tone = Self.commandTone(btn)
             body.theme = theme
             body.isUsable = btn.isEnabled
-            body.tint = (isDestructive && btn.isEnabled && !theme.isWindowInactive) ? theme.glassDanger : nil
-            body.plainFill = btn.isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+            body.isFlat = (tone == .buy || tone == .sell) && theme.isWindowInactive
+            switch tone {
+            case .buy:
+                body.tint = (btn.isEnabled && !theme.isWindowInactive) ? theme.riseFill : nil
+                body.plainFill = !btn.isEnabled ? theme.disabledGlassFill : (theme.isWindowInactive ? theme.selectedRowUnfocused : theme.riseFill)
+                body.tintsPlainFill = false
+            case .sell:
+                body.tint = (btn.isEnabled && !theme.isWindowInactive) ? theme.fallFill : nil
+                body.plainFill = !btn.isEnabled ? theme.disabledGlassFill : (theme.isWindowInactive ? theme.selectedRowUnfocused : theme.fallFill)
+                body.tintsPlainFill = false
+            case .destructive:
+                body.tint = (btn.isEnabled && !theme.isWindowInactive) ? theme.glassDanger : nil
+                body.plainFill = btn.isEnabled ? nil : theme.disabledGlassFill
+                body.tintsPlainFill = true
+            case .standard:
+                body.tint = nil
+                body.plainFill = btn.isEnabled ? nil : theme.disabledGlassFill
+                body.tintsPlainFill = true
+            }
             let frameChanged = body.frame != rect
             if frameChanged { body.frame = rect }
             if isNew || forceRedraw || frameChanged || lastSyncedButtons[btn.id] != btn {
@@ -419,26 +438,42 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         moreBody.needsDisplay = true
     }
 
-    private static func isDestructiveCommand(_ btn: PeekCommandButtonViewModel) -> Bool {
-        if case .cancelOrder = btn.action { return true }
-        return false
+    private enum CommandTone {
+        case standard
+        case destructive
+        case buy
+        case sell
+    }
+
+    private static func commandTone(_ btn: PeekCommandButtonViewModel) -> CommandTone {
+        switch btn.action {
+        case .cancelOrder, .deleteNotification:
+            return .destructive
+        case .buySymbol:
+            return .buy
+        case .sellSymbol:
+            return .sell
+        case .buyOrSellFillAgain(_, let side, _, _):
+            return side == .buy ? .buy : .sell
+        default:
+            return .standard
+        }
     }
 
     private func drawCommandButton(id: String, in rect: CGRect) {
         guard rect.width > 0, rect.height > 0,
               let btn = buttonHitRects.first(where: { $0.button.id == id })?.button else { return }
-        let isDestructive = Self.isDestructiveCommand(btn)
-        let alpha: CGFloat = btn.isEnabled ? 1.0 : 0.6
-        if !btn.isEnabled {
-            if theme.controlEdge == nil {
-                KeelDrawing.strokeRoundedRect(rect, radius: rect.height * 0.5, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.1))
-            }
-        } else if !theme.isWindowInactive {
+        let tone = Self.commandTone(btn)
+        let isFullTint = (tone == .buy || tone == .sell) && btn.isEnabled && !theme.isWindowInactive
+        let alpha: CGFloat = btn.isEnabled ? 1.0 : KeelTheme.disabledStrength
+        if btn.isEnabled, !theme.isWindowInactive {
             let isPressed = pressedTarget == .command(btn.id)
             let isHovered = hoveredTarget == .command(btn.id)
             if isPressed || isHovered {
                 let plain = commandBodies[btn.id]?.isPlain == true
-                let glow = isPressed && plain ? theme.glassPress : theme.glassGlow
+                let glow = isFullTint
+                    ? theme.tintedGlassPointerOverlay(isPressed: isPressed)
+                    : theme.glassPointerOverlay(isPressed: isPressed, isPlain: plain)
                 KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
             }
         }
@@ -447,8 +482,10 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         let keyFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
         let ink: NSColor
         if !btn.isEnabled {
-            ink = theme.faint.faded(by: alpha)
-        } else if isDestructive && !theme.isWindowInactive {
+            ink = theme.disabledInk
+        } else if isFullTint {
+            ink = theme.onAccent
+        } else if tone == .destructive && !theme.isWindowInactive {
             ink = theme.destructiveInk
         } else {
             ink = theme.glassInk
@@ -470,8 +507,12 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
                 width: kw,
                 height: 18.0
             )
-            KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: theme.controlSubtleFill)
-            KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.24 * alpha))
+            let keyFill = isFullTint ? theme.tintedKeyCapFill : theme.controlSubtleFill
+            let keyBorder = isFullTint
+                ? ink.withAlphaComponent(0.28)
+                : theme.text.withAlphaComponent(0.24 * alpha)
+            KeelDrawing.fillRoundedRect(keyRect, radius: 5.0, color: keyFill)
+            KeelDrawing.strokeRoundedRect(keyRect, radius: 5.0, lineWidth: 0.5, color: keyBorder)
             KeelTypography.drawSingleLine(
                 key,
                 in: keyRect,
@@ -487,7 +528,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         if commandBar.isMoreMenuOpen {
             KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassSelectedPill)
         } else if !theme.isWindowInactive, pressedTarget == .more || hoveredTarget == .more {
-            let glow = pressedTarget == .more && moreBody.isPlain ? theme.glassPress : theme.glassGlow
+            let glow = theme.glassPointerOverlay(isPressed: pressedTarget == .more, isPlain: moreBody.isPlain)
             KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
         }
         KeelDrawing.drawSymbol(named: "ellipsis", in: rect, pointSize: 13, color: theme.glassInk)
@@ -497,7 +538,8 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         // The panel that floats never has the keyboard, so none of its buttons shows a ring.
         guard let window, window.canBecomeKey else { return }
         for stop in keyStops.values where window.firstResponder === stop {
-            KeelDrawing.drawFocusRing(stop.frame, radius: 16, color: theme.focusRing)
+            let shifted = stop.frame.offsetBy(dx: KeelMetrics.focusRingPad, dy: KeelMetrics.focusRingPad)
+            KeelDrawing.drawFocusRing(shifted, radius: 16, color: theme.focusRing)
         }
     }
 

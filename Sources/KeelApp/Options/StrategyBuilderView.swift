@@ -383,7 +383,7 @@ public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
         let chipGap: CGFloat = 6
         var templateRects: [(chip: StrategyTemplateChip, rect: CGRect)] = []
         for tpl in builder.templates {
-            // Reserve weight-600 width so selecting a template never shifts neighbors (`GLASS-ALL.md` §4).
+            // Reserve weight-600 width so selecting a template never shifts neighbors (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
             let w = min(sideW, ceil(KeelTypography.measureSingleLine(tpl.title, font: StrategyDocumentView.selectedChipFont).width + 18))
             if chipX + w > sideX + sideW && chipX > sideX {
                 chipX = sideX
@@ -1369,12 +1369,13 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
                 if !spec.isEnabled {
                     body.isFlat = false
                     body.tint = nil
-                    body.plainFill = spec.theme.controlSubtleFill.faded(by: 0.6)
+                    body.plainFill = spec.theme.disabledGlassFill
                 } else {
                     switch spec.kind {
                     case .template:
-                        // Chosen template uses the grey `KeelGlassLens` inside an untinted glass capsule (`GLASS-ALL.md` §4).
+                        // Chosen template uses the grey `KeelGlassLens` inside an untinted glass capsule (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
                         body.isFlat = false
+                        body.tintsPlainFill = false
                         body.tint = nil
                         body.plainFill = nil
                     case .legSide(_, let isBuy):
@@ -1397,7 +1398,7 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
             return false
         }), case .template(let title, _) = selectedSpec.kind {
             selectedTemplateChip = (title, selectedSpec.frame, selectedSpec.isHovered, selectedSpec.isPressed)
-            let lensRect = selectedSpec.frame.insetBy(dx: 2, dy: 2)
+            let lensRect = selectedSpec.frame.insetBy(dx: KeelMetrics.chipLensInset, dy: KeelMetrics.chipLensInset)
             selectedTemplateLens.isHidden = false
             selectedTemplateLens.put(
                 KeelDropWay.Place(middle: lensRect.midX, width: max(0, lensRect.width)),
@@ -1436,9 +1437,9 @@ private final class StrategyDocumentView: KeelFlippedView, KeelThemeable, KeelAc
 
     private func drawSelectedTemplateFace(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0, let selected = selectedTemplateChip else { return }
-        let lensRect = rect.insetBy(dx: 2, dy: 2)
+        let lensRect = rect.insetBy(dx: KeelMetrics.chipLensInset, dy: KeelMetrics.chipLensInset)
         if !theme.isWindowInactive, selected.isHovered || selected.isPressed {
-            let glow = selected.isPressed ? theme.glassPress : theme.glassGlow
+            let glow = theme.glassPointerOverlay(isPressed: selected.isPressed, isPlain: selectedTemplateLens.isPlain)
             KeelDrawing.fillRoundedRect(lensRect, radius: lensRect.height * 0.5, color: glow)
         }
         if theme.increaseContrast, let edge = theme.controlEdge {

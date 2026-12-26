@@ -1,13 +1,12 @@
 import AppKit
 
 /// `Auto`, under the axis of the prices: it stands there only while the prices are not fitted to the candles in view (`PLAN.md` A119).
-/// Glass capsule on Trade (`.full`); stays plain on chart tiles, Order Window, and New Alert.
+/// A glass capsule on every chart, large or small.
 @MainActor
 final class ChartFitButton: NSButton {
     var onPress: (() -> Void)?
     private var shownTheme: KeelTheme?
     private var currentTheme: KeelTheme = .default
-    private var usesGlass = false
     private var glassBody: KeelGlassBody?
     private var focusOverlay: KeelPaintView?
     private var isHovered = false
@@ -18,9 +17,7 @@ final class ChartFitButton: NSButton {
         super.init(frame: .zero)
         isBordered = false
         wantsLayer = true
-        layer?.cornerRadius = 4
-        layer?.borderWidth = 1
-        focusRingType = .exterior
+        focusRingType = .none
         refusesFirstResponder = false
         target = self
         action = #selector(pressed)
@@ -43,7 +40,7 @@ final class ChartFitButton: NSButton {
 
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
-        syncGlassMode()
+        standOnGlass()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -82,17 +79,13 @@ final class ChartFitButton: NSButton {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if usesGlass {
-            isPressed = true
+        isPressed = true
+        glassBody?.needsDisplay = true
+        defer {
+            isPressed = false
             glassBody?.needsDisplay = true
-            defer {
-                isPressed = false
-                glassBody?.needsDisplay = true
-            }
-            super.mouseDown(with: event)
-        } else {
-            super.mouseDown(with: event)
         }
+        super.mouseDown(with: event)
     }
 
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
@@ -107,74 +100,46 @@ final class ChartFitButton: NSButton {
         return super.resignFirstResponder()
     }
 
-    private func syncGlassMode() {
-        let shouldUseGlass = (superview as? ChartCanvasView)?.style == .full
-        if shouldUseGlass == usesGlass, (!shouldUseGlass || glassBody != nil) { return }
-        usesGlass = shouldUseGlass
-        if usesGlass {
-            clipsToBounds = false
-            layer?.masksToBounds = false
-            layer?.backgroundColor = nil
-            layer?.borderWidth = 0
-            layer?.cornerRadius = 0
-            focusRingType = .none
-            if glassBody == nil {
-                let body = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: currentTheme)
-                body.plainFill = currentTheme.panel
-                body.onDraw = { [weak self] rect in self?.drawOnGlass(in: rect) }
-                let focus = KeelPaintView()
-                focus.onDraw = { [weak self] rect in self?.drawGlassFocus(in: rect) }
-                addSubview(body)
-                addSubview(focus)
-                glassBody = body
-                focusOverlay = focus
-                body.frame = bounds
-                focus.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
-            }
-        } else {
-            glassBody?.removeFromSuperview()
-            focusOverlay?.removeFromSuperview()
-            glassBody = nil
-            focusOverlay = nil
-            layer?.cornerRadius = 4
-            layer?.borderWidth = 1
-            focusRingType = .exterior
-        }
+    private func standOnGlass() {
+        guard glassBody == nil else { return }
+        clipsToBounds = false
+        layer?.masksToBounds = false
+        let body = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: currentTheme)
+        body.plainFill = currentTheme.panel
+        body.onDraw = { [weak self] rect in self?.drawOnGlass(in: rect) }
+        let focus = KeelPaintView()
+        focus.onDraw = { [weak self] rect in self?.drawGlassFocus(in: rect) }
+        addSubview(body)
+        addSubview(focus)
+        glassBody = body
+        focusOverlay = focus
+        body.frame = bounds
+        focus.frame = bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad)
         shownTheme = nil
     }
 
     func show(title: String, toolTip: String?, theme: KeelTheme) {
         currentTheme = theme
-        syncGlassMode()
+        standOnGlass()
         if self.toolTip != toolTip { self.toolTip = toolTip }
         guard self.title != title || shownTheme != theme else { return }
         shownTheme = theme
-        if usesGlass {
-            self.title = title
-            glassBody?.theme = theme
-            glassBody?.plainFill = theme.panel
-            glassBody?.isUsable = isEnabled
-            glassBody?.needsDisplay = true
-            focusOverlay?.needsDisplay = true
-        } else {
-            attributedTitle = NSAttributedString(string: title, attributes: [.font: Self.font, .foregroundColor: theme.text])
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                layer?.backgroundColor = theme.panel.cgColor
-                layer?.borderColor = theme.separator.cgColor
-            }
-        }
+        self.title = title
+        glassBody?.theme = theme
+        glassBody?.plainFill = theme.panel
+        glassBody?.isUsable = isEnabled
+        glassBody?.needsDisplay = true
+        focusOverlay?.needsDisplay = true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard !usesGlass else { return }
-        super.draw(dirtyRect)
-    }
+    /// The glass draws the words.
+    override func draw(_ dirtyRect: NSRect) {}
 
     private func drawOnGlass(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
         if isEnabled, !currentTheme.isWindowInactive, isHovered || isPressed {
-            let color = isPressed && glassBody?.isPlain == true ? currentTheme.pressOverlay : currentTheme.glassGlow
+            let color = currentTheme.glassPointerOverlay(isPressed: isPressed, isPlain: glassBody?.isPlain == true)
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: color)
         }
         KeelTypography.drawSingleLine(title, in: rect, font: Self.font, color: currentTheme.glassInk, alignment: .center)
@@ -197,7 +162,7 @@ final class ChartFitButton: NSButton {
     @objc private func pressed() { onPress?() }
 }
 
-/// Liquid Glass capsule button for chart overlays: the `"Clear"` button on a measure/pattern card and the action button on an empty chart (`GLASS-ALL.md` §1).
+/// Liquid Glass capsule button for chart overlays: the `"Clear"` button on a measure/pattern card and the action button on an empty chart (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
 @MainActor
 final class ChartOverlayGlassButton: KeelFlippedView, KeelThemeable {
     var onPress: (() -> Void)?

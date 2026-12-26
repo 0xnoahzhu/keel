@@ -337,7 +337,7 @@ struct GlassControlsStep2Tests {
         }
     }
 
-    @Test("ChartFitButton uses a live glass capsule only on a full Trade chart and stays plain on a tile chart")
+    @Test("ChartFitButton stands on the same live glass on the chart of Trade and on a small one")
     func chartFitButtonFullVsTile() throws {
         let fullCanvas = ChartCanvasView(frame: CGRect(x: 0, y: 0, width: 420, height: 240), style: .full, theme: .default)
         let tileCanvas = ChartCanvasView(frame: CGRect(x: 0, y: 260, width: 220, height: 140), style: .tile, theme: .default)
@@ -360,10 +360,11 @@ struct GlassControlsStep2Tests {
 
         let fullBody = try #require(glassBodies(in: fullFit).first)
         #expect(!fullBody.isPlain && fullBody.cornerRadius == nil)
-        #expect(glassBodies(in: tileFit).isEmpty)
+        let tileBody = try #require(glassBodies(in: tileFit).first)
+        #expect(!tileBody.isPlain && tileBody.cornerRadius == nil)
 
-        // Plain with Reduce Transparency on full chart too.
-        fullFit.show(title: "Auto", toolTip: "Fit prices", theme: KeelTheme(reduceTransparency: true))
-        #expect(fullBody.isPlain)
+        // Plain with Reduce Transparency on both.
+        for button in [fullFit, tileFit] { button.show(title: "Auto", toolTip: "Fit prices", theme: KeelTheme(reduceTransparency: true)) }
+        #expect(fullBody.isPlain && tileBody.isPlain)
     }
 }

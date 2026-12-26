@@ -96,7 +96,7 @@ final class HistoryStatementsListView: KeelFlippedView {
         for button in buttons { button.removeFromSuperview() }
         buttons = next.map { statement in
             let button = KeelButton(
-                title: localizer.string("history.statements.remove"), size: .small,
+                title: localizer.string("history.statements.remove"), role: .destructive, size: .small,
                 accessibilityTitle: localizer.format("history.statements.removeOf", statement.period), theme: theme,
                 onAction: { [weak self] in self?.onRemove?(statement) }
             )

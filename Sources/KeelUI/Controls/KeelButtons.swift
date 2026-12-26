@@ -355,7 +355,7 @@ public final class KeelButton: NSView, KeelThemeable {
         glassBody.isFlat = glass == .tinted && role == .primary && theme.isWindowInactive
         if !isEnabled {
             glassBody.tint = nil
-            glassBody.plainFill = theme.controlSubtleFill.faded(by: Self.disabledStrength)
+            glassBody.plainFill = theme.disabledGlassFill
         } else {
             switch glass {
             case .none:
@@ -537,7 +537,7 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     private func glassForegroundColor() -> NSColor {
-        if !isEnabled { return theme.faint.faded(by: Self.disabledStrength) }
+        if !isEnabled { return theme.disabledInk }
         switch glass {
         case .tinted:
             switch role {
@@ -566,13 +566,9 @@ public final class KeelButton: NSView, KeelThemeable {
         guard !rect.isNull, rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
         if isEnabled, !theme.isWindowInactive, isHovered || isPressed {
-            let isFullTint = glass == .tinted
-            let glow: NSColor
-            if isPressed {
-                glow = isFullTint ? theme.glassPressOnTint : (glassBody?.isPlain == true ? theme.glassPress : theme.glassGlow)
-            } else {
-                glow = isFullTint ? theme.glassGlowOnTint : theme.glassGlow
-            }
+            let glow = glass == .tinted
+                ? theme.tintedGlassPointerOverlay(isPressed: isPressed)
+                : theme.glassPointerOverlay(isPressed: isPressed, isPlain: glassBody?.isPlain == true)
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
         }
         drawLabelAndIcon(in: rect, foreground: glassForegroundColor())
@@ -650,7 +646,7 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     /// How strong a button that cannot be pressed is drawn, as a whole.
-    private static let disabledStrength: CGFloat = 0.6
+    private static let disabledStrength: CGFloat = KeelTheme.disabledStrength
 
     /// The line is a thin one inside the edge; a button without Show Borders or more contrast has none.
     private func resolvedColors() -> (fill: NSColor, border: NSColor?, foreground: NSColor) {
@@ -726,6 +722,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
     public enum SizeStyle: Sendable, Hashable {
         case compact20
         case regular24
+        case medium26
         case toolbar28
         case bar30
 
@@ -733,6 +730,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
             switch self {
             case .compact20: return 20
             case .regular24: return 24
+            case .medium26: return KeelMetrics.controlHeightMedium
             case .toolbar28: return 28
             case .bar30: return KeelMetrics.controlHeightLarge
             }
@@ -742,6 +740,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
             switch self {
             case .compact20: return 5
             case .regular24: return 6
+            case .medium26: return KeelMetrics.controlHeightMedium * 0.5
             case .toolbar28: return 14
             case .bar30: return KeelMetrics.controlHeightLarge * 0.5
             }
@@ -750,7 +749,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         public var symbolPointSize: CGFloat {
             switch self {
             case .compact20: return 11.5
-            case .regular24: return 13
+            case .regular24, .medium26: return 13
             case .toolbar28: return 17
             case .bar30: return 13
             }
@@ -760,7 +759,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         var iconBox: CGFloat {
             switch self {
             case .compact20: return 13
-            case .regular24: return 16
+            case .regular24, .medium26: return 16
             case .toolbar28: return 22
             case .bar30: return 18
             }
@@ -1074,7 +1073,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         glassBody.isFlat = glass == .tinted && theme.isWindowInactive
         if !isEnabled {
             glassBody.tint = nil
-            glassBody.plainFill = theme.controlSubtleFill.faded(by: 0.6)
+            glassBody.plainFill = theme.disabledGlassFill
         } else {
             switch glass {
             case .none:
@@ -1215,13 +1214,9 @@ public final class KeelIconButton: NSView, KeelThemeable {
     private func drawGlassHover(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0, isEnabled, !theme.isWindowInactive, isHovered || isPressed else { return }
         let radius = rect.height * 0.5
-        let isFullTint = glass == .tinted
-        let glow: NSColor
-        if isPressed {
-            glow = isFullTint ? theme.glassPressOnTint : (glassBody?.isPlain == true ? theme.glassPress : theme.glassGlow)
-        } else {
-            glow = isFullTint ? theme.glassGlowOnTint : theme.glassGlow
-        }
+        let glow = glass == .tinted
+            ? theme.tintedGlassPointerOverlay(isPressed: isPressed)
+            : theme.glassPointerOverlay(isPressed: isPressed, isPlain: glassBody?.isPlain == true)
         KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
     }
 
@@ -1237,7 +1232,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         } else {
             baseColor = isToggled ? theme.accent : isQuiet ? theme.muted : theme.text
         }
-        let iconColor = isEnabled ? baseColor : (glass != .none || sizeStyle == .toolbar28 ? theme.glassInk.faded(by: 0.38) : theme.faint.faded(by: 0.6))
+        let iconColor = isEnabled ? baseColor : theme.disabledInk
         let iconBox = rect.insetBy(dx: 3, dy: 3)
         let boxSide = usesCapsuleIconSize ? KeelDrawing.capsuleIconBox(forHeight: bounds.height) : sizeStyle.iconBox
         let pointSize = symbolPointSize ?? KeelDrawing.symbolPointSize(for: symbolName, box: boxSide) ?? sizeStyle.symbolPointSize
@@ -1282,7 +1277,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         if !suppressesOwnGround {
             if !isEnabled, sizeStyle != .toolbar28 {
                 // Also a button without a ground has one while it cannot be used: it says that something stands here.
-                KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlSubtleFill.faded(by: 0.6))
+                KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.disabledGlassFill)
             } else if isToggled {
                 // Only the icon is blue; the ground is that of a button that is pointed at.
                 let pillColor = sizeStyle == .toolbar28 ? theme.glassSelectedPill : theme.hoverOverlay
@@ -1645,7 +1640,7 @@ public final class KeelGlassCapsuleGroup: NSView, KeelThemeable, KeelAccessibili
         glassBody.isUsable = usable
         guard usable else {
             glassBody.tint = nil
-            glassBody.plainFill = theme.controlSubtleFill.faded(by: 0.6)
+            glassBody.plainFill = theme.disabledGlassFill
             return
         }
         switch prominence {

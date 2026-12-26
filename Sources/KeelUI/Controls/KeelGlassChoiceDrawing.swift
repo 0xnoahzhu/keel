@@ -1,6 +1,6 @@
 import AppKit
 
-// MARK: - Drawn Liquid Glass Surfaces for Switches, Sliders, Tick Boxes, and Radio Circles (`GLASS-ALL.md` §2)
+// MARK: - Drawn Liquid Glass Surfaces for Switches, Sliders, Tick Boxes, and Radio Circles (`design/docs/LIQUID-GLASS-RULES.md`, section 0)
 
 extension KeelDrawing {
     private static func isDarkDrawingAppearance() -> Bool {
@@ -126,7 +126,7 @@ extension KeelDrawing {
         ctx.restoreGState()
     }
 
-    /// Draws the milky Liquid Glass knob of a switch or slider at rest (`GLASS-ALL.md` §2).
+    /// Draws the milky Liquid Glass knob of a switch or slider at rest (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
     /// Under Reduce Transparency or Increase Contrast, draws a plain white knob with a crisp edge.
     @MainActor
     public static func drawGlassKnob(in rect: CGRect, theme: KeelTheme) {
@@ -211,7 +211,7 @@ extension KeelDrawing {
         )
     }
 
-    /// Draws the solid switch track with thin inner glass rim and subtle shadow (`GLASS-ALL.md` §2).
+    /// Draws the solid switch track with thin inner glass rim and subtle shadow (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
     @MainActor
     public static func drawGlassSwitchTrack(
         in rect: CGRect,
@@ -231,7 +231,7 @@ extension KeelDrawing {
         drawGlassRimAndShadow(in: rect, radius: radius, isTinted: isOn, theme: theme)
     }
 
-    /// Draws a 16 × 16 glass tick box (`KeelCheckbox`, order review warning checkboxes, column chooser checkboxes; `GLASS-ALL.md` §2).
+    /// Draws a 16 × 16 glass tick box (`KeelCheckbox`, order review warning checkboxes, column chooser checkboxes; `design/docs/LIQUID-GLASS-RULES.md`, section 0).
     @MainActor
     public static func drawGlassTickBox(
         in rect: CGRect,
@@ -272,7 +272,7 @@ extension KeelDrawing {
         }
     }
 
-    /// Draws a 16 × 16 glass radio circle (`FormHoursRadioRowView` and any standalone round choice; `GLASS-ALL.md` §2).
+    /// Draws a 16 × 16 glass radio circle (`FormHoursRadioRowView` and any standalone round choice; `design/docs/LIQUID-GLASS-RULES.md`, section 0).
     @MainActor
     public static func drawGlassRadioCircle(
         in rect: CGRect,
@@ -304,7 +304,7 @@ extension KeelDrawing {
     }
 }
 
-// MARK: - Slider With Milky Glass Knob at Rest and Clear Lens While Held (`GLASS-ALL.md` §2)
+// MARK: - Slider With Milky Glass Knob at Rest and Clear Lens While Held (`design/docs/LIQUID-GLASS-RULES.md`, section 0)
 
 /// `NSSlider` subclass keeping the system slider track, behavior, `neutralValue`, and accessibility,
 /// while drawing the milky Liquid Glass knob at rest (zero glass views at rest) and mounting a clear `KeelGlassLens` while held.

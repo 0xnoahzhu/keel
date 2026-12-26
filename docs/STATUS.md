@@ -18,7 +18,7 @@ Keel is a native macOS client for IB Gateway, for US stocks, ETFs and their list
 
 New in this version, since the one of 9:00 PM on 2026-12-24:
 
-- **Real Liquid Glass** on every button, field, row of choices, popover, menu and message, one look at rest (`A132` to `A135`, `A142` to `A144`, `A147` to `A149`). The chosen one of several is a grey lens; blue is only the main button (`A152`). The buttons of every window and the round close of every panel stand 19 points from the left and from the top.
+- **Real Liquid Glass** on every button, field, row of choices, popover, menu and message, one look at rest (`A132` to `A135`, `A142` to `A144`, `A147` to `A149`). The chosen one of several is a grey lens; blue is only the main button (`A152`). A test walks through every page, sheet and window and finds every button that has no glass (`A145`). The buttons of every window and the round close of every panel stand 19 points from the left and from the top.
 - **One size of text:** words in the system's font, figures in Menlo, the names of the pages 15 points, titles 18; the choice "Text size" is gone, controls and rows grew with the text (`A150`, `A153` to `A155`, `A158`; `design/docs/TEXT-SIZES.md`).
 - **The lower half of Trade is dragged**, and every arrow points at the middle of its control (`A151`).
 - **A candle of one hour ends where IBKR ends it**, over the opening bell too (`A156`).
@@ -28,7 +28,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **A kept draft says where it is:** the message of the bell names what it is for and that its order window goes on with it, and the draft of an option stays whole when its order is opened from a position or the preview (`A169`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
-Being built: `A145`, `A146` and `A157`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
+Being built: `A146`, `A157`, `A159`, `A164` to `A167` and `A170` to `A172`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
 
 ## What waits for the owner
 

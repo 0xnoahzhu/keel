@@ -22,13 +22,6 @@ private final class ChartsPaintView: NSView {
     override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
 }
 
-private func chartsPlainBarFill() -> NSColor {
-    NSColor(name: nil) { appearance in
-        let match = appearance.bestMatch(from: [.darkAqua, .aqua])
-        return match == .darkAqua ? KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1) : .clear
-    }
-}
-
 /// The sets of the Charts page in one capsule (`grid.html` `gr-tabs`): a click shows a set, a double click renames it, a
 /// drag changes the order, a right click opens its commands. Only the sets that do not fit are behind `+2` at the end.
 ///
@@ -42,7 +35,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 
     static var font: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.largeCapsule.fontSize) }
     static var selectedFont: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.largeCapsule.fontSize, weight: .semibold) }
-    private static let inset: CGFloat = 3
+    private static let inset: CGFloat = KeelMetrics.segmentLensInset(forCapsuleHeight: height)
     private static let gap: CGFloat = 3
     /// Matches `KeelControlSize.small.fieldInset` (7 pt) + AppKit cell line fragment padding (2 pt) so the inline rename field's letters stand at the exact same x as the tab's letters (`A153`).
     private static let padding: CGFloat = 9
@@ -84,7 +77,9 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
             reorderController.theme = theme
             renameField?.theme = theme
             bar.theme = theme
-            bar.tint = theme.glassBar
+            bar.tintsPlainFill = false
+            bar.tint = theme.choiceGround
+            bar.plainFill = theme.plainChoiceGround
             lens.theme = theme
             needsLayout = true
             wordsView.needsDisplay = true
@@ -116,13 +111,15 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     init(theme: KeelTheme) {
         self.theme = theme
         self.reorderController = KeelReorderController(axis: .horizontal, theme: theme)
-        self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
+        self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.choiceGround, isInteractive: false, theme: theme)
         self.lens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
         wantsLayer = true
+        clipsToBounds = false
         setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
-        bar.plainFill = chartsPlainBarFill()
+        bar.tintsPlainFill = false
+        bar.plainFill = theme.plainChoiceGround
         wordsView.onDraw = { [weak self] _ in self?.drawWords() }
         addSubview(bar)
         addSubview(lens)
@@ -151,7 +148,7 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
     // MARK: - Places
 
     private static func textWidth(_ text: String) -> CGFloat {
-        // Reserve semibold width so selecting a tab never shifts its neighbours (`GLASS-ALL.md` §4).
+        // Reserve semibold width so selecting a tab never shifts its neighbours (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
         ceil(KeelTypography.measureSingleLine(text, font: selectedFont).width)
     }
 
@@ -654,6 +651,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
         wantsLayer = true
+        clipsToBounds = false
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
@@ -687,13 +685,13 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         glassBody.frame = bounds
-        focusOverlay.frame = bounds
+        focusOverlay.frame = bounds.insetBy(dx: -KeelMetrics.focusRingPad, dy: -KeelMetrics.focusRingPad)
     }
 
     override func layout() {
         super.layout()
         glassBody.frame = bounds
-        focusOverlay.frame = bounds
+        focusOverlay.frame = bounds.insetBy(dx: -KeelMetrics.focusRingPad, dy: -KeelMetrics.focusRingPad)
     }
 
     /// Only `+ 4/16`, for a narrow window; the help tag and VoiceOver keep the words.
@@ -802,15 +800,18 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
         if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
-            let color = isPressed && glassBody.isPlain ? theme.pressOverlay : theme.glassGlow
+            let color = theme.glassPointerOverlay(isPressed: isPressed, isPlain: glassBody.isPlain)
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: color)
         }
-        drawContent(ink: isEnabled ? theme.glassInk : theme.muted.withAlphaComponent(0.42))
+        drawContent(ink: isEnabled ? theme.glassInk : theme.disabledInk)
     }
 
     private func drawGlassFocus(in rect: CGRect) {
-        guard window?.firstResponder === self && isEnabled, rect.width > 0, rect.height > 0 else { return }
-        KeelDrawing.drawFocusRing(rect, radius: rect.height * 0.5, color: theme.focusRing)
+        guard window?.firstResponder === self && isEnabled,
+              rect.width > KeelMetrics.focusRingPad * 2,
+              rect.height > KeelMetrics.focusRingPad * 2 else { return }
+        let face = rect.insetBy(dx: KeelMetrics.focusRingPad, dy: KeelMetrics.focusRingPad)
+        KeelDrawing.drawFocusRing(face, radius: face.height * 0.5, color: theme.focusRing)
     }
 
     func drawContent(ink: NSColor) {
@@ -834,7 +835,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
             countText,
             in: CGRect(x: countX(isCompact: isCompact), y: 0, width: countWidth + 2, height: bounds.height),
             font: Self.countFont,
-            color: theme.glassSecondaryInk.withAlphaComponent(isEnabled ? 1 : 0.42)
+            color: isEnabled ? theme.glassSecondaryInk : theme.disabledInk
         )
     }
 }

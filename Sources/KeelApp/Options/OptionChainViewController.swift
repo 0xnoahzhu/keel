@@ -1259,7 +1259,7 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
 
         self.buySharesButton = KeelButton(
             title: header.buyTitle,
-            role: .standard,
+            role: .buy,
             size: .small,
             isEnabled: header.tradeDisabledReason == nil,
             disabledReason: header.tradeDisabledReason,
@@ -1267,7 +1267,7 @@ private final class OptionUnderlyingHeaderView: KeelFlippedView, KeelThemeable {
         )
         self.sellSharesButton = KeelButton(
             title: header.sellTitle,
-            role: .standard,
+            role: .sell,
             size: .small,
             isEnabled: header.tradeDisabledReason == nil,
             disabledReason: header.tradeDisabledReason,

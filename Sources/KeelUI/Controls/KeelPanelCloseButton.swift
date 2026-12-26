@@ -112,7 +112,7 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
     private func syncGlassBody() {
         glassBody.theme = theme
         glassBody.isUsable = isEnabled
-        glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        glassBody.plainFill = isEnabled ? nil : theme.disabledGlassFill
         glassBody.needsDisplay = true
     }
 
@@ -213,17 +213,13 @@ public final class KeelPanelCloseButton: NSButton, KeelThemeable {
     private func drawDiscContent(in rect: CGRect) {
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
-        if !isEnabled {
-            if theme.controlEdge == nil {
-                KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.1))
-            }
-        } else if !theme.isWindowInactive, isPointedAt || isHeld {
-            let glow = isHeld && isPointedAt && glassBody.isPlain ? theme.glassPress : theme.glassGlow
+        if isEnabled, !theme.isWindowInactive, isPointedAt || isHeld {
+            let glow = theme.glassPointerOverlay(isPressed: isHeld && isPointedAt, isPlain: glassBody.isPlain)
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
         }
         let crossColor: NSColor
         if !isEnabled {
-            crossColor = theme.faint.faded(by: 0.6)
+            crossColor = theme.disabledInk
         } else if isCrossFullInk {
             crossColor = theme.glassInk
         } else {

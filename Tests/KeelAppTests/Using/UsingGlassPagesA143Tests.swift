@@ -578,7 +578,7 @@ struct UsingGlassPagesA143Tests {
             }
 
             let glassInkLum = resolvedLuminance(theme.glassInk, dark: dark)
-            let dangerInkLum = resolvedLuminance(PortfolioRowActionsOverlayView.destructiveRowInk, dark: dark)
+            let dangerInkLum = resolvedLuminance(theme.destructiveInk, dark: dark)
 
             for (id, inkLum, label) in [
                 ("sel-add", glassInkLum, "selected-row normal"),

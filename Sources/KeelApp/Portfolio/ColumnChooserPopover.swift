@@ -201,7 +201,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
         self.reorderController = KeelReorderController(axis: .vertical, pinnedIndices: [0], theme: theme)
         self.resetButton = KeelButton(
             title: localizer.string("portfolio.chooser.resetToDefault"),
-            role: .standard,
+            role: .destructive,
             size: .small,
             isEnabled: !viewModel.isDefault,
             theme: theme
@@ -705,7 +705,10 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
     private var marked: Int?
     var localizer: Localizer
     var theme: KeelTheme {
-        didSet { needsDisplay = true }
+        didSet {
+            syncAddBodies()
+            needsDisplay = true
+        }
     }
     var onShowColumn: ((PortfolioColumnId) -> Void)?
 
@@ -718,6 +721,7 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
     }
     private var entries: [Entry] = []
     private var hoveredItemId: PortfolioColumnId?
+    private var addBodies: [PortfolioColumnId: KeelGlassBody] = [:]
     private var trackingAreaRef: NSTrackingArea?
 
     init(
@@ -727,8 +731,50 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
         self.localizer = localizer
         self.theme = theme
         super.init(frame: .zero)
+        wantsLayer = true
         setAccessibilityElement(true)
         setAccessibilityRole(.list)
+    }
+
+    private func addHitRect(for rowRect: CGRect) -> CGRect {
+        CGRect(x: max(0, rowRect.maxX - 24), y: (rowRect.midY - 10).rounded(), width: 20, height: 20)
+    }
+
+    private func syncAddBodies() {
+        let wantedIds = Set(message == nil ? items.map(\.item.id) : [])
+        for (id, body) in addBodies where !wantedIds.contains(id) {
+            body.removeFromSuperview()
+            addBodies[id] = nil
+        }
+        guard message == nil else { return }
+        for (item, rowRect) in items {
+            let rect = addHitRect(for: rowRect)
+            let body: KeelGlassBody
+            if let existing = addBodies[item.id] {
+                body = existing
+            } else {
+                let created = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
+                let colId = item.id
+                created.frame = rect
+                created.onDraw = { [weak self] localRect in self?.drawAddButton(id: colId, in: localRect) }
+                addSubview(created)
+                addBodies[item.id] = created
+                body = created
+            }
+            if body.theme != theme {
+                body.theme = theme
+                body.needsDisplay = true
+            }
+            if body.frame != rect { body.frame = rect }
+        }
+    }
+
+    private func drawAddButton(id: PortfolioColumnId, in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        if hoveredItemId == id, !theme.isWindowInactive {
+            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassGlow)
+        }
+        KeelDrawing.drawStepSign(in: rect, isPlus: true, color: theme.glassInk)
     }
 
     /// `marksFirst`: something was typed, and Return adds the first hit. Elsewhere the mark stays where the arrows have put it.
@@ -738,6 +784,7 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
         recomputeItems()
         let last = items.count - 1
         marked = last < 0 ? nil : fromTop || marked == nil ? (marksFirst ? 0 : nil) : marked.map { min($0, last) }
+        syncAddBodies()
         needsDisplay = true
     }
 
@@ -765,7 +812,7 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
             case .header(let title, let rect): KeelChoiceElement.text(title, rect: rect, in: self)
             case .item(let item, let rect):
                 KeelChoiceElement.make(
-                    label: localizer.format("portfolio.columns.showOne", item.label), help: item.tooltip, role: .button, rect: rect, in: self,
+                    label: localizer.format("portfolio.columns.showOne", item.label), help: item.tooltip, role: .button, rect: addHitRect(for: rect), in: self,
                     isSelected: nil
                 ) { [weak self] in self?.onShowColumn?(item.id) }
             }
@@ -784,6 +831,7 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         recomputeItems()
+        syncAddBodies()
     }
 
     @discardableResult
@@ -837,14 +885,18 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
         }
         toolTip = tip
         if hit != hoveredItemId {
+            let previous = hoveredItemId
             hoveredItemId = hit
+            if let previous { addBodies[previous]?.needsDisplay = true }
+            if let hit { addBodies[hit]?.needsDisplay = true }
             needsDisplay = true
         }
     }
 
     override func mouseExited(with event: NSEvent) {
-        if hoveredItemId != nil {
+        if let previous = hoveredItemId {
             hoveredItemId = nil
+            addBodies[previous]?.needsDisplay = true
             needsDisplay = true
         }
     }
@@ -892,18 +944,6 @@ private final class AddableColumnsDocumentView: KeelFlippedView, KeelThemeable {
                     color: theme.text,
                     alignment: .left
                 )
-                // Crisp `+` glyph
-                let cx = rect.maxX - 14
-                let cy = rect.midY
-                let plus = NSBezierPath()
-                plus.lineWidth = 1
-                plus.lineCapStyle = .round
-                plus.move(to: CGPoint(x: cx - 4, y: cy))
-                plus.line(to: CGPoint(x: cx + 4, y: cy))
-                plus.move(to: CGPoint(x: cx, y: cy - 4))
-                plus.line(to: CGPoint(x: cx, y: cy + 4))
-                theme.text.setStroke()
-                plus.stroke()
             }
         }
     }

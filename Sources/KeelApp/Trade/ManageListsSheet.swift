@@ -435,7 +435,7 @@ public final class ManageListsSheet: KeelGroundView, KeelThemeable {
                 }
                 if let rBtn = renameButtonsByListId[row.id] {
                     let s = rBtn.intrinsicContentSize
-                    rBtn.frame = CGRect(x: rowRect.maxX - 6 - s.width * 2 - 8, y: rowRect.midY - s.height * 0.5, width: s.width, height: s.height)
+                    rBtn.frame = CGRect(x: rowRect.maxX - 6 - s.width * 2 - KeelMetrics.tableRowButtonGap, y: rowRect.midY - s.height * 0.5, width: s.width, height: s.height)
                 }
             }
 

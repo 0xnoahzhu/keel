@@ -216,7 +216,7 @@ struct Part2PagesA150Tests {
 
             let body = user.controller.bellPopoverController.bodyView
             #expect(abs(body.bounds.width - 441) <= 1)
-            // Top bar: tabs, gear, and See All all share 30 pt height (`GLASS-ALL.md` §6).
+            // Top bar: tabs, gear, and See All all share 30 pt height (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
             #expect(abs(body.tabs.frame.height - 30) <= 0.5)
             #expect(abs(body.settingsButton.frame.height - 30) <= 0.5)
             #expect(abs(body.seeAllButton.frame.height - 30) <= 0.5)

@@ -103,9 +103,12 @@ public final class KeelChip: NSView, KeelThemeable {
     private var hasOwnAccessibilityLabel = false
     private var trackingAreaRef: NSTrackingArea?
     private var glassBody: KeelGlassBody?
+    private var lens: KeelGlassLens?
+    var chosenLens: KeelGlassLens? { lens }
+    private var wordsOverlay: KeelPaintView?
     private var focusOverlay: KeelPaintView?
 
-    private static let focusPad: CGFloat = 6
+    private static let focusPad: CGFloat = KeelMetrics.focusRingPad
 
     public init(
         title: String,
@@ -157,6 +160,7 @@ public final class KeelChip: NSView, KeelThemeable {
         willSet {
             guard newValue else { return }
             glassBody?.needsDisplay = true
+            wordsOverlay?.needsDisplay = true
             focusOverlay?.needsDisplay = true
         }
     }
@@ -190,12 +194,26 @@ public final class KeelChip: NSView, KeelThemeable {
         let bodyFrame = valid ? bounds : .zero
         let focusFrame = valid ? bounds.insetBy(dx: -Self.focusPad, dy: -Self.focusPad) : .zero
         if glassBody.frame != bodyFrame { glassBody.frame = bodyFrame }
+        if let wordsOverlay, wordsOverlay.frame != bodyFrame { wordsOverlay.frame = bodyFrame }
         if focusOverlay.frame != focusFrame { focusOverlay.frame = focusFrame }
+        layoutChosenLens()
+    }
+
+    private func layoutChosenLens() {
+        guard let lens else { return }
+        let showLens = isChosenValue && !isLifted && !bounds.isNull && bounds.width > KeelMetrics.chipLensInset * 2 && bounds.height > KeelMetrics.chipLensInset * 2
+        lens.isHidden = !showLens
+        if showLens {
+            let inset = KeelMetrics.chipLensInset
+            let r = bounds.insetBy(dx: inset, dy: inset)
+            lens.put(KeelDropWay.Place(middle: r.midX, width: r.width), y: r.minY, height: r.height)
+        }
     }
 
     private func redrawFace() {
         if let glassBody {
             glassBody.needsDisplay = true
+            wordsOverlay?.needsDisplay = true
             focusOverlay?.needsDisplay = true
         } else {
             needsDisplay = true
@@ -205,8 +223,12 @@ public final class KeelChip: NSView, KeelThemeable {
     private func syncGlassHierarchy() {
         if !usesGlass {
             glassBody?.removeFromSuperview()
+            lens?.removeFromSuperview()
+            wordsOverlay?.removeFromSuperview()
             focusOverlay?.removeFromSuperview()
             glassBody = nil
+            lens = nil
+            wordsOverlay = nil
             focusOverlay = nil
             needsDisplay = true
             return
@@ -214,9 +236,21 @@ public final class KeelChip: NSView, KeelThemeable {
         wantsLayer = true
         if glassBody == nil {
             let body = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
-            body.onDraw = { [weak self] rect in self?.drawGlassContent(in: rect) }
             addSubview(body)
             glassBody = body
+        }
+        if lens == nil {
+            let chosenLens = KeelGlassLens(theme: theme)
+            chosenLens.isHidden = true
+            addSubview(chosenLens)
+            lens = chosenLens
+        }
+        if wordsOverlay == nil {
+            let words = KeelPaintView()
+            words.wantsLayer = true
+            words.onDraw = { [weak self] rect in self?.drawGlassContent(in: rect) }
+            addSubview(words)
+            wordsOverlay = words
         }
         if focusOverlay == nil {
             let overlay = KeelPaintView()
@@ -234,26 +268,25 @@ public final class KeelChip: NSView, KeelThemeable {
         glassBody.theme = theme
         glassBody.showsSurface = !isLifted
         glassBody.isUsable = isEnabled
-        glassBody.isFlat = isChosenValue && theme.isWindowInactive
-        glassBody.tintsPlainFill = !isChosenValue
-        if !isEnabled {
-            glassBody.tint = nil
-            glassBody.plainFill = theme.controlSubtleFill.faded(by: 0.6)
-        } else if isChosenValue {
-            glassBody.tint = theme.isWindowInactive ? nil : theme.tint
-            glassBody.plainFill = theme.isWindowInactive ? theme.selectedRowUnfocused : theme.tint
-        } else {
-            glassBody.tint = nil
-            glassBody.plainFill = nil
+        glassBody.isFlat = false
+        glassBody.tintsPlainFill = false
+        glassBody.tint = nil
+        glassBody.plainFill = isEnabled ? nil : theme.disabledGlassFill
+        if let lens {
+            lens.theme = theme
+            lens.isUsable = isEnabled
         }
+        layoutChosenLens()
         glassBody.needsDisplay = true
+        wordsOverlay?.needsDisplay = true
         focusOverlay?.needsDisplay = true
     }
 
     private static var chipFont: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize) }
+    private static var chosenChipFont: NSFont { KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize, weight: .semibold) }
 
     override public var intrinsicContentSize: NSSize {
-        let textW = KeelTypography.measureSingleLine(title, font: Self.chipFont).width
+        let textW = KeelTypography.measureSingleLine(title, font: Self.chosenChipFont).width
         return NSSize(width: ceil(10 + textW + (showsRemoveButton ? Self.crossRoom : 10)), height: preferredHeight)
     }
 
@@ -364,27 +397,16 @@ public final class KeelChip: NSView, KeelThemeable {
         if isLifted {
             KeelDrawing.drawLifted(rect, radius: radius, theme: theme)
         } else if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
-            let glow: NSColor
-            if isChosenValue {
-                glow = isPressed ? theme.glassPressOnTint : theme.glassGlowOnTint
-            } else {
-                glow = isPressed && glassBody?.isPlain == true ? theme.glassPress : theme.glassGlow
-            }
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+            let glow = theme.glassPointerOverlay(isPressed: isPressed, isPlain: glassBody?.isPlain == true)
+            let target = isChosenValue ? rect.insetBy(dx: KeelMetrics.chipLensInset, dy: KeelMetrics.chipLensInset) : rect
+            KeelDrawing.fillRoundedRect(target, radius: target.height * 0.5, color: glow)
         }
-        let ink: NSColor
-        if !isEnabled {
-            ink = theme.faint.faded(by: 0.6)
-        } else if isChosenValue && !isLifted {
-            ink = theme.onTint
-        } else {
-            ink = theme.glassInk
-        }
+        let ink = isEnabled ? theme.glassInk : theme.disabledInk
         drawChipForeground(in: rect, ink: ink)
     }
 
     private func drawChipForeground(in rect: CGRect, ink: NSColor) {
-        let font = Self.chipFont
+        let font = (isChosenValue && !isLifted) ? Self.chosenChipFont : Self.chipFont
         let cross: CGFloat = showsRemoveButton ? Self.crossRoom : 10
         let textX: CGFloat = 10
         let textRect = CGRect(x: textX, y: 0, width: max(0, rect.width - textX - cross), height: rect.height)
@@ -402,9 +424,7 @@ public final class KeelChip: NSView, KeelThemeable {
             if side > 4 {
                 let circle = CGRect(x: hit.midX - side * 0.5, y: hit.midY - side * 0.5, width: side, height: side)
                 if isRemoveHovered && isEnabled {
-                    let hoverFill = isChosenValue && !isLifted
-                        ? NSColor.black.withAlphaComponent(0.18)
-                        : (usesGlass ? theme.glassHover : theme.hoverOverlay)
+                    let hoverFill = usesGlass ? theme.glassHover : theme.hoverOverlay
                     KeelDrawing.fillRoundedRect(circle, radius: circle.height * 0.5, color: hoverFill)
                 }
                 KeelDrawing.drawCross(in: circle, radius: 3.1, lineWidth: 1, color: ink)
@@ -418,13 +438,15 @@ public final class KeelChip: NSView, KeelThemeable {
         guard !rect.isNull, rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
 
-        let strength: CGFloat = isEnabled ? 1 : 0.4
+        let strength: CGFloat = isEnabled ? 1 : KeelTheme.disabledStrength
         if isLifted {
             KeelDrawing.drawLifted(rect, radius: radius, theme: theme)
         } else if isChosenValue {
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.tint.faded(by: strength))
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.plainChoiceGround.faded(by: strength))
+            let inner = rect.insetBy(dx: KeelMetrics.chipLensInset, dy: KeelMetrics.chipLensInset)
+            KeelDrawing.fillRoundedRect(inner, radius: inner.height * 0.5, color: theme.glassPlainLens.faded(by: strength))
         } else {
-            let fill = !isEnabled ? theme.controlSubtleFill.faded(by: strength)
+            let fill = !isEnabled ? theme.disabledGlassFill
                 : isPressed ? theme.controlTrack : isHovered ? theme.controlFill : theme.controlSubtleFill
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: fill)
             if let edge = theme.controlEdge { KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge.faded(by: strength)) }
@@ -433,7 +455,7 @@ public final class KeelChip: NSView, KeelThemeable {
             KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
         }
 
-        let ink = isChosenValue && !isLifted ? theme.onTint.faded(by: strength) : theme.text.faded(by: strength)
+        let ink = isEnabled ? theme.text : theme.disabledInk
         drawChipForeground(in: rect, ink: ink)
     }
 }
@@ -558,8 +580,8 @@ public final class KeelTagView: NSView, KeelThemeable {
                 (font, height, padding, radius) = (
                     KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize, weight: .medium),
                     KeelMetrics.controlHeightSmall,
-                    6,
-                    KeelMetrics.controlRadiusSmall
+                    8,
+                    KeelMetrics.controlHeightSmall * 0.5
                 )
             } else {
                 let isNarrow = model.isCompact || model.tone == .scannerIB

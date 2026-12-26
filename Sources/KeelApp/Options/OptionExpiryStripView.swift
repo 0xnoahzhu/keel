@@ -4,7 +4,7 @@ import KeelDomain
 import KeelUI
 
 /// Horizontal expiration strip as one glass capsule with a gliding grey `KeelGlassLens` under the chosen expiry,
-/// `←` / `→` window paging, DTE, `±$` expected move in Menlo, and earnings badge (`PLAN.md` A07, A153, `GLASS-ALL.md` §4).
+/// `←` / `→` window paging, DTE, `±$` expected move in Menlo, and earnings badge (`PLAN.md` A07, A153, `design/docs/LIQUID-GLASS-RULES.md`, section 0).
 @MainActor
 public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     public static let stripHeight: CGFloat = 38
@@ -12,7 +12,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
     public static let preferredChipWidth: CGFloat = 140
     public static let minimumChipWidth: CGFloat = 116
     public static let chipSpacing: CGFloat = 0
-    private static let barInset: CGFloat = 2
+    private static let barInset: CGFloat = KeelMetrics.chipLensInset
 
     public var strip: OptionExpiryStrip {
         didSet {
@@ -55,8 +55,9 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
             prevButton.theme = theme
             nextButton.theme = theme
             bar.theme = theme
-            bar.tint = theme.glassBar
-            bar.plainFill = Self.plainBarFill()
+            bar.tintsPlainFill = false
+            bar.tint = theme.choiceGround
+            bar.plainFill = theme.plainChoiceGround
             lens.theme = theme
             wordsView.needsDisplay = true
         }
@@ -90,14 +91,6 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
     private static let moveFont = KeelTypography.figures(ofSize: 11, weight: .regular)
     private static let selectedMoveFont = KeelTypography.figures(ofSize: 11, weight: .semibold)
     private var badgeWidth: CGFloat { max(OptionsLook.tagHeight, OptionsLook.tagWidth(earningsBadgeText)) }
-
-    private static func plainBarFill() -> NSColor {
-        NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua])
-                .map { $0 == .darkAqua || $0 == .accessibilityHighContrastDarkAqua } ?? false
-            return isDark ? KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1) : KeelTheme.srgb(0x00, 0x00, 0x00, alpha: 0.06)
-        }
-    }
 
     /// The tag of the earnings stands at the right end of its chip.
     private func badgeRect(in chip: CGRect) -> CGRect {
@@ -134,11 +127,14 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
             isEnabled: strip.canGoOn,
             theme: theme
         )
-        self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
+        self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.choiceGround, isInteractive: false, theme: theme)
+        self.bar.tintsPlainFill = false
+        self.bar.plainFill = theme.plainChoiceGround
         self.lens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
 
-        bar.plainFill = Self.plainBarFill()
+        bar.tintsPlainFill = false
+        bar.plainFill = theme.plainChoiceGround
         wordsView.onDraw = { [weak self] _ in self?.drawWords() }
 
         prevButton.toolTip = earlierExpiriesHelp
@@ -484,7 +480,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
     private func drawWords() {
         guard !chipFrames.isEmpty else { return }
 
-        // Hairlines between adjacent non-selected chips inside the one glass capsule (`GLASS-ALL.md` §4).
+        // Hairlines between adjacent non-selected chips inside the one glass capsule (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
         if chipFrames.count > 1 {
             let lineH: CGFloat = 14
             let lineY = barFrame.midY - lineH * 0.5
@@ -508,7 +504,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
             let isPressed = pressedChipId == entry.id && isHovered
 
             if !theme.isWindowInactive, isHovered || isPressed {
-                let glow = isPressed ? theme.glassPress : theme.glassGlow
+                let glow = theme.glassPointerOverlay(isPressed: isPressed, isPlain: bar.isPlain)
                 KeelDrawing.fillRoundedRect(pillRect, radius: radius, color: glow)
             }
             if chip.isSelected, theme.increaseContrast, let edge = theme.controlEdge {

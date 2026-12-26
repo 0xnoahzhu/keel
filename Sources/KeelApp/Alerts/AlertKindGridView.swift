@@ -10,7 +10,7 @@ final class AlertKindGridView: AlertsSurfaceView, KeelAccessibilityHitContainer 
     static let labelWidth: CGFloat = 72
     static let labelGap: CGFloat = 6
     static let buttonHeight: CGFloat = KeelControlSize.small.height
-    private static let lensInset: CGFloat = 2
+    private static let lensInset: CGFloat = KeelMetrics.chipLensInset
     private static let rowGap: CGFloat = 4
     private static let stackedTwinGap: CGFloat = 3
     private static let cellGap = CGSize(width: 6, height: 4)

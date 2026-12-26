@@ -160,7 +160,7 @@ extension KeelTextField {
 
 // MARK: - Text Field With Error State (`field`, `field.err`, `field-err`)
 
-/// Liquid Glass text input supporting an optional visible label, inline validation error ring/message, and selected-row frosting (`GLASS-ALL.md` §1).
+/// Liquid Glass text input supporting an optional visible label, inline validation error ring/message, and selected-row frosting (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
 public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
     var fieldForKeyboard: NSTextField { inputField }
 
@@ -554,7 +554,7 @@ public final class KeelTextField: NSView, NSTextFieldDelegate, KeelThemeable, Ke
 
 // MARK: - Number Field With Stepper & Error State (`field.num` + `stepper`)
 
-/// Right-aligned Liquid Glass tabular-numeral field with adjacent `−` / `+` glass stepper capsule and inline error state (`GLASS-ALL.md` §1).
+/// Right-aligned Liquid Glass tabular-numeral field with adjacent `−` / `+` glass stepper capsule and inline error state (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
 public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
     var fieldForKeyboard: NSTextField { inputField }
 
@@ -844,7 +844,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
     private func updateStepperGlass() {
         stepperGlass.theme = theme
         stepperGlass.isUsable = isEnabled
-        stepperGlass.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        stepperGlass.plainFill = isEnabled ? nil : theme.disabledGlassFill
         stepperGlass.needsDisplay = true
     }
 
@@ -856,13 +856,15 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
         if isEnabled, pressedStep != 0 {
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(roundedRect: rect, xRadius: rect.height * 0.5, yRadius: rect.height * 0.5).addClip()
-            (stepperGlass.isPlain ? theme.glassPress : theme.glassGlow).setFill()
+            theme.glassPointerOverlay(isPressed: true, isPlain: stepperGlass.isPlain).setFill()
             (pressedStep < 0 ? minus : plus).fill(using: .sourceOver)
             NSGraphicsContext.restoreGraphicsState()
         }
-        theme.glassDivider.faded(by: isEnabled ? 1 : 0.4).setFill()
-        CGRect(x: floor(halfW), y: 4, width: 0.5, height: max(0, rect.height - 8)).fill(using: .sourceOver)
-        let ink = isEnabled ? theme.glassInk : theme.faint.faded(by: 0.6)
+        let dividerW = KeelMetrics.stepperDividerThickness
+        let inset = KeelMetrics.stepperHorizontalDividerInset
+        theme.stepperDividerColor(isEnabled: isEnabled).setFill()
+        CGRect(x: floor(halfW - dividerW * 0.5), y: inset, width: dividerW, height: max(0, rect.height - inset * 2)).fill(using: .sourceOver)
+        let ink = isEnabled ? theme.glassInk : theme.disabledInk
         KeelDrawing.drawStepSign(in: minus, isPlus: false, color: ink)
         KeelDrawing.drawStepSign(in: plus, isPlus: true, color: ink)
     }
@@ -974,7 +976,7 @@ public final class KeelNumberField: NSView, NSTextFieldDelegate, KeelThemeable, 
 
 // MARK: - Search Field (`field.search` & `tb-search`)
 
-/// Capsule Liquid Glass search input for the toolbar, sidebar, or content surface (`GLASS-ALL.md` §1).
+/// Capsule Liquid Glass search input for the toolbar, sidebar, or content surface (`design/docs/LIQUID-GLASS-RULES.md`, section 0).
 public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, KeelFieldControl {
     var fieldForKeyboard: NSTextField { inputField }
 
@@ -1043,6 +1045,14 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
             guard !hasOwnAccessibilityLabel else { return }
             inputField.setSpokenName(placeholder)
             if onOpenPanel != nil { super.setAccessibilityLabel(placeholder) }
+        }
+    }
+
+    /// Short fallback placeholder used when narrow widths cannot fit `placeholder` (e.g. `"Search"` beside a notice capsule).
+    public var compactPlaceholder: String? {
+        didSet {
+            guard compactPlaceholder != oldValue else { return }
+            if inputField.stringValue.isEmpty { needsDisplay = true }
         }
     }
 
@@ -1329,10 +1339,19 @@ public final class KeelSearchField: NSView, NSTextFieldDelegate, KeelThemeable, 
     /// the words around it the placeholder looked bold.
     private func drawPlaceholder() {
         guard inputField.stringValue.isEmpty, (inputField.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
+        let drawRect = inputField.frame.insetBy(dx: 2, dy: 0)
+        let font = KeelTypography.systemFont(ofSize: resolvedTextSize, weight: isInToolbar ? .medium : .regular)
+        let shown: String
+        if let compact = compactPlaceholder, !compact.isEmpty, drawRect.width > 0,
+           !KeelTypography.fits(placeholder, font: font, width: drawRect.width) {
+            shown = compact
+        } else {
+            shown = placeholder
+        }
         KeelTypography.drawSingleLine(
-            placeholder, in: inputField.frame.insetBy(dx: 2, dy: 0),
-            font: KeelTypography.systemFont(ofSize: resolvedTextSize, weight: isInToolbar ? .medium : .regular),
-            color: isEnabled ? theme.glassSecondaryInk : theme.faint.faded(by: 0.6), alignment: .left
+            shown, in: drawRect,
+            font: font,
+            color: isEnabled ? theme.glassSecondaryInk : theme.disabledInk, alignment: .left
         )
     }
 

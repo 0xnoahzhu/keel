@@ -413,7 +413,16 @@ public final class TradeDetailViewController: NSViewController {
             let tabsWidth = tabBar.intrinsicContentSize.width
             tabBar.frame = place.rect(x: 10, y: (top - tabsHeight) * 0.5, width: tabsWidth, height: tabsHeight)
             let titleX = 10 + tabsWidth + 10
-            titleLabel.frame = place.rect(x: titleX, y: 0, width: max(0, size.width - titleX - 10), height: top)
+            let titleWidth = max(0, size.width - titleX - 10)
+            titleLabel.frame = place.rect(x: titleX, y: 0, width: titleWidth, height: top)
+            let captionFont = titleLabel.fontSource()
+            if KeelTypography.fits(viewModel.title, font: captionFont, width: titleWidth) {
+                titleLabel.text = viewModel.title
+            } else if KeelTypography.fits(viewModel.underlyingSymbol, font: captionFont, width: titleWidth) {
+                titleLabel.text = viewModel.underlyingSymbol
+            } else {
+                titleLabel.text = ""
+            }
             needsHeaderLayout = false
         }
         let body = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))

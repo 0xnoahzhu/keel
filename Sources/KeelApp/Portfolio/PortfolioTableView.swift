@@ -2005,13 +2005,19 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
 
     /// One moving glass overlay for the chosen row and the row under the pointer (`A143`).
     let rowActionsOverlay = PortfolioRowActionsOverlayView()
+    /// Glass capsules for visible clickable working-order chips (`Sell stop 172.00`, etc.) on Positions (`A145`).
+    let orderChipsOverlay = PortfolioOrderChipsOverlayView()
 
     override public func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(NSSize(width: max(newSize.width, contentWidth), height: newSize.height))
     }
 
     override public func accessibilityChildren() -> [Any]? {
-        super.accessibilityChildren()?.filter { $0 as AnyObject !== rowActionsOverlay }
+        var children = super.accessibilityChildren()?.filter { $0 as AnyObject !== rowActionsOverlay && $0 as AnyObject !== orderChipsOverlay } ?? []
+        if tabKind == .positions, !orderChipsOverlay.isHidden {
+            children.append(contentsOf: orderChipsOverlay.spokenChipButtons(in: self))
+        }
+        return children
     }
 
     /// VoiceOver says the name of the column with what stands in it: the heads are a view of their own.
@@ -2026,6 +2032,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         super.init(frame: .zero)
         // `B`, `S` and `A` are commands; they never look for a row.
         allowsTypeSelect = false
+        addSubview(orderChipsOverlay)
         addSubview(rowActionsOverlay)
         KeelPressEnd.watch(self) { [weak self] clearHover in
             guard let self else { return }
@@ -2529,7 +2536,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let pt = convert(event.locationInWindow, from: nil)
         let rIdx = row(at: pt)
         guard rIdx >= 0 else { return }
-        if let control = thing(at: pt, row: rIdx, in: owner).control, rowActionsOverlay.containsButton(at: pt) {
+        if let control = thing(at: pt, row: rIdx, in: owner).control,
+           rowActionsOverlay.containsButton(at: pt) || orderChipsOverlay.containsChip(at: pt) {
             pressedControlRect = control
             syncRowActionsOverlay()
         }
@@ -3049,7 +3057,9 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                     }
                 }
             }
-            if let chip = Self.orderChip(of: r), let place = positionOrderChipRect(for: r, in: wholeRow, owner: owner) {
+            if (!orderChipsOverlay.isOverlayEnabled || !Self.leadsToOrders(r)),
+               let chip = Self.orderChip(of: r),
+               let place = positionOrderChipRect(for: r, in: wholeRow, owner: owner) {
                 KeelTagView.draw(model: chip, in: place, theme: theme, isOnFocusedSelectedRow: isFocusedSel)
                 if place == controlUnderPointer {
                     KeelDrawing.strokeRoundedRect(
@@ -3264,7 +3274,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let w = ceil(KeelTypography.measureSingleLine(action.title, font: font).width + (isDocked ? 8 : 10))
             cursorX -= w
             out.append((CGRect(x: cursorX, y: (rowRect.midY - btnH * 0.5).rounded(), width: w, height: btnH), action))
-            cursorX -= 6
+            cursorX -= KeelMetrics.tableRowButtonGap
         }
         // Where hardly more than the symbols is left beside the preview, the buttons would hide what the row is about.
         let visible = enclosingScrollView?.contentView.bounds ?? rowRect
@@ -3285,7 +3295,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
             let w = ceil(KeelTypography.measureSingleLine(action.title, font: font).width + 10)
             cursorX -= w
             out.append((CGRect(x: cursorX, y: (rowRect.midY - btnH * 0.5).rounded(), width: w, height: btnH), action))
-            cursorX -= 6
+            cursorX -= KeelMetrics.tableRowButtonGap
         }
         return out.reversed()
     }
@@ -3345,8 +3355,8 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
         let modTitle = actions.first?.title ?? (owner?.localizer.string("portfolio.action.modify") ?? "")
         let canW = ceil(KeelTypography.measureSingleLine(canTitle, font: font).width + 10)
         let modW = ceil(KeelTypography.measureSingleLine(modTitle, font: font).width + 10)
-        let canRect = CGRect(x: chartRect.minX - 6 - canW, y: btnY, width: canW, height: btnH)
-        let modRect = CGRect(x: canRect.minX - 6 - modW, y: btnY, width: modW, height: btnH)
+        let canRect = CGRect(x: chartRect.minX - KeelMetrics.tableRowButtonGap - canW, y: btnY, width: canW, height: btnH)
+        let modRect = CGRect(x: canRect.minX - KeelMetrics.tableRowButtonGap - modW, y: btnY, width: modW, height: btnH)
         return (modRect, canRect, chartRect)
     }
 
@@ -3556,7 +3566,7 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
                             title: canAct.title,
                             in: canRect,
                             isEnabled: canAct.isEnabled,
-                            isDestructive: false,
+                            isDestructive: canAct.isDestructive,
                             isOnSelectedRow: isFocusedSel,
                             theme: theme
                         )
@@ -3844,11 +3854,49 @@ public final class PortfolioCanvasNSTableView: NSTableView, NSTableViewDataSourc
     }
 
     func clearRowActionsOverlay() {
-        rowActionsOverlay.sync(specs: [], theme: owner?.theme ?? .default)
+        let theme = owner?.theme ?? .default
+        rowActionsOverlay.sync(specs: [], theme: theme)
+        orderChipsOverlay.sync(specs: [], theme: theme)
+    }
+
+    private func syncOrderChipsOverlay() {
+        guard let owner, tabKind == .positions, owner.portfolioViewModel.activeTab == .positions else {
+            orderChipsOverlay.sync(specs: [], theme: owner?.theme ?? .default)
+            return
+        }
+        let theme = owner.theme
+        let rows = owner.portfolioViewModel.positionsTab.rows
+        var specs: [PortfolioOrderChipsOverlayView.ChipSpec] = []
+        for (rowIndex, r) in rows.enumerated() where rowIndex < numberOfRows {
+            guard r.kind != .sectionHeader, r.kind != .orderSentenceSubrow,
+                  Self.leadsToOrders(r),
+                  let chip = Self.orderChip(of: r) else { continue }
+            let wholeRow = rect(ofRow: rowIndex)
+            guard wholeRow.width > 0, wholeRow.height > 0,
+                  let place = positionOrderChipRect(for: r, in: wholeRow, owner: owner) else { continue }
+            let isFocusedSel = (r.isSelected || r.isMultiSelected) && !theme.isWindowInactive
+            let symbol = r.underlyingSymbol
+            let orderId = r.primaryWorkingOrderId
+            specs.append(.init(
+                id: "chip:\(rowIndex):\(r.positionId ?? r.orderId ?? r.symbolTitle)",
+                frame: place,
+                text: chip.text,
+                tooltip: r.workingOrderChipTooltip,
+                isClickable: true,
+                isOnSelectedRow: isFocusedSel,
+                isHovered: place == controlUnderPointer,
+                isPressed: place == pressedControlRect,
+                onPress: { [weak owner] in
+                    owner?.onJumpToSymbolOrders?(symbol, orderId)
+                }
+            ))
+        }
+        orderChipsOverlay.sync(specs: specs, theme: theme)
     }
 
     /// Updates the single glass overlay for only the chosen row and the hovered row, without touching unchanged bodies.
     func syncRowActionsOverlay() {
+        syncOrderChipsOverlay()
         guard let owner else {
             rowActionsOverlay.sync(specs: [], theme: .default)
             return
@@ -4252,29 +4300,6 @@ final class PortfolioRowActionsOverlayView: KeelFlippedView, KeelAccessibilityHi
 
     private static let actionFont = KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize, weight: .regular, tabularDigits: false)
 
-    /// Neutral glass tint over the blue chosen row so dark and light words keep >= 4.5:1 contrast while preserving Liquid Glass.
-    private static let selectedRowGlassTint = NSColor(name: nil) { appearance in
-        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua])
-            .map { $0 == .darkAqua || $0 == .accessibilityHighContrastDarkAqua } ?? true
-        return isDark
-            ? KeelTheme.srgb(0x1E, 0x1E, 0x25, alpha: 0.78)
-            : KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.76)
-    }
-
-    /// Subtle red glass breath for destructive row buttons (`Close…`, `Cancel`) on non-selected rows that keeps >= 4.5:1 contrast.
-    private static func hoverDangerGlassTint(for theme: KeelTheme) -> NSColor {
-        theme.dangerFill.withAlphaComponent(0.10)
-    }
-
-    /// Destructive ink tuned for >= 4.5:1 readability on both hovered and blue chosen rows in dark and light.
-    static let destructiveRowInk = NSColor(name: nil) { appearance in
-        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua])
-            .map { $0 == .darkAqua || $0 == .accessibilityHighContrastDarkAqua } ?? true
-        return isDark
-            ? KeelTheme.srgb(0xFF, 0xB0, 0xA8)
-            : KeelTheme.srgb(0x94, 0x25, 0x1A)
-    }
-
     init() {
         super.init(frame: .zero)
         wantsLayer = true
@@ -4388,15 +4413,16 @@ final class PortfolioRowActionsOverlayView: KeelFlippedView, KeelAccessibilityHi
                 if !spec.isEnabled {
                     body.tint = nil
                     body.plainFill = spec.isOnSelectedRow
-                        ? theme.panel.faded(by: 0.85)
-                        : theme.controlSubtleFill.faded(by: 0.6)
+                        ? theme.disabledSelectedRowGlassFill
+                        : theme.disabledGlassFill
                     body.tintsPlainFill = false
                 } else if spec.isOnSelectedRow && !theme.isWindowInactive {
-                    body.tint = Self.selectedRowGlassTint
-                    body.plainFill = theme.panel
+                    let rowFill = spec.isDestructive ? theme.glassRowDanger : theme.glassRowBody
+                    body.tint = rowFill
+                    body.plainFill = rowFill
                     body.tintsPlainFill = false
                 } else {
-                    body.tint = (spec.isDestructive && !theme.isWindowInactive) ? Self.hoverDangerGlassTint(for: theme) : nil
+                    body.tint = (spec.isDestructive && !theme.isWindowInactive) ? theme.glassDanger : nil
                     body.plainFill = nil
                     body.tintsPlainFill = true
                 }
@@ -4431,15 +4457,15 @@ final class PortfolioRowActionsOverlayView: KeelFlippedView, KeelAccessibilityHi
         let radius = rect.height * 0.5
         if spec.isEnabled, !theme.isWindowInactive, spec.isPressed || spec.isHovered {
             let plain = bodiesById[id]?.isPlain == true
-            let glow = (spec.isPressed && plain) ? theme.glassPress : theme.glassGlow
+            let glow = theme.glassPointerOverlay(isPressed: spec.isPressed, isPlain: plain)
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
         }
 
         let ink: NSColor
         if !spec.isEnabled {
-            ink = theme.faint.faded(by: 0.6)
+            ink = theme.disabledInk
         } else if spec.isDestructive {
-            ink = theme.isWindowInactive ? theme.muted : Self.destructiveRowInk
+            ink = theme.isWindowInactive ? theme.muted : theme.destructiveInk
         } else {
             ink = theme.glassInk
         }
@@ -4449,5 +4475,207 @@ final class PortfolioRowActionsOverlayView: KeelFlippedView, KeelAccessibilityHi
         } else if let title = spec.title {
             KeelTypography.drawSingleLine(title, in: rect.insetBy(dx: 3, dy: 0), font: Self.actionFont, color: ink, alignment: .center)
         }
+    }
+}
+
+/// Liquid Glass capsules for clickable working-order chips (`Sell stop 172.00`, etc.) in the Positions table (`A145`, `.pf-chip`).
+/// Holds only the visible rows that carry a working-order chip and updates only when frames, labels, selection, or theme change (`churn = 0`).
+@MainActor
+final class PortfolioOrderChipsOverlayView: KeelFlippedView {
+    struct ChipSpec: Equatable {
+        let id: String
+        let frame: CGRect
+        let text: String
+        let tooltip: String?
+        let isClickable: Bool
+        let isOnSelectedRow: Bool
+        let isHovered: Bool
+        let isPressed: Bool
+        let onPress: (() -> Void)?
+
+        static func == (lhs: ChipSpec, rhs: ChipSpec) -> Bool {
+            lhs.id == rhs.id
+                && lhs.frame == rhs.frame
+                && lhs.text == rhs.text
+                && lhs.tooltip == rhs.tooltip
+                && lhs.isClickable == rhs.isClickable
+                && lhs.isOnSelectedRow == rhs.isOnSelectedRow
+                && lhs.isHovered == rhs.isHovered
+                && lhs.isPressed == rhs.isPressed
+        }
+    }
+
+    var isOverlayEnabled: Bool = true
+    private(set) var bodiesById: [String: KeelGlassBody] = [:]
+    private var specsById: [String: ChipSpec] = [:]
+    private var lastSpecs: [ChipSpec] = []
+    private var lastTheme: KeelTheme = .default
+    private var overlayOrigin: CGPoint = .zero
+
+    private static let chipFont = KeelTypography.systemFont(ofSize: KeelControlSize.mini.fontSize, weight: .medium)
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        clipsToBounds = false
+        isHidden = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    func containsChip(at pointInTable: CGPoint) -> Bool {
+        guard isOverlayEnabled else { return false }
+        return lastSpecs.contains { $0.isClickable && $0.frame.contains(pointInTable) }
+    }
+
+    func spokenChipButtons(in table: NSView) -> [KeelChoiceElement] {
+        lastSpecs.compactMap { spec in
+            guard spec.isClickable else { return nil }
+            let action = spec.onPress
+            return KeelChoiceElement.make(
+                label: spec.text,
+                help: spec.tooltip,
+                role: .button,
+                rect: spec.frame,
+                in: table,
+                isSelected: nil,
+                isEnabled: true
+            ) {
+                action?()
+            }
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isOverlayEnabled, !isHidden, !bodiesById.isEmpty else { return nil }
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        for body in bodiesById.values where !body.isHidden && body.frame.contains(local) {
+            if let hit = body.hitTest(local) { return hit }
+        }
+        return nil
+    }
+
+    func sync(specs: [ChipSpec], theme: KeelTheme) {
+        guard isOverlayEnabled else {
+            if !bodiesById.isEmpty { removeAllBodies() }
+            return
+        }
+        guard specs != lastSpecs || theme != lastTheme else { return }
+
+        if specs.isEmpty {
+            if !bodiesById.isEmpty { removeAllBodies() }
+            isHidden = true
+            frame = .zero
+            overlayOrigin = .zero
+            lastSpecs = []
+            specsById = [:]
+            lastTheme = theme
+            return
+        }
+
+        var unionRect = specs[0].frame
+        for spec in specs.dropFirst() { unionRect = unionRect.union(spec.frame) }
+        let padded = unionRect.insetBy(dx: -16, dy: -16)
+        let nextOrigin = CGPoint(x: max(0, floor(padded.minX)), y: max(0, floor(padded.minY)))
+        let nextFrame = CGRect(
+            x: nextOrigin.x,
+            y: nextOrigin.y,
+            width: ceil(padded.maxX - nextOrigin.x),
+            height: ceil(padded.maxY - nextOrigin.y)
+        )
+        let originChanged = nextOrigin != overlayOrigin
+        overlayOrigin = nextOrigin
+
+        let themeChanged = theme != lastTheme
+        let wantedIds = Set(specs.map(\.id))
+        for (id, body) in bodiesById where !wantedIds.contains(id) {
+            body.removeFromSuperview()
+            bodiesById[id] = nil
+            specsById[id] = nil
+        }
+
+        for spec in specs {
+            let localFrame = spec.frame.offsetBy(dx: -overlayOrigin.x, dy: -overlayOrigin.y)
+            let body: KeelGlassBody
+            let isNew: Bool
+            if let existing = bodiesById[spec.id] {
+                body = existing
+                isNew = false
+            } else {
+                let created = KeelGlassBody(cornerRadius: nil, isInteractive: spec.isClickable, theme: theme)
+                let chipId = spec.id
+                created.frame = localFrame
+                created.onDraw = { [weak self] rect in self?.drawChip(id: chipId, in: rect) }
+                addSubview(created)
+                bodiesById[spec.id] = created
+                body = created
+                isNew = true
+            }
+
+            let oldSpec = specsById[spec.id]
+            specsById[spec.id] = spec
+
+            if isNew || originChanged || body.frame != localFrame {
+                body.frame = localFrame
+            }
+
+            if isNew || themeChanged || oldSpec != spec {
+                body.theme = theme
+                body.isInteractive = spec.isClickable
+                body.isUsable = true
+                if spec.isOnSelectedRow && !theme.isWindowInactive {
+                    body.tint = theme.glassRowBody
+                    body.plainFill = theme.glassRowBody
+                    body.tintsPlainFill = false
+                } else {
+                    body.tint = nil
+                    body.plainFill = nil
+                    body.tintsPlainFill = true
+                }
+                if isNew { body.layoutSubtreeIfNeeded() }
+                body.needsDisplay = true
+            }
+        }
+
+        if frame != nextFrame { frame = nextFrame }
+        if isHidden { isHidden = false }
+
+        lastSpecs = specs
+        lastTheme = theme
+    }
+
+    private func removeAllBodies() {
+        for body in bodiesById.values { body.removeFromSuperview() }
+        bodiesById.removeAll()
+        isHidden = true
+        frame = .zero
+        overlayOrigin = .zero
+    }
+
+    private func drawChip(id: String, in rect: CGRect) {
+        guard rect.width > 0, rect.height > 0, let spec = specsById[id] else { return }
+        let theme = lastTheme
+        let radius = rect.height * 0.5
+        if spec.isClickable, !theme.isWindowInactive, spec.isHovered || spec.isPressed {
+            let plain = bodiesById[id]?.isPlain == true
+            let glow = theme.glassPointerOverlay(isPressed: spec.isPressed, isPlain: plain)
+            KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
+        }
+        KeelTypography.drawSingleLine(
+            spec.text,
+            in: rect.insetBy(dx: 8, dy: 0),
+            font: Self.chipFont,
+            color: theme.glassInk,
+            alignment: .center
+        )
     }
 }

@@ -306,7 +306,7 @@ public final class KeelGlassBody: NSView, KeelThemeable {
         KeelDrawing.fillRoundedRect(rect, radius: radius, color: plainFill ?? theme.glassWell)
         if isUsable, tintsPlainFill, let tint { KeelDrawing.fillRoundedRect(rect, radius: radius, color: tint) }
         if let edge = theme.controlEdge {
-            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: isUsable ? edge : edge.faded(by: 0.6))
+            KeelDrawing.strokeRoundedRect(rect, radius: radius, color: isUsable ? edge : edge.faded(by: KeelTheme.disabledStrength))
         } else if !isUsable {
             KeelDrawing.strokeRoundedRect(rect, radius: radius, lineWidth: 0.5, color: theme.text.withAlphaComponent(0.1))
         }

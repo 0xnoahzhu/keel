@@ -250,18 +250,12 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         }
     }
 
-    private static func plainBarFill(for theme: KeelTheme) -> NSColor {
-        theme.dynamicColor(
-            dark: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1),
-            light: KeelTheme.srgb(0x00, 0x00, 0x00, alpha: 0.06)
-        )
-    }
-
     private func syncGlassBodies() {
         glassBar.theme = theme
         glassBar.isUsable = isEnabled
+        glassBar.tintsPlainFill = false
         glassBar.tint = isEnabled ? theme.choiceGround : nil
-        glassBar.plainFill = isEnabled ? Self.plainBarFill(for: theme) : theme.controlSubtleFill.faded(by: 0.6)
+        glassBar.plainFill = isEnabled ? theme.plainChoiceGround : theme.disabledGlassFill
         lens.theme = theme
         lens.isUsable = isEnabled
     }
@@ -821,8 +815,9 @@ public final class KeelTabBar: NSView, KeelThemeable {
             guard theme != oldValue else { return }
             reorderController?.theme = theme
             bar.theme = theme
+            bar.tintsPlainFill = false
             bar.tint = theme.choiceGround
-            bar.plainFill = Self.plainBarFill(for: theme)
+            bar.plainFill = theme.plainChoiceGround
             lens.theme = theme
             wordsView.needsDisplay = true
         }
@@ -869,7 +864,8 @@ public final class KeelTabBar: NSView, KeelThemeable {
         if let accessibilityLabel {
             setAccessibilityLabel(accessibilityLabel)
         }
-        bar.plainFill = Self.plainBarFill(for: theme)
+        bar.tintsPlainFill = false
+        bar.plainFill = theme.plainChoiceGround
         wordsView.onDraw = { [weak self] _ in self?.drawWords() }
         addSubview(bar)
         addSubview(lens)
@@ -929,13 +925,6 @@ public final class KeelTabBar: NSView, KeelThemeable {
             syncLens(glide: false)
             hasPlacedLens = true
         }
-    }
-
-    private static func plainBarFill(for theme: KeelTheme) -> NSColor {
-        theme.dynamicColor(
-            dark: KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.1),
-            light: KeelTheme.srgb(0x00, 0x00, 0x00, alpha: 0.06)
-        )
     }
 
     private func layoutParts() {
@@ -1455,7 +1444,7 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
         glassBody.theme = theme
         glassBody.isUsable = isEnabled
         glassBody.tint = nil
-        glassBody.plainFill = isEnabled ? nil : theme.controlSubtleFill.faded(by: 0.6)
+        glassBody.plainFill = isEnabled ? nil : theme.disabledGlassFill
     }
 
     private func redrawFace() {
@@ -1678,11 +1667,11 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
         guard !rect.isNull, rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
         if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
-            let glow = isPressed && glassBody.isPlain ? theme.glassPress : theme.glassGlow
+            let glow = theme.glassPointerOverlay(isPressed: isPressed, isPlain: glassBody.isPlain)
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
         }
 
-        let fg = isEnabled ? theme.glassInk : theme.faint.faded(by: 0.6)
+        let fg = isEnabled ? theme.glassInk : theme.disabledInk
         let pad = capsulePadding
         let textRect = CGRect(x: rect.minX + pad.left, y: rect.minY, width: max(0, rect.width - pad.left - pad.right), height: rect.height)
         KeelTypography.drawSingleLine(
@@ -1997,7 +1986,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         body.isFlat = glass == .tinted && theme.isWindowInactive
         if !isEnabled {
             body.tint = nil
-            body.plainFill = theme.controlSubtleFill.faded(by: 0.6)
+            body.plainFill = theme.disabledGlassFill
         } else {
             body.tint = glass == .tinted && !theme.isWindowInactive ? theme.tint : nil
             body.plainFill = glass == .tinted && theme.isWindowInactive ? theme.tint : nil
@@ -2019,17 +2008,14 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         guard !rect.isNull, rect.width > 0, rect.height > 0 else { return }
         let radius = rect.height * 0.5
         if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
-            let color: NSColor
-            if glass == .tinted {
-                color = isPressed ? theme.glassPressOnTint : theme.glassGlowOnTint
-            } else {
-                color = isPressed && glassBody?.isPlain == true ? theme.glassPress : theme.glassGlow
-            }
+            let color = glass == .tinted
+                ? theme.tintedGlassPointerOverlay(isPressed: isPressed)
+                : theme.glassPointerOverlay(isPressed: isPressed, isPlain: glassBody?.isPlain == true)
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: color)
         }
         let fg: NSColor
         if !isEnabled {
-            fg = theme.faint.faded(by: 0.6)
+            fg = theme.disabledInk
         } else if glass == .tinted {
             fg = theme.onTint
         } else {

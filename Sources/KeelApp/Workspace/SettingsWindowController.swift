@@ -985,7 +985,7 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
 
 /// Standard grouped rows card (`gbox` > `form-row`) rendering `segments`, `popUp`, `toggle`, `field`, `info`, `meter`, `button`, and `statement`.
 @MainActor
-private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, SettingsSectionCard {
+private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, KeelChoiceSurface, SettingsSectionCard {
     private(set) var rows: [SettingsRow]
     let viewModel: SettingsViewModel
     let onUserActivity: () -> Void
@@ -1001,8 +1001,9 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
                 theme = active
                 return
             }
+            let childTheme = theme.onChoiceSurface
             for entry in rowControls {
-                entry.primaryView?.applyKeelTheme(theme)
+                entry.primaryView?.applyKeelTheme(childTheme)
             }
             needsLayout = true
             needsDisplay = true
@@ -1034,7 +1035,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, S
     ) {
         self.rows = rows
         self.viewModel = viewModel
-        self.theme = theme
+        self.theme = theme.onChoiceSurface
         self.onUserActivity = onUserActivity
         self.onOpenPopUpMenu = onOpenPopUpMenu
         super.init(frame: .zero)

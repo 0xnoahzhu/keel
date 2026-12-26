@@ -470,11 +470,11 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
         let lensRadius = lensRect.height * 0.5
         let showingPressed = (isPressed && isHovered) || isShowingOpen
         if isEnabled, !theme.isWindowInactive, showingPressed, lensRect.width > 0, lensRect.height > 0 {
-            KeelDrawing.fillRoundedRect(lensRect, radius: lensRadius, color: activeLens.isPlain ? theme.glassPress : theme.glassGlow)
+            KeelDrawing.fillRoundedRect(lensRect, radius: lensRadius, color: theme.glassPointerOverlay(isPressed: true, isPlain: activeLens.isPlain))
         }
         if theme.increaseContrast, let edge = theme.controlEdge, lensRect.width > 1, lensRect.height > 1 {
             let insetRect = lensRect.insetBy(dx: 0.5, dy: 0.5)
-            KeelDrawing.strokeRoundedRect(insetRect, radius: max(1, lensRadius - 0.5), color: isEnabled ? edge : edge.faded(by: 0.42))
+            KeelDrawing.strokeRoundedRect(insetRect, radius: max(1, lensRadius - 0.5), color: isEnabled ? edge : edge.faded(by: KeelTheme.disabledStrength))
         }
         drawFace(in: rect)
         if window?.firstResponder === self, isEnabled {

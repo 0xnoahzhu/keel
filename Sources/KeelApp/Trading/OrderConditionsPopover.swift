@@ -562,8 +562,8 @@ private final class GoodTillDateFocusOverlay: NSView {
 
 @MainActor
 private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKeyboardFirst, KeelAccessibilityHitContainer {
-    private static let dayCornerRadius: CGFloat = 9
-    private static let lensInset: CGFloat = 2
+    private static let dayCornerRadius: CGFloat = KeelMetrics.dayCellCornerRadius
+    private static let lensInset: CGFloat = KeelMetrics.segmentLensInset(forCapsuleHeight: cellHeight)
 
     private struct DayVisualKey: Equatable {
         let weekday: String
@@ -726,14 +726,14 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         wordsOverlay.frame = bounds
-        focusOverlay.frame = bounds
+        focusOverlay.frame = bounds.insetBy(dx: -KeelMetrics.focusRingPad, dy: -KeelMetrics.focusRingPad)
         syncDayBodies()
     }
 
     override func layout() {
         super.layout()
         wordsOverlay.frame = bounds
-        focusOverlay.frame = bounds
+        focusOverlay.frame = bounds.insetBy(dx: -KeelMetrics.focusRingPad, dy: -KeelMetrics.focusRingPad)
         syncDayBodies()
     }
 
@@ -907,7 +907,7 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
             guard r.width > 0, r.height > 0, let key = dayVisualKeys[item.date] else { continue }
             let isPlain = dayBodies[item.date]?.isPlain == true
             if !key.theme.isWindowInactive, key.isHovered || key.isPressed {
-                let glow = (key.isPressed && isPlain) ? key.theme.glassPress : key.theme.glassHover
+                let glow = key.theme.glassPointerOverlay(isPressed: key.isPressed, isPlain: isPlain)
                 let pill = key.isSelected ? r.insetBy(dx: Self.lensInset, dy: Self.lensInset) : r
                 KeelDrawing.fillRoundedRect(pill, radius: key.isSelected ? Self.dayCornerRadius - Self.lensInset : Self.dayCornerRadius, color: glow)
             }
@@ -939,7 +939,8 @@ private final class GoodTillDateBodyView: KeelFlippedView, KeelThemeable, KeelKe
         guard showsRing, window?.firstResponder === self else { return }
         let rects = dayCellRects()
         guard rects.indices.contains(focusedIndex) else { return }
-        KeelDrawing.drawFocusRing(rects[focusedIndex], radius: Self.dayCornerRadius, color: theme.focusRing)
+        let shifted = rects[focusedIndex].offsetBy(dx: KeelMetrics.focusRingPad, dy: KeelMetrics.focusRingPad)
+        KeelDrawing.drawFocusRing(shifted, radius: Self.dayCornerRadius, color: theme.focusRing)
     }
 
     override func draw(_ dirtyRect: NSRect) {

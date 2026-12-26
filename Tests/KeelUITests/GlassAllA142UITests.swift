@@ -501,13 +501,16 @@ struct GlassAllA142UITests {
         host.layoutSubtreeIfNeeded()
 
         #expect(removableChip.usesGlass && glassBodies(in: removableChip).first?.isPlain == false)
-        // Chosen value chip takes full accent tint (`theme.tint`); reorder-focus chip stays neutral glass.
-        let chosenTint = try #require(glassBodies(in: removableChip).first?.tint)
-        #expect(chosenTint.looksLike(KeelTheme.default.tint), "selected value chip must use accent capsule tint")
+        // Chosen value chip uses an untinted glass capsule + inner neutral grey KeelGlassLens (A152/A145, never blue);
+        // reorder-focus chip hides the inner lens and stays neutral glass.
+        #expect(glassBodies(in: removableChip).first?.tint == nil, "selected value chip must use neutral grey lens, never blue tint")
+        let chipLens = try #require(removableChip.chosenLens)
+        #expect(!chipLens.isHidden && !chipLens.isPlain)
+        #expect(abs(chipLens.frame.minX - KeelMetrics.chipLensInset) < 0.5)
         removableChip.showsSelectionAsFocus = true
-        #expect(glassBodies(in: removableChip).first?.tint == nil, "reorder-focus chip must stay neutral glass when isSelected")
+        #expect(glassBodies(in: removableChip).first?.tint == nil && chipLens.isHidden, "reorder-focus chip must stay neutral glass without chosen lens")
         removableChip.showsSelectionAsFocus = false
-        #expect(glassBodies(in: removableChip).first?.tint?.looksLike(KeelTheme.default.tint) == true)
+        #expect(glassBodies(in: removableChip).first?.tint == nil && !chipLens.isHidden)
 
         #expect(clickableChip.usesGlass && glassBodies(in: clickableChip).first?.isPlain == false)
         #expect(!passiveChip.usesGlass && glassBodies(in: passiveChip).isEmpty)
