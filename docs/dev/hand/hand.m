@@ -737,8 +737,8 @@ static void keyStateChanged(NSView *v) {
 }
 /// The content of a window as the screen would show it, glass included: Core Animation draws its layers once more, into a picture of ours.
 /// `cacheDisplay` (drawn) asks the views to draw themselves, and glass is not drawn by any view: it leaves black fields.
-static NSBitmapImageRep *photographed(NSWindow *w, CGFloat scale) {
-    NSView *v = w.contentView;
+static NSBitmapImageRep *photographed(NSView *v, CGFloat scale) {
+    NSWindow *w = v.window;
     CALayer *layer = v.layer, *above = layer.superlayer;
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueue];
@@ -803,14 +803,54 @@ static NSBitmapImageRep *photographed(NSWindow *w, CGFloat scale) {
     CGColorSpaceRelease(space);
     return picture;
 }
-static void camera(NSString *name) {
+/// The three buttons of the system stand in the title bar, which lies beside the content in the frame of the window: no picture of the content
+/// has them. This one draws the layers of the title bar in the same way and lays them over the content, where the title bar really is.
+static NSBitmapImageRep *withTitlebar(NSBitmapImageRep *content, NSWindow *w, CGFloat scale) {
+    NSView *bar = [w standardWindowButton:NSWindowCloseButton];
+    while (bar && bar.superview != w.contentView.superview) bar = bar.superview;
+    NSBitmapImageRep *p = bar ? photographed(bar, scale) : nil;
+    if (!p) return content;
+    NSRect at = [bar convertRect:bar.bounds toView:nil];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef o = CGBitmapContextCreate(NULL, content.pixelsWide, content.pixelsHigh, 8, content.pixelsWide * 4, space,
+                                           kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst);
+    CGContextDrawImage(o, CGRectMake(0, 0, content.pixelsWide, content.pixelsHigh), content.CGImage);
+    CGContextDrawImage(o, CGRectMake(at.origin.x * scale, at.origin.y * scale, at.size.width * scale, at.size.height * scale), p.CGImage);
+    CGImageRef both = CGBitmapContextCreateImage(o);
+    NSBitmapImageRep *picture = [[NSBitmapImageRep alloc] initWithCGImage:both];
+    CGImageRelease(both);
+    CGContextRelease(o);
+    CGColorSpaceRelease(space);
+    return picture;
+}
+static void camera(NSString *name, BOOL frame) {
     if (showsPrivate()) return;
     int n = 0;
     for (NSWindow *w in windows()) {
-        NSBitmapImageRep *r = photographed(w, 2);
+        NSBitmapImageRep *r = photographed(w.contentView, 2);
+        if (r && frame) r = withTitlebar(r, w, 2);
         NSString *p = r ? save(r, [NSString stringWithFormat:@"%@%@", name, n ? [NSString stringWithFormat:@"-%d", n + 1] : @""]) : nil;
         say(@"  photograph %@ (two pixels are one point; %@)", p ?: @"NONE: no layer", NSStringFromClass(w.class));
         n++;
+    }
+}
+/// What AppKit itself says of the three buttons in the frame of each window, in points from the upper left corner of the window.
+static void lights(void) {
+    NSString *names[] = {@"close", @"minimize", @"zoom"};
+    for (NSWindow *w in windows()) {
+        say(@"  %@ \"%@\" %g x %g", NSStringFromClass(w.class), w.title, w.frame.size.width, w.frame.size.height);
+        for (int i = 0; i < 3; i++) {
+            NSButton *b = [w standardWindowButton:(NSWindowButton)i];
+            if (!b) {
+                say(@"    %@: none", names[i]);
+                continue;
+            }
+            CGFloat a = 1;
+            for (NSView *v = b; v; v = v.superview) a *= v.alphaValue;
+            NSRect f = [b convertRect:b.bounds toView:nil];
+            say(@"    %@: %gx%g at %g,%g, hidden %d (or an ancestor %d), alpha %g, enabled %d, in %@", names[i], f.size.width, f.size.height, f.origin.x,
+                w.frame.size.height - NSMaxY(f), b.hidden, b.hiddenOrHasHiddenAncestor, a, b.enabled, NSStringFromClass(b.superview.class));
+        }
     }
 }
 static void shot(NSString *name) {
@@ -1027,7 +1067,11 @@ static void run(NSString *line) {
         say(@"  now %.0f x %.0f (smallest %.0f x %.0f)", w.frame.size.width, w.frame.size.height, w.minSize.width,
             w.minSize.height);
     } else if ([c isEqualToString:@"camera"])
-        camera(r.length ? r : @"camera");
+        camera(r.length ? r : @"camera", NO);
+    else if ([c isEqualToString:@"frame"])
+        camera(r.length ? r : @"frame", YES);
+    else if ([c isEqualToString:@"lights"])
+        lights();
     else if ([c isEqualToString:@"shot"])
         shot(r.length ? r : @"shot");
     else if ([c isEqualToString:@"zoom"]) {
