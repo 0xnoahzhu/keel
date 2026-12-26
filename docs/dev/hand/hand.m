@@ -133,6 +133,13 @@ static void n_nothing(id s, SEL c) {}
 static void n_nothing1(id s, SEL c, BOOL b) {}
 static id n_key(id s, SEL c) { return front(); }
 static BOOL n_iskey(id s, SEL c) { return s == front(); }
+/// The window in front has the look of one; every other window answers as AppKit has it, so that a panel that speaks for its parent is heard.
+static IMP o_look[5];
+static BOOL n_look0(id s, SEL c) { return s == front() || (o_look[0] && ((BOOL (*)(id, SEL))o_look[0])(s, c)); }
+static BOOL n_look1(id s, SEL c) { return s == front() || (o_look[1] && ((BOOL (*)(id, SEL))o_look[1])(s, c)); }
+static BOOL n_look2(id s, SEL c) { return s == front() || (o_look[2] && ((BOOL (*)(id, SEL))o_look[2])(s, c)); }
+static BOOL n_look3(id s, SEL c) { return s == front() || (o_look[3] && ((BOOL (*)(id, SEL))o_look[3])(s, c)); }
+static BOOL n_look4(id s, SEL c) { return s == front() || (o_look[4] && ((BOOL (*)(id, SEL))o_look[4])(s, c)); }
 static BOOL n_seen(id s, SEL c) { return [s isVisible]; }
 static NSUInteger n_occlusion(id s, SEL c) { return [(NSWindow *)s isVisible] ? NSWindowOcclusionStateVisible : 0; }
 static BOOL n_menu(NSMenu *s, SEL c, id item, NSPoint p, NSView *v) {
@@ -1118,9 +1125,9 @@ __attribute__((constructor)) static void start(void) {
         for (NSString *name in @[ @"_reallyIsVisible", @"_isEffectivelyVisible" ])
             put(NSWindow.class, NSSelectorFromString(name), (IMP)n_seen, &x);
         // Glass and coloured buttons look at these: without them the system draws every window as one that lies behind another app.
-        for (NSString *name in
-             @[ @"_hasActiveAppearance", @"_hasKeyAppearance", @"_hasMainAppearance", @"hasKeyAppearance", @"hasMainAppearance" ])
-            put(NSWindow.class, NSSelectorFromString(name), (IMP)n_iskey, &x);
+        IMP looks[] = {(IMP)n_look0, (IMP)n_look1, (IMP)n_look2, (IMP)n_look3, (IMP)n_look4};
+        NSArray<NSString *> *names = @[ @"_hasActiveAppearance", @"_hasKeyAppearance", @"_hasMainAppearance", @"hasKeyAppearance", @"hasMainAppearance" ];
+        for (int i = 0; i < 5; i++) put(NSWindow.class, NSSelectorFromString(names[i]), looks[i], &o_look[i]);
         put(NSWindow.class, @selector(orderWindow:relativeTo:), (IMP)n_order, &o_order);
         put(NSWindow.class, @selector(makeKeyWindow), (IMP)n_makekey, &o_makekey);
         put(NSView.class, @selector(acceptsFirstMouse:), (IMP)n_first, &x);
