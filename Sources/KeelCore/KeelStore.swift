@@ -610,6 +610,8 @@ public final class KeelStore {
     internal var writtenCells: [String: WrittenCells] = [:]
     /// Tests and snapshots with an answering broker read what `start()` asked for as soon as it returns.
     internal var waitsForFirstAnswers: Bool = false
+    /// Test hook run in `takeOverConnection()` right before calling `broker.eventFeed()`.
+    internal var beforeListeningHook: (@MainActor () async -> Void)?
     private let useIsolatedSampleDayFolder: Bool
     private var eventStreamTask: Task<Void, Never>?
     private var replayPlaybackTask: Task<Void, Never>?
@@ -858,6 +860,7 @@ public final class KeelStore {
         let place = firstConnectionDesk.place
         let isAtItsPlace = isAwaitingFirstConnection && !(place.map { $0.symbol == navigation.activeSymbol && $0.selection == selection } ?? false)
         // Listened to from here on: what the broker said before it was connected is not a lost connection.
+        if let beforeListeningHook { await beforeListeningHook() }
         let feed = broker.eventFeed()
         let stream = feed.events
         hasReadBrokerEvents = feed.isRead
@@ -995,11 +998,14 @@ public final class KeelStore {
     /// first page, with what the reset keeps.
     private func beginAgainAfterReset() async {
         await layoutWrite?.value
+        let priorLines = market.captureActiveSubscriptions()
         let lastEvent = eventStreamTask
         isStarted = false
         await shutdown()
         // An event that was being read when the broker was disconnected must not come back in.
         await lastEvent?.value
+        // Release the old MarketHub's refcounts while disconnected so the broker opens no stale lines after reset (`A177`).
+        await market.releaseCapturedSubscriptions(priorLines)
 
         connectionState = .disconnected
         lastDisconnectedAt = clock.now

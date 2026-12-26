@@ -34,6 +34,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **An exercise says when Keel has no price of the stock:** the review then asks for a tick instead of saying nothing, an old or delayed price is called that, and Confirm looks at the state of that very moment before it sends (`A180`).
 - **`Reduce…` of a stock turns a kept draft and changes nothing else in it;** `Buy Again…` and `Sell Again…` of a fill take the quantity of that fill, and Command-Z brings the replaced draft back (`A174`), also after the order window was closed (`A181`).
 - **The replay row gives way in order, and a narrow option chain shows two expiries:** the speeds never leave, the chain cuts neither bid nor ask, and a quote works out no strike that is not on the screen (`A159`).
+- **The first price is not lost:** what the broker says before Keel listens, a price, an order book or a refused line, is kept and told once more to the new listener, without another question to IB Gateway (`A177`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
 Being built: `A146`, `A157`, `A165`, `A171`, `A172`, `A175` to `A179` and `A183`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.

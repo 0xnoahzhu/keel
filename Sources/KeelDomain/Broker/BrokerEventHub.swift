@@ -339,6 +339,13 @@ public final class BrokerEventHub: Sendable {
 
         /// Merges optional fields from an older waiting event into a newer event of the same key so partial PnL ticks never drop fields.
         private static func mergingOptionalFields(older: BrokerEvent?, into newer: BrokerEvent) -> BrokerEvent {
+            if case .quoteUpdated(_, let newQuote) = newer {
+                guard newQuote.awaitsPrices else { return newer }
+                if case .quoteUpdated(let contractId, let oldQuote)? = older, newQuote.leavesPrice(of: oldQuote) {
+                    return .quoteUpdated(contractId: contractId, quote: oldQuote)
+                }
+                return newer
+            }
             switch (older, newer) {
             case (.accountPnLUpdated(_, let oldPnL)?, .accountPnLUpdated(let accountId, let newPnL)):
                 let merged = LiveAccountPnLUpdate(
@@ -416,6 +423,26 @@ public final class BrokerEventHub: Sendable {
                 liveCount -= gone.count
             }
             turnsByKey[key] = turns
+        }
+
+        mutating func deliver(_ event: BrokerEvent) -> (CheckedContinuation<BrokerEvent?, Never>, BrokerEvent?)? {
+            guard !isTerminated else { return nil }
+            enqueue(event)
+            guard let waiter = waitingConsumer, let next = popNext() else { return nil }
+            waitingConsumer = nil
+            deliveredCount += 1
+            return (waiter, next)
+        }
+
+        mutating func deliver(_ events: [BrokerEvent]) -> (CheckedContinuation<BrokerEvent?, Never>, BrokerEvent?)? {
+            guard !isTerminated else { return nil }
+            for event in events {
+                enqueue(event)
+            }
+            guard let waiter = waitingConsumer, let next = popNext() else { return nil }
+            waitingConsumer = nil
+            deliveredCount += 1
+            return (waiter, next)
         }
 
         mutating func enqueue(_ event: BrokerEvent) {
@@ -536,8 +563,139 @@ public final class BrokerEventHub: Sendable {
         }
     }
 
+    private struct MarketLineKey: Hashable, Sendable {
+        let contractId: String
+        let line: MarketLineKind
+    }
+
+    private struct LineRefusal: Hashable, Sendable {
+        let code: Int
+        let message: String
+    }
+
+    /// Newest word on every open market-data line of the current connection, replayed atomically to new listeners (`A177`).
+    private struct OpenMarketLines: Sendable {
+        var quotes: [String: Quote] = [:]
+        var greeks: [String: (contract: Contract, greeks: OptionGreeks)] = [:]
+        var books: [String: OrderBookSnapshot] = [:]
+        var closedLines: Set<MarketLineKey> = []
+        var refusals: [MarketLineKey: LineRefusal] = [:]
+
+        var isEmpty: Bool {
+            quotes.isEmpty && greeks.isEmpty && books.isEmpty && closedLines.isEmpty && refusals.isEmpty
+        }
+
+        var count: Int {
+            quotes.count + greeks.count + books.count + closedLines.count + refusals.count
+        }
+
+        mutating func clearAll() {
+            quotes.removeAll(keepingCapacity: false)
+            greeks.removeAll(keepingCapacity: false)
+            books.removeAll(keepingCapacity: false)
+            closedLines.removeAll(keepingCapacity: false)
+            refusals.removeAll(keepingCapacity: false)
+        }
+
+        mutating func forget(_ line: MarketLineKind, contractId: String) {
+            let key = MarketLineKey(contractId: contractId, line: line)
+            closedLines.remove(key)
+            refusals.removeValue(forKey: key)
+            switch line {
+            case .quote:
+                quotes.removeValue(forKey: contractId)
+                greeks.removeValue(forKey: contractId)
+            case .book:
+                books.removeValue(forKey: contractId)
+            case .trades:
+                break
+            }
+        }
+
+        mutating func forgetGreeks(contractId: String) {
+            greeks.removeValue(forKey: contractId)
+        }
+
+        mutating func clearRefusal(_ line: MarketLineKind, contractId: String) {
+            guard !refusals.isEmpty else { return }
+            refusals.removeValue(forKey: MarketLineKey(contractId: contractId, line: line))
+        }
+
+        mutating func applyQuote(contractId: String, quote: Quote) {
+            if quote.awaitsPrices, quote.leavesPrice(of: quotes[contractId]) {
+                return
+            }
+            quotes[contractId] = quote
+        }
+
+        mutating func apply(_ event: BrokerEvent) {
+            switch event {
+            case .quoteUpdated(let contractId, let quote):
+                applyQuote(contractId: contractId, quote: quote)
+            case .optionGreeksUpdated(let contract, let value):
+                greeks[contract.id] = (contract, value)
+            case .depthUpdated(let contractId, let book):
+                if book.bids.isEmpty && book.asks.isEmpty && !book.isFullDepthSubscribed && book.limitation == nil && book.note == nil {
+                    books.removeValue(forKey: contractId)
+                } else {
+                    books[contractId] = book
+                    if !book.bids.isEmpty || !book.asks.isEmpty {
+                        clearRefusal(.book, contractId: contractId)
+                    }
+                }
+            case .marketLineChanged(let contractId, let line, let hasLine):
+                let key = MarketLineKey(contractId: contractId, line: line)
+                if hasLine {
+                    closedLines.remove(key)
+                } else {
+                    closedLines.insert(key)
+                }
+            case .marketLineRefused(let contractId, let line, let code, let message):
+                let key = MarketLineKey(contractId: contractId, line: line)
+                if let message {
+                    refusals[key] = LineRefusal(code: code, message: message)
+                } else {
+                    refusals.removeValue(forKey: key)
+                }
+            default:
+                break
+            }
+        }
+
+        var initialEvents: [BrokerEvent] {
+            guard !isEmpty else { return [] }
+            var out: [BrokerEvent] = []
+            out.reserveCapacity(count)
+            for contractId in quotes.keys.sorted() {
+                if let quote = quotes[contractId] {
+                    out.append(.quoteUpdated(contractId: contractId, quote: quote))
+                }
+            }
+            for contractId in greeks.keys.sorted() {
+                if let entry = greeks[contractId] {
+                    out.append(.optionGreeksUpdated(contract: entry.contract, greeks: entry.greeks))
+                }
+            }
+            for contractId in books.keys.sorted() {
+                if let book = books[contractId] {
+                    out.append(.depthUpdated(contractId: contractId, book: book))
+                }
+            }
+            for key in closedLines.sorted(by: { ($0.contractId, $0.line.rawValue) < ($1.contractId, $1.line.rawValue) }) {
+                out.append(.marketLineChanged(contractId: key.contractId, line: key.line, hasLine: false))
+            }
+            for key in refusals.keys.sorted(by: { ($0.contractId, $0.line.rawValue) < ($1.contractId, $1.line.rawValue) }) {
+                if let refusal = refusals[key] {
+                    out.append(.marketLineRefused(contractId: key.contractId, line: key.line, code: refusal.code, message: refusal.message))
+                }
+            }
+            return out
+        }
+    }
+
     private struct HubState: Sendable {
         var snapshot: BrokerStateSnapshot
+        var openLines: OpenMarketLines = OpenMarketLines()
         var subscribers: [UUID: SubscriberQueue] = [:]
         var isHubFinished: Bool = false
     }
@@ -587,14 +745,47 @@ public final class BrokerEventHub: Sendable {
     /// Replaces the hub's cached `BrokerStateSnapshot` without emitting events to existing subscribers.
     public func setState(_ snapshot: BrokerStateSnapshot) {
         state.withLock { hubState in
+            let previousAccount = hubState.snapshot.accountId
             hubState.snapshot = snapshot
+            let currentAccount = hubState.snapshot.accountId
+            if !snapshot.connection.isConnected
+                || (previousAccount != nil && currentAccount != nil && currentAccount != previousAccount) {
+                hubState.openLines.clearAll()
+            }
         }
     }
 
     /// Mutates the hub's cached `BrokerStateSnapshot` in place without emitting events to existing subscribers.
     public func modifyState(_ transform: (inout BrokerStateSnapshot) -> Void) {
         state.withLock { hubState in
+            let previousAccount = hubState.snapshot.accountId
             transform(&hubState.snapshot)
+            let currentAccount = hubState.snapshot.accountId
+            if !hubState.snapshot.connection.isConnected
+                || (previousAccount != nil && currentAccount != nil && currentAccount != previousAccount) {
+                hubState.openLines.clearAll()
+            }
+        }
+    }
+
+    /// Removes remembered market-line state when a line is given up so closed lines are neither replayed nor retained (`A177`).
+    public func forgetMarketLine(_ line: MarketLineKind, contractId: String) {
+        state.withLock { hubState in
+            hubState.openLines.forget(line, contractId: contractId)
+        }
+    }
+
+    /// Removes remembered option Greeks for a contract whose quote line was reopened without Greeks yet (`A177`).
+    public func forgetMarketLineGreeks(contractId: String) {
+        state.withLock { hubState in
+            hubState.openLines.forgetGreeks(contractId: contractId)
+        }
+    }
+
+    /// Removes all remembered market-line state (for example on reset or explicit teardown, `A177`).
+    public func forgetAllMarketLines() {
+        state.withLock { hubState in
+            hubState.openLines.clearAll()
         }
     }
 
@@ -637,6 +828,11 @@ public final class BrokerEventHub: Sendable {
             for initial in hubState.snapshot.initialEvents {
                 queue.enqueue(initial)
             }
+            if hubState.snapshot.connection.isConnected {
+                for initial in hubState.openLines.initialEvents {
+                    queue.enqueue(initial)
+                }
+            }
             if hubState.isHubFinished {
                 queue.isTerminated = true
             }
@@ -657,37 +853,89 @@ public final class BrokerEventHub: Sendable {
 
     // MARK: - Publishing & Termination
 
+    private static func recordEvent(_ event: BrokerEvent, into hubState: inout HubState) {
+        switch event {
+        case .quoteUpdated(let contractId, let quote):
+            if hubState.snapshot.connection.isConnected {
+                hubState.openLines.applyQuote(contractId: contractId, quote: quote)
+            }
+        case .optionGreeksUpdated:
+            hubState.snapshot.apply(event)
+            if hubState.snapshot.connection.isConnected {
+                hubState.openLines.apply(event)
+            }
+        case .depthUpdated, .marketLineChanged, .marketLineRefused:
+            if hubState.snapshot.connection.isConnected {
+                hubState.openLines.apply(event)
+            }
+        case .tradePrint(let contractId, _):
+            if hubState.snapshot.connection.isConnected {
+                hubState.openLines.clearRefusal(.trades, contractId: contractId)
+            }
+        default:
+            let previousAccount = hubState.snapshot.accountId
+            hubState.snapshot.apply(event)
+            let currentAccount = hubState.snapshot.accountId
+            if !hubState.snapshot.connection.isConnected
+                || (previousAccount != nil && currentAccount != nil && currentAccount != previousAccount) {
+                if !hubState.openLines.isEmpty { hubState.openLines.clearAll() }
+            }
+        }
+    }
+
     /// Publishes a single `BrokerEvent`, folding it into the cached state snapshot and delivering/coalescing to all subscribers.
     public func publish(_ event: BrokerEvent) {
-        publish([event])
+        log.event(event, now: clock.now)
+
+        let resumptions: (first: (CheckedContinuation<BrokerEvent?, Never>, BrokerEvent?)?, extra: [(CheckedContinuation<BrokerEvent?, Never>, BrokerEvent?)]) = state.withLock { hubState in
+            guard !hubState.isHubFinished else { return (nil, []) }
+            Self.recordEvent(event, into: &hubState)
+            guard !hubState.subscribers.isEmpty else { return (nil, []) }
+
+            var first: (CheckedContinuation<BrokerEvent?, Never>, BrokerEvent?)? = nil
+            var extra: [(CheckedContinuation<BrokerEvent?, Never>, BrokerEvent?)] = []
+            for idx in hubState.subscribers.indices {
+                if let resumption = hubState.subscribers.values[idx].deliver(event) {
+                    if first == nil {
+                        first = resumption
+                    } else {
+                        extra.append(resumption)
+                    }
+                }
+            }
+            return (first, extra)
+        }
+
+        if let (continuation, next) = resumptions.first {
+            continuation.resume(returning: next)
+        }
+        for (continuation, next) in resumptions.extra {
+            continuation.resume(returning: next)
+        }
     }
 
     /// Publishes an ordered batch of `BrokerEvent`s atomically under one lock acquisition.
     public func publish(_ events: [BrokerEvent]) {
         guard !events.isEmpty else { return }
+        if events.count == 1 {
+            publish(events[0])
+            return
+        }
         // Here every event still stands by itself: behind this place quotes that nobody has read yet are put together.
         for event in events { log.event(event, now: clock.now) }
 
         let resumptions: [(CheckedContinuation<BrokerEvent?, Never>, BrokerEvent?)] = state.withLock { hubState in
             guard !hubState.isHubFinished else { return [] }
             for event in events {
-                hubState.snapshot.apply(event)
+                Self.recordEvent(event, into: &hubState)
             }
             guard !hubState.subscribers.isEmpty else { return [] }
 
             var ready: [(CheckedContinuation<BrokerEvent?, Never>, BrokerEvent?)] = []
-            let subscriberIds = Array(hubState.subscribers.keys)
-            for id in subscriberIds {
-                guard var sub = hubState.subscribers[id], !sub.isTerminated else { continue }
-                for event in events {
-                    sub.enqueue(event)
+            for idx in hubState.subscribers.indices {
+                if let resumption = hubState.subscribers.values[idx].deliver(events) {
+                    ready.append(resumption)
                 }
-                if let waiter = sub.waitingConsumer, let next = sub.popNext() {
-                    sub.waitingConsumer = nil
-                    sub.deliveredCount += 1
-                    ready.append((waiter, next))
-                }
-                hubState.subscribers[id] = sub
             }
             return ready
         }
@@ -744,6 +992,11 @@ public final class BrokerEventHub: Sendable {
     /// Internal backing-array slot count for verifying bounded memory compaction in `BrokerEventHubTests`.
     internal func allocatedSlotCount(for subscriberId: UUID) -> Int {
         state.withLock { $0.subscribers[subscriberId]?.slots.count ?? 0 }
+    }
+
+    /// Number of remembered open market-line entries across quotes, Greeks, books, closed flags, and refusals (`A177`).
+    internal var rememberedMarketLineCount: Int {
+        state.withLock { $0.openLines.count }
     }
 
     // MARK: - Private Async Demand & Unsubscribe Plumbing

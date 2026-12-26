@@ -313,12 +313,7 @@ public actor IBBroker: KeelBroker {
 
     public nonisolated func events() -> AsyncStream<BrokerEvent> { hub.subscribe() }
 
-    public nonisolated func eventFeed() -> BrokerEventFeed {
-        let feed = hub.feed()
-        // A price that came before this reader listened is not lost: an index sends none after its close (`PRF-loose-5`).
-        Task { [weak self] in await self?.tellQuotesAgain() }
-        return feed
-    }
+    public nonisolated func eventFeed() -> BrokerEventFeed { hub.feed() }
 
     public func connectionState() async -> BrokerConnectionState { connection }
 
@@ -511,6 +506,17 @@ public actor IBBroker: KeelBroker {
             lostAnswers = []
             // IBKR can still refuse those of the other accounts of this login. Another login has numbers of its own.
             exercises = exercises.filter { named.contains($0.value.request.accountId) }
+            if let former, isAnother, !named.contains(former) {
+                for id in quoteLines.keys {
+                    quoteLines[id]?.published = nil
+                    quoteLines[id]?.before = nil
+                    quoteLines[id]?.isCurrent = false
+                    quoteLines[id]?.greeks = nil
+                    quoteLines[id]?.refusal = nil
+                    quoteLines[id]?.snapshot = IBLiveQuoteSnapshot()
+                }
+                hub.forgetAllMarketLines()
+            }
             (doubts, changeDoubts) = ([:], [:])
             (fills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [], [:], nil, [])
         }

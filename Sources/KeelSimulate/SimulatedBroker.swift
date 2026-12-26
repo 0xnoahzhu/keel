@@ -526,6 +526,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         catchUpAutomaticClockIfDue()
         guard !contracts.isEmpty else { return }
         let promoted = subscriptions.unsubscribeQuotes(contracts)
+        for contract in contracts where subscriptions.quoteReaderCount(for: contract) == 0 {
+            eventHub.forgetMarketLine(.quote, contractId: contract.id)
+        }
         let now = currentSimulationTimestamp(forTick: currentTick)
         emitBudgetSnapshot(asOf: now)
         publishInitialQuotes(for: promoted, at: now)
@@ -539,6 +542,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         catchUpAutomaticClockIfDue()
         guard !contracts.isEmpty else { return }
         let promoted = subscriptions.unsubscribeQuotes(contracts, for: role)
+        for contract in contracts where subscriptions.quoteReaderCount(for: contract) == 0 {
+            eventHub.forgetMarketLine(.quote, contractId: contract.id)
+        }
         let now = currentSimulationTimestamp(forTick: currentTick)
         emitBudgetSnapshot(asOf: now)
         publishInitialQuotes(for: promoted, at: now)
@@ -570,7 +576,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
 
     public func subscribeDepth(_ contract: Contract, rows: Int) async {
         catchUpAutomaticClockIfDue()
+        let beforeIds = Set(subscriptions.depthSubscriptions.map(\.contract.id))
         let sub = subscriptions.subscribeDepth(contract, rows: rows)
+        let afterIds = Set(subscriptions.depthSubscriptions.map(\.contract.id))
+        for evictedId in beforeIds.subtracting(afterIds) {
+            eventHub.forgetMarketLine(.book, contractId: evictedId)
+        }
         let now = currentSimulationTimestamp(forTick: currentTick)
         emitBudgetSnapshot(asOf: now)
 
@@ -588,12 +599,20 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     public func unsubscribeDepth(_ contract: Contract) async {
         catchUpAutomaticClockIfDue()
         subscriptions.unsubscribeDepth(contract)
+        if !subscriptions.depthSubscriptions.contains(where: { $0.contract.id == contract.id }) {
+            eventHub.forgetMarketLine(.book, contractId: contract.id)
+        }
         emitBudgetSnapshot(asOf: currentSimulationTimestamp(forTick: currentTick))
     }
 
     public func subscribeTimeAndSales(_ contract: Contract) async {
         catchUpAutomaticClockIfDue()
+        let beforeIds = Set(subscriptions.timeAndSalesContracts.map(\.id))
         let added = subscriptions.subscribeTimeAndSales(contract)
+        let afterIds = Set(subscriptions.timeAndSalesContracts.map(\.id))
+        for evictedId in beforeIds.subtracting(afterIds) {
+            eventHub.forgetMarketLine(.trades, contractId: evictedId)
+        }
         let now = currentSimulationTimestamp(forTick: currentTick)
         emitBudgetSnapshot(asOf: now)
 
@@ -617,6 +636,9 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
     public func unsubscribeTimeAndSales(_ contract: Contract) async {
         catchUpAutomaticClockIfDue()
         subscriptions.unsubscribeTimeAndSales(contract)
+        if !subscriptions.timeAndSalesContracts.contains(where: { $0.id == contract.id }) {
+            eventHub.forgetMarketLine(.trades, contractId: contract.id)
+        }
         emitBudgetSnapshot(asOf: currentSimulationTimestamp(forTick: currentTick))
     }
 
@@ -2277,6 +2299,7 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         lastEvaluatedMinuteET = resetWall.minuteOfDay
 
         subscriptions.reset()
+        eventHub.forgetAllMarketLines()
         priceOverrides.removeAll()
         delayedNoticeEmittedSymbols.removeAll()
 
@@ -2589,6 +2612,12 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
             if contract.kind == .option, let greeks = quote.greeks {
                 events.append(.optionGreeksUpdated(contract: contract, greeks: greeks))
             }
+        }
+        for contract in subscriptions.deferredAlertContracts {
+            if let quote = resolveQuote(for: contract, atTick: tick) {
+                events.append(.quoteUpdated(contractId: contract.id, quote: quote.standing))
+            }
+            events.append(.marketLineChanged(contractId: contract.id, line: .quote, hasLine: false))
         }
         for book in subscriptions.depthSubscriptions {
             events.append(.depthUpdated(

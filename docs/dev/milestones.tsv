@@ -207,3 +207,4 @@ A170	feat(app): open the preview of the chosen row of the bell with Space	ui
 A166	fix(app): let a button of a row act on letting go, and only on the row it was pressed in	ui
 A180	fix(core): let an exercise without a price of the stock ask for a tick	logic
 A181	fix(app): keep the way back to a draft that Add Stop in the preview replaces	ui
+A177	fix(app): keep the prices that come before Keel listens	ui

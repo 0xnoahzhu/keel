@@ -80,9 +80,30 @@ extension IBBroker {
         var hasLine = true
         var bids: [DepthLevel] = []
         var asks: [DepthLevel] = []
+        /// Per side, whether an insert at 0 has been seen since the last subscribe, renew, or reset (`A177`).
+        var bidsBegun = false
+        var asksBegun = false
+        /// Set when an incoming delta proves the initial book was missed or has a true gap; cleared on reset/resubscribe (`A177`).
+        var lostBeginning = false
+        var hasPublishedRows = false
         var limitation: OrderBookLimitation?
         var note: String?
         var readers = 1
+
+        mutating func resetBook() {
+            bids = []
+            asks = []
+            bidsBegun = false
+            asksBegun = false
+            lostBeginning = false
+            hasPublishedRows = false
+        }
+    }
+
+    enum DepthApplyOutcome: Equatable {
+        case updated
+        case ignored
+        case lostBeginning(side: String, place: Int, count: Int)
     }
 
     struct TapeLine {
@@ -282,7 +303,10 @@ extension IBBroker {
             await widenQuote(id)
         }
         guard let target = quoteLines[id]?.target else {
-            if quoteLines[id]?.isWanted == false { quoteLines[id] = nil }
+            if quoteLines[id]?.isWanted == false {
+                quoteLines[id] = nil
+                hub.forgetMarketLine(.quote, contractId: id)
+            }
             return
         }
         for role in IBQuoteConsumerRole.allCases {
@@ -291,9 +315,17 @@ extension IBBroker {
             // Out of the list first: a reader that comes from now on finds a new line.
             if now.held.count == 1 {
                 clearTarget(of: id)
-                if !now.isWanted { quoteLines[id] = nil }
+                if !now.isWanted {
+                    quoteLines[id] = nil
+                    hub.forgetMarketLine(.quote, contractId: id)
+                }
             }
             try? await client.unsubscribeMarketData(target: target, role: role)
+        }
+        if let remaining = quoteLines[id], remaining.held.isEmpty, !remaining.isWanted {
+            clearTarget(of: id)
+            quoteLines[id] = nil
+            hub.forgetMarketLine(.quote, contractId: id)
         }
     }
 
@@ -417,12 +449,6 @@ extension IBBroker {
         }
     }
 
-    func tellQuotesAgain() {
-        for (id, line) in quoteLines {
-            if let quote = line.published { hub.publish(.quoteUpdated(contractId: id, quote: quote)) }
-        }
-    }
-
     func publishQuote(_ id: String) {
         guard let line = quoteLines[id] else { return }
         let price = if let before = line.before {
@@ -468,6 +494,7 @@ extension IBBroker {
                 if hasLine {
                     quoteLines[id]?.snapshot = IBLiveQuoteSnapshot()
                     quoteLines[id]?.greeks = nil
+                    hub.forgetMarketLineGreeks(contractId: id)
                     quoteLines[id]?.hasBidOrAsk = false
                     // What was asked for over the line before, and has not come again, counts no more.
                     quoteLines[id]?.forgetFigures()
@@ -478,9 +505,9 @@ extension IBBroker {
             if !hasLine { tellNoLine(101, "No market data line is left for \(target.symbol).") }
         case .depth(let target):
             guard let (id, line) = depthLines.first(where: { $0.value.target?.key == target.key }) else { return }
-            depthLines[id]?.bids = []
-            depthLines[id]?.asks = []
+            depthLines[id]?.resetBook()
             depthLines[id]?.hasLine = hasLine
+            hub.forgetMarketLine(.book, contractId: id)
             guard line.hasLine != hasLine else { return }
             depthLines[id]?.note = hasLine ? nil : "IBKR allows \(budget.depthLinesLimit) order books at a time."
             hub.publish(.marketLineChanged(contractId: id, line: .book, hasLine: hasLine))
@@ -508,8 +535,7 @@ extension IBBroker {
             guard let id = depthLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
             depthLines[id]?.isHeld = false
             depthLines[id]?.target = nil
-            depthLines[id]?.bids = []
-            depthLines[id]?.asks = []
+            depthLines[id]?.resetBook()
             depthLines[id]?.note = error.message
             publishBook(id)
             noteRefusedBook(error)
@@ -766,7 +792,7 @@ extension IBBroker {
         let id = contract.id
         if depthLines[id] != nil {
             depthLines[id]?.readers += 1
-            publishBook(id)
+            if depthLines[id]?.lostBeginning != true { publishBook(id) }
         } else {
             depthLines[id] = DepthLine(contract: contract, rows: max(1, rows))
             if contract.kind == .index {
@@ -788,6 +814,7 @@ extension IBBroker {
         guard let line = depthLines[id] else { return }
         guard line.readers > 0 else {
             depthLines[id] = nil
+            hub.forgetMarketLine(.book, contractId: id)
             if line.isHeld, let target = line.target { try? await client.unsubscribeMarketDepth(target: target) }
             return
         }
@@ -796,6 +823,7 @@ extension IBBroker {
         let target = IBSubscriptionTarget(wireContract: IBContractMapper.wire(known), contractId: known.id)
         depthLines[id]?.target = target
         depthLines[id]?.note = nil
+        depthLines[id]?.resetBook()
         depthLines[id]?.isHeld = true
         if (try? await client.subscribeMarketDepth(target: target, numRows: Int32(clamping: line.rows))) == nil {
             depthLines[id]?.isHeld = false
@@ -807,14 +835,44 @@ extension IBBroker {
         guard let id = depthLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
         switch event {
         case .marketDepth(let row):
-            Self.apply(row.row, to: &depthLines[id])
-            if let venue = row.row.marketMaker { noteDepth(from: venue) }
+            let hadRows = depthLines[id]?.hasPublishedRows == true
+            switch Self.apply(row.row, to: &depthLines[id]) {
+            case .ignored:
+                return
+            case .lostBeginning(let side, let place, let count):
+                if let line = depthLines[id] {
+                    log.write(.line, "book-gap", [
+                        "symbol": line.contract.symbol,
+                        "side": side,
+                        "place": place,
+                        "count": count
+                    ])
+                }
+                hub.forgetMarketLine(.book, contractId: id)
+                if hadRows, let line = depthLines[id] {
+                    depthLines[id]?.hasPublishedRows = false
+                    hub.publish(.depthUpdated(contractId: id, book: OrderBookSnapshot(
+                        symbol: line.contract.symbol, bids: [], asks: [], isFullDepthSubscribed: false, limitation: nil, note: nil
+                    )))
+                }
+                return
+            case .updated:
+                if let venue = row.row.marketMaker { noteDepth(from: venue) }
+                let hasRows = !(depthLines[id]?.bids.isEmpty == true && depthLines[id]?.asks.isEmpty == true)
+                depthLines[id]?.hasPublishedRows = hasRows
+            }
         case .errorMessage(let message):
             let error = IBErrorClassifier.classify(message)
             // 316 and 317: the book is stopped or starts anew, and what is in it counts no more.
             if error.code == 316 || error.code == 317 {
-                depthLines[id]?.bids = []
-                depthLines[id]?.asks = []
+                depthLines[id]?.resetBook()
+                hub.forgetMarketLine(.book, contractId: id)
+                if let line = depthLines[id] {
+                    hub.publish(.depthUpdated(contractId: id, book: OrderBookSnapshot(
+                        symbol: line.contract.symbol, bids: [], asks: [], isFullDepthSubscribed: false, limitation: nil, note: nil
+                    )))
+                }
+                return
             } else {
                 // What becomes of the line itself comes as `lineChanged` or `lineRefused`.
                 tellLineError(error)
@@ -825,28 +883,62 @@ extension IBBroker {
         publishBook(id)
     }
 
-    static func apply(_ row: IBMarketDepthRow, to line: inout DepthLine?) {
-        guard var changed = line, let operation = row.operationKind, let side = row.sideKind else { return }
+    /// Applies one incremental depth delta per side (`A177`).
+    ///
+    /// - Negative places, places at/above `rows` on a begun side, and deletes at `count` on a begun side are passed over.
+    /// - Updates, deletes, or inserts above `0` on a side that has not begun, or any place `> count` below `rows` on a begun side,
+    ///   prove rows are missing: clears the book and returns `.lostBeginning` once until reset or resubscribed.
+    @discardableResult
+    static func apply(_ row: IBMarketDepthRow, to line: inout DepthLine?) -> DepthApplyOutcome {
+        guard var changed = line, let operation = row.operationKind, let side = row.sideKind else { return .ignored }
+        guard !changed.lostBeginning else { return .ignored }
         let place = Int(row.position)
+        guard place >= 0 else { return .ignored }
+        let begun = side == .bid ? changed.bidsBegun : changed.asksBegun
         var levels = side == .bid ? changed.bids : changed.asks
-        switch operation {
-        case .insert, .update:
+        let count = levels.count
+        let limit = changed.rows
+
+        func failBeginning() -> DepthApplyOutcome {
+            changed.resetBook()
+            changed.lostBeginning = true
+            line = changed
+            return .lostBeginning(side: side == .bid ? "bid" : "ask", place: place, count: count)
+        }
+
+        if !begun {
+            guard operation == .insert, place == 0 else { return failBeginning() }
+            if side == .bid { changed.bidsBegun = true } else { changed.asksBegun = true }
             let level = DepthLevel(price: row.price, size: IBOrderMapper.whole(row.size) ?? 0, marketMaker: row.marketMaker ?? "")
-            if operation == .update {
-                // A row that is not there cannot change: the book it belongs to has been put away.
-                guard levels.indices.contains(place) else { return }
-                levels[place] = level
-            } else if place <= levels.count {
-                levels.insert(level, at: max(0, place))
-            } else {
+            levels.insert(level, at: 0)
+            if levels.count > limit { levels.removeLast(levels.count - limit) }
+            if side == .bid { changed.bids = levels } else { changed.asks = levels }
+            line = changed
+            return .updated
+        }
+
+        if place >= limit { return .ignored }
+        if place > count { return failBeginning() }
+
+        switch operation {
+        case .insert:
+            let level = DepthLevel(price: row.price, size: IBOrderMapper.whole(row.size) ?? 0, marketMaker: row.marketMaker ?? "")
+            levels.insert(level, at: place)
+            if levels.count > limit { levels.removeLast(levels.count - limit) }
+        case .update:
+            let level = DepthLevel(price: row.price, size: IBOrderMapper.whole(row.size) ?? 0, marketMaker: row.marketMaker ?? "")
+            if place == count {
                 levels.append(level)
+            } else {
+                levels[place] = level
             }
-            if levels.count > changed.rows { levels.removeLast(levels.count - changed.rows) }
         case .delete:
-            if levels.indices.contains(place) { levels.remove(at: place) }
+            if place == count { return .ignored }
+            levels.remove(at: place)
         }
         if side == .bid { changed.bids = levels } else { changed.asks = levels }
         line = changed
+        return .updated
     }
 
     /// IB names the exchanges whose depth the account does not get, and those that give no more than their best price (`2152`).
@@ -856,7 +948,7 @@ extension IBBroker {
         let top = topOnly == 0 ? nil : "Best bid and ask only: \(topOnly) more."
         let words = [missing, top].compactMap(\.self)
         depthLines[id]?.note = words.isEmpty ? nil : words.joined(separator: " ")
-        publishBook(id)
+        if depthLines[id]?.lostBeginning != true { publishBook(id) }
     }
 
     private func publishBook(_ id: String) {
@@ -895,6 +987,7 @@ extension IBBroker {
         guard let line = tapeLines[id] else { return }
         guard line.readers > 0 else {
             tapeLines[id] = nil
+            hub.forgetMarketLine(.trades, contractId: id)
             if line.isHeld, let target = line.target { try? await client.unsubscribeTickByTick(target: target) }
             return
         }
@@ -981,6 +1074,7 @@ extension IBBroker {
                 depthLines[id]?.target = nil
                 depthLines[id]?.isHeld = false
                 depthLines[id]?.hasLine = true
+                depthLines[id]?.resetBook()
             }
             for id in tapeLines.keys {
                 tapeLines[id]?.target = nil
@@ -1009,8 +1103,8 @@ extension IBBroker {
     func renewBooks() async {
         for (id, line) in depthLines where line.isHeld && line.hasLine {
             guard let target = line.target else { continue }
-            depthLines[id]?.bids = []
-            depthLines[id]?.asks = []
+            depthLines[id]?.resetBook()
+            hub.forgetMarketLine(.book, contractId: id)
             try? await client.renewMarketDepth(target: target)
         }
     }
@@ -1036,8 +1130,8 @@ extension IBBroker {
     /// A lost line leaves an order book that nothing keeps up to date.
     func clearBooks() {
         for id in depthLines.keys {
-            depthLines[id]?.bids = []
-            depthLines[id]?.asks = []
+            depthLines[id]?.resetBook()
+            hub.forgetMarketLine(.book, contractId: id)
         }
     }
 }

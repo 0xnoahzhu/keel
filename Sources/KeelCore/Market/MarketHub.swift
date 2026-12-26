@@ -361,6 +361,43 @@ public final class MarketHub {
         }
     }
 
+    /// Snapshot of currently held broker line subscriptions, used across Reset Keel so the broker drops old refcounts (`A177`).
+    struct ActiveBrokerSubscriptions {
+        let quotes: [(contract: Contract, role: MarketQuoteRole)]
+        let books: [Contract]
+        let trades: [Contract]
+        let liveBars: [MarketBarSeriesKey]
+    }
+
+    func captureActiveSubscriptions() -> ActiveBrokerSubscriptions {
+        let quotes = quoteSlotsByContractId.values.compactMap { slot in
+            slot.subscribedRole.map { (slot.contract, $0) }
+        }
+        let books = bookSlotsByContractId.values.filter(\.isSubscribedOnWire).map(\.contract)
+        let trades = tradesSlotsByContractId.values.filter(\.isSubscribedOnWire).map(\.contract)
+        let liveBars = barLeasesByKey.values.filter(\.isLiveSubscribed).map(\.key)
+        return ActiveBrokerSubscriptions(quotes: quotes, books: books, trades: trades, liveBars: liveBars)
+    }
+
+    func releaseCapturedSubscriptions(_ captured: ActiveBrokerSubscriptions) async {
+        for (contract, role) in captured.quotes {
+            if let ext = broker as? any MarketExtendedBroker {
+                await ext.unsubscribeQuotes([contract], forRole: role)
+            } else {
+                await broker.unsubscribeQuotes([contract], for: role.readerRole)
+            }
+        }
+        for contract in captured.books {
+            await broker.unsubscribeDepth(contract)
+        }
+        for contract in captured.trades {
+            await broker.unsubscribeTimeAndSales(contract)
+        }
+        for key in captured.liveBars {
+            await broker.stopLiveBars(contract: key.contract, interval: key.interval, extendedHours: key.extendedHours)
+        }
+    }
+
     /// Cancels all active tasks, grace timers, and event listeners, clearing wire-subscription state cleanly.
     public func stop() async {
         await keepFacts()
@@ -487,6 +524,14 @@ public final class MarketHub {
 
         case .depthUpdated(let contractId, let snapshot):
             let hasRows = !snapshot.bids.isEmpty || !snapshot.asks.isEmpty
+            // A book that lost its beginning or was reset carries no rows and no limitation/note: treat as no data (`A177`).
+            if !hasRows && !snapshot.isFullDepthSubscribed && snapshot.limitation == nil && snapshot.note == nil {
+                if !isWithoutLine(.book, contractId) {
+                    booksByContractId[contractId] = .waiting
+                    notifyChanged()
+                }
+                return
+            }
             let effectiveSnapshot = applyNotice2152IfNeeded(to: snapshot)
             if var slot = bookSlotsByContractId[contractId] {
                 if hasRows {
@@ -654,7 +699,11 @@ public final class MarketHub {
     /// IBKR gives no price or no trades of an instrument, for a reason in its words: it stands where the numbers would.
     private func lineRefused(_ line: MarketLineKind, contractId: String, code: Int, message: String?) {
         // 200: Keel has a sentence of its own for it, in both languages.
-        let contract = line == .trades ? tradesSlotsByContractId[contractId]?.contract : quoteSlotsByContractId[contractId]?.contract
+        let contract: Contract? = switch line {
+        case .quote: quoteSlotsByContractId[contractId]?.contract
+        case .book: bookSlotsByContractId[contractId]?.contract
+        case .trades: tradesSlotsByContractId[contractId]?.contract
+        }
         let error = message.map { message in
             contract.flatMap { code == 200 ? BrokerError.unknownSymbol($0.displayLabel) : nil } ?? .gatewayError(code: code, message: message)
         }
@@ -664,6 +713,9 @@ public final class MarketHub {
         case .book:
             guard let slot = bookSlotsByContractId[contractId], slot.isSubscribedOnWire else { return }
             bookSlotsByContractId[contractId]?.isRefused = error != nil
+            if let error, booksByContractId[contractId]?.isReady != true {
+                booksByContractId[contractId] = .refused(error)
+            }
             guard error != nil else { return }
             if slot.pendingUnsubscribeOnFirstRows {
                 giveBackPendingBook(slot.contract)
