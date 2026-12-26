@@ -13,14 +13,20 @@ import Testing
 struct OrderWindowAndPaletteTests {
 
     private func settleReviewTasks(clock: TestClock, controller: OrderWindowSheetController, advanceMs: Int = 700) async {
-        for _ in 0..<5 {
+        for _ in 0..<20 {
             await Task.yield()
         }
-        if advanceMs > 0 {
-            clock.advance(by: .milliseconds(advanceMs))
-        }
-        for _ in 0..<5 {
-            await Task.yield()
+        controller.reloadFromStore()
+        if let session = controller.currentReviewSession, advanceMs > 0 {
+            let start = session.review.arming.elapsedSeconds
+            let goal = min(ReviewArmingState.requiredArmingDelaySeconds, start + Double(advanceMs) / 1000.0)
+            for _ in 0..<5 where session.review.arming.elapsedSeconds + 1e-6 < goal {
+                session.noteDrawn(version: session.contentVersion, isVisible: true)
+                for _ in 0..<5 { await Task.yield() }
+                clock.advance(by: .milliseconds(advanceMs))
+                for _ in 0..<20 { await Task.yield() }
+                controller.reloadFromStore()
+            }
         }
         controller.reloadFromStore()
     }
@@ -233,8 +239,9 @@ struct OrderWindowAndPaletteTests {
         _ = await sheet.handleOrderWindowKey(KeyInputEvent(key: .return))
         #expect(store.isOrderReviewOpen)
 
-        // At 700 ms (> 600 ms), W1 is still unticked so Confirm stays disabled:
-        await settleReviewTasks(clock: clock, controller: sheet, advanceMs: 500)
+        // Headless `createLiveWindow: false` has no drawn window, so Safeguard B restarts 0.6 s on Return;
+        // after 650 ms (> 600 ms), W1 is still unticked so Confirm stays disabled:
+        await settleReviewTasks(clock: clock, controller: sheet, advanceMs: 650)
         #expect(!sheet.isConfirmButtonEnabled)
         let mustTickWarnings = try #require(sheet.currentReviewSession?.review.warnings.filter(\.mustTick))
         #expect(!mustTickWarnings.isEmpty)
@@ -246,7 +253,7 @@ struct OrderWindowAndPaletteTests {
         #expect(sheet.isConfirmButtonEnabled)
 
         // Confirm submits the order and closes the Order Window:
-        await store.confirmReview()
+        await store.confirmReview(shown: store.openedReview()?.shownIdentity)
         await store.flushBrokerEvents()
         winCtrl.syncFromStore()
         #expect(!store.isOrderReviewOpen)

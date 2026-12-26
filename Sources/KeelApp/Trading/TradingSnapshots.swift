@@ -181,6 +181,9 @@ public enum TradingSnapshots {
         clock: TestClock,
         controller: OrderWindowSheetController
     ) async {
+        if let session = controller.currentReviewSession {
+            session.noteDrawn(version: session.contentVersion, isVisible: true)
+        }
         for _ in 0..<4 {
             await Task.yield()
         }

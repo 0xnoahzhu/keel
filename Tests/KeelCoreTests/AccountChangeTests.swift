@@ -423,7 +423,7 @@ struct AccountChangeTests {
             let session = try #require(store.openedReview())
             await Fixture.arm(session, clock)
             try await broker(store).meetNextOrder(with: .answerLost(arrives: true))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             await store.flushBrokerEvents()
             #expect(!store.trading.unanswered.isEmpty)
             await store.changeAccount(to: Self.live)

@@ -933,6 +933,82 @@ public struct OrderReviewViewModel: Sendable, Hashable {
 
     // MARK: - Actions
 
+    /// Whether `after` differs from `before` only in the live-price figures of price-following warning lines (`A188`).
+    static func hasOnlyPriceTextChange(
+        kind: OrderReviewKind,
+        from before: [OrderReviewWarningRow],
+        to after: [OrderReviewWarningRow]
+    ) -> Bool {
+        guard before.count == after.count else { return false }
+        for (old, new) in zip(before, after) {
+            if old == new { continue }
+            guard old.id == new.id,
+                  old.mustTick == new.mustTick,
+                  old.isTicked == new.isTicked,
+                  old.isBlocking == new.isBlocking else { return false }
+            switch kind {
+            case .exercise:
+                guard exerciseLinesWithPrices.contains(old.id) else { return false }
+            case .close:
+                guard staysTickedWhilePricesMove(old.id) else { return false }
+            case .place, .modify, .combo:
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Everything in the review that alters what is sent or what the user reads (`A188`).
+    struct ContentFingerprint: Equatable, Sendable {
+        let kind: OrderReviewKind
+        let title: String
+        let sentence: String
+        let submission: OrderReviewSubmission?
+        let contractsText: String?
+        let contractsProblem: String?
+        let warnings: [OrderReviewWarningRow]
+        let preview: OrderReviewPreviewSection
+        let hours: OrderReviewHoursSection?
+        let changes: [OrderChangeRow]
+        let legs: [OrderReviewLeg]
+        let impactCells: [TicketImpactCell]
+        let tradingBlockedReason: String?
+        let problems: [String]
+        let previewPhase: ReviewArmingState.PreviewPhase
+        let isSending: Bool
+        let isAnswerUnknown: Bool
+        let canAskAgain: Bool
+        let canReviewAgain: Bool
+        let isExercisePriceUnsteady: Bool
+        let confirmTitle: String
+    }
+
+    var contentFingerprint: ContentFingerprint {
+        ContentFingerprint(
+            kind: kind,
+            title: title,
+            sentence: sentence,
+            submission: submission,
+            contractsText: contractsText,
+            contractsProblem: contractsProblem,
+            warnings: warnings,
+            preview: preview,
+            hours: hours,
+            changes: changes,
+            legs: legs,
+            impactCells: impactCells,
+            tradingBlockedReason: arming.tradingBlockedReason,
+            problems: arming.problems,
+            previewPhase: arming.previewPhase,
+            isSending: arming.isSending,
+            isAnswerUnknown: isAnswerUnknown,
+            canAskAgain: canAskAgain,
+            canReviewAgain: canReviewAgain,
+            isExercisePriceUnsteady: isExercisePriceUnsteady,
+            confirmTitle: footer.confirmTitle
+        )
+    }
+
     /// Moves the arming clock.
     public mutating func advanceTime(by seconds: Double) {
         arming.advanceTime(by: seconds)
@@ -940,6 +1016,12 @@ public struct OrderReviewViewModel: Sendable, Hashable {
             waitingForExercisePriceChange = false
             isExercisePriceUnsteady = false
         }
+    }
+
+    /// Resets the 0.6 s arming delay so Confirm waits anew after a mismatched review is redrawn (`A188`).
+    mutating func resetArmingDelay() {
+        guard !arming.isSending else { return }
+        arming.elapsedSeconds = 0
     }
 
     public mutating func toggleWarning(_ id: String) {
@@ -991,7 +1073,7 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         return submission
     }
 
-    private var submission: OrderReviewSubmission? {
+    var submission: OrderReviewSubmission? {
         switch kind {
         case .exercise:
             return exercise.map { exercise in
@@ -1062,11 +1144,11 @@ public struct OrderReviewViewModel: Sendable, Hashable {
         case ignored, confirm, cancel
     }
 
-    /// Return confirms, but only an armed review; Esc cancels and loses nothing.
+    /// Return confirms, but only an armed review and never a key repeat; Esc cancels and loses nothing.
     public func handleKey(_ event: KeyInputEvent) -> KeyOutcome {
         guard event.modifiers.isEmpty else { return .ignored }
         switch event.key {
-        case .return: return arming.isArmed ? .confirm : .ignored
+        case .return: return !event.isRepeat && arming.isArmed ? .confirm : .ignored
         case .escape: return arming.isSending && !canBeLeft ? .ignored : .cancel
         default: return .ignored
         }

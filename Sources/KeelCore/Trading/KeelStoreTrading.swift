@@ -26,6 +26,10 @@ public struct TradingWorkspace: Sendable {
     /// The review on screen, and the sheet it stands in.
     public internal(set) var review: OrderReviewSession?
     var reviewSheet: SheetOverlay?
+    /// True while `start(_:showing:)` is presenting a new review so `refreshReview()` does not re-enter synchronously (`A188`).
+    var isPresentingReview = false
+    /// Test seam switching off Safeguard A (skipping the window notification on review open) to verify Safeguard B alone (`A188`).
+    var skipsOpeningReviewNotifyForTests = false
     /// The store tells the review and the change of a working order about everything that happens.
     var observer: UUID?
     /// The trade date on which the user asked for no more alerts before a cancel.
@@ -480,8 +484,10 @@ extension KeelStore {
             return nil
         }
         if !ticket.patch.isEmpty, ticket.reviewDisabledReason == nil {
-            showReview(argument: Self.changePrefix + id)
-            start(.order(in: ticket, workingOrders: liveOpenOrders, clientId: order.clientId))
+            start(
+                .order(in: ticket, workingOrders: liveOpenOrders, clientId: order.clientId),
+                showing: .standalone(argument: Self.changePrefix + id)
+            )
         } else {
             closeOrderWindowParkingDraft()
             openSheet(Self.orderWindowSheetId, argument: Self.changePrefix + id)
@@ -640,13 +646,11 @@ extension KeelStore {
     public func openReview(of ticket: OrderTicketViewModel) -> Bool {
         let act = LoggedAct(log, "open-review"); defer { act.end() }
         guard passesGate(for: ticket.draft.contract), ticket.reviewDisabledReason == nil else { return act.no("passesGate(for: ticket.draft.contract), ticket.reviewDisabledReason == nil") }
-        if ticket.isModifying {
-            keepChange(of: ticket)
-            setOrderDraft(activeOrderDraft, isReviewOpen: true)
-        } else {
-            setOrderDraft(ticket.draft, isReviewOpen: true)
-        }
-        start(.order(in: ticket, workingOrders: liveOpenOrders, clientId: gatewayInfo?.clientId ?? 0))
+        if ticket.isModifying { keepChange(of: ticket) }
+        start(
+            .order(in: ticket, workingOrders: liveOpenOrders, clientId: gatewayInfo?.clientId ?? 0),
+            showing: .orderWindow(draft: ticket.isModifying ? activeOrderDraft : ticket.draft)
+        )
         return true
     }
 
@@ -671,8 +675,7 @@ extension KeelStore {
             environment: environment, workingOrders: liveOpenOrders, clientId: gatewayInfo?.clientId ?? 0
         ) {
         case .success(let review):
-            showReview(argument: position.contract.id)
-            start(review)
+            start(review, showing: .standalone(argument: position.contract.id))
         case .failure(let refusal):
             Task { [weak self] in await self?.postTradingNote(refusal.text, in: Self.orderNotes, kind: .warning) }
         }
@@ -711,8 +714,7 @@ extension KeelStore {
         let act = LoggedAct(log, "open-combo-review"); defer { act.end() }
         guard passesGate(for: subject.draft.contract),
               let environment = orderTicketEnvironment(for: subject.draft.contract) else { return act.no("passesGate(for: subject.draft.contract), let environment = orderTicketEnvironment(for: ...") }
-        showReview(argument: nil)
-        start(.combination(subject, environment: environment))
+        start(.combination(subject, environment: environment), showing: .standalone(argument: nil))
         await loadFacts(for: subject.draft.contract)
         return true
     }
@@ -727,17 +729,24 @@ extension KeelStore {
         guard let environment = reviewEnvironment(for: contract) else { return nil }
         switch OrderReviewViewModel.exercise(action, quantity: quantity, environment: environment, workingOrders: liveOpenOrders) {
         case .success(let review):
-            showReview(argument: nil)
-            start(review)
+            start(review, showing: .standalone(argument: nil))
             return nil
         case .failure(let refusal):
             return refusal
         }
     }
 
+    private enum ReviewPresentation {
+        case standalone(argument: String?)
+        case orderWindow(draft: OrderDraft?)
+        case alreadyPresented
+    }
+
     @discardableResult
-    private func start(_ review: OrderReviewViewModel) -> OrderReviewSession {
-        endReview()
+    private func start(
+        _ review: OrderReviewViewModel,
+        showing presentation: ReviewPresentation = .alreadyPresented
+    ) -> OrderReviewSession {
         // The review sends in the account it was opened in, or not at all.
         let account = review.accountNumber
         let session = OrderReviewSession(review: review, clock: clock, actions: OrderReviewSession.Actions(
@@ -807,15 +816,29 @@ extension KeelStore {
                 }
             }
         ))
-        trading.review = session
-        trading.reviewSheet = overlays.sheet
-        let shown = shownQuote(of: review.environment.contract, at: clock.now)
-        orderThreads.reviewOpened(
-            review, changes: review.kind == .modify ? idOfOrderInChange : nil, quote: shown?.quote, quoteAge: shown?.age
-        )
-        logState(why: "a review opened")
-        watchTrading()
-        session.start()
+        let install: (SheetOverlay?) -> Void = { sheet in
+            self.endReview()
+            self.trading.review = session
+            self.trading.reviewSheet = sheet
+            let shown = self.shownQuote(of: review.environment.contract, at: self.clock.now)
+            self.orderThreads.reviewOpened(
+                review, changes: review.kind == .modify ? self.idOfOrderInChange : nil, quote: shown?.quote, quoteAge: shown?.age
+            )
+            self.logState(why: "a review opened")
+            self.watchTrading()
+            session.start()
+        }
+        let wasPresenting = trading.isPresentingReview
+        trading.isPresentingReview = true
+        defer { trading.isPresentingReview = wasPresenting }
+        switch presentation {
+        case .standalone(let argument):
+            showReview(argument: argument) { sheet in install(sheet) }
+        case .orderWindow(let draft):
+            setOrderDraft(draft, isReviewOpen: true) { sheet in install(sheet) }
+        case .alreadyPresented:
+            install(overlays.sheet)
+        }
         return session
     }
 
@@ -836,7 +859,7 @@ extension KeelStore {
     /// closed in another way, by Esc or by a replay, the review ends with it. An order on its way to IBKR is seen through
     /// by `confirmReview`.
     private func refreshReview() {
-        guard let session = trading.review, session.outcome == nil else { return }
+        guard !trading.isPresentingReview, let session = trading.review, session.outcome == nil else { return }
         guard isReviewOnScreen else {
             if !session.review.arming.isSending { endReview() }
             return
@@ -857,6 +880,7 @@ extension KeelStore {
         trading.failedClose = nil
         trading.arrivedBesideReview = []
         if let session { orderThreads.reviewClosed(why: session.outcome == nil ? "left" : "sent") }
+        session?.onChange = nil
         session?.cancel()
     }
 
@@ -906,29 +930,56 @@ extension KeelStore {
         }
     }
 
-    /// Sends the reviewed order. Once IBKR has it the sheet closes and a note repeats the order; a refusal stays in the
-    /// sheet, or becomes a note when the sheet was left meanwhile.
-    public func confirmReview() async {
+    /// Sends the reviewed order only when `shown` matches the open review session and content version (`A188`).
+    /// Once IBKR has it the sheet closes and a note repeats the order; a refusal stays in the sheet, or becomes a note when left.
+    public func confirmReview(shown: ShownReview?) async {
         guard let session = trading.review, let sheet = trading.reviewSheet else {
             log.write(.do, "confirm-review", ["result": "refused", "why": "no review is open"])
             return
         }
+        guard let shown, shown == session.shownIdentity else {
+            let sameSession = shown?.sessionId == session.id
+            log.write(.do, "confirm-review", [
+                "result": "refused",
+                "why": shown == nil ? "review not drawn" : (sameSession ? "shown review version differs" : "shown review differs"),
+                "kind": session.review.kind.rawValue
+            ])
+            if !sameSession { session.restartArming() }
+            tradingDidChange()
+            return
+        }
+        // Snapshot what the user had before them when pressing Confirm (`A188` item 16).
+        let beforeKind = session.review.kind
+        let beforeSubmission = session.review.submission
+        let beforeWarnings = session.review.warnings
+        let beforeRegime = session.review.exerciseStockPriceRegime
+
         // Another order of this contract may have left since the last look.
         if trading.onTheirWay[session.review.environment.contract.id] != nil { refreshReview() }
-        // For an exercise, judge by the store's state of this very moment; if a line changed or re-arming started, send nothing (`A180`).
+        // For an exercise, judge by the store's state of this very moment (`A180`).
         if session.review.kind == .exercise, session.outcome == nil, !session.review.arming.isSending {
-            let warningsBefore = session.review.warnings
             refreshReview()
-            if !session.review.arming.isArmed || session.review.warnings.map(\.id) != warningsBefore.map(\.id) {
-                log.write(.do, "confirm-review", [
-                    "result": "refused",
-                    "why": session.review.footer.statusText.nilWhenEmpty ?? "exercise warnings changed"
-                ])
-                return
-            }
         }
-        if holdsBackClosing(session) {
-            log.write(.do, "confirm-review", ["result": "refused", "why": "the market has left the limit of the closing order"])
+        let closingHeldBack = holdsBackClosing(session)
+
+        // Last check before sending (`A188` item 16): nothing material may have changed between the check and `session.confirm()`.
+        let afterKind = session.review.kind
+        let afterSubmission = session.review.submission
+        let afterWarnings = session.review.warnings
+        let sameKind = afterKind == beforeKind
+        let sameSubmission = afterSubmission == beforeSubmission
+        let sameRegime = afterKind != .exercise || session.review.exerciseStockPriceRegime == beforeRegime
+        let onlyPriceText = OrderReviewViewModel.hasOnlyPriceTextChange(
+            kind: afterKind, from: beforeWarnings, to: afterWarnings
+        )
+        if closingHeldBack || !sameKind || !sameSubmission || !sameRegime || !onlyPriceText {
+            log.write(.do, "confirm-review", [
+                "result": "refused",
+                "why": closingHeldBack ? "the market has left the limit of the closing order" : "review changed before sending",
+                "kind": afterKind.rawValue
+            ])
+            session.restartArming()
+            tradingDidChange()
             return
         }
         let canSend = session.outcome == nil && session.review.footer.isConfirmEnabled

@@ -96,7 +96,7 @@ struct FractionsInTheAppTests {
             let said = session.review.warnings.filter { $0.text == text }
             #expect(said.count == 1 && said.allSatisfy { !$0.mustTick && !$0.isBlocking }, "\(session.review.warnings.map(\.text))")
             await TradingStoreFixture.arm(session, clock)
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             let broker = try #require(store.broker as? SimulatedBroker)
             for _ in 0..<40 where store.livePositions.first(where: { $0.id == "NVDA" })?.quantity.wholeShares != 0 {
                 await broker.stepTick()

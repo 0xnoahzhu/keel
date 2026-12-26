@@ -9,6 +9,17 @@ public enum OrderReviewOutcome: Sendable, Hashable {
     case cancelled
 }
 
+/// Identifies one review session and the version of its content that the window has drawn (`A188`).
+public struct ShownReview: Sendable, Hashable {
+    public let sessionId: UUID
+    public let contentVersion: UInt64
+
+    public init(sessionId: UUID, contentVersion: UInt64) {
+        self.sessionId = sessionId
+        self.contentVersion = contentVersion
+    }
+}
+
 /// Runs one review sheet: asks for the preview, counts the 0.6 seconds on the clock, sends the confirmed order.
 ///
 /// The store hands in how to ask and how to send, both behind its trade gate. An answer that comes after a fix or after
@@ -29,8 +40,11 @@ public final class OrderReviewSession {
     }
 
     /// An answer that was lost belongs to the review that sent it (A106).
-    let id = UUID()
+    public let id = UUID()
     public private(set) var review: OrderReviewViewModel
+    /// Grows with every change that alters what is sent or what the person reads (`A188`).
+    public private(set) var contentVersion: UInt64 = 1
+    public var shownIdentity: ShownReview { ShownReview(sessionId: id, contentVersion: contentVersion) }
     public private(set) var outcome: OrderReviewOutcome?
     /// Called after every change of `review`, and when the review ended.
     public var onChange: (@MainActor () -> Void)?
@@ -44,50 +58,130 @@ public final class OrderReviewSession {
     private let clock: any KeelClock
     private let actions: Actions
     private var round = 0
-    private var tasks: [Task<Void, Never>] = []
+    private var previewTask: Task<Void, Never>?
+    private var armingTask: Task<Void, Never>?
+    private var armingStartedAt: Date?
+    private var hasDrawnCurrentArming = false
+    private var isShownVisible = false
+    private var lastFingerprint: OrderReviewViewModel.ContentFingerprint
 
     public init(review: OrderReviewViewModel, clock: any KeelClock, actions: Actions) {
         self.review = review
         self.clock = clock
         self.actions = actions
+        self.lastFingerprint = review.contentFingerprint
     }
 
-    /// Opens the sheet: asks IBKR and starts the arming delay.
+    /// Opens the sheet: asks IBKR immediately; the 0.6 s arming delay waits until the window has drawn this review while visible (`A188`).
     public func start() {
         stopTasks()
         guard outcome == nil else { return }
         round += 1
         let current = round
-        let clock = clock
-        tasks.append(Task { [weak self] in
-            guard (try? await clock.sleep(for: ReviewArmingState.requiredArmingDuration)) != nil else { return }
-            self?.update(in: current) { $0.advanceTime(by: ReviewArmingState.requiredArmingDelaySeconds) }
-        })
+        hasDrawnCurrentArming = false
+        noteIfContentChanged()
         guard let request = review.previewRequest else {
             onChange?()
             return
         }
         let ask = actions.preview
-        tasks.append(Task { [weak self] in
+        previewTask = Task { [weak self] in
             do {
                 let preview = try await ask(request)
                 self?.update(in: current) { $0.receive(preview: preview) }
             } catch {
                 self?.update(in: current) { $0.receive(previewFailure: error) }
             }
-        })
+        }
         onChange?()
+    }
+
+    /// Notes that the window has really drawn `version` of this review; starts or pauses the 0.6 s arming delay on the store's clock.
+    public func noteDrawn(version: UInt64, isVisible: Bool) {
+        guard outcome == nil else { return }
+        if isVisible && version == contentVersion { hasDrawnCurrentArming = true }
+        setVisibility(isVisible)
+    }
+
+    /// Updates whether the drawn review is currently visible (not hidden, miniaturized, or covered by the lock).
+    /// While not visible, no arming time passes on the store's clock (`A188`).
+    public func setVisibility(_ visible: Bool) {
+        guard outcome == nil else { return }
+        if !visible {
+            isShownVisible = false
+            if let started = armingStartedAt {
+                let elapsed = max(0, clock.now.timeIntervalSince(started))
+                armingStartedAt = nil
+                armingTask?.cancel()
+                armingTask = nil
+                if elapsed > 0, !review.arming.hasWaitedArmingDelay {
+                    let capped = min(elapsed, max(0, ReviewArmingState.requiredArmingDelaySeconds - review.arming.elapsedSeconds))
+                    if capped > 0 { review.advanceTime(by: capped) }
+                }
+            } else {
+                armingTask?.cancel()
+                armingTask = nil
+            }
+            return
+        }
+        isShownVisible = true
+        guard hasDrawnCurrentArming, !review.arming.hasWaitedArmingDelay, armingTask == nil else { return }
+        let current = round
+        let clock = clock
+        let remaining = max(0, ReviewArmingState.requiredArmingDelaySeconds - review.arming.elapsedSeconds)
+        let duration: Duration = review.arming.elapsedSeconds == 0
+            ? ReviewArmingState.requiredArmingDuration
+            : .milliseconds(max(1, Int64((remaining * 1_000).rounded())))
+        armingStartedAt = clock.now
+        armingTask = Task { [weak self] in
+            guard (try? await clock.sleep(for: duration)) != nil else { return }
+            self?.finishArmingWait(in: current)
+        }
+    }
+
+    /// Restarts the 0.6 s arming delay from zero (used when Confirm was attempted against an older review).
+    func restartArming() {
+        guard outcome == nil, !review.arming.isSending else { return }
+        armingTask?.cancel()
+        armingTask = nil
+        armingStartedAt = nil
+        hasDrawnCurrentArming = false
+        review.resetArmingDelay()
+        noteIfContentChanged()
+        onChange?()
+    }
+
+    private func finishArmingWait(in answeredRound: Int) {
+        guard answeredRound == round, outcome == nil, isShownVisible, let started = armingStartedAt else { return }
+        let elapsed = max(0, clock.now.timeIntervalSince(started))
+        armingStartedAt = nil
+        armingTask = nil
+        let needed = max(0, ReviewArmingState.requiredArmingDelaySeconds - review.arming.elapsedSeconds)
+        let delta = elapsed + 1e-6 >= needed ? max(elapsed, needed) : elapsed
+        update(in: answeredRound) { $0.advanceTime(by: delta) }
+        if !review.arming.hasWaitedArmingDelay { setVisibility(true) }
+    }
+
+    private func noteIfContentChanged() {
+        let now = review.contentFingerprint
+        guard now != lastFingerprint else { return }
+        lastFingerprint = now
+        contentVersion &+= 1
     }
 
     private func update(in answeredRound: Int, _ change: (inout OrderReviewViewModel) -> Void) {
         guard answeredRound == round, outcome == nil else { return }
         change(&review)
+        noteIfContentChanged()
         onChange?()
     }
 
     private func stopTasks() {
-        tasks.forEach { $0.cancel() }
-        tasks.removeAll()
+        previewTask?.cancel()
+        previewTask = nil
+        armingTask?.cancel()
+        armingTask = nil
+        armingStartedAt = nil
     }
 
     /// Takes the trade gate, the position and the working orders as they are now.
@@ -95,11 +189,20 @@ public final class OrderReviewSession {
         _ environment: OrderTicketEnvironment, workingOrders: [Order], finishedOrders: [CompletedOrder]? = nil, positions: [Position]? = nil
     ) {
         var startsAnew = false
+        let hadWaited = review.arming.hasWaitedArmingDelay
+        let hadElapsed = review.arming.elapsedSeconds
         update(in: round) {
             $0.receive(environment, workingOrders: workingOrders, finishedOrders: finishedOrders, positions: positions)
             startsAnew = $0.takeMustStartAnew()
         }
-        if startsAnew { start() }
+        if startsAnew {
+            start()
+        } else if (hadWaited && !review.arming.hasWaitedArmingDelay) || (hadElapsed > 0 && review.arming.elapsedSeconds == 0) {
+            armingTask?.cancel()
+            armingTask = nil
+            armingStartedAt = nil
+            hasDrawnCurrentArming = false
+        }
     }
 
     /// See `OrderReviewViewModel.holdBackClosing`.
@@ -145,6 +248,7 @@ public final class OrderReviewSession {
     public func confirm() async {
         guard outcome == nil, let submission = review.confirm() else { return }
         let current = round
+        noteIfContentChanged()
         onChange?()
         do {
             try await actions.send(submission)

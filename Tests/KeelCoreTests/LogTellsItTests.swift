@@ -62,7 +62,7 @@ struct LogTellsItTests {
         let lines = try await log { store, broker, clock in
             _ = try await reviewOfAnOrder(store, clock, limit: "170")
             await broker.meetNextOrder(with: .refused(code: 201, reason: "Margin is too small"))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             await store.flushBrokerEvents()
         }
         let thread = try thread(lines, with: "refused")
@@ -85,7 +85,7 @@ struct LogTellsItTests {
     func surprisingFill() async throws {
         let lines = try await log { store, broker, clock in
             _ = try await reviewOfAnOrder(store, clock, limit: "250")
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             await broker.stepTick()
             await store.flushBrokerEvents()
         }
@@ -136,7 +136,7 @@ struct LogTellsItTests {
         var id = ""
         let lines = try await log { store, broker, clock in
             _ = try await reviewOfAnOrder(store, clock, limit: "250")
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             await store.flushBrokerEvents()
             id = try #require(store.liveOpenOrders.first { $0.contract.symbol == "NVDA" && $0.limitPrice == 250 }?.id
                 ?? store.liveCompletedOrders.first { $0.order.limitPrice == 250 }?.order.id)

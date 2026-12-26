@@ -327,7 +327,7 @@ struct OrdersSecondHalfStoreTests {
             let stop = try stop(store)
             #expect(await store.openClosingReview(contractId: stop.contract.id))
             await TradingStoreFixture.arm(try #require(store.openedReview()), days.clock)
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             #expect(try await days.kept().allSatisfy { !$0.isClosingUnderWay } && store.trading.closingsUnderWay.isEmpty)
             #expect(!store.liveOpenOrders.contains { $0.id == stop.id && $0.status.isWorking })
             await store.shutdown()

@@ -30,6 +30,8 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     public var onEnterPrice: (() -> Void)?
     var onTypeContracts: ((String) -> Void)?
     var onStepContracts: ((_ direction: Int, _ isLarge: Bool) -> Void)?
+    /// Called by AppKit's `draw(_:)` once the review view has actually painted (`A188`).
+    var onDidDraw: (() -> Void)?
 
     /// Between two blocks of the review, and between two parts of the preview.
     private static let blockGap: CGFloat = 12
@@ -84,6 +86,32 @@ public final class OrderReviewView: KeelFlippedView, KeelThemeable {
     public func triggerHoursFix(_ choice: TradingHoursChoice) -> Bool {
         guard let btn = hoursFixButtonsByChoice[choice] else { return false }
         return btn.trigger()
+    }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        onDidDraw?()
+    }
+
+    /// Synchronously draws the review content in the current turn so `drawnReview` stays current in busy markets (`A188`).
+    func displayNowIfNeeded() {
+        layoutSubtreeIfNeeded()
+        for subview in documentView.subviews where subview.needsDisplay {
+            subview.displayIfNeeded()
+        }
+        display()
+    }
+
+    /// Drops all drawn review cards so nothing from an ended review can ever reappear (`A188`).
+    public func clear() {
+        fill = nil
+        warningCardsById.removeAll()
+        hoursFixButtonsByChoice.removeAll()
+        refusalCard = nil
+        shownRefusalCard = nil
+        rows.refill {}
+        documentView.frame = .zero
+        needsDisplay = true
     }
 
     // MARK: - Configuration From `OrderReviewViewModel`

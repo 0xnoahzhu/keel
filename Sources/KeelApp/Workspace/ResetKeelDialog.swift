@@ -8,6 +8,7 @@ import KeelUI
 public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
     private static let cancelButtonId = "cancel"
     private static let resetButtonId = "reset"
+    private let alertId = UUID()
 
     public let viewModel: LockScreenViewModel
 
@@ -47,7 +48,7 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
         )
         self.confirmationField = field
         self.alertView = KeelConfirmationAlertView(
-            overlay: Self.makeOverlay(for: form),
+            overlay: Self.makeOverlay(for: form, id: alertId),
             attributedMessage: Self.buildAttributedMessage(form: form, theme: theme.onGlass),
             accessoryField: field,
             theme: theme
@@ -99,7 +100,7 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
     }
 
     private func syncFromForm() {
-        let nextOverlay = Self.makeOverlay(for: form)
+        let nextOverlay = Self.makeOverlay(for: form, id: alertId)
         if alertView.overlay != nextOverlay {
             alertView.overlay = nextOverlay
         }
@@ -113,11 +114,12 @@ public final class ResetKeelDialog: KeelFlippedView, KeelThemeable {
         needsLayout = true
     }
 
-    private static func makeOverlay(for form: LockResetForm) -> ConfirmationAlertOverlay {
+    private static func makeOverlay(for form: LockResetForm, id: UUID) -> ConfirmationAlertOverlay {
         let plainMessage = [form.text, form.clears, form.keeps]
             .map { $0.replacingOccurrences(of: "**", with: "") }
             .joined(separator: "\n")
         return ConfirmationAlertOverlay(
+            id: id,
             kind: .informational,
             title: form.title,
             message: plainMessage,

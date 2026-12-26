@@ -97,7 +97,8 @@ struct UsingClosingAndTellingTests {
             #expect(fromMenu.suppressionLabel == "Do not ask again today")
             await user.press(.escape)
             #expect(user.store.askCancelOrder(id: "o4"))
-            #expect(user.store.overlays.confirmationAlert == fromMenu)
+            let fromRow = try #require(user.store.overlays.confirmationAlert)
+            #expect(fromRow.hasSameContent(as: fromMenu) && fromRow.id != fromMenu.id)
         }
     }
 

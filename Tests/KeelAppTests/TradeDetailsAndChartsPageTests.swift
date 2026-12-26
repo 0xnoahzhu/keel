@@ -1020,10 +1020,11 @@ struct ChartsPageTests {
         charts.setTabs.onMenu?("semis", .zero)
         charts.runMenuItem("delete")
         try await page.wait(for: "the question") { page.store.overlays.confirmationAlert != nil }
-        let buttons = try #require(page.store.overlays.confirmationAlert).buttons
+        let alert = try #require(page.store.overlays.confirmationAlert)
+        let buttons = alert.buttons
         #expect(page.store.watchlists.contains { $0.id == "semis" })
         let delete = try #require(buttons.firstIndex { $0.id == "deleteSet" })
-        _ = await page.store.answerConfirmationAlert(buttonIndex: delete)
+        _ = await page.store.answerConfirmationAlert(id: alert.id, buttonIndex: delete)
         page.refresh()
         #expect(!page.store.watchlists.contains { $0.id == "semis" })
         #expect(page.store.chartsGridState.activeSetId != "semis")

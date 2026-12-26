@@ -431,7 +431,7 @@ struct ClosingAndTellingTests {
             let message = try #require(store.overlays.confirmationAlert?.message)
             for order in orders { #expect(message.contains(order.contract.symbol), "\(message)") }
             #expect(message.contains("Sell stop 172.00 \u{00D7} 600 NVDA\n"), "\(message)")
-            await store.answerConfirmationAlert(buttonIndex: 1)
+            await store.answerConfirmationAlert(id: store.overlays.confirmationAlert?.id, buttonIndex: 1)
             for _ in 0..<3 { await broker.stepTick() }
             await store.flushBrokerEvents()
             await passes(1, store, clock)

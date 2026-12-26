@@ -167,6 +167,7 @@ public enum ConfirmationAlertKind: Sendable, Hashable, Codable {
 ///
 /// Irreversible order-cancel alerts deliberately omit a `.default` button so a reflex `Return` cancels nothing.
 public struct ConfirmationAlertOverlay: Sendable, Hashable, Codable {
+    public let id: UUID
     public let kind: ConfirmationAlertKind
     public let title: String
     public let message: String
@@ -175,6 +176,7 @@ public struct ConfirmationAlertOverlay: Sendable, Hashable, Codable {
     public var isSuppressionChecked: Bool
 
     public init(
+        id: UUID = UUID(),
         kind: ConfirmationAlertKind,
         title: String,
         message: String,
@@ -182,12 +184,31 @@ public struct ConfirmationAlertOverlay: Sendable, Hashable, Codable {
         suppressionLabel: String? = nil,
         isSuppressionChecked: Bool = false
     ) {
+        self.id = id
         self.kind = kind
         self.title = title
         self.message = message
         self.buttons = buttons
         self.suppressionLabel = suppressionLabel
         self.isSuppressionChecked = isSuppressionChecked
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.kind = try container.decode(ConfirmationAlertKind.self, forKey: .kind)
+        self.title = try container.decode(String.self, forKey: .title)
+        self.message = try container.decode(String.self, forKey: .message)
+        self.buttons = try container.decode([AlertButtonSpec].self, forKey: .buttons)
+        self.suppressionLabel = try container.decodeIfPresent(String.self, forKey: .suppressionLabel)
+        self.isSuppressionChecked = try container.decodeIfPresent(Bool.self, forKey: .isSuppressionChecked) ?? false
+    }
+
+    /// True when two alerts ask the exact same question regardless of instance `id`.
+    public func hasSameContent(as other: ConfirmationAlertOverlay) -> Bool {
+        kind == other.kind && title == other.title && message == other.message
+            && buttons == other.buttons && suppressionLabel == other.suppressionLabel
+            && isSuppressionChecked == other.isSuppressionChecked
     }
 }
 
@@ -1814,7 +1835,7 @@ public final class KeelStore {
     }
 
     /// Routes an incoming `KeyInputEvent` across lock screen, open menus/alerts, menu shortcuts, `Escape` ladder, and timeline/Quick Look keys (`chrome.js` `KA.key`).
-    public func handleKeyEvent(_ event: KeyInputEvent) async -> KeyDispatchOutcome {
+    public func handleKeyEvent(_ event: KeyInputEvent, drawnAlertId: UUID? = nil) async -> KeyDispatchOutcome {
         overlays.tooltip = nil
         let currentMenus = menus()
 
@@ -1839,8 +1860,8 @@ public final class KeelStore {
                 return .handledEscape(esc)
             }
             if event.key == .return {
-                if let defaultIndex = alert.buttons.firstIndex(where: { $0.role == .default }) {
-                    await answerConfirmationAlert(buttonIndex: defaultIndex)
+                if !event.isRepeat, let defaultIndex = alert.buttons.firstIndex(where: { $0.role == .default }) {
+                    await answerConfirmationAlert(id: drawnAlertId, buttonIndex: defaultIndex)
                 }
                 return .handledByAlertDefault
             }
@@ -2814,8 +2835,7 @@ public final class KeelStore {
         return true
     }
 
-    public func closeOrderWindowParkingDraft() {
-        guard !isReviewBeingSent else { return }
+    private func parkAndClearOrderWindowState() {
         if let draft = activeOrderDraft, isActiveOrderDraftTouched, !isUnanswered(draft) {
             parkedOrderDraftsByKey[draft.contract.id] = draft
         } else if let draft = activeOrderDraft {
@@ -2830,13 +2850,18 @@ public final class KeelStore {
         if overlays.sheet?.id == "orderWindow" || overlays.sheet?.id == "review" {
             overlays.sheet = nil
         }
+    }
+
+    public func closeOrderWindowParkingDraft() {
+        guard !isReviewBeingSent else { return }
+        parkAndClearOrderWindowState()
         bumpVersion()
     }
 
     @discardableResult
     public func openOrderReview() -> Bool {
         let act = LoggedAct(log, "open-order-review"); defer { act.end() }
-        guard !isReviewBeingSent else { return act.no("!isReviewBeingSent") }
+        guard !isLocked, !isReviewBeingSent else { return act.no("!isLocked, !isReviewBeingSent") }
         let sym = activeOrderDraft?.contract.symbol
         let gate = currentTradeGate(forSymbol: sym)
         guard gate.isAllowed else {
@@ -2846,8 +2871,12 @@ public final class KeelStore {
         guard activeOrderDraft != nil else { return act.no("activeOrderDraft != nil") }
         isOrderReviewOpen = true
         overlays.sheet = SheetOverlay(id: "orderWindow")
+        trading.isPresentingReview = true
         startReviewOfOpenTicket()
-        bumpVersion()
+        if !trading.skipsOpeningReviewNotifyForTests {
+            bumpVersion()
+        }
+        trading.isPresentingReview = false
         return true
     }
 
@@ -2912,11 +2941,16 @@ public final class KeelStore {
         return true
     }
 
-    public func answerConfirmationAlert(buttonIndex: Int) async {
+    public func answerConfirmationAlert(id: UUID?, buttonIndex: Int) async {
         let act = LoggedAct(log, "answer-confirmation-alert", ["buttonIndex": buttonIndex]); defer { act.end() }
         guard let alert = overlays.confirmationAlert,
               alert.buttons.indices.contains(buttonIndex) else {
             act.no("let alert = overlays.confirmationAlert, alert.buttons.indices.contains(buttonIndex)")
+            return
+        }
+        guard let id, id == alert.id else {
+            act.no("shown confirmation alert differs")
+            bumpVersion()
             return
         }
         let pressed = alert.buttons[buttonIndex]
@@ -3159,18 +3193,33 @@ public final class KeelStore {
     }
 
     /// Shows a review that has no order window behind it: closing, a combination, an exercise.
-    func showReview(argument: String?) {
-        closeOrderWindowParkingDraft()
+    /// Installs the review session before telling the windows, and tells them once (`A188`).
+    func showReview(argument: String?, installing: (SheetOverlay) -> Void) {
+        guard !isLocked, !isReviewBeingSent else { return }
+        parkAndClearOrderWindowState()
+        overlays.openMenuId = nil
+        overlays.contextMenu = nil
+        overlays.popover = nil
+        overlays.tooltip = nil
+        let sheet = SheetOverlay(id: Self.reviewSheetId, argument: argument)
+        overlays.sheet = sheet
         isOrderReviewOpen = true
-        openSheet(Self.reviewSheetId, argument: argument)
+        installing(sheet)
+        if !trading.skipsOpeningReviewNotifyForTests {
+            bumpVersion()
+        }
     }
 
-    func setOrderDraft(_ draft: OrderDraft?, isReviewOpen: Bool) {
+    func setOrderDraft(_ draft: OrderDraft?, isReviewOpen: Bool, installing: ((SheetOverlay?) -> Void)? = nil) {
         guard isReviewOpen || !isReviewBeingSent else { return }
+        if isReviewOpen, isLocked || isReviewBeingSent { return }
         activeOrderDraft = draft
         isActiveOrderDraftTouched = draft?.isTouched ?? false
         isOrderReviewOpen = isReviewOpen
-        bumpVersion()
+        installing?(overlays.sheet)
+        if !(isReviewOpen && trading.skipsOpeningReviewNotifyForTests) {
+            bumpVersion()
+        }
     }
 
     func takeOrder(_ order: Order) {

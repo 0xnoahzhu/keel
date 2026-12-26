@@ -235,7 +235,7 @@ struct SentAsSaidStoreTests {
             let account = try #require(store.shownAccount)
             #expect(store.askCancelAllOrders())
             #expect(store.overlays.confirmationAlert?.title.contains("placed by Keel") == false)
-            await store.answerConfirmationAlert(buttonIndex: 0)
+            await store.answerConfirmationAlert(id: store.overlays.confirmationAlert?.id, buttonIndex: 0)
 
             store.accountDesk.login = [account, "DU7654321"]
             let foreign = try Order(
@@ -251,7 +251,7 @@ struct SentAsSaidStoreTests {
             #expect(alert.title == (own == 1 ? "Cancel the working order placed by Keel?" : "Cancel the \(own) working orders placed by Keel?"))
             #expect(alert.message.contains("One order placed in another app goes on working"))
 
-            await store.answerConfirmationAlert(buttonIndex: 0)
+            await store.answerConfirmationAlert(id: store.overlays.confirmationAlert?.id, buttonIndex: 0)
             await broker.say([.ordersSnapshot(accountId: account, open: [foreign], completed: [])])
             await store.flushBrokerEvents()
             #expect(!store.askCancelAllOrders())

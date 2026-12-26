@@ -619,14 +619,14 @@ struct TradeAndChartsViewModelTests {
         // First cancel: list stays and pendingDeleteListId is cleared
         #expect(await store.requestDeleteWatchlist(id: extra.id) == true)
         #expect(store.overlays.confirmationAlert != nil)
-        await store.answerConfirmationAlert(buttonIndex: 0)
+        await store.answerConfirmationAlert(id: store.overlays.confirmationAlert?.id, buttonIndex: 0)
         #expect(store.watchlistUIState.pendingDeleteListId == nil)
         #expect(store.watchlists.contains(where: { $0.id == extra.id }))
 
         // Second confirm: list is removed
         #expect(await store.requestDeleteWatchlist(id: extra.id) == true)
         let deleteIdx = try #require(store.overlays.confirmationAlert?.buttons.firstIndex(where: { $0.id == "deleteList" }))
-        await store.answerConfirmationAlert(buttonIndex: deleteIdx)
+        await store.answerConfirmationAlert(id: store.overlays.confirmationAlert?.id, buttonIndex: deleteIdx)
         #expect(store.watchlistUIState.pendingDeleteListId == nil)
         #expect(!store.watchlists.contains(where: { $0.id == extra.id }))
 

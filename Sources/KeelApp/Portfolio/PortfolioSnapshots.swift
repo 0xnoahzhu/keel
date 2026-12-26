@@ -114,8 +114,9 @@ public enum PortfolioSnapshots {
                 ofOrder: "o4", with: .refused(code: 161, reason: "Cancel attempted when order is not in a cancellable state.")
             )
             _ = ctx.store.askCancelOrder(id: "o4")
-            if let yes = ctx.store.overlays.confirmationAlert?.buttons.firstIndex(where: { $0.role != .cancel }) {
-                await ctx.store.answerConfirmationAlert(buttonIndex: yes)
+            if let alert = ctx.store.overlays.confirmationAlert,
+               let yes = alert.buttons.firstIndex(where: { $0.role != .cancel }) {
+                await ctx.store.answerConfirmationAlert(id: alert.id, buttonIndex: yes)
             }
         },
         SnapshotCase(name: "portfolio-position-menu") { ctx in

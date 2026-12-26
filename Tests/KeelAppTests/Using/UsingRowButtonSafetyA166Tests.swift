@@ -1541,7 +1541,7 @@ struct UsingRowButtonSafetyA166Tests {
             await user.broker.meetNextOrder(with: .noWord)
             user.clock.advance(by: .seconds(1))
             await user.settle()
-            #expect(await user.waits { user.button("Confirm").isEnabled })
+            #expect(await user.waits { user.button("Confirm")?.isEnabled == true })
             try await user.click(user.button("Confirm"))
             #expect(await user.waits { user.store.liveOpenOrders.contains(where: \.isUnconfirmed) })
             let uncertainId = try #require(user.store.liveOpenOrders.first(where: \.isUnconfirmed)?.id)

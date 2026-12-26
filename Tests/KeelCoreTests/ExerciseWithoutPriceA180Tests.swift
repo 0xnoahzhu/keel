@@ -185,6 +185,7 @@ struct ExerciseWithoutPriceA180Tests {
     }
 
     private func advanceArming(_ session: OrderReviewSession, _ clock: TestClock) async {
+        session.noteDrawn(version: session.contentVersion, isVisible: true)
         await clock.waitForSleeper(dueIn: ReviewArmingState.requiredArmingDuration)
         clock.advance(by: ReviewArmingState.requiredArmingDuration)
         await TradingStoreFixture.settle { session.review.arming.hasWaitedArmingDelay }
@@ -643,12 +644,12 @@ struct ExerciseWithoutPriceA180Tests {
                         #expect(noPrice.mustTick && !noPrice.isTicked)
 
                         // Confirm before waiting and before ticking: 0 reaches broker.
-                        await store.confirmReview()
+                        await store.confirmReview(shown: session.shownIdentity)
                         #expect(counting.exercises.isEmpty)
 
                         // Wait 0.6s without ticking: still 0.
                         await advanceArming(session, clock)
-                        await store.confirmReview()
+                        await store.confirmReview(shown: session.shownIdentity)
                         #expect(counting.exercises.isEmpty)
 
                         // Tick any unrelated position/working-order warning (e.g. NVDA's canonical sell stop on a put exercise)
@@ -656,14 +657,14 @@ struct ExerciseWithoutPriceA180Tests {
                         for other in session.review.warnings where other.mustTick && !other.isTicked && other.id != noPrice.id && other.id != "live" {
                             session.toggleWarning(other.id)
                         }
-                        await store.confirmReview()
+                        await store.confirmReview(shown: session.shownIdentity)
                         #expect(counting.exercises.isEmpty)
 
                         // On live, ticking only one of the two lines still sends 0.
                         if live {
                             let liveWarn = try #require(session.review.warnings.first { $0.id == "live" })
                             session.toggleWarning(noPrice.id)
-                            await store.confirmReview()
+                            await store.confirmReview(shown: session.shownIdentity)
                             #expect(counting.exercises.isEmpty)
                             session.toggleWarning(liveWarn.id)
                         } else {
@@ -672,13 +673,13 @@ struct ExerciseWithoutPriceA180Tests {
 
                         // Now armed: sends exactly 1.
                         #expect(session.review.footer.isConfirmEnabled, "status=\(session.review.footer.statusText) warnings=\(session.review.warnings)")
-                        await store.confirmReview()
+                        await store.confirmReview(shown: session.shownIdentity)
                         #expect(counting.exercises.count == 1)
                         let sent = try #require(counting.exercises.first)
                         #expect(sent.action == action && sent.contract.id == held.contract.id)
 
                         // Calling confirmReview again sends nothing more.
-                        await store.confirmReview()
+                        await store.confirmReview(shown: session.shownIdentity)
                         #expect(counting.exercises.count == 1)
                     }
                 }
@@ -717,7 +718,7 @@ struct ExerciseWithoutPriceA180Tests {
             )])
             await store.flushBrokerEvents()
             // Do NOT advance clock 200ms: confirmReview() itself must pull live state first!
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             #expect(counting.exercises.isEmpty, "Price arriving at Confirm must block the send.")
             #expect(store.openedReview() === session)
             let loss = try #require(session.review.warnings.first { $0.id == "exerciseLoss" })
@@ -731,7 +732,7 @@ struct ExerciseWithoutPriceA180Tests {
             // 2) Price goes away in the exact moment of Confirm: no-price returns unticked, NOTHING sent!
             await sim.say([.quoteUpdated(contractId: nvda.id, quote: Quote(symbol: "NVDA", last: nil))])
             await store.flushBrokerEvents()
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             #expect(counting.exercises.isEmpty, "Price disappearing at Confirm must block the send.")
             let noPrice2 = try #require(noPriceWarning(in: session.review))
             #expect(noPrice2.mustTick && !noPrice2.isTicked && !session.review.footer.isConfirmEnabled)
@@ -747,14 +748,14 @@ struct ExerciseWithoutPriceA180Tests {
                 quote: Quote(symbol: "NVDA", last: 195.0, feedKind: .live, lastTradeTimestamp: clock.now)
             )])
             await store.flushBrokerEvents()
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             #expect(counting.exercises.isEmpty, "Even when no new loss line comes, arriving price must restart 0.6s and block immediate send.")
             #expect(noPriceWarning(in: session.review) == nil && !session.review.footer.isConfirmEnabled)
 
             // Wait 0.6s -> now confirms and sends exactly once!
             await advanceArming(session, clock)
             #expect(session.review.footer.isConfirmEnabled)
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             #expect(counting.exercises.count == 1)
         }
     }
@@ -836,7 +837,7 @@ struct ExerciseWithoutPriceA180Tests {
             await advanceArming(session, clock)
 
             await sim.meetNextOrder(with: .late)
-            let first = Task { @MainActor in await store.confirmReview() }
+            let first = Task { @MainActor in await store.confirmReview(shown: session.shownIdentity) }
             await TradingStoreFixture.settle { session.review.arming.isSending && counting.exercises.count == 1 }
             #expect(session.review.arming.isSending && counting.exercises.count == 1)
 
@@ -846,7 +847,7 @@ struct ExerciseWithoutPriceA180Tests {
                 quote: Quote(symbol: "NVDA", last: 165.0, feedKind: .live, lastTradeTimestamp: clock.now)
             )])
             await store.flushBrokerEvents()
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             #expect(counting.exercises.count == 1, "In-flight exercise must never be sent twice.")
 
             await sim.answerLateOrder()

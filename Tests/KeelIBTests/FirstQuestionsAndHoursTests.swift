@@ -158,7 +158,7 @@ struct FirstQuestionsAndHoursTests {
         }
         let session = try await desk.review()
         #expect(session.review.ticket?.draft.quantity == 200)
-        await store.confirmReview()
+        await store.confirmReview(shown: session.shownIdentity)
         let sale = try #require(await desk.rig.gateway.requests(named: "PlaceOrderRequest").last?.group("order"))
         #expect(sale.text("action") == "SELL" && sale.quantity("totalQuantity") == 200)
         await desk.end()

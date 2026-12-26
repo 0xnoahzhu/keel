@@ -34,7 +34,7 @@ struct OrdersStayTrueTests {
             let before = store.liveOpenOrders.count
             let session = try await reviewOfAnOrder(store, clock)
             try await broker(store).meetNextOrder(with: .answerLost(arrives: arrives))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             await store.flushBrokerEvents()
             #expect(store.openedReview() === session, "The sheet stays and says it.")
             #expect(session.review.preview.refusalText?.contains("It is not known whether the order arrived.") == true)
@@ -57,7 +57,7 @@ struct OrdersStayTrueTests {
         try await Fixture.run { store, clock in
             let session = try await reviewOfAnOrder(store, clock)
             try await broker(store).meetNextOrder(with: .answerLost(arrives: false))
-            let sending = Task { await store.confirmReview() }
+            let sending = Task { await store.confirmReview(shown: store.openedReview()?.shownIdentity) }
             await Fixture.settle { session.review.arming.isSending || session.review.isAnswerUnknown }
             await store.closeOrderWindow()
             #expect(store.openedReview() === session)
@@ -75,7 +75,7 @@ struct OrdersStayTrueTests {
         try await Fixture.run { store, clock in
             let session = try await reviewOfAnOrder(store, clock)
             try await broker(store).meetNextOrder(with: .answerLost(arrives: arrives))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             await store.setSimulatedConnection(up: true)
             await store.flushBrokerEvents()
             if arrives {
@@ -103,7 +103,7 @@ struct OrdersStayTrueTests {
             let broker = try broker(store)
             let rejections = orderNews(store).count { $0.hasPrefix("Order rejected") }
             await broker.meetNextOrder(with: .refused(code: 201, reason: "Margin exceeded"))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             #expect(session.review.preview.refusalText == "IBKR refused the change: Margin exceeded. The order stays as it was.")
             #expect(store.liveOpenOrders.first { $0.id == order.id }?.auxPrice == order.auxPrice)
 
@@ -127,7 +127,7 @@ struct OrdersStayTrueTests {
             await Fixture.arm(session, clock)
             let broker = try broker(store)
             if !isLate { await broker.meetNextOrder(with: .refused(code: 201, reason: "Margin exceeded")) }
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             await store.flushBrokerEvents()
             #expect(!store.liveOpenOrders.contains { $0.id == stop.id })
             let words: String

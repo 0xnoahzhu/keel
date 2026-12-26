@@ -33,6 +33,7 @@ struct ClosingAllTheWayTests {
             #expect(await store.openClosingReview(contractId: BrokerRig.apple.id))
             let session = try #require(store.trading.review)
             try await rig.until("Confirm can be pressed") {
+                session.noteDrawn(version: session.contentVersion, isVisible: true)
                 for warning in session.review.arming.warnings where warning.mustTick && !session.review.arming.tickedWarningIds.contains(warning.id) {
                     session.toggleWarning(warning.id)
                 }
@@ -64,7 +65,7 @@ struct ClosingAllTheWayTests {
         #expect(!session.review.canBeLeft)
         let placed = await desk.sent("PlaceOrderRequest")
         await desk.rig.gateway.hang()
-        let confirming = Task { await store.confirmReview() }
+        let confirming = Task { await store.confirmReview(shown: session.shownIdentity) }
         _ = await desk.rig.gateway.waitForRequest("CancelOrderRequest")
         #expect(try await desk.closingsKept().map { $0.cancelled?.contains { $0.id == desk.stop.id } } == [true])
         #expect(await desk.sent("PlaceOrderRequest") == placed)
@@ -74,7 +75,7 @@ struct ClosingAllTheWayTests {
         let question = try #require(store.overlays.confirmationAlert)
         #expect(question.title == "A position is being closed" && question.message.contains("Keel is cancelling first: ")
             && question.message.contains("Sell stop 190.00") && question.message.contains("may stand without a stop"), "\(question.message)")
-        await store.answerConfirmationAlert(buttonIndex: 0)
+        await store.answerConfirmationAlert(id: question.id, buttonIndex: 0)
 
         store.cancelReview()
         #expect(store.overlays.sheet == nil && !store.isOrderReviewOpen)
@@ -96,7 +97,7 @@ struct ClosingAllTheWayTests {
         let session = try await desk.review()
         let placed = await desk.sent("PlaceOrderRequest")
         await desk.rig.gateway.hang()
-        let confirming = Task { await store.confirmReview() }
+        let confirming = Task { await store.confirmReview(shown: session.shownIdentity) }
         _ = await desk.rig.gateway.waitForRequest("CancelOrderRequest")
         await desk.rig.gateway.loseServer()
         await desk.rig.gateway.resume()
@@ -152,7 +153,7 @@ struct ClosingAllTheWayTests {
         let session = try await desk.review()
         let placed = await desk.sent("PlaceOrderRequest")
         await desk.rig.gateway.hang()
-        let confirming = Task { await store.confirmReview() }
+        let confirming = Task { await store.confirmReview(shown: session.shownIdentity) }
         _ = await desk.rig.gateway.waitForRequest("CancelOrderRequest")
         await desk.rig.broker.forget(.positions)
         await desk.rig.gateway.resume()

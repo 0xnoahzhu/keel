@@ -18,6 +18,8 @@ struct OptionChainAndStrategyTests {
             await Task.yield()
         }
         for _ in 0..<5 where session.review.arming.elapsedSeconds < 0.6 {
+            // The window of this test is never on a screen: every refresh of the store says so again.
+            session.noteDrawn(version: session.contentVersion, isVisible: true)
             for _ in 0..<20 { await Task.yield() }
             clock.advance(by: .milliseconds(650))
             for _ in 0..<20 where session.review.arming.elapsedSeconds < 0.6 {
@@ -357,7 +359,7 @@ struct OptionChainAndStrategyTests {
         await store.flushBrokerEvents()
         #expect(reviewSession.review.footer.isConfirmEnabled)
 
-        await store.confirmReview()
+        await store.confirmReview(shown: reviewSession.shownIdentity)
         await store.flushBrokerEvents()
         #expect(store.liveOpenOrders.count == openCountBefore + 1)
         #expect(store.liveOpenOrders.contains(where: { $0.isCombo && $0.contract.symbol == "NVDA" && $0.comboLegs.count == 4 }))
@@ -426,7 +428,7 @@ struct OptionChainAndStrategyTests {
         await Self.armReview(exerciseSession, clock: clock)
         #expect(exerciseSession.review.footer.isConfirmEnabled)
 
-        await store.confirmReview()
+        await store.confirmReview(shown: exerciseSession.shownIdentity)
         await store.flushBrokerEvents()
         #expect(store.effectivePositions.contains(where: { $0.contract.id == nvdaPut170.id && $0.quantity != 0 }) == false)
         let afterNVDAShares = try #require(store.effectivePositions.first(where: { $0.contract.symbol == "NVDA" && $0.contract.kind == .stock })).quantity

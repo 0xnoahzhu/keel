@@ -45,6 +45,10 @@ public final class OrderWindowSheetController: NSViewController {
     private let overlayRootView: OrderWindowRootOverlayView
     /// How often the whole window was drawn while the order window stood over it (for tests).
     var timesDrawnWhole: Int { overlayRootView.timesDrawnWhole }
+    /// The review session and content version this window has really drawn (`A188`).
+    var drawnReview: ShownReview? { overlayRootView.drawnReview }
+    /// Reported by `MainWindowController` so miniaturizing pauses arming immediately (`A188`).
+    var isHostWindowMiniaturizing: Bool = false
     /// Leading x coordinate where the header title is drawn in the overlay's coordinates.
     var headerTitleLeadingX: CGFloat { overlayRootView.headerTitleLeadingX }
     private var activeTicket: OrderTicketViewModel?
@@ -238,14 +242,20 @@ public final class OrderWindowSheetController: NSViewController {
         }
 
         if let session = store.openedReview(), store.isOrderReviewOpen {
+            if event.key == .return && event.modifiers.isEmpty && !event.isRepeat {
+                let shown = overlayRootView.drawnReview
+                if shown != session.shownIdentity || session.review.arming.isArmed {
+                    await store.confirmReview(shown: shown)
+                    return true
+                }
+                return false
+            }
             switch session.review.handleKey(event) {
             case .confirm:
-                await store.confirmReview()
-                reloadFromStore()
+                await store.confirmReview(shown: overlayRootView.drawnReview)
                 return true
             case .cancel:
                 store.cancelReview()
-                reloadFromStore()
                 return true
             case .ignored:
                 return false
@@ -263,17 +273,43 @@ public final class OrderWindowSheetController: NSViewController {
         case .review:
             commitTicketMutation(ticket)
             _ = store.openReview(of: ticket)
-            reloadFromStore()
             return true
         case .close:
             commitTicketMutation(ticket)
             await store.closeOrderWindow()
-            reloadFromStore()
             return true
         }
     }
 
     // MARK: - Store Synchronization
+
+    private var isReviewVisibleOnScreen: Bool {
+        guard !store.isLocked,
+              !isHostWindowMiniaturizing,
+              !overlayRootView.isHiddenOrHasHiddenAncestor,
+              let window = overlayRootView.window,
+              window.isVisible,
+              !window.isMiniaturized,
+              overlayRootView.bounds.width > 0,
+              overlayRootView.bounds.height > 0 else {
+            return false
+        }
+        return true
+    }
+
+    /// Synchronizes review visibility with the arming clock and draws the current review in the same turn when visible (`A188`).
+    func syncReviewVisibilityAndDrawIfNeeded() {
+        guard let session = store.openedReview(), store.isOrderReviewOpen else { return }
+        guard isReviewVisibleOnScreen else {
+            session.setVisibility(false)
+            return
+        }
+        if overlayRootView.drawnReview != session.shownIdentity {
+            overlayRootView.displayReviewNowIfNeeded()
+        } else {
+            session.noteDrawn(version: session.contentVersion, isVisible: true)
+        }
+    }
 
     public func reloadFromStore() {
         store.syncOrderWindowNeeds()
@@ -284,6 +320,12 @@ public final class OrderWindowSheetController: NSViewController {
                 || store.isOrderReviewOpen
         )
         guard isVisible else {
+            if let observed = observedReviewSession {
+                observed.setVisibility(false)
+                observed.onChange = nil
+                observedReviewSession = nil
+            }
+            store.openedReview()?.setVisibility(false)
             activeTicket = nil
             leftColumnView.forgetPinnedCandle()
             store.setUnreadDraftFields(of: nil)
@@ -291,8 +333,7 @@ public final class OrderWindowSheetController: NSViewController {
             isGoodTillDatePopoverOpen = false
             conditionsPopover.isHidden = true
             goodTillDatePopover.isHidden = true
-            overlayRootView.forgetSpokenReview()
-            overlayRootView.resetPriceFocus()
+            overlayRootView.clearContent()
             store.watchConditionSymbol(nil)
             return
         }
@@ -301,10 +342,16 @@ public final class OrderWindowSheetController: NSViewController {
         if activeTicket?.conditionEditor == nil { store.watchConditionSymbol(nil) }
         let reviewSession = store.isOrderReviewOpen ? store.openedReview() : nil
         if let reviewSession, observedReviewSession !== reviewSession {
+            observedReviewSession?.onChange = nil
+            overlayRootView.forgetSpokenReview()
             observedReviewSession = reviewSession
             reviewSession.onChange = { [weak self] in
                 self?.reloadFromStore()
             }
+        } else if reviewSession == nil, let observed = observedReviewSession {
+            observed.setVisibility(false)
+            observed.onChange = nil
+            observedReviewSession = nil
         }
 
         let localizer = store.localizer
@@ -334,10 +381,13 @@ public final class OrderWindowSheetController: NSViewController {
             reviewView.configure(review: review, localizer: localizer)
             overlayRootView.configureForReview(
                 review: review,
+                shown: session.shownIdentity,
                 store: store,
                 localizer: localizer
             )
+            syncReviewVisibilityAndDrawIfNeeded()
         } else if let ticket = activeTicket {
+            overlayRootView.clearReviewState(hidingReviewView: false)
             leftColumnView.configure(
                 store: store,
                 contract: ticket.draft.contract,
@@ -401,6 +451,8 @@ public final class OrderWindowSheetController: NSViewController {
                 isGoodTillDatePopoverOpen = false
                 goodTillDatePopover.isHidden = true
             }
+        } else {
+            overlayRootView.clearContent()
         }
     }
 
@@ -730,18 +782,20 @@ public final class OrderWindowSheetController: NSViewController {
             }
             self.commitTicketMutation(ticket)
             _ = self.store.openReview(of: ticket)
-            self.reloadFromStore()
         }
         overlayRootView.onCancelReview = { [weak self] in
             self?.store.cancelReview()
-            self?.reloadFromStore()
         }
         overlayRootView.onConfirmReview = { [weak self] in
             guard let self else { return }
+            let shown = self.overlayRootView.drawnReview
             Task { @MainActor in
-                await self.store.confirmReview()
-                self.reloadFromStore()
+                await self.store.confirmReview(shown: shown)
             }
+        }
+        overlayRootView.onReviewDrawn = { [weak self] shown in
+            guard let self, !self.store.isLocked, let session = self.store.openedReview(), session.id == shown.sessionId else { return }
+            session.noteDrawn(version: shown.contentVersion, isVisible: self.isReviewVisibleOnScreen)
         }
         overlayRootView.onDidLayout = { [weak self] in
             self?.repositionFloatingOverlaysIfNeeded()
@@ -856,11 +910,14 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
     var onOpenReview: (() -> Void)?
     var onCancelReview: (() -> Void)?
     var onConfirmReview: (() -> Void)?
+    var onReviewDrawn: ((ShownReview) -> Void)?
     var onDidLayout: (() -> Void)?
     var onKeyEvent: ((NSEvent) -> Bool)?
     var onSideKey: ((OrderSide) -> Void)?
 
     private var isReviewMode: Bool = false
+    private var pendingReview: ShownReview?
+    fileprivate private(set) var drawnReview: ShownReview?
     private var isChange = false
     private var focusesPrice = false
 
@@ -986,6 +1043,7 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
         reviewButton.onAction = { [weak self] in self?.onOpenReview?() }
         reviewCancelButton.onAction = { [weak self] in self?.onCancelReview?() }
         confirmButton.onAction = { [weak self] in self?.onConfirmReview?() }
+        reviewView.onDidDraw = { [weak self] in self?.noteReviewDidDraw() }
     }
 
     @available(*, unavailable)
@@ -1009,6 +1067,83 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
     func resetPriceFocus() {
         isChange = false
         focusesPrice = false
+    }
+
+    /// Flushes layout and paints dirty strips and `reviewView` synchronously without forcing an extra whole-card redraw (`A188`).
+    func displayReviewNowIfNeeded() {
+        layoutSubtreeIfNeeded()
+        if needsDisplay { displayIfNeeded() }
+        if headerStripView.needsDisplay { headerStripView.display() }
+        if !footerImpactStripView.isHidden, footerImpactStripView.needsDisplay { footerImpactStripView.display() }
+        if footerSentenceStripView.needsDisplay { footerSentenceStripView.display() }
+        reviewView.displayNowIfNeeded()
+    }
+
+    private func noteReviewDidDraw() {
+        guard isReviewMode, let pending = pendingReview,
+              !isHiddenOrHasHiddenAncestor,
+              let window, window.isVisible, !window.isMiniaturized,
+              bounds.width > 0, bounds.height > 0 else { return }
+        drawnReview = pending
+        onReviewDrawn?(pending)
+    }
+
+    /// Clears review-only state when returning to the order form (`A188`).
+    /// Pass `hidingReviewView: false` when `configureForTicket` will hide `reviewView` last so keyboard focus returns to the form.
+    func clearReviewState(hidingReviewView: Bool = true) {
+        pendingReview = nil
+        drawnReview = nil
+        spokenReview = nil
+        reviewView.clear()
+        if hidingReviewView {
+            reviewView.isHidden = true
+        }
+        reviewCancelButton.isHidden = true
+        reviewCancelButton.title = ""
+        confirmButton.isHidden = true
+        confirmButton.isEnabled = false
+        confirmButton.title = ""
+        confirmFace.isHidden = true
+        reviewLeadingHintText = ""
+        reviewStatusText = ""
+    }
+
+    /// Drops all drawn content when the sheet hides, locks, ends, or changes account so nothing old can reappear (`A188`).
+    func clearContent() {
+        clearReviewState()
+        isReviewMode = false
+        resetPriceFocus()
+        headerTitle = ""
+        headerTitleTone = .neutral
+        headerSubtitle = ""
+        lastPriceText = ""
+        changeOrSpotText = ""
+        changeTone = .neutral
+        bidTimesAskLabel = ""
+        bidAskValueText = ""
+        lastHelp = ""
+        sizesHelp = ""
+        headerMarks = []
+        modeTagText = ""
+        isLiveAccount = false
+        isDemoAccount = false
+        accountText = ""
+        showsImpactRow = false
+        impactTitle = ""
+        impactCells = []
+        impactChanges = []
+        impactEmptyText = ""
+        footerSentenceText = ""
+        footerSentenceIsError = false
+        clearButton.isHidden = true
+        discardButton.isHidden = true
+        reviewButton.isHidden = true
+        formView.isHidden = true
+        setAccessibilityLabel(nil)
+        setAccessibilityValue(nil)
+        lastTicketLayoutKey = nil
+        strips = nil
+        leftColumnView.clear()
     }
 
     // MARK: - Form vs Review Configuration
@@ -1147,7 +1282,14 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
         } ?? ""
     }
 
-    func configureForReview(review: OrderReviewViewModel, store: KeelStore, localizer: Localizer) {
+    func configureForReview(review: OrderReviewViewModel, shown: ShownReview, store: KeelStore, localizer: Localizer) {
+        let isDifferentSession = pendingReview?.sessionId != shown.sessionId
+        pendingReview = shown
+        if isDifferentSession {
+            drawnReview = nil
+            headerStripView.needsDisplay = true
+            footerSentenceStripView.needsDisplay = true
+        }
         isReviewMode = true
         focusesPrice = false
         // In this order the review still sees which field had the keyboard, and gives it back on Cancel.
@@ -1261,6 +1403,9 @@ private final class OrderWindowRootOverlayView: KeelGroundView, KeelThemeable, K
 
         lastTicketLayoutKey = nil
         needsLayout = true  // which also draws what changed
+        if drawnReview != shown {
+            reviewView.needsDisplay = true
+        }
     }
 
     /// The head and the sentence at the foot are drawn, so VoiceOver reads them as the value of the window.

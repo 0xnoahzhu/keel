@@ -64,7 +64,7 @@ struct OrdersOnTheirWayTests {
             let store = try await days.start()
             try await review(store, days.clock)
             await days.broker.meetNextOrder(with: .noWord)
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             let order = try #require(store.liveOpenOrders.first { $0.isUnconfirmed })
             #expect(note(store).hasPrefix("Not confirmed by IBKR yet:") && note(store).hasSuffix("Do not send it again."), "\(note(store))")
             #expect(titles(store).contains { $0.hasSuffix("not confirmed by IBKR yet") } && !titles(store).contains { $0.hasSuffix("NVDA placed") })
@@ -107,7 +107,7 @@ struct OrdersOnTheirWayTests {
             let first = try await days.start()
             try await review(first, days.clock)
             await days.broker.meetNextOrder(with: .late)
-            let sending = Task { await first.confirmReview() }
+            let sending = Task { await first.confirmReview(shown: first.openedReview()?.shownIdentity) }
             try await comes("it is written down") { try await days.kept().count == 1 }
             #expect(first.asksBeforeQuitting() && first.overlays.confirmationAlert?.kind == .quitWithOrderOnItsWay)
             let question = try #require(try await days.kept().first)
@@ -137,7 +137,7 @@ struct OrdersOnTheirWayTests {
             let first = try await days.start()
             try await review(first, days.clock)
             await days.broker.meetNextOrder(with: .noWord)
-            await first.confirmReview()
+            await first.confirmReview(shown: first.openedReview()?.shownIdentity)
             #expect(titles(first).filter { $0.contains("NVDA") && $0.hasSuffix("not confirmed by IBKR yet") }.count == 1)
             let question = try #require(try await days.kept().first)
             await first.shutdown()
@@ -157,7 +157,7 @@ struct OrdersOnTheirWayTests {
             var store = try await days.start()
             try await review(store, days.clock)
             let before = Set(store.liveOpenOrders.map(\.id))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             let sentAt = days.clock.now
             let order = try #require(store.liveOpenOrders.first { !before.contains($0.id) })
             #expect(try await days.kept().isEmpty)
@@ -178,7 +178,7 @@ struct OrdersOnTheirWayTests {
             try await review(first, days.clock)
             let sentAt = days.clock.now
             await days.broker.meetNextOrder(with: .answerLost(arrives: true))
-            await first.confirmReview()
+            await first.confirmReview(shown: first.openedReview()?.shownIdentity)
             let id = try #require(try await days.kept().first?.id)
             await first.shutdown()
             try await days.broker.connect()
@@ -201,7 +201,7 @@ struct OrdersOnTheirWayTests {
             try await review(store, days.clock)
             let sentAt = days.clock.now
             await days.broker.meetNextOrder(with: .answerLost(arrives: true))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             let id = try #require(try await days.kept().first?.id)
             days.clock.advance(by: .seconds(90))
             await days.broker.setConnectionUp(true)
@@ -259,7 +259,7 @@ struct OrdersOnTheirWayTests {
             let config = days.root.appendingPathComponent("config", isDirectory: true)
             try FileManager.default.createDirectory(at: config.appendingPathComponent("unanswered-orders.json/x"), withIntermediateDirectories: true)
             let before = store.liveOpenOrders.count
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             #expect(store.liveOpenOrders.count == before + 1)
             try await comes("the person is told") { titles(store).contains { $0.hasSuffix("not written down") } }
             await store.shutdown()
@@ -273,7 +273,7 @@ struct OrdersOnTheirWayTests {
             #expect(!store.asksBeforeQuitting())
             try await review(store, days.clock)
             await days.broker.meetNextOrder(with: .noWord)
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             #expect(store.asksBeforeQuitting())
             let alert = try #require(store.overlays.confirmationAlert)
             #expect(alert.message.contains("NVDA") && alert.buttons.map(\.id) == ["stay", "quit"])

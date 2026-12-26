@@ -303,7 +303,7 @@ struct OneOrderAtATimeTests {
         let session = try #require(store.openedReview())
         await Fixture.arm(session, clock)
         try await #require(store.broker as? SimulatedBroker).meetNextOrder(with: .late)
-        let sending = Task { await store.confirmReview() }
+        let sending = Task { await store.confirmReview(shown: store.openedReview()?.shownIdentity) }
         await Fixture.settle { session.review.arming.isSending && store.trading.onTheirWay.count == 1 }
         return (session, sending)
     }
@@ -355,7 +355,7 @@ struct OneOrderAtATimeTests {
             store.cancelReview()
             #expect(await !store.openClosingReview(contractId: "stock:NVDA"))
             #expect(store.overlays.confirmationAlert?.message.contains("on its way to IBKR") == true)
-            await store.answerConfirmationAlert(buttonIndex: 0)
+            await store.answerConfirmationAlert(id: store.overlays.confirmationAlert?.id, buttonIndex: 0)
 
             // One that was opened all the same does not get past Confirm before the answer is there.
             let waiting = store.trading.onTheirWay
@@ -364,7 +364,7 @@ struct OneOrderAtATimeTests {
             store.trading.onTheirWay = waiting
             let second = try #require(store.openedReview())
             await Fixture.arm(second, clock)
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             #expect(!second.review.arming.isSending && second.outcome == nil)
             #expect(second.review.footer.statusText.contains("on its way to IBKR"), "\(second.review.footer.statusText)")
             try await answer(store, sending)
@@ -443,7 +443,7 @@ struct FailedCloseTests {
         let session = try #require(store.openedReview())
         await Fixture.arm(session, clock)
         try await #require(store.broker as? SimulatedBroker).meetNextOrder(with: .refused(code: 201, reason: "Margin exceeded"))
-        await store.confirmReview()
+        await store.confirmReview(shown: store.openedReview()?.shownIdentity)
         await store.flushBrokerEvents()
         #expect(session.review.preview.refusalText?.contains("Margin exceeded") == true)
         return stop

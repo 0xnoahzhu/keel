@@ -218,7 +218,7 @@ final class KeyRouter {
         if key.key == .tab {
             KeelKeyboard.of(window).move(forward: !key.modifiers.contains(.shift))
         } else if question.handleKeyEvent(
-            keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.charactersIgnoringModifiers
+            keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.charactersIgnoringModifiers, isRepeat: event.isARepeat
         ) {
             return
         } else if isInside, window.firstResponder !== question {

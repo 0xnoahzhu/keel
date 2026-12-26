@@ -1236,6 +1236,7 @@ struct OrderReviewTests {
             send: { sent.append($0) }
         ))
         session.start()
+        session.noteDrawn(version: session.contentVersion, isVisible: true)
         await clock.waitForSleepers(atLeast: 1)
         try await settle { session.review.preview.askingText == nil }
         clock.advance(by: .milliseconds(599))
@@ -1264,6 +1265,7 @@ struct OrderReviewTests {
             send: { _ in sent += 1 }
         ))
         session.start()
+        session.noteDrawn(version: session.contentVersion, isVisible: true)
         await clock.waitForSleepers(atLeast: 1)
         session.cancel()
         #expect(session.outcome == .cancelled)
@@ -1283,6 +1285,7 @@ struct OrderReviewTests {
             send: { _ in throw BrokerError.orderRejected(code: 201, reason: "The contract is not available for short sale.") }
         ))
         session.start()
+        session.noteDrawn(version: session.contentVersion, isVisible: true)
         await clock.waitForSleepers(atLeast: 1)
         clock.advance(by: .milliseconds(600))
         try await settle { session.review.footer.isConfirmEnabled }
@@ -1506,6 +1509,7 @@ struct OrderReviewTests {
             )
         )
         session.start()
+        session.noteDrawn(version: session.contentVersion, isVisible: true)
         await clock.waitForSleepers(atLeast: 1)
         clock.advance(by: .seconds(1))
         try await settle { session.review.preview.refusalText != nil }
@@ -1524,6 +1528,7 @@ struct OrderReviewTests {
         #expect(!session.review.footer.isConfirmEnabled)
         #expect(session.review.ticket?.draft.tradingHours == .extended)
         #expect(session.review.sentence.contains("extended hours"))
+        session.noteDrawn(version: session.contentVersion, isVisible: true)
         await clock.waitForSleepers(atLeast: 1)
         try await settle { session.review.preview.askingText == nil }
         #expect(!session.review.footer.isConfirmEnabled)
@@ -1987,6 +1992,7 @@ enum TradingStoreFixture {
     static func arm(_ session: OrderReviewSession, _ clock: TestClock) async {
         await settle { session.review.arming.previewPhase != .asking }
         for _ in 0..<5 where session.review.arming.elapsedSeconds < 0.6 {
+            session.noteDrawn(version: session.contentVersion, isVisible: true)
             // The session's own timer has to be asleep before the clock moves.
             for _ in 0..<20 { await Task.yield() }
             clock.advance(seconds: 0.6)
@@ -2128,12 +2134,12 @@ struct OrderStoreTests {
 
             await Fixture.settle { session.review.arming.previewPhase != .asking }
             #expect(!session.review.footer.isConfirmEnabled)
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             #expect(store.liveOpenOrders.count == before)
 
             await Fixture.arm(session, clock)
             #expect(session.review.footer.isConfirmEnabled)
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             #expect(session.outcome == .sent(text: session.review.sentText))
             await store.flushBrokerEvents()
             #expect(store.liveOpenOrders.count == before + 1)
@@ -2187,7 +2193,7 @@ struct OrderStoreTests {
             #expect(store.openReview(of: ticket))
             let session = try #require(store.openedReview())
             await Fixture.arm(session, clock)
-            let sending = Task { await store.confirmReview() }
+            let sending = Task { await store.confirmReview(shown: session.shownIdentity) }
             await Fixture.settle { session.review.arming.isSending || session.outcome != nil }
             _ = await store.handleEscape()
             await store.closeOrderWindow()
@@ -2219,7 +2225,7 @@ struct OrderStoreTests {
             #expect(session !== first)
             #expect(session.review.kind == .close)
             await Fixture.arm(session, clock)
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             #expect(session.outcome != nil)
             #expect(store.overlays.sheet == nil)
             #expect(store.parkedOrderDraftsByKey.values.map(\.quantity) == [250])
@@ -2238,7 +2244,7 @@ struct OrderStoreTests {
             #expect(!session.review.footer.isConfirmEnabled)
             #expect(session.review.footer.statusText == store.tradeGate.reason)
             let orders = store.liveOpenOrders.count
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             #expect(store.liveOpenOrders.count == orders)
         }
     }
@@ -2263,7 +2269,7 @@ struct OrderStoreTests {
             await Fixture.arm(session, clock)
             #expect(session.review.preview.refusalText == nil)
             #expect(session.review.footer.isConfirmEnabled)
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             await store.flushBrokerEvents()
             #expect(session.outcome != nil)
         }
@@ -2286,7 +2292,7 @@ struct OrderStoreTests {
             #expect(session.review.title == "Review Change")
             #expect(session.review.changes.map(\.after) == ["173.00"])
             await Fixture.arm(session, clock)
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             await store.flushBrokerEvents()
             #expect(session.outcome != nil)
             #expect(store.liveOpenOrders.first { $0.id == order.id }?.auxPrice == 173)
@@ -2325,7 +2331,7 @@ struct OrderStoreTests {
             let session = try #require(store.openedReview())
             #expect(session.review.kind == .close)
             await Fixture.arm(session, clock)
-            await store.confirmReview()
+            await store.confirmReview(shown: session.shownIdentity)
             await store.flushBrokerEvents()
             #expect(session.outcome != nil)
             let working = store.liveOpenOrders.filter { $0.contract.id == nvda.id && $0.status.isWorking }
@@ -2358,7 +2364,7 @@ struct OrderStoreTests {
             store.setConfirmationAlertSuppression(true)
             #expect(store.overlays.confirmationAlert?.isSuppressionChecked == true)
             let cancel = try #require(alert.buttons.firstIndex { $0.role == .destructive })
-            await store.answerConfirmationAlert(buttonIndex: cancel)
+            await store.answerConfirmationAlert(id: alert.id, buttonIndex: cancel)
             #expect(store.isCancelAlertResting)
 
             #expect(store.askCancelOrder(id: own[1].id))
@@ -2380,7 +2386,7 @@ struct OrderStoreTests {
             for text in texts {
                 #expect(EnglishLeftovers.words(in: text).subtracting(["META", "TSLA", "AMD", "MSFT"]).isEmpty, "\(text)")
             }
-            await store.answerConfirmationAlert(buttonIndex: 0)
+            await store.answerConfirmationAlert(id: alert.id, buttonIndex: 0)
             await store.setSimulatedConnection(up: false)
             #expect(!store.openOrderTicket(symbol: "NVDA", side: .buy))
             #expect(store.overlays.confirmationAlert?.title == "\u{73B0}\u{5728}\u{65E0}\u{6CD5}\u{53D1}\u{9001}\u{8BA2}\u{5355}")

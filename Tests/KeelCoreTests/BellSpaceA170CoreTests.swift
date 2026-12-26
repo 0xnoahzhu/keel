@@ -229,7 +229,7 @@ struct BellSpaceA170CoreTests {
             #expect(!(await model.handleKey(KeyInputEvent(key: .space))))
             #expect(!store.overlays.isPeekOpen)
             let cancelIdx = try #require(store.overlays.confirmationAlert?.buttons.firstIndex { $0.role == .cancel })
-            await store.answerConfirmationAlert(buttonIndex: cancelIdx)
+            await store.answerConfirmationAlert(id: store.overlays.confirmationAlert?.id, buttonIndex: cancelIdx)
             #expect(store.overlays.confirmationAlert == nil)
 
             store.openSheet("alertwin")

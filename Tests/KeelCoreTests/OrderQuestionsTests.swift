@@ -69,7 +69,7 @@ struct OrderQuestionsTests {
             let before = store.liveOpenOrders.count
             try await review(store, days.clock)
             await days.broker.meetNextOrder(with: .answerLost(arrives: arrives))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             let question = try #require(try await days.kept().first)
             #expect(!question.isChange && question.draft?.limitPrice == 170 && question.told != nil)
             await store.shutdown()
@@ -116,7 +116,7 @@ struct OrderQuestionsTests {
             var store = try await days.start()
             try await review(store, days.clock)
             await days.broker.meetNextOrder(with: .late)
-            let sending = Task { await store.confirmReview() }
+            let sending = Task { await store.confirmReview(shown: store.openedReview()?.shownIdentity) }
             await Fixture.settle { store.accountDesk.ordersOnTheirWay == 1 }
             for _ in 0..<200 { await Task.yield() }
             await store.shutdown()
@@ -135,7 +135,7 @@ struct OrderQuestionsTests {
             var store = try await days.start()
             try await review(store, days.clock)
             await days.broker.meetNextOrder(with: .answerLost(arrives: false))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             await store.shutdown()
             days.clock.advance(seconds: 24 * 3600)
             store = try await days.start()
@@ -155,7 +155,7 @@ struct OrderQuestionsTests {
             var store = try await days.start()
             try await review(store, days.clock)
             await days.broker.meetNextOrder(with: .answerLost(arrives: false))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             await store.shutdown()
             await days.broker.signIn(to: [CanonicalMarket.liveAccountId])
             store = try await days.start()

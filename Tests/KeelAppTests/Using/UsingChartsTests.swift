@@ -203,8 +203,9 @@ struct UsingChartsTests {
             await user.press(.space)
             try await user.click(.named("Cancel Order…", in: PeekCommandBarView.self))
             // The answer to the question itself belongs to S1.
-            let answer = try #require(user.store.overlays.confirmationAlert?.buttons.firstIndex { $0.title == "Cancel Order" })
-            await user.store.answerConfirmationAlert(buttonIndex: answer)
+            let alert = try #require(user.store.overlays.confirmationAlert)
+            let answer = try #require(alert.buttons.firstIndex { $0.title == "Cancel Order" })
+            await user.store.answerConfirmationAlert(id: alert.id, buttonIndex: answer)
             #expect(await user.waits { user.sees("Preview: AMD, cancelled order") })
             #expect(!user.sees(.named("Cancel Order…", in: PeekCommandBarView.self)))
         }

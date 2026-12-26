@@ -49,8 +49,9 @@ struct UsingAlertsTests {
             #expect(await user.nowMisses("Review Order"))
             try await user.chooses("Trade", "Cancel All Orders…")
             // The answer to the question itself belongs to S1.
-            let answer = try #require(user.store.overlays.confirmationAlert?.buttons.firstIndex { $0.title == "Cancel All Orders" })
-            await user.store.answerConfirmationAlert(buttonIndex: answer)
+            let alert = try #require(user.store.overlays.confirmationAlert)
+            let answer = try #require(alert.buttons.firstIndex { $0.title == "Cancel All Orders" })
+            await user.store.answerConfirmationAlert(id: alert.id, buttonIndex: answer)
             #expect(await user.waits { !user.store.liveOpenOrders.contains(where: \.status.isWorking) })
             try await user.chooses("View", "Notifications")
             try await user.click(.named("Orders, ", in: NotificationCategoriesView.self))

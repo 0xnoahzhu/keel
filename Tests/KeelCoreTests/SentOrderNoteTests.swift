@@ -61,7 +61,7 @@ struct SentOrderNoteTests {
         #expect(store.openOrderReview())
         let session = try #require(store.openedReview())
         await Fixture.arm(session, clock)
-        await store.confirmReview()
+        await store.confirmReview(shown: store.openedReview()?.shownIdentity)
         await store.flushBrokerEvents()
         return try #require(store.liveOpenOrders.first { !before.contains($0.id) }).id
     }

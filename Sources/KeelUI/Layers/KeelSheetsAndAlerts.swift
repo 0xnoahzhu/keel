@@ -190,7 +190,9 @@ public final class KeelSheetOverlayView: KeelGroundView, KeelThemeable, KeelChoi
     }
 
     override public func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { KeelLayerMotion.noteLeaving(self) }
+        if newWindow == nil {
+            KeelLayerMotion.noteLeaving(self)
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 
@@ -285,6 +287,8 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
 
     public var onSelectButton: ((_ buttonId: String, _ isSuppressionChecked: Bool) -> Void)?
     public var onToggleSuppression: ((Bool) -> Void)?
+    /// The identity of the alert whose title and message this view has really drawn (`A188`).
+    public private(set) var drawnAlertId: UUID?
 
     private var suppressionCheckbox: KeelCheckbox?
     private var buttonViews: [KeelButton] = []
@@ -395,7 +399,7 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
     /// The same question with the same answers: its buttons stay, so that a press and its release meet the same view whatever
     /// changes in between. Another question gets buttons of its own, and a press on the old ones answers nothing.
     private func asksTheSame(as old: ConfirmationAlertOverlay) -> Bool {
-        overlay.kind == old.kind && overlay.buttons == old.buttons && overlay.suppressionLabel == old.suppressionLabel
+        overlay.id == old.id && overlay.kind == old.kind && overlay.buttons == old.buttons && overlay.suppressionLabel == old.suppressionLabel
             && (overlay.kind != .informational || overlay.title == old.title)
     }
 
@@ -450,6 +454,7 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
 
         needsLayout = true
         needsDisplay = true
+        words.needsDisplay = true
     }
 
     private var resolvedCardWidth: CGFloat {
@@ -541,7 +546,10 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
     }
 
     override public func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { KeelLayerMotion.noteLeaving(self) }
+        if newWindow == nil {
+            KeelLayerMotion.noteLeaving(self)
+            drawnAlertId = nil
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 
@@ -570,7 +578,12 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
     override public func scrollWheel(with event: NSEvent) {}
 
     override public func keyDown(with event: NSEvent) {
-        if handleKeyEvent(keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.charactersIgnoringModifiers) {
+        if handleKeyEvent(
+            keyCode: event.keyCode,
+            modifiers: event.modifierFlags,
+            characters: event.charactersIgnoringModifiers,
+            isRepeat: event.isARepeat
+        ) {
             return
         }
         super.keyDown(with: event)
@@ -581,7 +594,8 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
     public func handleKeyEvent(
         keyCode: UInt16,
         modifiers: NSEvent.ModifierFlags = [],
-        characters: String? = nil
+        characters: String? = nil,
+        isRepeat: Bool = false
     ) -> Bool {
         // Escape or Command-Period cancels (`LIQUID-GLASS-RULES.md` §9)
         if keyCode == 53 || (modifiers.contains(.command) && characters == ".") {
@@ -593,7 +607,7 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
         }
         // Return / Enter triggers ONLY `.default` (`GLASS-KIT.md` R5: irreversible order actions have no default button)
         if keyCode == 36 || keyCode == 76 {
-            if let defaultSpec = overlay.buttons.first(where: { $0.role == .default }) {
+            if !isRepeat, let defaultSpec = overlay.buttons.first(where: { $0.role == .default }) {
                 onSelectButton?(defaultSpec.id, overlay.isSuppressionChecked)
             }
             return true
@@ -603,21 +617,37 @@ public final class KeelConfirmationAlertView: KeelGroundView, KeelThemeable, Kee
 
     override public var ground: NSColor { theme.scrim }
 
+    /// Synchronously draws the alert words in the current turn so `drawnAlertId` matches immediately (`A188`).
+    public func displayWordsNowIfNeeded() {
+        layoutSubtreeIfNeeded()
+        if words.needsDisplay || drawnAlertId != overlay.id {
+            words.display()
+        }
+    }
+
     private func drawWords() {
         let width = max(0, words.bounds.width - Self.sideInset * 2)
         guard width > 0 else { return }
         let titleH = height(ofTitle: overlay.title, width: width)
         let titleRect = CGRect(x: Self.sideInset, y: Self.topInset, width: width, height: titleH)
         KeelTypography.drawWrapped(overlay.title, in: titleRect, style: .headline, color: theme.glassInk, alignment: .left)
-        guard let attr = resolvedMessageAttributed else { return }
-        let messageH = height(ofAttributed: attr, width: width)
-        let messageRect = CGRect(x: Self.sideInset, y: titleRect.maxY + Self.titleMessageGap, width: width, height: messageH)
-        DrawnTextRecorder.note(DrawnText(
-            text: attr.string,
-            availableSize: messageRect.size,
-            neededSize: CGSize(width: width, height: messageH),
-            isWrapped: true
-        ))
-        attr.draw(with: messageRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+        if let attr = resolvedMessageAttributed {
+            let messageH = height(ofAttributed: attr, width: width)
+            let messageRect = CGRect(x: Self.sideInset, y: titleRect.maxY + Self.titleMessageGap, width: width, height: messageH)
+            DrawnTextRecorder.note(DrawnText(
+                text: attr.string,
+                availableSize: messageRect.size,
+                neededSize: CGSize(width: width, height: messageH),
+                isWrapped: true
+            ))
+            attr.draw(with: messageRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+        }
+        if let window {
+            if !isHiddenOrHasHiddenAncestor, window.isVisible, !window.isMiniaturized {
+                drawnAlertId = overlay.id
+            }
+        } else if !isHiddenOrHasHiddenAncestor {
+            drawnAlertId = overlay.id
+        }
     }
 }

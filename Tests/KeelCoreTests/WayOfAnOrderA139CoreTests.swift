@@ -294,13 +294,14 @@ struct WayOfAnOrderA139CoreTests {
             store.updateOrderDraft(ticket.draft)
             #expect(store.openReview(of: ticket))
             let session = try #require(store.openedReview())
+            session.noteDrawn(version: session.contentVersion, isVisible: true)
             for _ in 0..<20 {
                 await Task.yield()
                 clock.advance(by: .milliseconds(100))
             }
             for w in session.review.warnings where w.mustTick && !w.isTicked { session.toggleWarning(w.id) }
             await broker.meetNextOrder(with: .answerLost(arrives: false))
-            await store.confirmReview()
+            await store.confirmReview(shown: store.openedReview()?.shownIdentity)
             #expect(session.review.isAnswerUnknown)
 
             _ = await store.handleEscape()

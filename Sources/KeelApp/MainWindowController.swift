@@ -98,6 +98,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private var chartsWindowKeys: ChartsWindowKeys?
     private var lastPage: WorkspacePageId?
     private var confirmationAlertView: KeelConfirmationAlertView?
+    /// Test seam skipping one overlay update on an open confirmation alert to verify Safeguard B (`A188`).
+    var freezesConfirmationAlertOnceForTests: Bool = false
     private var auxiliaryScrimView = KeelFlippedView()
     private(set) var openMenuOverlayView: KeelMenuView?
     private var menuCover: MenuCoverView?
@@ -387,7 +389,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         if let outcome = await alertsCoordinator.handleKey(keyInput, panel: panel) {
             return outcome
         }
-        return await store.handleKeyEvent(keyInput)
+        return await store.handleKeyEvent(keyInput, drawnAlertId: confirmationAlertView?.drawnAlertId)
     }
 
     public static func convertKeyEvent(_ event: NSEvent, in window: NSWindow? = nil) -> KeyInputEvent? {
@@ -726,6 +728,12 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let showAlertWindow = !locked && !showOrderWindow && (effectiveSheetId == "alertwin")
         let showManageLists = !locked && !showOrderWindow && !showAlertWindow && (effectiveSheetId == WatchlistManageSheetViewModel.sheetId)
         orderWindowSheetController.view.isHidden = !showOrderWindow
+        if showOrderWindow, rootView.bounds.width > 0, rootView.bounds.height > 0 {
+            if orderWindowSheetController.view.frame != rootView.bounds {
+                orderWindowSheetController.view.frame = rootView.bounds
+            }
+        }
+        orderWindowSheetController.syncReviewVisibilityAndDrawIfNeeded()
         alertWindowSheetController.view.isHidden = !showAlertWindow
         syncManageListsSheetOverlay(isVisible: showManageLists)
         syncImportStatementSheet(isVisible: !locked && !showOrderWindow && effectiveSheetId == ImportStatementSheet.sheetId)
@@ -914,6 +922,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
     private func handleMainWindowWillMiniaturize(_ main: NSWindow) {
         isMainWindowMiniaturizing = true
+        orderWindowSheetController.isHostWindowMiniaturizing = true
+        orderWindowSheetController.syncReviewVisibilityAndDrawIfNeeded()
         guard store.isLocked else { return }
         lockScreenCoverView.viewModel.prepareImmediateLockDisplay()
         lockScreenCoverView.reloadFromViewModel()
@@ -933,6 +943,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
     private func handleMainWindowDidMiniaturize(_ main: NSWindow) {
         isMainWindowMiniaturizing = false
+        orderWindowSheetController.isHostWindowMiniaturizing = false
+        orderWindowSheetController.syncReviewVisibilityAndDrawIfNeeded()
         store.setMainWindowSeen(false)
         guard store.isLocked else { return }
         lockScreenCoverView.viewModel.prepareImmediateLockDisplay()
@@ -953,6 +965,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
     private func handleMainWindowDidDeminiaturize(_ main: NSWindow) {
         isMainWindowMiniaturizing = false
+        orderWindowSheetController.isHostWindowMiniaturizing = false
+        orderWindowSheetController.syncReviewVisibilityAndDrawIfNeeded()
         store.setMainWindowSeen(true)
     }
 
@@ -1047,7 +1061,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         follow(NSWindow.willMiniaturizeNotification) { [weak self] _, main in self?.handleMainWindowWillMiniaturize(main) }
         follow(NSWindow.didMiniaturizeNotification) { [weak self] _, main in self?.handleMainWindowDidMiniaturize(main) }
         follow(NSWindow.didDeminiaturizeNotification) { [weak self] _, main in self?.handleMainWindowDidDeminiaturize(main) }
-        follow(NSWindow.willCloseNotification) { [weak self] _, _ in self?.isMainWindowMiniaturizing = false }
+        follow(NSWindow.willCloseNotification) { [weak self] _, _ in
+            self?.isMainWindowMiniaturizing = false
+            self?.orderWindowSheetController.isHostWindowMiniaturizing = false
+            self?.orderWindowSheetController.syncReviewVisibilityAndDrawIfNeeded()
+        }
         follow(NSWindow.didEnterFullScreenNotification) { store, _ in store.setFullScreen(true) }
         follow(NSWindow.didExitFullScreenNotification) { store, _ in store.setFullScreen(false) }
         for change in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
@@ -1061,6 +1079,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     override public func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         if !chartsPageViewController.isMainWindowShown { chartsPageViewController.isMainWindowShown = true }
+        orderWindowSheetController.syncReviewVisibilityAndDrawIfNeeded()
     }
 
     /// Where the main window stood when Keel was quit, on a screen that is still there; the first time in the middle.
@@ -1349,26 +1368,39 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             confirmationAlertView = nil
             return
         }
+        let alertView: KeelConfirmationAlertView
         if let existing = confirmationAlertView {
+            if freezesConfirmationAlertOnceForTests {
+                freezesConfirmationAlertOnceForTests = false
+                return
+            }
             existing.overlay = alert
             existing.theme = theme
+            alertView = existing
         } else {
-            let alertView = KeelConfirmationAlertView(
+            let created = KeelConfirmationAlertView(
                 overlay: alert,
                 theme: theme,
                 onSelectButton: { [weak self] buttonId, _ in
-                    guard let self else { return }
-                    if let idx = self.store.overlays.confirmationAlert?.buttons.firstIndex(where: { $0.id == buttonId }) {
-                        self.store.keyAnswers.answer {
-                            await self.store.answerConfirmationAlert(buttonIndex: idx)
-                            await self.sidebarViewController.listPaneView.refreshAsyncState()
-                            await self.tradePageViewController.listPaneView.refreshAsyncState()
-                        }
+                    guard let self, let alertView = self.confirmationAlertView else { return }
+                    let drawnId = alertView.drawnAlertId
+                    guard let idx = alertView.overlay.buttons.firstIndex(where: { $0.id == buttonId }) else { return }
+                    self.store.keyAnswers.answer {
+                        await self.store.answerConfirmationAlert(id: drawnId, buttonIndex: idx)
+                        await self.sidebarViewController.listPaneView.refreshAsyncState()
+                        await self.tradePageViewController.listPaneView.refreshAsyncState()
                     }
                 }
             )
-            rootView.addSubview(alertView, positioned: .below, relativeTo: lockScreenCoverView)
-            confirmationAlertView = alertView
+            rootView.addSubview(created, positioned: .below, relativeTo: lockScreenCoverView)
+            confirmationAlertView = created
+            alertView = created
+        }
+        if rootView.bounds.width > 0, rootView.bounds.height > 0 {
+            if alertView.frame != rootView.bounds { alertView.frame = rootView.bounds }
+            if !store.isLocked, let window, window.isVisible, !window.isMiniaturized, alertView.drawnAlertId != alert.id {
+                alertView.displayWordsNowIfNeeded()
+            }
         }
     }
 

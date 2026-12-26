@@ -353,7 +353,7 @@ struct ListsStayTrueTests {
                 #expect(await store.requestDeleteWatchlist(id: "semis"))
             }
             #expect(windows() == ["semis"], "nothing goes before the answer")
-            await store.answerConfirmationAlert(buttonIndex: 1)
+            await store.answerConfirmationAlert(id: store.overlays.confirmationAlert?.id, buttonIndex: 1)
             #expect(!store.watchlists.contains { $0.id == "semis" })
             #expect(windows().isEmpty)
 
@@ -376,7 +376,7 @@ struct ListsStayTrueTests {
         let disk = store.diskStore
         let layout = try Data(contentsOf: disk.layoutFileURL)
         #expect(await store.requestDeleteWatchlist(id: "semis"))
-        await store.answerConfirmationAlert(buttonIndex: 1)
+        await store.answerConfirmationAlert(id: store.overlays.confirmationAlert?.id, buttonIndex: 1)
         await store.shutdown()
         // The layout as the earlier version left it: with the window of a list that has gone.
         try layout.write(to: disk.layoutFileURL)

@@ -198,6 +198,25 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// Drops the previous contract's chart and quote/book state when the sheet closes (`A188`).
+    public func clear() {
+        pinnedBarIndex = nil
+        hoveredBarIndex = nil
+        lastContract = nil
+        shownContract = nil
+        lastTicketChart = nil
+        lastFallbackCornerNote = nil
+        lastOptionRows = nil
+        lastOptionNote = ""
+        lastOptionTitle = ""
+        lastExcludedOrderId = nil
+        lastChangedOrder = nil
+        currentBars = []
+        closeBeforeFirstBar = nil
+        documentView.isHidden = true
+        needsDisplay = true
+    }
+
     // MARK: - Configuration
 
     public func configure(
@@ -213,6 +232,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         changedOrder: ChangedOrder? = nil,
         allowsInteraction: Bool = true
     ) {
+        documentView.isHidden = false
         // Every window begins with the latest candle: one that was pinned belongs to the window in which it was clicked (A111).
         if let lastContract, lastContract.id != contract.id { pinnedBarIndex = nil }
         self.lastStoreRef = store
