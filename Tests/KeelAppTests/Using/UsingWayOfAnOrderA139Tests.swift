@@ -156,9 +156,9 @@ struct UsingWayOfAnOrderA139Tests {
             try await user.click(user.button("Review…"))
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             try await user.ticksAllWarnings()
-            #expect(await user.waits { user.button("Confirm").isEnabled })
+            #expect(await user.waits { user.button("Confirm")?.isEnabled == true })
 
-            let confirm = user.button("Confirm")
+            let confirm = try #require(user.button("Confirm"))
             let appWin = try #require(confirm.window)
             let appWinNum = appWin.windowNumber
             let centerInAppWin = confirm.convert(CGPoint(x: confirm.bounds.midX, y: confirm.bounds.midY), to: nil)
@@ -200,7 +200,7 @@ struct UsingWayOfAnOrderA139Tests {
             try await user.click(user.button("Review…"))
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             try await user.ticksAllWarnings()
-            #expect(await user.waits { user.button("Confirm").isEnabled })
+            #expect(await user.waits { user.button("Confirm")?.isEnabled == true })
 
             // Lock Keel while Confirm is armed
             #expect(await user.store.lockWorkspace())
@@ -385,13 +385,13 @@ struct UsingWayOfAnOrderA139Tests {
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             let beforeOrders = user.store.liveOpenOrders.count
             // Immediately after opening review, Confirm must be disabled (0.6s arming wait / warnings)
-            #expect(!user.button("Confirm").isEnabled, "Confirm must wait for the 0.6 s arming delay")
+            #expect(user.button("Confirm")?.isEnabled == false, "Confirm must wait for the 0.6 s arming delay")
             await user.press(.return)
             #expect(user.store.liveOpenOrders.count == beforeOrders, "Pressing Return before arming completes must not send")
 
             try await user.ticksAllWarnings()
             // After arming completes, held Return (isARepeat == true) must still be refused
-            #expect(await user.waits { user.button("Confirm").isEnabled })
+            #expect(await user.waits { user.button("Confirm")?.isEnabled == true })
             await user.holds(.return, repetitions: 4)
             #expect(user.store.liveOpenOrders.count == beforeOrders, "Held Return must never confirm an order")
 

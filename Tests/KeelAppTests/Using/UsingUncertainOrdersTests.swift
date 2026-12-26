@@ -29,7 +29,7 @@ struct UsingUncertainOrdersTests {
             try await user.confirms()
             #expect(await user.nowSees(.named("IBKR refused the change: Margin exceeded.", in: OrderReviewView.self)))
             #expect(user.store.liveOpenOrders.first { $0.id == order.id }?.limitPrice == order.limitPrice)
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(user.button("Confirm")?.isEnabled == false)
         }
     }
 
@@ -48,7 +48,7 @@ struct UsingUncertainOrdersTests {
             try await user.confirms()
             #expect(await user.nowSees(.named("It is not known whether the order arrived.", in: OrderReviewView.self)))
             #expect(!user.sees(.named("This order cannot be sent.", in: OrderReviewView.self)))
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(user.button("Confirm")?.isEnabled == false)
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(OrderReviewView.self)))
             #expect(user.draft == nil && user.store.parkedOrderDraftsByKey.isEmpty)
@@ -150,7 +150,7 @@ extension AppUser {
     fileprivate func confirms() async throws {
         await waits(.seconds(2))
         for box in sight.things().filter({ $0.role == "CheckBox" }) { try await click(.named(box.name, in: OrderReviewView.self)) }
-        #expect(await waits { self.button("Confirm").isEnabled })
+        #expect(await waits { self.button("Confirm")?.isEnabled == true })
         try await click(button("Confirm"))
     }
 }

@@ -2434,6 +2434,10 @@ In a narrow window, or beside the docked preview, the buttons of a row lay over 
 - **Order mark:** it stands beside the symbol and is shortened there. Where not one word of it fits it is left out, and the tooltip and VoiceOver say it.
 - **Steady:** prices and the choice of a row never move a column. A second click that lands on a button which has just moved under the pointer does nothing (`A166`).
 
+### A179 A Missing Button Is Missing (`tests`, after `A180`)
+
+The hidden hand made up a button when it found none, and that button said it could be pressed. It now returns nothing, so a test fails where the button is missing, and it lays the window out after its pause and not before it, so what a test reads is what stands there. This was the reason why the test of an exercise out of the money failed now and then. No source of the app was touched. On the way it proved two faults of the app: an exercise without a price of the stock (`A180`), and a review that opens blank while nothing moves (`A188`).
+
 ### A174 Reduce of a Stock Keeps the Draft (`ui`, after `A169`)
 
 Whoever opens the order window now says what happens to a draft of the same contract that is open or kept: it stays and only its side turns, it stays and otherwise a quantity is suggested, or it is replaced. Until now this was guessed from the quantity, so `Reduce…` of a stock could replace a draft, and `Buy Again…` of a fill could open the old one with its old quantity. A suggested quantity that nobody touched leaves no draft behind, and it is a number of shares also when Settings count in dollars. One way in the preview still replaced a kept draft without a way back; `A181` repairs that.

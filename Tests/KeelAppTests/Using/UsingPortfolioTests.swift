@@ -145,7 +145,7 @@ struct UsingPortfolioTests {
                 let note = try #require(try await user.popoverNote)
                 #expect(note.text.contains(words), "\(typed): \(note.text)")
                 #expect(note.isRefusal == isRefusal)
-                #expect(user.button("Review…").isEnabled != isRefusal)
+                #expect(user.button("Review…")?.isEnabled == !isRefusal)
             }
         }
     }

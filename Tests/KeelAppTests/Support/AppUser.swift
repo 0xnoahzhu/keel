@@ -281,8 +281,8 @@ final class AppUser: ShortInReports {
         }
         await store.flushBrokerEvents(cycles: 3)
         _ = await broker.connectionState()
-        window.contentView?.layoutSubtreeIfNeeded()
         try? await Task.sleep(for: pause)
+        window.contentView?.layoutSubtreeIfNeeded()
     }
 
     /// Asks again and again until the answer is yes. First the app has many turns, in which four seconds pass on its clock and a

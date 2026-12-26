@@ -228,7 +228,8 @@ struct UsingOrdersClosingExerciseProofTests {
             let session = try #require(user.store.openedReview())
             let warning = try #require(session.review.warnings.first { $0.id == "limitWithoutPrice" })
             #expect(warning.mustTick && !warning.isTicked && warning.text.contains("44.0% below") && warning.text.contains("535.55"), "\(warning.text)")
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(await user.waits { user.button("Confirm") != nil })
+            #expect(user.button("Confirm")?.isEnabled == false)
             await user.press(.escape)
             await user.settle()
             await user.store.closeOrderWindow()
@@ -301,7 +302,8 @@ struct UsingOrdersClosingExerciseProofTests {
             let session = try #require(user.store.openedReview())
             let warning = try #require(session.review.warnings.first { $0.id == "soldCalls" })
             #expect(warning.mustTick && !warning.isTicked && warning.text.contains("3 SPY calls"), "\(warning.text)")
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(await user.waits { user.button("Confirm") != nil })
+            #expect(user.button("Confirm")?.isEnabled == false)
         }
     }
 

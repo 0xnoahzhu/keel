@@ -79,7 +79,7 @@ struct UsingClosingWithOthersTests {
             _ = try await user.broker.placeOrder(BrokerOrderRequest(contract: try Contract.stock("NVDA"), side: .sell, orderType: "MKT", quantity: 600))
             for _ in 0..<3 { await user.marketMovesOnce() }
             #expect(await user.waits { session.review.warnings.contains { $0.mustTick && !$0.isTicked && $0.text.contains("Naked short call") } })
-            #expect(!session.review.legs.contains { $0.sideText == "Held" } && !user.button("Confirm").isEnabled)
+            #expect(!session.review.legs.contains { $0.sideText == "Held" } && user.button("Confirm")?.isEnabled == false)
             let orders = user.store.liveOpenOrders.count
             await user.press(.return)
             await user.settle()

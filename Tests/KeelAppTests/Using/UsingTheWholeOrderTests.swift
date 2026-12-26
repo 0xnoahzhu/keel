@@ -138,7 +138,7 @@ struct UsingTheWholeOrderTests {
             try await user.chooses("Trade", "Close Position…")
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             try await user.ticksAllWarnings()
-            #expect(await user.waits { user.button("Confirm").isEnabled })
+            #expect(await user.waits { user.button("Confirm")?.isEnabled == true })
             var said: [String] = []
             user.controller.orderWindowSheetController.announceReview = { said.append($0) }
 
@@ -150,13 +150,13 @@ struct UsingTheWholeOrderTests {
             }
             await user.broker.say([.orderUpdated(try stop(.submitted))])
             let line = "Closing leaves Sell stop 165.00 \u{00D7} 600 working."
-            #expect(await user.waits { user.reads(line) })
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(await user.waits { user.reads(line) && user.button("Confirm") != nil })
+            #expect(user.button("Confirm")?.isEnabled == false)
             #expect(said.contains { $0.contains(line) }, "\(said)")
 
             await user.broker.say([.orderUpdated(try stop(.cancelled))])
             #expect(await user.waits { !user.reads(line) })
-            #expect(await user.waits { user.button("Confirm").isEnabled })
+            #expect(await user.waits { user.button("Confirm")?.isEnabled == true })
         }
     }
 

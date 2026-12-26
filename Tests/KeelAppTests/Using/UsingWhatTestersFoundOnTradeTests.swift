@@ -357,7 +357,7 @@ struct UsingWhatTestersFoundOnTradeTests {
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             await user.settle()
             let review = try #require(user.sight.views(of: OrderReviewView.self).first)
-            let below = user.button("Confirm")
+            let below = try #require(user.button("Confirm"))
             let gap = try await user.frame(of: .view(below)).minY - (user.sight.visibleFrame(of: review)?.maxY ?? 0)
             #expect(gap < 30, "\(gap) points are empty above the buttons")
         }

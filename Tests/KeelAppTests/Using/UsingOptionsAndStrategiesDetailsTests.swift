@@ -25,9 +25,9 @@ struct UsingOptionsAndStrategiesDetailsTests {
             ))
             #expect(await user.store.openExerciseReview(held.contract) == nil)
             #expect(await user.nowSees("Exercise Option"))
-            #expect(await user.waits { user.says("that is 2 more than you hold") }, "\(user.lines)")
+            #expect(await user.waits { user.says("that is 2 more than you hold") && user.button("Confirm") != nil }, "\(user.lines)")
             #expect(user.says("Sold at the bid of") && user.says("60.00"), "\(user.lines)")
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(user.button("Confirm")?.isEnabled == false)
             try await user.ticksAllWarnings()
             let working = user.store.liveOpenOrders.count
             await user.press(.escape)

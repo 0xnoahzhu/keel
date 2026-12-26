@@ -45,7 +45,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **The bar above the chart of Trade:** four groups, each a glass of its own: how far back the chart looks (5D 1M 3M YTD 1Y 5Y Max), the length of a candle (D W M Q Y, the pinned ones and More), the tools, and Extended Hours. A range picks its own candles and goes out when the chart is moved in time. Charts and the order window keep their buttons until `A186` (`A157`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
-Being built: `A146`, `A171`, `A175`, `A179`, `A188` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
+Being built: `A146`, `A171`, `A175`, `A188` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
 
 ## What waits for the owner
 

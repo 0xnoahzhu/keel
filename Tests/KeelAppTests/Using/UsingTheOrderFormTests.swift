@@ -15,7 +15,7 @@ struct UsingTheOrderFormTests {
         try await AppUser.opensKeel { user in
             try await opensChange(of: "AMD", user)
             let sheet = user.controller.orderWindowSheetController
-            #expect(user.button("Clear").title != "Clear")
+            #expect(user.button("Clear") == nil)
             try await user.click(.named("Limit price", in: OrderFormView.self))
             await user.type("133")
             #expect(user.store.orderTicket()?.patch.limitPrice == 133)

@@ -50,10 +50,10 @@ struct UsingKeptCandlesTests {
             let clear = try #require(all(content).compactMap { $0 as? KeelButton }.first { $0.title == "Clear" })
             clear.scrollToVisible(clear.bounds)
             await user.settle()
-            #expect(user.button("Clear").isEnabled)
+            #expect(user.button("Clear")?.isEnabled == true)
             try await user.click("Clear")
             #expect(try await user.store.market.candles?.size() == 0)
-            #expect(await user.waits { !user.button("Clear").isEnabled })
+            #expect(await user.waits { user.button("Clear")?.isEnabled == false })
             #expect(chart.model.bars.count == first.count)
         }
     }

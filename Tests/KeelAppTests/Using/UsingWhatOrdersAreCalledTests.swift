@@ -170,7 +170,7 @@ struct UsingWhatOrdersAreCalledTests {
             let warning = try #require(user.store.openedReview()?.review.warnings.first { $0.id == "reenter" })
             #expect(warning.mustTick)
             #expect(user.seesText("buy 10 shares back when their price comes."))
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(user.button("Confirm")?.isEnabled == false)
         }
     }
 
@@ -182,13 +182,16 @@ struct UsingWhatOrdersAreCalledTests {
             try await user.hover(over: row)
             try await user.click(row.part(0.886, 0.5))
             #expect(await user.nowSees(.kind(ModifyOrderPopover.self)))
-            @MainActor func place(_ title: String) -> CGRect { let button = user.button(title); return button.convert(button.bounds, to: nil) }
-            let review = place("Review\u{2026}")
+            @MainActor func place(_ title: String) throws -> CGRect {
+                let button = try #require(user.button(title))
+                return button.convert(button.bounds, to: nil)
+            }
+            let review = try place("Review\u{2026}")
             for price in ["135", "135.123", "abc", "1350", ""] {
                 await user.press("a", .command)
                 if price.isEmpty { await user.press(.delete) } else { await user.type(price) }
                 await user.settle()
-                #expect(place("Review\u{2026}") == review, "\(price)")
+                #expect(try place("Review\u{2026}") == review, "\(price)")
             }
             await user.press(.escape)
 
@@ -196,12 +199,12 @@ struct UsingWhatOrdersAreCalledTests {
             #expect(await user.nowSees("Buy NVDA"))
             try await user.click("More from IB")
             try await user.click(user.button("Edit\u{2026}"))
-            let done = place("Done")
+            let done = try place("Done")
             try await user.click(Spot.named("Price", in: OrderConditionsPopover.self))
             await user.press("a", .command)
             await user.type("620")
             #expect(await user.waits { user.seesText("Send only when SPY") })
-            #expect(place("Done") == done)
+            #expect(try place("Done") == done)
             try await user.click(user.button("Done"))
             #expect(await user.waits { user.draft?.conditions.first?.threshold == 620 })
             #expect(user.seesText("Waits for SPY above 620.00."))

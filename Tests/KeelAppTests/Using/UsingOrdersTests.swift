@@ -281,7 +281,7 @@ struct UsingOrdersTests {
                 let last = try #require(user.store.quote(for: draft.contract)?.last)
                 let stop = try #require(draft.stopPrice)
                 #expect(draft.side == .buy ? stop > last : stop < last)
-                #expect(user.button("Review…").isEnabled)
+                #expect(user.button("Review…")?.isEnabled == true)
                 proposals.insert(stop)
             }
             #expect(proposals.count > 1)
@@ -465,7 +465,7 @@ struct UsingOrdersTests {
             try await user.opensOrder(.init(.buy, 100, "NVDA", limit: 184.005))
             #expect(await user.nowSees("Buy NVDA"))
             #expect(await user.waits { user.seesText("The price step is 0.01: enter 184.00 or 184.01.") })
-            #expect(!user.button("Review\u{2026}").isEnabled)
+            #expect(user.button("Review\u{2026}")?.isEnabled == false)
         }
     }
 
@@ -548,13 +548,13 @@ struct UsingOrdersTests {
         try await AppUser.opensKeel { user in
             try await user.opensOrder(.init(closing: 600, "NVDA"))
             #expect(await user.nowSees("Sell NVDA"))
-            #expect(await user.waits { user.button("Review\u{2026}").isEnabled })
+            #expect(await user.waits { user.button("Review\u{2026}")?.isEnabled == true })
             for (size, isEnabled) in [("1000", false), ("600", true)] {
                 try await user.click(.named("Quantity", in: OrderFormView.self))
                 await user.press("a", .command)
                 await user.type(size)
                 await user.press(.tab)
-                #expect(await user.waits { user.button("Review\u{2026}").isEnabled == isEnabled }, "\(size)")
+                #expect(await user.waits { user.button("Review\u{2026}")?.isEnabled == isEnabled }, "\(size)")
                 #expect(user.seesText("a closing order cannot be larger") != isEnabled)
             }
         }
@@ -572,9 +572,9 @@ struct UsingOrdersTests {
             try await user.click(.row("NVDA", in: PortfolioTableView.self))
             try await user.chooses("Trade", "Close Position…")
             #expect(await user.nowSees("Close Position"))
-            #expect(await user.waits { user.seesText("Closing leaves Sell stop 165.00 \u{00D7} 600 working. It was placed in another app") })
+            #expect(await user.waits { user.seesText("Closing leaves Sell stop 165.00 \u{00D7} 600 working. It was placed in another app") && user.button("Confirm") != nil })
             #expect(user.seesText("Closing cancels your"))
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(user.button("Confirm")?.isEnabled == false)
             try await user.ticksAllWarnings()
         }
     }
@@ -777,7 +777,7 @@ struct UsingOrdersTests {
             await user.press(.return)
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             #expect(user.store.openedReview()?.review.sentence.contains("good till Fri, Dec 11") == true)
-            #expect(await user.waits { !user.isReviewYoung && user.button("Confirm").isEnabled })
+            #expect(await user.waits { !user.isReviewYoung && user.button("Confirm")?.isEnabled == true })
             // A finger still on the key never sends an order.
             await user.holds(.return)
             #expect(user.sees(.kind(OrderReviewView.self)))
@@ -800,7 +800,7 @@ struct UsingOrdersTests {
             #expect(await user.nowSees("Buy AMZN"))
             try await user.click(user.button("Review…"))
             #expect(await user.waits { user.store.openedReview()?.review.preview.marginRows.isEmpty == false })
-            #expect(await user.waits { !user.isReviewYoung && user.button("Confirm").isEnabled })
+            #expect(await user.waits { !user.isReviewYoung && user.button("Confirm")?.isEnabled == true })
         }
     }
 
@@ -813,13 +813,13 @@ struct UsingOrdersTests {
             try await user.scroll(over: .named("Good after", in: OrderFormView.self), down: 400)
             try await user.fills("When price reaches", "500")
             #expect(user.seesText("When price reaches: The price that moves the stop must sit above the market"))
-            #expect(!user.button("Review…").isEnabled)
+            #expect(user.button("Review…")?.isEnabled == false)
             try await user.fills("When price reaches", "545")
             #expect(user.seesText("Enter the new stop price."))
             try await user.fills("Move the stop to", "550")
             #expect(user.seesText("The new stop must sit below the price that moves it (545.00)."))
             try await user.fills("Move the stop to", "530")
-            #expect(await user.waits { user.button("Review…").isEnabled })
+            #expect(await user.waits { user.button("Review…")?.isEnabled == true })
             try await user.click(user.button("Review…"))
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
             let sentence = user.store.openedReview()?.review.sentence ?? ""
@@ -834,9 +834,9 @@ struct UsingOrdersTests {
             #expect(await user.nowSees("Buy NVDA"))
             try await user.click(.named("Stop and target", in: OrderFormView.self))
             #expect(await user.waits { user.seesText("Stop: A sell stop must sit below the market (") })
-            #expect(!user.button("Review…").isEnabled)
+            #expect(user.button("Review…")?.isEnabled == false)
             try await user.fills("Stop", "180")
-            #expect(await user.waits { user.button("Review…").isEnabled })
+            #expect(await user.waits { user.button("Review…")?.isEnabled == true })
         }
     }
 
@@ -890,8 +890,8 @@ struct UsingOrdersTests {
             #expect(await user.store.openExerciseReview(held.contract) == nil)
             #expect(await user.nowSees("Exercise Option"))
             #expect(user.store.quote(for: nvda) != nil)
-            #expect(await user.waits { user.seesText("more than buying the shares in the market.") })
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(await user.waits { user.seesText("more than buying the shares in the market.") && user.button("Confirm") != nil })
+            #expect(user.button("Confirm")?.isEnabled == false)
             try await user.ticksAllWarnings()
         }
     }
@@ -1025,7 +1025,7 @@ struct UsingOrdersTests {
             #expect(await user.nowSees("Buy NVDA"))
             try await user.fills("Limit price", "")
             #expect(user.seesText("Enter a limit price."))
-            #expect(!user.button("Review…").isEnabled)
+            #expect(user.button("Review…")?.isEnabled == false)
             try await user.click("More from IB")
             try await user.click(user.button("Edit…"))
             let price = Spot.named("Price", in: OrderConditionsPopover.self)
@@ -1120,7 +1120,7 @@ extension AppUser {
         await waits(.seconds(2))
         for box in sight.things().filter({ $0.role == "CheckBox" }) { try await click(.named(box.name, in: OrderReviewView.self)) }
         let confirm = store.localizer.string("review.action.confirm")
-        #expect(await waits { self.button(confirm).isEnabled })
+        #expect(await waits { self.button(confirm)?.isEnabled == true })
         try await click(button(confirm))
         #expect(await nowMisses(.kind(OrderReviewView.self)))
         await waits(.seconds(1))
@@ -1150,7 +1150,7 @@ extension AppUser {
     }
 
     fileprivate func confirms() async throws {
-        #expect(await waits { !self.isReviewYoung && self.button("Confirm").isEnabled })
+        #expect(await waits { !self.isReviewYoung && self.button("Confirm")?.isEnabled == true })
         try await click(button("Confirm"))
         #expect(await nowMisses(.kind(OrderReviewView.self)))
     }
@@ -1244,18 +1244,21 @@ extension AppUser {
     func ticksAllWarnings() async throws {
         await waits(.seconds(2))
         for box in sight.things().filter({ $0.role == "CheckBox" }) { try await click(.named(box.name, in: OrderReviewView.self)) }
-        #expect(await waits { self.button("Confirm").isEnabled })
+        #expect(await waits { self.button("Confirm")?.isEnabled == true })
     }
 }
 
 extension AppUser {
-    /// The button with this text on it.
-    func button(_ title: String) -> KeelButton {
+    /// The button with this text on it, or nil when none is in sight.
+    func button(_ title: String) -> KeelButton? {
         let all = sight.views(of: KeelButton.self).compactMap { $0 as? KeelButton }
-        return all.last { $0.title == title } ?? KeelButton(title: "missing: \(title)")
+        return all.last { $0.title == title }
     }
 
-    func click(_ button: KeelButton) async throws { try await click(.view(button)) }
+    func click(_ button: KeelButton?) async throws {
+        guard let button else { throw AppUserCannot.see("the button", "it is not in the window") }
+        try await click(.view(button))
+    }
 }
 
 extension AppUser {

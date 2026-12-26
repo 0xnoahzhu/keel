@@ -33,8 +33,8 @@ struct UsingSentAsSaidTests {
             try await user.click(.named("Covered call", in: StrategyBuilderView.self))
             try await user.click(.named("Review…", in: StrategyBuilderView.self))
             #expect(await user.nowSees(.kind(OrderReviewView.self)))
-            #expect(await user.waits { user.seesText("this opens a short option position, and IBKR may assign you.") })
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(await user.waits { user.seesText("this opens a short option position, and IBKR may assign you.") && user.button("Confirm") != nil })
+            #expect(user.button("Confirm")?.isEnabled == false)
             try await user.ticksAllWarnings()
         }
     }
@@ -54,8 +54,8 @@ struct UsingSentAsSaidTests {
             await user.store.noteSentExercise(OptionExerciseRequest(accountId: held.accountId, contract: held.contract, quantity: 1), held: 2)
             #expect(await user.store.openExerciseReview(held.contract) == nil)
             #expect(await user.nowSees("Exercise Option"))
-            #expect(await user.waits { user.seesText("An exercise or lapse of 1 of these contracts was already sent today.") })
-            #expect(!user.button("Confirm").isEnabled)
+            #expect(await user.waits { user.seesText("An exercise or lapse of 1 of these contracts was already sent today.") && user.button("Confirm") != nil })
+            #expect(user.button("Confirm")?.isEnabled == false)
         }
     }
 
