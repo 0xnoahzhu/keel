@@ -281,6 +281,11 @@ struct MacCommandsTests {
         Opening(id: "portfolio.columns", page: .portfolio),
         Opening(id: "portfolio.modify", page: .portfolio, open: { store, anchor in
             for order in store.liveOpenOrders where store.openModifyOrderPopover(orderId: order.id, anchor: anchor) { return }
+        }),
+        // Only a narrow window has a menu of ranges, a wide one shows them all. The last one, because the window stays narrow.
+        Opening(id: "chart.range", prepare: { f in
+            f.root.frame = CGRect(x: 0, y: 0, width: 960, height: 700)
+            await f.settle()
         })
     ]
 

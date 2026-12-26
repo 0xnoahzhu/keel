@@ -1254,21 +1254,22 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     public let store: KeelStore
 
     /// What VoiceOver calls each of the four groups.
-    public var rangeGroupLabel = "Range" {
+    /// Empty until the page has said it: a word that was already here would never reach the group.
+    public var rangeGroupLabel = "" {
         didSet {
             guard oldValue != rangeGroupLabel else { return }
             rangeStripView.setAccessibilityLabel(rangeGroupLabel)
         }
     }
 
-    public var intervalGroupLabel = "Interval" {
+    public var intervalGroupLabel = "" {
         didSet {
             guard oldValue != intervalGroupLabel else { return }
             pinnedStripView.setAccessibilityLabel(intervalGroupLabel)
         }
     }
 
-    public var toolsGroupLabel = "Tools" {
+    public var toolsGroupLabel = "" {
         didSet {
             guard oldValue != toolsGroupLabel else { return }
             toolsGroupView.setAccessibilityLabel(toolsGroupLabel)

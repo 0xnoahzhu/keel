@@ -290,9 +290,12 @@ struct UsingAlertsTests {
             // The words of the English table that Chinese does not use as they are.
             let words = Set(Localizer.allKeys(for: .english).filter { chinese.string($0) != english.string($0) && english.string($0).contains(where: \.isLowercase) }.map { english.string($0) })
                 .subtracting(Localizer.allKeys(for: .simplifiedChinese).map { chinese.string($0) })
-            @MainActor func expectsNoEnglish(_ place: String) {
-                #expect(Set(spokenTexts(user)).intersection(words).isEmpty, "\(place): \(Set(spokenTexts(user)).intersection(words))")
+            @MainActor func expectsNoEnglish(_ place: String, but allowed: Set<String> = []) {
+                let left = Set(spokenTexts(user)).intersection(words).subtracting(allowed)
+                #expect(left.isEmpty, "\(place): \(left)")
             }
+            // Charts and the order window keep the names of candles from before `A157` in both languages, until `A186`.
+            let oldNames: Set<String> = ["1m", "5m", "15m", "1h"]
             for pane in SettingsPane.allCases {
                 user.store.openSettings(pane: pane)
                 await user.settle()
@@ -302,12 +305,12 @@ struct UsingAlertsTests {
             for page in ["1", "2", "3"] {
                 await user.press(Key(Character(page)), .command)
                 await user.settle()
-                expectsNoEnglish("page \(page)")
+                expectsNoEnglish("page \(page)", but: page == "3" ? oldNames : [])
             }
             await user.press("2", .command)
             await user.press("b")
             #expect(await user.nowSees(.kind(OrderFormView.self)))
-            expectsNoEnglish("order window")
+            expectsNoEnglish("order window", but: oldNames)
         }
     }
 
