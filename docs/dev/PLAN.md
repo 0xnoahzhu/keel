@@ -2362,6 +2362,10 @@ The − and + of the order window and the arrows of an alert's number go on step
 
 Before every further step the button now asks whether the left button is really down at that moment and whether a release already waits (`KeelPointer.isStillHeld`). Holding still goes on every 80 ms after 380 ms. `UsingHeldStepsA168Tests` keeps it; the finished app is tried with `stall` of the hidden hand.
 
+### A167 After the Lock a Window Lies Where It Lay (`ui`, after `A168`)
+
+The lock took the chart windows and Settings off the screen and brought them back in front of the main window. `LockWindowCoordinator` now reads the order of the windows once before the lock hides them and restores it once after it, without giving the keyboard to anybody. While Keel is locked, the content of every chart window and of Settings, Keyboard Shortcuts and About is hidden, and the Dock gets the name Keel and the icon of the app, so that a minimized one shows nothing, not even while it is opened; opened from the Dock it goes away again and lies behind the main window after the lock. Tried in a hidden copy with `minimize`, `unminimize` and `stack` of the hidden hand; the tile in the real Dock was not looked at. The main window has the same hole until `A173`.
+
 ### A169 Where a Kept Draft Is (`ui`, after `A168`)
 
 Closing the order window told of a draft that "shows under Pending", which no page has. Now the message names the stock or the option and says that its order window goes on with it, and it comes only when the draft really was kept. `Add…` and `Reduce…` of a position and `Buy…` and `Sell…` of the preview opened a new order over the kept draft of an option; they turn its side and leave quantity and price. The capsule of the bell never tears the name of an option at the end of a line, and works the two lines out once for a text and a width, not for every frame of its way.

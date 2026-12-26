@@ -83,6 +83,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
     /// Settings, Keyboard Shortcuts and About as real windows; nil in pictures and tests, which draw them as cards.
     private(set) var auxiliaryWindows: AuxiliaryWindowHost?
+    /// Shared window-ordering bridge (live AppKit by default; injected in tests).
+    let windowOrder = WindowOrderSystem.live()
+    /// Remembers and restores z-order across all managed windows once per lock/unlock cycle (`A167`).
+    let lockWindowCoordinator: LockWindowCoordinator
     /// Called when a window beside the main one opened, closed or got another name.
     var onWindowsChanged: (@MainActor () -> Void)?
     /// The menu bar of the app: a shortcut that had to wait for an earlier key goes on to it.
@@ -132,6 +136,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         self.store = store
         let initialTheme = Self.makeTheme(from: store)
         self.theme = initialTheme
+        self.lockWindowCoordinator = LockWindowCoordinator(windowOrder: windowOrder)
 
         self.sidebarViewController = SidebarViewController(store: store, theme: initialTheme)
         self.sidebarResizeHandleView = KeelSplitDividerView(orientation: .vertical, theme: initialTheme)
@@ -141,6 +146,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         self.portfolioPageViewController = PortfolioPageViewController(store: store, theme: initialTheme)
         self.tradePageViewController = TradePageViewController(store: store, theme: initialTheme)
         self.chartsPageViewController = ChartsPageViewController(store: store, theme: initialTheme)
+        self.chartsPageViewController.windowOrder = windowOrder
+        self.chartsPageViewController.lockCoordinator = lockWindowCoordinator
+        self.lockWindowCoordinator.chartsPage = chartsPageViewController
         // A08: the alerts' view model watches the market from the start of the app, not from the first look at the bell.
         let alerts = AlertsCoordinator(store: store)
         self.alertsCoordinator = alerts
@@ -148,6 +156,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         self.notificationsPageViewController = NotificationsPageViewController(store: store, theme: initialTheme, coordinator: alerts)
 
         self.peekContainerController = PeekContainerController(store: store, theme: initialTheme)
+        self.peekContainerController.windowOrder = windowOrder
+        self.peekContainerController.onBeforeLock = { [weak lockWindowCoordinator] in
+            lockWindowCoordinator?.handleLockIfNeeded()
+        }
         self.orderWindowSheetController = OrderWindowSheetController(store: store, theme: initialTheme)
         self.problemDesk = ProblemDesk(store: store)
         store.willNoteProblem = { [problemDesk] in problemDesk.begin() }
@@ -191,6 +203,12 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         }
 
         super.init(window: liveWin)
+        lockWindowCoordinator.mainWindow = liveWin
+        lockWindowCoordinator.onLockWillHideWindows = { [weak self] in
+            guard let self else { return }
+            self.settingsWindowController.dismissPopUpMenu()
+            self.settingsWindowController.viewModel.closeSearch()
+        }
         connectAccountMenu()
         tradePageViewController.quoteHeaderView.onShowAlerts = { [weak self, weak alerts] symbol, anchor in
             self?.isBellAnchoredToTradeAlerts = true
@@ -325,6 +343,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
         windowObservers.removeAll()
         auxiliaryWindows?.stop()
+        lockWindowCoordinator.reset()
         chartsWindowKeys?.stop()
         alertsCoordinator.stop()
         bellPopoverController.stop()
@@ -702,17 +721,33 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         syncMakeCardSheet(isVisible: !locked && !showOrderWindow && effectiveSheetId == MakeCardSheet.sheetId)
 
         // Auxiliary windows (`Settings`, `Keyboard Shortcuts`, `About Keel`): real ones, or cards in pictures and tests
+        if locked {
+            lockWindowCoordinator.handleLockIfNeeded()
+            lockWindowCoordinator.syncAllWindowPrivacy(isLocked: true)
+        }
         auxiliaryWindows?.sync(appearance: window?.appearance)
+        if !locked {
+            if lockWindowCoordinator.isLockedCycleActive {
+                if store.overlays.isPeekOpen {
+                    peekContainerController.syncLiveFloatingWindowIfApplicable(hostWindow: window)
+                }
+                lockWindowCoordinator.restoreAfterUnlockIfNeeded(isLocked: false)
+            } else {
+                lockWindowCoordinator.syncAllWindowPrivacy(isLocked: false)
+            }
+        }
         let auxId = locked || auxiliaryWindows != nil ? nil : store.overlays.auxiliaryWindow?.id
         let showSettings = (auxId == "settings")
         let showShortcuts = (auxId == "settings.shortcuts")
         let showAbout = (auxId == "settings.about")
         auxiliaryScrimView.isHidden = !(showSettings || showShortcuts || showAbout)
-        // A card in a window of its own is always shown: the window opens and closes.
+        // Embedded cards are shown/hidden here; separate windows have their content visibility managed solely by `LockWindowCoordinator`.
         let areInWindows = auxiliaryWindows != nil
-        settingsWindowController.embeddedCardView.isHidden = !showSettings && !areInWindows
-        shortcutsWindowController.embeddedCardView.isHidden = !showShortcuts && !areInWindows
-        aboutWindowController.embeddedCardView.isHidden = !showAbout && !areInWindows
+        if !areInWindows {
+            settingsWindowController.embeddedCardView.isHidden = !showSettings
+            shortcutsWindowController.embeddedCardView.isHidden = !showShortcuts
+            aboutWindowController.embeddedCardView.isHidden = !showAbout
+        }
 
         // Popovers (`CommandPalettePopover`, `BellPopoverController`, Watchlist/Chart popovers). The pages draw their own.
         var pop = locked ? nil : store.overlays.popover
@@ -831,6 +866,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 onUserActivity: activity
             )
         ])
+        auxiliaryWindows?.windowOrder = windowOrder
+        auxiliaryWindows?.lockCoordinator = lockWindowCoordinator
+        lockWindowCoordinator.auxiliaryHost = auxiliaryWindows
+        if let main { lockWindowCoordinator.mainWindow = main }
     }
 
     /// The opened app: the three windows, and the store hears whether the main window can be seen and whether it fills the

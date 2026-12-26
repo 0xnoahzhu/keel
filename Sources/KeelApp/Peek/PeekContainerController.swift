@@ -54,6 +54,8 @@ public final class PeekContainerController: NSViewController {
 
     public private(set) var moreMenuView: KeelMenuView?
     public private(set) var floatingPanel: PeekFloatingPanel?
+    var windowOrder = WindowOrderSystem.live()
+    var onBeforeLock: (@MainActor () -> Void)?
 
     private let rootHostView: PeekRootHostView
     private let bodyContainerView = KeelFlippedView()
@@ -130,7 +132,8 @@ public final class PeekContainerController: NSViewController {
             guard let store else { return false }
             let open = !store.isLocked && store.overlays.isPeekOpen
             // A panel of its own hears of everything, also while macOS hides it: the lock has to take it away.
-            return open && store.isMainWindowSeen || self?.floatingPanel?.parent != nil
+            let isAttached = self?.floatingPanel.flatMap { self?.windowOrder.childWindowParent($0) } != nil
+            return open && store.isMainWindowSeen || isAttached
         }, restsWithMainWindow: false) { [weak self] in
             self?.syncFromStore()
         }
@@ -262,11 +265,12 @@ public final class PeekContainerController: NSViewController {
     /// Synchronizes live `NSPanel` detachment when running inside a visible interactive `NSWindow`
     /// (strictly a no-op during headless unit tests and `--snapshot` runs per `RULES.md` Rule 15).
     public func syncLiveFloatingWindowIfApplicable(hostWindow: NSWindow?) {
+        if store.isLocked {
+            onBeforeLock?()
+        }
         let isLiveVisibleHost = (
-            hostWindow != nil
-                && hostWindow?.isVisible == true
-                && !OffscreenRenderer.isRenderingOffscreen
-                && NSApplication.shared.activationPolicy() != .prohibited
+            hostWindow.map { windowOrder.isVisible($0) } == true
+                && windowOrder.canOrderWindows()
         )
 
         guard isLiveVisibleHost, let liveHost = hostWindow else {
@@ -274,7 +278,7 @@ public final class PeekContainerController: NSViewController {
                 cardView.removeFromSuperview()
                 rootHostView.addSubview(cardView)
             }
-            if let fp = floatingPanel, fp.parent != nil {
+            if let fp = floatingPanel, windowOrder.childWindowParent(fp) != nil {
                 liveHostSafeDetach(fp)
             }
             return
@@ -287,11 +291,10 @@ public final class PeekContainerController: NSViewController {
                 panel.contentView?.addSubview(cardView)
                 cardView.frame = CGRect(x: 0, y: 0, width: Self.dockedWidth, height: fittedPanelHeight)
             }
-            if panel.parent !== liveHost {
-                liveHost.addChildWindow(panel, ordered: .above)
+            if windowOrder.childWindowParent(panel) !== liveHost {
+                windowOrder.attachChildWindow(liveHost, panel)
             }
             panel.notifyGlassOfKeyAppearanceChange()
-            panel.orderFront(nil)
         } else {
             if let fp = floatingPanel {
                 liveHostSafeDetach(fp)
@@ -307,8 +310,10 @@ public final class PeekContainerController: NSViewController {
     }
 
     private func liveHostSafeDetach(_ panel: PeekFloatingPanel) {
-        panel.parent?.removeChildWindow(panel)
-        panel.orderOut(nil)
+        if let parent = windowOrder.childWindowParent(panel) {
+            windowOrder.detachChildWindow(parent, panel)
+        }
+        windowOrder.orderOut(panel)
     }
 
     // MARK: - Hierarchy & Wiring
@@ -541,7 +546,9 @@ public final class PeekContainerController: NSViewController {
             cardView.needsDisplay = true
         }
         // Not left to the next layout of the main window: behind another window it may have none.
-        if floatingPanel?.parent != nil { syncLiveFloatingWindowIfApplicable(hostWindow: rootHostView.window) }
+        if let fp = floatingPanel, windowOrder.childWindowParent(fp) != nil {
+            syncLiveFloatingWindowIfApplicable(hostWindow: rootHostView.window)
+        }
     }
 
     private func syncMoreMenuOverlay(commandBar: PeekCommandBarViewModel) {

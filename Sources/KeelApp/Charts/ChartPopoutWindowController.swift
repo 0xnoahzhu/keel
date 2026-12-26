@@ -14,6 +14,9 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
     var onMove: ((_ setId: String, _ frame: NSRect) -> Void)?
     /// The window was minimized or covered, or can be seen again.
     var onSeen: ((_ setId: String, _ isSeen: Bool) -> Void)?
+    var onMiniaturize: ((String) -> Void)?
+    /// Returns `true` when the lock suppresses deminiaturize (ordering the window back out).
+    var onDeminiaturize: ((String) -> Bool)?
     private var isClosingFromStore = false
 
     /// `frame` in screen coordinates.
@@ -80,8 +83,14 @@ public final class ChartPopoutWindowController: NSWindowController, NSWindowDele
     public func windowDidChangeOcclusionState(_ notification: Notification) {
         if let window { onSeen?(setId, window.occlusionState.contains(.visible)) }
     }
-    public func windowDidMiniaturize(_ notification: Notification) { onSeen?(setId, false) }
-    public func windowDidDeminiaturize(_ notification: Notification) { onSeen?(setId, true) }
+    public func windowDidMiniaturize(_ notification: Notification) {
+        onSeen?(setId, false)
+        onMiniaturize?(setId)
+    }
+    public func windowDidDeminiaturize(_ notification: Notification) {
+        if onDeminiaturize?(setId) == true { return }
+        onSeen?(setId, true)
+    }
     public func windowWillEnterFullScreen(_ notification: Notification) { window?.toolbar?.isVisible = false }
     public func windowWillExitFullScreen(_ notification: Notification) { window?.toolbar?.isVisible = true }
 

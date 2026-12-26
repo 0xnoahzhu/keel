@@ -198,3 +198,4 @@ A157	feat(app): give range, interval, tools and extended hours of the chart a gl
 A158	fix(app): give the bell the shared choice, and leave no word cut or half translated	ui
 A168	fix(app): step once for a short press of - and +, however long the app stands still, and go on only while the button is really down	ui
 A169	fix(app): say where a kept draft really is, and keep it when an order for an option is opened from a position or the preview	ui
+A167	fix(app): bring a chart window back after the lock to where it lay, not in front of the main window	ui

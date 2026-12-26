@@ -26,9 +26,10 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - What the proof, five readings with fresh eyes and the way of an order had found (`A127` to `A131`, `A136` to `A141`).
 - **A short press of − or + is one step**, however long the app stands still in the middle of it (`A168`).
 - **A kept draft says where it is:** the message of the bell names what it is for and that its order window goes on with it, and the draft of an option stays whole when its order is opened from a position or the preview (`A169`).
+- **After the lock every window lies where it lay**, and a minimized one shows nothing in the Dock while Keel is locked (`A167`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
-Being built: `A146`, `A157`, `A159`, `A164` to `A167` and `A170` to `A172`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
+Being built: `A146`, `A157`, `A159`, `A164` to `A166` and `A170` to `A174`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
 
 ## What waits for the owner
 

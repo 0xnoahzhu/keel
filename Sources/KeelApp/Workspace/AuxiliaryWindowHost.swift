@@ -16,6 +16,12 @@ class AuxiliaryWindow: KeelWindow {
     /// Closes what lies open inside the window; false when nothing did, and then the window itself closes.
     var closeInnermost: (() -> Bool)?
     var answers: KeyAnswers?
+    var onWillDeminiaturize: (() -> Void)?
+
+    override func deminiaturize(_ sender: Any?) {
+        onWillDeminiaturize?()
+        super.deminiaturize(sender)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         KeelPressLog.shared.saw(event, in: self)
@@ -96,6 +102,8 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
     private(set) var shownIds: Set<String> = []
     private var lastFrontId: String?
     private var keyObserver: (any NSObjectProtocol)?
+    var windowOrder = WindowOrderSystem.live()
+    weak var lockCoordinator: LockWindowCoordinator?
 
     init(store: KeelStore, mainWindow: NSWindow?, contents: [Content]) {
         self.store = store
@@ -103,7 +111,10 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         self.contents = contents
         super.init()
         store.hasSeparateAuxiliaryWindows = true
-        for content in contents { content.card.isInOwnWindow = true }
+        for content in contents {
+            content.card.isInOwnWindow = true
+            content.card.isHidden = store.isLocked
+        }
         keyObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -134,8 +145,41 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         contents.compactMap { store.auxiliaryWindow($0.id) == nil ? nil : windows[$0.id] }
     }
 
+    /// Open auxiliary windows paired with their store identifiers, in content order.
+    var openWindowEntries: [(id: String, window: AuxiliaryWindow)] {
+        contents.compactMap { content in
+            guard store.auxiliaryWindow(content.id) != nil, let window = windows[content.id] else { return nil }
+            return (content.id, window)
+        }
+    }
+
+    func markHiddenByLock(_ id: String) {
+        shownIds.remove(id)
+    }
+
+    func markRestoredAfterUnlock(_ id: String) {
+        shownIds.insert(id)
+        lastFrontId = store.overlays.auxiliaryWindow?.id
+    }
+
+    /// When the main window holds the keyboard after unlock, align the store's front-window flags with it
+    /// without moving any restored window or making an auxiliary window key.
+    func syncKeyboardWithMainWindowAfterUnlock() {
+        guard !store.isLocked else { return }
+        if store.overlays.auxiliaryWindow != nil {
+            store.auxiliaryWindowLeftFront()
+        }
+        if store.frontPopOutSetId != nil {
+            store.setFrontPopOut(setId: nil)
+        }
+        lastFrontId = store.overlays.auxiliaryWindow?.id
+    }
+
     /// Opens, closes and names the windows as the store has them.
     func sync(appearance: NSAppearance?) {
+        if store.isLocked {
+            lockCoordinator?.handleLockIfNeeded()
+        }
         let front = store.isLocked ? nil : store.overlays.auxiliaryWindow?.id
         for content in contents {
             let isOpen = store.auxiliaryWindow(content.id) != nil
@@ -143,7 +187,7 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
                 if let existing = windows[content.id] {
                     lastOrigins[content.id] = existing.frame.origin
                     shownIds.remove(content.id)
-                    existing.orderOut(nil)
+                    windowOrder.orderOut(existing)
                     scheduleRelease(of: content.id)
                 }
                 continue
@@ -152,17 +196,27 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
             let window = windows[content.id] ?? makeWindow(for: content)
             window.title = content.title()
             window.appearance = appearance
+            if store.isLocked || lockCoordinator?.isLockedCycleActive != true {
+                LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: store.isLocked, windowOrder: windowOrder)
+            }
             if store.isLocked {
-                // The lock hides them, Settings shows the account; unlocking brings them back.
-                if shownIds.remove(content.id) != nil { window.orderOut(nil) }
+                // The lock hides them, Settings shows the account; minimized windows stay minimized with hidden content.
+                if !windowOrder.isMiniaturized(window), shownIds.remove(content.id) != nil {
+                    windowOrder.orderOut(window)
+                }
+            } else if lockCoordinator?.isLockedCycleActive == true {
+                // Restored together with chart windows in one pass by `LockWindowCoordinator`.
             } else if front == content.id, lastFrontId != front || !shownIds.contains(content.id) {
                 shownIds.insert(content.id)
+                if windowOrder.isMiniaturized(window) { windowOrder.deminiaturize(window) }
                 present(window, asKey: true)
-            } else if shownIds.insert(content.id).inserted {
+            } else if !windowOrder.isMiniaturized(window), shownIds.insert(content.id).inserted {
                 present(window, asKey: false)
             }
         }
-        lastFrontId = front
+        if lockCoordinator?.isLockedCycleActive != true {
+            lastFrontId = front
+        }
     }
 
     private func scheduleRelease(of id: String) {
@@ -204,6 +258,15 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         window.closeInnermost = content.closeInnermost
         window.answers = store.keyAnswers
         window.onUserActivity = content.onUserActivity
+        window.onWillDeminiaturize = { [weak self, weak window] in
+            guard let self, let window else { return }
+            if let coordinator = self.lockCoordinator {
+                coordinator.handleWillDeminiaturize(window: window, isLocked: self.store.isLocked)
+            } else if self.store.isLocked {
+                LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: true, windowOrder: self.windowOrder)
+            }
+        }
+        LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: store.isLocked, windowOrder: windowOrder)
         if let saved = lastOrigins[content.id] {
             window.setFrameOrigin(saved)
         } else if let main = mainWindow?.frame {
@@ -221,11 +284,11 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
     }
 
     private func present(_ window: NSWindow, asKey: Bool) {
-        guard Self.canPresentWindows() else { return }
+        guard windowOrder.canOrderWindows() else { return }
         if asKey {
-            window.makeKeyAndOrderFront(nil)
+            windowOrder.makeKeyAndOrderFront(window)
         } else {
-            window.orderFront(nil)
+            windowOrder.orderFront(window)
         }
     }
 
@@ -244,6 +307,25 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         } else if window === mainWindow {
             store.auxiliaryWindowLeftFront()
             store.setFrontPopOut(setId: nil)
+        }
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        guard let window = notification.object as? AuxiliaryWindow else { return }
+        if store.isLocked {
+            LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: true, windowOrder: windowOrder)
+        }
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        guard let window = notification.object as? AuxiliaryWindow,
+              let id = windows.first(where: { $0.value === window })?.key else { return }
+        if let lockCoordinator {
+            _ = lockCoordinator.handleDeminiaturizedIfLocked(id: .auxiliary(id), window: window, isLocked: store.isLocked)
+        } else if store.isLocked {
+            LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: true, windowOrder: windowOrder)
+            shownIds.remove(id)
+            windowOrder.orderOut(window)
         }
     }
 

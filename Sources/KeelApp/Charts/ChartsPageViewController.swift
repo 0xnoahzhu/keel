@@ -61,12 +61,18 @@ public final class ChartsPageViewController: NSViewController {
     var onWindowActivity: (() -> Void)?
     /// A key that the tiles of such a window have no use for.
     var onWindowKey: ((_ event: NSEvent, _ window: NSWindow) -> Void)?
+    /// Window ordering bridge (live AppKit by default; injected in tests to observe window order without showing on screen).
+    var windowOrder = WindowOrderSystem.live()
+    /// Shared lock-order coordinator owned by `MainWindowController`.
+    weak var lockCoordinator: LockWindowCoordinator?
 
     private let surfaceView: ChartsSurfaceView
     /// Windows that are open but not on the screen: Keel is locked, or its main window has not come up yet.
     private var popOutsToShow: Set<String> = []
     /// The windows that still have to come on the screen (for tests).
     var waitingPopOuts: Set<String> { popOutsToShow }
+    func markPopOutWaitingForUnlock(_ setId: String) { popOutsToShow.insert(setId) }
+    func markPopOutRestoredAfterUnlock(_ setId: String) { popOutsToShow.remove(setId) }
     /// The main window has come up; what was open beside it when Keel was quit may follow.
     var isMainWindowShown = false {
         didSet { syncFromStore() }
@@ -136,10 +142,15 @@ public final class ChartsPageViewController: NSViewController {
             guard let store else { return false }
             let isPageSeen = store.isMainWindowSeen && store.navigation.page == .charts
             let hasSeenPopOut = store.hasAnySeenPopOutChartsWindow
+            let hasHiddenPopOutToReveal = !store.isLocked && (self?.popOutWindows.values.contains { $0.window?.contentView?.isHidden == true } == true)
             let needsPopOutLifecycle = (self?.popOutPanes.count ?? 0) != store.chartsGridState.poppedOutWindows.count
                 || Set(self?.popOutPanes.keys.map { $0 } ?? []) != Set(store.chartsGridState.poppedOutWindows.map(\.setId))
-                || (store.isLocked && (self?.windowsWithNeeds.isEmpty == false || self?.popOutWindows.values.contains { $0.window?.isVisible == true } == true))
-                || (!store.isLocked && self?.popOutsToShow.isEmpty == false)
+                || (store.isLocked && (self?.windowsWithNeeds.isEmpty == false || self?.popOutWindows.values.contains {
+                    guard let win = $0.window, let self else { return false }
+                    return (self.windowOrder.isVisible(win) && !self.windowOrder.isMiniaturized(win))
+                        || win.contentView?.isHidden == false
+                } == true))
+                || (!store.isLocked && (self?.popOutsToShow.isEmpty == false || hasHiddenPopOutToReveal))
                 || store.chartsGridState.popOutRequestCount != (self?.answeredPopOutRequests ?? 0)
             if !store.isLocked && (isPageSeen || hasSeenPopOut) {
                 return true
@@ -493,11 +504,19 @@ public final class ChartsPageViewController: NSViewController {
 
     private var isOnShow: Bool { store.navigation.page == .charts }
 
-    /// Popped-out windows already mounted whose tiles should be skipped while covered or minimized (`A138`).
-    /// A window that the lock took off the screen is out of sight as well, but on unlocking it is filled and brought back.
+    /// Popped-out windows already mounted whose tiles should be skipped while covered, minimized, or locked (`A138`, `A167`).
+    /// While locked, no quotes draw into hidden pop-out content; on unlocking, both returning and minimized windows are filled once.
     private var skippedUnseenPopOutSetIds: Set<String> {
-        let comingBack = store.isLocked || !isMainWindowShown ? [] : popOutsToShow
-        return Set(popOutPanes.keys.filter { !store.isChartsWindowSeen(setId: $0) && !comingBack.contains($0) })
+        if store.isLocked {
+            return Set(popOutPanes.keys)
+        }
+        let comingBack = isMainWindowShown ? popOutsToShow : []
+        let revealingFromLock = Set(popOutWindows.compactMap { id, ctrl in
+            ctrl.window?.contentView?.isHidden == true ? id : nil
+        })
+        return Set(popOutPanes.keys.filter {
+            !store.isChartsWindowSeen(setId: $0) && !comingBack.contains($0) && !revealingFromLock.contains($0)
+        })
     }
 
     public func syncFromStore() {
@@ -744,26 +763,33 @@ public final class ChartsPageViewController: NSViewController {
     // MARK: - Windows of Their Own
 
     private func syncPopOuts(skipPopOutSetIds: Set<String> = []) {
+        if store.isLocked {
+            lockCoordinator?.handleLockIfNeeded()
+        }
         let shown = store.chartsGridState.poppedOutWindows.isEmpty ? [] : viewModel.poppedOutWindows
         for id in popOutPanes.keys where !shown.contains(where: { $0.setId == id }) {
             popOutPanes[id] = nil
             popOutsToShow.remove(id)
             popOutWindows.removeValue(forKey: id)?.closeFromStore()
         }
+        let requests = store.chartsGridState.popOutRequestCount
+        let requestedFrontSetId: String? = (requests != answeredPopOutRequests && !store.isLocked) ? shown.last?.setId : nil
         for item in shown {
             if skipPopOutSetIds.contains(item.setId), let existingPane = popOutPanes[item.setId] {
-                showPopOutWindow(for: item, pane: existingPane)
+                showPopOutWindow(for: item, pane: existingPane, willBringToFront: item.setId == requestedFrontSetId)
                 continue
             }
             let pane = popOutPanes[item.setId] ?? makePopOutPane(setId: item.setId)
             popOutPanes[item.setId] = pane
             pane.localizer = store.localizer
             pane.show(item, tiles: item.tiles.map(content), linkedBar: store.chartsLinkedBarIndex)
-            showPopOutWindow(for: item, pane: pane)
+            showPopOutWindow(for: item, pane: pane, willBringToFront: item.setId == requestedFrontSetId)
         }
-        let requests = store.chartsGridState.popOutRequestCount
-        if requests != answeredPopOutRequests, let last = shown.last, !store.isLocked, AuxiliaryWindowHost.canPresentWindows() {
-            popOutWindows[last.setId]?.window?.makeKeyAndOrderFront(nil)
+        if let requestedFrontSetId, windowOrder.canOrderWindows(),
+           let win = popOutWindows[requestedFrontSetId]?.window {
+            popOutsToShow.remove(requestedFrontSetId)
+            if windowOrder.isMiniaturized(win) { windowOrder.deminiaturize(win) }
+            windowOrder.makeKeyAndOrderFront(win)
         }
         answeredPopOutRequests = requests
     }
@@ -807,7 +833,7 @@ public final class ChartsPageViewController: NSViewController {
     }
 
     /// Opens the window beside the main one. Snapshots and tests have no main window and get only the pane.
-    private func showPopOutWindow(for item: ChartsPopOutWindowViewModel, pane: ChartPopoutContentView) {
+    private func showPopOutWindow(for item: ChartsPopOutWindowViewModel, pane: ChartPopoutContentView, willBringToFront: Bool = false) {
         guard let mainWindow = surfaceView.window else { return }
         let controller: ChartPopoutWindowController
         var isNew = false
@@ -829,11 +855,34 @@ public final class ChartsPageViewController: NSViewController {
             controller.onClose = { [weak self] id in self?.store.closeChartsPopOutWindow(setId: id) }
             controller.onMove = { [weak self] id, frame in self?.popOutWindowMoved(id, to: frame) }
             controller.onSeen = { [weak self] id, isSeen in self?.store.setChartsWindowSeen(isSeen, setId: id) }
+            controller.onMiniaturize = { [weak self] id in
+                guard let self, self.store.isLocked, let win = self.popOutWindows[id]?.window else { return }
+                LockWindowCoordinator.applyLockedPrivacy(to: win, isLocked: true, windowOrder: self.windowOrder)
+            }
+            controller.onDeminiaturize = { [weak self] id in
+                guard let self, let win = self.popOutWindows[id]?.window else { return false }
+                if let coordinator = self.lockCoordinator {
+                    return coordinator.handleDeminiaturizedIfLocked(id: .chart(id), window: win, isLocked: self.store.isLocked)
+                }
+                guard self.store.isLocked else { return false }
+                LockWindowCoordinator.applyLockedPrivacy(to: win, isLocked: true, windowOrder: self.windowOrder)
+                self.popOutsToShow.insert(id)
+                self.windowOrder.orderOut(win)
+                return true
+            }
             let window = controller.window as? ChartsWindow
             window?.keyAnswers = store.keyAnswers
             window?.onUserActivity = { [weak self] in self?.onWindowActivity?() }
             window?.onUnusedKey = { [weak self, weak window] event in
                 if let window { self?.onWindowKey?(event, window) }
+            }
+            window?.onWillDeminiaturize = { [weak self, weak window] in
+                guard let self, let window else { return }
+                if let coordinator = self.lockCoordinator {
+                    coordinator.handleWillDeminiaturize(window: window, isLocked: self.store.isLocked)
+                } else if self.store.isLocked {
+                    LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: true, windowOrder: self.windowOrder)
+                }
             }
             popOutWindows[item.setId] = controller
             store.rememberChartsWindow(setId: item.setId, frame: OverlayAnchorRect(frame))
@@ -847,12 +896,34 @@ public final class ChartsPageViewController: NSViewController {
         if controller.window?.appearance?.name != nextAppearance?.name {
             controller.window?.appearance = nextAppearance
         }
-        // A set can show what is held: the lock hides its window and brings it back.
-        if isNew || (store.isLocked && controller.window?.isVisible == true) { popOutsToShow.insert(item.setId) }
+        if let win = controller.window, store.isLocked || lockCoordinator?.isLockedCycleActive != true {
+            LockWindowCoordinator.applyLockedPrivacy(to: win, isLocked: store.isLocked, windowOrder: windowOrder)
+        }
+        // A set can show what is held: the lock hides its window and brings it back in its remembered place once per lock.
+        // A minimized window stays minimized and is never ordered out or opened by the lock.
         if store.isLocked {
-            controller.window?.orderOut(nil)
-        } else if isMainWindowShown, popOutsToShow.remove(item.setId) != nil, AuxiliaryWindowHost.canPresentWindows() {
-            controller.window?.orderFront(nil)
+            if isNew {
+                popOutsToShow.insert(item.setId)
+            } else if let win = controller.window, windowOrder.isVisible(win), !windowOrder.isMiniaturized(win) {
+                popOutsToShow.insert(item.setId)
+                windowOrder.orderOut(win)
+            }
+            return
+        }
+        if isNew { popOutsToShow.insert(item.setId) }
+        if lockCoordinator?.isLockedCycleActive == true {
+            // `LockWindowCoordinator` restores all chart and auxiliary windows together once after unlock.
+            return
+        }
+        if isMainWindowShown, !willBringToFront, popOutsToShow.remove(item.setId) != nil,
+           windowOrder.canOrderWindows(), let win = controller.window, !windowOrder.isMiniaturized(win) {
+            if win.level.rawValue > NSWindow.Level.normal.rawValue {
+                windowOrder.orderFront(win)
+            } else if windowOrder.isVisible(mainWindow), windowOrder.windowNumber(mainWindow) > 0 {
+                windowOrder.order(win, .below, windowOrder.windowNumber(mainWindow))
+            } else {
+                windowOrder.orderFront(win)
+            }
         }
     }
 

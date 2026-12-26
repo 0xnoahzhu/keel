@@ -12,6 +12,12 @@ final class ChartsWindow: KeelWindow {
     var keyAnswers: KeyAnswers?
     var onUserActivity: (() -> Void)?
     var onUnusedKey: ((NSEvent) -> Void)?
+    var onWillDeminiaturize: (() -> Void)?
+
+    override func deminiaturize(_ sender: Any?) {
+        onWillDeminiaturize?()
+        super.deminiaturize(sender)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         KeelPressLog.shared.saw(event, in: self)
