@@ -11,8 +11,8 @@ import Testing
 @testable import KeelUI
 
 /// A166: real window over loopback socket against `MockGateway` reproducing the exact safety defect:
-/// on Orders, pointer rests on META, META fills, rows move up so the NVDA option takes META's place,
-/// and pressing/releasing at the resting pointer must never ask to cancel or touch the NVDA option.
+/// on Orders, pointer rests on META, META fills, rows move up so the next order takes META's place,
+/// and pressing/releasing at the resting pointer must never ask to cancel or touch the next order.
 @Suite("A166: row button safety over MockGateway", .serialized, .timeLimit(.minutes(4)))
 @MainActor
 struct RowButtonSafetyMockGatewayA166Tests {
@@ -113,29 +113,28 @@ struct RowButtonSafetyMockGatewayA166Tests {
         ))
     }
 
-    private func findMetaAndFollowingOption(
+    private func findMetaAndFollowingOrder(
         store: KeelStore,
         controller: MainWindowController
     ) async throws -> (
         ordersTable: PortfolioCanvasNSTableView,
         metaRowIndex: Int,
         metaOrderId: String,
-        optionOrderId: String,
+        nextOrderId: String,
         cancelPointInWindow: CGPoint
     ) {
         let window = try #require(controller.window)
         store.selectPortfolioTab(.orders)
         let tableView = controller.portfolioPageViewController.tableView
-        try await requireComes("connected with drawn orders including META and NVDA option") {
+        try await requireComes("connected with drawn orders, META and one after it") {
             controller.syncFromStore()
             window.contentView?.layoutSubtreeIfNeeded()
             let rows = tableView.portfolioViewModel.ordersTab.workingRows
             guard tableView.portfolioViewModel.activeTab == .orders,
                   let metaIdx = rows.firstIndex(where: { $0.underlyingSymbol == "META" }) else { return false }
             let cap = tableView.portfolioViewModel.ordersTab.caption != nil ? 1 : 0
+            // The orders stand as they arrived, and which answer of the Gateway is first differs: any order may follow META.
             return rows.indices.contains(metaIdx + 1)
-                && rows[metaIdx + 1].underlyingSymbol == "NVDA"
-                && rows[metaIdx + 1].instrumentDisplayLabel != "NVDA"
                 && tableView.ordersTableView.numberOfRows >= metaIdx + 2 + cap
         }
 
@@ -143,7 +142,7 @@ struct RowButtonSafetyMockGatewayA166Tests {
         let rows = tableView.portfolioViewModel.ordersTab.workingRows
         let metaWorkingIdx = try #require(rows.firstIndex { $0.underlyingSymbol == "META" })
         let metaOrderId = rows[metaWorkingIdx].orderId
-        let optionOrderId = rows[metaWorkingIdx + 1].orderId
+        let nextOrderId = rows[metaWorkingIdx + 1].orderId
 
         // Find the visual row index of META in ordersTableView (accounting for optional caption row).
         let captionOffset = controller.portfolioPageViewController.viewModel.ordersTab.caption != nil ? 1 : 0
@@ -174,23 +173,23 @@ struct RowButtonSafetyMockGatewayA166Tests {
         window.contentView?.layoutSubtreeIfNeeded()
         #expect(tableView.hoveredRowKey != nil)
 
-        return (ordersTable, metaRowIndex, metaOrderId, optionOrderId, cancelPointInWindow)
+        return (ordersTable, metaRowIndex, metaOrderId, nextOrderId, cancelPointInWindow)
     }
 
     @Test("META fills under resting pointer on Orders: press and release asks no question and touches no order")
-    func metaFillsUnderRestingPointerDoesNotAskToCancelNvdaOption() async throws {
+    func metaFillsUnderRestingPointerDoesNotAskToCancelTheNext() async throws {
         try await opensWithWindow { store, controller, gateway in
             let window = try #require(controller.window)
             let content = try #require(window.contentView)
-            let setup = try await findMetaAndFollowingOption(store: store, controller: controller)
+            let setup = try await findMetaAndFollowingOrder(store: store, controller: controller)
             let cancelsBefore = await gateway.messageCounts.filter(\.isChange).count
 
-            // META fills on the mock gateway; the NVDA option moves up into META's row while pointer stays still.
+            // META fills on the mock gateway; the next order moves up into META's row while pointer stays still.
             let fillReply = await RehearsalCommands.run("fill META 590.5", on: gateway)
             #expect(fillReply.hasPrefix("ok"), "\(fillReply)")
 
             let tableView = controller.portfolioPageViewController.tableView
-            try await requireComes("META left drawn working orders and NVDA option moved into its slot") {
+            try await requireComes("META left drawn working orders and the next order moved into its slot") {
                 controller.syncFromStore()
                 content.layoutSubtreeIfNeeded()
                 let working = tableView.portfolioViewModel.ordersTab.workingRows
@@ -198,7 +197,7 @@ struct RowButtonSafetyMockGatewayA166Tests {
                 let slotIdx = setup.metaRowIndex - captionOffset
                 return !working.contains(where: { $0.orderId == setup.metaOrderId })
                     && working.indices.contains(slotIdx)
-                    && working[slotIdx].orderId == setup.optionOrderId
+                    && working[slotIdx].orderId == setup.nextOrderId
                     && setup.ordersTable.numberOfRows >= slotIdx + 1 + captionOffset
             }
 
@@ -211,18 +210,18 @@ struct RowButtonSafetyMockGatewayA166Tests {
             controller.syncFromStore()
             content.layoutSubtreeIfNeeded()
 
-            #expect(store.overlays.confirmationAlert == nil, "Must not open Cancel alert for NVDA option after META filled under resting pointer")
-            #expect(store.effectiveOpenOrders.contains { $0.id == setup.optionOrderId && $0.status.isWorking })
+            #expect(store.overlays.confirmationAlert == nil, "Must not open Cancel alert for the next order after META filled under resting pointer")
+            #expect(store.effectiveOpenOrders.contains { $0.id == setup.nextOrderId && $0.status.isWorking })
             #expect(await gateway.messageCounts.filter(\.isChange).count == cancelsBefore)
         }
     }
 
     @Test("META fills between press and release on Orders: letting go asks no question and touches no order")
-    func metaFillsBetweenPressAndReleaseDoesNotAskToCancelNvdaOption() async throws {
+    func metaFillsBetweenPressAndReleaseDoesNotAskToCancelTheNext() async throws {
         try await opensWithWindow { store, controller, gateway in
             let window = try #require(controller.window)
             let content = try #require(window.contentView)
-            let setup = try await findMetaAndFollowingOption(store: store, controller: controller)
+            let setup = try await findMetaAndFollowingOrder(store: store, controller: controller)
             let cancelsBefore = await gateway.messageCounts.filter(\.isChange).count
 
             // Press mouseDown on META's Cancel button (must NOT act on mouseDown).
@@ -231,12 +230,12 @@ struct RowButtonSafetyMockGatewayA166Tests {
             controller.syncFromStore()
             #expect(store.overlays.confirmationAlert == nil, "Cancel button must not act on mouseDown")
 
-            // While held, META fills on the mock gateway and the NVDA option takes its slot.
+            // While held, META fills on the mock gateway and the next order takes its slot.
             let fillReply = await RehearsalCommands.run("fill META 590.5", on: gateway)
             #expect(fillReply.hasPrefix("ok"), "\(fillReply)")
 
             let tableView = controller.portfolioPageViewController.tableView
-            try await requireComes("META left drawn working orders and NVDA option took its slot while mouse held") {
+            try await requireComes("META left drawn working orders and the next order took its slot while mouse held") {
                 controller.syncFromStore()
                 content.layoutSubtreeIfNeeded()
                 let working = tableView.portfolioViewModel.ordersTab.workingRows
@@ -244,7 +243,7 @@ struct RowButtonSafetyMockGatewayA166Tests {
                 let slotIdx = setup.metaRowIndex - captionOffset
                 return !working.contains(where: { $0.orderId == setup.metaOrderId })
                     && working.indices.contains(slotIdx)
-                    && working[slotIdx].orderId == setup.optionOrderId
+                    && working[slotIdx].orderId == setup.nextOrderId
                     && setup.ordersTable.numberOfRows >= slotIdx + 1 + captionOffset
             }
 
@@ -255,7 +254,7 @@ struct RowButtonSafetyMockGatewayA166Tests {
             content.layoutSubtreeIfNeeded()
 
             #expect(store.overlays.confirmationAlert == nil, "Must not open Cancel alert when row filled between press and release")
-            #expect(store.effectiveOpenOrders.contains { $0.id == setup.optionOrderId && $0.status.isWorking })
+            #expect(store.effectiveOpenOrders.contains { $0.id == setup.nextOrderId && $0.status.isWorking })
             #expect(await gateway.messageCounts.filter(\.isChange).count == cancelsBefore)
         }
     }
