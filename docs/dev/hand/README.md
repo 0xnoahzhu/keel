@@ -66,6 +66,7 @@ For the coordinator alone and for the trial of `docs/dev/HOOKUP.md`; the session
 | `ax`, `find TEXT` | everything VoiceOver finds, with x,y and size; only what contains TEXT |
 | `mark`, `changes` | remembers what is there; prints what appeared and disappeared since (numbers are replaced by #). `NOTHING CHANGED` after a click is a hint for a dead control, but texts that Keel draws itself are not seen here: look at a picture too |
 | `windows`, `front N`, `size W H` | the windows; sends the commands to window N (0 = by itself); resizes |
+| `minimize`, `unminimize`, `stack` | puts the window into the Dock (only while nobody is at the Mac: a tile appears there), opens every minimized one; every window from front to back as macOS has them, with the name and the picture the Dock is given and whether the content is hidden |
 | `touchid yes\|no\|off`, `file PATH`, `clipboard` | what Touch ID answers; the file that a file panel gives; what was copied |
 | `sweep X1 Y1 X2 Y2 S` | moves the pointer there and back twice for S seconds, sixty moves a second, and says what one move costs with everything that is drawn for it, in processor time and in instructions |
 | `cpu` | the processor time and the instructions of the app since the last `cpu`. The time depends on the core and on what else runs; the instructions repeat within a few percent |

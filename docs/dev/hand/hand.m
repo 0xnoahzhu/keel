@@ -881,6 +881,20 @@ static void shot(NSString *name) {
         n++;
     }
 }
+/// The windows of the app from front to back as the window server has them, minimized ones after them (A167).
+static void stackOfWindows(void) {
+    NSMutableArray<NSWindow *> *left = [NSMutableArray array], *all = [NSMutableArray array];
+    for (NSWindow *w in NSApp.windows)
+        if (w.contentView && w.frame.size.width > 40 && (w.visible || w.miniaturized)) [left addObject:w];
+    for (NSNumber *n in [NSWindow windowNumbersWithOptions:NSWindowNumberListAllSpaces])
+        for (NSWindow *w in left)
+            if (w.windowNumber == n.integerValue && ![all containsObject:w]) [all addObject:w];
+    for (NSWindow *w in left)
+        if (![all containsObject:w]) [all addObject:w];
+    for (NSWindow *w in all)
+        say(@"  %@ \"%@\"%@ in the Dock: \"%@\", %@; content %@", NSStringFromClass(w.class), w.title, w.miniaturized ? @" MINIMIZED" : @"",
+            w.miniwindowTitle, w.miniwindowImage ? @"a picture of its own" : @"the window itself", w.contentView.hidden ? @"HIDDEN" : @"shown");
+}
 static void run(NSString *line) {
     NSRange sp = [line rangeOfString:@" "];
     NSString *c = sp.location == NSNotFound ? line : [line substringToIndex:sp.location];
@@ -898,6 +912,15 @@ static void run(NSString *line) {
         for (NSWindow *x in windows())
             say(@"  %@ \"%@\" %.0f x %.0f%@%@", NSStringFromClass(x.class), x.title, x.frame.size.width, x.frame.size.height,
                 x == w ? @"  <- commands go here" : @"", x.sheetParent ? @" (sheet)" : @"");
+    } else if ([c isEqualToString:@"stack"])
+        stackOfWindows();
+    else if ([c isEqualToString:@"minimize"]) {
+        [w miniaturize:nil];
+        pause = 1.5;
+    } else if ([c isEqualToString:@"unminimize"]) {
+        for (NSWindow *x in NSApp.windows)
+            if (x.miniaturized) { hide(x); [x deminiaturize:nil]; }
+        pause = 1.5;
     } else if ([c isEqualToString:@"front"]) {
         NSArray *all = windows();
         NSUInteger i = r.integerValue;
