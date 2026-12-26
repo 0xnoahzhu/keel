@@ -691,6 +691,7 @@ public struct EngineText: Sendable, Hashable {
     static let noteKeys: [String] = [
         "notifications.note.dismissed", "notifications.note.handled",
         "alerts.note.added", "alerts.note.changed", "alerts.note.moved", "alerts.note.deleted", "alerts.note.defaults",
+        "alertwin.notSaved",
         "settings.lock.noteAdded", "settings.lock.noteRemoved", "settings.pin.changed", "settings.pin.needed"
     ]
 

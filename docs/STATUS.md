@@ -38,9 +38,10 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **An order book is never put together from two requests:** a late row of the request before a short loss of the line changes nothing, and a book with a missing row is asked for again, at most once a minute (`A183`).
 - **The buttons of the preview act only on what they were pressed for:** when the preview goes on to another order or position under a resting pointer, the button there takes no press for 0.6 seconds, and an open `More` menu closes (`A172`).
 - **Keys typed on after the PIN do nothing:** after an unlock by PIN Keel takes no key until the hand has rested for 0.3 seconds, for one second at most; Command-Q, clicks and scrolling work at once (`A176`).
+- **A change of an alert that could not be saved is said and taken back:** the alert is again what it was, a notice says so and goes by itself, and there is no Undo for what was never saved (`A178`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
-Being built: `A146`, `A157`, `A165`, `A171`, `A172`, `A175` to `A179` and `A183`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
+Being built: `A146`, `A157`, `A165`, `A171`, `A175`, `A179`, `A187` and `A188`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
 
 ## What waits for the owner
 

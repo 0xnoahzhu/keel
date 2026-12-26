@@ -135,6 +135,72 @@ extension AlertRule {
         return measuresTheSame && !(isSwitched && isEnabled) ? rule : rule.forgettingSide()
     }
 
+    /// Applies only the user-visible changes from `base` to `target` onto `self`, keeping what the engine has seen
+    /// (`sounds`, `marks`, `lastEvaluatedValue`, self-off) and any newer user edits to other fields (`A178`).
+    public func mergingUserChange(from base: AlertRule, to target: AlertRule) -> AlertRule {
+        let changedSubject = target.subject != base.subject
+        let changedCondition = target.condition != base.condition
+        let changedRepeat = target.repeatRule != base.repeatRule
+        let changedHours = target.hours != base.hours
+        let changedNote = target.note != base.note
+        let changedEnabled = target.isEnabled != base.isEnabled
+        let changedOffReason = target.offReason != base.offReason
+        let changedQuiet = target.notAgainTodayTradeDate != base.notAgainTodayTradeDate
+        let changedGesture = target.createdViaGesture != base.createdViaGesture
+
+        let nextSubject = changedSubject ? target.subject : subject
+        let nextCondition = changedCondition ? target.condition : condition
+        let nextSummary = (changedSubject || changedCondition || target.summaryText != base.summaryText) ? target.summaryText : summaryText
+        let nextLevel = (changedSubject || changedCondition || target.chartLevelPrice != base.chartLevelPrice) ? target.chartLevelPrice : chartLevelPrice
+        let nextRepeat = changedRepeat ? target.repeatRule : repeatRule
+        let nextHours = changedHours ? target.hours : hours
+        let nextNote = changedNote ? target.note : note
+        let nextEnabled = changedEnabled ? target.isEnabled : isEnabled
+        let nextOffReason: AlertOffReason? = nextEnabled
+            ? nil
+            : ((changedEnabled || changedOffReason) ? target.offReason : offReason)
+        let nextQuiet = changedQuiet ? target.notAgainTodayTradeDate : notAgainTodayTradeDate
+        let nextGesture = changedGesture ? target.createdViaGesture : createdViaGesture
+
+        let measuresTheSame = nextSubject.contract?.id == subject.contract?.id
+            && nextSubject.category == subject.category
+            && nextCondition == condition
+            && nextHours == hours
+        let reenabled = nextEnabled && !isEnabled
+        let rule = (try? AlertRule(
+            id: id,
+            subject: nextSubject,
+            condition: nextCondition,
+            summaryText: nextSummary,
+            repeatRule: nextRepeat,
+            hours: nextHours,
+            note: nextNote,
+            isEnabled: nextEnabled,
+            offReason: nextOffReason,
+            isArmed: isArmed,
+            notAgainTodayTradeDate: nextQuiet,
+            createdAt: createdAt,
+            createdViaGesture: nextGesture,
+            chartLevelPrice: nextLevel,
+            lastEvaluatedValue: lastEvaluatedValue,
+            lastCrossSide: lastCrossSide,
+            lastTriggeredBarTimestamp: lastTriggeredBarTimestamp,
+            lastEvaluatedTradeDate: lastEvaluatedTradeDate,
+            runningSessionHigh: runningSessionHigh,
+            runningSessionLow: runningSessionLow,
+            runningExtremeTradeDate: runningExtremeTradeDate,
+            lastHaltedState: lastHaltedState,
+            seenHeadlineIds: seenHeadlineIds,
+            lastFiredReminderTradeDate: lastFiredReminderTradeDate,
+            missedWhileClosedSummary: missedWhileClosedSummary,
+            sounds: Self.record(target.sounds, sounds, without: base.sounds),
+            marks: Self.record(target.marks, marks, without: base.marks),
+            allowIndexAlerts: true,
+            watch: watch
+        )) ?? self
+        return measuresTheSame && !reenabled ? rule : rule.forgettingSide()
+    }
+
     /// An edit that starts afresh empties the record: its undo has the old one again, and what has come since the edit.
     private static func record<Entry: Hashable>(_ edited: [Entry], _ now: [Entry], without replaced: [Entry]) -> [Entry] {
         let known = Set(edited).union(replaced)

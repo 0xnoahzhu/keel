@@ -289,7 +289,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
             markAllButton.title = model.markAllReadTitle
             markAllButton.isEnabled = model.canMarkAllRead
             markAllButton.disabledReason = model.markAllReadOffReason
-            note.show([.notifications], from: coordinator)
+            note.show([.notifications, .alerts], from: coordinator)
             list.show(
                 model.popoverGroups,
                 words: NotificationRowView.Words(model: model),

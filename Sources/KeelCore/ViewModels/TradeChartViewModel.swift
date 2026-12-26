@@ -1501,28 +1501,23 @@ extension KeelStore {
         let currentLast = currentQuote?.last
         let snapped = AlertKindCatalog.snapToTick(rawNewPrice, minTick: existing.subject.minTick)
         if let prevLevel = existing.chartLevelPrice, abs(prevLevel - snapped) < 1e-6 {
+            notifyT16StateChanged()
             return act.no()
         }
 
         let updated = existing.movingLevel(to: snapped, currentPrice: currentLast)
-        await act.attempt("keep the alert") { try await addOrReplaceAlertRule(updated) }
+        guard let committed = (await act.attempt("keep the alert") { try await addOrReplaceAlertRule(updated, tellOnFailure: true) }) ?? nil else {
+            return false
+        }
 
         let pxLabel = existing.subject.priceText(snapped)
-        await undoStack.record(
+        await recordAlertChange(
             label: "Move Alert",
-            area: .alerts,
-            noteText: "Moved \(symbol) alert to \(pxLabel).",
+            note: "Moved \(symbol) alert to \(pxLabel).",
             origin: .chart(symbol: symbol),
-            undo: { @MainActor [weak self] in
-                guard let self else { return }
-                await act.attempt("restore alert") { try await self.restoreAlert(existing, insteadOf: updated) }
-            },
-            redo: { @MainActor [weak self] in
-                guard let self else { return }
-                await act.attempt("restore alert") { try await self.restoreAlert(updated, insteadOf: existing) }
-            }
+            from: existing,
+            to: committed
         )
-        await refreshT16UndoAndWatchlists()
         return true
     }
 
@@ -1577,25 +1572,19 @@ extension KeelStore {
             return nil
         }
 
-        await act.attempt("keep the alert") { try await addOrReplaceAlertRule(created) }
+        guard let committed = (await act.attempt("keep the alert") { try await addOrReplaceAlertRule(created, tellOnFailure: true) }) ?? nil else {
+            return nil
+        }
         let dp = chartPriceDecimals(forSymbol: sym)
         let pxText = KeelFormat.price(snappedPrice, upTo: dp)
-        await undoStack.record(
+        await recordAlertChange(
             label: "Add Alert",
-            area: .alerts,
-            noteText: "Alert set on \(sym) at \(pxText).",
+            note: "Alert set on \(sym) at \(pxText).",
             origin: .chart(symbol: sym),
-            undo: { @MainActor [weak self] in
-                guard let self else { return }
-                await self.removeT16AlertRule(id: ruleId)
-            },
-            redo: { @MainActor [weak self] in
-                guard let self else { return }
-                await log.attempt("restore alert") { try await self.restoreAlert(created, insteadOf: nil) }
-            }
+            from: nil,
+            to: committed
         )
-        await refreshT16UndoAndWatchlists()
-        return created
+        return committed
     }
 
     /// Creates an instant `0.05`-snapped price alert at pointer `(x, y)` inside `box` (right-click `"Alert at <px>"` or `⌥`-click on the chart).

@@ -295,6 +295,7 @@ public actor UndoStack {
         text: String,
         detail: String? = nil,
         kind: InlineNoteKind = .info,
+        origin: InlineNoteOrigin = .page,
         atBell: InlineNoteAtBell = .quietly,
         isOutsideWindow: Bool = false
     ) {
@@ -312,6 +313,7 @@ public actor UndoStack {
             kind: kind,
             undoEntryId: nil,
             undoLabel: nil,
+            origin: origin,
             atBell: atBell,
             isOutsideWindow: isOutsideWindow
         )

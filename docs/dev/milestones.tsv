@@ -211,3 +211,4 @@ A177	fix(app): keep the prices that come before Keel listens	ui
 A183	fix(ib): let a late row of a former request change nothing in the book of the new one	logic
 A172	fix(app): let a button of the preview act only on what it was pressed for	ui
 A176	fix(app): let keys typed on after the PIN do nothing	ui
+A178	fix(app): say when a change of an alert could not be saved, and take it back	ui

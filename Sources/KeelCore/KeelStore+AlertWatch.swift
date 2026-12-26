@@ -753,17 +753,20 @@ extension KeelStore {
     /// from the market of now.
     func restoreAlert(_ edited: AlertRule, insteadOf replaced: AlertRule?, at index: Int? = nil) async throws(StorageError) {
         let snapshot = makeCurrentAlertMarketSnapshot()
-        changeAlertEngine { engine in
+        try await commitAlertChange(id: edited.id, tellOnFailure: true) { engine in
             if let place = engine.rules.firstIndex(where: { $0.id == edited.id }) {
-                engine.rules[place] = engine.rules[place].keepingRecord(from: edited, changedFrom: replaced ?? edited)
-                guard !engine.rules[place].watch.knowsSide else { return }
-            } else {
-                engine.rules.insert(edited, at: min(index ?? engine.rules.count, engine.rules.count))
+                let before = engine.rules[place]
+                engine.rules[place] = before.keepingRecord(from: edited, changedFrom: replaced ?? edited)
+                if !engine.rules[place].watch.knowsSide {
+                    engine = engine.takingSide(id: edited.id, snapshot: snapshot)
+                }
+                return AlertChangePlan(old: before, proposed: engine.rules[place], index: place)
             }
+            let targetIndex = min(index ?? engine.rules.count, engine.rules.count)
+            engine.rules.insert(edited, at: targetIndex)
             engine = engine.takingSide(id: edited.id, snapshot: snapshot)
+            return AlertChangePlan(old: nil, proposed: engine.rules[targetIndex], index: targetIndex)
         }
-        try await saveAlertRules()
-        tradingDidChange()
     }
 
     /// Before the open a new alert on the day's high or low has to be told what the day has done so far.

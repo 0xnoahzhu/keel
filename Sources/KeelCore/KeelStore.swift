@@ -345,6 +345,8 @@ public final class KeelStore {
     public let diskStore: DiskStore
     /// Where what belongs to this market alone is kept (`KeelStore+Markets.swift`).
     let marketDisk: MarketDisk
+    /// Test hook invoked right before writing `alerts.json` to simulate a disk that refuses or answers late (`A178`).
+    internal var beforeWritingAlerts: (@Sendable ([AlertRule], AccountNumber?) async -> StorageError?)?
     var marketsProblem: StorageError?
     public let settingsStore: SettingsStore
     public let watchlistStore: WatchlistStore
@@ -3223,6 +3225,11 @@ public final class KeelStore {
     // MARK: - Alert Rules & Live Evaluation (`AlertEvaluator` keeps running during Day Replay)
 
     public func addOrReplaceAlertRule(_ rule: AlertRule) async throws(StorageError) {
+        _ = try await addOrReplaceAlertRule(rule, tellOnFailure: true)
+    }
+
+    @discardableResult
+    internal func addOrReplaceAlertRule(_ rule: AlertRule, tellOnFailure: Bool) async throws(StorageError) -> AlertRule? {
         let account = shownAccount
         let act = LoggedAct(log, "keep-alert", LogFields(alert: rule).with(["isOn": rule.isEnabled, "level": rule.chartLevelPrice, "values": rule.condition.valuesInLog, "repeats": rule.repeatRule.rawValue]), canThrow: true); defer { act.end() }
         if let contract = rule.subject.contract {
@@ -3233,47 +3240,143 @@ public final class KeelStore {
             await askForQuote(of: contract, inAlert: true)
         }
         // An alert on a position of an account that Keel has left meanwhile.
-        if rule.belongsToAccount, account != shownAccount { return }
+        if rule.belongsToAccount, account != shownAccount { return nil }
 
         // A new alert takes its side from the price that the person saw, also where IBKR has kept the line and not said it again.
         let snapshot = makeCurrentAlertMarketSnapshot(alsoSeen: alertWatch.keptLinesCountFrom == nil ? [] : alertWatch.contractsBeforeOutage)
-        let replaced = alertEngineState.rules.first { $0.id == rule.id }
-        if let old = replaced, let idx = alertEngineState.rules.firstIndex(where: { $0.id == rule.id }) {
-            alertEngineState.rules[idx] = rule
-            // What is measured has changed, or the alert is on again: it never sounds at once.
-            if rule.condition != old.condition || rule.hours != old.hours || rule.subject.contract?.id != old.subject.contract?.id
-                || (rule.isEnabled && !old.isEnabled) {
-                alertEngineState = alertEngineState.takingSide(id: rule.id, snapshot: snapshot)
+        let committed = try await commitAlertChange(id: rule.id, tellOnFailure: tellOnFailure) { engine in
+            if let idx = engine.rules.firstIndex(where: { $0.id == rule.id }) {
+                let old = engine.rules[idx]
+                engine.rules[idx] = rule
+                // What is measured has changed, or the alert is on again: it never sounds at once.
+                if rule.condition != old.condition || rule.hours != old.hours || rule.subject.contract?.id != old.subject.contract?.id
+                    || (rule.isEnabled && !old.isEnabled) {
+                    engine = engine.takingSide(id: rule.id, snapshot: snapshot)
+                }
+                return AlertChangePlan(
+                    old: old,
+                    proposed: engine.rules[idx],
+                    index: idx,
+                    needsDayExtremes: true,
+                    needsEvaluation: true
+                )
             }
-        } else {
-            if let updated = (log.attempt("adding rule") { try alertEngineState.addingRule(rule, snapshot: snapshot) }) {
-                alertEngineState = updated
+            if let updated = (log.attempt("adding rule") { try engine.addingRule(rule, snapshot: snapshot) }) {
+                engine = updated
             } else {
-                alertEngineState.rules.append(rule)
+                engine.rules.append(rule)
             }
+            guard let idx = engine.rules.firstIndex(where: { $0.id == rule.id }) else { return nil }
+            return AlertChangePlan(
+                old: nil,
+                proposed: engine.rules[idx],
+                index: idx,
+                needsDayExtremes: true,
+                needsEvaluation: true
+            )
         }
-        learnDayExtremes(for: rule)
-        await runLiveAlertEvaluation()
-        try await writeAlerts(orBringBack: replaced, id: rule.id)
-        bumpVersion()
         act.done()
+        return committed
     }
 
-    /// Writes the alerts. When the disk refuses, the alert `id` is again what it was before the change, so that a second try is a
-    /// new one and nothing is on that would be gone after quitting.
-    private func writeAlerts(orBringBack old: AlertRule?, id: String, at index: Int? = nil) async throws(StorageError) {
+    internal struct AlertChangePlan {
+        let old: AlertRule?
+        let proposed: AlertRule?
+        let index: Int?
+        var needsDayExtremes: Bool = false
+        var needsEvaluation: Bool = false
+    }
+
+    /// One path for every user change, Undo, and Redo of an alert (`A178`): prepares the change on a candidate copy, writes
+    /// `alerts.json`, leaves the live state untouched (and tells once in `alertwin.notSaved`) if the disk refuses, and merges
+    /// only this change onto live state if writing succeeds after concurrent ticks or edits.
+    @discardableResult
+    internal func commitAlertChange(
+        id: String,
+        tellOnFailure: Bool = true,
+        mutate: @MainActor (inout AlertEngineState) -> AlertChangePlan?
+    ) async throws(StorageError) -> AlertRule? {
+        let rulesBeforeWrite = alertEngineState.rules
+        var candidate = alertEngineState
+        guard let plan = mutate(&candidate) else { return nil }
+        let rulesToWrite = candidate.rules
+
         do {
-            try await saveAlertRules()
+            try await saveAlertRules(rulesToWrite)
         } catch {
             log.failed("write the alerts", error)
-            let previousRules = alertRulesBeforePossibleDeletion()
-            let place = alertEngineState.rules.firstIndex { $0.id == id }
-            if let place { alertEngineState.rules.remove(at: place) }
-            if let old { alertEngineState.rules.insert(old, at: min(place ?? index ?? 0, alertEngineState.rules.count)) }
-            if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
-            bumpVersion()
+            if tellOnFailure {
+                await tellAlertNotSaved()
+            } else {
+                bumpVersion()
+            }
             throw error
         }
+
+        let previousRules = alertRulesBeforePossibleDeletion()
+        let divergedDuringWrite = (alertEngineState.rules != rulesBeforeWrite)
+        if !divergedDuringWrite {
+            alertEngineState = candidate
+        } else {
+            applySurgicalAlertChange(plan, id: id)
+        }
+        if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
+        if plan.needsDayExtremes, let committed = alertEngineState.rules.first(where: { $0.id == id }) {
+            learnDayExtremes(for: committed)
+        }
+        if plan.needsEvaluation {
+            await runLiveAlertEvaluation()
+        }
+        if divergedDuringWrite, alertEngineState.rules != rulesToWrite {
+            alertWatch.hasUnsavedValues = true
+            await log.attempt("save alerts") { try await saveAlertRules(alertEngineState.rules) }
+        }
+        if undoSnapshot.note(for: .alerts)?.kind == .error {
+            await undoStack.dismissNote(in: .alerts)
+            await refreshUndoSnapshot()
+        }
+        if let active = notice, active.key == UndoArea.alerts.rawValue, active.tone == .error {
+            endNotice(active.id)
+        }
+        bumpVersion()
+        return alertEngineState.rules.first { $0.id == id }
+    }
+
+    private func applySurgicalAlertChange(_ plan: AlertChangePlan, id: String) {
+        let snapshot = makeCurrentAlertMarketSnapshot()
+        guard let proposed = plan.proposed else {
+            alertEngineState.rules.removeAll { $0.id == id }
+            return
+        }
+        if let place = alertEngineState.rules.firstIndex(where: { $0.id == id }) {
+            if let old = plan.old {
+                let merged = alertEngineState.rules[place].mergingUserChange(from: old, to: proposed)
+                alertEngineState.rules[place] = merged
+                if !merged.watch.knowsSide {
+                    alertEngineState = alertEngineState.takingSide(id: id, snapshot: snapshot)
+                }
+            } else {
+                alertEngineState.rules[place] = proposed
+            }
+        } else if plan.old == nil {
+            let insertAt = min(plan.index ?? alertEngineState.rules.count, alertEngineState.rules.count)
+            alertEngineState.rules.insert(proposed, at: insertAt)
+            if proposed.isEnabled {
+                alertEngineState = alertEngineState.takingSide(id: id, snapshot: snapshot)
+            }
+        }
+    }
+
+    private func tellAlertNotSaved() async {
+        let origin: InlineNoteOrigin = overlays.popover?.id == NotificationsViewModel.popoverId ? .bell : .page
+        await undoStack.postNote(
+            in: .alerts,
+            text: localizer.string("alertwin.notSaved"),
+            kind: .error,
+            origin: origin
+        )
+        await refreshUndoSnapshot()
+        bumpVersion()
     }
 
     // MARK: - Lock & Unlock Lifecycle (`LOCK-SPEC.md` §6, `core.js` `ACT.lock`)
@@ -3575,8 +3678,13 @@ public final class KeelStore {
     }
 
     /// What belongs to an account is written with the number of the account.
-    func saveAlertRules() async throws(StorageError) {
-        try await marketDisk.alerts.saveAlerts(alertEngineState.rules, for: shownAccount)
+    func saveAlertRules(_ rules: [AlertRule]? = nil) async throws(StorageError) {
+        let toWrite = rules ?? alertEngineState.rules
+        let account = shownAccount
+        if let refusal = await beforeWritingAlerts?(toWrite, account) {
+            throw refusal
+        }
+        try await marketDisk.alerts.saveAlerts(toWrite, for: account)
     }
 
     func adoptSettings(_ loaded: KeelSettings) {
@@ -5042,14 +5150,6 @@ public final class KeelStore {
     /// Random, so that two Macs never give one id to two alerts (`PLAN.md` A50).
     internal func makeNextT16AlertId() -> String { UUID().uuidString }
 
-    internal func removeT16AlertRule(id: String) async {
-        let previousRules = alertRulesBeforePossibleDeletion()
-        alertEngineState.rules.removeAll(where: { $0.id == id })
-        if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
-        await log.attempt("save alerts") { try await saveAlertRules() }
-        bumpVersion()
-    }
-
     // MARK: - T19: Alert Window, Notifications, Settings, and Lock Screen (`Workspace/`)
 
     /// The lock screen's stocks as `LockSymbolList` last gave them; read again by `refreshLockSymbols()`.
@@ -5178,9 +5278,10 @@ public final class KeelStore {
                 chartLevelPrice: catalog.chartLevelPrice(for: condition.kind, parameters: condition.parameters, context: context),
                 allowIndexAlerts: allowIndex
             )
-            try await addOrReplaceAlertRule(rule)
-            await recordAlertChange(label: "Add Alert", note: "Alert added: \(rule.summaryText).", from: nil, to: rule)
-            return rule
+            let committed = try await addOrReplaceAlertRule(rule, tellOnFailure: false)
+            let saved = committed ?? rule
+            await recordAlertChange(label: "Add Alert", note: "Alert added: \(saved.summaryText).", from: nil, to: saved)
+            return saved
         }
 
         let keepsSubject = subject.category == old.subject.category && subject.contract?.id == old.subject.contract?.id
@@ -5197,16 +5298,20 @@ public final class KeelStore {
             context: context,
             allowIndexAlerts: allowIndex
         )
-        try await addOrReplaceAlertRule(rule)
-        await recordAlertChange(label: "Change Alert", note: "Alert changed: \(rule.summaryText).", from: old, to: rule)
-        return rule
+        let committed = try await addOrReplaceAlertRule(rule, tellOnFailure: false)
+        let saved = committed ?? rule
+        await recordAlertChange(label: "Change Alert", note: "Alert changed: \(saved.summaryText).", from: old, to: saved)
+        return saved
     }
 
     /// Deletes an alert. Undo puts it back where it was. Its notifications, and all orders and fills, stay.
     public func deleteAlert(id: String) async throws(StorageError) {
         let act = LoggedAct(log, "delete-alert", ["id": id], canThrow: true); defer { act.end() }
-        guard let rule = alertEngineState.rules.first(where: { $0.id == id }) else { act.no("let rule = alertEngineState.rules.first(where: { $0.id == id })"); return }
-        let index = alertEngineState.rules.firstIndex { $0.id == id } ?? 0
+        guard let index = alertEngineState.rules.firstIndex(where: { $0.id == id }) else {
+            act.no("let index = alertEngineState.rules.firstIndex(where: { $0.id == id })")
+            return
+        }
+        let rule = alertEngineState.rules[index]
         try await replaceAlert(id: id, with: nil)
         await recordAlertChange(
             label: "Delete Alert",
@@ -5222,13 +5327,18 @@ public final class KeelStore {
     public func setAlertEnabled(id: String, _ isEnabled: Bool) async throws(StorageError) {
         let act = LoggedAct(log, "set-alert-enabled", ["id": id, "isEnabled": isEnabled], canThrow: true); defer { act.end() }
         guard let old = alertEngineState.rules.first(where: { $0.id == id }), old.isEnabled != isEnabled else { act.no("let old = alertEngineState.rules.first(where: { $0.id == id }), old.isEnabled != isEnab..."); return }
-        alertEngineState = alertEngineState.togglingRule(
-            id: id,
-            isEnabled: isEnabled,
-            snapshot: makeCurrentAlertMarketSnapshot()
-        )
-        if isEnabled { learnDayExtremes(for: old) }
-        try await finishAlertChange(label: isEnabled ? "Turn Alert On" : "Turn Alert Off", note: nil, old: old)
+        let snapshot = makeCurrentAlertMarketSnapshot()
+        let committed = try await commitAlertChange(id: id, tellOnFailure: true) { engine in
+            guard let place = engine.rules.firstIndex(where: { $0.id == id }) else { return nil }
+            let before = engine.rules[place]
+            guard before.isEnabled != isEnabled else { return nil }
+            engine = engine.togglingRule(id: id, isEnabled: isEnabled, snapshot: snapshot)
+            let after = engine.rules[place]
+            guard after != before else { return nil }
+            return AlertChangePlan(old: before, proposed: after, index: place, needsDayExtremes: isEnabled)
+        }
+        guard let committed else { act.no("no change"); return }
+        await recordAlertChange(label: isEnabled ? "Turn Alert On" : "Turn Alert Off", note: nil, from: old, to: committed)
         act.done()
     }
 
@@ -5236,8 +5346,15 @@ public final class KeelStore {
     public func quietAlertForToday(id: String) async throws(StorageError) {
         let act = LoggedAct(log, "quiet-alert-for-today", ["id": id], canThrow: true); defer { act.end() }
         guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { act.no("let old = alertEngineState.rules.first(where: { $0.id == id })"); return }
-        alertEngineState = alertEngineState.applyingNotAgainToday(id: id, at: clock.now)
-        try await finishAlertChange(label: "Not Again Today", note: nil, old: old)
+        let now = clock.now
+        let committed = try await commitAlertChange(id: id, tellOnFailure: true) { engine in
+            guard let place = engine.rules.firstIndex(where: { $0.id == id }) else { return nil }
+            let before = engine.rules[place]
+            engine = engine.applyingNotAgainToday(id: id, at: now)
+            return AlertChangePlan(old: before, proposed: engine.rules[place], index: place)
+        }
+        guard let committed else { return }
+        await recordAlertChange(label: "Not Again Today", note: nil, from: old, to: committed)
         act.done()
     }
 
@@ -5245,10 +5362,18 @@ public final class KeelStore {
     public func moveAlertLevel(id: String, to level: Double) async throws(StorageError) {
         let act = LoggedAct(log, "move-alert-level", ["id": id, "level": level], canThrow: true); defer { act.end() }
         guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { act.no("let old = alertEngineState.rules.first(where: { $0.id == id })"); return }
-        alertEngineState = alertEngineState.movingLevel(id: id, to: level, currentPrice: alertMarketPrice(for: old))
-            .takingSide(id: id, snapshot: makeCurrentAlertMarketSnapshot())
-        guard let moved = alertEngineState.rules.first(where: { $0.id == id }), moved != old else { act.no("let moved = alertEngineState.rules.first(where: { $0.id == id }), moved != old"); return }
-        try await finishAlertChange(label: "Move Alert", note: "Alert moved: \(moved.summaryText).", old: old)
+        let price = alertMarketPrice(for: old)
+        let snapshot = makeCurrentAlertMarketSnapshot()
+        let committed = try await commitAlertChange(id: id, tellOnFailure: true) { engine in
+            guard let place = engine.rules.firstIndex(where: { $0.id == id }) else { return nil }
+            let before = engine.rules[place]
+            engine = engine.movingLevel(id: id, to: level, currentPrice: price).takingSide(id: id, snapshot: snapshot)
+            let after = engine.rules[place]
+            guard after != before else { return nil }
+            return AlertChangePlan(old: before, proposed: after, index: place)
+        }
+        guard let committed else { act.no("let moved = alertEngineState.rules.first(where: { $0.id == id }), moved != old"); return }
+        await recordAlertChange(label: "Move Alert", note: "Alert moved: \(committed.summaryText).", from: old, to: committed)
         act.done()
     }
 
@@ -5400,29 +5525,21 @@ public final class KeelStore {
         Self.barSeries(for: rule).map { alertBarFeeds[$0] != nil } ?? true
     }
 
-    private func finishAlertChange(label: String, note: String?, old: AlertRule) async throws(StorageError) {
-        try await writeAlerts(orBringBack: old, id: old.id)
-        await recordAlertChange(
-            label: label,
-            note: note,
-            from: old,
-            to: alertEngineState.rules.first { $0.id == old.id }
-        )
-    }
-
-    private func recordAlertChange(
+    internal func recordAlertChange(
         label: String,
         note: String?,
+        origin: InlineNoteOrigin? = nil,
         from old: AlertRule?,
         to new: AlertRule?,
         index: Int? = nil
     ) async {
         guard let id = old?.id ?? new?.id else { return }
+        let resolvedOrigin = origin ?? (overlays.popover?.id == NotificationsViewModel.popoverId ? .bell : .page)
         await undoStack.record(
             label: label,
             area: .alerts,
             noteText: note,
-            origin: overlays.popover?.id == NotificationsViewModel.popoverId ? .bell : .page,
+            origin: resolvedOrigin,
             undo: { [weak self] in try await self?.replaceAlert(id: id, with: old, insteadOf: new, at: index) },
             redo: { [weak self] in try await self?.replaceAlert(id: id, with: new, insteadOf: old, at: index) }
         )
@@ -5432,16 +5549,15 @@ public final class KeelStore {
 
     /// Takes back or repeats the change from `replaced` to `rule`, puts the alert back at `index` when it is gone, or removes it when
     /// `rule` is `nil`.
-    private func replaceAlert(
+    internal func replaceAlert(
         id: String, with rule: AlertRule?, insteadOf replaced: AlertRule? = nil, at index: Int? = nil
     ) async throws(StorageError) {
         if let rule { return try await restoreAlert(rule, insteadOf: replaced, at: index) }
-        guard let place = alertEngineState.rules.firstIndex(where: { $0.id == id }) else { return }
-        let previousRules = alertRulesBeforePossibleDeletion()
-        let removed = alertEngineState.rules.remove(at: place)
-        if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
-        try await writeAlerts(orBringBack: removed, id: id, at: place)
-        bumpVersion()
+        try await commitAlertChange(id: id, tellOnFailure: true) { engine in
+            guard let place = engine.rules.firstIndex(where: { $0.id == id }) else { return nil }
+            let removed = engine.rules.remove(at: place)
+            return AlertChangePlan(old: removed, proposed: nil, index: place)
+        }
     }
 
     // MARK: Notifications with Undo

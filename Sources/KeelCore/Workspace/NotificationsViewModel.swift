@@ -1471,10 +1471,10 @@ public final class NotificationsViewModel {
 
     private func perform(_ action: AlertPostFireAction, onAlert id: String) async {
         switch action {
-        case .watchAgain: await store.log.attempt("set alert enabled") { try await store.setAlertEnabled(id: id, true) }
-        case .turnOff: await store.log.attempt("set alert enabled") { try await store.setAlertEnabled(id: id, false) }
-        case .notAgainToday: await store.log.attempt("quiet alert for today") { try await store.quietAlertForToday(id: id) }
-        case .moveLevel: beginMovingLevel(of: id)
+        case .watchAgain, .turnOff, .notAgainToday:
+            await store.performAlertRowCommand(.afterSound(action), onAlert: id)
+        case .moveLevel:
+            beginMovingLevel(of: id)
         }
     }
 
@@ -1519,9 +1519,9 @@ public final class NotificationsViewModel {
         let act = LoggedAct(store.log, "commit-alert-level", ["alert": levelEditor?.ruleId]); defer { act.end() }
         guard let editor = levelEditor, let level = Self.price(from: editor.text) else { return act.no("the price cannot be read") }
         levelEditor = nil
-        await act.attempt("move alert level") { try await store.moveAlertLevel(id: editor.ruleId, to: level) }
+        let saved = (await act.attempt("move alert level") { try await store.moveAlertLevel(id: editor.ruleId, to: level) }) != nil
         changed()
-        return true
+        return saved
     }
 
     private static func price(from text: String) -> Double? {
