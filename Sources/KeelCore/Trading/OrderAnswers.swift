@@ -453,6 +453,7 @@ extension KeelStore {
         trading.sentExercises.append(sent)
         await readSentExercises()
         await saveSentExercises()
+        bumpVersionOncePerMessage()
         return sent
     }
 
@@ -461,6 +462,7 @@ extension KeelStore {
         guard let place = trading.sentExercises.lastIndex(of: sent) else { return }
         trading.sentExercises.remove(at: place)
         await saveSentExercises()
+        bumpVersionOncePerMessage()
     }
 
     /// The bell has said that nobody knows whether it arrived: another account at IB Gateway does not say it once more (A114).

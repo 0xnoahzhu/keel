@@ -369,4 +369,66 @@ struct PortfolioViewModelTests {
 
         await store.shutdown()
     }
+
+    @Test("A195: position row model carries exerciseText and workingOrderPartText as separate fields in English and Chinese")
+    @MainActor
+    func exerciseAndWorkingOrderFieldsAreSeparate() async throws {
+        for language in [AppLanguageChoice.english, .simplifiedChinese] {
+            let (store, root) = try await KeelStore.makeInMemoryTestStore(
+                initialSettings: KeelSettings(language: language)
+            )
+            defer { try? FileManager.default.removeItem(at: root) }
+            try await store.start()
+            await store.flushBrokerEvents()
+
+            let call = try Contract.option(underlying: "NVDA", expiry: "20261211", strike: 170, right: .call, conId: nil)
+            _ = try await store.broker.placeOrder(BrokerOrderRequest(contract: call, side: .buy, orderType: "MKT", quantity: 3))
+            await store.stepSimulatedTick(count: 1)
+            await store.flushBrokerEvents()
+            let held = try #require(store.effectivePositions.first { $0.contract.option?.strike == 170 })
+
+            // 1. Working order only
+            let ord = try await store.broker.placeOrder(BrokerOrderRequest(
+                contract: held.contract, side: .sell, orderType: "LMT", quantity: 1, limitPrice: 60, tif: .gtc
+            ))
+            await store.flushBrokerEvents()
+            let vmOrderOnly = await store.portfolioViewModel()
+            let rowOrderOnly = try #require(vmOrderOnly.positionsTab.rows.first { $0.positionId == held.id })
+            #expect(rowOrderOnly.exerciseText == nil)
+            #expect(rowOrderOnly.workingOrderPartText?.contains("60.00") == true)
+            #expect(rowOrderOnly.workingOrderChipText == rowOrderOnly.workingOrderPartText)
+
+            // 2. Both exercise sent (partial: 1 of 3) and working order
+            let sent = await store.noteSentExercise(
+                OptionExerciseRequest(accountId: held.accountId, contract: held.contract, action: .exercise, quantity: 1),
+                held: 3
+            )
+            let vmBoth = await store.portfolioViewModel()
+            let rowBoth = try #require(vmBoth.positionsTab.rows.first { $0.positionId == held.id })
+            let loc = Localizer(choice: language)
+            let expectedEx1 = loc.format("portfolio.tag.exerciseSentSome", "1")
+            #expect(rowBoth.exerciseText == expectedEx1)
+            #expect(rowBoth.workingOrderPartText?.contains("60.00") == true)
+            #expect(rowBoth.workingOrderPartText?.contains("\u{00B7}") == false)
+            #expect(rowBoth.exerciseText?.contains("\u{00B7}") == false)
+            #expect(rowBoth.workingOrderChipText == "\(expectedEx1) \u{00B7} \(rowBoth.workingOrderPartText ?? "")")
+
+            // 3. Lapse sent only (after cancelling working order)
+            await store.forgetSentExercise(sent)
+            try await store.broker.cancelOrder(id: ord.id)
+            await store.stepSimulatedTick(count: 1)
+            await store.flushBrokerEvents()
+            await store.noteSentExercise(
+                OptionExerciseRequest(accountId: held.accountId, contract: held.contract, action: .lapse, quantity: 3),
+                held: 3
+            )
+            let vmLapseOnly = await store.portfolioViewModel()
+            let rowLapseOnly = try #require(vmLapseOnly.positionsTab.rows.first { $0.positionId == held.id })
+            #expect(rowLapseOnly.exerciseText == loc.string("portfolio.tag.lapseSent"))
+            #expect(rowLapseOnly.workingOrderPartText == nil)
+            #expect(rowLapseOnly.workingOrderChipText == loc.string("portfolio.tag.lapseSent"))
+
+            await store.shutdown()
+        }
+    }
 }

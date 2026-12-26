@@ -2448,7 +2448,7 @@ In a narrow window, or beside the docked preview, the buttons of a row lay over 
 - **Rows:** the columns are chosen without regard to the buttons. Where these do not fit behind the last figure, the chosen row is 66 points high and has them on a second line. The other rows stay at 36 and show no buttons under the pointer. This holds for Positions, Orders, Filled and Cancelled.
 - **Columns:** at 960 with the side bar Positions keeps average cost, the day's result and the percentage; Orders keeps the time and the whole state; Cancelled keeps the time in force. Beside the preview Positions shows four columns.
 - **Bar:** never more than two lines; `Cancel All…` stands at the right, beside the tools.
-- **Order mark:** it stands beside the symbol and is shortened there. Where not one word of it fits it is left out, and the tooltip and VoiceOver say it.
+- **Order mark:** *(changed in A195)* no mark is shortened or left out for A165; every order, exercise, lapse, and count mark stands whole behind the name when it fits or whole on a second line (66 pt, or 96 pt with buttons on a third line when chosen and they do not fit 8 pt apart), while option names use a uniform short form (symbol, strike, right) so no name is cut.
 - **Steady:** prices and the choice of a row never move a column. A second click that lands on a button which has just moved under the pointer does nothing (`A166`).
 
 ### A174 Reduce of a Stock Keeps the Draft (`ui`, after `A169`)

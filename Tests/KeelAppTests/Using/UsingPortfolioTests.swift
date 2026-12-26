@@ -748,26 +748,22 @@ struct UsingPortfolioTests {
         }
     }
 
-    @Test("N48: the row of an option with a working order stays 36 pt, names the contract in full, and puts the omitted order in tooltip and VoiceOver (A165)", arguments: [1440.0, 960], [AppLanguageChoice.english, .simplifiedChinese])
+    @Test("N48: the row of an option with a working order names the contract and the order in full", arguments: [1440.0, 960], [AppLanguageChoice.english, .simplifiedChinese])
     func optionRowNamesOrder(width: Double, language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(width: width, settings: KeelSettings(language: language)) { user in
             let contract = try #require(user.store.effectivePositions.first { $0.contract.symbol == "TSLA" }?.contract)
             _ = try await user.store.placeOrder(BrokerOrderRequest(contract: contract, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 5))
             let tv = user.portfolio.tableView
             let table = tv.positionsTableView
-            #expect(await user.waits { tv.portfolioViewModel.positionsTab.rows.contains { $0.symbolTitle.contains("TSLA") && $0.workingOrderChipText != nil } })
+            #expect(await user.waits { user.drawnTexts(in: table).contains { $0.text.contains(" 5.00") } })
             try await user.scroll(over: .row("NVDA", in: PortfolioTableView.self), down: 400)
             let tslaIdx = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.symbolTitle.contains("TSLA") })
-            #expect(abs(table.rect(ofRow: tslaIdx).height - 36) <= 0.5)
+            let expectedH: CGFloat = width >= 1440 ? 60 : 66
+            #expect(abs(table.rect(ofRow: tslaIdx).height - expectedH) <= 0.5)
             let drawn = user.drawnTexts(in: table)
             #expect(drawn.contains { $0.text.contains("TSLA") && $0.text.contains("340") && !$0.isCutOff })
+            #expect(drawn.contains { $0.text.contains(" 5.00") && !$0.isCutOff })
             #expect(drawn.filter(\.isCutOff).map(\.text).isEmpty)
-            let spoken = table.tableView(table, objectValueFor: table.tableColumns[0], row: tslaIdx) as? String ?? ""
-            #expect(spoken.contains("5.00") && spoken.contains("340"), "VoiceOver must name contract and order: \(spoken)")
-            let tslaRow = table.rect(ofRow: tslaIdx)
-            let winPt = table.convert(CGPoint(x: tslaRow.minX + 20, y: tslaRow.midY), to: nil)
-            try await user.hover(over: .at(winPt.x, user.window.frame.height - winPt.y))
-            #expect(table.toolTip?.contains("5.00") == true, "Tooltip must say omitted order: \(table.toolTip ?? "nil")")
         }
     }
 

@@ -176,9 +176,16 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
         heroTrackingEm * pointSize
     }
 
-    private static func figureBoxHeight(isHero: Bool, heroSize: CGFloat, regularSize: CGFloat) -> CGFloat {
+    private static func figureBoxHeight(isHero: Bool, heroSize: CGFloat, regularSize: CGFloat, isSingleRow: Bool) -> CGFloat {
         if isHero {
-            return heroSize >= 32 ? 38 : (heroSize >= 28 ? 34 : ceil(heroSize * 1.2))
+            if heroSize >= 32 { return 38 }
+            if isSingleRow {
+                return heroSize >= 28 ? 32 : ceil(heroSize * 1.15)
+            }
+            return heroSize >= 28 ? 34 : ceil(heroSize * 1.2)
+        }
+        if isSingleRow {
+            return regularSize >= 18 ? 21 : ceil(regularSize * 1.2)
         }
         return regularSize >= 18 ? 23 : ceil(regularSize * 1.25)
     }
@@ -317,7 +324,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             let bottomPad: CGFloat = 6
             let captionY = topPad
             let figureTopY = captionY + Self.captionHeight + 4
-            let figureBandH = Self.figureBoxHeight(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize)
+            let figureBandH = Self.figureBoxHeight(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize, isSingleRow: true)
             let refFont = Self.figureFont(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize)
             let baselineY = KeelTypography.baselineY(
                 in: CGRect(x: 0, y: figureTopY, width: 100, height: figureBandH),
@@ -351,7 +358,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             ))
             tilesBottom = rowH + 2
         } else {
-            let wideBandH = Self.figureBoxHeight(isHero: true, heroSize: 32, regularSize: 18)
+            let wideBandH = Self.figureBoxHeight(isHero: true, heroSize: 32, regularSize: 18, isSingleRow: true)
             let wideFont = Self.figureFont(isHero: true, heroSize: 32, regularSize: 18)
             let wideMeterGap = (wideBandH + 2) - KeelTypography.baselineY(
                 in: CGRect(x: 0, y: 0, width: 100, height: wideBandH),
@@ -374,7 +381,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
                 let bottomPad: CGFloat = 3
                 let captionY = yCursor + topPad
                 let figureTopY = captionY + Self.captionHeight + 2
-                let figureBandH = Self.figureBoxHeight(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize)
+                let figureBandH = Self.figureBoxHeight(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize, isSingleRow: false)
                 let refFont = Self.figureFont(isHero: rowHasHero, heroSize: heroSize, regularSize: regularSize)
                 let baselineY = KeelTypography.baselineY(
                     in: CGRect(x: 0, y: figureTopY, width: 100, height: figureBandH),
@@ -461,12 +468,13 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     /// Exact baseline Y of every figure drawn in the account header (for layout verification tests).
     var tileFigureBaselines: [AccountFigureId: CGFloat] {
         guard let grid = computedGrid else { return [:] }
+        let isSingleRow = grid.columns == viewModel.tiles.count && !viewModel.tiles.isEmpty
         var out: [AccountFigureId: CGFloat] = [:]
         for tile in viewModel.tiles {
             guard let rowIdx = grid.rowByTile[tile.id] else { continue }
             let row = grid.rows[rowIdx]
             let font = Self.figureFont(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
-            let boxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let boxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize, isSingleRow: isSingleRow)
             let minY = KeelTypography.boxMinY(forBaseline: row.figureBaselineY, boxHeight: boxH, font: font)
             out[tile.id] = KeelTypography.baselineY(in: CGRect(x: 0, y: minY, width: 100, height: boxH), font: font)
         }
@@ -561,9 +569,10 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
            let dayIdx = tiles.firstIndex(where: { $0.id == .dayPnL }),
            let rowIdx = grid.rowByTile[.dayPnL] {
             let isLeading = dayIdx % grid.columns == 0
+            let isSingleRow = grid.columns == tiles.count && !tiles.isEmpty
             let row = grid.rows[rowIdx]
             let font = Self.figureFont(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
-            let boxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let boxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize, isSingleRow: isSingleRow)
             let figY = KeelTypography.boxMinY(forBaseline: row.figureBaselineY, boxHeight: boxH, font: font)
             let figureW = Self.measureFigure(tile.formattedValue, isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
             let x = day.minX + Self.padding(isLeading: isLeading).left + figureW + 6
@@ -729,8 +738,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             )
 
             // 2. Common baseline for every figure in this row (hero total and secondary tiles alike)
+            let isSingleRow = grid.columns == viewModel.tiles.count && !viewModel.tiles.isEmpty
             let figFont = Self.figureFont(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
-            let figBoxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize)
+            let figBoxH = Self.figureBoxHeight(isHero: tile.isHero, heroSize: grid.heroSize, regularSize: grid.regularSize, isSingleRow: isSingleRow)
             let figMinY = KeelTypography.boxMinY(forBaseline: row.figureBaselineY, boxHeight: figBoxH, font: figFont)
             let figColor = resolvedValueColor(for: tile.valueTone, isDimmed: tile.isDimmedWhenFrozen)
             let kern = tile.isHero ? Self.heroLetterSpacing(for: grid.heroSize) : 0

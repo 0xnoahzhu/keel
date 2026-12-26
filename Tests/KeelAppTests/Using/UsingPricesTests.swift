@@ -88,9 +88,6 @@ struct UsingPricesTests {
             let texts = all.filter { $0.text.contains(price) }
             seen += texts.count
             for one in texts {
-                // Under A165, an order chip beside a symbol in the narrow docked preview shortens in place (full in tooltip & Orders).
-                let isShortenedDockedChip = place == "preview" && width <= 960 && one.text.hasPrefix("Sell limit ") && one.availableSize.height <= 24
-                if isShortenedDockedChip { continue }
                 #expect(!one.isCutOff, "\(place): \(one.text) needs \(one.neededSize), has \(one.availableSize)")
             }
             #expect(!texts.isEmpty || !isAlwaysCheap, "\(place)")

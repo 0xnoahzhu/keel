@@ -224,6 +224,40 @@ public struct TradingPhrases: Sendable, Hashable {
         return "\(contract.symbol) \(expiryDay(option)) \(option.strikeLabel) \(option.right.rawValue)"
     }
 
+    /// Short numeric expiry date (`"12/11"` or `"1/15/27"` when year disambiguation is needed, `A195` round 3).
+    public func shortOptionDate(_ expiry: String, includeYear: Bool = false) -> String {
+        guard let date = TradeDate(yyyymmdd: expiry) else { return expiry }
+        if includeYear {
+            return "\(date.month)/\(date.day)/\(String(format: "%02d", date.year % 100))"
+        }
+        return "\(date.month)/\(date.day)"
+    }
+
+    /// Ordered option contract forms from full to most compact (`A195` rounds 2 & 3):
+    /// full name, short right, short numeric date (`12/11` or `1/15/27`), and without date — always keeping symbol, strike, and right.
+    public func contractNameForms(_ contract: Contract, includeYear: Bool = false) -> [String] {
+        guard let option = contract.option else { return [contract.symbol] }
+        let full = includeYear ? contractNameWithYear(contract) : contractName(contract)
+        let shortDate = shortOptionDate(option.expiry, includeYear: includeYear)
+        let shortRight: String
+        let withShortDate: String
+        let withoutDate: String
+        if isEnglish {
+            shortRight = includeYear
+                ? "\(contract.symbol) \(option.longExpiryLabel) \(option.strikeLabel) \(option.right.rawValue)"
+                : contractLabel(contract)
+            withShortDate = "\(contract.symbol) \(shortDate) \(option.strikeLabel) \(option.right.rawValue)"
+            withoutDate = "\(contract.symbol) \(option.strikeLabel) \(option.right.rawValue)"
+        } else {
+            shortRight = full
+            let rightKey = option.right == .call ? "ticket.contract.call" : "ticket.contract.put"
+            let cellRightKey = option.right == .call ? "portfolio.cell.call" : "portfolio.cell.put"
+            withShortDate = t(rightKey, contract.symbol, shortDate, option.strikeLabel)
+            withoutDate = "\(contract.symbol) \(option.strikeLabel) \(t(cellRightKey))"
+        }
+        return [full, shortRight, withShortDate, withoutDate]
+    }
+
     private func expiryDay(_ option: OptionSpec) -> String {
         guard !isEnglish else { return option.shortExpiryLabel }
         return expiryDay(option.expiry)
@@ -232,7 +266,7 @@ public struct TradingPhrases: Sendable, Hashable {
     /// `"Dec 11"` for an expiry as IB writes it, `20261211`.
     public func expiryDay(_ expiry: String) -> String {
         guard let date = TradeDate(yyyymmdd: expiry) else { return expiry }
-        return isEnglish ? date.shortLabel : formatted(date, "MMMd")
+        return isEnglish ? date.shortLabel : localizer.format("chart.day.short", String(date.month), String(date.day))
     }
 
     /// `"NVDA Dec 11 185 Call"`, or `"NVDA shares"` for the stock leg of a strategy.

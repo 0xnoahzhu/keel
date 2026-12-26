@@ -473,8 +473,16 @@ public struct PortfolioPositionsTableRowViewModel: Sendable, Hashable, Codable, 
     public let workingOrderChipText: String?
     public let workingOrderMoreBadge: String?
     public let workingOrderChipTooltip: String?
+    /// Ordered contract display forms from full to most compact (`A195` rounds 2 & 3): full, short right, short date, no date.
+    public var symbolTitleForms: [String] = []
+    /// True when this option shares symbol/strike/right with another row or expires in another year than the nearest expiry (`A195` round 3).
+    public var optionMustKeepDate = false
+    /// Short expiry text (`"12/11"` or `"1/15/27"`) placed first on line 2 if Form 2 does not fit even with slack (`A195` round 3).
+    public var optionLine2DateText: String? = nil
     /// `Exercise sent`, as it is read aloud with the name of the position (A104).
     public var exerciseText: String?
+    /// Working-order portion of the chip without any exercise prefix, so the view never splits `workingOrderChipText` (`A195`).
+    public var workingOrderPartText: String? = nil
     /// The option stands for something else than 100 shares (A113).
     public var isAdjusted = false
     /// Trading is halted at the exchange (A129).
@@ -487,11 +495,12 @@ public struct PortfolioPositionsTableRowViewModel: Sendable, Hashable, Codable, 
     /// Both rows are the same but for the figures in their columns.
     public func differsOnlyInCells(from other: Self) -> Bool {
         id == other.id && kind == other.kind && positionId == other.positionId && orderId == other.orderId && draftKey == other.draftKey
-            && underlyingSymbol == other.underlyingSymbol && symbolTitle == other.symbolTitle && subtitleName == other.subtitleName
+            && underlyingSymbol == other.underlyingSymbol && symbolTitle == other.symbolTitle && symbolTitleForms == other.symbolTitleForms
+            && optionMustKeepDate == other.optionMustKeepDate && optionLine2DateText == other.optionLine2DateText && subtitleName == other.subtitleName
             && isChildOfMultiRowGroup == other.isChildOfMultiRowGroup && isSelected == other.isSelected
             && isMultiSelected == other.isMultiSelected && isDelayed == other.isDelayed && workingOrderChipText == other.workingOrderChipText
             && workingOrderMoreBadge == other.workingOrderMoreBadge && workingOrderChipTooltip == other.workingOrderChipTooltip
-            && exerciseText == other.exerciseText && isAdjusted == other.isAdjusted && haltedHelp == other.haltedHelp
+            && exerciseText == other.exerciseText && workingOrderPartText == other.workingOrderPartText && isAdjusted == other.isAdjusted && haltedHelp == other.haltedHelp
             && primaryWorkingOrderId == other.primaryWorkingOrderId
             && cells.count == other.cells.count && hoverActions == other.hoverActions && contextMenuItems == other.contextMenuItems
     }
@@ -2500,6 +2509,36 @@ extension KeelStore {
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let tickNow = flashClock
         let phrases = TradingPhrases(localizer: localizer, now: nowRef)
+        let todayYear = EasternWallTime(date: nowRef).calendarDate.year
+
+        struct OptionFamilyKey: Hashable {
+            let symbol: String
+            let strike: String
+            let right: OptionRight
+        }
+        struct OptionMonthDayKey: Hashable {
+            let family: OptionFamilyKey
+            let month: Int
+            let day: Int
+        }
+        var familyExpiries: [OptionFamilyKey: Set<String>] = [:]
+        var familyNearestYear: [OptionFamilyKey: Int] = [:]
+        var monthDayYears: [OptionMonthDayKey: Set<Int>] = [:]
+        for group in projection.groups {
+            for row in group.rows {
+                guard let opt = row.contract.option else { continue }
+                let fam = OptionFamilyKey(symbol: row.contract.symbol, strike: opt.strikeLabel, right: opt.right)
+                familyExpiries[fam, default: []].insert(opt.expiry)
+                if let td = TradeDate(yyyymmdd: opt.expiry) {
+                    if let prev = familyNearestYear[fam] {
+                        familyNearestYear[fam] = min(prev, td.year)
+                    } else {
+                        familyNearestYear[fam] = td.year
+                    }
+                    monthDayYears[OptionMonthDayKey(family: fam, month: td.month, day: td.day), default: []].insert(td.year)
+                }
+            }
+        }
 
         for group in projection.groups {
             let isMultiGroup = group.rows.count > 1
@@ -2584,8 +2623,27 @@ extension KeelStore {
                 }
 
                 let ctxMenu = buildPositionContextMenu(row: row, gate: gate)
+                let optionMustKeepDate: Bool
+                let optionNeedsYear: Bool
+                let optionLine2DateText: String?
+                if let opt = row.contract.option {
+                    let fam = OptionFamilyKey(symbol: row.contract.symbol, strike: opt.strikeLabel, right: opt.right)
+                    let td = TradeDate(yyyymmdd: opt.expiry)
+                    let hasSameContractPeer = (familyExpiries[fam]?.count ?? 0) > 1
+                    let nearestYear = familyNearestYear[fam] ?? todayYear
+                    let isOtherYearThanNearest = td.map { $0.year != nearestYear || $0.year != todayYear } ?? false
+                    optionMustKeepDate = hasSameContractPeer || isOtherYearThanNearest
+                    optionNeedsYear = td.map { (monthDayYears[OptionMonthDayKey(family: fam, month: $0.month, day: $0.day)]?.count ?? 0) > 1 } ?? false
+                    optionLine2DateText = phrases.shortOptionDate(opt.expiry, includeYear: optionNeedsYear)
+                } else {
+                    optionMustKeepDate = false
+                    optionNeedsYear = false
+                    optionLine2DateText = nil
+                }
                 let displaySymbolTitle: String
-                if localizer.language == .english || !row.isOption {
+                if row.isOption && optionNeedsYear {
+                    displaySymbolTitle = phrases.contractNameWithYear(row.contract)
+                } else if localizer.language == .english || !row.isOption {
                     displaySymbolTitle = row.tableSymbolTitle
                 } else {
                     displaySymbolTitle = phrases.contractName(row.contract)
@@ -2608,7 +2666,11 @@ extension KeelStore {
                         workingOrderChipText: exercise.map { [$0.text, chipTitle].compactMap(\.self).joined(separator: " \u{00B7} ") } ?? chipTitle,
                         workingOrderMoreBadge: (showChip && row.workingOrders.count > 1) ? "+\(row.workingOrders.count - 1)" : nil,
                         workingOrderChipTooltip: exercise.map { [$0.help, chipTooltip].compactMap(\.self).joined(separator: "\n") } ?? chipTooltip,
+                        symbolTitleForms: row.isOption ? phrases.contractNameForms(row.contract, includeYear: optionNeedsYear) : [displaySymbolTitle],
+                        optionMustKeepDate: optionMustKeepDate,
+                        optionLine2DateText: optionLine2DateText,
                         exerciseText: exercise?.text,
+                        workingOrderPartText: chipTitle,
                         isAdjusted: row.contract.isAdjustedOption,
                         haltedHelp: !isFrozen && isTradingHalted(row.contract) ? localizer.haltedHelp(row.underlyingSymbol) : nil,
                         primaryWorkingOrderId: firstWorking?.id,

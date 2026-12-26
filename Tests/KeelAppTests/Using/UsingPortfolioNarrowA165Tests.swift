@@ -332,30 +332,38 @@ struct UsingPortfolioNarrowA165Tests {
                     #expect(cut.isEmpty, "\(tag): bar control \(type(of: ctrl)) cut text: \(cut.map { "\($0.text) (\($0.neededSize.width)>\($0.availableSize.width))" })")
                 }
 
-                // C. Row heights: ONLY chosen row is 66 pt; EVERY unselected row (even with an order chip!) is 36 pt.
+                // C. Row heights (A195 round 2): rows without a second-line mark stay 36 pt; rows whose working order
+                //    does not fit whole behind the name get 66 pt with the whole mark on line 2; chosen row is 66 pt or 96 pt.
                 let rows = tv.portfolioViewModel.positionsTab.rows
                 let nvdaIdx = try #require(rows.firstIndex { $0.isSelected })
-                #expect(abs(tv.positionsTableView.rect(ofRow: nvdaIdx).height - 66) <= 0.5, "\(tag): chosen row must be 66 pt")
+                let nvdaH = tv.positionsTableView.rect(ofRow: nvdaIdx).height
+                #expect(abs(nvdaH - 66) <= 0.5 || abs(nvdaH - 96) <= 0.5, "\(tag): chosen NVDA row must be 66 or 96 pt, got \(nvdaH)")
                 for idx in rows.indices where idx != nvdaIdx {
-                    #expect(abs(tv.positionsTableView.rect(ofRow: idx).height - 36) <= 0.5, "\(tag): unselected row \(idx) (\(rows[idx].symbolTitle)) must be 36 pt, got \(tv.positionsTableView.rect(ofRow: idx).height)")
+                    let h = tv.positionsTableView.rect(ofRow: idx).height
+                    let hasMark = rows[idx].workingOrderChipText != nil
+                    let expectedH: CGFloat = hasMark ? 66 : 36
+                    #expect(abs(h - expectedH) <= 0.5, "\(tag): unselected row \(idx) (\(rows[idx].symbolTitle)) must be \(expectedH) pt, got \(h)")
                 }
 
-                // D. Order chip stands beside symbol on line 1 (NVDA), whole in tooltip and VoiceOver.
+                // D. Order chip stands WHOLE on line 2 (never shortened to `Sell stop…`), clickable, and VoiceOver carries whole text.
                 let nvdaRowRect = tv.positionsTableView.rect(ofRow: nvdaIdx)
                 let nvdaChipBody = try #require(
                     tv.positionsTableView.orderChipsOverlay.bodiesById.first { $0.key.contains("NVDA") }?.value,
-                    "\(tag): NVDA order chip must be shown beside NVDA"
+                    "\(tag): NVDA order chip must be shown whole"
                 )
                 let chipFrame = tv.positionsTableView.convert(nvdaChipBody.bounds, from: nvdaChipBody)
-                #expect(chipFrame.maxY <= nvdaRowRect.minY + 36, "\(tag): NVDA order chip must sit on line 1 beside symbol, got \(chipFrame)")
+                #expect(chipFrame.minY >= nvdaRowRect.minY + 35 && chipFrame.maxY <= nvdaRowRect.minY + 67, "\(tag): NVDA whole order chip must sit on line 2, got \(chipFrame)")
+                let nvdaChipDrawn = recordDrawn(in: nvdaChipBody)
+                #expect(nvdaChipDrawn.contains { $0.text.contains("172.00") && !$0.isCutOff }, "\(tag): NVDA order chip must draw 172.00 whole without truncation")
                 let spokenChips = (tv.positionsTableView.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
                 #expect(spokenChips.contains { ($0.accessibilityLabel() ?? "").contains("172.00") }, "\(tag): VoiceOver chip must carry whole order text")
 
-                // E. TSLA Dec 18 340 Put stands alone, shortens tail in 130 pt column, full name in tooltip;
-                //    when a working order is added to TSLA Put, < 1 word fits beside it -> mark is left out whole and tooltip says both!
+                // E. TSLA option uses a short whole form (`TSLA Dec 18 340 P` / ZH short date) that fits uncut in 130 pt,
+                //    with full name in tooltip and VoiceOver; when a working order is added, it stands WHOLE on line 2 (66 pt)!
                 let tslaIdx = try #require(rows.firstIndex { $0.symbolTitle.contains("TSLA") })
+                tv.positionsTableView.scrollRowToVisible(tslaIdx)
                 let tslaRect = tv.positionsTableView.rect(ofRow: tslaIdx)
-                let tslaPt = pointInWindow(from: tv.positionsTableView, point: CGPoint(x: tslaRect.minX + 20, y: tslaRect.midY), user: user)
+                let tslaPt = pointInWindow(from: tv.positionsTableView, point: CGPoint(x: tslaRect.minX + 20, y: tslaRect.minY + 18), user: user)
                 try await user.hover(over: .at(tslaPt.x, tslaPt.y))
                 #expect(tv.positionsTableView.toolTip?.contains(rows[tslaIdx].symbolTitle) == true, "\(tag): shortened TSLA Put tooltip must contain full name, got \(tv.positionsTableView.toolTip ?? "nil")")
 
@@ -363,14 +371,19 @@ struct UsingPortfolioNarrowA165Tests {
                 _ = try await user.store.placeOrder(BrokerOrderRequest(contract: tslaContract, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 5))
                 #expect(await user.waits { tv.portfolioViewModel.positionsTab.rows[tslaIdx].workingOrderChipText != nil })
                 await user.settle()
-                // Row stays 36 pt (unselected), chip is left out whole (no chip body for TSLA Put), and tooltip + VoiceOver say the order!
-                #expect(abs(tv.positionsTableView.rect(ofRow: tslaIdx).height - 36) <= 0.5, "\(tag): TSLA Put with order must stay 36 pt")
-                let tslaHasChip = tv.positionsTableView.orderChipsOverlay.bodiesById.keys.contains { $0.contains(tslaContract.id) }
-                #expect(!tslaHasChip, "\(tag): TSLA Put order chip must be omitted whole when < 1 word fits")
-                try await user.hover(over: .at(tslaPt.x, tslaPt.y))
-                #expect(tv.positionsTableView.toolTip?.contains("5.00") == true, "\(tag): row tooltip must mention omitted order, got \(tv.positionsTableView.toolTip ?? "nil")")
+                tv.positionsTableView.scrollRowToVisible(tslaIdx)
+                let tslaRowRect = tv.positionsTableView.rect(ofRow: tslaIdx)
+                #expect(abs(tslaRowRect.height - 66) <= 0.5, "\(tag): TSLA Put with order must get 66 pt line 2")
+                let tslaChipBody = try #require(
+                    tv.positionsTableView.orderChipsOverlay.bodiesById.values.first {
+                        !$0.isHidden && tslaRowRect.intersects(tv.positionsTableView.convert($0.bounds, from: $0))
+                    },
+                    "\(tag): TSLA Put working order chip must be shown whole on line 2"
+                )
+                let tslaChipDrawn = recordDrawn(in: tslaChipBody)
+                #expect(tslaChipDrawn.contains { $0.text.contains("5.00") && !$0.isCutOff }, "\(tag): TSLA Put order chip must draw 5.00 whole")
                 let spokenTsla = tv.positionsTableView.tableView(tv.positionsTableView, objectValueFor: tv.positionsTableView.tableColumns[0], row: tslaIdx) as? String ?? ""
-                #expect(spokenTsla.contains("5.00") && spokenTsla.contains("340"), "\(tag): VoiceOver must speak full name and omitted order: '\(spokenTsla)'")
+                #expect(spokenTsla.contains(rows[tslaIdx].symbolTitle), "\(tag): VoiceOver must speak full contract name: '\(spokenTsla)'")
 
                 // F. Undocked at 960 with sidebar: tabs keep their own width (do NOT fill line 1).
                 await setPreviewMode(user, open: false)
@@ -482,7 +495,7 @@ struct UsingPortfolioNarrowA165Tests {
                                         "\(ctx) sel=\(probe.label): columns shifted on selection change"
                                     )
 
-                                    // Unselected rows must stay 36 pt (except Filled day headers = 44 pt); chosen row is 36 or 66 pt.
+                                    // Rows are 36, 60 (wide two-line), 66 (line 2 mark or buttons), or 96 (line 2 mark + line 3 buttons); Filled day headers = 44 pt.
                                     for rIdx in 0..<canvas.numberOfRows {
                                         let h = canvas.rect(ofRow: rIdx).height
                                         if tab == .filled,
@@ -490,27 +503,23 @@ struct UsingPortfolioNarrowA165Tests {
                                            rIdx == 0 {
                                             #expect(abs(h - 44) <= 0.5, "\(ctx): day header must be 44 pt, got \(h)")
                                         } else if probe.row == rIdx {
-                                            #expect(abs(h - 36) <= 0.5 || abs(h - 66) <= 0.5, "\(ctx) sel=\(probe.label): chosen row height must be 36 or 66, got \(h)")
+                                            #expect(
+                                                abs(h - 36) <= 0.5 || abs(h - 60) <= 0.5 || abs(h - 66) <= 0.5 || abs(h - 96) <= 0.5,
+                                                "\(ctx) sel=\(probe.label): chosen row height must be 36, 60, 66, or 96, got \(h)"
+                                            )
                                             assertNoOverlayButtonCoversFigure(in: canvas, row: rIdx, tracks: canvas.tableColumns, context: "\(ctx) sel=\(probe.label)")
                                         } else {
-                                            #expect(abs(h - 36) <= 0.5, "\(ctx) sel=\(probe.label): unselected row \(rIdx) must be 36 pt, got \(h)")
+                                            #expect(
+                                                abs(h - 36) <= 0.5 || abs(h - 60) <= 0.5 || abs(h - 66) <= 0.5,
+                                                "\(ctx) sel=\(probe.label): unselected row \(rIdx) must be 36, 60, or 66 pt, got \(h)"
+                                            )
                                         }
                                     }
 
-                                    // Check DrawnTextRecorder on first & last selection to confirm nothing cut except allowed shortenings.
+                                    // Check DrawnTextRecorder on first & last selection: NOTHING may be cut off (whole names and whole marks everywhere).
                                     if probe.label == "first" || probe.label == "last" {
                                         let drawn = recordDrawn(in: tv)
-                                        let allowedOrderChips = Set(tv.portfolioViewModel.positionsTab.rows.compactMap(\.workingOrderChipText))
-                                        let allowedLongNames = Set(tv.portfolioViewModel.positionsTab.rows.map(\.symbolTitle))
-                                        let unexpectedCut = drawn.filter { entry in
-                                            guard entry.isCutOff else { return false }
-                                            if tab == .positions {
-                                                // Only order chips beside symbol and standalone option/long holding names may shorten.
-                                                if allowedOrderChips.contains(entry.text) { return false }
-                                                if allowedLongNames.contains(entry.text) && entry.text.count > 8 { return false }
-                                            }
-                                            return true
-                                        }
+                                        let unexpectedCut = drawn.filter(\.isCutOff)
                                         #expect(
                                             unexpectedCut.isEmpty,
                                             "\(ctx) sel=\(probe.label): unexpected cut text: \(unexpectedCut.map { "\($0.text) (\($0.neededSize.width)>\($0.availableSize.width))" })"
@@ -561,11 +570,7 @@ struct UsingPortfolioNarrowA165Tests {
                     await app.settle()
                     let canvas = activeCanvas(tv)
                     let drawn = recordDrawn(in: tv)
-                    let cut = drawn.filter { entry in
-                        guard entry.isCutOff else { return false }
-                        if tab == .positions && (entry.text.contains("TSLA") || entry.text.contains("172.00")) { return false }
-                        return true
-                    }
+                    let cut = drawn.filter(\.isCutOff)
                     #expect(cut.isEmpty, "\(language.rawValue) \(label) \(tab.rawValue) long content cut: \(cut.map { "\($0.text) (\($0.neededSize.width)>\($0.availableSize.width))" })")
 
                     // Price tick MUST NOT change any column width or any row height!
@@ -663,9 +668,11 @@ struct UsingPortfolioNarrowA165Tests {
                 user.store.setSelection(chosen.selection)
                 await user.settle()
 
-                // Verify second-line 66 pt mode is active for all four tabs at these narrow/docked widths!
-                #expect(abs(canvas.rect(ofRow: chosen.rowIndex).height - 66) <= 0.5, "\(tab) \(layout.name): chosen row must be 66 pt, got \(canvas.rect(ofRow: chosen.rowIndex).height)")
-                #expect(abs(canvas.rect(ofRow: targets[1].rowIndex).height - 36) <= 0.5, "\(tab) \(layout.name): unselected row below must be 36 pt")
+                // Verify second/third-line own-line buttons mode is active for all four tabs at these narrow/docked widths!
+                let chosenH = canvas.rect(ofRow: chosen.rowIndex).height
+                #expect(abs(chosenH - 66) <= 0.5 || abs(chosenH - 96) <= 0.5, "\(tab) \(layout.name): chosen row must be 66 or 96 pt, got \(chosenH)")
+                let nextH = canvas.rect(ofRow: targets[1].rowIndex).height
+                #expect(abs(nextH - 36) <= 0.5 || abs(nextH - 66) <= 0.5, "\(tab) \(layout.name): unselected row below must be 36 or 66 pt, got \(nextH)")
 
                 let belowRows = [targets[1], targets[2]]
                 let heights: [CGFloat] = [6, 18, 30]
@@ -775,9 +782,10 @@ struct UsingPortfolioNarrowA165Tests {
                 let below = belowRows[0]
                 let bRect = canvas.rect(ofRow: below.rowIndex)
                 let visRight = min(bRect.maxX, canvas.visibleRect.maxX)
-                // Aim squarely over a moved-in second-line button (`Cancel…` at dx=64 on Orders; `Options`/`Replay` at dx=34 elsewhere).
+                // Aim squarely over a moved-in action button (`Cancel…` at dx=64 on Orders; `Options`/`Replay` at dx=34 elsewhere).
+                // On 36->66 pt rows buttons move into `bRect.minY + 18`; on 66->96 pt rows (line-2 mark + line-3 buttons) into `bRect.minY + 48` (`bRect.maxY - 18`).
                 let buttonProbeDx: CGFloat = (tab == .orders) ? 64 : 34
-                let probePt = pointInWindow(from: canvas, point: CGPoint(x: visRight - buttonProbeDx, y: bRect.minY + 18), user: user)
+                let probePt = pointInWindow(from: canvas, point: CGPoint(x: visRight - buttonProbeDx, y: bRect.maxY - 18), user: user)
                 tv.resetPerformedControlCount()
                 try await user.doubleClick(.at(probePt.x, probePt.y))
                 let postProbeCount = tv.performedControlCount
