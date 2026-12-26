@@ -693,6 +693,10 @@ struct UsingReviewShowsAtOnceA188Tests {
             await user.settle()
             #expect(sheet.drawnReview == nil && sheet.view.isHidden)
 
+            // For up to one second after the PIN Keel takes no key at all (`A176`, by the time of the keys and not of this clock):
+            // that rest is ended here, so what follows is about the review alone.
+            user.store.postPinKeyGuard.disarm()
+
             // C. Reopen and verify held Return key repeat (`isARepeat: true`) NEVER confirms an armed review.
             #expect(await user.store.openExerciseReview(opt130.contract, action: .exercise, quantity: 3) == nil)
             let session2 = try #require(user.store.openedReview())
