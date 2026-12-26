@@ -351,16 +351,23 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
             ))
             tilesBottom = rowH + 2
         } else {
+            let wideBandH = Self.figureBoxHeight(isHero: true, heroSize: 32, regularSize: 18)
+            let wideFont = Self.figureFont(isHero: true, heroSize: 32, regularSize: 18)
+            let wideMeterGap = (wideBandH + 2) - KeelTypography.baselineY(
+                in: CGRect(x: 0, y: 0, width: 100, height: wideBandH),
+                font: wideFont
+            )
             let colW = floor(innerW / CGFloat(cols))
             let rowCount = max(1, (count + cols - 1) / cols)
-            var yCursor: CGFloat = 4
+            var yCursor: CGFloat = 2
 
             for r in 0..<rowCount {
                 let start = r * cols
                 let end = min(count, start + cols)
                 let rowTiles = Array(tiles[start..<end])
                 let rowHasHero = rowTiles.contains(where: \.isHero)
-                let rowHasSub = rowTiles.contains { hasMeter($0) || ($0.subtitle?.isEmpty == false) }
+                let rowHasMeter = rowTiles.contains(where: hasMeter)
+                let rowHasSub = rowHasMeter || rowTiles.contains { $0.subtitle?.isEmpty == false }
                 let rowHasScen = rowTiles.contains { $0.scenarioProjectionText?.isEmpty == false }
 
                 let topPad: CGFloat = 2
@@ -373,7 +380,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
                     in: CGRect(x: 0, y: figureTopY, width: 100, height: figureBandH),
                     font: refFont
                 )
-                let subLineY: CGFloat? = rowHasSub ? (figureTopY + figureBandH + 1) : nil
+                let subLineY: CGFloat? = rowHasSub
+                    ? (rowHasMeter ? max(figureTopY + figureBandH + 1, ceil(baselineY + wideMeterGap)) : figureTopY + figureBandH + 1)
+                    : nil
                 let scenarioY: CGFloat? = rowHasScen ? ((subLineY.map { $0 + Self.subLineHeight + 1 }) ?? (figureTopY + figureBandH + 1)) : nil
                 let contentBottom = (scenarioY.map { $0 + Self.scenarioHeight })
                     ?? (subLineY.map { $0 + Self.subLineHeight })
@@ -395,7 +404,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
                     subLineY: subLineY,
                     scenarioY: scenarioY
                 ))
-                yCursor += rowH + 2
+                yCursor += rowH + 1
             }
             tilesBottom = yCursor
         }

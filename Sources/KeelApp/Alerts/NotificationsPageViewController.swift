@@ -96,6 +96,7 @@ final class NotificationsPageView: AlertsSurfaceView {
     private let titleLabel: AlertsTextView
     private let countLabel: AlertsTextView
     let markAllButton: KeelButton
+    let markAllIconButton: KeelIconButton
     let replayBox: NotificationQuoteView
     let list: NotificationListView
     let listScroll: AlertsScrollColumn
@@ -114,6 +115,15 @@ final class NotificationsPageView: AlertsSurfaceView {
         titleLabel = AlertsTextView(size: 13, lineHeight: 16, weight: .bold, theme: theme)
         countLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .muted, theme: theme)
         markAllButton = KeelButton(title: "", size: .small, theme: theme)
+        markAllIconButton = KeelIconButton(
+            symbolName: "envelope.open",
+            accessibilityTitle: "",
+            sizeStyle: .regular24,
+            isBordered: true,
+            theme: theme
+        )
+        markAllIconButton.symbolPointSize = 11.5
+        markAllIconButton.isHidden = true
         replayBox = NotificationQuoteView(style: .guidance, theme: theme)
         list = NotificationListView(metrics: .page, theme: theme)
         listScroll = AlertsScrollColumn(documentView: list)
@@ -121,7 +131,7 @@ final class NotificationsPageView: AlertsSurfaceView {
         readerScroll = AlertsScrollColumn(documentView: reader)
         super.init(theme: theme)
         keyboard = coordinator.menus.keyboard
-        [ground, categoriesScroll, categoryButton, titleLabel, countLabel, markAllButton, replayBox, listScroll,
+        [ground, categoriesScroll, categoryButton, titleLabel, countLabel, markAllButton, markAllIconButton, replayBox, listScroll,
          readerScroll].forEach(addSubview)
         connect()
         setAccessibilityElement(true)
@@ -142,6 +152,10 @@ final class NotificationsPageView: AlertsSurfaceView {
         }
         categoryButton.onPress = { [weak self] _ in self?.openCategoryMenu() }
         markAllButton.onAction = { [weak self] in
+            self?.run { await $0.notifications.markAllRead() }
+            self?.reclaimKeys()
+        }
+        markAllIconButton.onAction = { [weak self] in
             self?.run { await $0.notifications.markAllRead() }
             self?.reclaimKeys()
         }
@@ -205,6 +219,11 @@ final class NotificationsPageView: AlertsSurfaceView {
         markAllButton.title = model.markAllReadTitle
         markAllButton.isEnabled = model.canMarkAllRead
         markAllButton.disabledReason = model.markAllReadOffReason
+        markAllIconButton.accessibilityTitle = model.markAllReadTitle
+        markAllIconButton.isEnabled = model.canMarkAllRead
+        markAllIconButton.toolTip = model.canMarkAllRead
+            ? model.markAllReadTitle
+            : (model.markAllReadOffReason.map { "\(model.markAllReadTitle)\n\($0)" } ?? model.markAllReadTitle)
         replayBox.text = model.replayText ?? ""
         replayBox.isHidden = model.replayText == nil
         list.show(
@@ -259,16 +278,32 @@ final class NotificationsPageView: AlertsSurfaceView {
 
         let listLeft = categoriesColumnWidth
         let middle = Self.headHeight * 0.5
+        let rowLeft = listLeft + 12
+        let rowRight = listLeft + listColumnWidth - 12
+        let gap: CGFloat = 6
         let markWidth = markAllButton.intrinsicContentSize.width
-        let markLeft = listLeft + listColumnWidth - 12 - markWidth
-        place(markAllButton, x: markLeft, midY: middle)
-        var x = listLeft + 12
-        if isNarrow {
-            place(categoryButton, x: x, midY: middle, width: min(categoryButton.intrinsicContentSize.width, markLeft - x - 6))
+        let categoryWidth = categoryButton.intrinsicContentSize.width
+        let useCompactMarkAll = isNarrow && (rowLeft + categoryWidth + gap + markWidth > rowRight)
+        markAllButton.isHidden = useCompactMarkAll
+        markAllIconButton.isHidden = !useCompactMarkAll
+
+        let trailingLeft: CGFloat
+        if useCompactMarkAll {
+            let iconWidth = markAllIconButton.intrinsicContentSize.width
+            trailingLeft = rowRight - iconWidth
+            place(markAllIconButton, x: trailingLeft, midY: middle)
         } else {
-            let titleWidth = min(titleLabel.fittingWidth, markLeft - x - 6)
-            x = place(titleLabel, x: x, midY: middle, width: titleWidth) + 6
-            place(countLabel, x: x, midY: middle, width: min(countLabel.fittingWidth, max(0, markLeft - x - 6)))
+            trailingLeft = rowRight - markWidth
+            place(markAllButton, x: trailingLeft, midY: middle)
+        }
+
+        var x = rowLeft
+        if isNarrow {
+            place(categoryButton, x: x, midY: middle, width: min(categoryWidth, max(0, trailingLeft - x - gap)))
+        } else {
+            let titleWidth = min(titleLabel.fittingWidth, trailingLeft - x - gap)
+            x = place(titleLabel, x: x, midY: middle, width: titleWidth) + gap
+            place(countLabel, x: x, midY: middle, width: min(countLabel.fittingWidth, max(0, trailingLeft - x - gap)))
         }
 
         var top = Self.headHeight

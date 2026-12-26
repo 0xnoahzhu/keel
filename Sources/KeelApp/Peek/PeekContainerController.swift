@@ -26,15 +26,16 @@ public final class PeekContainerController: NSViewController {
 
     public var theme: KeelTheme {
         didSet {
+            let cardTheme = theme.onChoiceSurface
             rootHostView.theme = theme
-            cardView.theme = theme
+            cardView.theme = cardTheme
             shadowView.theme = theme
-            headerAndTabsView.theme = theme
-            stageCanvasView.theme = theme
-            overviewLowerView.theme = theme
-            bookAndNewsView.theme = theme
-            detailsScrollView.theme = theme
-            commandBarView.theme = theme
+            headerAndTabsView.theme = cardTheme
+            stageCanvasView.theme = cardTheme
+            overviewLowerView.theme = cardTheme
+            bookAndNewsView.theme = cardTheme
+            detailsScrollView.theme = cardTheme
+            commandBarView.theme = cardTheme
             moreMenuView?.theme = theme
             rootHostView.needsDisplay = true
         }
@@ -82,23 +83,24 @@ public final class PeekContainerController: NSViewController {
         self.viewModel = initialVM
         let loc = store.localizer
 
+        let cardTheme = theme.onChoiceSurface
         self.rootHostView = PeekRootHostView(theme: theme)
-        self.cardView = PeekCardSurfaceView(theme: theme)
+        self.cardView = PeekCardSurfaceView(theme: cardTheme)
         self.shadowView = PeekCardShadowView(theme: theme)
         self.headerAndTabsView = PeekHeaderAndTabsView(
             titleBar: initialVM.titleBar,
             head: initialVM.head,
             tabRow: initialVM.tabRow,
             localizer: loc,
-            theme: theme
+            theme: cardTheme
         )
-        self.stageCanvasView = PeekStageCanvasView(stage: initialVM.stage, theme: theme)
+        self.stageCanvasView = PeekStageCanvasView(stage: initialVM.stage, theme: cardTheme)
         self.overviewLowerView = PeekOverviewLowerView(
             optionTimeLeftStrip: initialVM.optionTimeLeftStrip,
             facts: initialVM.overviewFacts,
             severalTable: initialVM.severalTable,
             localizer: loc,
-            theme: theme
+            theme: cardTheme
         )
         self.bookAndNewsView = PeekBookAndNewsView(
             mode: initialVM.isNewsVisible ? .news : .book,
@@ -106,18 +108,18 @@ public final class PeekContainerController: NSViewController {
             newsItems: initialVM.newsItems,
             newsSourceCaption: initialVM.newsSourceCaption,
             localizer: loc,
-            theme: theme
+            theme: cardTheme
         )
         self.detailsScrollView = PeekDetailsScrollView(
             groups: initialVM.detailGroups,
             localizer: loc,
-            theme: theme
+            theme: cardTheme
         )
         self.commandBarView = PeekCommandBarView(
             commandBar: initialVM.commandBar,
             footer: initialVM.footer,
             localizer: loc,
-            theme: theme
+            theme: cardTheme
         )
 
         super.init(nibName: nil, bundle: nil)
@@ -797,7 +799,7 @@ final class PeekCardShadowView: KeelFlippedView, KeelThemeable {
 
 /// Opaque Graphite `--panel` card (`520 × 582` or `520 × 554`, `radius = 14 pt`, `PANEL.md` §2 "Look").
 @MainActor
-public final class PeekCardSurfaceView: KeelFlippedView, KeelThemeable {
+public final class PeekCardSurfaceView: KeelFlippedView, KeelThemeable, KeelChoiceSurface {
     public static let cornerRadius: CGFloat = 14.0
 
     public var theme: KeelTheme {

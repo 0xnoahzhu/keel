@@ -223,15 +223,15 @@ struct Part2PagesA150Tests {
             // Filter bar & Mark All Read share 24 pt height, and segment frames never shift when switching selection.
             #expect(abs(body.filterBar.frame.height - 24) <= 0.5)
             #expect(abs(body.markAllButton.frame.height - 24) <= 0.5)
-            let framesAll = body.filterBar.itemFrames()
+            let framesAll = body.filterBar.pieceRects()
             #expect(framesAll.count == 4)
-            body.filterBar.select(id: .unread)
+            body.filterBar.selectSegment(id: NotificationPopoverFilter.unread.rawValue)
             await user.settle()
-            #expect(body.filterBar.itemFrames() == framesAll, "Filter bar items moved when switching selection")
-            body.filterBar.select(id: .trading)
+            #expect(body.filterBar.pieceRects() == framesAll, "Filter bar items moved when switching selection")
+            body.filterBar.selectSegment(id: NotificationPopoverFilter.trading.rawValue)
             await user.settle()
-            #expect(body.filterBar.itemFrames() == framesAll, "Filter bar items moved when switching to Trading")
-            body.filterBar.select(id: .all)
+            #expect(body.filterBar.pieceRects() == framesAll, "Filter bar items moved when switching to Trading")
+            body.filterBar.selectSegment(id: NotificationPopoverFilter.all.rawValue)
 
             // Alerts tab: Alerts & From Your Positions text labels align to one X.
             notifs.chooseTab(.alerts)

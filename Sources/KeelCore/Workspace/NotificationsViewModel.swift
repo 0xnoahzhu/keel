@@ -867,26 +867,40 @@ public final class NotificationsViewModel {
             setTime = ""
         }
         var steps = [step(setTime, "alertSet")]
-        let template = EngineText.englishTemplate("notifications.fact.soundAt"), ofEvent = EngineText.englishTemplate("notifications.fact.eventAt")
+        let template = EngineText.englishTemplate("notifications.fact.soundAt")
+        let plainTemplate = EngineText.englishTemplate("notifications.fact.soundAtPlain")
+        let ofEvent = EngineText.englishTemplate("notifications.fact.eventAt")
+        let plainEvent = EngineText.englishTemplate("notifications.fact.eventAtPlain")
         let sounds = item.facts.filter { $0.label.hasPrefix("Sound ") || $0.label.hasPrefix("Silent ") }
         guard sounds.count > 1 else {
             let triggered = item.facts.first { $0.label == "Triggered" }?.value
-            let moment = triggered.flatMap { $0.components(separatedBy: " ET").first }
+            let moment: String? = triggered.map { raw in
+                let stripped = raw.components(separatedBy: " ET").first ?? raw
+                return engine.translated(stripped, from: ["notifications.fact.soundAtPlain", "notifications.fact.eventAtPlain"]) ?? stripped
+            }
             steps.append(NotificationTimelineStep(timeText: moment ?? time, text: title))
             return steps
         }
         for sound in sounds {
             if sound.label.hasPrefix("Silent ") {
-                steps.append(step(sound.value.components(separatedBy: " ET").first ?? "", "silenced"))
+                let raw = sound.value.components(separatedBy: " ET").first ?? sound.value
+                let moment = engine.translated(raw, from: ["notifications.fact.soundAtPlain", "notifications.fact.eventAtPlain"]) ?? raw
+                steps.append(step(moment, "silenced"))
                 continue
             }
             // Of a headline or a halt what happened follows its time.
             if let slots = ofEvent.slots(in: sound.value), slots["t"]?.contains(" at ") == false {
                 steps.append(NotificationTimelineStep(timeText: slots["t"] ?? "", text: slots["event"].map(engine.value) ?? ""))
+            } else if let slots = plainEvent.slots(in: sound.value), slots["t"]?.contains(" at ") == false {
+                steps.append(NotificationTimelineStep(timeText: slots["t"] ?? "", text: slots["event"].map(engine.value) ?? ""))
             } else if let slots = template.slots(in: sound.value) {
                 steps.append(step(slots["t"] ?? "", "soundedAt", ["v": slots["v"].map(engine.value) ?? ""]))
+            } else if let slots = plainTemplate.slots(in: sound.value) {
+                steps.append(step(slots["t"] ?? "", "soundedAt", ["v": slots["v"].map(engine.value) ?? ""]))
             } else {
-                steps.append(step(sound.value.replacingOccurrences(of: " ET", with: ""), "sounded"))
+                let raw = sound.value.replacingOccurrences(of: " ET", with: "")
+                let moment = engine.translated(raw, from: ["notifications.fact.soundAtPlain", "notifications.fact.eventAtPlain"]) ?? raw
+                steps.append(step(moment, "sounded"))
             }
         }
         return steps

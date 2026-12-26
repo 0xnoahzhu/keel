@@ -145,307 +145,6 @@ private final class BellPopoverHostView: KeelFlippedView, KeelThemeable {
     }
 }
 
-/// One grey-lens glass capsule for the bell's `All | Unread | Trading | Connection` filter bar
-/// (`GLASS-ALL.md` §4, `TEXT-SIZES.md` §2 & §4: `24 pt` tall, `2 pt` inset, `12 pt` text, weight `400` at rest / `600` chosen,
-/// width reserved at `600` so nothing shifts when switching, hairlines between unselected pieces, never blue).
-@MainActor
-final class BellFilterBarView: NSView, KeelThemeable {
-    static let barHeight: CGFloat = KeelMetrics.controlHeightSmall // 24 pt
-    static let inset: CGFloat = 2
-    static let regularFont = KeelTypography.systemFont(ofSize: 12, weight: .regular, tabularDigits: false)
-    static let chosenFont = KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: false)
-
-    var items: [NotificationFilterChip] = [] {
-        didSet {
-            guard items != oldValue else { return }
-            let titlesChanged = items.map(\.title) != oldValue.map(\.title) || items.map(\.id) != oldValue.map(\.id)
-            if titlesChanged {
-                invalidateIntrinsicContentSize()
-                needsLayout = true
-            }
-            syncLens(glide: !titlesChanged)
-            wordsView.needsDisplay = true
-        }
-    }
-
-    var onSelect: ((NotificationPopoverFilter) -> Void)?
-
-    var theme: KeelTheme {
-        didSet {
-            guard theme != oldValue else { return }
-            bar.theme = theme
-            bar.tint = theme.glassBar
-            bar.plainFill = Self.plainBarFill(for: theme)
-            lens.theme = theme
-            wordsView.needsDisplay = true
-        }
-    }
-
-    var itemTitles: [String] { items.map(\.title) }
-    var selectedId: NotificationPopoverFilter? { items.first(where: \.isSelected)?.id }
-
-    private final class FlippedOverlay: NSView {
-        var onDraw: (() -> Void)?
-        override var isFlipped: Bool { true }
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func draw(_ dirtyRect: NSRect) { onDraw?() }
-    }
-
-    let bar: KeelGlassBody
-    let lens: KeelGlassLens
-    private let wordsView = FlippedOverlay()
-    private var hasPlacedLens = false
-    private var lastRowMetrics: (y: CGFloat, height: CGFloat) = (0, 0)
-    private var hoveredIndex: Int? {
-        didSet { if hoveredIndex != oldValue { wordsView.needsDisplay = true } }
-    }
-    private var pressedIndex: Int? {
-        didSet { if pressedIndex != oldValue { wordsView.needsDisplay = true } }
-    }
-    private var trackingAreaRef: NSTrackingArea?
-
-    init(theme: KeelTheme = .default) {
-        self.theme = theme
-        self.bar = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
-        self.lens = KeelGlassLens(theme: theme)
-        super.init(frame: .zero)
-        wantsLayer = true
-        setAccessibilityElement(true)
-        setAccessibilityRole(.radioGroup)
-        bar.plainFill = Self.plainBarFill(for: theme)
-        wordsView.onDraw = { [weak self] in self?.drawWords() }
-        addSubview(bar)
-        addSubview(lens)
-        addSubview(wordsView)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("Programmatic AppKit only")
-    }
-
-    override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
-    }
-
-    override func becomeFirstResponder() -> Bool {
-        wordsView.needsDisplay = true
-        return super.becomeFirstResponder()
-    }
-
-    override func resignFirstResponder() -> Bool {
-        wordsView.needsDisplay = true
-        return super.resignFirstResponder()
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        guard newSize != frame.size else { return }
-        super.setFrameSize(newSize)
-        layoutParts()
-    }
-
-    override func layout() {
-        super.layout()
-        layoutParts()
-    }
-
-    override func viewWillDraw() {
-        super.viewWillDraw()
-        if !hasPlacedLens, !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen, bounds.width > 0, !items.isEmpty {
-            syncLens(glide: false)
-            hasPlacedLens = true
-        }
-    }
-
-    private static func plainBarFill(for theme: KeelTheme) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let match = appearance.bestMatch(from: [.darkAqua, .accessibilityHighContrastDarkAqua, .aqua, .accessibilityHighContrastAqua])
-            let isDark = (match == .darkAqua || match == .accessibilityHighContrastDarkAqua)
-            return isDark
-                ? KeelTheme.srgb(0xFF, 0xFF, 0xFF, alpha: 0.10)
-                : KeelTheme.srgb(0x00, 0x00, 0x00, alpha: 0.06)
-        }
-    }
-
-    /// Every segment's width is measured in weight `600` so switching selection never moves any item.
-    private func reservedWidths() -> [CGFloat] {
-        items.map { item in
-            let w = KeelTypography.measureSingleLine(item.title, font: Self.chosenFont).width
-            return max(30, ceil(w + 18))
-        }
-    }
-
-    override var intrinsicContentSize: NSSize {
-        let total = reservedWidths().reduce(0, +) + Self.inset * 2
-        return NSSize(width: max(60, ceil(total)), height: Self.barHeight)
-    }
-
-    func itemFrames() -> [CGRect] {
-        guard !items.isEmpty, bounds.width > Self.inset * 2, bounds.height > Self.inset * 2 else { return [] }
-        let inner = bounds.insetBy(dx: Self.inset, dy: Self.inset)
-        let widths = reservedWidths()
-        let sum = max(1, widths.reduce(0, +))
-        let extra = inner.width - sum
-        var x = inner.minX
-        var rects: [CGRect] = []
-        for w in widths {
-            let share = extra >= 0 ? (w + extra / CGFloat(widths.count)) : (w * inner.width / sum)
-            rects.append(CGRect(x: x, y: inner.minY, width: max(0, share), height: inner.height))
-            x += share
-        }
-        return rects
-    }
-
-    @discardableResult
-    func select(id: NotificationPopoverFilter) -> Bool {
-        guard items.contains(where: { $0.id == id }) else { return false }
-        onSelect?(id)
-        return true
-    }
-
-    private func layoutParts() {
-        let target = bounds.width > 0 && bounds.height > 0 ? bounds : .zero
-        if bar.frame != target { bar.frame = target }
-        if wordsView.frame != target { wordsView.frame = target }
-        syncLens(glide: false)
-    }
-
-    private func syncLens(glide shouldGlide: Bool) {
-        let frames = itemFrames()
-        guard bounds.width > 0, bounds.height > 0,
-              let selIdx = items.firstIndex(where: \.isSelected),
-              frames.indices.contains(selIdx) else {
-            lens.isHidden = true
-            return
-        }
-        lens.isHidden = false
-        let target = frames[selIdx]
-        let place = KeelDropWay.Place(middle: target.midX, width: target.width)
-        let rowChanged = abs(lastRowMetrics.y - target.minY) > 0.25 || abs(lastRowMetrics.height - target.height) > 0.25
-        let canGlide = shouldGlide && !rowChanged && hasPlacedLens
-            && !isHiddenOrHasHiddenAncestor && window != nil && !OffscreenRenderer.isRenderingOffscreen
-        if canGlide {
-            lens.glide(to: place, low: frames[0].minX, high: frames.last!.maxX)
-        } else {
-            lastRowMetrics = (target.minY, target.height)
-            lens.put(place, y: target.minY, height: target.height)
-            if !isHiddenOrHasHiddenAncestor, window != nil, !OffscreenRenderer.isRenderingOffscreen {
-                hasPlacedLens = true
-            }
-        }
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        hoveredIndex = itemFrames().firstIndex { $0.contains(pt) }
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hoveredIndex = nil
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        guard let idx = itemFrames().firstIndex(where: { $0.contains(pt) }) else { return }
-        pressedIndex = idx
-        _ = select(id: items[idx].id)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        pressedIndex = nil
-    }
-
-    override func keyDown(with event: NSEvent) {
-        guard !items.isEmpty else {
-            super.keyDown(with: event)
-            return
-        }
-        let cur = items.firstIndex(where: \.isSelected) ?? 0
-        switch event.keyCode {
-        case 123: // Left arrow
-            let next = (cur - 1 + items.count) % items.count
-            _ = select(id: items[next].id)
-        case 124: // Right arrow
-            let next = (cur + 1) % items.count
-            _ = select(id: items[next].id)
-        default:
-            super.keyDown(with: event)
-        }
-    }
-
-    override func accessibilityChildren() -> [Any]? {
-        zip(items, itemFrames()).map { item, frame in
-            let el = PageAccessibilityElement.make(
-                label: item.title,
-                value: item.isSelected ? "1" : "0",
-                rect: frame,
-                in: self,
-                onPress: { [weak self] in _ = self?.select(id: item.id) }
-            )
-            el.setAccessibilityRole(.radioButton)
-            return el
-        }
-    }
-
-    private func drawWords() {
-        guard bounds.width > 0, bounds.height > 0 else { return }
-        let frames = itemFrames()
-        let selectedIdx = items.firstIndex(where: \.isSelected)
-
-        // Subtle vertical hairlines between adjacent unselected segments.
-        if frames.count > 1 {
-            let lineH = max(8, bounds.height - 10)
-            let lineY = (bounds.height - lineH) * 0.5
-            theme.line.setFill()
-            for idx in 0..<(frames.count - 1) {
-                if idx == selectedIdx || idx + 1 == selectedIdx { continue }
-                let x = frames[idx].maxX.rounded() - 0.25
-                CGRect(x: x, y: lineY, width: 0.5, height: lineH).fill()
-            }
-        }
-
-        for (idx, item) in items.enumerated() where idx < frames.count {
-            let rect = frames[idx]
-            let isSelected = item.isSelected
-            let radius = rect.height * 0.5
-            if pressedIndex == idx {
-                KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.glassPress)
-            } else if hoveredIndex == idx, !isSelected {
-                KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.glassHover)
-            }
-            if isSelected, theme.increaseContrast, let edge = theme.controlEdge {
-                let insetRect = rect.insetBy(dx: 0.5, dy: 0.5)
-                if !insetRect.isNull, insetRect.width > 0, insetRect.height > 0 {
-                    KeelDrawing.strokeRoundedRect(insetRect, radius: max(1, radius - 0.5), color: edge)
-                }
-            }
-            let font = isSelected ? Self.chosenFont : Self.regularFont
-            let color = isSelected ? theme.glassInk : theme.muted
-            KeelTypography.drawSingleLine(item.title, in: rect, font: font, color: color, alignment: .center)
-        }
-
-        if window?.firstResponder === self {
-            KeelDrawing.drawFocusRing(bounds.insetBy(dx: 0.5, dy: 0.5), radius: bounds.height * 0.5, color: theme.focusRing)
-        }
-    }
-}
-
 /// The contents of the popover: the tabs with the gear and `See All`, then the list of the chosen tab.
 @MainActor
 final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
@@ -474,7 +173,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     let tabs: KeelTabBar
     let settingsButton: KeelIconButton
     let seeAllButton: KeelButton
-    let filterBar: BellFilterBarView
+    let filterBar: KeelSegmentedControl
     let markAllButton: KeelButton
     let note: AlertsNoteStripView
     let list: NotificationListView
@@ -489,7 +188,8 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         tabs = KeelTabBar(tabs: [], style: .content, equalWidths: true, theme: theme)
         settingsButton = KeelIconButton(symbolName: "gearshape", accessibilityTitle: "", sizeStyle: .bar30, isBordered: true, theme: theme)
         seeAllButton = KeelButton(title: "", size: .largeCapsule, theme: theme)
-        filterBar = BellFilterBarView(theme: theme)
+        filterBar = KeelSegmentedControl(segments: [], visualStyle: .content, size: .small, fitsTitles: true, theme: theme)
+        filterBar.titleSize = 12
         markAllButton = KeelButton(title: "", role: .standard, size: .small, theme: theme)
         markAllButton.titleSize = 12
         note = AlertsNoteStripView(insets: NSEdgeInsets(top: 2, left: 10, bottom: 6, right: 10), theme: theme)
@@ -519,9 +219,12 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         }
         settingsButton.onAction = { [weak self] in self?.model.openSettings() }
         seeAllButton.onAction = { [weak self] in self?.run { await $0.notifications.seeAll() } }
-        filterBar.onSelect = { [weak self] filter in
-            self?.model.chooseFilter(filter)
-            self?.reclaimKeys()
+        filterBar.onSelect = { [weak self] id in
+            guard let self, let filter = NotificationPopoverFilter(rawValue: id) else { return }
+            self.model.chooseFilter(filter)
+            if self.window?.firstResponder !== self.filterBar {
+                self.reclaimKeys()
+            }
         }
         markAllButton.onAction = { [weak self] in
             self?.run { await $0.notifications.markAllRead() }
@@ -572,7 +275,8 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         alertsScroll.isHidden = !showsAlerts
         alertsTab.note.isHidden = !showsAlerts
         alertsTab.quietBar.isHidden = !showsAlerts
-        filterBar.items = model.filterChips
+        filterBar.segments = model.filterChips.map { KeelSegmentItem(id: $0.id.rawValue, title: $0.title) }
+        filterBar.selectedId = model.filterChips.first(where: \.isSelected)?.id.rawValue
         filterBar.setAccessibilityLabel(model.tabTitle(.notifications))
         if showsAlerts {
             if alertsTab.refresh() {
@@ -591,7 +295,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
             )
         }
         layoutIfChanged([
-            model.tab, tabs.tabs.map(\.title), seeAllButton.title, model.filterChips, markAllButton.title, note.note, alertsTab.note.note,
+            model.tab, tabs.tabs.map(\.title), seeAllButton.title, model.filterChips.map(\.title), markAllButton.title, note.note, alertsTab.note.note,
             alertsTab.quietBar.title.text, alertsTab.quietBar.button.title, list.groups, list.emptyLabel.text
         ])
     }
@@ -623,7 +327,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         alertsScroll.fit { alertsTab.height(forWidth: $0) }
         place(alertsTab.quietBar, x: 0, y: quietTop, width: width, height: quietHeight)
 
-        let filterH = BellFilterBarView.barHeight
+        let filterH = filterBar.intrinsicContentSize.height
         let filterEnd = place(filterBar, x: 12, midY: top + filterH * 0.5)
         let markLeft = width - 12 - markAllButton.intrinsicContentSize.width
         if filterEnd + 6 > markLeft {

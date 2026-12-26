@@ -268,7 +268,9 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         if !fHeights.isEmpty, avail - spreadH - fHeights[0] - footerAir >= pairH {
             var footerCount = 0
             var usedFooterH: CGFloat = footerAir
-            for h in fHeights where avail - spreadH - (usedFooterH + h) >= pairH {
+            // Notes give way strictly from the back (`A158`): never skip an overflowing line to count a shorter one after it.
+            for h in fHeights {
+                guard avail - spreadH - (usedFooterH + h) >= pairH else { break }
                 usedFooterH += h
                 footerCount += 1
             }
@@ -619,15 +621,32 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Lines under the ladder
 
+    private static func footerLineHeight(_ text: String, width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 16 }
+        if KeelTypography.measureSingleLine(text, font: BookTabParts.footerFont).width <= width {
+            return 16
+        }
+        let attrs = KeelTypography.attributes(
+            style: .subheadline,
+            color: .labelColor,
+            alignment: .left,
+            lineBreakMode: .byWordWrapping
+        )
+        let height = (text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: .usesLineFragmentOrigin,
+            attributes: attrs
+        ).height
+        return max(16, ceil(height) + 3)
+    }
+
     private var footerHeights: [CGFloat] {
         guard let vm = viewModel, !vm.isUnavailable else { return [] }
         let width = max(0, bounds.width - BookTabParts.padding * 2)
         if abs(cachedFooterWidth - width) <= 0.5, cachedFooterHeights.count == vm.footerLines.count {
             return cachedFooterHeights
         }
-        let heights = vm.footerLines.map { line -> CGFloat in
-            KeelTypography.measureSingleLine(line.text, font: BookTabParts.footerFont).width > width ? 30 : 16
-        }
+        let heights = vm.footerLines.map { Self.footerLineHeight($0.text, width: width) }
         cachedFooterWidth = width
         cachedFooterHeights = heights
         return heights
@@ -652,11 +671,15 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         let bottom = ladderBottom(spread: spread, placements: placements)
         // Pinned to the foot of the pane when there is room, and never cut in half at low heights.
         var y = max(bounds.height - heights.reduce(0, +) - Self.footerBottomMargin, bottom + Self.footerTopGap)
-        return zip(lines, heights).compactMap { line, height in
-            guard y + height <= bounds.height + 0.5 else { return nil }
-            defer { y += height }
-            return (line, CGRect(x: BookTabParts.padding, y: y, width: width, height: height))
+        let maxY = bounds.height - Self.footerBottomMargin + 0.5
+        var placed: [(line: TradeOrderBookFooterLineViewModel, frame: CGRect)] = []
+        placed.reserveCapacity(lines.count)
+        for (line, height) in zip(lines, heights) {
+            guard y + height <= maxY else { break }
+            placed.append((line, CGRect(x: BookTabParts.padding, y: y, width: width, height: height)))
+            y += height
         }
+        return placed
     }
 
     private func drawFooter(_ placements: [(line: TradeOrderBookFooterLineViewModel, frame: CGRect)]) {

@@ -5716,3 +5716,7 @@
 /* A151 */
 "tradeDetail.divider.label" = "Height of Book, News, Facts and Activity";
 "sidebar.divider.label" = "Sidebar width";
+
+/* A158 */
+"notifications.fact.soundAtPlain" = "{t} at {v}";
+"notifications.fact.eventAtPlain" = "{t} · {event}";

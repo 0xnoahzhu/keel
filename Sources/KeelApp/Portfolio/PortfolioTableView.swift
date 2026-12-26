@@ -1303,8 +1303,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         // and all remaining controls + tools stand on line 2 in their usual order, `A152`).
         let barH: CGFloat = 38
         let rowStep: CGFloat = 34
-        // The row has 10 points of its own on both sides, 6 beside the docked panel (`.pf-bar`).
-        let barInset: CGFloat = isDockedCompact ? 6 : 10
+        // The row has 10 points of its own on both sides, 4 beside the docked panel (`.pf-bar`) so reserved-600 controls fit line 2 at 1000 wide (`A158`).
+        let barInset: CGFloat = isDockedCompact ? 4 : 10
+        let controlGap: CGFloat = isDockedCompact ? 6 : 8
         let startX = padX + barInset
         let barEnd = bounds.width - padX - barInset
         let toolsRightLimit = roomForTools > 0 ? min(barEnd, bounds.width - 24) - roomForTools : barEnd
@@ -1315,11 +1316,11 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         // Measure whether the full bar (tabs + all middle controls + replay tag + page tools) fits on a single line.
         var oneLineX = startX + tabNaturalSize.width
         for control in middleControls {
-            let extraGap: CGFloat = (!isDockedCompact && (control === columnsButton || control === cancelAllButton)) ? 16 : 8
+            let extraGap: CGFloat = (!isDockedCompact && (control === columnsButton || control === cancelAllButton)) ? 16 : controlGap
             oneLineX += extraGap + control.intrinsicContentSize.width
         }
         if !replayTagView.isHidden {
-            oneLineX += 8 + replayTagView.intrinsicContentSize.width
+            oneLineX += controlGap + replayTagView.intrinsicContentSize.width
         }
         let hasTrailingItems = !middleControls.isEmpty || !replayTagView.isHidden || roomForTools > 0
         let fitsOneLine = !hasTrailingItems || oneLineX <= toolsRightLimit
@@ -1331,7 +1332,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
         let nextToolsBarY: CGFloat = fitsOneLine ? 0 : (roomForTools > 0 ? rowStep : 0)
         var rowY: CGFloat = fitsOneLine ? 0 : ((middleControls.isEmpty && replayTagView.isHidden && roomForTools == 0) ? 0 : rowStep)
-        var leftX: CGFloat = fitsOneLine ? (tabBar.frame.maxX + 8) : startX
+        var leftX: CGFloat = fitsOneLine ? (tabBar.frame.maxX + controlGap) : startX
         var controlEnds: [CGFloat] = fitsOneLine ? [tabBar.frame.maxX] : [tabBar.frame.maxX, startX]
         frozenFrame = nil
 
@@ -1345,9 +1346,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                     leftX += isDockedCompact ? 0 : 8
                     if portfolioViewModel.isFrozen, let whole = portfolioViewModel.frozenText {
                         let width = ceil(KeelTypography.measureSingleLine(whole, font: KeelTypography.font(.callout)).width) + 1
-                        if leftX + width + 8 + s.width <= rowEnd {
+                        if leftX + width + controlGap + s.width <= rowEnd {
                             frozenFrame = CGRect(x: leftX, y: rowY + 8, width: width, height: barH - 16)
-                            leftX += width + 8
+                            leftX += width + controlGap
                         }
                     }
                 }
@@ -1359,7 +1360,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             }
             control.frame = CGRect(x: leftX, y: rowY + (barH - s.height) * 0.5, width: s.width, height: s.height)
             controlEnds[controlEnds.count - 1] = control.frame.maxX
-            leftX += s.width + 8
+            leftX += s.width + controlGap
         }
 
         if !replayTagView.isHidden {

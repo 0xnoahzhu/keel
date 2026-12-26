@@ -228,15 +228,18 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
+            let choiceTheme = theme.onChoiceSurface
             closeButton.theme = theme
             openBody.theme = theme
-            tabBarBody.theme = theme
-            tabBarBody.tint = theme.glassBar
-            tabBarBody.plainFill = Self.tabBarPlainFill(theme: theme)
+            tabBarBody.theme = choiceTheme
+            tabBarBody.tint = choiceTheme.choiceGround
+            tabBarBody.tintsPlainFill = false
+            tabBarBody.plainFill = Self.tabBarPlainFill(theme: choiceTheme)
             tabLens.theme = theme
-            rangeBarBody.theme = theme
-            rangeBarBody.tint = theme.glassBar
-            rangeBarBody.plainFill = Self.tabBarPlainFill(theme: theme)
+            rangeBarBody.theme = choiceTheme
+            rangeBarBody.tint = choiceTheme.choiceGround
+            rangeBarBody.tintsPlainFill = false
+            rangeBarBody.plainFill = Self.tabBarPlainFill(theme: choiceTheme)
             rangeLens.theme = theme
             updateRangeColors()
             syncGlassControls(openChanged: true, tabsChanged: true, rangeChanged: true)
@@ -328,12 +331,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     private static let titleBarEdgeInset: CGFloat = 14
 
     private static func tabBarPlainFill(theme: KeelTheme) -> NSColor {
-        // On light, `glassBar` already supplies the 6% dark well; on dark, `glassBar` is clear.
-        NSColor(name: nil) { appearance in
-            let match = appearance.bestMatch(from: [.darkAqua, .aqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua])
-            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
-            return isDark ? theme.glassWell : .clear
-        }
+        theme.onChoiceSurface.plainChoiceGround
     }
 
     public init(
@@ -348,13 +346,16 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         self.tabRow = tabRow
         self.localizer = localizer
         self.theme = theme
+        let choiceTheme = theme.onChoiceSurface
         closeButton = KeelPanelCloseButton(spokenTitle: localizer.string("panel.close"), theme: theme)
         openBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
-        tabBarBody = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
-        tabBarBody.plainFill = Self.tabBarPlainFill(theme: theme)
+        tabBarBody = KeelGlassBody(cornerRadius: nil, tint: choiceTheme.choiceGround, isInteractive: false, theme: choiceTheme)
+        tabBarBody.tintsPlainFill = false
+        tabBarBody.plainFill = Self.tabBarPlainFill(theme: choiceTheme)
         tabLens = KeelGlassLens(theme: theme)
-        rangeBarBody = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
-        rangeBarBody.plainFill = Self.tabBarPlainFill(theme: theme)
+        rangeBarBody = KeelGlassBody(cornerRadius: nil, tint: choiceTheme.choiceGround, isInteractive: false, theme: choiceTheme)
+        rangeBarBody.tintsPlainFill = false
+        rangeBarBody.plainFill = Self.tabBarPlainFill(theme: choiceTheme)
         rangeLens = KeelGlassLens(theme: theme)
         super.init(frame: .zero)
         closeButton.onClose = { [weak self] in self?.onClose?() }

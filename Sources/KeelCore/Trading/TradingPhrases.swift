@@ -94,26 +94,53 @@ public struct TradingPhrases: Sendable, Hashable {
         // The day of an order, `20261204`.
         if let date = TradeDate(yyyymmdd: label) { return day(date) }
         guard !isEnglish, let date = parsedDay(label) else { return label }
-        let hasWeekday = label.contains(",")
+        let hasWeekday = Self.leadingWeekday(in: label) != nil
         // The English label left the year out because it is clear; so does the translation.
         if label.firstMatch(of: #/\d{4}/#) == nil { return formatted(date, hasWeekday ? "EEEMMMd" : "MMMd") }
         return hasWeekday ? day(date) : shortDay(date)
     }
 
-    /// Reads `Fri, Dec 4`, `Dec 4`, `Dec 4 2027` or `20261204`. A label without a year means the next such day.
+    /// Reads `Fri, Dec 4`, `Dec 4`, `Dec 4 2027` or `20261204` (`A158`).
+    /// - Explicit year: validated directly; if a weekday is also given it must match that exact date.
+    /// - Weekday without year: nearest valid year to `today` (before or after) where that month/day falls on that weekday.
+    /// - Neither weekday nor year: same year, or next year if more than 180 days in the past (used by GTD).
     public func parsedDay(_ label: String) -> TradeDate? {
         if let date = TradeDate(yyyymmdd: label) { return date }
-        guard let match = label.wholeMatch(of: #/(?:[A-Z][a-z]{2},? )?([A-Z][a-z]{2}) (\d{1,2})(?:,? (\d{4}))?/#),
-              let month = Self.months.firstIndex(of: String(match.1)),
-              let dayNumber = Int(match.2) else { return nil }
-        if let year = match.3.flatMap({ Int($0) }) {
-            return TradeDate(validatingYear: year, month: month + 1, day: dayNumber)
+        guard let match = label.wholeMatch(of: #/(?:([A-Z][a-z]{2}),? )?([A-Z][a-z]{2}) (\d{1,2})(?:,? (\d{4}))?/#),
+              let month = Self.months.firstIndex(of: String(match.2)),
+              let dayNumber = Int(match.3) else { return nil }
+        let weekdayName = match.1.map(String.init)
+        if let weekdayName, !Self.weekdays.contains(weekdayName) { return nil }
+
+        if let year = match.4.flatMap({ Int($0) }) {
+            guard let date = TradeDate(validatingYear: year, month: month + 1, day: dayNumber) else { return nil }
+            if let weekdayName, date.weekday.shortName != weekdayName { return nil }
+            return date
         }
+
+        if let weekdayName {
+            var best: (date: TradeDate, distance: Int)?
+            for year in (today.year - 15)...(today.year + 15) {
+                guard let candidate = TradeDate(validatingYear: year, month: month + 1, day: dayNumber),
+                      candidate.weekday.shortName == weekdayName else { continue }
+                let distance = abs(candidate.calendarDays(from: today))
+                if best == nil || distance < best!.distance {
+                    best = (candidate, distance)
+                }
+            }
+            return best?.date
+        }
+
         guard let sameYear = TradeDate(validatingYear: today.year, month: month + 1, day: dayNumber) else { return nil }
-        if label.contains(","), label.hasPrefix(sameYear.weekday.shortName) { return sameYear }
         return sameYear.calendarDays(from: today) < -180
             ? TradeDate(validatingYear: today.year + 1, month: month + 1, day: dayNumber)
             : sameYear
+    }
+
+    private static func leadingWeekday(in label: String) -> String? {
+        guard let match = label.wholeMatch(of: #/([A-Z][a-z]{2}),? [A-Z][a-z]{2} \d{1,2}(?:,? \d{4})?/#) else { return nil }
+        let name = String(match.1)
+        return weekdays.contains(name) ? name : nil
     }
 
     /// `"7 days left"`.
@@ -123,6 +150,7 @@ public struct TradingPhrases: Sendable, Hashable {
     }
 
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    private static let weekdays: Set<String> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     private static let dayCache = Mutex<[String: String]>([:])
 
     /// A day through the system's formats for the language, with the digits 0 to 9 everywhere.

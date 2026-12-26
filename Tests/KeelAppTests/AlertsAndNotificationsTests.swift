@@ -666,8 +666,8 @@ struct AlertsAndNotificationsTests {
         try await withApp { app in
             app.openBell()
             let all = app.popover.list.groups.flatMap(\.rows)
-            #expect(app.popover.filterBar.itemTitles == ["All", "Unread", "Trading", "Connection"])
-            app.popover.filterBar.select(id: .unread)
+            #expect(app.popover.filterBar.segments.map(\.title) == ["All", "Unread", "Trading", "Connection"])
+            app.popover.filterBar.selectSegment(id: NotificationPopoverFilter.unread.rawValue)
             app.show()
             let unread = app.popover.list.groups.flatMap(\.rows)
             #expect(unread.count == 3 && all.count > unread.count)
@@ -679,7 +679,7 @@ struct AlertsAndNotificationsTests {
             #expect(app.popover.list.emptyLabel.text == "Everything is read.")
             #expect(!app.popover.markAllButton.isEnabled)
 
-            app.popover.filterBar.select(id: .all)
+            app.popover.filterBar.selectSegment(id: NotificationPopoverFilter.all.rawValue)
             app.show()
             let fill = try #require(all.first { $0.kind == .fill })
             app.popover.list.rowView(fill.id)?.timeLink.onPress?()

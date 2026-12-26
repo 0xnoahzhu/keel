@@ -203,10 +203,10 @@ struct GlassAllA142Tests {
             #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
             let pop = user.controller.bellPopoverController.popoverView
             let popButtons = user.sight.views(of: KeelButton.self, in: pop).compactMap { $0 as? KeelButton }
-            let popFilters = try #require(user.sight.views(of: BellFilterBarView.self, in: pop).first as? BellFilterBarView)
+            let popFilters = try #require(user.sight.views(of: KeelSegmentedControl.self, in: pop).first as? KeelSegmentedControl)
             let popTabs = try #require(user.sight.views(of: KeelTabBar.self, in: pop).first as? KeelTabBar)
             #expect(!popTabs.bar.isPlain && !popTabs.lens.isPlain)
-            #expect(!popFilters.bar.isPlain && !popFilters.lens.isPlain)
+            #expect(!popFilters.glassBar.isPlain && !popFilters.lens.isPlain)
             #expect(!popButtons.isEmpty && popButtons.allSatisfy { $0.glass != .none })
             await user.press(.escape)
 

@@ -1380,8 +1380,8 @@ public final class KeelStore {
         let sessionText = phraseBook.toolbarSessionStatus(schedule: marketSchedule, at: refDate)
         let replayText: String?
         if replayEngine.isReplaying {
-            let dayLabel = m.calendarDate.label
-            replayText = localizer.format("replay.replayingDate", explained(dayLabel))
+            let phrases = TradingPhrases(localizer: localizer, now: now)
+            replayText = localizer.format("replay.replayingDate", phrases.day(m.calendarDate))
         } else {
             replayText = nil
         }

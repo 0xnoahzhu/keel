@@ -5716,3 +5716,7 @@
 /* A151 */
 "tradeDetail.divider.label" = "盘口、新闻、资料与活动高度";
 "sidebar.divider.label" = "边栏宽度";
+
+/* A158 */
+"notifications.fact.soundAtPlain" = "{t}，{v}";
+"notifications.fact.eventAtPlain" = "{t} · {event}";

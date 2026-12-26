@@ -333,26 +333,20 @@ final class NotificationRowView: AlertsSurfaceView {
         var x = Self.textEdge + timeLink.intrinsicContentSize.width + 7
         let small = KeelTypography.systemFont(ofSize: 11)
         let kindWidth = KeelTypography.measureSingleLine(row.kindText, font: small).width + 1
-        drawText(
-            row.kindText,
-            x: x,
-            y: secondLine,
-            width: min(kindWidth, textRight - x),
-            height: 14,
-            font: small,
-            color: theme.muted
-        )
-        x += kindWidth + 7
+        let actionFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold)
+        let actionWidth = KeelTypography.measureSingleLine(words.action, font: actionFont).width + 1
+        let avail = textRight - x
+        // Rule (`A158`): draw each word whole or not at all; kind gives way first while Action stays; red stripe always stays.
         if row.needsAction {
-            drawText(
-                words.action,
-                x: x,
-                y: secondLine,
-                width: textRight - x,
-                height: 14,
-                font: KeelTypography.systemFont(ofSize: 11, weight: .semibold),
-                color: theme.danger
-            )
+            if kindWidth + 7 + actionWidth <= avail {
+                drawText(row.kindText, x: x, y: secondLine, width: kindWidth, height: 14, font: small, color: theme.muted)
+                x += kindWidth + 7
+                drawText(words.action, x: x, y: secondLine, width: actionWidth, height: 14, font: actionFont, color: theme.danger)
+            } else if actionWidth <= avail {
+                drawText(words.action, x: x, y: secondLine, width: actionWidth, height: 14, font: actionFont, color: theme.danger)
+            }
+        } else if kindWidth <= avail {
+            drawText(row.kindText, x: x, y: secondLine, width: kindWidth, height: 14, font: small, color: theme.muted)
         }
         if row.isUnread, dismissButton.isHidden {
             let dot = CGRect(x: bounds.width - 6 - 8, y: bounds.midY - 4, width: 8, height: 8)

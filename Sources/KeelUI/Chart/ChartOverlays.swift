@@ -389,11 +389,17 @@ internal enum ChartOverlays {
                 let isActivelyDragged = activeDragPriceByLineId[line.id] != nil
                 let showGrip = line.isDraggable && (isActivelyDragged || hotSpot == .label(line.id)) && layout.style != .tile
                 let prefix = placed.offRange == .above ? "\u{2191} " : (placed.offRange == .below ? "\u{2193} " : "")
-                let display = prefix + line.label
-                let textW = KeelTypography.measureSingleLine(display, font: tagFont).width
                 let iconExtra: CGFloat = (line.showsBellIcon ? 16.0 : 0.0) + (showGrip ? 16.0 : 0.0)
                 let dropExtra: CGFloat = line.showsPendingDropButton ? 27.0 : 0.0
-                let pillW = min(textW + 12.0 + iconExtra, max(36.0, plotRect.width - 12.0 - dropExtra))
+                let maxPillW = max(36.0, plotRect.width - 12.0 - dropExtra)
+                let maxTextW = max(0, maxPillW - 12.0 - iconExtra)
+                let (display, textW) = fittedPlotLineDisplayText(
+                    prefix: prefix,
+                    label: line.label,
+                    font: tagFont,
+                    maxWidth: maxTextW
+                )
+                let pillW = min(textW + 12.0 + iconExtra, maxPillW)
                 let pillRight = plotRect.maxX - 4.0 - dropExtra
                 let pillRect = CGRect(
                     x: tagsAreAtLeft ? plotRect.minX + 4.0 : max(plotRect.minX + 4.0, pillRight - pillW),
@@ -531,7 +537,7 @@ internal enum ChartOverlays {
                 let anchor = CGPoint(x: anchorX, y: anchorY)
                 let place = extremePlace(
                     of: textRect, anchor: anchor, isLow: entry.isLow, among: allTags + tagLeaders + words,
-                    averages: averagePieces(layout: layout, near: anchorX),
+                    layout: layout,
                     words: words, lines: lineYs, bars: model.bars, frame: frame, in: plotRect
                 )
                 let isLeft = (place?.midX ?? textRect.midX) < anchorX
@@ -2568,12 +2574,18 @@ internal enum ChartOverlays {
             // In the window of a new alert the labels are as wide as their text, and that of the alert begins at the edge.
             let isAlert = isFittedToText && item.style == .alertWarning
             let whole = max(0, axisRect.width - (isAlert ? 1.0 : 4.0))
-            let font = item.style == .lastNeutral ? figure12Bold : figure11
-            let fitted = KeelTypography.measureSingleLine(item.primary, font: font).width + (isAlert ? 6.0 : 8.0) + (item.bell ? 13.0 : 0.0)
+            let width: CGFloat
+            if isFittedToText {
+                let font = item.style == .lastNeutral ? figure12Bold : figure11
+                let fitted = KeelTypography.measureSingleLine(item.primary, font: font).width + (isAlert ? 6.0 : 8.0) + (item.bell ? 13.0 : 0.0)
+                width = min(whole, fitted)
+            } else {
+                width = whole
+            }
             let pillRect = CGRect(
                 x: axisRect.minX + (isAlert ? 0.0 : 2.0),
                 y: ChartMath.cg(solvedTops[rank]),
-                width: isFittedToText ? min(whole, fitted) : whole,
+                width: width,
                 height: item.height
             )
             return ResolvedAxisPill(
@@ -2629,6 +2641,63 @@ internal enum ChartOverlays {
         }
     }
 
+    /// Fits a plot-line tag into `maxWidth` by dropping whole parts from the back (hours mark, then amount, keeping the price);
+    /// never cuts a word in half and never appends an ellipsis (`A158`). Fast path does a single measurement when it fits.
+    private static func fittedPlotLineDisplayText(
+        prefix: String,
+        label: String,
+        font: NSFont,
+        maxWidth: CGFloat
+    ) -> (text: String, width: CGFloat) {
+        let full = prefix + label
+        let fullW = KeelTypography.measureSingleLine(full, font: font).width
+        if fullW <= maxWidth || maxWidth <= 0 {
+            return (full, fullW)
+        }
+
+        // 1. Drop trailing middle-dot clauses from the back (e.g. `" · EXT"`, localized extended-hours marks, `" · 24/7"`, `" · 600"`).
+        var current = label
+        let dotSep = " \u{00B7} "
+        while let range = current.range(of: dotSep, options: .backwards) {
+            current = String(current[..<range.lowerBound])
+            let candidate = prefix + current
+            let w = KeelTypography.measureSingleLine(candidate, font: font).width
+            if w <= maxWidth { return (candidate, w) }
+        }
+
+        // 2. Drop `" × <amount>"` from the back (e.g. `" × 200"`).
+        let timesSep = " \u{00D7} "
+        if let range = current.range(of: timesSep, options: .backwards) {
+            current = String(current[..<range.lowerBound])
+            let candidate = prefix + current
+            let w = KeelTypography.measureSingleLine(candidate, font: font).width
+            if w <= maxWidth { return (candidate, w) }
+        }
+
+        // 3. Keep the price (and direction arrow when it fits) so the price always stands whole.
+        if let priceMatch = current.firstMatch(of: #/[0-9][0-9,]*(?:\.[0-9]+)?/#) {
+            let priceText = String(priceMatch.0)
+            if !prefix.isEmpty {
+                let withPrefix = prefix + priceText
+                let pw = KeelTypography.measureSingleLine(withPrefix, font: font).width
+                if pw <= maxWidth { return (withPrefix, pw) }
+            }
+            let priceW = KeelTypography.measureSingleLine(priceText, font: font).width
+            return (priceText, priceW)
+        }
+
+        // 4. Fallback for word-only tags: drop whole trailing words from the back.
+        var words = current.split(separator: " ").map(String.init)
+        while words.count > 1 {
+            words.removeLast()
+            let candidate = prefix + words.joined(separator: " ")
+            let w = KeelTypography.measureSingleLine(candidate, font: font).width
+            if w <= maxWidth { return (candidate, w) }
+        }
+        let shortest = words.first ?? current
+        return (shortest, KeelTypography.measureSingleLine(shortest, font: font).width)
+    }
+
     /// Where the price of the highest or the lowest candle stands: at `wanted`, on the other side, centered, or shifted clear of
     /// candles (body & wick), moving averages, words, tags, and horizontal lines. Returns `nil` when no free place exists (`A153`).
     private static func extremePlace(
@@ -2636,14 +2705,13 @@ internal enum ChartOverlays {
         anchor: CGPoint,
         isLow: Bool,
         among tags: [ChartPlacedTag],
-        averages: [ChartPlacedTag],
+        layout: ChartResolvedLayout,
         words: [ChartPlacedTag],
         lines: [CGFloat],
         bars: [Bar],
         frame: ChartFrame,
         in plotRect: CGRect
     ) -> CGRect? {
-        let obstacles = tags + averages
         let bottomLimit: CGFloat = (isLow && frame.volumeBox != nil) ? min(ChartMath.cg(frame.box.maxY), plotRect.maxY + 6.0) : plotRect.maxY
         func line(through rect: CGRect) -> CGFloat? { lines.first { $0 > rect.minY + 1 && $0 < rect.maxY - 1 } }
         func isInside(_ rect: CGRect) -> Bool {
@@ -2651,13 +2719,16 @@ internal enum ChartOverlays {
                 && plotRect.minY <= rect.minY && rect.maxY <= bottomLimit
         }
         func isFree(_ rect: CGRect) -> Bool {
-            isInside(rect)
-                && !intersectsAny(rect.insetBy(dx: -3, dy: -2), in: obstacles)
+            let tagBox = rect.insetBy(dx: -3, dy: -2)
+            return isInside(rect)
+                && !intersectsAny(tagBox, in: tags)
                 && line(through: rect) == nil
+                && averageOverlapY(under: tagBox, layout: layout) == nil
                 && candleOverlapY(under: rect.insetBy(dx: -2, dy: -2), bars: bars, frame: frame) == nil
         }
         /// Whether the line from the candle to this place strikes out no date.
         func isReached(_ rect: CGRect) -> Bool {
+            guard !words.isEmpty else { return true }
             let endX: CGFloat = (rect.minX <= anchor.x && anchor.x <= rect.maxX)
                 ? anchor.x
                 : anchor.x + (rect.midX < anchor.x ? -22 : 22)
@@ -2673,6 +2744,15 @@ internal enum ChartOverlays {
         }
 
         let mirrored = CGRect(x: 2 * anchor.x - wanted.maxX, y: wanted.minY, width: wanted.width, height: wanted.height)
+        let sides = [wanted, mirrored].filter { plotRect.minX <= $0.minX && $0.maxX <= plotRect.maxX }
+        var fallback: CGRect?
+
+        // 1. Exact resting side (`wanted`, then opposite side `mirrored`): return immediately when free and reached (`A158`).
+        for side in sides where isFree(side) {
+            if isReached(side) { return side }
+            if fallback == nil { fallback = side }
+        }
+
         let centeredX = ChartMath.clamp(anchor.x - wanted.width * 0.5, plotRect.minX + 2, max(plotRect.minX + 2, plotRect.maxX - wanted.width - 2))
         let centered = CGRect(
             x: centeredX,
@@ -2680,7 +2760,6 @@ internal enum ChartOverlays {
             width: wanted.width,
             height: wanted.height
         )
-        let sides = [wanted, mirrored].filter { plotRect.minX <= $0.minX && $0.maxX <= plotRect.maxX }
         let allColumns = sides + [centered].filter { col in
             plotRect.minX <= col.minX && col.maxX <= plotRect.maxX && !sides.contains(where: { abs($0.minX - col.minX) < 4 })
         }
@@ -2690,18 +2769,29 @@ internal enum ChartOverlays {
             var rect = start
             var clearedPlotTag = false
             for _ in 0..<14 {
-                let hitting = obstacles.filter { $0.frame.intersects(rect.insetBy(dx: -3, dy: -2)) }
+                let tagBox = rect.insetBy(dx: -3, dy: -2)
+                var tagMinY = CGFloat.greatestFiniteMagnitude
+                var tagMaxY = -CGFloat.greatestFiniteMagnitude
+                var hitTag = false
+                for existing in tags where existing.frame.intersects(tagBox) {
+                    hitTag = true
+                    if existing.category == .plotLineTag { clearedPlotTag = true }
+                    if existing.frame.minY < tagMinY { tagMinY = existing.frame.minY }
+                    if existing.frame.maxY > tagMaxY { tagMaxY = existing.frame.maxY }
+                }
+                let avgHit = averageOverlapY(under: tagBox, layout: layout)
                 let candleHit = candleOverlapY(under: rect.insetBy(dx: -2, dy: -2), bars: bars, frame: frame)
-                if !hitting.isEmpty || candleHit != nil {
-                    if hitting.contains(where: { $0.category == .plotLineTag }) { clearedPlotTag = true }
+                if hitTag || avgHit != nil || candleHit != nil {
                     if moveDown {
-                        let obsMaxY = hitting.map(\.frame.maxY).max() ?? -CGFloat.greatestFiniteMagnitude
-                        let canMaxY = candleHit?.maxY ?? -CGFloat.greatestFiniteMagnitude
-                        rect.origin.y = max(obsMaxY, canMaxY) + 3.0
+                        let y1 = hitTag ? tagMaxY : -CGFloat.greatestFiniteMagnitude
+                        let y2 = avgHit?.maxY ?? -CGFloat.greatestFiniteMagnitude
+                        let y3 = candleHit?.maxY ?? -CGFloat.greatestFiniteMagnitude
+                        rect.origin.y = max(y1, max(y2, y3)) + 3.0
                     } else {
-                        let obsMinY = hitting.map(\.frame.minY).min() ?? CGFloat.greatestFiniteMagnitude
-                        let canMinY = candleHit?.minY ?? CGFloat.greatestFiniteMagnitude
-                        rect.origin.y = min(obsMinY, canMinY) - rect.height - 3.0
+                        let y1 = hitTag ? tagMinY : CGFloat.greatestFiniteMagnitude
+                        let y2 = avgHit?.minY ?? CGFloat.greatestFiniteMagnitude
+                        let y3 = candleHit?.minY ?? CGFloat.greatestFiniteMagnitude
+                        rect.origin.y = min(y1, min(y2, y3)) - rect.height - 3.0
                     }
                 } else if let y = line(through: rect) {
                     rect.origin.y = moveDown ? y + 1.0 : y - rect.height - 1.0
@@ -2713,11 +2803,12 @@ internal enum ChartOverlays {
             return isInside(rect) && abs(rect.midY - start.midY) <= limit && isFree(rect) ? rect : nil
         }
 
-        // 1. Exact resting side (`wanted`, then opposite side `mirrored`).
-        var candidates: [CGRect] = sides.filter(isFree)
         // 2. Outward first (below and lower for a low; above and higher for a high) across all candidate columns.
         for col in allColumns {
-            if let p = shifted(from: col, moveDown: isLow) { candidates.append(p) }
+            if let p = shifted(from: col, moveDown: isLow) {
+                if isReached(p) { return p }
+                if fallback == nil { fallback = p }
+            }
         }
         // 3. Inward fallback (above and higher for a low; below and lower for a high), clearing candles and averages completely.
         for col in allColumns {
@@ -2727,9 +2818,40 @@ internal enum ChartOverlays {
                 width: col.width,
                 height: col.height
             )
-            if let p = shifted(from: start, moveDown: !isLow) { candidates.append(p) }
+            if let p = shifted(from: start, moveDown: !isLow) {
+                if isReached(p) { return p }
+                if fallback == nil { fallback = p }
+            }
         }
-        return candidates.first(where: isReached) ?? candidates.first
+        return fallback
+    }
+
+    /// Vertical span `(minY, maxY)` of moving-average segments overlapping `rect`, inspecting only the local bars under `rect`
+    /// with zero heap allocations (`A158`).
+    private static func averageOverlapY(under rect: CGRect, layout: ChartResolvedLayout) -> (minY: CGFloat, maxY: CGFloat)? {
+        let frame = layout.frame
+        guard !layout.averages.isEmpty, frame.fromIndex < frame.toIndex else { return nil }
+        let start = max(frame.fromIndex, frame.barIndex(atX: Double(rect.minX)) - 1)
+        let end = min(frame.toIndex - 1, frame.barIndex(atX: Double(rect.maxX)) + 1)
+        guard start <= end else { return nil }
+        var hitMinY = CGFloat.greatestFiniteMagnitude
+        var hitMaxY = -CGFloat.greatestFiniteMagnitude
+        for curve in layout.averages {
+            for n in start...end where curve.values.indices.contains(n + 1) {
+                guard let from = curve.values[n], let to = curve.values[n + 1] else { continue }
+                let left = ChartMath.cg(frame.x(forBarAt: n))
+                let right = ChartMath.cg(frame.x(forBarAt: n + 1))
+                guard right >= rect.minX, left <= rect.maxX else { continue }
+                let y0 = ChartMath.cg(frame.y(forPrice: from))
+                let y1 = ChartMath.cg(frame.y(forPrice: to))
+                let segMinY = min(y0, y1)
+                let segMaxY = max(y0, y1)
+                guard segMaxY >= rect.minY, segMinY <= rect.maxY else { continue }
+                if segMinY < hitMinY { hitMinY = segMinY }
+                if segMaxY > hitMaxY { hitMaxY = segMaxY }
+            }
+        }
+        return hitMinY <= hitMaxY ? (hitMinY, hitMaxY) : nil
     }
 
     /// Vertical span `(minY, maxY)` of visible candles (full wick `high...low`, enclosing body) overlapping `rect`,
@@ -2763,29 +2885,6 @@ internal enum ChartOverlays {
                 return word.frame.insetBy(dx: -1, dy: -1).contains(CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part))
             }
         }
-    }
-
-    /// The moving averages near a candle, scanning only the local bars around `x`.
-    private static func averagePieces(layout: ChartResolvedLayout, near x: CGFloat) -> [ChartPlacedTag] {
-        let frame = layout.frame
-        guard frame.fromIndex < frame.toIndex else { return [] }
-        let start = max(frame.fromIndex, frame.barIndex(atX: Double(x - 110.0)) - 1)
-        let end = min(frame.toIndex - 1, frame.barIndex(atX: Double(x + 110.0)) + 1)
-        guard start <= end else { return [] }
-        var pieces: [ChartPlacedTag] = []
-        for curve in layout.averages {
-            for n in start...end where curve.values.indices.contains(n + 1) {
-                guard let from = curve.values[n], let to = curve.values[n + 1] else { continue }
-                let left = ChartMath.cg(frame.x(forBarAt: n)), right = ChartMath.cg(frame.x(forBarAt: n + 1))
-                guard right > x - 100, left < x + 100 else { continue }
-                let y0 = ChartMath.cg(frame.y(forPrice: from)), y1 = ChartMath.cg(frame.y(forPrice: to))
-                pieces.append(ChartPlacedTag(
-                    id: "average", category: .extremeCallout, text: "",
-                    frame: CGRect(x: left, y: min(y0, y1), width: max(1, right - left), height: max(1, abs(y1 - y0)))
-                ))
-            }
-        }
-        return pieces
     }
 
     private static func intersectsAny(_ candidate: CGRect, in placed: [ChartPlacedTag]) -> Bool {

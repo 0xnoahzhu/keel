@@ -167,6 +167,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     private var cachedEffectiveModel: ChartCanvasModel?
     private var cachedOverlayPlan: ChartOverlayPlan?
     private var cachedOverlayPlanKey: OverlayPlanCacheKey?
+    private var cachedPointerOverlayPlan: ChartOverlayPlan?
+    private var cachedPointerOverlayPlanKey: OverlayPlanCacheKey?
 
     private var staticCacheKey: StaticHistoricalCacheKey?
     private var staticCacheImage: CGImage?
@@ -1004,12 +1006,14 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     /// What stands at `point` says about itself: a label, a small button, or the line itself where no label is.
     public func toolTipText(at point: CGPoint) -> String? {
-        let plan = cachedOverlayPlan ?? ensureLayoutAndPlan().plan
+        let plan = cachedOverlayPlan ?? cachedPointerOverlayPlan ?? ensureLayoutAndPlan().plan
         if plan.toolClearButtonRect?.contains(point) == true { return model.clearToolTooltip }
         if plan.placedTags.contains(where: { $0.dropButtonFrame?.contains(point) == true }) { return model.dropChangeTooltip }
-        guard model.lastPriceTooltip != nil || model.lines.contains(where: { $0.tooltip != nil }) else { return nil }
-        if let line = interaction.line(at: point, model: model, plan: plan) { return line.tooltip }
+        if let line = interaction.line(at: point, model: model, plan: plan) {
+            return fullLineTooltip(for: line, plan: plan)
+        }
         if plan.lastPriceTagRect?.contains(point) == true { return model.lastPriceTooltip }
+        guard model.lines.contains(where: { $0.tooltip != nil }) else { return nil }
         let frame = currentLayout.frame
         guard frame.visibleCount > 0, point.x >= CGFloat(frame.plot.minX), point.x <= CGFloat(frame.plot.maxX),
               point.y >= CGFloat(frame.plot.minY), point.y <= CGFloat(frame.plot.maxY) else { return nil }
@@ -1017,6 +1021,16 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             .map { (line: $0, distance: abs(frame.y(forPrice: $0.price) - Double(point.y))) }
             .min { $0.distance < $1.distance }
         return near.flatMap { $0.distance <= 5.5 ? $0.line.tooltip : nil }
+    }
+
+    private func fullLineTooltip(for line: ChartTaggedLine, plan: ChartOverlayPlan) -> String? {
+        let entry = plan.plotLineEntries.first(where: { $0.line.id == line.id })
+        let wasShortened = entry.map { !$0.displayText.hasSuffix(line.label) } ?? false
+        if let tip = line.tooltip, !tip.isEmpty {
+            guard wasShortened, !tip.contains(line.label) else { return tip }
+            return "\(line.label) \u{00B7} \(tip)"
+        }
+        return wasShortened ? line.label : nil
     }
 
     // MARK: - Incremental Tick Diffing & Cache Management
@@ -1091,6 +1105,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             cachedLayout = nextLayout
             cachedOverlayPlan = nextPlan
             cachedOverlayPlanKey = nextPlanKey
+            cachedPointerOverlayPlan = nil
+            cachedPointerOverlayPlanKey = nil
             lastUpdateMode = .incrementalTick(dirtyRects: dirtyRects)
             let canKeepCanvasClean = liveTickViews.isActive
                 && ChartLiveTickViews.supports(model: nextEffective, layout: nextLayout, isMoving: interaction.isMoving)
@@ -1120,6 +1136,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             cachedLayout = nextLayout
             cachedOverlayPlan = nextPlan
             cachedOverlayPlanKey = nextPlanKey
+            cachedPointerOverlayPlan = nil
+            cachedPointerOverlayPlanKey = nil
             cachedLayoutSize = currentSize
             cachedStaticContent = nil
             needsLiveTickSync = true
@@ -1341,6 +1359,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             cachedEffectiveModel = effective
             cachedOverlayPlan = nil
             cachedOverlayPlanKey = nil
+            cachedPointerOverlayPlan = nil
+            cachedPointerOverlayPlanKey = nil
             cachedStaticContent = nil
             layoutHit = false
         }
@@ -1352,8 +1372,15 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             dragPrices: interaction.activeDragPrices,
             hotSpot: interaction.hotSpot
         )
-        if layoutHit, let existingPlan = cachedOverlayPlan, cachedOverlayPlanKey == planKey {
-            return (effective, resolvedLayout, existingPlan)
+        let isApartPointerPlan = withPointer && interaction.liveHoverPoint != nil && isPointerApart
+        if layoutHit {
+            if isApartPointerPlan {
+                if let existingPlan = cachedPointerOverlayPlan, cachedPointerOverlayPlanKey == planKey {
+                    return (effective, resolvedLayout, existingPlan)
+                }
+            } else if let existingPlan = cachedOverlayPlan, cachedOverlayPlanKey == planKey {
+                return (effective, resolvedLayout, existingPlan)
+            }
         }
 
         let plan = ChartOverlays.plan(
@@ -1363,7 +1390,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             hoverCrosshairOverride: withPointer ? liveHoverCrosshairState() : nil,
             hotSpot: interaction.hotSpot
         )
-        if !withPointer || interaction.liveHoverPoint == nil || !isPointerApart {
+        if isApartPointerPlan {
+            cachedPointerOverlayPlan = plan
+            cachedPointerOverlayPlanKey = planKey
+        } else {
             cachedOverlayPlan = plan
             cachedOverlayPlanKey = planKey
         }
@@ -1397,6 +1427,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         cachedLayout = nil
         cachedOverlayPlan = nil
         cachedOverlayPlanKey = nil
+        cachedPointerOverlayPlan = nil
+        cachedPointerOverlayPlanKey = nil
         cachedEffectiveModel = nil
         cachedStaticContent = nil
         needsLiveTickSync = true
@@ -1414,6 +1446,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         cachedLayout = nil
         cachedOverlayPlan = nil
         cachedOverlayPlanKey = nil
+        cachedPointerOverlayPlan = nil
+        cachedPointerOverlayPlanKey = nil
         cachedEffectiveModel = nil
         cachedStaticContent = nil
         needsLiveTickSync = true
@@ -1425,6 +1459,8 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     private func invalidateOverlaysOnly() {
         cachedOverlayPlan = nil
         cachedOverlayPlanKey = nil
+        cachedPointerOverlayPlan = nil
+        cachedPointerOverlayPlanKey = nil
         needsLiveTickSync = true
         needsFullLiveTickSync = true
         needsDisplay = true
@@ -1474,5 +1510,26 @@ public final class ChartCanvasView: NSView, KeelThemeable {
             let why = model.bars.isEmpty ? model.emptyState?.message : nil
             setAccessibilityLabel(why.map { "\(summary), \($0)" } ?? summary)
         }
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        var kids: [Any] = (super.accessibilityChildren() ?? []).filter { child in
+            guard let view = child as? NSView else { return true }
+            return !view.isHidden
+        }
+        guard style != .lock, !model.bars.isEmpty else { return kids }
+        let plan = cachedOverlayPlan ?? ensureLayoutAndPlan(withPointer: false).plan
+        for entry in plan.plotLineEntries {
+            guard let rect = entry.pillRect, !entry.line.label.isEmpty else { continue }
+            kids.append(
+                KeelChoiceElement.text(
+                    entry.line.label,
+                    help: fullLineTooltip(for: entry.line, plan: plan),
+                    rect: rect,
+                    in: self
+                )
+            )
+        }
+        return kids
     }
 }

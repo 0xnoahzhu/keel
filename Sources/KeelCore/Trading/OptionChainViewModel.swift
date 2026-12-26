@@ -473,60 +473,68 @@ extension OptionChainViewModel {
         clickCell(strike: place.strike, right: place.right, side: .buy)
     }
 
-    static let chipWidth = 140.0
+    public static let chipWidth = 140.0
 
-    private func visibleRange(width: Double) -> Range<Int> {
+    private func visibleRange(width: Double, chipWidth: Double = Self.chipWidth) -> Range<Int> {
         let count = environment.expirations.count
-        let fitting = max(2, Int(((width - 88) / Self.chipWidth).rounded(.down)))
+        let fitting = max(1, Int(((width - 88) / max(1, chipWidth)).rounded(.down)))
         guard count > fitting else { return 0..<count }
         let start = min(max(firstVisibleExpiry, 0), count - fitting)
         return start..<(start + fitting)
     }
 
     /// Brings the chosen expiry into the row of chips after a key moved it.
-    public mutating func revealExpiry(width: Double) {
+    public mutating func revealExpiry(width: Double, chipWidth: Double = Self.chipWidth) {
         guard let index = environment.expirations.firstIndex(where: { $0.id == expiryId }) else { return }
-        let range = visibleRange(width: width)
+        let range = visibleRange(width: width, chipWidth: chipWidth)
         if index < range.lowerBound { firstVisibleExpiry = index }
         if index >= range.upperBound { firstVisibleExpiry = index - range.count + 1 }
     }
 
     /// The arrows beside the chips.
-    public mutating func scrollExpiries(by step: Int, width: Double) {
-        let range = visibleRange(width: width)
+    public mutating func scrollExpiries(by step: Int, width: Double, chipWidth: Double = Self.chipWidth) {
+        let range = visibleRange(width: width, chipWidth: chipWidth)
         firstVisibleExpiry = min(max(range.lowerBound + step, 0), environment.expirations.count - range.count)
     }
 
-    public func expiryStrip(width: Double) -> OptionExpiryStrip {
-        let range = visibleRange(width: width)
+    /// Every expiration formatted as a chip, so the strip can measure the equal width all chips need before paging (`A158`).
+    public func allExpiryChips() -> [OptionExpiryChip] {
         let phrases = phrases
-        let chips = environment.expirations[range].map { spec in
-            let isKnown = spec.expectedMove > 0
-            let hasEarnings = spec.spansEarnings || environment.earnings?.fallsBefore(spec.tradeDate) == true
-            let move = isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash
-            return OptionExpiryChip(
-                id: spec.id,
-                title: phrases.expiryDay(spec.tradeDate, daysLeft: spec.dte),
-                daysText: spec.dte == 0 ? t("options.expiry.today") : t("options.expiry.days", String(spec.dte)),
-                moveText: move,
-                kindText: t("options.expiry.\(spec.kind.rawValue)"),
-                hasEarnings: hasEarnings,
-                isSelected: spec.id == expiryId,
-                help: t(
-                    "options.expiry.help",
-                    phrases.longDay(spec.tradeDate),
-                    daysLeft(spec),
-                    isKnown ? "\u{00B1}$\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash,
-                    isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%" : KeelFormat.emDash,
-                    KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
-                ) + (isKnown && environment.expiriesOnThirtyDays.contains(spec.id) ? "\n" + t("options.help.thirtyDays") : ""),
-                earningsHelp: hasEarnings ? t("options.expiry.earnings") : nil
-            )
-        }
+        return environment.expirations.map { chip(for: $0, phrases: phrases) }
+    }
+
+    public func expiryStrip(width: Double, chipWidth: Double = Self.chipWidth) -> OptionExpiryStrip {
+        let range = visibleRange(width: width, chipWidth: chipWidth)
+        let phrases = phrases
+        let chips = environment.expirations[range].map { chip(for: $0, phrases: phrases) }
         return OptionExpiryStrip(
             chips: chips,
             canGoBack: range.lowerBound > 0,
             canGoOn: range.upperBound < environment.expirations.count
+        )
+    }
+
+    private func chip(for spec: OptionExpirationSpec, phrases: TradingPhrases) -> OptionExpiryChip {
+        let isKnown = spec.expectedMove > 0
+        let hasEarnings = spec.spansEarnings || environment.earnings?.fallsBefore(spec.tradeDate) == true
+        let move = isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash
+        return OptionExpiryChip(
+            id: spec.id,
+            title: phrases.expiryDay(spec.tradeDate, daysLeft: spec.dte),
+            daysText: spec.dte == 0 ? t("options.expiry.today") : t("options.expiry.days", String(spec.dte)),
+            moveText: move,
+            kindText: t("options.expiry.\(spec.kind.rawValue)"),
+            hasEarnings: hasEarnings,
+            isSelected: spec.id == expiryId,
+            help: t(
+                "options.expiry.help",
+                phrases.longDay(spec.tradeDate),
+                daysLeft(spec),
+                isKnown ? "\u{00B1}$\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash,
+                isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%" : KeelFormat.emDash,
+                KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
+            ) + (isKnown && environment.expiriesOnThirtyDays.contains(spec.id) ? "\n" + t("options.help.thirtyDays") : ""),
+            earningsHelp: hasEarnings ? t("options.expiry.earnings") : nil
         )
     }
 

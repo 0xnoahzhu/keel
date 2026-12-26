@@ -644,8 +644,9 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     private func applyTexts(force: Bool = false) {
         let intervalWord = tile.interval.localizedLabel(using: localizer)
         let markWords = markTexts.map(\.0)
+        let lineWords = showsCandles ? content.context.lines.map(\.label).filter { !$0.isEmpty } : []
         let frozenWord = (tile.isFrozen && !showsCandles && hasFrozenInHead) ? frozenTag.text : ""
-        let key = "\(localizer.language.rawValue)|\(tile.symbol)|\(tile.name)|\(tile.lastText)|\(tile.changePercentText)|\(intervalWord)|\(tile.removeTooltip)|\(tile.isSelected)|\(markWords.joined(separator: ","))|\(frozenWord)"
+        let key = "\(localizer.language.rawValue)|\(tile.symbol)|\(tile.name)|\(tile.lastText)|\(tile.changePercentText)|\(intervalWord)|\(tile.removeTooltip)|\(tile.isSelected)|\(markWords.joined(separator: ","))|\(lineWords.joined(separator: ","))|\(frozenWord)"
         guard force || key != lastAppliedTextKey else { return }
         lastAppliedTextKey = key
         openButton.accessibilityTitle = localizer.string("chartsPage.openOnTradeTip")
@@ -655,7 +656,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         setAccessibilitySelected(tile.isSelected)
         setAccessibilityLabel(
             ([tile.symbol] + (tile.name.isEmpty ? [] : [tile.name]) + [tile.lastText, tile.changePercentText, intervalWord] + markWords
-                + (frozenWord.isEmpty ? [] : [frozenWord]))
+                + lineWords + (frozenWord.isEmpty ? [] : [frozenWord]))
                 .spokenList()
         )
     }

@@ -398,8 +398,12 @@ public struct EngineText: Sendable, Hashable {
                 .joined(separator: " \u{00B7} ")
         default:
             let isSound = fact.label == "Triggered" || fact.label.hasPrefix("Sound ") || fact.label.hasPrefix("Silent ")
-            value = translated(fact.value, from: Self.factValueKeys + (isSound ? ["notifications.fact.eventAt"] : []) + Self.missedClauseKeys)
-                ?? TradingPhrases(localizer: localizer, today: today).line(fact.value)
+            value = translated(
+                fact.value,
+                from: Self.factValueKeys
+                    + (isSound ? ["notifications.fact.soundAtPlain", "notifications.fact.eventAt", "notifications.fact.eventAtPlain"] : [])
+                    + Self.missedClauseKeys
+            ) ?? TradingPhrases(localizer: localizer, today: today).line(fact.value)
         }
         return NotificationFact(label: label, value: value)
     }

@@ -32,10 +32,11 @@ public struct KeelSegmentItem: Sendable, Hashable, Identifiable {
     }
 }
 
-/// Value-selection segmented control (`GLASS-KIT.md` §4.3 `seg`, `A152`).
+/// Value-selection segmented control (`GLASS-KIT.md` §4.3 `seg`, `A152`, `A158`).
 ///
 /// In both visual styles (`.content` and `.toolbarGlass`), the row is one capsule of glass (`glassBar`) and the chosen piece is
-/// the same neutral grey lens (`lens`, `KeelGlassLens`) as `KeelTabBar`, with ordinary ink and ordinary weight. While held or
+/// the same neutral grey lens (`lens`, `KeelGlassLens`) as `KeelTabBar`, with ordinary ink, weight `600` on the chosen piece,
+/// and weight `400` on the others (piece widths reserved at weight `600` so switching never shifts any piece). While held or
 /// dragged, the lens swells slightly and follows the pointer, settling on the nearest segment on release (or going home when
 /// released more than 32 pt above or below). Every piece is at least `1.5 * H - 2` wide, with `3 pt` lens inset at `H >= 24`
 /// and `2 pt` below `24`.
@@ -288,7 +289,13 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         visualStyle == .toolbarGlass ? bounds : controlSize.face(in: bounds)
     }
 
-    private var titleFont: NSFont { KeelTypography.systemFont(ofSize: titleSize ?? controlSize.fontSize) }
+    private var regularTitleFont: NSFont {
+        KeelTypography.systemFont(ofSize: titleSize ?? controlSize.fontSize, weight: .regular)
+    }
+
+    private var chosenTitleFont: NSFont {
+        KeelTypography.systemFont(ofSize: titleSize ?? controlSize.fontSize, weight: .semibold)
+    }
 
     private func neededWidths(forHeight height: CGFloat) -> [CGFloat] {
         let minPiece = KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: height)
@@ -297,11 +304,12 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         case .small: 9
         case .medium, .largeCapsule, .extraLargeCapsule: 12
         }
+        let measureFont = chosenTitleFont
         let widths = segments.map { segment -> CGFloat in
             if segment.title.isEmpty {
                 return minPiece
             }
-            let content = KeelTypography.measureSingleLine(segment.title, font: titleFont).width
+            let content = KeelTypography.measureSingleLine(segment.title, font: measureFont).width
             return max(minPiece, ceil(content) + padding * 2)
         }
         return fitsTitles ? widths : Array(repeating: widths.max() ?? 0, count: widths.count)
@@ -701,7 +709,8 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
                     let dx = min(2, max(0, segRect.width * 0.5 - 0.5))
                     let box = segRect.insetBy(dx: dx, dy: 0)
                     if !box.isNull, box.width > 0 {
-                        KeelTypography.drawSingleLine(seg.title, in: box, font: titleFont, color: fg, alignment: .center)
+                        let font = isSelected ? chosenTitleFont : regularTitleFont
+                        KeelTypography.drawSingleLine(seg.title, in: box, font: font, color: fg, alignment: .center)
                     }
                 }
             }
