@@ -196,6 +196,13 @@ struct UsingPortfolioTests {
     func menuOpensAtPointer(size: CGSize) async throws {
         try await AppUser.opensKeel(width: size.width, height: size.height) { user in
             for symbol in ["NVDA", "QQQ"] {
+                if size.height <= 600 && symbol == "QQQ" {
+                    // Under A165, selecting NVDA grows it to 66 pt in a 960 x 600 window, pushing QQQ below the fold.
+                    let table = user.portfolio.tableView.positionsTableView
+                    for _ in 0..<4 where !user.sees(.row("QQQ", in: PortfolioTableView.self)) {
+                        try await user.scroll(over: .view(table), down: 80)
+                    }
+                }
                 try await user.rightClick(.row(symbol, in: PortfolioTableView.self).part(0.2, 0.5))
                 try await user.expectsMenuAtPointer("\(symbol)")
                 await user.press(.escape)
@@ -425,7 +432,7 @@ struct UsingPortfolioTests {
         }
     }
 
-    @Test("P18: the buttons of a row have room behind its numbers, in every window and with added columns", arguments: [false, true], [true, false])
+    @Test("P18: the buttons of a row have room behind its numbers when wide, or on a second line when narrow (A165)", arguments: [false, true], [true, false])
     func roomForButtons(isLarge: Bool, showsScrollBars: Bool) async throws {
         try await AppUser.opensKeel(width: isLarge ? 1440 : 960, height: isLarge ? 900 : 600) { user in
             let page = user.portfolio, table = page.tableView.positionsTableView
@@ -435,17 +442,28 @@ struct UsingPortfolioTests {
                 }
             }
             if showsScrollBars { await user.showsScrollBarsAlways() }
-            try await user.hover(over: .row("AAPL", in: PortfolioTableView.self))
             let scroll = try #require(table.enclosingScrollView)
-            // AppKit gives the table the width of its columns whenever it lays its rows out.
             table.tile()
             let columns = table.tableColumns.indices.reduce(CGFloat(0)) { max($0, table.rect(ofColumn: $1).maxX) }
-            #expect(table.frame.width >= columns + PortfolioTableView.dockedActionsWidth)
-            #expect(isLarge == (table.frame.width > scroll.contentSize.width))
-            // At the end of the sideways scroll the last column is free of the buttons.
-            try await user.scroll(over: .row("AAPL", in: PortfolioTableView.self), right: 2_000)
-            #expect(await user.waits { scroll.contentView.bounds.maxX >= table.frame.width - 1 })
-            #expect(scroll.contentView.bounds.maxX - PortfolioTableView.dockedActionsWidth >= columns)
+            if isLarge {
+                try await user.hover(over: .row("AAPL", in: PortfolioTableView.self))
+                #expect(table.frame.width >= columns + PortfolioTableView.dockedActionsWidth)
+                #expect(table.frame.width > scroll.contentSize.width)
+                // At the end of the sideways scroll the last column is free of the buttons.
+                try await user.scroll(over: .row("AAPL", in: PortfolioTableView.self), right: 2_000)
+                #expect(await user.waits { scroll.contentView.bounds.maxX >= table.frame.width - 1 })
+                #expect(scroll.contentView.bounds.maxX - PortfolioTableView.dockedActionsWidth >= columns)
+            } else {
+                // Under A165 at 960 wide with sidebar, columns stay without regard to buttons and the chosen row puts buttons on line 2 (66 pt).
+                #expect(page.tableView.positionsActionsHaveOwnLine)
+                #expect(table.frame.width <= scroll.contentSize.width + 0.5)
+                try await user.click(.row("AAPL", in: PortfolioTableView.self))
+                let aaplRow = try #require(page.viewModel.positionsTab.rows.firstIndex { $0.underlyingSymbol == "AAPL" })
+                let shown = page.tableView.shownActionRects(ofRow: aaplRow)
+                #expect(abs(shown.row.height - 66) <= 0.5)
+                #expect(!shown.buttons.isEmpty)
+                #expect(shown.buttons.allSatisfy { $0.minY >= shown.row.minY + 36 && $0.maxX <= scroll.contentSize.width + 0.5 })
+            }
         }
     }
 
@@ -730,17 +748,26 @@ struct UsingPortfolioTests {
         }
     }
 
-    @Test("N48: the row of an option with a working order names the contract and the order in full", arguments: [1440.0, 960], [AppLanguageChoice.english, .simplifiedChinese])
+    @Test("N48: the row of an option with a working order stays 36 pt, names the contract in full, and puts the omitted order in tooltip and VoiceOver (A165)", arguments: [1440.0, 960], [AppLanguageChoice.english, .simplifiedChinese])
     func optionRowNamesOrder(width: Double, language: AppLanguageChoice) async throws {
         try await AppUser.opensKeel(width: width, settings: KeelSettings(language: language)) { user in
             let contract = try #require(user.store.effectivePositions.first { $0.contract.symbol == "TSLA" }?.contract)
             _ = try await user.store.placeOrder(BrokerOrderRequest(contract: contract, side: .buy, orderType: "LMT", quantity: 1, limitPrice: 5))
-            let table = user.portfolio.tableView.positionsTableView
-            #expect(await user.waits { user.drawnTexts(in: table).contains { $0.text.contains(" 5.00") } })
+            let tv = user.portfolio.tableView
+            let table = tv.positionsTableView
+            #expect(await user.waits { tv.portfolioViewModel.positionsTab.rows.contains { $0.symbolTitle.contains("TSLA") && $0.workingOrderChipText != nil } })
             try await user.scroll(over: .row("NVDA", in: PortfolioTableView.self), down: 400)
+            let tslaIdx = try #require(tv.portfolioViewModel.positionsTab.rows.firstIndex { $0.symbolTitle.contains("TSLA") })
+            #expect(abs(table.rect(ofRow: tslaIdx).height - 36) <= 0.5)
             let drawn = user.drawnTexts(in: table)
             #expect(drawn.contains { $0.text.contains("TSLA") && $0.text.contains("340") && !$0.isCutOff })
             #expect(drawn.filter(\.isCutOff).map(\.text).isEmpty)
+            let spoken = table.tableView(table, objectValueFor: table.tableColumns[0], row: tslaIdx) as? String ?? ""
+            #expect(spoken.contains("5.00") && spoken.contains("340"), "VoiceOver must name contract and order: \(spoken)")
+            let tslaRow = table.rect(ofRow: tslaIdx)
+            let winPt = table.convert(CGPoint(x: tslaRow.minX + 20, y: tslaRow.midY), to: nil)
+            try await user.hover(over: .at(winPt.x, user.window.frame.height - winPt.y))
+            #expect(table.toolTip?.contains("5.00") == true, "Tooltip must say omitted order: \(table.toolTip ?? "nil")")
         }
     }
 

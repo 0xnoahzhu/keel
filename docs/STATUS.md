@@ -46,11 +46,12 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **A weekend on a chart has its own dates:** the candles from Friday 8 PM to Sunday 9 PM read `Dec 26–27`, and Monday's date begins with the first candle after them. It holds on Trade, Charts, the order window, the previews and the lock screen. The trade date behind it stays Monday's, for candles, sums and orders (`A196`).
 - **What is sent is what the window shows:** a review of an exercise, a close, a combination or an order is complete at its first sight, and Confirm sends only the very review that was last drawn; when they differ it sends nothing and draws the new one. The same holds for questions such as the one before a cancel. The 0.6 seconds count only while the review can be seen (`A188`).
 - **The search goes to pages and settings too:** Command-K finds symbols, the four pages, the tabs of Portfolio, Notifications, Keyboard Shortcuts, the panes of Settings and every single setting, in both languages and without a connection. It only goes there and changes nothing; a setting found this way lights up in grey for a moment. Command-comma opens the pane that was open last (`A163`).
+- **Portfolio in a narrow window:** where the buttons of a row have no room beside its figures, the chosen row gets a second line for them, on all four tabs. No button covers a figure, the other rows keep their height, and a narrow window keeps more columns (`A165`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
 On a weekend these still say Monday's trade date alone: the date button under the chart, Filled, Activity, the dates above the preview of an alert, and Trading hours today.
 
-Being built: `A146`, `A165` (a mark of an order or an exercise must stay in sight in a wide window), `A171`, `A175` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours.
+Being built: `A146`, `A171`, `A175` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours.
 
 ## What waits for the owner
 

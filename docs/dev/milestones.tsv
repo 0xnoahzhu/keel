@@ -219,3 +219,4 @@ A188	fix(app): send only the review that the window shows, and show it as soon a
 A163	feat(app): let the search go to pages and settings	ui
 A186	feat(app): tell range from interval on Charts and in the order window	ui
 A196	fix(chart): name the weekend on the chart by its own days	ui
+A165	feat(app): give the chosen row of Portfolio a second line in a narrow window	ui
