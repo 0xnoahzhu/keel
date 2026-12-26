@@ -187,3 +187,12 @@ A147	fix(app): put the round close where the system has it, and give fields and 
 A148	fix(app): give the fields the pages draw themselves the same glass	ui
 A149	fix(app): let macOS place the buttons of every window	ui
 MEM1	perf(app): let Core Animation fill the plain grounds	ui
+A150	feat(app): draw every text in one size, and the figures of Portfolio and History in Menlo	ui
+A151	feat(app): drag the lower half of Trade, and point every arrow at the middle of its control	ui
+A152	fix(app): show the chosen one of several as a grey lens, and space the bar of the trading hours	ui
+A153	feat(app): bring the chosen sizes and Menlo into Trade, Charts and options	ui
+A154	feat(app): bring the chosen sizes and Menlo into the order window and alerts, and give alerts and questions one style	ui
+A155	feat(app): bring the chosen sizes and Menlo into the preview, Settings, sheets and the lock screen	ui
+A156	fix(app): let a candle end where the Gateway ends it, over the opening bell too	ui
+A157	feat(app): give range, interval, tools and extended hours of the chart a glass of their own	ui
+A158	fix(app): give the bell the shared choice, and leave no word cut or half translated	ui

@@ -50,6 +50,7 @@ Two folders hold documents.
 | Document | Content | Standing |
 |---|---|---|
 | `design/docs/LIQUID-GLASS-RULES.md` | What Apple recommends for a Mac app in Liquid Glass, rule by rule, with 97 sources and a verification log. Section 16 is "Do not do this". Section 18 lists what changed since macOS 26. | current |
+| `design/docs/TEXT-SIZES.md` | Every size of text, the heights of controls and rows that go with it, and the widths that grew, as the owner chose them on 2026-12-25. | current |
 | `design/docs/MACOS27-MEASURED.md` | Sizes, radii and colours measured from the real captures. | current |
 | `design/ref/macos27/` | The real captures of macOS 27 controls, with `INDEX.md`. They cannot be made again (no native code may be run). | record |
 

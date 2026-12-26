@@ -2329,6 +2329,33 @@ The same glass behind the fields that do not use the shared controls: quantity a
 
 Main window, chart windows, Settings, About Keel and Keyboard Shortcuts get an empty unified toolbar, so that macOS places the red, yellow and green button itself: 19 and 19 instead of 9 and 9. Clicks and drags in the upper 52 points, full screen, sizes and menus stay as they are; the pictures of the tests take place and size of the three dots from the same constant, and a test compares it with a real window.
 
+### A150, A153, A154 and A155 One Size of Text, Figures in Menlo (`ui`, after `A147` to `A149`)
+
+Built by agy (Gemini Neon) in four rooms. The owner chose the sizes in the prototype on 2026-12-25: as in Tape, the names of the pages two sizes larger. `design/docs/TEXT-SIZES.md` has every size, height and width. The choice "Text size" and the factor behind it are gone, so a size is said once and is what stands on the screen. Controls and rows grow with their text; what would have been cut gets room (side bar 296 points, preview 560, order window 1060 by 706) or gives way as a whole, never as half a word.
+
+- **A150** the sizes themselves, the frame of the window, Portfolio and History. **A153** Trade, Charts and options. **A154** the order window, the alerts and Keel's questions, all in one style. **A155** the preview, Settings, sheets and the lock screen.
+- **Tests:** for each page the sizes and the font of what is drawn, nothing cut from 960 points up in both languages, and that a price that comes in moves nothing.
+
+### A151 The Lower Half of Trade Is Dragged (`ui`, after `A147`)
+
+Its upper edge is a grip of 8 points: drag, double click for the usual height, arrow keys by 16 points, Home and End, VoiceOver; the height is kept for the next start. Every arrow of a popover points at the middle of the control that opened it.
+
+### A152 The Chosen One Is a Grey Lens (`ui`, after `A147`)
+
+In every row of choices the chosen piece is one neutral lens that glides, always wider than high; its words have weight 600, and the room for that is kept, so nothing moves. The bar of the trading hours gets even distances.
+
+### A156 A Candle Ends Where the Gateway Ends It (`ui`, after `A151`)
+
+With extended hours a candle of one hour runs from full hour to full hour over the opening bell; without them the first one is the half hour from 9:30. One rule serves the times under the pointer, the candles to come, the countdown, the shared crosshair and the live price. The starts of candles of two, three, four and eight hours have not been measured on a real Gateway.
+
+### A157 Four Groups in the Bar of the Chart (`ui`, after `A158`)
+
+Range, candles with More, tools, Extended Hours, each a glass of its own. Not in the version of 2026-12-25.
+
+### A158 What the Joined Sizes Left Over (`ui`, after `A153` to `A155`)
+
+Ten small places that only the joined version showed: the filters of the bell use the shared row of choices, a label of a line in the chart drops whole parts instead of ending in three dots, an expiry in Chinese keeps its days, a day of last year has its right weekday, no English word is left in a Chinese alert. A moving chart under the pointer plans its labels once for each frame instead of five times.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
