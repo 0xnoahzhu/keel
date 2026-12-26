@@ -1,6 +1,6 @@
 import AppKit
 
-/// Glass behind the side bar, a menu or a group of the toolbar (`GLASS-KIT-SPEC.md` `lg`, `MACOS27-MEASURED.md`).
+/// Glass behind an inspector, a menu or a group of the toolbar (`GLASS-KIT-SPEC.md` `lg`, `MACOS27-MEASURED.md`).
 ///
 /// In a window an `NSVisualEffectView` blurs the page and the tint of the design lies on it. Without a window
 /// (`OffscreenRenderer`), or when `reduceTransparency` / `increaseContrast` is active, a plain fill of the same tone stands there.
@@ -57,7 +57,7 @@ public final class KeelGlassSurfaceView: NSView, KeelThemeable {
     private var isFlat: Bool {
         switch kind {
         case .capsule, .floatingPanel, .chip, .tintedPrimary, .tintedRise, .tintedFall: true
-        case .sidebarPane, .inspectorPane, .menu, .popover, .alert: false
+        case .inspectorPane, .menu, .popover, .alert: false
         }
     }
 

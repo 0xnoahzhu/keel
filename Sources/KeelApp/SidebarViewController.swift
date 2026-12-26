@@ -166,8 +166,7 @@ struct SidebarDestinationItem: Sendable, Hashable {
 }
 
 @MainActor
-private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
-    let glassSurface: KeelGlassSurfaceView
+private final class SidebarContainerView: KeelGroundView, KeelThemeable {
     let listPaneView: ListPaneView
 
     var destinations: [SidebarDestinationItem] = [] {
@@ -187,13 +186,14 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
 
     var theme: KeelTheme {
         didSet {
-            glassSurface.theme = theme
             navBottomDivider.theme = theme
             trailingEdgeDivider.theme = theme
             for btn in rowButtons { btn.theme = theme }
             needsDisplay = true
         }
     }
+
+    override var ground: NSColor { theme.sidebarBackground }
 
     var onSelectPage: ((WorkspacePageId) -> Void)?
 
@@ -204,16 +204,11 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
     init(listPaneView: ListPaneView, theme: KeelTheme) {
         self.listPaneView = listPaneView
         self.theme = theme
-        self.glassSurface = KeelGlassSurfaceView(
-            kind: .sidebarPane,
-            cornerRadius: 0,
-            drawsRimAndBorder: false,
-            theme: theme
-        )
-        self.navBottomDivider = SidebarHairlineView(isTrailingEdge: false, theme: theme)
-        self.trailingEdgeDivider = SidebarHairlineView(isTrailingEdge: true, theme: theme)
+        self.navBottomDivider = SidebarHairlineView(theme: theme)
+        self.trailingEdgeDivider = SidebarHairlineView(theme: theme)
         super.init(frame: .zero)
-        addSubview(glassSurface)
+        wantsLayer = true
+        clipsToBounds = true
         addSubview(listPaneView)
         addSubview(navBottomDivider)
         addSubview(trailingEdgeDivider)
@@ -254,7 +249,6 @@ private final class SidebarContainerView: KeelFlippedView, KeelThemeable {
 
     override func layout() {
         super.layout()
-        glassSurface.frame = bounds
 
         var y = topClearanceHeight
         let rowW = max(0, bounds.width - 20)
@@ -285,10 +279,7 @@ private final class SidebarHairlineView: KeelFlippedView, KeelThemeable {
         didSet { needsDisplay = true }
     }
 
-    private let isTrailingEdge: Bool
-
-    init(isTrailingEdge: Bool, theme: KeelTheme) {
-        self.isTrailingEdge = isTrailingEdge
+    init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
     }
@@ -299,8 +290,7 @@ private final class SidebarHairlineView: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // With more contrast the pane has the ring of the glass at its edge, as a popover has.
-        (isTrailingEdge && theme.increaseContrast ? theme.glassBorderRing : theme.glassDivider).setFill()
+        theme.line.setFill()
         bounds.fill()
     }
 }
@@ -332,6 +322,11 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
         setAccessibilityRole(.button)
         setAccessibilityLabel(item.accessibilityLabel)
         toolTip = item.badgeToolTip
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self, clearHover, self.isHovered else { return }
+            self.isHovered = false
+            self.needsDisplay = true
+        }
     }
 
     @available(*, unavailable)
@@ -412,7 +407,7 @@ private final class SidebarNavRowButton: KeelFlippedView, KeelThemeable {
             item.title,
             in: titleRect,
             font: titleFont,
-            color: theme.glassInk,
+            color: theme.text,
             alignment: .left
         )
     }

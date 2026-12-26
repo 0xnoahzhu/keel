@@ -78,9 +78,11 @@ public final class SettingsWindowController: NSWindowController {
             let firstConnection: FirstConnection?
         }
         var lastStoreKey: SettingsStoreKey?
-        observerToken = store.addObserver(isVisible: { [weak store] in
+        observerToken = store.addObserver(isVisible: { [weak store, weak card] in
             guard let store else { return false }
-            return !store.isLocked && store.auxiliaryWindow("settings") != nil
+            let visible = !store.isLocked && store.auxiliaryWindow("settings") != nil
+            if !visible { card?.clearSidebarHover() }
+            return visible
         }, restsWithMainWindow: false) { [weak self] in
             guard let self else { return }
             let s = self.store
@@ -215,6 +217,7 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
 
         sidebarView.onClose = { [weak self] in
             guard let self else { return }
+            self.sidebarView.clearHover()
             self.onUserActivity?()
             self.viewModel.closeSearch()
             self.viewModel.cancelPINChange()
@@ -591,6 +594,10 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
         popUpMenuOverlay = menu
     }
 
+    func clearSidebarHover() {
+        sidebarView.clearHover()
+    }
+
     /// The menu of a pop-up button closes; true when one was open.
     @discardableResult
     func dismissPopUpMenu() -> Bool {
@@ -677,13 +684,8 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
         theme.sidebarBackground.setFill()
         sideRect.fill()
 
-        let dividerX = sidebarW - 0.5
-        let div = NSBezierPath()
-        div.lineWidth = 1.0
-        div.move(to: CGPoint(x: dividerX, y: 0))
-        div.line(to: CGPoint(x: dividerX, y: rect.height))
-        theme.line.setStroke()
-        div.stroke()
+        theme.line.setFill()
+        CGRect(x: sidebarW - 0.5, y: 0, width: 0.5, height: rect.height).fill()
 
         let mainX: CGFloat = sidebarW
         let mainW = max(0, rect.width - sidebarW)
@@ -710,7 +712,12 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
 private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
     var isInOwnWindow = false { didSet { needsDisplay = true } }
     var panes: [SettingsPaneRow] = [] {
-        didSet { needsDisplay = true }
+        didSet {
+            if let idx = hoveredPaneIndex, !panes.indices.contains(idx) {
+                hoveredPaneIndex = nil
+            }
+            needsDisplay = true
+        }
     }
 
     var theme: KeelTheme {
@@ -720,11 +727,86 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
     var onClose: (() -> Void)?
     var onSelectPane: ((SettingsPane) -> Void)?
 
+    private var hoveredPaneIndex: Int?
+    private var trackingAreaRef: NSTrackingArea?
+    private var closeObserver: (any NSObjectProtocol)?
+
     init(theme: KeelTheme) {
         self.theme = theme
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard clearHover else { return }
+            self?.clearHover()
+        }
+    }
+
+    isolated deinit {
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+    }
+
+    func clearHover() {
+        guard hoveredPaneIndex != nil else { return }
+        hoveredPaneIndex = nil
+        needsDisplay = true
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let closeObserver {
+            NotificationCenter.default.removeObserver(closeObserver)
+            self.closeObserver = nil
+        }
+        if newWindow == nil { clearHover() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            closeObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: window,
+                queue: nil
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.clearHover() }
+            }
+        } else {
+            clearHover()
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    private func updateHover(for event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let next = panes.indices.first(where: { rowRect(at: $0).contains(pt) })
+        guard next != hoveredPaneIndex else { return }
+        hoveredPaneIndex = next
+        needsDisplay = true
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        updateHover(for: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateHover(for: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        clearHover()
     }
 
     /// The panes are drawn; VoiceOver gets one element for each.
@@ -775,6 +857,8 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
             let rRect = rowRect(at: idx)
             if pane.isSelected {
                 KeelDrawing.fillRoundedRect(rRect, radius: 7.5, color: theme.selectedRowOverlay)
+            } else if hoveredPaneIndex == idx {
+                KeelDrawing.fillRoundedRect(rRect, radius: 7.5, color: theme.hoverOverlay)
             }
 
             let iconBox = CGRect(x: rRect.minX + 9, y: rRect.midY - 10, width: 20, height: 20)

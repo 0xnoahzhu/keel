@@ -209,7 +209,7 @@ struct OneSizeAndMenloTests {
             var sideRGB: (CGFloat, CGFloat, CGFloat)?
             var bgRGB: (CGFloat, CGFloat, CGFloat)?
             hcAqua.performAsCurrentDrawingAppearance {
-                if let sc = hcLight.glassFill(for: .sidebarPane, isOffscreen: true).usingColorSpace(.sRGB) {
+                if let sc = hcLight.sidebarBackground.usingColorSpace(.sRGB) {
                     sideRGB = (sc.redComponent, sc.greenComponent, sc.blueComponent)
                 }
                 if let bc = hcLight.background.usingColorSpace(.sRGB) {

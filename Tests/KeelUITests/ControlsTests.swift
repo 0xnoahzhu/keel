@@ -118,7 +118,7 @@ struct ControlsTests {
         #expect(a11y.tickFlashDuration == 0)
         #expect(a11y.popoverAnimationDuration == 0)
 
-        for kind in [KeelGlassKind.sidebarPane, .inspectorPane, .menu, .popover, .alert] {
+        for kind in [KeelGlassKind.inspectorPane, .menu, .popover, .alert] {
             for name in [NSAppearance.Name.darkAqua, .aqua] {
                 #expect(resolveRGB(a11y.glassFill(for: kind, isOffscreen: false), appearanceName: name).a == 1.0, "\(kind)")
             }

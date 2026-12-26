@@ -1,4 +1,5 @@
 import AppKit
+import KeelCore
 import Testing
 @testable import KeelUI
 
@@ -56,12 +57,37 @@ struct GroundColorsTests {
         opaque.reduceTransparency = true
         #expect(try hex(theme.glassFill(for: .popover, isOffscreen: false), .darkAqua) == "3E3E45")
         #expect(try hex(theme.glassFill(for: .popover, isOffscreen: false), .aqua) == "F6F8F6")
-        #expect(try hex(theme.glassFill(for: .sidebarPane, isOffscreen: false), .darkAqua) == "1D1D24")
-        #expect(try hex(theme.glassFill(for: .sidebarPane, isOffscreen: false), .aqua) == "EBEEEB")
         #expect(try hex(opaque.glassFill(for: .menu, isOffscreen: false), .darkAqua) == "2B2B33")
         #expect(try hex(opaque.glassFill(for: .menu, isOffscreen: false), .aqua) == "F6F8F6")
-        #expect(try hex(opaque.glassFill(for: .sidebarPane, isOffscreen: false), .darkAqua) == "1D1D24")
-        #expect(try hex(opaque.glassFill(for: .sidebarPane, isOffscreen: false), .aqua) == "EAEDEA")
+    }
+
+    @Test("Both side bars share one opaque colour across dark, light, high contrast, Reduce Transparency, active/inactive, and every glass level")
+    func oneSidebarColor() throws {
+        #expect(!KeelGlassKind.allCases.map(\.rawValue).contains("sidebarPane"), ".sidebarPane must leave KeelGlassKind")
+        for level in LiquidGlassLevel.allCases {
+            for inactive in [false, true] {
+                for rt in [false, true] {
+                    let t = KeelTheme(glassLevel: level, reduceTransparency: rt, isWindowInactive: inactive)
+                    #expect(try hex(t.sidebarBackground, .darkAqua) == "101015", "\(level) inactive=\(inactive) rt=\(rt) dark")
+                    #expect(try hex(t.sidebarBackground, .aqua) == "EAEDEA", "\(level) inactive=\(inactive) rt=\(rt) light")
+                    for name in [NSAppearance.Name.darkAqua, .aqua] {
+                        let appearance = try #require(NSAppearance(named: name))
+                        var alpha: CGFloat = 0
+                        appearance.performAsCurrentDrawingAppearance {
+                            alpha = t.sidebarBackground.usingColorSpace(.sRGB)?.alphaComponent ?? 0
+                        }
+                        #expect(alpha == 1.0, "sidebarBackground must be opaque")
+                    }
+                }
+            }
+        }
+        let hc = KeelTheme(increaseContrast: true)
+        #expect(try hex(hc.sidebarBackground, .darkAqua) == "0E0E10", "high contrast dark")
+        #expect(try hex(hc.sidebarBackground, .aqua) == "F4F6F4", "high contrast light")
+        #expect(try hex(hc.sidebarBackground, .accessibilityHighContrastDarkAqua) == "0E0E10", "high contrast dark appearance")
+        #expect(try hex(hc.sidebarBackground, .accessibilityHighContrastAqua) == "F4F6F4", "high contrast light appearance")
+        #expect(try contrast(hc.line, hc.sidebarBackground, .darkAqua) >= 3.0, "high contrast dark line")
+        #expect(try contrast(hc.line, hc.sidebarBackground, .aqua) >= 3.0, "high contrast light line")
     }
 
     @Test("Text, accent, green, red and muted keep their contrast on the ground")

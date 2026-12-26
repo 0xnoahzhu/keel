@@ -21,7 +21,6 @@ public enum KeelGlassKind: String, Sendable, Hashable, Codable, CaseIterable {
     case capsule
     case floatingPanel
     case chip
-    case sidebarPane
     case inspectorPane
     case menu
     case popover
@@ -116,11 +115,13 @@ public struct KeelTheme: Sendable, Hashable, Codable {
         )
     }
 
-    /// Sidebar opaque fallback / auxiliary settings sidebar (`--side`: `#101015` dark, `#EAEDEA` light).
+    /// Sidebar opaque background for the main window and Settings (`--side`: `#101015` dark, `#EAEDEA` light; `#0E0E10` / `#F4F6F4` in Increase Contrast).
     public var sidebarBackground: NSColor {
         dynamicColor(
             dark: srgb(0x10, 0x10, 0x15),
-            light: srgb(0xEA, 0xED, 0xEA)
+            light: srgb(0xEA, 0xED, 0xEA),
+            highContrastDark: srgb(0x0E, 0x0E, 0x10),
+            highContrastLight: srgb(0xF4, 0xF6, 0xF4)
         )
     }
 
@@ -658,8 +659,6 @@ public struct KeelTheme: Sendable, Hashable, Codable {
     /// System `NSVisualEffectView.Material` for live window glass when transparency is enabled.
     public func visualEffectMaterial(for kind: KeelGlassKind) -> NSVisualEffectView.Material {
         switch kind {
-        case .sidebarPane:
-            return .sidebar
         case .inspectorPane:
             return .headerView
         case .menu:
@@ -685,7 +684,7 @@ public struct KeelTheme: Sendable, Hashable, Codable {
             return isWindowInactive ? selectedRowUnfocused : riseFill
         case .tintedFall:
             return isWindowInactive ? selectedRowUnfocused : fallFill
-        case .sidebarPane, .inspectorPane:
+        case .inspectorPane:
             let opaque = isOffscreen || reduceTransparency || increaseContrast
             let alpha = opaque ? 1.0 : paneAlpha
             return dynamicColor(
