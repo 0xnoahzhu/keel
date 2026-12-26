@@ -1411,7 +1411,9 @@ struct UsingReplayOrderAndNarrowExpiriesA159Tests {
                 await broker.stepTick()
                 await user.store.flushBrokerEvents(cycles: 2)
                 user.clock.advance(by: .milliseconds(250))
-                for _ in 0..<20 where spySource.curveCalls == beforeCurve {
+                // A busy Mac may need more than a few turns until the bar has this quote.
+                let latest = ContinuousClock.now + .seconds(5)
+                while spySource.curveCalls == beforeCurve, ContinuousClock.now < latest {
                     await Task.yield()
                 }
                 bar.layoutSubtreeIfNeeded()

@@ -25,6 +25,16 @@ struct RehearsalAppTests {
         }
     }
 
+    /// What a person does who looks at the review: these runs have no window on a screen, so the review is told that it was drawn (`A188`),
+    /// and what has to be ticked is ticked, until Confirm can be pressed.
+    private func comesToConfirm(_ session: OrderReviewSession, sourceLocation: SourceLocation = #_sourceLocation) async {
+        await comes("Confirm", {
+            session.noteDrawn(version: session.contentVersion, isVisible: true)
+            for warning in session.review.warnings where warning.mustTick && !warning.isTicked { session.toggleWarning(warning.id) }
+            return session.review.footer.isConfirmEnabled
+        }, sourceLocation: sourceLocation)
+    }
+
     /// The delegate with the words of open.sh. The market is made as in the app, only that a run without a window has to be handed it.
     private func app(root: URL, words: [String: String]) -> AppDelegate {
         AppDelegate(
@@ -200,8 +210,11 @@ struct RehearsalAppTests {
             #expect(await store.openClosingReview(contractId: "stock:MSFT"))
             let session = try #require(store.openedReview())
             await comes("the preview") { session.review.arming.previewPhase == .ready }
-            for warning in session.review.warnings where warning.mustTick && !warning.isTicked { session.toggleWarning(warning.id) }
-            await comes("Confirm") { session.review.footer.isConfirmEnabled }
+            // Nobody has seen this review yet: it cannot be sent (`A188`).
+            #expect(!session.review.footer.isConfirmEnabled)
+            await session.confirm()
+            #expect(await gateway.messageCounts.filter(\.isChange).isEmpty)
+            await comesToConfirm(session)
             await session.confirm()
             await comes("sent") { told("notice.order.sent").count == 1 }
             let sent = try #require(told("notice.order.sent").first?.key)
@@ -245,8 +258,12 @@ struct RehearsalAppTests {
             await gateway.halt("MSFT", false)
             await comes("trading goes on") { !session.review.warnings.contains { $0.id == "halted" } }
 
-            for warning in session.review.warnings where warning.mustTick && !warning.isTicked { session.toggleWarning(warning.id) }
-            await comes("Confirm") { session.review.footer.isConfirmEnabled }
+            // Nobody has seen this review yet: it cannot be sent, and the stop stays (`A188`).
+            #expect(!session.review.footer.isConfirmEnabled)
+            await session.confirm()
+            #expect(await gateway.messageCounts.filter(\.isChange).map(\.name) == ["PlaceOrderRequest"], "Only the stop itself went out.")
+            #expect(store.liveOpenOrders.contains { $0.id == stop.id && $0.status.isWorking })
+            await comesToConfirm(session)
             // The cancel leaves, and its answer comes after Keel gave up.
             await gateway.interruptNext("CancelOrderRequest", .silence)
             let sending = Task { await session.confirm() }
@@ -259,7 +276,8 @@ struct RehearsalAppTests {
             await comes("at the bell") { store.notificationEntries.contains { $0.id.hasPrefix("ord-end-\(stop.id)-") && $0.item.title == "MSFT has no stop" } }
             await comes("on the page") { store.undoSnapshot.note(for: KeelStore.orderNotes)?.kind == .warning }
             session.askPreviewAgain()
-            await comes("a new preview") { session.review.arming.previewPhase == .ready && session.review.footer.isConfirmEnabled }
+            await comes("a new preview") { session.review.arming.previewPhase == .ready }
+            await comesToConfirm(session)
             #expect(!store.liveOpenOrders.contains { $0.contract.symbol == "MSFT" && $0.totalQuantity == 120 }, "Nothing was sent.")
             session.cancel()
         }
