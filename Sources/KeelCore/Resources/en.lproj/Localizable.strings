@@ -1868,7 +1868,7 @@
 "options.fact.expiresSoon" = "Expires in %@ days: time decay and gamma are steep.";
 "options.fact.notOffered" = "Not offered by IBKR for this contract";
 "options.fact.notComputed" = "IB has not computed this yet";
-"ticket.draft.kept" = "Draft kept. Resume it from the Draft row.";
+"ticket.draft.kept" = "Draft kept: %@";
 "ticket.draft.discarded" = "Discarded the %@ draft.";
 "ticket.draft.undoDiscard" = "Discard Draft";
 "ticket.draft.cleared" = "Cleared the %@ ticket.";
@@ -5720,3 +5720,6 @@
 /* A158 */
 "notifications.fact.soundAtPlain" = "{t} at {v}";
 "notifications.fact.eventAtPlain" = "{t} · {event}";
+
+/* A169 */
+"ticket.draft.keptText" = "Open its order window to continue";

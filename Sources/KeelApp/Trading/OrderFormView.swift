@@ -1566,8 +1566,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         // 4. Non-refusal warnings (e.g. W10 extended hours / large order / market notice)
         // While an order is changed they stand in its review.
         let nonRefusalNotices = ticket.isModifying ? [] : ticket.footer.notices.filter { !$0.isRefusal }
-        let keptText = localizer.string("ticket.draft.kept")
-        let shownNote = draftNote.flatMap { $0.text == keptText ? nil : $0 }
+        let shownNote = draftNote.flatMap { $0.isOutsideWindow ? nil : $0 }
         if nonRefusalNotices.isEmpty, shownNote == nil {
             y += Self.groupPadding - Self.gap
         } else {

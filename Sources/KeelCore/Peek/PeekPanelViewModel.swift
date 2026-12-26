@@ -2235,31 +2235,13 @@ extension KeelStore {
 
         case .buySymbol(let symbol, let optionContract):
             if let optionContract {
-                return openCustomPeekOrderDraft(
-                    contract: optionContract,
-                    rawSymbol: symbol,
-                    side: .buy,
-                    orderType: "LMT",
-                    quantity: 1,
-                    limitPrice: defaultOptionDraftLimit(for: optionContract, side: .buy),
-                    stopPrice: nil,
-                    tif: settings.defaultTimeInForce
-                )
+                return act.said(await openOrderTicket(for: optionContract, side: .buy))
             }
             return act.said(openOrderTicket(symbol: symbol, side: .buy))
 
         case .sellSymbol(let symbol, let optionContract):
             if let optionContract {
-                return openCustomPeekOrderDraft(
-                    contract: optionContract,
-                    rawSymbol: symbol,
-                    side: .sell,
-                    orderType: "LMT",
-                    quantity: 1,
-                    limitPrice: defaultOptionDraftLimit(for: optionContract, side: .sell),
-                    stopPrice: nil,
-                    tif: settings.defaultTimeInForce
-                )
+                return act.said(await openOrderTicket(for: optionContract, side: .sell))
             }
             return act.said(openOrderTicket(symbol: symbol, side: .sell))
 
@@ -2899,14 +2881,6 @@ extension KeelStore {
             previewOptionContract(market.knownContract(id: nextContract.id) ?? nextContract)
         }
         return true
-    }
-
-    private func defaultOptionDraftLimit(for contract: Contract, side: OrderSide) -> Double? {
-        guard let opt = contract.option,
-              let cell = market.chain(contract.symbol, expiry: opt.expiry).value?.chain.quote(of: contract) else {
-            return nil
-        }
-        return (side == .buy) ? cell.ask : cell.bid
     }
 
     private func openCustomPeekOrderDraft(

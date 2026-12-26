@@ -510,7 +510,7 @@ extension KeelStore {
 
     /// The note about a draft for the order window of its contract. The window of another one does not show it.
     public func draftNote(forContractId id: String) -> InlineNote? {
-        guard let note = undoSnapshot.note(for: Self.draftNotes), let owner = trading.draftNoteOwner,
+        guard let note = undoSnapshot.note(for: Self.draftNotes), !note.isOutsideWindow, let owner = trading.draftNoteOwner,
               owner.contractId == id, owner.text == note.text else { return nil }
         return note
     }
@@ -519,9 +519,21 @@ extension KeelStore {
     public func closeOrderWindow() async {
         let act = LoggedAct(log, "close-order-window"); defer { act.end() }
         guard !isReviewBeingSent else { act.no("isReviewBeingSent"); return }
-        let isKept = isActiveOrderDraftTouched && activeOrderDraft != nil
+        let keptName: String?
+        if let draft = activeOrderDraft, isActiveOrderDraftTouched, !isUnanswered(draft) {
+            keptName = tradingPhrases.contractLabel(draft.contract)
+        } else {
+            keptName = nil
+        }
         closeOrderWindowParkingDraft()
-        if isKept { await postTradingNote(localizer.string("ticket.draft.kept"), in: Self.draftNotes) }
+        if let keptName {
+            await postTradingNote(
+                localizer.format("ticket.draft.kept", keptName),
+                detail: localizer.string("ticket.draft.keptText"),
+                in: Self.draftNotes,
+                isOutsideWindow: true
+            )
+        }
     }
 
     /// Discard Change in the order window: the order goes on as it is, and the window closes.
@@ -595,9 +607,16 @@ extension KeelStore {
         parkOrderDraft(nil, key: contractId)
     }
 
-    func postTradingNote(_ text: String?, in area: UndoArea, kind: InlineNoteKind = .info, atBell: InlineNoteAtBell = .quietly) async {
+    func postTradingNote(
+        _ text: String?,
+        detail: String? = nil,
+        in area: UndoArea,
+        kind: InlineNoteKind = .info,
+        atBell: InlineNoteAtBell = .quietly,
+        isOutsideWindow: Bool = false
+    ) async {
         guard let text else { return }
-        await undoStack.postNote(in: area, text: text, kind: kind, atBell: atBell)
+        await undoStack.postNote(in: area, text: text, detail: detail, kind: kind, atBell: atBell, isOutsideWindow: isOutsideWindow)
         await refreshTradingNotes()
     }
 }

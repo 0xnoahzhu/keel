@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import KeelCore
 import KeelDomain
 import KeelUI
@@ -206,10 +207,12 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
     // MARK: - Words and Widths
 
     private var titleFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .semibold, tabularDigits: true) }
+    private var compactTitleFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true) }
     private var textFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: true) }
     private func wholeFont(twoLines: Bool) -> NSFont {
         KeelTypography.systemFont(ofSize: 12, weight: twoLines ? .medium : .semibold, tabularDigits: true)
     }
+    private var compactTwoLineFont: NSFont { KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false) }
 
     private func buttonRoom(for notice: Notice) -> CGFloat {
         guard notice.act != nil else { return 6 }
@@ -659,6 +662,9 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         KeelDrawing.fillRoundedRect(rect, radius: radius, color: glow)
     }
 
+    /// The layout of the words that stand there: a capsule that slides draws them in every frame.
+    private var twoLineChoice: TwoLineChoice?
+
     private func drawStageContent(in rect: CGRect) {
         guard let notice, currentClipWidth > 0.5, let context = NSGraphicsContext.current else { return }
         context.saveGraphicsState()
@@ -685,37 +691,204 @@ final class NoticeCapsuleView: KeelFlippedView, KeelThemeable {
         let headColor = headInk()
         let subColor = secondaryInk()
         let twoLines = usesTwoLines(for: notice, inTextWidth: textWidth)
+        let fitsCompactHead = !notice.text.isEmpty && twoLines
+            && KeelTypography.measureSingleLine(notice.title, font: compactTitleFont).width + 2 <= textWidth
         func line(_ y: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: Self.textStart, y: y, width: textWidth, height: height) }
         let middle = rect.height / 2
 
-        if !notice.text.isEmpty, !twoLines {
-            KeelTypography.drawSingleLine(notice.title, in: line(middle - 14.5, 15), font: titleFont, color: headColor)
+        if !notice.text.isEmpty, (!twoLines || fitsCompactHead) {
+            let headFont = twoLines ? compactTitleFont : titleFont
+            KeelTypography.drawSingleLine(notice.title, in: line(middle - 14.5, 15), font: headFont, color: headColor)
             let isTooLong = !notice.shorter.isEmpty && KeelTypography.measureSingleLine(notice.text, font: textFont).width > textWidth
             KeelTypography.drawSingleLine(isTooLong ? notice.shorter : notice.text, in: line(middle + 0.5, 14), font: textFont, color: subColor)
         } else if twoLines {
             let style = NSMutableParagraphStyle()
             (style.minimumLineHeight, style.maximumLineHeight) = (14, 14)
             let text = KeelTypography.withoutHidden(notice.spoken)
-            let place = line(middle - 14, 28)
-            let looks: [NSAttributedString.Key: Any] = [
-                .font: wholeFont(twoLines: true),
-                .foregroundColor: headColor,
-                .paragraphStyle: style
+            let normalPlace = line(middle - 14, 28)
+            func attributes(font: NSFont) -> [NSAttributedString.Key: Any] {
+                [.font: font, .foregroundColor: headColor, .paragraphStyle: style]
+            }
+            var candidates: [(place: CGRect, font: NSFont)] = [
+                (normalPlace, wholeFont(twoLines: true)),
+                (normalPlace, compactTwoLineFont)
             ]
+            if notice.act == nil {
+                // Use the inner air beside the icon and bell glyph before allowing a long option name to clip or tear.
+                let wider = CGRect(x: Self.textStart - 3, y: normalPlace.minY, width: normalPlace.width + 7, height: normalPlace.height)
+                candidates.append((wider, compactTwoLineFont))
+            }
+            let key = TwoLineKey(text: text, places: candidates.map(\.place), fonts: candidates.map(\.font))
+            let kept = twoLineChoice.flatMap { $0.key == key ? $0 : nil }
+            let choice = kept ?? Self.chooseTwoLineLayout(for: key, style: style)
+            twoLineChoice = choice
+            let chosen = (place: candidates[choice.index].place, looks: attributes(font: candidates[choice.index].font), layout: choice.layout)
             DrawnTextRecorder.note(DrawnText(
                 text: text,
-                availableSize: place.size,
-                neededSize: (text as NSString).boundingRect(
-                    with: CGSize(width: textWidth, height: 400),
-                    options: .usesLineFragmentOrigin,
-                    attributes: looks
-                ).size,
-                isWrapped: true
+                availableSize: chosen.place.size,
+                neededSize: chosen.layout.needed,
+                isWrapped: true,
+                lines: chosen.layout.lines
             ))
-            (text as NSString).draw(with: place, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: looks)
+            (chosen.layout.rendered as NSString).draw(
+                with: chosen.place,
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                attributes: chosen.looks
+            )
         } else {
             KeelTypography.drawSingleLine(notice.title, in: line(middle - 7.5, 15), font: wholeFont(twoLines: false), color: headColor)
         }
+    }
+
+    private static let trailingPunctuation: Set<Character> = [
+        ".", ",", ":", ";", "!", "?", ")", "]",
+        "\u{FF0C}", "\u{3002}", "\u{FF1A}", "\u{FF1B}", "\u{FF01}", "\u{FF1F}", "\u{FF09}"
+    ]
+
+    private struct TwoLineLayout {
+        let rendered: String
+        let lines: [String]
+        let needed: CGSize
+        let toreWord: Bool
+        let fitsTwoLines: Bool
+    }
+
+    /// What the choice of a layout hangs on; the ink does not count.
+    private struct TwoLineKey: Equatable {
+        let text: String
+        let places: [CGRect]
+        let fonts: [NSFont]
+    }
+
+    private struct TwoLineChoice {
+        let key: TwoLineKey
+        let index: Int
+        let layout: TwoLineLayout
+    }
+
+    /// The first place and font that hold the text whole; else the first that holds it; else the last.
+    private static func chooseTwoLineLayout(for key: TwoLineKey, style: NSParagraphStyle) -> TwoLineChoice {
+        var holding: TwoLineChoice?
+        var last: TwoLineChoice?
+        for (index, place) in key.places.enumerated() {
+            let layout = evaluateTwoLineLayout(
+                text: key.text,
+                attributes: [.font: key.fonts[index], .paragraphStyle: style],
+                width: place.width,
+                maxHeight: place.height
+            )
+            let choice = TwoLineChoice(key: key, index: index, layout: layout)
+            if layout.fitsTwoLines, !layout.toreWord { return choice }
+            if layout.fitsTwoLines, holding == nil { holding = choice }
+            last = choice
+        }
+        return holding ?? last ?? TwoLineChoice(
+            key: key,
+            index: 0,
+            layout: TwoLineLayout(rendered: key.text, lines: [key.text], needed: .zero, toreWord: false, fitsTwoLines: false)
+        )
+    }
+
+    /// Indivisible spans that must not be torn across lines: Chinese option rights (put/call), Chinese dates, numbers, and ASCII symbols/words.
+    private static func indivisibleRanges(in text: String) -> [Range<String.Index>] {
+        let pattern = #/\d{4}\u{5E74}\d{1,2}\u{6708}\d{1,2}\u{65E5}|\d{1,2}\u{6708}\d{1,2}\u{65E5}|\u{770B}[\u{8DCC}\u{6DA8}]|[A-Za-z0-9]+(?:[.,:'][A-Za-z0-9]+)*/#
+        return text.matches(of: pattern).map(\.range)
+    }
+
+    /// Evaluates how `text` breaks into at most two lines in `width`, ending the first line before any indivisible token
+    /// that would be torn whenever the second line still holds the entire rest whole; else keeps CoreText's break.
+    private static func evaluateTwoLineLayout(
+        text: String,
+        attributes: [NSAttributedString.Key: Any],
+        width: CGFloat,
+        maxHeight: CGFloat
+    ) -> TwoLineLayout {
+        func measure(_ s: String) -> (lines: [String], needed: CGSize) {
+            let lines = laidOutLines(of: s, attributes: attributes, width: width)
+            let size = (s as NSString).boundingRect(
+                with: CGSize(width: width, height: 400),
+                options: .usesLineFragmentOrigin,
+                attributes: attributes
+            ).size
+            return (lines, size)
+        }
+
+        let attr = NSAttributedString(string: text, attributes: attributes)
+        let setter = CTTypesetterCreateWithAttributedString(attr)
+        let ns = text as NSString
+        let naturalUTF16 = CTTypesetterSuggestLineBreak(setter, 0, Double(width))
+        guard naturalUTF16 > 0, naturalUTF16 < ns.length,
+              let naturalIndex = Range(NSRange(location: 0, length: naturalUTF16), in: text)?.upperBound else {
+            let m = measure(text)
+            return TwoLineLayout(
+                rendered: text,
+                lines: m.lines,
+                needed: m.needed,
+                toreWord: false,
+                fitsTwoLines: m.lines.count <= 2 && m.needed.height <= maxHeight + 0.5
+            )
+        }
+
+        let ranges = indivisibleRanges(in: text)
+        func tornRange(at idx: String.Index) -> Range<String.Index>? {
+            ranges.first { $0.lowerBound < idx && idx < $0.upperBound }
+        }
+
+        var adjusted = naturalIndex
+        while adjusted > text.startIndex {
+            if let torn = tornRange(at: adjusted) {
+                adjusted = torn.lowerBound
+                continue
+            }
+            if adjusted < text.endIndex, trailingPunctuation.contains(text[adjusted]) {
+                adjusted = text.index(before: adjusted)
+                continue
+            }
+            break
+        }
+
+        if adjusted != naturalIndex, adjusted > text.startIndex {
+            let first = text[..<adjusted].trimmingCharacters(in: .whitespaces)
+            let second = text[adjusted...].trimmingCharacters(in: .whitespaces)
+            if !first.isEmpty, !second.isEmpty {
+                let candidate = "\(first)\n\(second)"
+                let m = measure(candidate)
+                if m.lines.count <= 2 && m.needed.height <= maxHeight + 0.5 {
+                    return TwoLineLayout(
+                        rendered: candidate,
+                        lines: m.lines,
+                        needed: m.needed,
+                        toreWord: false,
+                        fitsTwoLines: true
+                    )
+                }
+            }
+        }
+
+        let m = measure(text)
+        return TwoLineLayout(
+            rendered: text,
+            lines: m.lines,
+            needed: m.needed,
+            toreWord: tornRange(at: naturalIndex) != nil,
+            fitsTwoLines: m.lines.count <= 2 && m.needed.height <= maxHeight + 0.5
+        )
+    }
+
+    /// Extracts the exact lines CoreText lays out for `string` with `attributes` inside `width`.
+    static func laidOutLines(of string: String, attributes: [NSAttributedString.Key: Any], width: CGFloat) -> [String] {
+        guard !string.isEmpty, width > 0 else { return [] }
+        let attr = NSAttributedString(string: string, attributes: attributes)
+        let framesetter = CTFramesetterCreateWithAttributedString(attr)
+        let path = CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 400), transform: nil)
+        let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: attr.length), path, nil)
+        let ctLines = CTFrameGetLines(frame) as? [CTLine] ?? []
+        let ns = string as NSString
+        return ctLines.map { line in
+            let range = CTLineGetStringRange(line)
+            return ns.substring(with: NSRange(location: range.location, length: range.length))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty }
     }
 
     // MARK: - Tone Colours (Glass & Plain)

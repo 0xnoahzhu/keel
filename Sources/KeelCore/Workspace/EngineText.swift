@@ -770,10 +770,13 @@ extension KeelStore {
         return InlineNote(
             area: note.area,
             text: area == .columns ? engineText.columnNote(note.text) : engineText.note(note.text),
+            detail: note.detail.map { engineText.note($0) },
             kind: note.kind,
             undoEntryId: note.undoEntryId,
             undoLabel: note.undoLabel.map(explained),
-            origin: note.origin
+            origin: note.origin,
+            atBell: note.atBell,
+            isOutsideWindow: note.isOutsideWindow
         )
     }
 

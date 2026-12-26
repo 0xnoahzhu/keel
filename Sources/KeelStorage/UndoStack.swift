@@ -70,28 +70,49 @@ public enum InlineNoteAtBell: String, Sendable, Hashable, Codable {
 public struct InlineNote: Sendable, Hashable, Codable, Identifiable {
     public let area: UndoArea
     public let text: String
+    /// Optional quieter second line when the note goes out of the bell (`A169`).
+    public let detail: String?
     public let kind: InlineNoteKind
     public let undoEntryId: Int?
     public let undoLabel: String?
     public let origin: InlineNoteOrigin
     public let atBell: InlineNoteAtBell
+    /// True when the note belongs outside a sheet (e.g. a kept draft on window close) and must not be repeated inside it (`A169`).
+    public let isOutsideWindow: Bool
 
     public init(
         area: UndoArea,
         text: String,
+        detail: String? = nil,
         kind: InlineNoteKind = .info,
         undoEntryId: Int? = nil,
         undoLabel: String? = nil,
         origin: InlineNoteOrigin = .page,
-        atBell: InlineNoteAtBell = .quietly
+        atBell: InlineNoteAtBell = .quietly,
+        isOutsideWindow: Bool = false
     ) {
         self.area = area
         self.text = text
+        self.detail = detail
         self.kind = kind
         self.undoEntryId = undoEntryId
         self.undoLabel = undoLabel
         self.origin = origin
         self.atBell = atBell
+        self.isOutsideWindow = isOutsideWindow
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        area = try c.decode(UndoArea.self, forKey: .area)
+        text = try c.decode(String.self, forKey: .text)
+        detail = try c.decodeIfPresent(String.self, forKey: .detail)
+        kind = try c.decode(InlineNoteKind.self, forKey: .kind)
+        undoEntryId = try c.decodeIfPresent(Int.self, forKey: .undoEntryId)
+        undoLabel = try c.decodeIfPresent(String.self, forKey: .undoLabel)
+        origin = try c.decode(InlineNoteOrigin.self, forKey: .origin)
+        atBell = try c.decode(InlineNoteAtBell.self, forKey: .atBell)
+        isOutsideWindow = try c.decodeIfPresent(Bool.self, forKey: .isOutsideWindow) ?? false
     }
 
     public var id: String { area.rawValue }
@@ -272,22 +293,27 @@ public actor UndoStack {
     public func postNote(
         in area: UndoArea,
         text: String,
+        detail: String? = nil,
         kind: InlineNoteKind = .info,
-        atBell: InlineNoteAtBell = .quietly
+        atBell: InlineNoteAtBell = .quietly,
+        isOutsideWindow: Bool = false
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             notesByArea.removeValue(forKey: area)
             return
         }
+        let cleanedDetail = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
         log.write(.view, "note", ["area": area.rawValue, "tone": kind.rawValue])
         let note = InlineNote(
             area: area,
             text: trimmed,
+            detail: cleanedDetail?.isEmpty == false ? cleanedDetail : nil,
             kind: kind,
             undoEntryId: nil,
             undoLabel: nil,
-            atBell: atBell
+            atBell: atBell,
+            isOutsideWindow: isOutsideWindow
         )
         notesByArea[area] = note
         news.append(note)

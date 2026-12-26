@@ -2362,6 +2362,10 @@ The − and + of the order window and the arrows of an alert's number go on step
 
 Before every further step the button now asks whether the left button is really down at that moment and whether a release already waits (`KeelPointer.isStillHeld`). Holding still goes on every 80 ms after 380 ms. `UsingHeldStepsA168Tests` keeps it; the finished app is tried with `stall` of the hidden hand.
 
+### A169 Where a Kept Draft Is (`ui`, after `A168`)
+
+Closing the order window told of a draft that "shows under Pending", which no page has. Now the message names the stock or the option and says that its order window goes on with it, and it comes only when the draft really was kept. `Add…` and `Reduce…` of a position and `Buy…` and `Sell…` of the preview opened a new order over the kept draft of an option; they turn its side and leave quantity and price. The capsule of the bell never tears the name of an option at the end of a line, and works the two lines out once for a text and a width, not for every frame of its way.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications

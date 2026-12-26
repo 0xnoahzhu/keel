@@ -4412,7 +4412,7 @@ extension KeelStore {
         openAlertWindow(order.contract.kind == .option ? .option(contractId: order.contract.id) : .symbol(order.contract.symbol))
     }
 
-    /// Opens the Order Window (`OrderDraft` sheet, never 1-click transmitting) pre-filled for any stock, ETF, or listed option `Contract` (`PLAN.md` A02).
+    /// Opens the Order Window (`OrderDraft` sheet, never 1-click transmitting) pre-filled for any stock, ETF, or listed option `Contract` (`PLAN.md` A02, A169).
     @discardableResult
     public func openPortfolioContractOrderTicket(
         contract: Contract,
@@ -4423,6 +4423,7 @@ extension KeelStore {
         let act = LoggedAct(log, "open-portfolio-contract-order-ticket",
             ["contract": contract, "side": side, "orderType": orderType, "quantity": quantity]
         ); defer { act.end() }
+        guard !isReviewBeingSent else { return act.no("!isReviewBeingSent") }
         guard contract.kind != .index else { return act.no("contract.kind != .index") }
         if contract.kind != .option {
             let menuType: OrderMenuEntryId = (orderType == "STP") ? .stop : .limit
@@ -4439,23 +4440,61 @@ extension KeelStore {
             return act.no()
         }
         registerT16Contract(contract)
-        let q = quote(for: contract)
-        let defaultPx = (side == .buy) ? (q?.ask ?? q?.last) : (q?.bid ?? q?.last)
-        let draft = OrderDraft(
-            contract: contract,
-            side: side,
-            orderType: orderType,
-            sizeMode: .shares,
-            quantity: max(1, quantity),
-            riskDollars: settings.riskPerTrade(in: shownAccount),
-            limitPrice: orderType == "LMT" ? defaultPx : nil,
-            stopPrice: orderType == "STP" ? defaultPx : nil,
-            tif: settings.defaultTimeInForce,
-            tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: contract, schedule: orderSchedule(of: contract)),
-            isTouched: true,
-            proposedPrices: [.limit, .stop]
-        )
-        activateT16OrderDraft(draft, removeParkedKey: contract.id)
+        if let existing = activeOrderDraft, existing.contract.id != contract.id {
+            closeOrderWindowParkingDraft()
+        }
+        let isSpecificOrder = orderType != "LMT" || quantity != 1
+        if !isSpecificOrder,
+           let kept = activeOrderDraft.flatMap({ $0.contract.id == contract.id ? $0 : nil }) ?? parkedOrderDraftsByKey[contract.id] {
+            var restored = kept
+            if restored.side != side {
+                if let environment = orderTicketEnvironment(for: contract) {
+                    var ticket = OrderTicketViewModel(draft: restored, environment: environment)
+                    ticket.chooseSide(side)
+                    restored = ticket.draft
+                } else {
+                    restored.side = side
+                    restored.isClosingPosition = false
+                }
+            }
+            showOrderWindow(restored, isUnderReview: false)
+            Task { [weak self] in await self?.loadFacts(for: contract) }
+            return true
+        }
+        let menuType: OrderMenuEntryId = (orderType == "STP") ? .stop : .limit
+        let draft: OrderDraft
+        if let environment = orderTicketEnvironment(for: contract) {
+            var fresh = OrderTicketViewModel.freshDraft(side: side, menuType: menuType, environment: environment)
+            fresh.tradingHours = OrderDraft.resolvedDefaultHours(
+                settings.defaultTradingHours, for: contract, schedule: orderSchedule(of: contract)
+            )
+            if isSpecificOrder {
+                fresh.sizeMode = .shares
+                fresh.quantity = max(1, quantity)
+                fresh.isTouched = true
+                fresh.proposedPrices = Set(ProposedPrice.allCases)
+            }
+            draft = fresh.onPriceSteps(rule: priceRule(of: contract))
+        } else {
+            let q = quote(for: contract)
+            let defaultPx = (side == .buy) ? (q?.ask ?? q?.last) : (q?.bid ?? q?.last)
+            draft = OrderDraft(
+                contract: contract,
+                side: side,
+                orderType: orderType,
+                sizeMode: .shares,
+                quantity: max(1, quantity),
+                riskDollars: settings.riskPerTrade(in: shownAccount),
+                limitPrice: orderType == "LMT" ? defaultPx : nil,
+                stopPrice: orderType == "STP" ? defaultPx : nil,
+                tif: settings.defaultTimeInForce,
+                tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: contract, schedule: orderSchedule(of: contract)),
+                isTouched: isSpecificOrder,
+                proposedPrices: [.limit, .stop]
+            ).onPriceSteps(rule: priceRule(of: contract))
+        }
+        showOrderWindow(draft, isUnderReview: false)
+        Task { [weak self] in await self?.loadFacts(for: contract) }
         return true
     }
 }

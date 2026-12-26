@@ -175,7 +175,12 @@ extension KeelStore {
         // What was typed into a strategy, and its templates.
         if note.kind == .info, note.area.rawValue.hasPrefix(Self.strategyNotes("").rawValue) { return }
         let words = engineText.note(note.text)
-        let (title, text) = headAndText(words)
+        let (title, text): (String, String)
+        if let detail = note.detail, !detail.isEmpty {
+            (title, text) = (Self.withoutStop(words), Self.withoutStop(engineText.note(detail)))
+        } else {
+            (title, text) = headAndText(words)
+        }
         let symbol = switch note.kind {
         case .error: "xmark.octagon"
         case .warning: "exclamationmark.triangle"
@@ -249,7 +254,7 @@ extension KeelStore {
 
     /// It is about the draft in the open order window.
     private func isInOrderWindow(_ note: InlineNote) -> Bool {
-        note.area == Self.draftNotes && overlays.sheet?.id == Self.orderWindowSheetId
+        note.area == Self.draftNotes && overlays.sheet?.id == Self.orderWindowSheetId && !note.isOutsideWindow
     }
 
     /// A word about what is done inside a sheet stands at the sheet's own foot and goes by itself as well.

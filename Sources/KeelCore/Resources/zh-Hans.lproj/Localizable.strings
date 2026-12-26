@@ -1868,7 +1868,7 @@
 "options.fact.expiresSoon" = "%@ 天后到期：时间损耗很快，Gamma 很高。";
 "options.fact.notOffered" = "IBKR 不为此合约提供";
 "options.fact.notComputed" = "IB 尚未计算此项";
-"ticket.draft.kept" = "草稿已保留。可从“草稿”行继续。";
+"ticket.draft.kept" = "草稿已保留：%@";
 "ticket.draft.discarded" = "已丢弃 %@ 草稿。";
 "ticket.draft.undoDiscard" = "丢弃草稿";
 "ticket.draft.cleared" = "已清空 %@ 下单窗口。";
@@ -5720,3 +5720,6 @@
 /* A158 */
 "notifications.fact.soundAtPlain" = "{t}，{v}";
 "notifications.fact.eventAtPlain" = "{t} · {event}";
+
+/* A169 */
+"ticket.draft.keptText" = "打开它的下单窗口即可继续";

@@ -11,13 +11,23 @@ public struct DrawnText: Sendable, Hashable {
     public let isWrapped: Bool
     /// Rectangle where the text was drawn, in the drawing view's coordinates.
     public let frame: CGRect
+    /// The lines as actually laid out and drawn (single-line calls record `[text]`; wrapped callers may record each drawn line).
+    public let lines: [String]
 
-    public init(text: String, availableSize: CGSize, neededSize: CGSize, isWrapped: Bool, frame: CGRect = .zero) {
+    public init(
+        text: String,
+        availableSize: CGSize,
+        neededSize: CGSize,
+        isWrapped: Bool,
+        frame: CGRect = .zero,
+        lines: [String]? = nil
+    ) {
         self.text = text
         self.availableSize = availableSize
         self.neededSize = neededSize
         self.isWrapped = isWrapped
         self.frame = frame
+        self.lines = lines ?? (isWrapped ? [] : [text])
     }
 
     /// True when the reader sees less than the whole text.

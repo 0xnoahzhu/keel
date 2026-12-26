@@ -2032,7 +2032,8 @@ struct OrderStoreTests {
             #expect(store.parkedOrderDraftsByKey.isEmpty)
             await store.closeOrderWindow()
             #expect(store.overlays.sheet == nil)
-            #expect(note(store, KeelStore.draftNotes)?.text == "Draft kept. Resume it from the Draft row.")
+            #expect(note(store, KeelStore.draftNotes)?.text == "Draft kept: NVDA")
+            #expect(note(store, KeelStore.draftNotes)?.detail == "Open its order window to continue")
         }
     }
 
