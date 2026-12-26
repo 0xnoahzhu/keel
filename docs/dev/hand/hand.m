@@ -540,6 +540,22 @@ static NSMenuItem *item(NSMenu *m, NSArray *path, NSUInteger i) {
     }
     return nil;
 }
+/// A press that lasts `hold` seconds while the main thread stands still for `block` seconds, from a twentieth of a second after the press on:
+/// the end of the press waits in the queue of events until Keel moves again, as it does for a person whose Keel hangs.
+static void stall(NSWindow *w, NSPoint p, double hold, double block) {
+    if (refuses(forbidden(w, &p))) return;
+    say(@"  presses %@", NSStringFromClass(under(w, p).class));
+    hover(w, p);
+    mouse(w, p, NSEventTypeLeftMouseDown, 1, 0);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ usleep((useconds_t)(block * 1e6)); });
+    NSInteger number = w.windowNumber;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(hold * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:p modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                                    windowNumber:number context:nil eventNumber:0 clickCount:1 pressure:0];
+        buttons = 0;
+        [NSApp postEvent:e atStart:NO];
+    });
+}
 static void press(NSMenuItem *it) {
     if (!it) {
         say(@"  no such item");
@@ -972,6 +988,9 @@ static void run(NSString *line) {
         for (NSTrackingArea *z in hovered)
             if (z.owner) [who addObject:NSStringFromClass([(id)z.owner class])];
         say(@"  told: %@", [who.allObjects componentsJoinedByString:@", "]);
+    } else if ([c isEqualToString:@"stall"] && a.count > 3) {
+        stall(w, toWindow(w, n(0), n(1)), n(2), n(3));
+        pause = MAX(n(2), n(3)) + 1.5;
     } else if ([c isEqualToString:@"sweep"]) {
         sweep(w, toWindow(w, n(0), n(1)), toWindow(w, n(2), n(3)), n(4));
         pause = n(4) * 1.5 + 1;
