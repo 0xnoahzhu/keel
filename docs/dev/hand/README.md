@@ -53,7 +53,7 @@ For the coordinator alone and for the trial of `docs/dev/HOOKUP.md`; the session
 | `camera NAME` | a photograph of every window, two pixels per point, drawn by Core Animation as on the screen: only here Liquid Glass can be seen (`shot` shows it black or as a plain field). It shows the content only: the red, yellow and green buttons of the system stand beside it, in the title bar. Glass is flat in a window that is not in front, so look at it also after `front` and after dragging a panel out |
 | `frame NAME` | the same with the title bar laid over the content where it really is, so with the three buttons; they are grey, because a hidden copy is never the app in front |
 | `lights` | what AppKit says of the three buttons of every window: place, size, hidden or not, alpha |
-| `stall X Y HOLD BLOCK` | a press that lasts HOLD seconds while the main thread stands still for BLOCK seconds, its end waiting in the queue: what a button does to a person whose Keel hangs |
+| `stall X Y HOLD BLOCK [FLAGS]` | a press that lasts HOLD seconds while the main thread stands still for BLOCK seconds, its end waiting in the queue: what a button does to a person whose Keel hangs |
 | `click X Y [cmd\|shift\|alt\|ctrl]`, `dbl X Y`, `right X Y`, `hover X Y` | the mouse, in points from the top left corner of the window; the class of the view that is hit is printed |
 | `drag X1 Y1 X2 Y2` | press, move, let go; with ` hold` at the end the button stays down until `drop X Y` |
 | `scroll X Y DX DY` | the wheel, in points |

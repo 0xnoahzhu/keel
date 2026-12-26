@@ -444,6 +444,22 @@ final class AppUser: ShortInReports {
         await holdMouse(at: point, modifiers)
     }
 
+    /// The left button as the hardware would know it: made events do not press the real one.
+    private static var hasButtonDown = false {
+        didSet { KeelPointer.isButtonDown = { hasButtonDown } }
+    }
+
+    /// The finger goes up while Keel stands still: the button is up, but the event of it has not come yet. `letGo` brings it.
+    func liftsFingerUnseen() { Self.hasButtonDown = false }
+
+    /// The same, and then a second press before Keel moves again: the button is down, and the release of the first press waits in the queue.
+    func queuesRelease() { NSApp.postEvent(mouseEvent(.leftMouseUp, at: pointer, clicks: 1), atStart: false) }
+
+    /// Takes the waiting release out of the queue again.
+    func dropsQueuedRelease() {
+        while NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .eventTracking, dequeue: true) != nil {}
+    }
+
     /// Releases the button of the mouse where the pointer is.
     func letGo() async {
         guard let button = held else {
@@ -451,6 +467,7 @@ final class AppUser: ShortInReports {
             return
         }
         held = nil
+        if !button.isRight { Self.hasButtonDown = false }
         let event = mouseEvent(button.isRight ? .rightMouseUp : .leftMouseUp, at: pointer, clicks: button.clicks, button.modifiers)
         if button.delivery.hasReturned {
             await EventDelivery().deliver(event, to: window)
@@ -536,6 +553,7 @@ final class AppUser: ShortInReports {
     private func holdMouse(at point: CGPoint, isRight: Bool = false, clicks: Int = 1, _ modifiers: NSEvent.ModifierFlags = []) async {
         let delivery = EventDelivery()
         held = HeldButton(delivery: delivery, isRight: isRight, clicks: clicks, modifiers: modifiers)
+        if !isRight { Self.hasButtonDown = true }
         let event = mouseEvent(isRight ? .rightMouseDown : .leftMouseDown, at: point, clicks: clicks, modifiers)
         // A hand is never quite still: the last small movement comes right before the press, and the app has no turn in between.
         await delivery.deliver(event, to: window) { self.tellTrackingAreas(hasMoved: true) }

@@ -2136,7 +2136,7 @@ final class OrderStepCapsuleView: KeelFlippedView, KeelThemeable, KeelAccessibil
         repeatTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(380))
             while !Task.isCancelled {
-                guard let self, self.isEnabled, self.pressedHalf == target else { return }
+                guard let self, self.isEnabled, self.pressedHalf == target, KeelPointer.isStillHeld else { return }
                 if self.hoveredHalf == target, !self.isHiddenOrHasHiddenAncestor, self.window != nil {
                     let isLarge = self.pressedShift || NSEvent.modifierFlags.contains(.shift)
                     self.onStep?(target.direction, isLarge)

@@ -9,6 +9,15 @@ public enum KeelPointer {
     /// Drops what is being dragged where it came from; true when something was. Esc asks this first, whoever has the keyboard.
     public static var cancelDrag: (() -> Bool)?
 
+    /// Whether the left button is down at this moment, whatever events Keel has seen of it. A test has no real button and answers for its own.
+    public static var isButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 == 1 }
+
+    /// A button that repeats asks this before every further step: the hand is still down, and no release waits in the queue of events.
+    /// While the main thread stands still a release only waits, and a repeat that trusts `mouseUp` alone steps once more after it (`PLAN.md` A168).
+    public static var isStillHeld: Bool {
+        isButtonDown() && NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .eventTracking, dequeue: false) == nil
+    }
+
     /// The window delivers a press of the mouse button through here.
     public static func deliverClick(_ event: NSEvent, in window: NSWindow, _ send: () -> Void) {
         let content = window.contentView

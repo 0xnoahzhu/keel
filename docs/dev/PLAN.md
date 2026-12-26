@@ -2356,6 +2356,12 @@ Range, candles with More, tools, Extended Hours, each a glass of its own. Not in
 
 Ten small places that only the joined version showed: the filters of the bell use the shared row of choices, a label of a line in the chart drops whole parts instead of ending in three dots, an expiry in Chinese keeps its days, a day of last year has its right weekday, no English word is left in a Chinese alert. A moving chart under the pointer plans its labels once for each frame instead of five times.
 
+### A168 One Step for a Short Press (`ui`, after `A143`)
+
+The − and + of the order window and the arrows of an alert's number go on stepping while they are held (`A143`). Found in the finished app: when the main thread stood still during a short press, the first further step sometimes came before the release that waited in the queue of events, and a quantity grew by two instead of one; with Shift that is a hundred shares too many. The review and the order carried the number that stood in the field.
+
+Before every further step the button now asks whether the left button is really down at that moment and whether a release already waits (`KeelPointer.isStillHeld`). Holding still goes on every 80 ms after 380 ms. `UsingHeldStepsA168Tests` keeps it; the finished app is tried with `stall` of the hidden hand.
+
 ## 3. Complete Feature, `r13`, and Mockup Mapping Table
 
 ### 3.1 `design/docs/FEATURE-SPEC.md` and Core Design Specifications
