@@ -189,6 +189,17 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     /// Single height constant shared by both the left tabs and the right range/picture capsule (`TEXT-SIZES.md` §3, `design/docs/LIQUID-GLASS-RULES.md`, section 0).
     public static let tabAndRangeBarHeight: CGFloat = KeelMetrics.controlHeightLarge
 
+    /// When `false` (Alert preview, `A164`), only the `52 pt` title bar is drawn and the body begins immediately below it.
+    public var showsHead: Bool = true {
+        didSet {
+            guard showsHead != oldValue else { return }
+            recomputeHitRects()
+            syncGlassControls(openChanged: true, tabsChanged: true, rangeChanged: true)
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
     public var titleBar: PeekTitleBarViewModel {
         didSet {
             guard titleBar != oldValue else { return }
@@ -271,6 +282,9 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     /// Most recently drawn answer figure point size and pill visibility (for layout verification tests).
     internal private(set) var lastDrawnAnswerSize: CGFloat = 30.0
     internal private(set) var lastDrawnAnswerShowsPill: Bool = false
+    /// Whether the most recently drawn title bar had to drop `· Kind` or truncate the title text (`A164`).
+    public private(set) var lastTitleBarIncludedKindLabel: Bool = true
+    public private(set) var isTitleBarTruncated: Bool = false
 
     private enum HoverPart: Equatable {
         case none
@@ -487,27 +501,29 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             parts.append(.button(loc.string("peek.bar.open"), rect: openButtonRect, help: tooltipForPart(.open)) { [weak self] in self?.onOpen?() })
         }
 
-        let top = Self.titleBarHeight
-        let quote = head.rightColumnMode == .none ? nil : head.quoteColumn
-        let leftWidth = quote == nil ? width : (width * 0.6).rounded()
-        parts += [
-            .text(
-                [head.eyebrowBold, head.eyebrowMuted].filter { !$0.isEmpty }.joined(separator: " "),
-                rect: CGRect(x: inset, y: top + 10, width: leftWidth, height: 16)
-            ),
-            .text(
-                PeekSpokenPart.joined([head.answerValue, head.answerWord].filter { !$0.isEmpty }.joined(separator: " "), head.pillText),
-                rect: CGRect(x: inset, y: top + 28, width: leftWidth, height: 36)
-            ),
-            .text(head.sentence, rect: dilutedCostPlace?.sentenceRect ?? CGRect(x: inset, y: top + 68, width: leftWidth, height: 18))
-        ]
-        if let place = dilutedCostPlace, let cost = head.dilutedCost {
-            parts.append(.button(cost.spoken, rect: place.buttonRect, help: dilutedCostHelp) { [weak self] in
-                self?.onShowSection?(PeekDetailsScrollView.dilutedCostSection)
-            })
-        }
-        if let quote {
-            parts += spokenQuote(quote, x: inset + leftWidth, width: width - leftWidth, top: top)
+        if showsHead {
+            let top = Self.titleBarHeight
+            let quote = head.rightColumnMode == .none ? nil : head.quoteColumn
+            let leftWidth = quote == nil ? width : (width * 0.6).rounded()
+            parts += [
+                .text(
+                    [head.eyebrowBold, head.eyebrowMuted].filter { !$0.isEmpty }.joined(separator: " "),
+                    rect: CGRect(x: inset, y: top + 10, width: leftWidth, height: 16)
+                ),
+                .text(
+                    PeekSpokenPart.joined([head.answerValue, head.answerWord].filter { !$0.isEmpty }.joined(separator: " "), head.pillText),
+                    rect: CGRect(x: inset, y: top + 28, width: leftWidth, height: 36)
+                ),
+                .text(head.sentence, rect: dilutedCostPlace?.sentenceRect ?? CGRect(x: inset, y: top + 68, width: leftWidth, height: 18))
+            ]
+            if let place = dilutedCostPlace, let cost = head.dilutedCost {
+                parts.append(.button(cost.spoken, rect: place.buttonRect, help: dilutedCostHelp) { [weak self] in
+                    self?.onShowSection?(PeekDetailsScrollView.dilutedCostSection)
+                })
+            }
+            if let quote {
+                parts += spokenQuote(quote, x: inset + leftWidth, width: width - leftWidth, top: top)
+            }
         }
 
         var children: [Any] = [closeButton] + parts.compactMap { $0.element(in: self) }
@@ -556,7 +572,9 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     }
 
     public var preferredHeight: CGFloat {
-        Self.titleBarHeight + Self.headHeight + (tabRow.isVisible ? Self.tabRowHeight : 0)
+        Self.titleBarHeight
+            + (showsHead ? Self.headHeight : 0)
+            + (showsHead && tabRow.isVisible ? Self.tabRowHeight : 0)
     }
 
     // MARK: - Geometry Computation
@@ -623,7 +641,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         tabHitRects.removeAll()
         rightSegmentHitRects.removeAll()
 
-        guard tabRow.isVisible else { return }
+        guard showsHead, tabRow.isVisible else { return }
         let rowTop = Self.titleBarHeight + Self.headHeight
         let air = Self.tabAndRangeAir
         let cellH = Self.tabAndRangeBarHeight - air * 2.0
@@ -863,6 +881,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         if point.y >= 0 && point.y <= Self.titleBarHeight {
             return .titleBar
         }
+        guard showsHead else { return .none }
         if sessionBadgeRect.width > 0 && sessionBadgeRect.contains(point) {
             return .sessionBadge
         }
@@ -888,7 +907,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
         case .open:
             return titleBar.openTooltip.isEmpty ? nil : "\(titleBar.openTooltip) (Return)"
         case .titleBar:
-            return titleBar.dragTooltip
+            return isTitleBarTruncated ? titleBar.title : titleBar.dragTooltip
         case .sessionBadge:
             return head.quoteColumn?.sessionTooltip
         case .dilutedCost:
@@ -1072,7 +1091,9 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
     override public func draw(_ dirtyRect: NSRect) {
         sessionBadgeRect = .zero
         drawTitleBar()
-        drawHead()
+        if showsHead {
+            drawHead()
+        }
     }
 
     private func drawTitleBar() {
@@ -1105,16 +1126,19 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
             titleMaxX = openButtonRect.minX - 10.0
         }
 
-        // 3. Title (`NVDA · Position`: 18 pt semibold `title2` + 13 pt muted kind label on baseline)
+        // 3. Title (`NVDA · Position`: 18 pt semibold `title2` + 13 pt muted kind label on baseline).
+        // When space is tight (`A164`), drop `· Kind` first before truncating the title and put the full title in the tooltip.
         let titleStartX = glyphRect.maxX + 8.0
         let titleWidth = max(0, titleMaxX - titleStartX)
+        lastTitleBarIncludedKindLabel = !titleBar.kindLabel.isEmpty
+        isTitleBarTruncated = false
         if titleWidth > 12 {
             let titleFont = KeelTypography.font(.title2, tabularDigits: false)
             let mutedFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false)
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
 
-            let attributed = NSMutableAttributedString(
+            let titleOnly = NSAttributedString(
                 string: titleBar.title,
                 attributes: [
                     .font: titleFont,
@@ -1122,6 +1146,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                     .paragraphStyle: paragraph
                 ]
             )
+            let attributed = NSMutableAttributedString(attributedString: titleOnly)
             if !titleBar.kindLabel.isEmpty {
                 attributed.append(
                     NSAttributedString(
@@ -1134,15 +1159,31 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
                     )
                 )
             }
-            let textSize = attributed.size()
+
+            let combinedSize = attributed.size()
+            let titleOnlySize = titleOnly.size()
+            let drawn: NSAttributedString
+            let textSize: CGSize
+            if !titleBar.kindLabel.isEmpty && combinedSize.width > titleWidth + 0.5 {
+                drawn = titleOnly
+                textSize = titleOnlySize
+                lastTitleBarIncludedKindLabel = false
+                isTitleBarTruncated = titleOnlySize.width > titleWidth + 0.5
+            } else {
+                drawn = attributed
+                textSize = combinedSize
+                lastTitleBarIncludedKindLabel = !titleBar.kindLabel.isEmpty
+                isTitleBarTruncated = combinedSize.width > titleWidth + 0.5
+            }
+
             let drawRect = CGRect(
                 x: titleStartX,
                 y: (barH - textSize.height) * 0.5,
                 width: titleWidth,
                 height: ceil(textSize.height)
             )
-            DrawnTextRecorder.note(DrawnText(text: attributed.string, availableSize: drawRect.size, neededSize: textSize, isWrapped: false))
-            attributed.draw(with: drawRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            DrawnTextRecorder.note(DrawnText(text: drawn.string, availableSize: drawRect.size, neededSize: textSize, isWrapped: false, frame: drawRect))
+            drawn.draw(with: drawRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
     }
 

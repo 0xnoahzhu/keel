@@ -569,6 +569,9 @@ public final class TradePageViewController: NSViewController {
                 if self.store.portfolioState.pendingModificationsByOrderId[orderId] != nil && self.store.tradeGate.isAllowed {
                     _ = self.store.openModifyOrderReview(orderId: orderId)
                 }
+            } else if lineId.hasPrefix("a:") {
+                let alertId = String(lineId.dropFirst(2))
+                self.store.setSelection(.alert(id: alertId))
             }
         }
 

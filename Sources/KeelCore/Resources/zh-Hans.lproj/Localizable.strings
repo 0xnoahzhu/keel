@@ -5723,3 +5723,30 @@
 
 /* A169 */
 "ticket.draft.keptText" = "打开它的下单窗口即可继续";
+
+/* A164 */
+"peek.kind.alert" = "提醒";
+"peek.alert.pause" = "暂停";
+"peek.alert.resume" = "恢复";
+"peek.alert.delete" = "删除";
+"peek.alert.showSymbol" = "查看标的";
+"peek.alert.editTip" = "在提醒窗口中修改此提醒";
+"peek.alert.deleteTip" = "删除此提醒";
+"peek.alert.showSymbolTip" = "改为预览 %@";
+"peek.alert.openPortfolioTip" = "打开持仓与订单";
+"peek.alert.level" = "价位";
+"peek.alert.distance" = "距离";
+"peek.alert.watches" = "监控条件";
+"peek.alert.now" = "当前";
+"peek.alert.lastSounded" = "上次触发";
+"peek.alert.bidAsk" = "买价 × 卖价";
+"peek.alert.ofUsual" = "日均的 {p}%";
+"peek.alert.marginCushion" = "保证金缓冲";
+"peek.alert.intervalTip" = "K线周期：%@";
+"peek.alert.accountSummary" = "净清算价值 {v}";
+"peek.alert.accountCushionSummary" = "超额流动性 {e} · 净清算价值 {v}";
+"peek.alert.away" = "距离 {p}";
+"peek.alert.inside" = "区间内";
+"peek.alert.belowHigh" = "低于高点 {p}";
+"peek.alert.aboveLow" = "高于低点 {p}";
+"peek.alert.trading" = "交易中";

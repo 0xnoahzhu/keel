@@ -55,6 +55,89 @@ public enum LevelSpreader: Sendable {
         return output
     }
 
+    /// De-collides pre-sorted target coordinates with per-gap minimum pitches `rawPitches` (`count == sortedTargets.count - 1`)
+    /// inside `bounds` (`A164` Point 6).
+    ///
+    /// When `anchoredRank` is provided and total required pitches fit inside `bounds`, the anchored item keeps its target
+    /// position (clamped only as needed so items above and below still fit inside `bounds`), while neighbors spread away by
+    /// their exact pitches via the same Pool-Adjacent-Violators rule.
+    public static func spreadVariablePitch(
+        sortedTargets: [Double],
+        pitches rawPitches: [Double],
+        bounds: ClosedRange<Double>? = nil,
+        anchoredRank: Int? = nil
+    ) -> [Double] {
+        let n = sortedTargets.count
+        guard n > 0 else { return [] }
+
+        let targets = sortedTargets.map { $0.isFinite ? $0 : 0.0 }
+        let lo = bounds?.lowerBound.isFinite == true ? bounds?.lowerBound : nil
+        let hi = bounds?.upperBound.isFinite == true ? bounds?.upperBound : nil
+
+        if n == 1 {
+            var single = targets[0]
+            if let lo { single = max(lo, single) }
+            if let hi { single = min(hi, single) }
+            return [single]
+        }
+
+        var pitches = (0..<(n - 1)).map { idx in
+            let p = idx < rawPitches.count ? rawPitches[idx] : 0.0
+            return max(0.0, p.isFinite ? p : 0.0)
+        }
+        let totalRequired = pitches.reduce(0.0, +)
+        var scaled = false
+        if let lo, let hi {
+            let span = max(0.0, hi - lo)
+            if totalRequired > span, totalRequired > 1e-9 {
+                let scale = span / totalRequired
+                pitches = pitches.map { $0 * scale }
+                scaled = true
+            }
+        }
+
+        if !scaled, let anchor = anchoredRank, (0..<n).contains(anchor) {
+            let needBefore = (0..<anchor).reduce(0.0) { $0 + pitches[$1] }
+            let needAfter = (anchor..<(n - 1)).reduce(0.0) { $0 + pitches[$1] }
+            var anchorY = targets[anchor]
+            if let lo { anchorY = max(anchorY, lo + needBefore) }
+            if let hi { anchorY = min(anchorY, hi - needAfter) }
+
+            var result = Array(repeating: 0.0, count: n)
+            result[anchor] = anchorY
+            if anchor > 0 {
+                let before = solveVariablePitchPAVA(
+                    sortedTargets: Array(targets[0..<anchor]),
+                    pitches: Array(pitches[0..<(anchor - 1)]),
+                    minFirst: lo,
+                    maxLast: anchorY - pitches[anchor - 1]
+                )
+                for i in 0..<anchor {
+                    result[i] = before[i]
+                }
+            }
+            if anchor + 1 < n {
+                let after = solveVariablePitchPAVA(
+                    sortedTargets: Array(targets[(anchor + 1)..<n]),
+                    pitches: Array(pitches[(anchor + 1)..<(n - 1)]),
+                    minFirst: anchorY + pitches[anchor],
+                    maxLast: hi
+                )
+                for i in 0..<after.count {
+                    result[anchor + 1 + i] = after[i]
+                }
+            }
+            return result
+        }
+
+        return solveVariablePitchPAVA(
+            sortedTargets: targets,
+            pitches: pitches,
+            minFirst: lo,
+            maxLast: hi
+        )
+    }
+
     /// De-collides horizontal chart price lines (`average cost`, `working orders`, `alerts`, `draft entry/stop/target`) inside `frame.plot` (`KC.levels`).
     public static func spreadChartLevels(
         in frame: ChartFrame,

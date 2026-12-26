@@ -177,8 +177,106 @@ extension KeelStore {
             for contract in peekDayContracts(date, executions: fillsOfRunningDay) {
                 needs.addDay(contract, date: date, today: today, liveDate: schedule.tradeDate(at: clock.now))
             }
+
+        case .alert(let id, let symbol):
+            guard let rule = alertEngineState.rules.first(where: { $0.id == id }) else { break }
+            // Account alerts invent no stock and need zero market data lines.
+            guard rule.subject.category != .account, let symbol else { break }
+            let spec = ChartIntervalCatalog.spec(for: resolvedAlertPreviewChartIntervalId(for: rule))
+            needs.addAlert(
+                symbol: symbol,
+                rule: rule,
+                intervalSpec: spec
+            )
         }
         return needs.needs
+    }
+
+    /// Bar series key and bar count for the Alert preview chart (goes strictly through `PeekMarketNeeds`, never adding extra lines).
+    internal func alertPreviewChartSeries(of underlying: Contract, intervalId: String? = nil) -> (key: MarketBarSeriesKey, count: Int) {
+        let spec = ChartIntervalCatalog.spec(for: intervalId ?? peekState.alertPreviewChartIntervalId)
+        let replayDate = replayEngine.isReplaying ? replayEngine.moment.tradeDate : nil
+        return Self.alertPreviewSeriesSpec(for: underlying, spec: spec, replayDate: replayDate)
+    }
+
+    nonisolated internal static func alertPreviewSeriesSpec(
+        for contract: Contract,
+        spec: ChartIntervalSpec,
+        replayDate: TradeDate?
+    ) -> (key: MarketBarSeriesKey, count: Int) {
+        let extended = contract.kind != .index
+        let isLive = replayDate == nil
+        if spec.barInterval == .minute5 && !spec.isRangePreset {
+            return PeekBarSeries.today.request(for: contract, replayDate: replayDate)
+        }
+        let isIntraday = spec.barInterval.isIntraday
+        let key = MarketBarSeriesKey(
+            contract: contract,
+            interval: spec.barInterval,
+            extendedHours: isIntraday ? extended : false,
+            isLive: isIntraday && isLive,
+            tradeDate: replayDate
+        )
+        let count: Int
+        if let rangeDays = spec.rangeDailyBarCount {
+            count = max(rangeDays + 60, 120)
+        } else if spec.isFullHistoryRange {
+            count = 320
+        } else if isIntraday {
+            let perDay = 86_400 / max(60, spec.barInterval.durationSeconds ?? 300)
+            count = max(PeekBarSeries.dayCount, perDay)
+        } else {
+            count = PeekBarSeries.dailyCount
+        }
+        return (key, count)
+    }
+
+    /// Candles for the Alert preview chart, cut at the replayed moment if replaying.
+    public func alertPreviewChartBars(of underlying: Contract, intervalId: String? = nil) -> MarketReading<[Bar]> {
+        let series = alertPreviewChartSeries(of: underlying, intervalId: intervalId)
+        var reading = market.bars(series.key)
+        if case .waiting = reading, !replayEngine.isReplaying, let last = market.keptBars(series.key).last {
+            reading = .ready(market.keptBars(series.key), asOf: last.timestamp)
+        }
+        guard case .ready(var bars, let asOf) = reading else { return reading }
+        if replayEngine.isReplaying {
+            let minutesKey = PeekBarSeries.minutes.request(for: underlying, replayDate: replayEngine.moment.tradeDate).key
+            let dailyKey = PeekBarSeries.daily.request(for: underlying, replayDate: replayEngine.moment.tradeDate).key
+            let minutes = market.bars(minutesKey)
+            guard case .ready(let minuteBars, _) = minutes else { return minutes }
+            bars = ReplayBars.cut(
+                bars,
+                at: replayEngine.moment.timestamp,
+                minutes: minuteBars,
+                dailyBars: market.bars(dailyKey).value ?? [],
+                regularHoursOnly: !series.key.extendedHours && series.key.interval.isIntraday,
+                schedule: market.facts(underlying).value?.schedule ?? .usEquities
+            )
+        }
+        return .ready(Array(bars.suffix(series.count)), asOf: asOf)
+    }
+
+    public func alertPreviewChartBarCount(plotWidth: Double, intervalId: String? = nil) -> Int {
+        let spec = ChartIntervalCatalog.spec(for: intervalId ?? peekState.alertPreviewChartIntervalId)
+        if let rangeDays = spec.rangeDailyBarCount {
+            return rangeDays
+        }
+        if spec.isFullHistoryRange {
+            return 260
+        }
+        return Self.fittingBarCount(plotWidth: max(0, plotWidth), interval: spec.barInterval, zoomLevel: 0)
+    }
+
+    public func alertPreviewChartCloseBefore(_ shown: [Bar], of underlying: Contract, intervalId: String? = nil) -> Double? {
+        guard let first = shown.first else { return nil }
+        let key = alertPreviewChartSeries(of: underlying, intervalId: intervalId).key
+        return market.bars(key).value?.last { $0.timestamp < first.timestamp }?.close
+    }
+
+    public func alertPreviewChartEndNote(of underlying: Contract, intervalId: String? = nil) -> String? {
+        let key = alertPreviewChartSeries(of: underlying, intervalId: intervalId).key
+        guard market.bars(key).isWaiting, !replayEngine.isReplaying else { return nil }
+        return keelWaitsNote(key, lastBar: market.keptBars(key).last) ?? silentHistoryNote(lastBar: market.keptBars(key).last, of: key)
     }
 
     /// The symbol's own headlines have been answered, and there are none.
@@ -307,6 +405,30 @@ private struct PeekNeedBuilder {
     mutating func addChain(_ rawSymbol: String, expiry: String) {
         guard replayDate == nil, !expiry.isEmpty else { return }
         needs.insert(.chain(PeekBuildContext.normalized(rawSymbol), expiry: expiry))
+    }
+
+    /// What an alert preview needs: at most one quote line for the symbol (plus the option's own quote when on an option)
+    /// and the single bar series for the chosen candle length — never more lines than the symbol preview asks for (`A164`).
+    mutating func addAlert(symbol rawSymbol: String, rule: AlertRule, intervalSpec: ChartIntervalSpec) {
+        let symbol = PeekBuildContext.normalized(rawSymbol)
+        needs.insert(.facts(symbol))
+        if let contract = contract(symbol) {
+            if replayDate == nil {
+                needs.insert(.quote(contract))
+            }
+            let series = KeelStore.alertPreviewSeriesSpec(for: contract, spec: intervalSpec, replayDate: replayDate)
+            needs.insert(.bars(series.key, count: series.count))
+            if replayDate != nil {
+                needs.insert(PeekBarSeries.minutes.need(for: contract, replayDate: replayDate))
+                needs.insert(PeekBarSeries.daily.need(for: contract, replayDate: replayDate))
+            } else if rule.condition.kind == .movingAverage || rule.condition.kind == .exponentialMovingAverage {
+                // Historical daily bars (`isLive: false`, 0 live lines) for daily MA/EMA `now …` reading.
+                needs.insert(PeekBarSeries.daily.need(for: contract, replayDate: nil))
+            }
+        }
+        if case .option(let optContract, _) = rule.subject {
+            addOption(optContract)
+        }
     }
 
     /// The prices of one contract on `date`, and its close on the trading day before.

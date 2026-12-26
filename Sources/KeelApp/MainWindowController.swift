@@ -1697,7 +1697,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 extension MainWindowController: KeyRouterOwner {
     var lockDialogForKeys: NSView? { lockScreenCoverView.resetDialog }
 
-    var openMenuForKeys: KeelMenuView? { openMenuOverlayView?.keyboardView }
+    var openMenuForKeys: KeelMenuView? {
+        openMenuOverlayView?.keyboardView ?? peekContainerController.alertIntervalMenuView?.keyboardView
+    }
 
     var questionForKeys: KeelConfirmationAlertView? { confirmationAlertView }
 

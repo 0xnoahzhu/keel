@@ -35,8 +35,10 @@ public final class PeekContainerController: NSViewController {
             overviewLowerView.theme = cardTheme
             bookAndNewsView.theme = cardTheme
             detailsScrollView.theme = cardTheme
+            alertPreviewView.theme = cardTheme
             commandBarView.theme = cardTheme
             moreMenuView?.theme = theme
+            alertIntervalMenuView?.theme = theme
             rootHostView.needsDisplay = true
         }
     }
@@ -50,9 +52,11 @@ public final class PeekContainerController: NSViewController {
     public let overviewLowerView: PeekOverviewLowerView
     public let bookAndNewsView: PeekBookAndNewsView
     public let detailsScrollView: PeekDetailsScrollView
+    public let alertPreviewView: PeekAlertPreviewView
     public let commandBarView: PeekCommandBarView
 
     public private(set) var moreMenuView: KeelMenuView?
+    public private(set) var alertIntervalMenuView: KeelMenuView?
     public private(set) var floatingPanel: PeekFloatingPanel?
     var windowOrder = WindowOrderSystem.live()
     var onBeforeLock: (@MainActor () -> Void)?
@@ -117,6 +121,7 @@ public final class PeekContainerController: NSViewController {
             localizer: loc,
             theme: cardTheme
         )
+        self.alertPreviewView = PeekAlertPreviewView(theme: cardTheme)
         self.commandBarView = PeekCommandBarView(
             commandBar: initialVM.commandBar,
             footer: initialVM.footer,
@@ -347,6 +352,7 @@ public final class PeekContainerController: NSViewController {
         overviewContainerView.addSubview(overviewLowerView)
 
         middleView.addSubview(bookAndNewsView)
+        middleView.addSubview(alertPreviewView)
         bodyContainerView.addSubview(detailsScrollView)
     }
 
@@ -375,6 +381,82 @@ public final class PeekContainerController: NSViewController {
         if store.overlays.isPeekMoreMenuOpen {
             store.setPeekMoreMenuOpen(false)
         }
+        dismissAlertIntervalMenu()
+    }
+
+    public func dismissAlertIntervalMenu() {
+        guard let menu = alertIntervalMenuView else { return }
+        menu.removeFromSuperview()
+        alertIntervalMenuView = nil
+    }
+
+    private func toggleAlertIntervalMenu() {
+        if alertIntervalMenuView != nil {
+            dismissAlertIntervalMenu()
+            return
+        }
+        guard viewModel.kind == .alert, let alertVM = viewModel.alertPreview, !alertVM.isAccountAlert else { return }
+        let rows = buildAlertIntervalMenuRows(selectedId: alertVM.intervalId, localizer: store.localizer)
+        var activeTheme = theme
+        activeTheme.isWindowInactive = false
+        let menu = KeelMenuView(
+            rows: rows,
+            theme: activeTheme,
+            onSelectItem: { [weak self] itemId in
+                guard let self else { return }
+                self.dismissAlertIntervalMenu()
+                self.store.selectPeekAlertChartInterval(itemId)
+            }
+        )
+        menu.onDismiss = { [weak self] in
+            self?.dismissAlertIntervalMenu()
+        }
+        cardView.addSubview(menu)
+        alertIntervalMenuView = menu
+        layoutAlertIntervalMenu()
+    }
+
+    private func buildAlertIntervalMenuRows(selectedId: String, localizer loc: Localizer) -> [KeelMenuView.Row] {
+        var rows: [KeelMenuView.Row] = ChartIntervalCatalog.defaultPinnedIds.map { id in
+            let spec = ChartIntervalCatalog.spec(for: id)
+            return .item(KeelMenuView.Item(
+                id: spec.id,
+                title: spec.localizedLongLabel(using: loc),
+                isChecked: spec.id == selectedId
+            ))
+        }
+        rows.append(.separator)
+        for group in ChartIntervalGroupId.allCases {
+            let specs = ChartIntervalCatalog.all.filter { $0.group == group }
+            let subRows: [KeelMenuView.Row] = specs.map { spec in
+                .item(KeelMenuView.Item(
+                    id: spec.id,
+                    title: spec.localizedLongLabel(using: loc),
+                    isChecked: spec.id == selectedId
+                ))
+            }
+            rows.append(.item(KeelMenuView.Item(
+                id: "group-\(group.rawValue)",
+                title: group.localizedTitle(using: loc),
+                isChecked: nil,
+                hasSubmenu: true,
+                submenuRows: subRows
+            )))
+        }
+        return rows
+    }
+
+    private func layoutAlertIntervalMenu() {
+        guard let menu = alertIntervalMenuView else { return }
+        let size = menu.intrinsicContentSize
+        let panelW = Self.dockedWidth
+        let panelH = fittedPanelHeight
+        let menuW = min(panelW - 16.0, max(170.0, size.width))
+        let menuH = min(panelH - 16.0, size.height)
+        let btnInCard = cardView.convert(alertPreviewView.intervalButtonRect, from: alertPreviewView)
+        let x = min(max(8.0, btnInCard.minX), max(8.0, panelW - menuW - 8.0))
+        let y = min(max(8.0, btnInCard.maxY + 4.0), max(8.0, panelH - menuH - 8.0))
+        menu.frame = CGRect(x: x.rounded(), y: y.rounded(), width: menuW, height: menuH)
     }
 
     private func wireInteractions() {
@@ -388,7 +470,12 @@ public final class PeekContainerController: NSViewController {
         overviewLowerView.onBackgroundInteraction = dismissClosure
         bookAndNewsView.onBackgroundInteraction = dismissClosure
         detailsScrollView.onBackgroundInteraction = dismissClosure
+        alertPreviewView.onBackgroundInteraction = dismissClosure
         commandBarView.onBackgroundInteraction = dismissClosure
+
+        alertPreviewView.onToggleIntervalMenu = { [weak self] in
+            self?.toggleAlertIntervalMenu()
+        }
 
         headerAndTabsView.onClose = { [weak self] in
             self?.store.closePeek()
@@ -469,16 +556,22 @@ public final class PeekContainerController: NSViewController {
             cardView.setAccessibilityLabel(nextVM.accessibilityLabel)
         }
 
+        let isAlert = (nextVM.kind == .alert)
+        if !isAlert || previousVM.target != nextVM.target || !nextVM.isOpen || nextVM.isLockedRedacted {
+            dismissAlertIntervalMenu()
+        }
+
         headerAndTabsView.localizer = loc
+        headerAndTabsView.showsHead = !isAlert
         headerAndTabsView.titleBar = nextVM.titleBar
         headerAndTabsView.head = nextVM.head
         headerAndTabsView.tabRow = nextVM.tabRow
 
-        if stageCanvasView.stage != nextVM.stage {
+        if !isAlert, stageCanvasView.stage != nextVM.stage {
             stageCanvasView.stage = nextVM.stage
         }
 
-        let overviewHidden = !nextVM.isOverviewVisible
+        let overviewHidden = isAlert || !nextVM.isOverviewVisible
         if overviewContainerView.isHidden != overviewHidden { overviewContainerView.isHidden = overviewHidden }
         if !overviewHidden {
             overviewLowerView.localizer = loc
@@ -493,7 +586,7 @@ public final class PeekContainerController: NSViewController {
             }
         }
 
-        let bookOrNewsHidden = !(nextVM.isBookVisible || nextVM.isNewsVisible)
+        let bookOrNewsHidden = isAlert || !(nextVM.isBookVisible || nextVM.isNewsVisible)
         if bookAndNewsView.isHidden != bookOrNewsHidden { bookAndNewsView.isHidden = bookOrNewsHidden }
         if !bookOrNewsHidden {
             bookAndNewsView.localizer = loc
@@ -504,12 +597,18 @@ public final class PeekContainerController: NSViewController {
             if bookAndNewsView.newsSourceCaption != nextVM.newsSourceCaption { bookAndNewsView.newsSourceCaption = nextVM.newsSourceCaption }
         }
 
-        let detailsHidden = !nextVM.isDetailsVisible
+        let detailsHidden = isAlert || !nextVM.isDetailsVisible
         if detailsScrollView.isHidden != detailsHidden { detailsScrollView.isHidden = detailsHidden }
         if !detailsHidden {
             detailsScrollView.localizer = loc
             if detailsScrollView.subject != nextVM.target { detailsScrollView.subject = nextVM.target }
             if detailsScrollView.groups != nextVM.detailGroups { detailsScrollView.groups = nextVM.detailGroups }
+        }
+
+        let previousAlertHeight = alertPreviewView.measuredContentHeight
+        if alertPreviewView.isHidden != !isAlert { alertPreviewView.isHidden = !isAlert }
+        if isAlert, let alertVM = nextVM.alertPreview {
+            alertPreviewView.configure(viewModel: alertVM, store: store)
         }
 
         commandBarView.localizer = loc
@@ -518,9 +617,21 @@ public final class PeekContainerController: NSViewController {
 
         syncMoreMenuOverlay(commandBar: nextVM.commandBar)
 
-        if middleScrollView.isHidden != nextVM.isDetailsVisible { middleScrollView.isHidden = nextVM.isDetailsVisible }
+        if middleScrollView.isHidden != (!isAlert && nextVM.isDetailsVisible) {
+            middleScrollView.isHidden = (!isAlert && nextVM.isDetailsVisible)
+        }
         let nextHeight = fittedPanelHeight
+        let alertStructureChanged = isAlert && (
+            previousVM.kind != .alert
+                || previousVM.alertPreview?.isAccountAlert != nextVM.alertPreview?.isAccountAlert
+                || previousVM.alertPreview?.chartIndicator.hasSubPane != nextVM.alertPreview?.chartIndicator.hasSubPane
+                || previousVM.alertPreview?.marketFacts.count != nextVM.alertPreview?.marketFacts.count
+                || previousVM.alertPreview?.alertFacts.count != nextVM.alertPreview?.alertFacts.count
+                || previousVM.alertPreview?.intervalId != nextVM.alertPreview?.intervalId
+                || abs(previousAlertHeight - alertPreviewView.measuredContentHeight) > 0.5
+        )
         let structureChanged = rootHostView.cardHeight != nextHeight
+            || previousVM.kind != nextVM.kind
             || previousVM.target != nextVM.target
             || previousVM.isFloating != nextVM.isFloating
             || previousVM.isOverviewVisible != nextVM.isOverviewVisible
@@ -539,6 +650,7 @@ public final class PeekContainerController: NSViewController {
             || previousVM.optionTimeLeftStrip != nextVM.optionTimeLeftStrip
             || previousVM.stage.geometry != nextVM.stage.geometry
             || previousVM.commandBar.isMoreMenuOpen != nextVM.commandBar.isMoreMenuOpen
+            || alertStructureChanged
         if structureChanged {
             rootHostView.cardHeight = nextHeight
             rootHostView.needsLayout = true
@@ -615,9 +727,17 @@ public final class PeekContainerController: NSViewController {
         detailsScrollView.frame = bodyContainerView.bounds
         middleScrollView.frame = bodyContainerView.bounds
 
-        let middleH = viewModel.isNewsVisible ? bodyH : fullBodyH
-        middleScrollView.fitDocument { _ in middleH }
+        let isAlert = (viewModel.kind == .alert)
+        if isAlert {
+            middleScrollView.fitDocument { width in
+                max(bodyH, self.alertPreviewView.preferredHeight(forWidth: width))
+            }
+        } else {
+            let middleH = viewModel.isNewsVisible ? bodyH : fullBodyH
+            middleScrollView.fitDocument { _ in middleH }
+        }
         let middleW = middleView.frame.width
+        let middleH = middleView.frame.height
         let content = MiddleContent(target: viewModel.target, tab: viewModel.tabRow.activeTab)
         if content != middleContent {
             // Another tab of the same thing: its body comes softly.
@@ -626,19 +746,23 @@ public final class PeekContainerController: NSViewController {
             middleView.scroll(.zero)
         }
 
-        overviewContainerView.frame = middleView.bounds
-        // The drawing has the measures of the whole panel: beside a scroll bar it is there whole and a little smaller.
-        let stage = CGSize(width: panelW, height: PeekStageCanvasView.stageHeight)
-        let stageH = stage.height * middleW / panelW
-        stageCanvasView.frame = CGRect(x: 0, y: 0, width: middleW, height: stageH)
-        if stageCanvasView.bounds.size != stage { stageCanvasView.setBoundsSize(stage) }
-        overviewLowerView.frame = CGRect(
-            x: 0,
-            y: stageH,
-            width: middleW,
-            height: max(0, middleH - stageH)
-        )
-        bookAndNewsView.frame = middleView.bounds
+        if isAlert {
+            alertPreviewView.frame = middleView.bounds
+        } else {
+            overviewContainerView.frame = middleView.bounds
+            // The drawing has the measures of the whole panel: beside a scroll bar it is there whole and a little smaller.
+            let stage = CGSize(width: panelW, height: PeekStageCanvasView.stageHeight)
+            let stageH = stage.height * middleW / panelW
+            stageCanvasView.frame = CGRect(x: 0, y: 0, width: middleW, height: stageH)
+            if stageCanvasView.bounds.size != stage { stageCanvasView.setBoundsSize(stage) }
+            overviewLowerView.frame = CGRect(
+                x: 0,
+                y: stageH,
+                width: middleW,
+                height: max(0, middleH - stageH)
+            )
+            bookAndNewsView.frame = middleView.bounds
+        }
 
         let cmdY = headerH + bodyH
         commandBarView.frame = CGRect(x: 0, y: cmdY, width: panelW, height: cmdAndFootH)
@@ -654,6 +778,7 @@ public final class PeekContainerController: NSViewController {
                 height: size.height
             )
         }
+        layoutAlertIntervalMenu()
     }
 }
 

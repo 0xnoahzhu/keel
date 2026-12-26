@@ -233,8 +233,11 @@ public final class NotificationsViewModel {
     }
     public private(set) var filter: NotificationPopoverFilter = .all
     public private(set) var tab: NotificationPopoverTab = .notifications
-    /// Limits the `Alerts` tab to one symbol: the chart's alert count opens it so.
-    public private(set) var alertSymbol: String?
+    /// Limits the `Alerts` tab to one symbol: the chart's alert count opens it so. Kept in the store so Peek arrows follow it.
+    public private(set) var alertSymbol: String? {
+        get { store.notificationsAlertSymbol }
+        set { store.notificationsAlertSymbol = newValue }
+    }
     public private(set) var selectedRiskId: String?
     public private(set) var levelEditor: AlertLevelEditor?
 
@@ -1375,26 +1378,17 @@ public final class NotificationsViewModel {
     }
 
     public func perform(_ command: AlertRowCommand, onAlert id: String) async {
-        guard let rule = store.alertEngineState.rules.first(where: { $0.id == id }) else { return }
+        guard store.alertEngineState.rules.contains(where: { $0.id == id }) else { return }
         switch command {
-        case .showChart:
-            guard let symbol = rule.subject.underlyingSymbol else { return }
-            store.setDisplayMode(.list, for: .trade)
-            await store.selectSymbol(symbol, page: .trade, tradeSubView: .chart)
-        case .edit:
-            store.closePopover()
-            store.openAlertWindow(.edit(ruleId: id))
-        case .setOn(let isOn):
-            await store.log.attempt("set alert enabled") { try await store.setAlertEnabled(id: id, isOn) }
         case .delete:
             if levelEditor?.ruleId == id {
                 levelEditor = nil
             }
-            await store.log.attempt("delete alert") { try await store.deleteAlert(id: id) }
-        case .afterSound(let action):
-            await perform(action, onAlert: id)
-        case .freeLine:
-            store.openSettings(pane: .dataBudget)
+            await store.performAlertRowCommand(.delete, onAlert: id)
+        case .afterSound(.moveLevel):
+            beginMovingLevel(of: id)
+        case .showChart, .edit, .setOn, .afterSound, .freeLine:
+            await store.performAlertRowCommand(command, onAlert: id)
         }
     }
 

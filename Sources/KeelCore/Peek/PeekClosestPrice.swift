@@ -64,7 +64,8 @@ extension KeelStore {
         case .workingOrder(let id, _): effectiveOpenOrders.first { $0.id == id && !$0.isCombo }?.contract
         case .cancelledOrder(let id, _): effectiveCompletedOrders.first { $0.order.id == id && !$0.order.isCombo }?.order.contract
         case .fill(let id, _): resolvedAllExecutionsForPeek().first { $0.id == id || $0.execId == id }?.contract
-        default: nil
+        case .alert(let id, _): alertEngineState.rules.first { $0.id == id }?.subject.contract
+        case .stockPosition, .severalPositions, .symbol, .index, .notification, .tradingDay, .trade: nil
         }
         return contract?.kind == .option ? contract : nil
     }

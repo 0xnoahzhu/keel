@@ -5723,3 +5723,30 @@
 
 /* A169 */
 "ticket.draft.keptText" = "Open its order window to continue";
+
+/* A164 */
+"peek.kind.alert" = "Alert";
+"peek.alert.pause" = "Pause";
+"peek.alert.resume" = "Resume";
+"peek.alert.delete" = "Delete";
+"peek.alert.showSymbol" = "Show Symbol";
+"peek.alert.editTip" = "Change this alert in the alert window";
+"peek.alert.deleteTip" = "Delete this alert";
+"peek.alert.showSymbolTip" = "Preview %@ instead";
+"peek.alert.openPortfolioTip" = "Open Portfolio";
+"peek.alert.level" = "Level";
+"peek.alert.distance" = "Distance";
+"peek.alert.watches" = "Watches";
+"peek.alert.now" = "Now";
+"peek.alert.lastSounded" = "Last sounded";
+"peek.alert.bidAsk" = "Bid × Ask";
+"peek.alert.ofUsual" = "{p}% of usual";
+"peek.alert.marginCushion" = "Margin cushion";
+"peek.alert.intervalTip" = "Candle length: %@";
+"peek.alert.accountSummary" = "Net liquidation {v}";
+"peek.alert.accountCushionSummary" = "Excess liquidity {e} · Net liquidation {v}";
+"peek.alert.away" = "{p} away";
+"peek.alert.inside" = "Inside";
+"peek.alert.belowHigh" = "{p} below the high";
+"peek.alert.aboveLow" = "{p} above the low";
+"peek.alert.trading" = "Trading";

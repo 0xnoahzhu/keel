@@ -13,6 +13,7 @@ public final class PeekPanelContinuity {
         let tab: PeekTabId
         let range: PeekChartRange
         let picture: PeekContractPictureMode
+        let alertChartIntervalId: String
         let isFloating: Bool
         let isMoreMenuOpen: Bool
         let layoutWidth: Double
@@ -31,6 +32,7 @@ public final class PeekPanelContinuity {
             tab: settings.preferredTab,
             range: settings.selectedRange,
             picture: settings.contractPictureMode,
+            alertChartIntervalId: fresh.alertPreview?.intervalId ?? settings.alertPreviewChartIntervalId,
             isFloating: fresh.isFloating,
             isMoreMenuOpen: fresh.commandBar.isMoreMenuOpen,
             layoutWidth: fresh.layout.windowWidth

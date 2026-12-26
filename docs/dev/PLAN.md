@@ -2362,6 +2362,10 @@ The − and + of the order window and the arrows of an alert's number go on step
 
 Before every further step the button now asks whether the left button is really down at that moment and whether a release already waits (`KeelPointer.isStillHeld`). Holding still goes on every 80 ms after 380 ms. `UsingHeldStepsA168Tests` keeps it; the finished app is tried with `stall` of the hidden hand.
 
+### A164 The Preview of an Alert (`ui`, after `A158`)
+
+Space on an alert used to show the stock it is about. It now shows the alert: its sentence, the chart in the length of candle that the alert is measured on, with its line and, for an indicator, the pane of that indicator, the figures of the market, and the group Alert with what it measures now, how often it sounds, its state, when it sounded last and its note. An alert about the account shows the account and no stock. The buttons do the same as those of the list, and Command-Z brings a deleted one back. When the alert in the preview is deleted anywhere, the next one of the list takes its place, never the stock of the deleted one. Without such a preview a quote costs about one percent more (instructions, 2,000 quotes, 40 alerts). On every chart two labels of lines now keep at least two points between them, and the chosen one stays at its price.
+
 ### A167 After the Lock a Window Lies Where It Lay (`ui`, after `A168`)
 
 The lock took the chart windows and Settings off the screen and brought them back in front of the main window. `LockWindowCoordinator` now reads the order of the windows once before the lock hides them and restores it once after it, without giving the keyboard to anybody. While Keel is locked, the content of every chart window and of Settings, Keyboard Shortcuts and About is hidden, and the Dock gets the name Keel and the icon of the app, so that a minimized one shows nothing, not even while it is opened; opened from the Dock it goes away again and lies behind the main window after the lock. Tried in a hidden copy with `minimize`, `unminimize` and `stack` of the hidden hand; the tile in the real Dock was not looked at. The main window has the same hole until `A173`.

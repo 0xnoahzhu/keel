@@ -782,7 +782,8 @@ struct EveryButtonIsGlassTests {
                 ("CancelledOrder", .cancelledOrder(id: "c1")),
                 ("Notification", .notification(id: "n1")),
                 ("Index", .index("SPX")),
-                ("TradingDay", .tradeDay(id: "d-0"))
+                ("TradingDay", .tradeDay(id: "d-0")),
+                ("Alert", .alert(id: try #require(user.store.alertEngineState.rules.first).id))
             ]
 
             for (name, target) in targets {

@@ -541,6 +541,9 @@ public final class KeelStore {
     /// How the lists are sorted and which columns they show, with their widths.
     public private(set) var watchlistArrangement = WatchlistArrangement()
     public private(set) var alertEngineState: AlertEngineState = AlertEngineState()
+    /// Transient candle-length override chosen from the small menu for an alert with a natural length (`A164`).
+    /// Holds for that alert only, cleared when the preview closes or moves to another alert.
+    internal var alertPreviewIntervalOverride: (ruleId: String, intervalId: String)?
     /// Which numbers alerts may be measured on, and since when nothing was watched (`KeelStore+AlertWatch.swift`).
     internal var alertWatch = AlertWatching()
     /// Which risks of held options were told (`KeelStore+OptionRisk.swift`).
@@ -550,6 +553,8 @@ public final class KeelStore {
     public private(set) var notificationEntries: [StoredNotificationEntry] = []
     /// The category that the Notifications page lists.
     public internal(set) var notificationsCategory: NotificationPageCategory = .needsAction
+    /// The symbol filter active in the Alerts tab (`nil` = all alerts), kept in the store so Peek arrows follow the list (`A164`).
+    public internal(set) var notificationsAlertSymbol: String?
     public private(set) var notificationBadge: NotificationBadgeSummary = NotificationBadgeSummary(
         unreadCount: 0,
         needsActionCount: 0,
@@ -817,10 +822,12 @@ public final class KeelStore {
         accountDesk = AccountDesk(seen: await seenAccounts())
         for account in accountDesk.seen { log.learn(.account(account.number.text)) }
         shownAccount = accountDesk.seen.first?.number
+        let previousRules = alertRulesBeforePossibleDeletion()
         alertEngineState = AlertEngineState(
             rules: await reading(marketDisk.alerts.alertsFileURL) { try await keptAlerts(of: shownAccount) } ?? [],
             configuration: loadedSettings.alertConfiguration
         )
+        if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
         await refreshNotificationsAndUndoState()
         await endOutagesOfEarlierRuns()
 
@@ -2096,6 +2103,7 @@ public final class KeelStore {
     }
 
     public func setSelection(_ newSelection: WorkspaceSelection?) {
+        clearAlertPreviewIntervalOverrideIfSelectionChanged(to: newSelection)
         selection = newSelection
         if newSelection == nil {
             multiSelectedPositionIds.removeAll()
@@ -2105,6 +2113,7 @@ public final class KeelStore {
 
     /// The selection goes on to what became of the selected thing; the caller tells the observers.
     func replaceSelection(with next: WorkspaceSelection) {
+        clearAlertPreviewIntervalOverrideIfSelectionChanged(to: next)
         let place = selectionPlace
         followedSelection = next
         selection = next
@@ -2121,6 +2130,7 @@ public final class KeelStore {
 
     public func closeQuickLook() {
         let act = LoggedAct(log, "close-quick-look"); defer { act.end() }
+        alertPreviewIntervalOverride = nil
         overlays.isPeekOpen = false
         overlays.isPeekFloating = false
         overlays.isPeekMoreMenuOpen = false
@@ -3117,9 +3127,11 @@ public final class KeelStore {
             try await saveAlertRules()
         } catch {
             log.failed("write the alerts", error)
+            let previousRules = alertRulesBeforePossibleDeletion()
             let place = alertEngineState.rules.firstIndex { $0.id == id }
             if let place { alertEngineState.rules.remove(at: place) }
             if let old { alertEngineState.rules.insert(old, at: min(place ?? index ?? 0, alertEngineState.rules.count)) }
+            if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
             bumpVersion()
             throw error
         }
@@ -3305,7 +3317,9 @@ public final class KeelStore {
         let ownById = Dictionary(returning.map { ($0.id, $0) }) { first, _ in first }
         let inFileOrder = alerts.compactMap { commonById[$0.id] ?? ownById[$0.id] }
         let listed = Set(inFileOrder.map(\.id))
+        let previousRules = alertRulesBeforePossibleDeletion()
         alertEngineState.rules = inFileOrder + common.filter { !listed.contains($0.id) }
+        if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
         noteAccountLeft(for: next)
         alertWatch.leaveAccount()
 
@@ -3333,7 +3347,9 @@ public final class KeelStore {
         log.learn(.account(first.text))
         if shownAccount != first { tradeHistory.leaveAccount() }
         shownAccount = first
+        let previousRules = alertRulesBeforePossibleDeletion()
         alertEngineState.rules = alerts
+        if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
     }
 
     /// Reads what IB Gateway has of the shown account. A message that comes meanwhile is newer than the answers: then once more.
@@ -3990,8 +4006,24 @@ public final class KeelStore {
         }
     }
 
+    /// Captures current alert rules only when an alert is selected, avoiding any retain/copy work on normal quotes (`A164`).
+    internal func alertRulesBeforePossibleDeletion() -> [AlertRule]? {
+        guard case .alert = selection else { return nil }
+        return alertEngineState.rules
+    }
+
+    internal func clearAlertPreviewIntervalOverrideIfSelectionChanged(to nextSelection: WorkspaceSelection?) {
+        guard let override = alertPreviewIntervalOverride else { return }
+        if case .alert(let id) = nextSelection, id == override.ruleId {
+            return
+        }
+        alertPreviewIntervalOverride = nil
+    }
+
     internal func changeAlertEngine(_ change: (inout AlertEngineState) -> Void) {
+        let previousRules = alertRulesBeforePossibleDeletion()
         change(&alertEngineState)
+        if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
     }
 
     @discardableResult
@@ -4055,6 +4087,10 @@ public final class KeelStore {
         let previousRules = alertEngineState.rules
         let account = shownAccount
         alertEngineState = stepResult.state
+        if case .alert(let selectedId) = selection,
+           !stepResult.state.rules.contains(where: { $0.id == selectedId }) {
+            followDeletedAlertSelection(previousRules: previousRules)
+        }
         alertWatch.forgetUnwatched(measuredIn: stepResult.measurements)
         logAlerts(stepResult, before: previousRules, snapshot: snapshot)
         await saveAlertRules(changedFrom: previousRules)
@@ -4864,7 +4900,9 @@ public final class KeelStore {
     internal func makeNextT16AlertId() -> String { UUID().uuidString }
 
     internal func removeT16AlertRule(id: String) async {
+        let previousRules = alertRulesBeforePossibleDeletion()
         alertEngineState.rules.removeAll(where: { $0.id == id })
+        if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
         await log.attempt("save alerts") { try await saveAlertRules() }
         bumpVersion()
     }
@@ -5087,28 +5125,34 @@ public final class KeelStore {
         bumpVersion()
     }
 
+    /// The engine's state line of one alert, in English (shared by the Alerts list and the Alert preview, `A164`).
+    public func alertStatusLine(for rule: AlertRule, snapshot: AlertMarketSnapshot? = nil) -> String {
+        let resolvedSnapshot = snapshot ?? makeCurrentAlertMarketSnapshot()
+        let line = AlertEvaluator.statusLine(
+            for: rule,
+            snapshot: resolvedSnapshot,
+            fastMoveWindows: alertEngineState.fastMoveWindows,
+            defaultQuietMinutes: settings.alertConfiguration.defaultQuietMinutes,
+            disconnectedSince: lastDisconnectedAt
+        )
+        if isNotLookedUp(rule), !line.hasPrefix("Not watch") { return notLookedUpStatusNow }
+        if rule.isEnabled, alertWatch.unwatchedWhileClosed.contains(rule.id), !line.hasPrefix("Not watch") {
+            return Self.notWatchedWhileClosedStatus
+        }
+        // Only until there is a price: then the distance stands here, and the remark in the help (`alertRemark`).
+        if line == "Watching" || line == "Waiting for live data", hasNoHistory(rule) { return Self.noHistoryStatus }
+        // The price of an option has no distance to show: the remark stands beside the word that the alert is watched again.
+        if line == "Watching", let remark = notCheckedStatus(rule) { return remark }
+        // The engine says "Watching" also while the bars it measures on are missing.
+        return line == "Watching" && !hasBars(for: rule) ? "Waiting for live data" : line
+    }
+
     /// The engine's state line of every alert, in English, by alert id.
     public func alertStatusLines() -> [String: String] {
         let snapshot = makeCurrentAlertMarketSnapshot()
         return Dictionary(
             alertEngineState.rules.map { rule in
-                let line = AlertEvaluator.statusLine(
-                    for: rule,
-                    snapshot: snapshot,
-                    fastMoveWindows: alertEngineState.fastMoveWindows,
-                    defaultQuietMinutes: settings.alertConfiguration.defaultQuietMinutes,
-                    disconnectedSince: lastDisconnectedAt
-                )
-                if isNotLookedUp(rule), !line.hasPrefix("Not watch") { return (rule.id, notLookedUpStatusNow) }
-                if rule.isEnabled, alertWatch.unwatchedWhileClosed.contains(rule.id), !line.hasPrefix("Not watch") {
-                    return (rule.id, Self.notWatchedWhileClosedStatus)
-                }
-                // Only until there is a price: then the distance stands here, and the remark in the help (`alertRemark`).
-                if line == "Watching" || line == "Waiting for live data", hasNoHistory(rule) { return (rule.id, Self.noHistoryStatus) }
-                // The price of an option has no distance to show: the remark stands beside the word that the alert is watched again.
-                if line == "Watching", let remark = notCheckedStatus(rule) { return (rule.id, remark) }
-                // The engine says "Watching" also while the bars it measures on are missing.
-                return (rule.id, line == "Watching" && !hasBars(for: rule) ? "Waiting for live data" : line)
+                (rule.id, alertStatusLine(for: rule, snapshot: snapshot))
             },
             uniquingKeysWith: { first, _ in first }
         )
@@ -5250,7 +5294,9 @@ public final class KeelStore {
     ) async throws(StorageError) {
         if let rule { return try await restoreAlert(rule, insteadOf: replaced, at: index) }
         guard let place = alertEngineState.rules.firstIndex(where: { $0.id == id }) else { return }
+        let previousRules = alertRulesBeforePossibleDeletion()
         let removed = alertEngineState.rules.remove(at: place)
+        if let previousRules { followDeletedAlertSelection(previousRules: previousRules) }
         try await writeAlerts(orBringBack: removed, id: id, at: place)
         bumpVersion()
     }
@@ -5611,6 +5657,7 @@ public final class KeelStore {
         selection newSelection: WorkspaceSelection?,
         multiIds: [String]
     ) {
+        clearAlertPreviewIntervalOverrideIfSelectionChanged(to: newSelection)
         selection = newSelection
         multiSelectedPositionIds = multiIds
         bumpVersion()

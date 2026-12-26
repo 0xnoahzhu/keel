@@ -315,10 +315,11 @@ internal enum ChartOverlays {
         let computedProfile = profileWord(model: model, layout: layout, hours: computedHours, days: computedDays)
         let computedCornerNote = cornerNoteWord(model: model, layout: layout)
 
-        // 2. De-collide plot-trailing line tags (22 pt high, one below the other without a gap; whole tag in 11 pt Menlo)
+        // 2. De-collide plot-trailing line tags (22 pt pill + outer border/focus ring + at least 2 pt clear gap; whole tag in 11 pt Menlo)
         let tagFont = figure11
         let tagHeight: CGFloat = 22.0
-        let tagPitch: Double = 22.0
+        let minCompactPitch: Double = 22.0
+        let minTagClearGap: Double = 2.0
         // On daily and longer charts the newest candles stay in sight: the tags stand at the left end (`A102`, point 3), and so they do
         // where somebody has gone back and other candles stand at the right edge (`A119`).
         let isPagedBack = frame.visibleCount > 0 && frame.toIndex < model.bars.count - 1
@@ -327,7 +328,7 @@ internal enum ChartOverlays {
         var resolvedPlotLines: [ResolvedPlotLineOverlay] = []
 
         if !plotTrailingLines.isEmpty && plotRect.height >= tagHeight + 2.0 {
-            let maxFittingTags = max(1, Int(floor(Double(plotRect.height - 2.0) / tagPitch)))
+            let maxFittingTags = max(1, Int(floor(Double(plotRect.height - 2.0) / minCompactPitch)))
             let prioritizedIndices: [Int]
             if plotTrailingLines.count > maxFittingTags {
                 prioritizedIndices = Array(
@@ -340,29 +341,60 @@ internal enum ChartOverlays {
             }
             let keptSet = Set(prioritizedIndices)
 
-            let levelInputs: [ChartPriceLevel] = prioritizedIndices.map { idx in
-                let l = plotTrailingLines[idx]
-                return ChartPriceLevel(
-                    id: l.id,
-                    price: l.price,
-                    label: l.label,
-                    kind: mapLevelKind(l.tone),
-                    isDraggable: l.isDraggable
-                )
+            struct TagSortEntry {
+                let idx: Int
+                let line: ChartTaggedLine
+                let rawY: Double
+                let off: LevelOffRange?
+                let outerMargin: Double
             }
+            let sortedEntries: [TagSortEntry] = prioritizedIndices.map { idx in
+                let l = plotTrailingLines[idx]
+                let px = l.price.isFinite ? l.price : frame.minPrice
+                let rawY = frame.y(forPrice: px)
+                let off: LevelOffRange? = rawY < frame.plot.minY - 0.05 ? .above : (rawY > frame.plot.maxY + 0.05 ? .below : nil)
+                return TagSortEntry(
+                    idx: idx,
+                    line: l,
+                    rawY: rawY,
+                    off: off,
+                    outerMargin: tagOuterVerticalMargin(for: l)
+                )
+            }.sorted { lhs, rhs in
+                // Selected alert keeps its edge place when sharing the top or bottom edge with another off-range tag (`A164`).
+                if lhs.off == .above && rhs.off == .above && lhs.line.isSelected != rhs.line.isSelected {
+                    return lhs.line.isSelected
+                }
+                if lhs.off == .below && rhs.off == .below && lhs.line.isSelected != rhs.line.isSelected {
+                    return !lhs.line.isSelected
+                }
+                if lhs.rawY != rhs.rawY {
+                    return lhs.rawY < rhs.rawY
+                }
+                return lhs.idx < rhs.idx
+            }
+
+            let topMargin = sortedEntries.first?.outerMargin ?? 1.0
+            let bottomMargin = sortedEntries.last?.outerMargin ?? 1.0
             // At the right end the words of the volume by price stand above the tags.
             let words = tagsAreAtLeft ? nil : computedProfile?.rect
-            let loBound = (words.map { Double($0.maxY) } ?? frame.plot.minY) + Double(tagHeight) * 0.5 + 1.0
-            let hiBound = max(loBound, frame.plot.maxY - noteRoom - Double(tagHeight) * 0.5 - 1.0)
-            let placedLevels = LevelSpreader.spreadChartLevels(
-                in: frame,
-                items: levelInputs,
-                minGap: tagPitch,
-                bounds: loBound...hiBound
+            let loBound = (words.map { Double($0.maxY) } ?? frame.plot.minY) + Double(tagHeight) * 0.5 + max(1.0, topMargin)
+            let hiBound = max(loBound, frame.plot.maxY - noteRoom - Double(tagHeight) * 0.5 - max(1.0, bottomMargin))
+
+            let pitches: [Double] = (0..<max(0, sortedEntries.count - 1)).map { k in
+                Double(tagHeight) + sortedEntries[k].outerMargin + sortedEntries[k + 1].outerMargin + minTagClearGap
+            }
+            let anchoredRank = sortedEntries.firstIndex { $0.line.isSelected }
+            let solvedYs = LevelSpreader.spreadVariablePitch(
+                sortedTargets: sortedEntries.map(\.rawY),
+                pitches: pitches,
+                bounds: loBound...hiBound,
+                anchoredRank: anchoredRank
             )
-            var placedByLineId: [String: PlacedChartPriceLevel] = [:]
-            for p in placedLevels {
-                placedByLineId[p.id] = p
+            var placedByLineId: [String: (labelY: Double, offRange: LevelOffRange?)] = [:]
+            for (rank, entry) in sortedEntries.enumerated() {
+                let roundedY = (solvedYs[rank] * 10.0).rounded() / 10.0
+                placedByLineId[entry.line.id] = (roundedY, entry.off)
             }
 
             for (idx, line) in plotTrailingLines.enumerated() {
@@ -2894,7 +2926,23 @@ internal enum ChartOverlays {
         return false
     }
 
+    /// Outer vertical stroke extent outside `pillRect` (4 pt for selected focus ring, 1 pt for outer border ring, 0 for solid draft pills).
+    private static func tagOuterVerticalMargin(for line: ChartTaggedLine) -> Double {
+        if line.isSelected {
+            return 4.0
+        }
+        switch line.tone {
+        case .draftEntry, .draftStop, .draftTrigger, .draftSell, .draftTarget, .draftBuy:
+            return 0.0
+        case .averageCost, .buyOrder, .sellOrder, .alert, .draftPegged, .neutral, .lastPrice:
+            return 1.0
+        }
+    }
+
     private static func lineTagPriority(_ line: ChartTaggedLine) -> Int {
+        if line.isSelected {
+            return 100
+        }
         switch line.tone {
         case .draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged, .draftBuy, .draftSell:
             return 50
@@ -2906,23 +2954,6 @@ internal enum ChartOverlays {
             return 20
         case .lastPrice, .neutral:
             return 10
-        }
-    }
-
-    private static func mapLevelKind(_ tone: ChartLineTone) -> ChartPriceLevelKind {
-        switch tone {
-        case .averageCost:
-            return .averageCost
-        case .buyOrder, .sellOrder:
-            return .order
-        case .alert:
-            return .alert
-        case .draftEntry, .draftStop, .draftTrigger, .draftTarget, .draftPegged, .draftBuy, .draftSell:
-            return .draft
-        case .lastPrice:
-            return .last
-        case .neutral:
-            return .mark
         }
     }
 

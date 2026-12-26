@@ -28,6 +28,8 @@ public enum PeekKind: String, Sendable, Hashable, Codable, CaseIterable, Identif
     case index = "index"
     /// Kind 11 (`QK11`): Two or more positions multi-selected together (`Portfolio › Positions` List).
     case severalPositions = "several"
+    /// Kind 12 (`A164`): Price, indicator, position, option, event, or account alert (`Bell › Alerts`, `Trade › Activity`, chart line).
+    case alert = "alert"
 
     public var id: String { rawValue }
 }

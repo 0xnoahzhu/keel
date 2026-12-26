@@ -31,6 +31,11 @@ public enum PeekCommandAction: Sendable, Hashable, Codable {
     case markNotificationHandled(notificationId: String)
     case deleteNotification(notificationId: String)
     case openPositionsAsCharts(positionIds: [String], symbols: [String])
+    case editAlert(alertId: String)
+    case toggleAlertEnabled(alertId: String, isEnabled: Bool)
+    case deleteAlert(alertId: String)
+    case showSymbolInPeek(symbol: String)
+    case openPortfolio
 
     /// Returns `true` when this action opens an order ticket, review, or cancel confirmation rather than navigating or reading.
     public var isTradeMutationEntryPoint: Bool {
@@ -57,7 +62,12 @@ public enum PeekCommandAction: Sendable, Hashable, Codable {
              .toggleNotificationRead,
              .markNotificationHandled,
              .deleteNotification,
-             .openPositionsAsCharts:
+             .openPositionsAsCharts,
+             .editAlert,
+             .toggleAlertEnabled,
+             .deleteAlert,
+             .showSymbolInPeek,
+             .openPortfolio:
             return false
         }
     }
@@ -356,6 +366,8 @@ internal struct PeekKindPayload: Sendable {
     var commandBar: PeekCommandBarViewModel
     var footer: PeekFooterViewModel
     let openReturnAction: PeekCommandAction
+    /// Alert-specific presentation body (`A164`), populated when `kind == .alert`.
+    var alertPreview: PeekAlertPreviewViewModel? = nil
     /// The builder wrote it in the user's language already: nothing in it is read again.
     var isWorded = false
 }
@@ -868,6 +880,11 @@ internal struct PeekBuildContext: Sendable {
         case .toggleNotificationRead(_, let markAsRead):
             return localizer.string(markAsRead ? "tradeDetail.markRead" : "tradeDetail.markUnread")
         case .openPositionsAsCharts: return localizer.string("watchlist.openInCharts")
+        case .editAlert: return localizer.string("notifications.alerts.edit")
+        case .toggleAlertEnabled(_, let isEnabled): return localizer.string(isEnabled ? "peek.alert.resume" : "peek.alert.pause")
+        case .deleteAlert: return localizer.string("peek.alert.delete")
+        case .showSymbolInPeek: return localizer.string("peek.alert.showSymbol")
+        case .openPortfolio: return localizer.string("page.portfolio")
         case .addOptionToStrategy, .notificationPrimary, .markNotificationHandled, .deleteNotification:
             return translatePeekTerm(englishTitle)
         }
@@ -934,7 +951,12 @@ internal struct PeekBuildContext: Sendable {
              .toggleNotificationRead,
              .markNotificationHandled,
              .deleteNotification,
-             .openPositionsAsCharts:
+             .openPositionsAsCharts,
+             .editAlert,
+             .toggleAlertEnabled,
+             .deleteAlert,
+             .showSymbolInPeek,
+             .openPortfolio:
             return (true, nil)
         }
     }
@@ -1224,6 +1246,45 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
     public internal(set) var fillQuoteAskedFor: String?
     /// What the panel gave back to the hub, by kind and contract.
     var returnedReadings: [String: PeekReturnedReading] = [:]
+    /// Candle length chosen in the Alert preview (`A164`); held while Keel is open and changes no other chart.
+    public var alertPreviewChartIntervalId: String = "5m"
+
+    private enum CodingKeys: String, CodingKey {
+        case preferredTab
+        case selectedRange
+        case contractPictureMode
+        case floatingOrigin
+        case previewedOptionContract
+        case isPreviewOfChain
+        case focusedChainCursor
+        case multiSelectionAnchorId
+        case isFirstUseHintDismissed
+        case sessionOrderPlacedAtById
+        case dragSessionStartOrigin
+        case fillQuotes
+        case fillQuoteAskedFor
+        case returnedReadings
+        case alertPreviewChartIntervalId
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        preferredTab = try c.decodeIfPresent(PeekTabId.self, forKey: .preferredTab) ?? .overview
+        selectedRange = try c.decodeIfPresent(PeekChartRange.self, forKey: .selectedRange) ?? .oneDay
+        contractPictureMode = try c.decodeIfPresent(PeekContractPictureMode.self, forKey: .contractPictureMode) ?? .payoff
+        floatingOrigin = try c.decodeIfPresent(PeekPanelPoint.self, forKey: .floatingOrigin)
+        previewedOptionContract = try c.decodeIfPresent(Contract.self, forKey: .previewedOptionContract)
+        isPreviewOfChain = try c.decodeIfPresent(Bool.self, forKey: .isPreviewOfChain) ?? false
+        focusedChainCursor = try c.decodeIfPresent(PeekOptionChainCursorFocus.self, forKey: .focusedChainCursor)
+        multiSelectionAnchorId = try c.decodeIfPresent(String.self, forKey: .multiSelectionAnchorId)
+        isFirstUseHintDismissed = try c.decodeIfPresent(Bool.self, forKey: .isFirstUseHintDismissed) ?? false
+        sessionOrderPlacedAtById = try c.decodeIfPresent([String: Date].self, forKey: .sessionOrderPlacedAtById) ?? [:]
+        dragSessionStartOrigin = try c.decodeIfPresent(PeekPanelPoint.self, forKey: .dragSessionStartOrigin)
+        fillQuotes = try c.decodeIfPresent([String: BidAskSnapshot].self, forKey: .fillQuotes) ?? [:]
+        fillQuoteAskedFor = try c.decodeIfPresent(String.self, forKey: .fillQuoteAskedFor)
+        returnedReadings = try c.decodeIfPresent([String: PeekReturnedReading].self, forKey: .returnedReadings) ?? [:]
+        alertPreviewChartIntervalId = try c.decodeIfPresent(String.self, forKey: .alertPreviewChartIntervalId) ?? "5m"
+    }
 
     public init(
         preferredTab: PeekTabId = .overview,
@@ -1235,7 +1296,8 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
         multiSelectionAnchorId: String? = nil,
         isFirstUseHintDismissed: Bool = false,
         sessionOrderPlacedAtById: [String: Date] = [:],
-        dragSessionStartOrigin: PeekPanelPoint? = nil
+        dragSessionStartOrigin: PeekPanelPoint? = nil,
+        alertPreviewChartIntervalId: String = "5m"
     ) {
         self.preferredTab = preferredTab
         self.selectedRange = selectedRange
@@ -1247,6 +1309,7 @@ public struct PeekWorkspaceState: Sendable, Hashable, Codable {
         self.isFirstUseHintDismissed = isFirstUseHintDismissed
         self.sessionOrderPlacedAtById = sessionOrderPlacedAtById
         self.dragSessionStartOrigin = dragSessionStartOrigin
+        self.alertPreviewChartIntervalId = alertPreviewChartIntervalId
     }
 }
 
@@ -1267,6 +1330,8 @@ public enum PeekResolvedTarget: Sendable, Hashable, Codable {
     case tradingDay(TradeDate)
     /// A trade of an imported statement.
     case trade(RecordedTrade)
+    /// An alert rule (`A164`), with `symbol == nil` for account alerts.
+    case alert(id: String, symbol: String?)
 
     public var primarySymbol: String? {
         switch self {
@@ -1285,13 +1350,15 @@ public enum PeekResolvedTarget: Sendable, Hashable, Codable {
             return syms.first
         case .trade(let trade):
             return trade.contract.symbol
+        case .alert(_, let sym):
+            return sym
         case .tradingDay:
             return nil
         }
     }
 }
 
-/// Complete, framework-free presentation model for the 520 pt Space Quick Look (`Peek`) panel across all 11 kinds (`PANEL.md` v2.3, `PLAN.md` T17).
+/// Complete, framework-free presentation model for the 520 pt Space Quick Look (`Peek`) panel across all 12 kinds (`PANEL.md` v2.3, `PLAN.md` T17, `A164`).
 public struct PeekPanelViewModel: Sendable, Hashable, Codable {
     public let isOpen: Bool
     public let isDocked: Bool
@@ -1324,8 +1391,117 @@ public struct PeekPanelViewModel: Sendable, Hashable, Codable {
     public let commandBar: PeekCommandBarViewModel
     public let footer: PeekFooterViewModel
     public let openReturnAction: PeekCommandAction
+    /// Alert preview body when `kind == .alert` (`A164`).
+    public let alertPreview: PeekAlertPreviewViewModel?
     /// Something the open tab shows has neither arrived nor been refused.
     public let isWaitingForMarket: Bool
+
+    public init(
+        isOpen: Bool,
+        isDocked: Bool,
+        isFloating: Bool,
+        isLockedRedacted: Bool,
+        layout: PeekLayoutGeometry,
+        kind: PeekKind,
+        target: PeekResolvedTarget,
+        accessibilityLabel: String,
+        panelWidth: Double,
+        panelHeight: Double,
+        bodyHeight: Double,
+        activeTab: PeekTabId,
+        isOverviewVisible: Bool,
+        isBookVisible: Bool,
+        isNewsVisible: Bool,
+        isDetailsVisible: Bool,
+        usesScrollShadowOnActiveTab: Bool,
+        titleBar: PeekTitleBarViewModel,
+        head: PeekHeadViewModel,
+        tabRow: PeekTabRowViewModel,
+        stage: PeekStageViewModel,
+        optionTimeLeftStrip: PeekOptionTimeLeftStripViewModel?,
+        overviewFacts: [PeekFactRowViewModel],
+        severalTable: PeekSeveralComparisonTableViewModel?,
+        bookTab: PeekBookTabViewModel?,
+        newsItems: [PeekNewsItemViewModel],
+        newsSourceCaption: String?,
+        detailGroups: [PeekDetailGroupViewModel],
+        commandBar: PeekCommandBarViewModel,
+        footer: PeekFooterViewModel,
+        openReturnAction: PeekCommandAction,
+        alertPreview: PeekAlertPreviewViewModel? = nil,
+        isWaitingForMarket: Bool
+    ) {
+        self.isOpen = isOpen
+        self.isDocked = isDocked
+        self.isFloating = isFloating
+        self.isLockedRedacted = isLockedRedacted
+        self.layout = layout
+        self.kind = kind
+        self.target = target
+        self.accessibilityLabel = accessibilityLabel
+        self.panelWidth = panelWidth
+        self.panelHeight = panelHeight
+        self.bodyHeight = bodyHeight
+        self.activeTab = activeTab
+        self.isOverviewVisible = isOverviewVisible
+        self.isBookVisible = isBookVisible
+        self.isNewsVisible = isNewsVisible
+        self.isDetailsVisible = isDetailsVisible
+        self.usesScrollShadowOnActiveTab = usesScrollShadowOnActiveTab
+        self.titleBar = titleBar
+        self.head = head
+        self.tabRow = tabRow
+        self.stage = stage
+        self.optionTimeLeftStrip = optionTimeLeftStrip
+        self.overviewFacts = overviewFacts
+        self.severalTable = severalTable
+        self.bookTab = bookTab
+        self.newsItems = newsItems
+        self.newsSourceCaption = newsSourceCaption
+        self.detailGroups = detailGroups
+        self.commandBar = commandBar
+        self.footer = footer
+        self.openReturnAction = openReturnAction
+        self.alertPreview = alertPreview
+        self.isWaitingForMarket = isWaitingForMarket
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isOpen = try c.decode(Bool.self, forKey: .isOpen)
+        isDocked = try c.decode(Bool.self, forKey: .isDocked)
+        isFloating = try c.decode(Bool.self, forKey: .isFloating)
+        isLockedRedacted = try c.decode(Bool.self, forKey: .isLockedRedacted)
+        layout = try c.decode(PeekLayoutGeometry.self, forKey: .layout)
+        kind = try c.decode(PeekKind.self, forKey: .kind)
+        target = try c.decode(PeekResolvedTarget.self, forKey: .target)
+        accessibilityLabel = try c.decode(String.self, forKey: .accessibilityLabel)
+        panelWidth = try c.decode(Double.self, forKey: .panelWidth)
+        panelHeight = try c.decode(Double.self, forKey: .panelHeight)
+        bodyHeight = try c.decode(Double.self, forKey: .bodyHeight)
+        activeTab = try c.decode(PeekTabId.self, forKey: .activeTab)
+        isOverviewVisible = try c.decode(Bool.self, forKey: .isOverviewVisible)
+        isBookVisible = try c.decode(Bool.self, forKey: .isBookVisible)
+        isNewsVisible = try c.decode(Bool.self, forKey: .isNewsVisible)
+        isDetailsVisible = try c.decode(Bool.self, forKey: .isDetailsVisible)
+        usesScrollShadowOnActiveTab = try c.decode(Bool.self, forKey: .usesScrollShadowOnActiveTab)
+        titleBar = try c.decode(PeekTitleBarViewModel.self, forKey: .titleBar)
+        head = try c.decode(PeekHeadViewModel.self, forKey: .head)
+        tabRow = try c.decode(PeekTabRowViewModel.self, forKey: .tabRow)
+        stage = try c.decode(PeekStageViewModel.self, forKey: .stage)
+        optionTimeLeftStrip = try c.decodeIfPresent(PeekOptionTimeLeftStripViewModel.self, forKey: .optionTimeLeftStrip)
+        overviewFacts = try c.decode([PeekFactRowViewModel].self, forKey: .overviewFacts)
+        severalTable = try c.decodeIfPresent(PeekSeveralComparisonTableViewModel.self, forKey: .severalTable)
+        bookTab = try c.decodeIfPresent(PeekBookTabViewModel.self, forKey: .bookTab)
+        newsItems = try c.decode([PeekNewsItemViewModel].self, forKey: .newsItems)
+        newsSourceCaption = try c.decodeIfPresent(String.self, forKey: .newsSourceCaption)
+        detailGroups = try c.decode([PeekDetailGroupViewModel].self, forKey: .detailGroups)
+        commandBar = try c.decode(PeekCommandBarViewModel.self, forKey: .commandBar)
+        footer = try c.decode(PeekFooterViewModel.self, forKey: .footer)
+        openReturnAction = try c.decode(PeekCommandAction.self, forKey: .openReturnAction)
+        alertPreview = try c.decodeIfPresent(PeekAlertPreviewViewModel.self, forKey: .alertPreview)
+        isWaitingForMarket = try c.decode(Bool.self, forKey: .isWaitingForMarket)
+    }
 }
 
 /// What happened, for a row of the replay card.
@@ -1465,7 +1641,7 @@ extension KeelStore {
         let shownPositionIds: Set<String> = switch resolved {
         case .stockPosition(let id, _), .optionPosition(let id, _): [id]
         case .severalPositions(let ids, _): Set(ids)
-        default: []
+        case .symbol, .index, .workingOrder, .fill, .cancelledOrder, .optionContract, .notification, .tradingDay, .trade, .alert: []
         }
         let context = PeekBuildContext(
             clock: peekClock,
@@ -1569,10 +1745,38 @@ extension KeelStore {
             payload = PeekOrderAndFillKinds.buildTradingDay(tradeDate: date, context: context)
         case .trade(let trade):
             payload = PeekOrderAndFillKinds.buildRecordedTrade(trade, context: context)
+        case .alert(let id, let fallbackSym):
+            if let rule = alertEngineState.rules.first(where: { $0.id == id }) {
+                let status = alertStatusLine(for: rule)
+                let remark = alertRemark(rule)
+                let resolvedIntervalId = resolvedAlertPreviewChartIntervalId(for: rule)
+                let alertCtx = makeAlertPreviewSubjectContext(for: rule, marketData: marketData, account: acct)
+                let fastMovePct: Double? = {
+                    guard rule.condition.kind == .fastRise || rule.condition.kind == .fastFall else { return nil }
+                    let mins = rule.condition.parameters.int(for: .windowMinutes, default: 5) ?? 5
+                    let key = rule.subject.contract?.id ?? rule.subject.underlyingSymbol ?? ""
+                    guard !key.isEmpty, let win = alertEngineState.fastMoveWindows[key] else { return nil }
+                    if case .ready(_, _, let pctChange) = win.evaluate(windowMinutes: mins, now: clock.now) {
+                        return pctChange
+                    }
+                    return nil
+                }()
+                payload = PeekAlertKind.buildAlert(
+                    rule: rule,
+                    context: context,
+                    alertStatus: status,
+                    alertRemark: remark,
+                    alertContext: alertCtx,
+                    chartIntervalId: resolvedIntervalId,
+                    fastMoveChangePercent: fastMovePct
+                )
+            } else {
+                payload = PeekMarketAndNoticeKinds.buildSymbol(symbol: fallbackSym ?? navigation.activeSymbol, context: context)
+            }
         }
         let localized = context.localizedPayload(payload)
 
-        let panelHeight = localized.footer.isVisible
+        let panelHeight = (localized.footer.isVisible || localized.kind == .alert)
             ? PeekPanelMetrics.referenceHeightWithFoot
             : PeekPanelMetrics.referenceHeightWithoutFoot
 
@@ -1624,6 +1828,7 @@ extension KeelStore {
             commandBar: localized.commandBar,
             footer: localized.footer,
             openReturnAction: localized.openReturnAction,
+            alertPreview: localized.alertPreview,
             isWaitingForMarket: marketData.isIncomplete
         )
         cachedPeekPanelEntry = (
@@ -1834,6 +2039,226 @@ extension KeelStore {
         let act = LoggedAct(log, "select-peek-contract-picture-mode", ["mode": String(describing: mode)]); defer { act.end() }
         peekState.contractPictureMode = mode
         setT17PeekOverlayFlags(isOpen: overlays.isPeekOpen, isFloating: overlays.isPeekFloating, isMoreMenuOpen: false)
+    }
+
+    /// Resolves the candle length for `rule`: an active menu override for this alert while open,
+    /// else the alert's own measured length, else the session choice for length-less alerts (`A164`).
+    public func resolvedAlertPreviewChartIntervalId(for rule: AlertRule) -> String {
+        if let override = alertPreviewIntervalOverride, override.ruleId == rule.id {
+            return override.intervalId
+        }
+        return PeekAlertKind.naturalChartIntervalId(for: rule) ?? peekState.alertPreviewChartIntervalId
+    }
+
+    /// Sets the candle length for the Alert preview chart (`A164`).
+    /// For kinds with a natural length, the choice holds only for this alert until the preview closes or moves to another alert.
+    /// For kinds without a natural length, it holds for the session, affecting no other chart.
+    public func selectPeekAlertChartInterval(_ intervalId: String) {
+        let act = LoggedAct(log, "select-peek-alert-chart-interval", ["interval": intervalId]); defer { act.end() }
+        let normalized = ChartIntervalCatalog.spec(for: intervalId).id
+        let activeTarget = resolvePeekTarget(
+            positions: effectivePositions,
+            openOrders: effectiveOpenOrders,
+            completedOrders: effectiveCompletedOrders,
+            executions: resolvedAllExecutionsForPeek()
+        )
+        if case .alert(let ruleId, _) = activeTarget,
+           let rule = alertEngineState.rules.first(where: { $0.id == ruleId }),
+           PeekAlertKind.naturalChartIntervalId(for: rule) != nil {
+            guard resolvedAlertPreviewChartIntervalId(for: rule) != normalized else { return }
+            alertPreviewIntervalOverride = (ruleId: rule.id, intervalId: normalized)
+        } else {
+            alertPreviewIntervalOverride = nil
+            guard peekState.alertPreviewChartIntervalId != normalized else { return }
+            peekState.alertPreviewChartIntervalId = normalized
+        }
+        cachedPeekPanelEntry = nil
+        _ = updatePeekMarketNeeds()
+        notifyT16StateChanged()
+    }
+
+    /// Shared alert-row action executor used by both `NotificationsViewModel.perform` and the Alert preview buttons (`A164`).
+    public func performAlertRowCommand(_ command: AlertRowCommand, onAlert id: String) async {
+        guard let rule = alertEngineState.rules.first(where: { $0.id == id }) else { return }
+        switch command {
+        case .showChart:
+            guard let symbol = rule.subject.underlyingSymbol else { return }
+            setDisplayMode(.list, for: .trade)
+            await selectSymbol(symbol, page: .trade, tradeSubView: .chart)
+        case .edit:
+            closePopover()
+            openAlertWindow(.edit(ruleId: id))
+        case .setOn(let isOn):
+            await log.attempt("set alert enabled") { try await setAlertEnabled(id: id, isOn) }
+        case .delete:
+            await log.attempt("delete alert") { try await deleteAlert(id: id) }
+        case .afterSound(let action):
+            switch action {
+            case .watchAgain: await log.attempt("set alert enabled") { try await setAlertEnabled(id: id, true) }
+            case .turnOff: await log.attempt("set alert enabled") { try await setAlertEnabled(id: id, false) }
+            case .notAgainToday: await log.attempt("quiet alert for today") { try await quietAlertForToday(id: id) }
+            case .moveLevel: break
+            }
+        case .freeLine:
+            openSettings(pane: .dataBudget)
+        }
+    }
+
+    /// When a selected alert is deleted from anywhere (here, in the list, or via undo/sync), advance to the next alert in the list
+    /// or close the preview if none remains — never falling back to the deleted alert's symbol (`A164`).
+    internal func followDeletedAlertSelection(previousRules: [AlertRule]) {
+        guard case .alert(let selectedId) = selection,
+              previousRules.contains(where: { $0.id == selectedId }),
+              !alertEngineState.rules.contains(where: { $0.id == selectedId }) else {
+            return
+        }
+        let survivingIds = Set(alertEngineState.rules.map(\.id))
+        let isTradeOrCharts = (navigation.page == .trade || navigation.page == .charts)
+        let previousList: [AlertRule] = {
+            if isTradeOrCharts {
+                return previousRules.filter { $0.subject.underlyingSymbol == navigation.activeSymbol }
+            }
+            if let sym = notificationsAlertSymbol {
+                let filtered = previousRules.filter { $0.subject.underlyingSymbol == sym }
+                if filtered.contains(where: { $0.id == selectedId }) {
+                    return filtered
+                }
+            }
+            return previousRules
+        }()
+
+        let nextRule: AlertRule? = {
+            guard let idx = previousList.firstIndex(where: { $0.id == selectedId }) else {
+                return previousList.first { survivingIds.contains($0.id) }
+            }
+            if let after = previousList[(idx + 1)...].first(where: { survivingIds.contains($0.id) }) {
+                return after
+            }
+            if idx > 0, let before = previousList[..<idx].reversed().first(where: { survivingIds.contains($0.id) }) {
+                return before
+            }
+            return nil
+        }()
+
+        if let nextRule {
+            alertPreviewIntervalOverride = nil
+            replaceSelection(with: .alert(id: nextRule.id))
+            cachedPeekPanelEntry = nil
+            if overlays.isPeekOpen {
+                _ = updatePeekMarketNeeds()
+            }
+        } else {
+            alertPreviewIntervalOverride = nil
+            if overlays.isPeekOpen {
+                closePeek()
+            }
+            setSelection(nil)
+            cachedPeekPanelEntry = nil
+        }
+    }
+
+    /// The alerts in the order shown by the Alerts list (`A164`).
+    internal func currentAlertRulesForPeek() -> [AlertRule] {
+        let rules = alertEngineState.rules
+        guard let filterSym = notificationsAlertSymbol else { return rules }
+        let filtered = rules.filter { $0.subject.underlyingSymbol == filterSym }
+        if case .alert(let id) = selection, !filtered.contains(where: { $0.id == id }) {
+            return rules
+        }
+        return filtered
+    }
+
+    /// Lightweight `AlertSubjectContext` built strictly from already-available store/market readings (zero extra requests).
+    private func makeAlertPreviewSubjectContext(
+        for rule: AlertRule,
+        marketData: PeekMarketData,
+        account: AccountFigures
+    ) -> AlertSubjectContext {
+        let sym = rule.subject.underlyingSymbol.map(PeekBuildContext.normalized)
+        let stockContract = sym.flatMap { equityOrIndexContract(forSymbol: $0) }
+        let quote = sym.flatMap { marketData.quote($0).value } ?? stockContract.flatMap { liveQuote(for: $0) }
+        var optionQuote: Quote?
+        var position = rule.subject.position
+        if case .option(let optContract, let held) = rule.subject {
+            optionQuote = marketData.optionQuote(optContract).value ?? liveQuote(for: optContract)
+            position = held ?? livePositions.first { $0.contract.holdingKey == optContract.holdingKey }
+        } else if let sym, position == nil {
+            position = livePositions.first { $0.contract.kind != .option && $0.contract.symbol == sym }
+        }
+
+        func liveAdjustedBars(of contract: Contract, intervalId: String) -> [Bar] {
+            let spec = ChartIntervalCatalog.spec(for: intervalId)
+            let reading = alertPreviewChartBars(of: contract, intervalId: intervalId)
+            guard var bars = reading.value, !bars.isEmpty else { return [] }
+            let endNote = alertPreviewChartEndNote(of: contract, intervalId: intervalId)
+            if !replayEngine.isReplaying, endNote == nil {
+                let moved = followingPrice(
+                    bars,
+                    quote: quote,
+                    interval: spec.barInterval,
+                    extendedHours: spec.barInterval.isIntraday,
+                    of: contract
+                )
+                bars = moved.bars
+            }
+            return bars
+        }
+
+        let dailyBars: [Bar] = {
+            guard let stockContract else { return [] }
+            let adjusted = liveAdjustedBars(of: stockContract, intervalId: "D")
+            if !adjusted.isEmpty { return adjusted }
+            let key = PeekBarSeries.daily.request(for: stockContract, replayDate: nil).key
+            if let bars = market.bars(key).value, !bars.isEmpty { return bars }
+            if let sym, let cached = liveBarsBySeries[AlertBarSeriesKey(symbol: sym, interval: .day1)] { return cached }
+            return []
+        }()
+        let fiveMinuteBars: [Bar] = {
+            guard let stockContract else { return [] }
+            if let naturalId = PeekAlertKind.naturalChartIntervalId(for: rule), naturalId != "D" {
+                let naturalBars = liveAdjustedBars(of: stockContract, intervalId: naturalId)
+                if !naturalBars.isEmpty { return naturalBars }
+            }
+            let todayBars = liveAdjustedBars(of: stockContract, intervalId: "5m")
+            if !todayBars.isEmpty { return todayBars }
+            let todayKey = PeekBarSeries.today.request(for: stockContract, replayDate: nil).key
+            if let bars = market.bars(todayKey).value, !bars.isEmpty { return bars }
+            if let sym, let cached = liveBarsBySeries[AlertBarSeriesKey(symbol: sym, interval: .minute5)] { return cached }
+            let chartKey = alertPreviewChartSeries(of: stockContract, intervalId: resolvedAlertPreviewChartIntervalId(for: rule)).key
+            if let bars = market.bars(chartKey).value, !bars.isEmpty { return bars }
+            return []
+        }()
+
+        let dte = rule.subject.contract?.option.flatMap { TradeDate(yyyymmdd: $0.expiry) }.map {
+            OptionExpiryTime.daysLeft(until: $0, at: clock.now)
+        }
+        let expiryLabel: String? = rule.subject.contract?.option.flatMap { opt -> String? in
+            if localizer.language == .simplifiedChinese, let td = TradeDate(yyyymmdd: opt.expiry) {
+                return WorkspaceDayNames(language: .simplifiedChinese).date(td)
+            }
+            return opt.shortExpiryLabel
+        }
+        let providers = market.newsProviders().value?.map(\.name) ?? []
+        let schedule = sym.flatMap { market.facts($0).value?.schedule }
+            ?? rule.subject.contract.map { SessionSchedule.schedule(for: $0) }
+            ?? .usEquities
+
+        return AlertSubjectContext(
+            subject: rule.subject,
+            quote: quote,
+            optionQuote: optionQuote,
+            position: position,
+            workingStopPrice: sym.flatMap { workingStopPrice(forSymbol: $0, position: position) },
+            account: account,
+            dailyBars: dailyBars,
+            fiveMinuteBars: fiveMinuteBars,
+            oneMinuteBars: [],
+            optionDaysToExpiry: dte,
+            optionExpiryLabel: expiryLabel,
+            newsProviders: providers,
+            currentTradeDate: SessionSchedule.usEquities.tradeDate(at: clock.now),
+            schedule: schedule
+        )
     }
 
     public func togglePeekMoreMenu() {
@@ -2363,6 +2788,35 @@ extension KeelStore {
 
         case .openPositionsAsCharts(_, let symbols):
             return act.said(await openSelectedPositionsAsChartsSet(symbols: symbols))
+
+        case .editAlert(let alertId):
+            await performAlertRowCommand(.edit, onAlert: alertId)
+            return true
+
+        case .toggleAlertEnabled(let alertId, let isEnabled):
+            await performAlertRowCommand(.setOn(isEnabled), onAlert: alertId)
+            return true
+
+        case .deleteAlert(let alertId):
+            await performAlertRowCommand(.delete, onAlert: alertId)
+            return true
+
+        case .showSymbolInPeek(let rawSymbol):
+            let sym = PeekBuildContext.normalized(rawSymbol)
+            peekState.previewedOptionContract = nil
+            let sel: WorkspaceSelection = isPeekIndex(sym) ? .index(sym) : .symbol(sym)
+            if navigation.page == .trade || navigation.page == .charts {
+                await selectSymbol(sym)
+            }
+            setSelection(sel)
+            rememberSelectionPlace()
+            return true
+
+        case .openPortfolio:
+            setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
+            peekState.floatingOrigin = nil
+            await navigate(to: .portfolio)
+            return true
         }
     }
 
@@ -2487,12 +2941,12 @@ extension KeelStore {
             return resolveSymbolOrIndexTarget(sym)
 
         case .alert(let id):
-            if let rule = alertEngineState.rules.first(where: { $0.id == id }),
-               let sym = rule.subject.underlyingSymbol {
+            if let rule = alertEngineState.rules.first(where: { $0.id == id }) {
+                let sym = rule.subject.underlyingSymbol
                 if isTradeOrCharts && sym != navSym {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
-                return resolveSymbolOrIndexTarget(sym)
+                return .alert(id: rule.id, symbol: sym)
             }
 
         case .tradeDay(let rawId):
@@ -2749,6 +3203,9 @@ extension KeelStore {
 
     private func currentLinearSequenceForPeek() -> [WorkspaceSelection] {
         let shown = previewSelection
+        if case .alert = shown, navigation.page != .trade, navigation.page != .charts {
+            return currentAlertRulesForPeek().map { .alert(id: $0.id) }
+        }
         if navigation.page == .notifications || {
             if case .notification = shown { return true }
             return false

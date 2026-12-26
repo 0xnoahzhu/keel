@@ -90,6 +90,9 @@ public final class ChartCanvasView: NSView, KeelThemeable {
         set { interaction.keepsUserViewport = newValue }
     }
 
+    /// When `false`, hover readout stays active while panning, zooming, pinning, and line dragging are disabled (`A164`).
+    public var allowsDraggingAndZooming: Bool = true
+
     /// The next model shows its own range again (another symbol, interval or zoom step).
     public func resetViewport() {
         let wasMoved = interaction.livePart != nil
@@ -493,6 +496,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
 
     /// Presses the plot or an axis for somebody who takes the pointer for this chart. False where there is nothing to move.
     public func beginMoving(at point: CGPoint) -> Bool {
+        guard allowsDraggingAndZooming else { return false }
         let current = ensureLayoutAndPlan()
         return interaction.beginMoving(at: point, model: current.effectiveModel, layout: current.layout)
     }
@@ -686,6 +690,10 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     override public func mouseDown(with event: NSEvent) {
+        guard allowsDraggingAndZooming else {
+            super.mouseDown(with: event)
+            return
+        }
         takeKeyboard()
         let pt = convert(event.locationInWindow, from: nil)
         if event.modifierFlags.contains(.control) {
@@ -707,6 +715,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     override public func mouseDragged(with event: NSEvent) {
+        guard allowsDraggingAndZooming else { return }
         let pt = convert(event.locationInWindow, from: nil)
         if interaction.movesChart {
             let current = layoutForMoving()
@@ -736,6 +745,7 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     override public func mouseUp(with event: NSEvent) {
+        guard allowsDraggingAndZooming else { return }
         let pt = convert(event.locationInWindow, from: nil)
         let current = ensureLayoutAndPlan()
         interaction.handlePrimaryUp(
@@ -757,21 +767,31 @@ public final class ChartCanvasView: NSView, KeelThemeable {
     }
 
     override public func rightMouseDown(with event: NSEvent) {
+        guard allowsDraggingAndZooming else { return }
         let pt = convert(event.locationInWindow, from: nil)
         simulateRightClick(at: pt)
     }
 
     override public func scrollWheel(with event: NSEvent) {
+        guard allowsDraggingAndZooming else {
+            super.scrollWheel(with: event)
+            return
+        }
         let pt = convert(event.locationInWindow, from: nil)
         scroll(ChartScroll(event), at: pt)
     }
 
     override public func magnify(with event: NSEvent) {
+        guard allowsDraggingAndZooming else { return }
         let pt = convert(event.locationInWindow, from: nil)
         pinch(Double(event.magnification), at: pt)
     }
 
     override public func keyDown(with event: NSEvent) {
+        guard allowsDraggingAndZooming else {
+            super.keyDown(with: event)
+            return
+        }
         // KeyCode 53 = Escape
         if event.keyCode == 53, leaveWithEscape() { return }
         switch event.charactersIgnoringModifiers {

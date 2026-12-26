@@ -169,8 +169,9 @@ extension KeelStore {
         switch selection {
         case .position, .order, .fill, .cancelledOrder: symbolOfSelection(selection) != nil
         case .trade(let id): tradeHistory.trade(id) != nil
+        case .alert(let id): alertEngineState.rules.contains { $0.id == id }
         case .timelineEvent: false
-        case .symbol, .index, .alert, .notification, .tradeDay: true
+        case .symbol, .index, .notification, .tradeDay: true
         }
     }
 }

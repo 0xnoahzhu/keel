@@ -447,7 +447,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
     private static func commandTone(_ btn: PeekCommandButtonViewModel) -> CommandTone {
         switch btn.action {
-        case .cancelOrder, .deleteNotification:
+        case .cancelOrder, .deleteNotification, .deleteAlert:
             return .destructive
         case .buySymbol:
             return .buy
