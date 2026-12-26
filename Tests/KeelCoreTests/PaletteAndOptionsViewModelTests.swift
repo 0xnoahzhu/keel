@@ -52,24 +52,24 @@ struct CommandPaletteTests {
         #expect(search("sp", environment).rows.map(\.symbol) == ["SPX", "SPY"] || search("sp", environment).rows.map(\.symbol) == ["SPY", "SPX"])
         #expect(search("spy", environment).rows.first { $0.symbol == "SPY" }?.kindText == "ETF")
         #expect(search("spx", environment).rows.first { $0.symbol == "SPX" }?.kindText == "Index")
-        #expect(!search("nvda", environment).rows.contains { $0.contract.kind == .option }, "An option is found through its stock.")
+        #expect(!search("nvda", environment).rows.contains { $0.contract?.kind == .option }, "An option is found through its stock.")
     }
 
-    @Test("Orders, commands, pages, lists, times and paths are no longer understood", arguments: [
-        "buy 10 mu 110", "buy nvda 100 @ 184 stop 180", "sell nvda 50 stp 170", "close nvda", "alert nvda", "nvda alert", "dark", "lock", "settings",
-        "portfolio", "notifications", "my list", "replay 10:15", "yesterday", "today", "nvda/options", "nvda/charts"
+    @Test("Orders, commands, lists, times and paths are not understood", arguments: [
+        "buy 10 mu 110", "buy nvda 100 @ 184 stop 180", "sell nvda 50 stp 170", "close nvda", "alert nvda", "nvda alert",
+        "my list", "replay 10:15", "yesterday", "today", "nvda/options", "nvda/charts"
     ])
     func nothingElse(text: String) throws {
         var search = search(text, try environment())
         #expect(search.rows.isEmpty && search.highlighted == nil, "\(search.rows.map(\.symbol))")
-        #expect(search.emptyText == "No symbol or company matches \u{201C}\(text)\u{201D}.")
+        #expect(search.emptyText == "Nothing matches \u{201C}\(text)\u{201D}.")
         #expect(search.handleKey(KeyInputEvent(key: .return)) == .handled)
     }
 
-    @Test("The empty field shows the five symbols looked at last; Return opens one only after an arrow key")
+    @Test("The empty field shows the four symbols looked at last and Go To; Return opens one only after an arrow key")
     func recents() throws {
         var search = search("", try environment(recent: ["SPX", "AAPL", "GONE", "NVDA", "SPY", "TSLA"]))
-        #expect(search.rows.map(\.symbol) == ["SPX", "AAPL", "NVDA", "SPY"], "One that Keel no longer knows is left out.")
+        #expect(search.sections.first?.rows.map(\.symbol) == ["SPX", "AAPL", "NVDA"], "One that Keel no longer knows is left out; only first four recents are inspected.")
         #expect(search.caption == "Recent" && search.highlighted == nil && search.emptyText == nil)
         #expect(search.handleKey(KeyInputEvent(key: .return)) == .handled)
         #expect(search.handleKey(KeyInputEvent(key: .arrowDown)) == .handled)
@@ -78,7 +78,7 @@ struct CommandPaletteTests {
         #expect(contract.symbol == "AAPL")
         search.type("n")
         #expect(search.caption == nil && search.highlightedRow?.symbol == "NVDA")
-        #expect(self.search("", try environment()).rows.isEmpty)
+        #expect(self.search("", try environment()).sections.map(\.id) == ["goTo"])
     }
 
     @Test("Arrows go round, Esc closes, typing starts at the first row again")
@@ -123,8 +123,8 @@ struct CommandPaletteTests {
     @Test("In Chinese the search speaks Chinese")
     func chinese() throws {
         let search = search("zzz", try environment(language: .simplifiedChinese))
-        // "Search symbol or company"
-        #expect(search.placeholder == "\u{641C}\u{7D22}\u{4EE3}\u{7801}\u{6216}\u{516C}\u{53F8}")
+        // "Search symbols, pages, settings"
+        #expect(search.placeholder == "\u{641C}\u{7D22}\u{80A1}\u{7968}\u{3001}\u{9875}\u{9762}\u{3001}\u{8BBE}\u{7F6E}")
         #expect(search.emptyText?.contains("zzz") == true && search.emptyText?.contains("Try") == false)
     }
 }

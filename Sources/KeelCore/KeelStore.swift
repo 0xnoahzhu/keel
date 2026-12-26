@@ -134,6 +134,19 @@ public struct AuxiliaryWindowOverlay: Sendable, Hashable, Codable, Identifiable 
     }
 }
 
+/// Request to scroll a Settings row into view and briefly light it up in grey (`SEARCH.md` §4, `A163`).
+public struct SettingsRowHighlight: Sendable, Hashable {
+    public let pane: SettingsPane
+    public let targetId: String
+    public let token: UUID
+
+    public init(pane: SettingsPane, targetId: String, token: UUID = UUID()) {
+        self.pane = pane
+        self.targetId = targetId
+        self.token = token
+    }
+}
+
 /// Semantic role for a modal confirmation alert button (`GLASS-KIT.md` R5, `LIQUID-GLASS-RULES.md` §9).
 public enum AlertButtonRole: String, Sendable, Hashable, Codable {
     case cancel
@@ -430,6 +443,10 @@ public final class KeelStore {
     private(set) var selectionPlace: SelectionPlace?
     public private(set) var multiSelectedPositionIds: [String] = []
     public private(set) var overlays: WorkspaceOverlayState = WorkspaceOverlayState()
+    /// Last Settings pane shown so `Settings` (`⌘,` or toolbar search) reopens where the person left it (`A163`).
+    public private(set) var lastSettingsPane: SettingsPane = .general
+    /// Pending highlight target when a single setting is opened from the toolbar search (`A163`).
+    public private(set) var settingsHighlightRequest: SettingsRowHighlight?
     /// What `Quit Anyway` does.
     public var quitsAnyway: (@MainActor () -> Void)?
     /// What the open menu does with a line of its own (`presentContextMenu`).
@@ -1622,7 +1639,7 @@ public final class KeelStore {
             openAuxiliaryWindow("settings.about")
             return true
         case .settings:
-            openSettings(pane: .general)
+            openSettings(pane: auxiliaryWindow("settings")?.settingsPane ?? lastSettingsPane)
             return true
         case .lock:
             return await lockWorkspace()
@@ -2311,6 +2328,10 @@ public final class KeelStore {
             auxiliaryWindowsBehind.append(front)
         }
         auxiliaryWindowsBehind.removeAll { $0.id == id }
+        if id == "settings", let settingsPane {
+            lastSettingsPane = settingsPane
+            if settingsHighlightRequest?.pane != settingsPane { settingsHighlightRequest = nil }
+        }
         overlays.auxiliaryWindow = AuxiliaryWindowOverlay(id: id, settingsPane: settingsPane, focusTarget: focusTarget)
         bumpVersion()
     }
@@ -2342,6 +2363,7 @@ public final class KeelStore {
         guard auxiliaryWindow(id) != nil else { act.no("auxiliaryWindow(id) != nil"); return }
         if overlays.auxiliaryWindow?.id == id { overlays.auxiliaryWindow = nil }
         auxiliaryWindowsBehind.removeAll { $0.id == id }
+        if id == "settings" { settingsHighlightRequest = nil }
         bumpVersion()
     }
 
@@ -2379,8 +2401,9 @@ public final class KeelStore {
         return true
     }
 
-    public func openSettings(pane: SettingsPane = .general, focusTarget: String? = nil) {
-        let act = LoggedAct(log, "open-settings", ["pane": String(describing: pane), "focusTarget": focusTarget]); defer { act.end() }
+    public func openSettings(pane: SettingsPane = .general, focusTarget: String? = nil, highlightTarget: String? = nil) {
+        let act = LoggedAct(log, "open-settings", ["pane": String(describing: pane), "focusTarget": focusTarget, "highlightTarget": highlightTarget]); defer { act.end() }
+        settingsHighlightRequest = highlightTarget.map { SettingsRowHighlight(pane: pane, targetId: $0) }
         openAuxiliaryWindow("settings", settingsPane: pane, focusTarget: focusTarget)
     }
 

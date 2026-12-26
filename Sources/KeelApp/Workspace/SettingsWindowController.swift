@@ -76,6 +76,8 @@ public final class SettingsWindowController: NSWindowController {
             let isChoiceUnsaved: Bool
             let isAtFormerAddress: Bool
             let firstConnection: FirstConnection?
+            // A163
+            let highlight: SettingsRowHighlight?
         }
         var lastStoreKey: SettingsStoreKey?
         observerToken = store.addObserver(isVisible: { [weak store, weak card] in
@@ -103,7 +105,8 @@ public final class SettingsWindowController: NSWindowController {
                 choice: s.gatewayChoice,
                 isChoiceUnsaved: s.isGatewayChoiceUnsaved,
                 isAtFormerAddress: s.isConnectedToFormerAddress,
-                firstConnection: s.firstConnection
+                firstConnection: s.firstConnection,
+                highlight: s.settingsHighlightRequest
             )
             guard key != lastStoreKey else { return }
             lastStoreKey = key
@@ -148,6 +151,21 @@ public final class SettingsWindowController: NSWindowController {
     /// Scrolls a named section (`"strip.symbols"`, `"lockStocks"`, etc.) into view inside the active Settings pane.
     public func scrollToSection(id: String) {
         cardView.scrollToSection(id: id)
+    }
+
+    /// Setting currently lit up in grey after opening from toolbar search (`A163`).
+    public var activeHighlightedSettingId: String? {
+        cardView.activeHighlightedSettingId
+    }
+
+    /// Current opacity (0...1) of the grey row highlight (`A163`).
+    public var activeHighlightOpacity: CGFloat {
+        cardView.activeHighlightOpacity
+    }
+
+    /// Frame of `targetId` in the Settings document and the current scroll viewport (`A163`).
+    public func visibleRowRect(forTargetId targetId: String) -> (row: CGRect, viewport: CGRect)? {
+        cardView.visibleRowRect(forTargetId: targetId)
     }
 }
 
@@ -206,6 +224,11 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
     private var sectionFramesById: [String: CGRect] = [:]
     private var sectionViews: [String: NSView] = [:]
     private var renderedPane: SettingsPane?
+
+    private var lastHandledHighlightToken: UUID?
+    private(set) var activeHighlightedSettingId: String?
+    private(set) var activeHighlightOpacity: CGFloat = 0
+    private var highlightTask: Task<Void, Never>?
 
     init(viewModel: SettingsViewModel, theme: KeelTheme) {
         self.viewModel = viewModel
@@ -312,7 +335,112 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
         syncChangePinSheet()
         giveKeyboardToRowAskedFor(isNewPane: paneChanged)
 
+        // 5. Scroll to and briefly highlight a single setting opened from toolbar search (`A163`)
+        if let req = viewModel.store.settingsHighlightRequest, req.pane == viewModel.pane {
+            if req.token != lastHandledHighlightToken {
+                lastHandledHighlightToken = req.token
+                scrollAndHighlightSetting(targetId: req.targetId)
+            } else {
+                applyHighlightToSectionViews()
+            }
+        } else {
+            if activeHighlightedSettingId != nil { clearSearchHighlight() }
+        }
+
         needsDisplay = true
+    }
+
+    private func targetRectInDocument(for targetId: String) -> CGRect? {
+        for view in sectionViews.values {
+            if let rowsCard = view as? SettingsRowsGroupCardView, let local = rowsCard.rowRect(forId: targetId) {
+                return rowsCard.convert(local, to: formDocumentView)
+            }
+            if let matrixCard = view as? NotificationMatrixCardView, let local = matrixCard.rowRect(forId: targetId) {
+                return matrixCard.convert(local, to: formDocumentView)
+            }
+        }
+        return sectionViews[targetId]?.frame
+    }
+
+    func visibleRowRect(forTargetId targetId: String) -> (row: CGRect, viewport: CGRect)? {
+        layoutSubtreeIfNeeded()
+        guard let docRect = targetRectInDocument(for: targetId) else { return nil }
+        return (docRect, scrollView.contentView.bounds)
+    }
+
+    private func scrollAndHighlightSetting(targetId: String) {
+        layoutSubtreeIfNeeded()
+        guard let rowRect = targetRectInDocument(for: targetId) else { return }
+        let docH = formDocumentView.bounds.height
+        let visH = scrollView.contentView.bounds.height
+        let maxScroll = max(0, docH - visH)
+        let scrollRect: CGRect
+        if let wholeSection = sectionFramesById[targetId], wholeSection.height <= visH - 16 {
+            scrollRect = wholeSection
+        } else {
+            scrollRect = rowRect
+        }
+        let targetY: CGFloat
+        if scrollRect.height > visH - 16 {
+            targetY = min(maxScroll, max(0, scrollRect.minY - 8))
+        } else {
+            targetY = min(maxScroll, max(0, scrollRect.midY - visH * 0.5))
+        }
+        scrollView.contentView.scroll(to: CGPoint(x: 0, y: targetY))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+
+        highlightTask?.cancel()
+        activeHighlightedSettingId = targetId
+        activeHighlightOpacity = 1.0
+        applyHighlightToSectionViews()
+
+        guard !OffscreenRenderer.isRenderingOffscreen else { return }
+        let clock = viewModel.store.clock
+        let reduceMotion = theme.reduceMotion
+        highlightTask = Task { @MainActor [weak self] in
+            if reduceMotion {
+                try? await clock.sleep(for: .milliseconds(1000))
+                guard !Task.isCancelled, let self else { return }
+                self.clearSearchHighlight()
+            } else {
+                try? await clock.sleep(for: .milliseconds(650))
+                let steps = 15
+                for step in 1...steps {
+                    try? await clock.sleep(for: .milliseconds(30))
+                    guard !Task.isCancelled, let self else { return }
+                    self.activeHighlightOpacity = CGFloat(steps - step) / CGFloat(steps)
+                    self.applyHighlightToSectionViews()
+                }
+                guard !Task.isCancelled, let self else { return }
+                self.clearSearchHighlight()
+            }
+        }
+    }
+
+    private func clearSearchHighlight() {
+        highlightTask?.cancel()
+        highlightTask = nil
+        activeHighlightedSettingId = nil
+        activeHighlightOpacity = 0
+        applyHighlightToSectionViews()
+    }
+
+    private func applyHighlightToSectionViews() {
+        let target = activeHighlightedSettingId
+        let alpha = activeHighlightOpacity
+        for (key, view) in sectionViews {
+            if let appearance = view as? AppearancePreviewSectionView {
+                appearance.searchHighlightAlpha = (key == target) ? alpha : 0
+            } else if let strip = view as? MarketStripReorderView {
+                strip.searchHighlightAlpha = (key == target) ? alpha : 0
+            } else if let stocks = view as? LockScreenStocksView {
+                stocks.searchHighlightAlpha = (key == target) ? alpha : 0
+            } else if let rowsCard = view as? SettingsRowsGroupCardView {
+                rowsCard.setSearchHighlight(rowId: target, alpha: alpha)
+            } else if let matrixCard = view as? NotificationMatrixCardView {
+                matrixCard.setSearchHighlight(targetId: target, sectionId: key, alpha: alpha)
+            }
+        }
     }
 
     /// Lays out the groups of the pane. A group keeps its view, and with it the press, the drag and the keyboard that are in
@@ -938,6 +1066,9 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
     var theme: KeelTheme {
         didSet { needsDisplay = true }
     }
+    var searchHighlightAlpha: CGFloat = 0 {
+        didSet { if searchHighlightAlpha != oldValue { needsDisplay = true } }
+    }
 
     init(
         options: [SettingsOption],
@@ -1000,6 +1131,9 @@ private final class AppearancePreviewSectionView: KeelFlippedView, KeelThemeable
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds
         PanelLook.drawBox(rect, theme: theme)
+        if searchHighlightAlpha > 0 {
+            KeelDrawing.fillRoundedRect(rect, radius: PanelLook.boxRadius, color: theme.selectedRowOverlay.faded(by: searchHighlightAlpha))
+        }
 
         for (idx, opt) in options.enumerated() {
             let slot = cardSlotRect(at: idx)
@@ -1102,6 +1236,23 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, K
     }
 
     private var rowControls: [RowLayoutEntry] = []
+    private var highlightedRowId: String?
+    private var highlightAlpha: CGFloat = 0
+
+    func setSearchHighlight(rowId: String?, alpha: CGFloat) {
+        let matchesHere = rowId.map { id in rows.contains { $0.id == id } } ?? false
+        let nextId = matchesHere && alpha > 0 ? rowId : nil
+        let nextAlpha = nextId != nil ? alpha : 0
+        guard nextId != highlightedRowId || nextAlpha != highlightAlpha else { return }
+        highlightedRowId = nextId
+        highlightAlpha = nextAlpha
+        needsDisplay = true
+    }
+
+    func rowRect(forId id: String) -> CGRect? {
+        layoutSubtreeIfNeeded()
+        return rowControls.first { $0.row.id == id }?.rowFrame
+    }
 
     /// Return in Host leads to Port while that is empty.
     private func takeKeyboard(in field: SettingsField) {
@@ -1521,6 +1672,14 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, K
 
         PanelLook.drawBox(rect, theme: theme)
 
+        if highlightAlpha > 0, let highlightedRowId, let hit = rowControls.first(where: { $0.row.id == highlightedRowId }) {
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: rect, xRadius: PanelLook.boxRadius, yRadius: PanelLook.boxRadius).addClip()
+            theme.selectedRowOverlay.faded(by: highlightAlpha).setFill()
+            hit.rowFrame.fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
         for (idx, entry) in rowControls.enumerated() {
             let rRect = entry.rowFrame
             if idx > 0 {
@@ -1607,9 +1766,31 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
 
     private var switchMatrix: [[KeelSwitch]] = []
     private var rowFrames: [CGRect] = []
+    private var highlightedRowId: String?
+    private var highlightWholeCard = false
+    private var highlightAlpha: CGFloat = 0
     private let headerHeight: CGFloat = 26
     private let colWidth: CGFloat = 64
     private let colGap: CGFloat = 10
+
+    func setSearchHighlight(targetId: String?, sectionId: String, alpha: CGFloat) {
+        let whole = (targetId == sectionId) && alpha > 0
+        let rowMatch = (!whole && alpha > 0) ? targetId.flatMap { id in
+            rows.contains { "notify.\($0.id.rawValue)" == id } ? id : nil
+        } : nil
+        let nextAlpha = (whole || rowMatch != nil) ? alpha : 0
+        guard whole != highlightWholeCard || rowMatch != highlightedRowId || nextAlpha != highlightAlpha else { return }
+        highlightWholeCard = whole
+        highlightedRowId = rowMatch
+        highlightAlpha = nextAlpha
+        needsDisplay = true
+    }
+
+    func rowRect(forId id: String) -> CGRect? {
+        layoutSubtreeIfNeeded()
+        guard let idx = rows.firstIndex(where: { "notify.\($0.id.rawValue)" == id }), idx < rowFrames.count else { return nil }
+        return rowFrames[idx]
+    }
 
     init(
         columns: [String],
@@ -1721,6 +1902,20 @@ private final class NotificationMatrixCardView: KeelFlippedView, KeelThemeable, 
         guard rect.width > 0, rect.height > 0 else { return }
 
         PanelLook.drawBox(rect, theme: theme)
+
+        if highlightAlpha > 0 {
+            if highlightWholeCard {
+                KeelDrawing.fillRoundedRect(rect, radius: PanelLook.boxRadius, color: theme.selectedRowOverlay.faded(by: highlightAlpha))
+            } else if let highlightedRowId,
+                      let idx = rows.firstIndex(where: { "notify.\($0.id.rawValue)" == highlightedRowId }),
+                      idx < rowFrames.count {
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(roundedRect: rect, xRadius: PanelLook.boxRadius, yRadius: PanelLook.boxRadius).addClip()
+                theme.selectedRowOverlay.faded(by: highlightAlpha).setFill()
+                rowFrames[idx].fill()
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
 
         let colFont = KeelTypography.font(.subheadline, emphasized: true, tabularDigits: false)
         for (cIdx, colTitle) in columns.enumerated() {

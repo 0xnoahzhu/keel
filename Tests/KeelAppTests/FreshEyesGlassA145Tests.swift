@@ -427,7 +427,7 @@ struct FreshEyesGlassA145Tests {
             encoding: .utf8
         )
         // Toolbar search placeholder and Trade detail header caption must never be cut off in narrow windows.
-        #expect(!reportLines.contains { $0.contains("Search symbol or company") }, "Toolbar search placeholder cut off in narrow window")
+        #expect(!reportLines.contains { $0.contains("Search symbols, pages, settings") }, "Toolbar search placeholder cut off in narrow window")
         #expect(!reportLines.contains { $0.contains("NVDA \u{00B7} NVIDIA Corp") }, "Trade detail header caption cut off in narrow docked window")
     }
 

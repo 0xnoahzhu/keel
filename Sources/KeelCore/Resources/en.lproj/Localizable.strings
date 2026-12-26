@@ -126,7 +126,7 @@
 
 /* Toolbar & Shell Chrome */
 "toolbar.backToToday" = "Back to Today";
-"toolbar.searchPlaceholder" = "Search symbol or company";
+"toolbar.searchPlaceholder" = "Search symbols, pages, settings";
 "toolbar.paper" = "PAPER";
 "toolbar.live" = "LIVE";
 "toolbar.notConnected" = "Not connected";
@@ -244,7 +244,7 @@
 "a11y.notificationsBellUrgent" = "Notifications, needs attention";
 "a11y.notificationsBellUnreadUrgent" = "Notifications, %d unread, needs attention";
 "a11y.lockKeel" = "Lock Keel";
-"a11y.searchField" = "Search symbol or company";
+"a11y.searchField" = "Search symbols, pages, settings";
 "a11y.marketStrip" = "Market strip";
 "a11y.marketStripChip" = "%@, %d of %d. Drag, or press Command-Left or Command-Right, to move it. Delete removes it.";
 "a11y.replayTimelineLive" = "Day replay timeline, Live, %@, %@";
@@ -1734,28 +1734,11 @@
 "review.cancelAlert.allMessage" = "IBKR is asked to cancel every working order in this account, including orders placed in other apps. Each may still fill until IBKR confirms.";
 "review.cancelAlert.cancelAll" = "Cancel All Orders";
 "palette.group.recent" = "Recent";
-"palette.empty" = "No symbol or company matches “%@”.";
-"palette.fact.label.order" = "Order";
-"palette.fact.label.tif" = "Time in force";
-"palette.fact.label.hours" = "Trading hours";
-"palette.fact.label.amount" = "Amount";
+"palette.empty" = "Nothing matches “%@”.";
 "palette.symbol.held" = "Held";
 "palette.symbol.noOptions" = "IBKR lists no options for %@.";
-"palette.kind.stock" = "Stock";
 "palette.kind.etf" = "ETF";
 "palette.kind.index" = "Index";
-"palette.term.newYear" = "New Year’s Day";
-"palette.term.king" = "Martin Luther King Jr. Day";
-"palette.term.presidents" = "Presidents’ Day";
-"palette.term.goodFriday" = "Good Friday";
-"palette.term.memorial" = "Memorial Day";
-"palette.term.juneteenth" = "Juneteenth";
-"palette.term.independence" = "Independence Day";
-"palette.term.labor" = "Labor Day";
-"palette.term.thanksgiving" = "Thanksgiving";
-"palette.term.christmas" = "Christmas";
-"palette.term.holiday" = "Market Holiday";
-"palette.fact.unknownSymbol" = "Unknown symbol %@.";
 "options.iv" = "IV %@";
 "options.hv" = "HV %@";
 "options.rank.low" = "IV rank %@ low";
@@ -2170,8 +2153,6 @@
 
 /* A16 */
 "settings.macOS.denied.help" = "Turned off for Keel in System Settings › Notifications.";
-/* A14 */
-"palette.fact.value.day" = "Day";
 /* A10 */
 "account.a11ySummary" = "Account summary";
 "account.bandNow" = "Now: %@.";
@@ -5795,3 +5776,54 @@
 "charts.intervalShort.D" = "1D";
 "a11y.group.range" = "Range";
 "a11y.group.tools" = "Tools";
+
+/* A163 */
+"palette.group.goTo" = "Go To";
+"palette.group.symbols" = "Symbols";
+"palette.group.moreSymbols" = "More Symbols";
+"palette.group.settings" = "Settings";
+"palette.group.moreSettings" = "More Settings";
+"palette.settingsPath" = "%1$@ › %2$@";
+"palette.short.review.always" = "Order review";
+"palette.short.notify.margin" = "IB margin warnings";
+"palette.short.alerts.locked" = "Symbol and price while locked";
+"palette.short.alerts.missed" = "Missed alerts while closed";
+"palette.short.macOS.send" = "Notifications in the background";
+"palette.short.macOS.hideBalances" = "Hide balances in notifications";
+"palette.short.aboutLock.text" = "About the lock";
+"palette.short.budget.lines" = "Market data lines";
+"palette.short.budget.depth" = "Depth lines";
+"palette.short.budget.ticks" = "Time & sales";
+"palette.short.budget.scanners" = "Scanners";
+"palette.short.budget.history" = "History requests";
+"palette.extra.pane.notifications" = "sound, chime, bell, alert";
+"palette.extra.pane.privacy" = "lock, pin, touch id, passcode";
+"palette.extra.pane.connection" = "ibkr, gateway, tws, network, reconnect";
+"palette.extra.pane.budget" = "quota, lines, cache, log";
+"palette.extra.theme" = "dark, light, theme, night";
+"palette.extra.language" = "english, chinese, locale";
+"palette.extra.candles" = "candlestick, bar";
+"palette.extra.riseFall" = "color, colour, red, green, swap";
+"palette.extra.strip.symbols" = "market strip, index, indices, spx, vix";
+"palette.extra.mac.export" = "backup, transfer";
+"palette.extra.mac.import" = "restore, transfer";
+"palette.extra.hours" = "pre-market, after-hours, extended, rth";
+"palette.extra.risk" = "position size, dollar risk";
+"palette.extra.tif" = "good till cancelled, good til canceled, gtc";
+"palette.extra.bracket.attach" = "bracket, oca, stop loss, take profit";
+"palette.extra.notify" = "sound, chime, bell";
+"palette.extra.alerts.quiet" = "cooldown, mute";
+"palette.extra.alerts.focus" = "do not disturb, dnd, time sensitive";
+"palette.extra.unlock.with" = "touch id, fingerprint, biometric, pin";
+"palette.extra.pin" = "passcode, password";
+"palette.extra.autoLock" = "timeout, idle, inactivity, timer";
+"palette.extra.lockSound" = "chime, audio, mute";
+"palette.extra.lockStocks" = "wallpaper, lock screen";
+"palette.extra.gateway.host" = "ip, address, localhost";
+"palette.extra.gateway.port" = "socket, port number";
+"palette.extra.market.viewOnly" = "read only, readonly, safe mode";
+"palette.extra.candles.size" = "cache, storage, disk";
+"palette.extra.log" = "diagnostics, debug, finder";
+"shortcuts.group.search" = "Search";
+"shortcuts.search.move" = "Move through results";
+"shortcuts.search.open" = "Open the chosen symbol, page or setting";

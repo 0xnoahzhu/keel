@@ -375,13 +375,26 @@ public final class SettingsViewModel {
     /// Shows a folder in Finder. The window sets it.
     public var showFolder: (URL) -> Bool = { _ in false }
 
-    public init(store: KeelStore) {
-        self.store = store
-        lockStocks = LockStocksViewModel(store: store)
-        lockStocks.onChange = { [weak self] in self?.onChange?() }
+    private let overrideLocalizer: Localizer?
+    private let measureDiskOnRead: Bool
+
+    public convenience init(store: KeelStore) {
+        self.init(store: store, overrideLocalizer: nil, measureDiskOnRead: true)
     }
 
-    private var localizer: Localizer { store.localizer }
+    private init(store: KeelStore, overrideLocalizer: Localizer?, measureDiskOnRead: Bool) {
+        self.store = store
+        self.overrideLocalizer = overrideLocalizer
+        self.measureDiskOnRead = measureDiskOnRead
+        lockStocks = LockStocksViewModel(store: store, refreshOnInit: measureDiskOnRead)
+        if measureDiskOnRead {
+            lockStocks.onChange = { [weak self] in self?.onChange?() }
+        }
+    }
+
+    private var localizer: Localizer { overrideLocalizer ?? store.localizer }
+    private var phraseBook: PhraseBook { overrideLocalizer.map { PhraseBook(localizer: $0) } ?? store.phraseBook }
+    private var engineText: EngineText { overrideLocalizer.map { EngineText(localizer: $0, now: store.clock.now) } ?? store.engineText }
     private var settings: KeelSettings { store.settings }
 
     private func text(_ key: String, _ values: [String: String] = [:]) -> String {
@@ -447,7 +460,12 @@ public final class SettingsViewModel {
 
     /// The groups of the pane.
     public var sections: [SettingsSection] {
-        switch pane {
+        sections(for: pane)
+    }
+
+    /// The groups of `targetPane` as currently visible in `store`.
+    public func sections(for targetPane: SettingsPane) -> [SettingsSection] {
+        switch targetPane {
         case .general: generalSections
         case .trading: tradingSections
         case .notifications: notificationSections
@@ -455,6 +473,16 @@ public final class SettingsViewModel {
         case .connection: connectionSections
         case .dataBudget: budgetSections
         }
+    }
+
+    /// Sections of `targetPane` in `localizer`, built by the same code that draws the pane,
+    /// without opening Settings, counting candles or logs, or touching the Gateway (`A163`).
+    public static func indexSections(
+        for targetPane: SettingsPane,
+        store: KeelStore,
+        localizer: Localizer
+    ) -> [SettingsSection] {
+        SettingsViewModel(store: store, overrideLocalizer: localizer, measureDiskOnRead: false).sections(for: targetPane)
     }
 
     private func section(_ id: String, _ rows: [SettingsRow]) -> SettingsSection {
@@ -579,8 +607,8 @@ public final class SettingsViewModel {
                 )
             },
             addTitle: localizer.string("symbolSearch.strip.add"),
-            addOffReason: stripSearch.offReason,
-            isSearchOpen: stripSearch.isOpen
+            addOffReason: measureDiskOnRead ? stripSearch.offReason : nil,
+            isSearchOpen: measureDiskOnRead ? stripSearch.isOpen : false
         )
     }
 
@@ -702,7 +730,7 @@ public final class SettingsViewModel {
                 row("hours", .segments(options(
                     TradingHoursChoice.allowedDefaultChoices,
                     selected: settings.defaultTradingHours,
-                    title: store.phraseBook.tradingHoursLabel
+                    title: phraseBook.tradingHoursLabel
                 ) { .tradingHours($0) }), help: text("hours.help")),
                 row("quantity", .segments(options(
                     OrderSizeMode.allCases, selected: settings.defaultQuantityMode, title: { text("quantity.\($0.rawValue)") }
@@ -892,7 +920,7 @@ public final class SettingsViewModel {
     /// What a new alert starts with, and how alerts speak up.
     private var alertRows: [SettingsRow] {
         let current = settings.alertConfiguration
-        let texts = AlertTexts(engine: store.engineText)
+        let texts = AlertTexts(engine: engineText)
         func changing(_ edit: (inout AlertEngineConfiguration) -> Void) -> SettingChange {
             var next = current
             edit(&next)
@@ -1218,7 +1246,7 @@ public final class SettingsViewModel {
     }
 
     private var candlesRow: SettingsRow {
-        Task { await countCandles() }
+        if measureDiskOnRead { Task { await countCandles() } }
         let bytes = candleSize ?? 0
         let size = bytes > 0 ? KeelFormat.decimal(max(0.1, Double(bytes) / 1_000_000), decimals: 1) : "0"
         return row("candles.size", .button(SettingsButton(
@@ -1241,7 +1269,7 @@ public final class SettingsViewModel {
 
     /// `Log`: its size, its days, and the way to its folder.
     private var logRow: SettingsRow {
-        Task { await countLog() }
+        if measureDiskOnRead { Task { await countLog() } }
         let usage = logUsage ?? LogUsage(bytes: 0, days: 0)
         let size = usage.bytes > 0 ? KeelFormat.decimal(max(0.1, Double(usage.bytes) / 1_000_000), decimals: 1) : "0"
         return row("log", .button(SettingsButton(
@@ -1270,7 +1298,7 @@ public final class SettingsViewModel {
             switch permission {
             case .streaming: text("marketData.live")
             case .unknown: text(info == nil ? "marketData.notConnected" : "marketData.notAsked")
-            default: store.phraseBook.permissionLabel(permission)
+            default: phraseBook.permissionLabel(permission)
             }
         }
         let indexes = Set(seen.liveIndexes + seen.delayedIndexes + seen.refusedIndexes)
@@ -1351,9 +1379,15 @@ public final class LockStocksViewModel {
     /// The search was closed without one.
     public var onSearchLeft: (@MainActor () -> Void)?
 
-    public init(store: KeelStore) {
+    public convenience init(store: KeelStore) {
+        self.init(store: store, refreshOnInit: true)
+    }
+
+    init(store: KeelStore, refreshOnInit: Bool) {
         self.store = store
-        Task { [weak self] in await self?.refresh() }
+        if refreshOnInit {
+            Task { [weak self] in await self?.refresh() }
+        }
     }
 
     private var localizer: Localizer { store.localizer }

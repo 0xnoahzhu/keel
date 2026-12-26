@@ -126,7 +126,7 @@
 
 /* Toolbar & Shell Chrome */
 "toolbar.backToToday" = "回到今天";
-"toolbar.searchPlaceholder" = "搜索代码或公司";
+"toolbar.searchPlaceholder" = "搜索股票、页面、设置";
 "toolbar.paper" = "模拟盘";
 "toolbar.live" = "实盘";
 "toolbar.notConnected" = "未连接";
@@ -244,7 +244,7 @@
 "a11y.notificationsBellUrgent" = "通知，需要处理";
 "a11y.notificationsBellUnreadUrgent" = "通知，%d 条未读，需要处理";
 "a11y.lockKeel" = "锁定 Keel";
-"a11y.searchField" = "搜索代码或公司";
+"a11y.searchField" = "搜索股票、页面、设置";
 "a11y.marketStrip" = "大盘条";
 "a11y.marketStripChip" = "%@，第 %d 个，共 %d 个。拖动或按 Command-左箭头键或 Command-右箭头键移动，按 Delete 键移除。";
 "a11y.replayTimelineLive" = "交易日回放时间轴，实时，%@，%@";
@@ -1734,28 +1734,11 @@
 "review.cancelAlert.allMessage" = "将请求 IBKR 撤销此账户的所有挂单，包括在其他 App 中下的订单。在 IBKR 确认前，每笔仍可能成交。";
 "review.cancelAlert.cancelAll" = "全部撤单";
 "palette.group.recent" = "最近使用";
-"palette.empty" = "没有与“%@”匹配的代码或公司。";
-"palette.fact.label.order" = "订单";
-"palette.fact.label.tif" = "有效期";
-"palette.fact.label.hours" = "交易时段";
-"palette.fact.label.amount" = "金额";
+"palette.empty" = "没有与“%@”匹配的内容。";
 "palette.symbol.held" = "持有";
 "palette.symbol.noOptions" = "IBKR 没有列出 %@ 的期权。";
-"palette.kind.stock" = "股票";
 "palette.kind.etf" = "ETF";
 "palette.kind.index" = "指数";
-"palette.term.newYear" = "元旦";
-"palette.term.king" = "马丁·路德·金纪念日";
-"palette.term.presidents" = "总统日";
-"palette.term.goodFriday" = "耶稣受难日";
-"palette.term.memorial" = "阵亡将士纪念日";
-"palette.term.juneteenth" = "六月节";
-"palette.term.independence" = "美国独立日";
-"palette.term.labor" = "美国劳动节";
-"palette.term.thanksgiving" = "感恩节";
-"palette.term.christmas" = "圣诞节";
-"palette.term.holiday" = "休市日";
-"palette.fact.unknownSymbol" = "未知代码 %@。";
 "options.iv" = "IV %@";
 "options.hv" = "HV %@";
 "options.rank.low" = "IV 排名 %@ 低";
@@ -2170,8 +2153,6 @@
 
 /* A16 */
 "settings.macOS.denied.help" = "已在“系统设置 › 通知”中为 Keel 关闭。";
-/* A14 */
-"palette.fact.value.day" = "当日有效";
 /* A10 */
 "account.a11ySummary" = "账户摘要";
 "account.bandNow" = "当前：%@。";
@@ -5795,3 +5776,54 @@
 "charts.intervalShort.D" = "日";
 "a11y.group.range" = "区间";
 "a11y.group.tools" = "工具";
+
+/* A163 */
+"palette.group.goTo" = "前往";
+"palette.group.symbols" = "股票";
+"palette.group.moreSymbols" = "更多股票";
+"palette.group.settings" = "设置";
+"palette.group.moreSettings" = "更多设置";
+"palette.settingsPath" = "%1$@ › %2$@";
+"palette.short.review.always" = "订单复核";
+"palette.short.notify.margin" = "IB 保证金警告";
+"palette.short.alerts.locked" = "锁定时显示代码和价格";
+"palette.short.alerts.missed" = "关闭期间错过的提醒";
+"palette.short.macOS.send" = "后台系统通知";
+"palette.short.macOS.hideBalances" = "通知中隐藏余额和持仓";
+"palette.short.aboutLock.text" = "关于锁定";
+"palette.short.budget.lines" = "行情线路";
+"palette.short.budget.depth" = "深度订阅";
+"palette.short.budget.ticks" = "逐笔成交";
+"palette.short.budget.scanners" = "扫描器";
+"palette.short.budget.history" = "历史请求";
+"palette.extra.pane.notifications" = "声音, 提示音, 响铃, 提醒";
+"palette.extra.pane.privacy" = "锁定, 密码, 触控, 指纹";
+"palette.extra.pane.connection" = "网关, 断线, 重连";
+"palette.extra.pane.budget" = "额度, 行情线路, 缓存, 日志";
+"palette.extra.theme" = "深色, 浅色, 暗色, 主题, 夜间";
+"palette.extra.language" = "英语, 英文, 中文";
+"palette.extra.candles" = "蜡烛图, 阳线";
+"palette.extra.riseFall" = "颜色, 红涨绿跌, 绿涨红跌, 红, 绿";
+"palette.extra.strip.symbols" = "大盘条, 大盘条代码, 指数";
+"palette.extra.mac.export" = "备份, 迁移";
+"palette.extra.mac.import" = "恢复, 迁移";
+"palette.extra.hours" = "盘前, 盘后, 延长时段";
+"palette.extra.risk" = "风控, 仓位";
+"palette.extra.tif" = "撤销前有效, 长期有效, gtc";
+"palette.extra.bracket.attach" = "括号单, 止损, 止盈";
+"palette.extra.notify" = "声音, 提示音, 响铃";
+"palette.extra.alerts.quiet" = "冷却, 静音";
+"palette.extra.alerts.focus" = "勿扰, 即时通知";
+"palette.extra.unlock.with" = "触控 ID, 指纹, 生物识别, 密码";
+"palette.extra.pin" = "密码, 锁屏密码";
+"palette.extra.autoLock" = "超时, 空闲, 闲置, 定时";
+"palette.extra.lockSound" = "音效, 提示音, 静音";
+"palette.extra.lockStocks" = "锁屏壁纸, 锁屏代码";
+"palette.extra.gateway.host" = "地址, 本机";
+"palette.extra.gateway.port" = "端口号";
+"palette.extra.market.viewOnly" = "只读, 禁止下单";
+"palette.extra.candles.size" = "缓存, 清理, 空间";
+"palette.extra.log" = "诊断, 调试, 访达";
+"shortcuts.group.search" = "搜索";
+"shortcuts.search.move" = "在结果中移动";
+"shortcuts.search.open" = "打开所选股票、页面或设置";

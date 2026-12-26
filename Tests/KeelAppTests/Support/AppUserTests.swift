@@ -10,7 +10,7 @@ struct AppUserTests {
     @Test("Nothing appears on the screen, and copying does not touch the clipboard of this Mac")
     func leavesTheMacAlone() async throws {
         try await AppUser.opensKeel { user in
-            try await user.click("Search symbol or company")
+            try await user.click("Search symbols, pages, settings")
             await user.type("hello")
             #expect(user.keyboardOwner.text == "hello")
             await user.press("a", .command)

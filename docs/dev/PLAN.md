@@ -2432,6 +2432,15 @@ The hidden hand made up a button when it found none, and that button said it cou
 
 An exercise told the window that a review was open before the review was there. While prices moved nobody noticed. While they stood still, the window kept the review that had been open before, or stayed blank when there had been none, and Return sent the new one: an exercise that the person had not read, of another contract or in the other direction. Two safeguards, each enough by itself: the store installs a review before it tells the window, once, and the window hands over the identity and the version of what it has really drawn, without which nothing is sent. A review that differs is drawn anew and waits its 0.6 seconds again; so does one whose order, warnings or kind of price change in the moment of sending. The seconds count only while the review can be seen, not under the lock, not in the Dock. Questions with buttons work the same way, and Return held down confirms nothing. What an ended review drew is wiped.
 
+### A163 The Search Goes to Pages and Settings (`ui`, after `A188`)
+
+Command-K found symbols only. It now also finds the four pages, the tabs of Portfolio, Notifications, Keyboard Shortcuts, the panes of Settings and each single setting, by their names and by a few other words for them, in English and in Chinese.
+
+- **It only goes there:** a place is a value of its own (`PalettePlace`) and no command; no order, connection, lock, list or setting changes by it.
+- **Order:** an exact symbol first, then places that begin with the word, then the other symbols. A row that was chosen by hand stays where it is when late answers of IBKR arrive, and Return waits up to five seconds while a short word may still be a symbol.
+- **Settings:** the row that was looked for is scrolled into view and lights up in grey for about a second. Command-comma and `Settings` open the pane that was open last.
+- **Index:** built from the settings that are really shown, and built again only when the language, a setting or the connection changes. Pages and settings are found without a connection too.
+
 ### A174 Reduce of a Stock Keeps the Draft (`ui`, after `A169`)
 
 Whoever opens the order window now says what happens to a draft of the same contract that is open or kept: it stays and only its side turns, it stays and otherwise a quantity is suggested, or it is replaced. Until now this was guessed from the quantity, so `Reduce…` of a stock could replace a draft, and `Buy Again…` of a fill could open the old one with its old quantity. A suggested quantity that nobody touched leaves no draft behind, and it is a number of shares also when Settings count in dollars. One way in the preview still replaced a kept draft without a way back; `A181` repairs that.

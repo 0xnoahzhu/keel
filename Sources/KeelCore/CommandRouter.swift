@@ -1333,6 +1333,15 @@ public enum CommandRouter: Sendable {
         flatCommands(in: menus).first(where: { $0.item.id == id })?.item
     }
 
+    /// Shortcut text for `id` read directly from `menus`, so the search panel cannot disagree with the menu bar.
+    public static func shortcutDisplay(
+        for id: CommandId,
+        in menus: [MenuSection],
+        localizer: Localizer = .english
+    ) -> String? {
+        find(id, in: menus)?.shortcut?.displayString(in: localizer)
+    }
+
     /// Matches a keyboard event against all currently enabled, non-system menu shortcuts (`KG.match`).
     ///
     /// Guarantees the invariant of `GLASS-KIT.md` §2: `"the shortcut a menu shows is the shortcut that works"`.
@@ -1450,6 +1459,10 @@ public enum CommandRouter: Sendable {
                 ]
             )
         )
+        groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.search"), rows: [
+            row("\u{2191} \u{2193}", "shortcuts.search.move"),
+            row("\u{23CE}", "shortcuts.search.open")
+        ]))
         groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.lists"), rows: [
             row("\u{2191} \u{2193}", "shortcuts.lists.move"),
             row("\u{2190} \u{2192}", "shortcuts.lists.step"),

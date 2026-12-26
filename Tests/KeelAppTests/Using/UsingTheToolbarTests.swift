@@ -188,17 +188,17 @@ struct UsingTheToolbarTests {
             // The parts of a row are read as a list, in Chinese with its own comma.
             #expect(await user.nowSees(.named(language == .english ? "TSLA, " : "TSLA\u{3001}", in: CommandPalettePopover.self)))
             #expect(user.search.viewModel?.rows.prefix(2).map(\.symbol) == ["TSLA", "AAPL"])
-            // "Search symbol or company" and "Recent".
+            // "Search symbols, pages, settings" and "Recent".
             let words = language == .english
-                ? ["Search symbol or company", "Recent"] : ["\u{641C}\u{7D22}\u{4EE3}\u{7801}\u{6216}\u{516C}\u{53F8}", "\u{6700}\u{8FD1}\u{4F7F}\u{7528}"]
+                ? ["Search symbols, pages, settings", "Recent"] : ["\u{641C}\u{7D22}\u{80A1}\u{7968}\u{3001}\u{9875}\u{9762}\u{3001}\u{8BBE}\u{7F6E}", "\u{6700}\u{8FD1}\u{4F7F}\u{7528}"]
             #expect(user.sight.things(in: user.search).contains { $0.role == "TextField" && $0.name == words[0] })
             #expect(user.drawnTexts().contains { $0.text == words[1] })
             #expect(user.namelessControls.isEmpty)
         }
     }
 
-    @Test("An order, a command, a page and a time find nothing in the search and do nothing", arguments: [
-        "buy 10 mu 110", "close nvda", "alert nvda", "dark", "lock", "charts", "replay 10:15"
+    @Test("An order, a command and a time find nothing in the search and do nothing", arguments: [
+        "buy 10 mu 110", "close nvda", "alert nvda", "replay 10:15"
     ])
     func findsSymbolsOnly(line: String) async throws {
         try await AppUser.opensKeel { user in

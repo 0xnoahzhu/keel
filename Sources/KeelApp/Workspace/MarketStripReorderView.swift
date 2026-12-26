@@ -34,6 +34,10 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
     public var onUserActivity: (() -> Void)?
     /// `Add…` was pressed, and the search is open.
     public var onOpenSearch: (() -> Void)?
+    /// Opacity (0...1) of the brief grey highlight when opened from toolbar search (`A163`).
+    public var searchHighlightAlpha: CGFloat = 0 {
+        didSet { if searchHighlightAlpha != oldValue { needsDisplay = true } }
+    }
 
     public private(set) var chipViews: [KeelChip] = []
     public let addButton: KeelButton
@@ -408,6 +412,9 @@ public final class MarketStripReorderView: KeelFlippedView, KeelThemeable, KeelK
         guard rect.width > 0, rect.height > 0 else { return }
 
         PanelLook.drawBox(rect, theme: theme)
+        if searchHighlightAlpha > 0 {
+            KeelDrawing.fillRoundedRect(rect, radius: PanelLook.boxRadius, color: theme.selectedRowOverlay.faded(by: searchHighlightAlpha))
+        }
 
         let titleFont = KeelTypography.font(.body)
         let countFont = KeelTypography.font(.body)

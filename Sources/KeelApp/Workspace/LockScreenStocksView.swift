@@ -21,6 +21,10 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
 
     public var onOpenAddPopover: ((_ anchorInSelf: CGRect) -> Void)?
     public var onUserActivity: (() -> Void)?
+    /// Opacity (0...1) of the brief grey highlight when opened from toolbar search (`A163`).
+    public var searchHighlightAlpha: CGFloat = 0 {
+        didSet { if searchHighlightAlpha != oldValue { needsDisplay = true } }
+    }
 
     public let listBoxView: LockStocksListBoxView
     public let plusButton: KeelIconButton
@@ -188,6 +192,9 @@ public final class LockScreenStocksView: KeelFlippedView, KeelThemeable {
 
         let cardRect = CGRect(x: 0, y: 0, width: w, height: cardHeight)
         PanelLook.drawBox(cardRect, theme: theme)
+        if searchHighlightAlpha > 0 {
+            KeelDrawing.fillRoundedRect(cardRect, radius: PanelLook.boxRadius, color: theme.selectedRowOverlay.faded(by: searchHighlightAlpha))
+        }
 
         // 1. Built-in row
         KeelTypography.drawSingleLine(

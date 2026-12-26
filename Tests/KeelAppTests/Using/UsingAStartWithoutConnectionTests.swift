@@ -57,7 +57,7 @@ struct UsingAStartWithoutConnectionTests {
             await user.type("zzqq")
             let sentence = user.store.localizer.string("market.notConnected")
             #expect(await user.waits { user.drawnTexts().contains { $0.text == sentence } })
-            #expect(!user.drawnTexts().contains { $0.text.contains("No symbol or company matches") })
+            #expect(!user.drawnTexts().contains { $0.text.contains("Nothing matches") })
             await user.press(.return)
             #expect(user.sees(.kind(CommandPalettePopover.self)))
             await user.press(.escape)

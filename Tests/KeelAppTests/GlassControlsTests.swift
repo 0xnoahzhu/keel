@@ -87,9 +87,10 @@ struct GlassControlsTests {
             }
 
             // On light mode, the glass search field is clean and bright (never dark or muddy).
+            // Sample in the empty glass area right of the placeholder ("Search symbols, pages, settings") and left of "⌘K".
             if !dark {
                 let searchInBackdrop = bar.convert(bar.searchField.frame, to: backdrop)
-                let inside = glassShot.color(atPointX: searchInBackdrop.midX, y: searchInBackdrop.midY)
+                let inside = glassShot.color(atPointX: searchInBackdrop.minX + searchInBackdrop.width * 0.72, y: searchInBackdrop.midY)
                 #expect(inside.r > 220 && inside.g > 220 && inside.b > 220, "search field on light should be bright clean glass, got \(inside)")
             }
 

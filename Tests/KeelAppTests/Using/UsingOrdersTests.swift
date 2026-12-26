@@ -1035,8 +1035,8 @@ struct UsingOrdersTests {
     func answerToUnknownLine(width: Double) async throws {
         try await AppUser.opensKeel(width: width, height: width == 960 ? 600 : 900) { user in
             try await user.typesInPalette("buy 100 nvda, limit 184")
-            #expect(await user.waits { user.seesText("No symbol or company matches") })
-            let answer = try #require(user.drawnTexts().first { $0.text.contains("No symbol or company matches") })
+            #expect(await user.waits { user.seesText("Nothing matches") })
+            let answer = try #require(user.drawnTexts().first { $0.text.contains("Nothing matches") })
             #expect(!answer.isCutOff, "\(answer)")
         }
     }

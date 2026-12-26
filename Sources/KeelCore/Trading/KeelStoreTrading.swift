@@ -23,6 +23,8 @@ public struct TradingWorkspace: Sendable {
     public internal(set) var chains: [String: [String: OptionChainSnapshot]] = [:]
     /// The symbols looked at last on Trade and Charts, newest first (A60).
     public internal(set) var recentSymbols: [String] = []
+    /// Cached search index of pages, tabs and settings, rebuilt only when language, settings or conditional row visibility changes (`A163`).
+    var paletteIndexCache: (key: PaletteIndexCacheKey, places: [PaletteIndexedPlace])?
     /// The review on screen, and the sheet it stands in.
     public internal(set) var review: OrderReviewSession?
     var reviewSheet: SheetOverlay?
@@ -1271,10 +1273,49 @@ extension KeelStore {
     }
 }
 
+/// Cache key deciding when the search index of pages and settings must be rebuilt (`A163`).
+struct PaletteIndexCacheKey: Sendable, Equatable {
+    let language: SupportedLanguage
+    let settings: KeelSettings
+    let isConnected: Bool
+    let isDemo: Bool
+    let hasGatewayInfo: Bool
+    let hasUnreadMessages: Bool
+    let hasNightlyRestart: Bool
+    let isGatewayChoiceUnsaved: Bool
+    let isTryingToConnect: Bool
+    let areServersAway: Bool
+}
+
 // MARK: - The Search Field of the Toolbar
 
 extension KeelStore {
-    /// What the search works on: every stock, ETF and index Keel knows, with its price, and the symbols looked at last.
+    /// Cached pages, tabs, shortcuts, Settings panes and visible setting rows; rebuilt only when language, settings or
+    /// conditional row visibility changes, never at each typed letter (`A163`).
+    public func palettePlaces() -> [PaletteIndexedPlace] {
+        let info = gatewayInfo
+        let key = PaletteIndexCacheKey(
+            language: localizer.language,
+            settings: settings,
+            isConnected: connectionState.isConnected,
+            isDemo: isDemo,
+            hasGatewayInfo: info != nil,
+            hasUnreadMessages: (info?.unreadMessages ?? 0) > 0,
+            hasNightlyRestart: info?.nightlyRestartMinuteET != nil,
+            isGatewayChoiceUnsaved: isGatewayChoiceUnsaved,
+            isTryingToConnect: isTryingToConnect,
+            areServersAway: areServersAway || isWithoutServersFromStart
+        )
+        if let cached = trading.paletteIndexCache, cached.key == key {
+            return cached.places
+        }
+        let built = PalettePlaceIndex.build(store: self)
+        trading.paletteIndexCache = (key, built)
+        return built
+    }
+
+    /// What the search works on: every stock, ETF and index Keel knows, with its price, the symbols looked at last, and
+    /// the cached index of pages and settings.
     public func paletteEnvironment() -> PaletteEnvironment? {
         guard isStarted else { return nil }
         let known = knownContracts
@@ -1283,6 +1324,7 @@ extension KeelStore {
             quotes: quotes(for: known),
             heldSymbols: Set(effectivePositions.filter { $0.quantity != 0 }.map(\.contract.symbol)),
             recentSymbols: trading.recentSymbols,
+            places: palettePlaces(),
             isAccountKnown: liveAccount != nil,
             now: clock.now,
             localizer: localizer
@@ -1311,6 +1353,34 @@ extension KeelStore {
         setDisplayMode(.list, for: .trade)
         await selectSymbol(contract.symbol, page: .trade, tradeSubView: .chart)
         await loadFacts(for: contract)
+        act.done()
+    }
+
+    /// Goes to a page, Portfolio tab, Keyboard Shortcuts, Settings, pane or individual setting from the search (`A163`).
+    /// Leaves orders, connection, lock, lists and settings untouched.
+    public func openFromSearch(_ place: PalettePlace) async {
+        let act = LoggedAct(log, "open-place-from-search", ["place": String(describing: place)]); defer { act.end() }
+        if let popover = overlays.popover, popover.id == "palette" { togglePopover(popover.id, anchor: popover.anchor) }
+        switch place {
+        case .page(let page):
+            guard navigation.page != page else { act.done(); return }
+            await navigate(to: page)
+        case .portfolioTab(let tab):
+            guard navigation.page != .portfolio || portfolioState.activeTab != tab else { act.done(); return }
+            if navigation.page != .portfolio {
+                await navigate(to: .portfolio)
+            }
+            selectPortfolioTab(tab)
+        case .keyboardShortcuts:
+            openAuxiliaryWindow("settings.shortcuts")
+        case .settings:
+            let pane = auxiliaryWindow("settings")?.settingsPane ?? lastSettingsPane
+            openSettings(pane: pane)
+        case .settingsPane(let pane):
+            openSettings(pane: pane)
+        case .setting(let pane, let targetId):
+            openSettings(pane: pane, highlightTarget: targetId)
+        }
         act.done()
     }
 

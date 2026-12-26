@@ -1,13 +1,14 @@
 import AppKit
 import KeelCore
 import KeelDomain
+import KeelStorage
 import KeelUI
 
-/// The search of the toolbar while it is open (`⌘K`, a click on the field; `palette.html`, `palette.css`, A60).
+/// The search of the toolbar while it is open (`⌘K`, a click on the field; `SEARCH.md`, A163).
 ///
 /// There is one field and never two (the owner, 2026-12-23): the panel stands exactly on the field of the toolbar, its first line
-/// is that field with the same height, icon, text and place, and the results hang under it, as wide as the field. It finds symbols
-/// and companies only; Return or a click opens one on Trade.
+/// is that field with the same height, icon, text and place, and the results hang under it, as wide as the field. It finds symbols,
+/// pages, Portfolio tabs, Notifications, Keyboard Shortcuts, Settings, panes and individual settings, and runs no commands.
 @MainActor
 public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
     /// The results need this much. A field that a narrow window has made smaller opens to the right, over the bell and the lock, so that
@@ -109,13 +110,19 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         case .wait: holdReturn()
         case .close: close()
         case .open(let contract): await store.openFromSearch(contract)
+        case .go(let place): await store.openFromSearch(place)
         }
         return outcome
     }
 
+    private enum ChosenDestination {
+        case contract(Contract)
+        case place(PalettePlace)
+    }
+
     /// Return: what the arrow keys or the pointer have chosen, or else what stands in the field (`ReturnInField`). It is decided
     /// now: an answer or a refusal that comes a moment later changes nothing.
-    private func pressReturn(isAnswered: Bool = false) -> Contract? {
+    private func pressReturn(isAnswered: Bool = false) -> ChosenDestination? {
         ensureViewModel()
         // Typed during an outage that is over.
         if !isAnswered, viewModel?.wasNotAsked == true { searchSymbols() }
@@ -123,8 +130,18 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         let outcome = viewModel?.takeReturn()
         refresh()
         if outcome == .wait { holdReturn() }
-        guard case .open(let contract) = outcome else { return nil }
-        return contract
+        switch outcome {
+        case .open(let contract): return .contract(contract)
+        case .go(let place): return .place(place)
+        default: return nil
+        }
+    }
+
+    private func openDestination(_ destination: ChosenDestination) async {
+        switch destination {
+        case .contract(let contract): await store.openFromSearch(contract)
+        case .place(let place): await store.openFromSearch(place)
+        }
     }
 
     private func holdReturn() {
@@ -138,7 +155,9 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
                 return self.viewModel?.returnAnswer ?? .refused
             },
             take: { [weak self] in
-                if let self, let contract = self.pressReturn(isAnswered: true) { await self.store.openFromSearch(contract) }
+                if let self, let destination = self.pressReturn(isAnswered: true) {
+                    await self.openDestination(destination)
+                }
             }
         )
     }
@@ -174,8 +193,8 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
         guard let viewModel else { return }
         panel.show(viewModel)
         layoutPanel()
-        // While IB is still asked the rows are not the last ones.
-        if wasOpen, searchedText == nil { store.askForPricesInSearch(of: viewModel.rows.map(\.contract)) }
+        // While IB is still asked the rows are not the last ones. Only shown symbol rows ask for prices.
+        if wasOpen, searchedText == nil { store.askForPricesInSearch(of: viewModel.rows.compactMap(\.contract)) }
     }
 
     /// Asks IB for what is typed. An answer from before is there at once.
@@ -206,8 +225,8 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
             self.store.keyAnswers.answer { self.close() }
         }
         panel.field.onSubmit = { [weak self] _ in
-            guard let self, let contract = self.pressReturn() else { return }
-            self.store.keyAnswers.answer { await self.store.openFromSearch(contract) }
+            guard let self, let destination = self.pressReturn() else { return }
+            self.store.keyAnswers.answer { await self.openDestination(destination) }
         }
         panel.field.onMoveInResults = { [weak self] step in
             guard let self else { return false }
@@ -217,13 +236,19 @@ public final class CommandPalettePopover: KeelFlippedView, KeelThemeable {
             return true
         }
         panel.onHoverRow = { [weak self] id in
-            guard let self, self.viewModel?.highlightedRow?.id != id else { return }
+            guard let self else { return }
+            let previousId = self.viewModel?.highlightedRow?.id
             self.viewModel?.highlight(id)
-            self.refresh()
+            if previousId != id { self.refresh() }
         }
         panel.onSelectRow = { [weak self] row in
             guard let self else { return }
-            self.store.keyAnswers.answer { await self.store.openFromSearch(row.contract) }
+            self.store.keyAnswers.answer {
+                switch row.kind {
+                case .symbol(let symbolRow): await self.store.openFromSearch(symbolRow.contract)
+                case .place(let placeRow): await self.store.openFromSearch(placeRow.place)
+                }
+            }
         }
     }
 
@@ -326,6 +351,7 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
     func show(_ viewModel: CommandPaletteViewModel) {
         shown = viewModel
         field.placeholder = viewModel.placeholder
+        field.compactPlaceholder = viewModel.compactPlaceholder
         setAccessibilityLabel(viewModel.placeholder)
         if field.text != viewModel.query { field.text = viewModel.query }
         fill(width: bounds.width)
@@ -354,14 +380,16 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
                 y += height
             }
             if let empty = shown.emptyText { line("empty", empty, isCaption: false) }
-            if let caption = shown.caption { line("caption", caption, isCaption: true) }
-            for row in shown.rows {
-                let view = kept.view(row.id) { SearchRowView(theme: rowTheme) }
-                view.onHover = { [weak self] in self?.onHoverRow?($0) }
-                view.onSelect = { [weak self] in self?.onSelectRow?($0) }
-                view.show(row, isHighlighted: row.id == shown.highlightedRow?.id)
-                view.frame = CGRect(x: rowX, y: y, width: rowWidth, height: SearchRowView.height)
-                y += SearchRowView.height
+            for section in shown.sections {
+                line("sec-\(section.id)", section.title, isCaption: true)
+                for row in section.rows {
+                    let view = kept.view(row.id) { SearchRowView(theme: rowTheme) }
+                    view.onHover = { [weak self] in self?.onHoverRow?($0) }
+                    view.onSelect = { [weak self] in self?.onSelectRow?($0) }
+                    view.show(row, isHighlighted: row.id == shown.highlightedRow?.id)
+                    view.frame = CGRect(x: rowX, y: y, width: rowWidth, height: SearchRowView.height)
+                    y += SearchRowView.height
+                }
             }
             if let searching = shown.searchingText { line("searching", searching, isCaption: false) }
             return y == 4 ? 0 : y + 7
@@ -386,9 +414,16 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
         fill(width: scroll.contentSize.width)
         // A bar that is always there took its room only now.
         if results.frame.width != scroll.contentSize.width { fill(width: scroll.contentSize.width) }
-        // The arrow keys walk past the edge.
+        // The arrow keys walk past the edge and round the ends.
         if let row = shown?.highlightedRow, let view = results.subviews.first(where: { ($0 as? SearchRowView)?.row?.id == row.id }) {
-            results.scrollToVisible(view.frame)
+            if shown?.highlighted == 0 {
+                results.scrollToVisible(CGRect(x: 0, y: 0, width: results.bounds.width, height: view.frame.maxY + 7))
+            } else {
+                results.scrollToVisible(CGRect(x: 0, y: max(0, view.frame.minY - 4), width: results.bounds.width, height: view.frame.height + 11))
+            }
+        } else if shown?.highlighted == nil {
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
         }
     }
 
@@ -411,9 +446,11 @@ final class SearchPanelView: KeelFlippedView, KeelThemeable {
     }
 }
 
-/// The caption `Recent`, or a sentence in place of rows.
+/// A group title (`Recent`, `Go To`, `Symbols`, `More Symbols`, `Settings`, `More Settings`), or a sentence in place of / below rows.
 @MainActor
 private final class SearchLineView: KeelFlippedView, KeelThemeable {
+    private static let headingRole = NSAccessibility.Role(rawValue: "AXHeading")
+
     var theme: KeelTheme { didSet { needsDisplay = true } }
     private var text = ""
     private var isCaption = false
@@ -433,7 +470,17 @@ private final class SearchLineView: KeelFlippedView, KeelThemeable {
     func show(_ text: String, isCaption: Bool) {
         self.text = text
         self.isCaption = isCaption
-        setAccessibilityValue(text)
+        if isCaption {
+            setAccessibilityRole(Self.headingRole)
+            setAccessibilityLabel(text)
+            setAccessibilityTitle(text)
+            setAccessibilityValue(text)
+        } else {
+            setAccessibilityRole(.staticText)
+            setAccessibilityLabel(nil)
+            setAccessibilityTitle(nil)
+            setAccessibilityValue(text)
+        }
         needsDisplay = true
     }
 
@@ -462,12 +509,41 @@ private final class SearchLineView: KeelFlippedView, KeelThemeable {
     }
 }
 
-/// `NVDA  NVIDIA Corp  Held        184.35  +3.34%`
+/// Symbol row (`NVDA  NVIDIA Corp  Held        184.35  +3.34%`) or place row (`[icon] Settings  ⌘,` / `[icon] Server version  Settings › Connection`).
 @MainActor
 final class SearchRowView: KeelFlippedView, KeelThemeable {
-    /// The symbols stand under the text of the field.
+    /// The symbols and place names stand under the text of the field (`5 + 26.5 == 31.5`).
     static let textStart: CGFloat = 26.5
+    /// Icon box aligned directly under the magnifying glass (`5 + 4 == 9`, width `17`).
+    static let iconX: CGFloat = 4
+    static let iconBox: CGFloat = 17
     static var height: CGFloat { max(32, ceil(KeelTypography.font(.body).boundingRectForFont.height) + 10) }
+
+    static var placeTitleFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: false) }
+    static var placeSubtitleFont: NSFont { KeelTypography.font(.callout, tabularDigits: false) }
+    static var placeShortcutFont: NSFont { KeelTypography.systemFont(ofSize: 12) }
+
+    /// Whether a place row's title, optional muted path and optional shortcut all fit whole at `panelWidth`.
+    static func placeRowFits(
+        title: String,
+        subtitle: String?,
+        shortcut: String?,
+        inPanelWidth panelWidth: CGFloat = CommandPalettePopover.narrowestWidth
+    ) -> Bool {
+        let rowWidth = panelWidth - 10
+        var end = rowWidth - 9
+        if let shortcut, !shortcut.isEmpty {
+            let sw = ceil(KeelTypography.measureSingleLine(shortcut, font: placeShortcutFont).width) + 1
+            end -= sw + 8
+        }
+        let avail = end - textStart
+        let titleW = ceil(KeelTypography.measureSingleLine(title, font: placeTitleFont).width) + 1
+        if let subtitle, !subtitle.isEmpty {
+            let subW = ceil(KeelTypography.measureSingleLine(subtitle, font: placeSubtitleFont).width) + 1
+            return titleW + 8 + subW <= avail
+        }
+        return titleW <= avail
+    }
 
     var theme: KeelTheme { didSet { needsDisplay = true } }
     private(set) var row: PaletteRow?
@@ -492,7 +568,7 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
         guard self.row != row || self.isHighlighted != isHighlighted else { return }
         self.row = row
         self.isHighlighted = isHighlighted
-        toolTip = row.name
+        toolTip = row.toolTipText
         setAccessibilityLabel(row.spokenText)
         setAccessibilitySelected(isHighlighted)
         needsDisplay = true
@@ -526,6 +602,15 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
     override func draw(_ dirtyRect: NSRect) {
         guard let row else { return }
         if isHighlighted { KeelDrawing.fillRoundedRect(bounds, radius: 8, color: theme.tint) }
+        switch row.kind {
+        case .symbol(let symbolRow):
+            drawSymbol(symbolRow)
+        case .place(let placeRow):
+            drawPlace(placeRow)
+        }
+    }
+
+    private func drawSymbol(_ row: PaletteSymbolRow) {
         let ink = isHighlighted ? theme.onTint : theme.glassInk
         let quiet = isHighlighted ? theme.onTint : theme.glassSecondaryInk
         let words = KeelTypography.font(.body, tabularDigits: false)
@@ -562,6 +647,68 @@ final class SearchRowView: KeelFlippedView, KeelThemeable {
             let box = CGRect(x: x, y: (bounds.height - size.height) * 0.5, width: size.width, height: size.height)
             KeelTagView.draw(model: tag, in: box, theme: theme, isOnFocusedSelectedRow: isHighlighted)
             x += size.width + 8
+        }
+    }
+
+    private func drawPlace(_ row: PalettePlaceRow) {
+        let ink = isHighlighted ? theme.onTint : theme.glassInk
+        let quiet = isHighlighted ? theme.onTint : theme.glassSecondaryInk
+        let hintColor = isHighlighted ? theme.onTint : theme.glassLabel
+
+        // Icon aligned directly under the search field's magnifying glass.
+        let iconRect = CGRect(x: Self.iconX, y: (bounds.height - Self.iconBox) * 0.5, width: Self.iconBox, height: Self.iconBox)
+        let (symbolName, pointSize) = Self.iconSpec(for: row.place)
+        KeelDrawing.drawSymbol(named: symbolName, in: iconRect, pointSize: pointSize, weight: .medium, color: quiet)
+
+        func width(_ text: String, _ font: NSFont) -> CGFloat { ceil(KeelTypography.measureSingleLine(text, font: font).width) + 1 }
+        func write(_ text: String, x: CGFloat, width: CGFloat, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left) {
+            KeelTypography.drawSingleLine(
+                text, in: CGRect(x: x, y: 0, width: max(0, width), height: bounds.height), font: font, color: color, alignment: alignment
+            )
+        }
+
+        var end = bounds.width - 9
+        if let shortcut = row.shortcutText, !shortcut.isEmpty {
+            let sw = width(shortcut, Self.placeShortcutFont)
+            end -= sw
+            write(shortcut, x: end, width: sw, font: Self.placeShortcutFont, color: hintColor, alignment: .right)
+            end -= 8
+        }
+
+        let avail = max(0, end - Self.textStart)
+        let titleW = width(row.title, Self.placeTitleFont)
+        if let subtitle = row.subtitle, !subtitle.isEmpty {
+            let subW = width(subtitle, Self.placeSubtitleFont)
+            if titleW + 8 + subW <= avail {
+                write(row.title, x: Self.textStart, width: titleW, font: Self.placeTitleFont, color: ink)
+                write(subtitle, x: Self.textStart + titleW + 8, width: subW, font: Self.placeSubtitleFont, color: quiet)
+            } else {
+                let clampedTitleW = max(0, avail - min(subW, avail * 0.5) - 8)
+                let clampedSubW = max(0, avail - clampedTitleW - 8)
+                write(row.title, x: Self.textStart, width: clampedTitleW, font: Self.placeTitleFont, color: ink)
+                write(subtitle, x: Self.textStart + clampedTitleW + 8, width: clampedSubW, font: Self.placeSubtitleFont, color: quiet)
+            }
+        } else {
+            write(row.title, x: Self.textStart, width: min(titleW, avail), font: Self.placeTitleFont, color: ink)
+        }
+    }
+
+    private static func iconSpec(for place: PalettePlace) -> (name: String, pointSize: CGFloat) {
+        switch place {
+        case .page(.portfolio), .portfolioTab:
+            return ("briefcase", 13.0)
+        case .page(.trade):
+            return (KeelDrawing.candlesSymbolName, 13.0)
+        case .page(.charts):
+            return ("square.grid.2x2", 14.5)
+        case .page(.history):
+            return ("clock", 13.5)
+        case .page(.notifications):
+            return ("bell", 13.5)
+        case .keyboardShortcuts:
+            return ("keyboard", 13.0)
+        case .settings, .settingsPane, .setting:
+            return ("gearshape", 13.5)
         }
     }
 }

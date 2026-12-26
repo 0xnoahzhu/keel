@@ -43,9 +43,10 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **A result card is saved as the card alone:** Copy and Save give a picture with transparent corners and no ground around it. The button that makes a card has the icon of the prototype. The time on a card of today is the day in New York on which it is made, and a small result is told as `−0.03%` instead of `0.0%` (`A189`).
 - **The bar above the chart of Trade:** four groups, each a glass of its own: how far back the chart looks (5D 1M 3M YTD 1Y 5Y Max), the length of a candle (D W M Q Y, the pinned ones and More), the tools, and Extended Hours. A range picks its own candles and goes out when the chart is moved in time. Charts and the order window keep their buttons until `A186` (`A157`).
 - **What is sent is what the window shows:** a review of an exercise, a close, a combination or an order is complete at its first sight, and Confirm sends only the very review that was last drawn; when they differ it sends nothing and draws the new one. The same holds for questions such as the one before a cancel. The 0.6 seconds count only while the review can be seen (`A188`).
+- **The search goes to pages and settings too:** Command-K finds symbols, the four pages, the tabs of Portfolio, Notifications, Keyboard Shortcuts, the panes of Settings and every single setting, in both languages and without a connection. It only goes there and changes nothing; a setting found this way lights up in grey for a moment. Command-comma opens the pane that was open last (`A163`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
-Being built: `A146`, `A165` (a mark of an order or an exercise must stay in sight in a wide window), `A171`, `A175` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
+Being built: `A146`, `A165` (a mark of an order or an exercise must stay in sight in a wide window), `A171`, `A175` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours.
 
 ## What waits for the owner
 
