@@ -1,5 +1,6 @@
 import AppKit
 import KeelCore
+import KeelDomain
 import KeelUI
 
 /// Renders Regions 5 and 6 of the `520 pt` Peek panel (`panel-cmds.html`, `panel.css` lines 263–274, `PANEL.md` §2 regions 5–6 & R10):
@@ -11,15 +12,35 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     public static let commandBarHeight: CGFloat = CGFloat(PeekPanelMetrics.commandBarHeight)
     public static let footerHeight: CGFloat = CGFloat(PeekPanelMetrics.footHeight)
 
+    private var _commandBar: PeekCommandBarViewModel
     public var commandBar: PeekCommandBarViewModel {
-        didSet {
-            guard commandBar != oldValue else { return }
+        get { _commandBar }
+        set {
+            let oldValue = _commandBar
+            guard newValue != oldValue else { return }
+            if !Self.visualBarDiffers(oldValue, newValue) {
+                _commandBar = newValue
+                return
+            }
+            _commandBar = newValue
+            let structureChanged = Self.barStructureChanged(oldValue, newValue)
             recomputeButtonRects()
+            reconcileAfterBarUpdate(targetChanged: false, structureChanged: structureChanged)
             syncGlassBodies()
             needsLayout = true
             needsDisplay = true
         }
     }
+
+    public private(set) var target: PeekResolvedTarget?
+
+    public var clock: any KeelClock {
+        get { pointerGuard.clock }
+        set { pointerGuard.clock = newValue }
+    }
+
+    /// True while inside the 0.6-second post-change pointer guard (`A172`).
+    internal var isControlPressGuarded: Bool { pointerGuard.isGuarded }
 
     public var footer: PeekFooterViewModel {
         didSet {
@@ -32,9 +53,12 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         }
     }
 
+    private var _localizer: Localizer
     public var localizer: Localizer {
-        didSet {
-            guard localizer.language != oldValue.language else { return }
+        get { _localizer }
+        set {
+            guard newValue.language != _localizer.language else { return }
+            _localizer = newValue
             recomputeButtonRects()
             syncGlassBodies()
             needsDisplay = true
@@ -44,6 +68,9 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
+            if theme.isWindowInactive && !oldValue.isWindowInactive {
+                cancelPointerState(clearHover: true)
+            }
             syncGlassBodies(forceRedraw: true)
             needsDisplay = true
         }
@@ -61,8 +88,16 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     private var lastSyncedButtons: [String: PeekCommandButtonViewModel] = [:]
     private var lastSyncedMoreOpen: Bool?
     private var lastSyncedLayoutWidth: CGFloat = -1
+    private var lastLayoutWindowFrame: CGRect?
+    private var pendingLayoutReconcile = false
+    private var pendingUserBarTargetPredicate: ((PeekResolvedTarget) -> Bool)?
     let moreBody: KeelGlassBody
     private let focusOverlay = PeekCommandFocusOverlay()
+
+    private enum GuardThing: Equatable {
+        case resolved(PeekResolvedTarget)
+        case standalone
+    }
 
     private enum HitTarget: Equatable {
         case none
@@ -70,20 +105,31 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         case more
     }
 
+    private enum PressAction: Equatable {
+        case command(PeekCommandAction)
+        case more
+    }
+
+    private typealias PointerGuard = KeelPointerGuard<GuardThing, HitTarget, KeelPointerNoPlace, PressAction>
+
+    private let pointerGuard: PointerGuard
     private var hoveredTarget: HitTarget = .none
-    private var pressedTarget: HitTarget = .none
     private var trackingAreaRef: NSTrackingArea?
 
     public init(
         commandBar: PeekCommandBarViewModel,
         footer: PeekFooterViewModel,
         localizer: Localizer,
-        theme: KeelTheme = .default
+        theme: KeelTheme = .default,
+        clock: any KeelClock = SystemClock(),
+        target: PeekResolvedTarget? = nil
     ) {
-        self.commandBar = commandBar
+        self._commandBar = commandBar
         self.footer = footer
-        self.localizer = localizer
+        self._localizer = localizer
         self.theme = theme
+        self.target = target
+        self.pointerGuard = PointerGuard(clock: clock)
         self.moreBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
         clipsToBounds = false
@@ -92,6 +138,96 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         addSubview(moreBody)
         addSubview(focusOverlay)
         KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationDidResignActive(_:)),
+            name: NSApplication.didResignActiveNotification,
+            object: NSApp
+        )
+    }
+
+    /// Atomically updates target, command bar, footer, and localizer from `PeekContainerController`.
+    /// Quotes that change neither target nor drawn controls return early without touching layout, glass, or pointer state.
+    public func update(
+        target newTarget: PeekResolvedTarget,
+        commandBar newBar: PeekCommandBarViewModel,
+        footer newFooter: PeekFooterViewModel,
+        localizer newLocalizer: Localizer
+    ) {
+        let oldTarget = self.target
+        let oldBar = _commandBar
+        let targetChanged = oldTarget != newTarget
+        let languageChanged = _localizer.language != newLocalizer.language
+        let visualBarChanged = Self.visualBarDiffers(oldBar, newBar)
+
+        if !targetChanged && !languageChanged && !visualBarChanged {
+            _commandBar = newBar
+            if footer != newFooter { footer = newFooter }
+            return
+        }
+
+        self.target = newTarget
+        _commandBar = newBar
+        if languageChanged {
+            _localizer = newLocalizer
+        }
+        if footer != newFooter {
+            footer = newFooter
+        }
+
+        let structureChanged = targetChanged || Self.barStructureChanged(oldBar, newBar)
+        recomputeButtonRects()
+        reconcileAfterBarUpdate(targetChanged: targetChanged, structureChanged: structureChanged)
+        syncGlassBodies()
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    /// Records that a click on this button bar itself is expected to switch the preview to a matching target,
+    /// so that target transition needs no waiting even if `PeekPanelContinuity` delays it briefly (`A172`).
+    public func noteOwnBarTargetChange(matching predicate: @escaping (PeekResolvedTarget) -> Bool) {
+        pendingUserBarTargetPredicate = predicate
+    }
+
+    private static func visualBarDiffers(_ lhs: PeekCommandBarViewModel, _ rhs: PeekCommandBarViewModel) -> Bool {
+        lhs.buttons != rhs.buttons
+            || lhs.hasMoreButton != rhs.hasMoreButton
+            || lhs.isMoreMenuOpen != rhs.isMoreMenuOpen
+            || lhs.moreTooltip != rhs.moreTooltip
+    }
+
+    private static func barStructureChanged(_ lhs: PeekCommandBarViewModel, _ rhs: PeekCommandBarViewModel) -> Bool {
+        guard lhs.hasMoreButton == rhs.hasMoreButton,
+              lhs.buttons.count == rhs.buttons.count else {
+            return true
+        }
+        for (a, b) in zip(lhs.buttons, rhs.buttons) {
+            if a.id != b.id || a.isEnabled != b.isEnabled {
+                return true
+            }
+        }
+        return false
+    }
+
+    private var currentGuardThing: GuardThing {
+        target.map(GuardThing.resolved) ?? .standalone
+    }
+
+    /// A floating non-key panel accepts a single click only while Keel is active and the main window has the keyboard (`A172`).
+    private var isFloatingPanelReadyForClick: Bool {
+        guard let window, !window.canBecomeKey else { return true }
+        return NSApp.isActive && window.parent?.isKeyWindow == true && !theme.isWindowInactive
+    }
+
+    override public func viewDidUnhide() {
+        super.viewDidUnhide()
+        pointerGuard.noteSurfaceRevealed()
+        pendingLayoutReconcile = true
+        needsLayout = true
+    }
+
+    @objc private func applicationDidResignActive(_ notification: Notification) {
+        cancelPointerState(clearHover: true)
     }
 
     override public func accessibilityChildren() -> [Any]? {
@@ -116,7 +252,10 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     }
 
     override public func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        window?.canBecomeKey == false || super.acceptsFirstMouse(for: event)
+        if let window, !window.canBecomeKey {
+            return isFloatingPanelReadyForClick
+        }
+        return super.acceptsFirstMouse(for: event)
     }
 
     override public func accessibilityHitTest(_ point: NSPoint) -> Any? {
@@ -133,9 +272,10 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     }
 
     private func cancelPointerState(clearHover: Bool) {
-        let had = pressedTarget != .none || (clearHover && hoveredTarget != .none)
-        pressedTarget = .none
-        if clearHover {
+        let had = pointerGuard.hasActivePress || pointerGuard.isSwallowingPress || hoveredTarget != .none
+        pendingUserBarTargetPredicate = nil
+        pointerGuard.noteSurfaceLostPointer()
+        if clearHover || hoveredTarget != .none {
             hoveredTarget = .none
             toolTip = nil
         }
@@ -204,6 +344,28 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         let resized = bounds.width != lastSyncedLayoutWidth
         lastSyncedLayoutWidth = bounds.width
         recomputeButtonRects()
+        let windowFrame = window != nil ? convert(bounds, to: nil) : frame
+        let movedInWindow = lastLayoutWindowFrame != nil && lastLayoutWindowFrame != windowFrame
+        lastLayoutWindowFrame = windowFrame
+        if pointerGuard.hasActivePress {
+            validateActivePress()
+        }
+        if pendingLayoutReconcile || pointerGuard.needsPostChangeCheck || (movedInWindow && pointerGuard.isTrackingPointer) {
+            let armOnNil = pendingLayoutReconcile || pointerGuard.needsPostChangeCheck
+            pendingLayoutReconcile = false
+            let outcome = pointerGuard.reconcileAfterContentChange(
+                containerFrameChanged: movedInWindow && !armOnNil,
+                armWhenSpotWasNil: armOnNil,
+                fromLayout: true,
+                isLayoutPending: isHiddenOrHasHiddenAncestor || bounds.width <= 0
+            ) { [weak self] fallback in
+                self?.currentSpot(fallbackToWindowPointer: fallback)
+            }
+            if outcome == .armedGuard || outcome == .clearHover {
+                hoveredTarget = .none
+                toolTip = nil
+            }
+        }
         syncGlassBodies(forceRedraw: resized)
         placeKeyStops()
         let focusFrame = bounds.insetBy(dx: -KeelMetrics.focusRingPad, dy: -KeelMetrics.focusRingPad)
@@ -343,6 +505,107 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         return .none
     }
 
+    private func enabledControlAt(_ point: CGPoint) -> HitTarget? {
+        if commandBar.hasMoreButton && moreButtonRect.contains(point) {
+            return .more
+        }
+        for (btn, rect) in buttonHitRects where rect.contains(point) {
+            return btn.isEnabled ? .command(btn.id) : nil
+        }
+        return nil
+    }
+
+    private func spot(atWindowPoint winPt: CGPoint) -> PointerGuard.Spot {
+        guard !isHiddenOrHasHiddenAncestor, bounds.width > 0, bounds.height > 0 else {
+            return PointerGuard.Spot(windowPoint: winPt, isInside: false)
+        }
+        let localPt = convert(winPt, from: nil)
+        let visible = visibleRect.intersection(bounds)
+        guard visible.contains(localPt), KeelPointer.isExposedAt(winPt, in: self) else {
+            return PointerGuard.Spot(windowPoint: winPt, isInside: false)
+        }
+        return PointerGuard.Spot(
+            windowPoint: winPt,
+            isInside: true,
+            thing: currentGuardThing,
+            control: enabledControlAt(localPt),
+            place: .init()
+        )
+    }
+
+    private func currentSpot(fallbackToWindowPointer: Bool) -> PointerGuard.Spot? {
+        guard let winPt = pointerGuard.effectivePointerWindowPoint(
+            in: self,
+            usingWindowLocationFallback: fallbackToWindowPointer
+        ) else {
+            return nil
+        }
+        return spot(atWindowPoint: winPt)
+    }
+
+    private func validateActivePress() {
+        let changed = pointerGuard.validatePress { press in
+            guard press.thing == currentGuardThing, !isHiddenOrHasHiddenAncestor else { return false }
+            let localPt = convert(press.pressPointInWindow, from: nil)
+            switch (press.control, press.action) {
+            case (.more, .more):
+                return commandBar.hasMoreButton && moreButtonRect.contains(localPt)
+            case (.command(let id), .command(let expectedAction)):
+                guard let entry = buttonHitRects.first(where: { $0.button.id == id }) else { return false }
+                return entry.button.isEnabled
+                    && entry.button.action == expectedAction
+                    && entry.rect.contains(localPt)
+            default:
+                return false
+            }
+        }
+        if changed {
+            refreshBodiesDisplay()
+            needsDisplay = true
+        }
+    }
+
+    private func reconcileAfterBarUpdate(targetChanged: Bool, structureChanged: Bool) {
+        if pointerGuard.hasActivePress {
+            validateActivePress()
+        }
+        if targetChanged, let matcher = pendingUserBarTargetPredicate {
+            pendingUserBarTargetPredicate = nil
+            if let target, matcher(target) {
+                pendingLayoutReconcile = false
+                let nextSpot = currentSpot(fallbackToWindowPointer: false)
+                pointerGuard.noteUserChangedSurface(to: nextSpot)
+                if let nextSpot, nextSpot.isInside {
+                    let pt = convert(nextSpot.windowPoint, from: nil)
+                    hoveredTarget = targetAt(pt)
+                    toolTip = tooltipForTarget(hoveredTarget)
+                } else {
+                    hoveredTarget = .none
+                    toolTip = nil
+                }
+                return
+            }
+        }
+        if targetChanged || structureChanged {
+            pendingLayoutReconcile = true
+        }
+        let armOnNil = targetChanged || structureChanged
+        let outcome = pointerGuard.reconcileAfterContentChange(
+            armWhenSpotWasNil: armOnNil,
+            fromLayout: false,
+            isLayoutPending: isHiddenOrHasHiddenAncestor || bounds.width <= 0 || needsLayout
+        ) { [weak self] fallback in
+            self?.currentSpot(fallbackToWindowPointer: fallback)
+        }
+        if outcome == .armedGuard || outcome == .clearHover {
+            hoveredTarget = .none
+            toolTip = nil
+        } else if hoveredTarget != .none {
+            let nextTip = tooltipForTarget(hoveredTarget)
+            if toolTip != nextTip { toolTip = nextTip }
+        }
+    }
+
     private func tooltipForTarget(_ target: HitTarget) -> String? {
         switch target {
         case .none:
@@ -363,8 +626,11 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
 
     override public func mouseMoved(with event: NSEvent) {
         recomputeButtonRects()
-        let pt = convert(event.locationInWindow, from: nil)
-        let hit = targetAt(pt)
+        let winPt = event.locationInWindow
+        let pt = convert(winPt, from: nil)
+        let nextSpot = spot(atWindowPoint: winPt)
+        guard pointerGuard.notePointerMoved(to: nextSpot) else { return }
+        let hit = nextSpot.isInside ? targetAt(pt) : .none
         if hit != hoveredTarget {
             hoveredTarget = hit
             toolTip = tooltipForTarget(hit)
@@ -374,6 +640,18 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     }
 
     override public func mouseExited(with event: NSEvent) {
+        if pointerGuard.hasActivePress {
+            let changed = pointerGuard.dragPress(isOverPressedControl: false)
+            let hadHover = hoveredTarget != .none
+            hoveredTarget = .none
+            toolTip = nil
+            if changed || hadHover {
+                refreshBodiesDisplay()
+                needsDisplay = true
+            }
+            return
+        }
+        pointerGuard.notePointerExited()
         if hoveredTarget != .none {
             hoveredTarget = .none
             toolTip = nil
@@ -383,27 +661,76 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     }
 
     override public func mouseDown(with event: NSEvent) {
+        guard !event.modifierFlags.contains(.control) else { return }
+        guard isFloatingPanelReadyForClick else { return }
         recomputeButtonRects()
-        let pt = convert(event.locationInWindow, from: nil)
-        let hit = targetAt(pt)
-        if hit != .more {
+        let winPt = event.locationInWindow
+        let pt = convert(winPt, from: nil)
+        let current = spot(atWindowPoint: winPt)
+        let prepOutcome = pointerGuard.prepareForPress(at: current)
+        if prepOutcome == .armedGuard {
+            hoveredTarget = .none
+            toolTip = nil
+        }
+
+        let hit = current.isInside ? targetAt(pt) : .none
+        switch hit {
+        case .none:
+            pointerGuard.cancelPress()
             onBackgroundInteraction?()
+        case .more:
+            guard commandBar.hasMoreButton else {
+                pointerGuard.swallowPress()
+                return
+            }
+            if pointerGuard.isGuarded(at: current) {
+                pointerGuard.swallowPress()
+                return
+            }
+            if pointerGuard.beginPress(at: current, action: .more) {
+                hoveredTarget = .more
+                refreshBodiesDisplay()
+                needsDisplay = true
+            }
+        case .command(let id):
+            guard let btn = buttonHitRects.first(where: { $0.button.id == id })?.button, btn.isEnabled else {
+                pointerGuard.swallowPress()
+                return
+            }
+            if pointerGuard.isGuarded(at: current) {
+                pointerGuard.swallowPress()
+                return
+            }
+            onBackgroundInteraction?()
+            if pointerGuard.beginPress(at: current, action: .command(btn.action)) {
+                hoveredTarget = hit
+                refreshBodiesDisplay()
+                needsDisplay = true
+            }
         }
-        pressedTarget = hit
-        if hit != .none {
-            hoveredTarget = hit
-        }
-        refreshBodiesDisplay()
-        needsDisplay = true
     }
 
     override public func mouseDragged(with event: NSEvent) {
-        guard pressedTarget != .none else { return }
+        if pointerGuard.isSwallowingPress { return }
+        guard pointerGuard.hasActivePress else { return }
         recomputeButtonRects()
+        validateActivePress()
+        guard let press = pointerGuard.activePress, !press.isInvalidated else { return }
         let pt = convert(event.locationInWindow, from: nil)
         let hit = targetAt(pt)
-        let nextHover = (hit == pressedTarget) ? hit : .none
-        if nextHover != hoveredTarget {
+        let isStillOver: Bool
+        switch (hit, press.control, press.action) {
+        case (.more, .more, .more):
+            isStillOver = commandBar.hasMoreButton
+        case (.command(let id), .command(let pressedId), .command(let expectedAction)) where id == pressedId:
+            isStillOver = buttonHitRects.first(where: { $0.button.id == id })?.button.action == expectedAction
+                && buttonHitRects.first(where: { $0.button.id == id })?.button.isEnabled == true
+        default:
+            isStillOver = false
+        }
+        let pressChanged = pointerGuard.dragPress(isOverPressedControl: isStillOver)
+        let nextHover: HitTarget = isStillOver ? hit : .none
+        if pressChanged || nextHover != hoveredTarget {
             hoveredTarget = nextHover
             refreshBodiesDisplay()
             needsDisplay = true
@@ -411,25 +738,51 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     }
 
     override public func mouseUp(with event: NSEvent) {
-        let wasPressed = pressedTarget
-        pressedTarget = .none
+        if pointerGuard.isSwallowingPress {
+            _ = pointerGuard.endPress(isExposed: false) { _ in false }
+            return
+        }
         recomputeButtonRects()
-        let pt = convert(event.locationInWindow, from: nil)
-        let nowHit = targetAt(pt)
-        hoveredTarget = nowHit
+        validateActivePress()
+        let winPt = event.locationInWindow
+        let pt = convert(winPt, from: nil)
+        let isExposed = KeelPointer.isExposedAt(winPt, in: self)
+        let nowHit = isExposed && visibleRect.intersection(bounds).contains(pt) ? targetAt(pt) : .none
+        let releaseSpot = spot(atWindowPoint: winPt)
+
+        let resolvedAction = pointerGuard.endPress(at: releaseSpot, isExposed: isExposed) { press in
+            guard press.thing == currentGuardThing, press.control == nowHit else { return false }
+            switch (nowHit, press.action) {
+            case (.more, .more):
+                return commandBar.hasMoreButton
+            case (.command(let id), .command(let expectedAction)):
+                guard let btn = buttonHitRects.first(where: { $0.button.id == id })?.button else { return false }
+                return btn.isEnabled && btn.action == expectedAction
+            default:
+                return false
+            }
+        }
+
+        if visibleRect.intersection(bounds).contains(pt), isExposed {
+            hoveredTarget = pointerGuard.isHoverSuppressed ? .none : nowHit
+            toolTip = hoveredTarget == .none ? nil : tooltipForTarget(hoveredTarget)
+            _ = pointerGuard.notePointerMoved(to: releaseSpot)
+        } else {
+            hoveredTarget = .none
+            toolTip = nil
+            pointerGuard.notePointerExited()
+        }
         refreshBodiesDisplay()
         needsDisplay = true
 
-        guard wasPressed != .none, wasPressed == nowHit, !isHiddenOrHasHiddenAncestor else { return }
-        switch nowHit {
+        guard let resolvedAction else { return }
+        switch resolvedAction {
         case .more:
             onToggleMoreMenu?()
-        case .command(let id):
-            if let btn = buttonHitRects.first(where: { $0.button.id == id })?.button {
+        case .command(let action):
+            if let btn = buttonHitRects.first(where: { $0.button.action == action && $0.button.isEnabled })?.button {
                 onSelectCommand?(btn)
             }
-        case .none:
-            break
         }
     }
 
@@ -467,7 +820,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         let isFullTint = (tone == .buy || tone == .sell) && btn.isEnabled && !theme.isWindowInactive
         let alpha: CGFloat = btn.isEnabled ? 1.0 : KeelTheme.disabledStrength
         if btn.isEnabled, !theme.isWindowInactive {
-            let isPressed = pressedTarget == .command(btn.id)
+            let isPressed = pointerGuard.visuallyPressedControl?.control == .command(btn.id)
             let isHovered = hoveredTarget == .command(btn.id)
             if isPressed || isHovered {
                 let plain = commandBodies[btn.id]?.isPlain == true
@@ -527,9 +880,13 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         guard rect.width > 0, rect.height > 0 else { return }
         if commandBar.isMoreMenuOpen {
             KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: theme.glassSelectedPill)
-        } else if !theme.isWindowInactive, pressedTarget == .more || hoveredTarget == .more {
-            let glow = theme.glassPointerOverlay(isPressed: pressedTarget == .more, isPlain: moreBody.isPlain)
-            KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
+        } else if !theme.isWindowInactive {
+            let isPressed = pointerGuard.visuallyPressedControl?.control == .more
+            let isHovered = hoveredTarget == .more
+            if isPressed || isHovered {
+                let glow = theme.glassPointerOverlay(isPressed: isPressed, isPlain: moreBody.isPlain)
+                KeelDrawing.fillRoundedRect(rect, radius: rect.height * 0.5, color: glow)
+            }
         }
         KeelDrawing.drawSymbol(named: "ellipsis", in: rect, pointSize: 13, color: theme.glassInk)
     }

@@ -36,6 +36,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **The replay row gives way in order, and a narrow option chain shows two expiries:** the speeds never leave, the chain cuts neither bid nor ask, and a quote works out no strike that is not on the screen (`A159`).
 - **The first price is not lost:** what the broker says before Keel listens, a price, an order book or a refused line, is kept and told once more to the new listener, without another question to IB Gateway (`A177`).
 - **An order book is never put together from two requests:** a late row of the request before a short loss of the line changes nothing, and a book with a missing row is asked for again, at most once a minute (`A183`).
+- **The buttons of the preview act only on what they were pressed for:** when the preview goes on to another order or position under a resting pointer, the button there takes no press for 0.6 seconds, and an open `More` menu closes (`A172`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
 Being built: `A146`, `A157`, `A165`, `A171`, `A172`, `A175` to `A179` and `A183`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.

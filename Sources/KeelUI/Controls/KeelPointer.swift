@@ -25,6 +25,16 @@ public enum KeelPointer {
         send()
         clicked = nil
     }
+
+    /// True when `view` is visible and no sheet, popover, menu, or lock cover lies above it at `windowPoint`.
+    public static func isExposedAt(_ windowPoint: NSPoint, in view: NSView) -> Bool {
+        guard !view.isHiddenOrHasHiddenAncestor else { return false }
+        guard let window = view.window, let contentView = window.contentView else { return true }
+        let hitPoint = contentView.superview.map { $0.convert(windowPoint, from: nil) }
+            ?? contentView.convert(windowPoint, from: nil)
+        guard let hit = contentView.hitTest(hitPoint) else { return false }
+        return hit === view || hit.isDescendant(of: view)
+    }
 }
 
 /// Watches a control's window, hiding, window key loss, and modal covers (`KeelPointerCover`), calling `onEnd` so the control

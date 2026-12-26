@@ -56,6 +56,7 @@ public final class PeekContainerController: NSViewController {
     public let commandBarView: PeekCommandBarView
 
     public private(set) var moreMenuView: KeelMenuView?
+    private var moreMenuTarget: PeekResolvedTarget?
     public private(set) var alertIntervalMenuView: KeelMenuView?
     public private(set) var floatingPanel: PeekFloatingPanel?
     var windowOrder = WindowOrderSystem.live()
@@ -126,7 +127,9 @@ public final class PeekContainerController: NSViewController {
             commandBar: initialVM.commandBar,
             footer: initialVM.footer,
             localizer: loc,
-            theme: cardTheme
+            theme: cardTheme,
+            clock: store.clock,
+            target: initialVM.target
         )
 
         super.init(nibName: nil, bundle: nil)
@@ -524,6 +527,23 @@ public final class PeekContainerController: NSViewController {
 
         commandBarView.onSelectCommand = { [weak self] btn in
             guard let self, btn.isEnabled else { return }
+            switch btn.action {
+            case .showSymbolInPeek(let rawSymbol):
+                let expected = rawSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                self.commandBarView.noteOwnBarTargetChange { nextTarget in
+                    switch nextTarget {
+                    case .symbol(let sym), .index(let sym): return sym.uppercased() == expected
+                    default: return false
+                    }
+                }
+            case .deleteAlert(let deletedId):
+                self.commandBarView.noteOwnBarTargetChange { nextTarget in
+                    if case .alert(let id, _) = nextTarget { return id != deletedId }
+                    return false
+                }
+            default:
+                break
+            }
             Task { @MainActor in
                 _ = await self.store.executePeekCommand(btn.action)
             }
@@ -542,11 +562,25 @@ public final class PeekContainerController: NSViewController {
 
         syncNeeds()
         let ws = currentWorkspaceSize()
-        let nextVM = continuity.shown(
+        var nextVM = continuity.shown(
             for: store.peekPanelViewModel(windowWidth: ws.width, windowHeight: ws.height),
             settings: store.peekState,
             now: store.clock.now
         )
+        if let openedFor = moreMenuTarget,
+           nextVM.target != openedFor || !nextVM.isOpen || nextVM.isLockedRedacted {
+            moreMenuView?.removeFromSuperview()
+            moreMenuView = nil
+            moreMenuTarget = nil
+            if store.overlays.isPeekMoreMenuOpen {
+                store.setPeekMoreMenuOpen(false)
+                nextVM = continuity.shown(
+                    for: store.peekPanelViewModel(windowWidth: ws.width, windowHeight: ws.height),
+                    settings: store.peekState,
+                    now: store.clock.now
+                )
+            }
+        }
         watchContinuity()
         let previousVM = viewModel
         viewModel = nextVM
@@ -611,11 +645,14 @@ public final class PeekContainerController: NSViewController {
             alertPreviewView.configure(viewModel: alertVM, store: store)
         }
 
-        commandBarView.localizer = loc
-        commandBarView.commandBar = nextVM.commandBar
-        commandBarView.footer = nextVM.footer
+        commandBarView.update(
+            target: nextVM.target,
+            commandBar: nextVM.commandBar,
+            footer: nextVM.footer,
+            localizer: loc
+        )
 
-        syncMoreMenuOverlay(commandBar: nextVM.commandBar)
+        syncMoreMenuOverlay(commandBar: nextVM.commandBar, target: nextVM.target)
 
         if middleScrollView.isHidden != (!isAlert && nextVM.isDetailsVisible) {
             middleScrollView.isHidden = (!isAlert && nextVM.isDetailsVisible)
@@ -663,10 +700,17 @@ public final class PeekContainerController: NSViewController {
         }
     }
 
-    private func syncMoreMenuOverlay(commandBar: PeekCommandBarViewModel) {
+    private func syncMoreMenuOverlay(commandBar: PeekCommandBarViewModel, target: PeekResolvedTarget) {
         guard commandBar.isMoreMenuOpen, !commandBar.moreItems.isEmpty else {
             moreMenuView?.removeFromSuperview()
             moreMenuView = nil
+            moreMenuTarget = nil
+            return
+        }
+        if let openedFor = moreMenuTarget, openedFor != target {
+            moreMenuView?.removeFromSuperview()
+            moreMenuView = nil
+            moreMenuTarget = nil
             return
         }
 
@@ -687,12 +731,16 @@ public final class PeekContainerController: NSViewController {
             if menu.theme != activeTheme { menu.theme = activeTheme }
             return
         }
+        let openedTarget = target
         let menu = KeelMenuView(
             rows: rows,
             theme: activeTheme,
             onSelectItem: { [weak self] itemId in
                 guard let self,
-                      let chosen = self.viewModel.commandBar.moreItems.first(where: { $0.id == itemId }), chosen.isEnabled else { return }
+                      self.moreMenuTarget == openedTarget,
+                      self.viewModel.target == openedTarget,
+                      let chosen = self.viewModel.commandBar.moreItems.first(where: { $0.id == itemId }),
+                      chosen.isEnabled else { return }
                 Task { @MainActor in
                     _ = await self.store.executePeekCommand(chosen.action)
                 }
@@ -703,6 +751,7 @@ public final class PeekContainerController: NSViewController {
         }
         cardView.addSubview(menu)
         moreMenuView = menu
+        moreMenuTarget = openedTarget
     }
 
     private func layoutPeekSurface() {
