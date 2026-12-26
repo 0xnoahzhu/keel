@@ -43,6 +43,8 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
 
     /// Last rendered `LockChart` geometry for deterministic unit-test inspection.
     public private(set) var lastRenderedChart: LockChart?
+    /// Number of times `draw(_:)` executed (for A173 minimized/locked quote-cost checks).
+    public private(set) var drawCount: Int = 0
     /// Actual right price gutter width used on the last draw (`>= Self.priceGutterWidth`), growing for wide Menlo prices.
     public private(set) var activePriceGutterWidth: CGFloat = LockCandleChartView.priceGutterWidth
 
@@ -98,6 +100,7 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
     }
 
     override public func draw(_ dirtyRect: NSRect) {
+        drawCount += 1
         let initialPlot = plotRect(gutterWidth: activePriceGutterWidth)
         guard initialPlot.width > 0, initialPlot.height > 0, let nowDate = currentDateProvider?() else { return }
 

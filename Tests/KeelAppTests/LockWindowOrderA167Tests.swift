@@ -359,6 +359,7 @@ struct LockWindowOrderA167Tests {
             await user.type("123456")
             #expect(await user.waits { !user.store.isLocked })
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 chartBehindMain")
             #expect(server.isVisible(chart))
             #expect(server.order(of: [main, chart]) == [main, chart])
             #expect(server.keyWindowNumber == server.number(for: main))
@@ -401,6 +402,7 @@ struct LockWindowOrderA167Tests {
             await user.type("123456")
             #expect(await user.waits { !user.store.isLocked })
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 chartInFrontOfMain")
             #expect(server.order(of: [main, chart]) == [chart, main])
             #expect(server.keyWindowNumber == server.number(for: main))
             #expect(!server.calls.contains {
@@ -460,6 +462,7 @@ struct LockWindowOrderA167Tests {
             await user.type("123456")
             #expect(await user.waits { !user.store.isLocked })
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 multipleKeepOrder")
             #expect(server.order(of: expected) == expected)
             #expect(server.keyWindowNumber == server.number(for: main))
             #expect(AppUserStage.screenIsEmpty)
@@ -509,6 +512,7 @@ struct LockWindowOrderA167Tests {
             await user.type("123456")
             #expect(await user.waits { !user.store.isLocked })
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 keepOnTop")
             #expect(server.order(of: [semis, mine, main, etfs]) == [semis, mine, main, etfs])
             #expect(server.keyWindowNumber == server.number(for: main))
             #expect(AppUserStage.screenIsEmpty)
@@ -616,6 +620,7 @@ struct LockWindowOrderA167Tests {
             server.clearCalls()
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 anotherApp")
             #expect(server.globalStackNumbers() == expectedBefore)
             #expect(server.keyWindowNumber == nil)
             #expect(!server.calls.contains {
@@ -671,6 +676,7 @@ struct LockWindowOrderA167Tests {
 
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 closedAndDeleted")
             #expect(user.controller.chartsPageViewController.popOutWindows["semis"] == nil)
             #expect(user.controller.chartsPageViewController.popOutWindows[custom.id] == nil)
             #expect(!server.isVisible(semis) && !server.isVisible(customWin))
@@ -709,6 +715,7 @@ struct LockWindowOrderA167Tests {
             // Unlock: both semis and the newly opened etfs lie BEHIND main (nothing jumps in front of main).
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 openedAnewWhileLocked")
             #expect(server.isVisible(etfs))
             #expect(server.order(of: [main, semis, etfs]) == [main, semis, etfs])
             #expect(server.keyWindowNumber == server.number(for: main))
@@ -926,6 +933,7 @@ struct LockWindowOrderA167Tests {
             await user.type("123456")
             #expect(await user.waits { !user.store.isLocked })
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 settingsBehind")
             #expect(server.order(of: [main, settings]) == [main, settings])
             #expect(server.keyWindowNumber == server.number(for: main))
             #expect(!server.calls.contains {
@@ -951,6 +959,7 @@ struct LockWindowOrderA167Tests {
             await user.type("123456")
             #expect(await user.waits { !user.store.isLocked })
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 settingsInFront")
             #expect(server.order(of: [main, settings]) == [settings, main])
             #expect(server.keyWindowNumber == server.number(for: main))
             #expect(user.store.overlays.auxiliaryWindow == nil, "store agrees that main owns keyboard")
@@ -1023,6 +1032,7 @@ struct LockWindowOrderA167Tests {
             server.clearCalls()
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 floatingPeek")
             #expect(server.isAttachedChild(panel, of: main))
             #expect(server.isVisible(panel))
             #expect(server.order(of: [semis, panel, main]) == [semis, panel, main])
@@ -1182,6 +1192,7 @@ struct LockWindowOrderA167Tests {
             server.clearCalls()
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 minimizedUnlock")
             #expect(server.isMiniaturized(semis) && !server.isVisible(semis))
             #expect(server.isMiniaturized(settings) && !server.isVisible(settings))
             #expect(semis.contentView?.isHidden == false)
@@ -1271,6 +1282,7 @@ struct LockWindowOrderA167Tests {
             // Unlock: all return BEHIND main with content visible and Dock tiles restored.
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 dockOpenedUnlock")
             for win in [semis, settings, shortcuts, about] {
                 #expect(server.isVisible(win))
                 #expect(win.contentView?.isHidden == false)
@@ -1355,6 +1367,7 @@ struct LockWindowOrderA167Tests {
             // Unlock #1: ALL windows have visible content and restored Dock titles/images!
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 edgeCasesUnlock1")
             #expect(semis.contentView?.isHidden == false && semis.miniwindowImage == nil && semis.miniwindowTitle == semis.title)
             #expect(etfs.contentView?.isHidden == false && etfs.miniwindowImage == nil && etfs.miniwindowTitle == etfs.title)
             #expect(settings.contentView?.isHidden == false && settings.miniwindowImage == nil && settings.miniwindowTitle == settings.title)
@@ -1369,6 +1382,7 @@ struct LockWindowOrderA167Tests {
 
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 edgeCasesUnlock2")
             #expect(semis.contentView?.isHidden == false && etfs.contentView?.isHidden == false && settings.contentView?.isHidden == false)
             #expect(semis.miniwindowImage == nil && etfs.miniwindowImage == nil && settings.miniwindowImage == nil)
             #expect(semis.miniwindowTitle == semis.title && etfs.miniwindowTitle == etfs.title && settings.miniwindowTitle == settings.title)
@@ -1422,6 +1436,7 @@ struct LockWindowOrderA167Tests {
             // Unlock: content is visible, Dock tile restored, window stands behind main.
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 launchLockUnlock")
             #expect(server.isVisible(semis))
             #expect(server.order(of: [main, semis]) == [main, semis])
             #expect(semis.contentView?.isHidden == false)

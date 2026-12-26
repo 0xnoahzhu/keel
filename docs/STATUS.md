@@ -27,12 +27,13 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **A short press of − or + is one step**, however long the app stands still in the middle of it (`A168`).
 - **A kept draft says where it is:** the message of the bell names what it is for and that its order window goes on with it, and the draft of an option stays whole when its order is opened from a position or the preview (`A169`).
 - **After the lock every window lies where it lay**, and a minimized one shows nothing in the Dock while Keel is locked (`A167`).
+- **The main window shows nothing in the Dock while Keel is locked:** the picture is the icon of the app, and opened from the Dock it is the lock screen from the first moment (`A173`).
 - **Space on an alert shows the alert itself:** its sentence, a chart with its line, what it measures now, and `Edit…`, `Pause`, `Delete` and `Show Symbol` (`A164`).
 - **`Reduce…` of a stock turns a kept draft and changes nothing else in it;** `Buy Again…` and `Sell Again…` of a fill take the quantity of that fill, and Command-Z brings the replaced draft back (`A174`).
 - **The replay row gives way in order, and a narrow option chain shows two expiries:** the speeds never leave, the chain cuts neither bid nor ask, and a quote works out no strike that is not on the screen (`A159`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
-Being built: `A146`, `A157`, `A165`, `A166` and `A170` to `A173`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
+Being built: `A146`, `A157`, `A165`, `A166`, `A170` to `A172` and `A175` to `A178`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
 
 ## What waits for the owner
 

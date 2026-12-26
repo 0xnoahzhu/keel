@@ -169,12 +169,15 @@ public final class LockScreenViewModel {
 
     public let store: KeelStore
     public var onChange: (@MainActor () -> Void)?
+    /// Fired once when the one-shot lock-screen candle snapshot finishes while the main window is minimized (`A173`).
+    public var onHiddenSnapshotReady: (@MainActor () -> Void)?
 
     private struct Series {
         let symbol: String
         let contract: Contract?
         /// The candles the disk kept, shown until IB answers.
         var keptBars: [Bar]
+        var hasLoadedDiskCache: Bool = false
         var nextRequest: Date?
         /// The start of the last candle the disk has.
         var newestKept: Date?
@@ -182,19 +185,28 @@ public final class LockScreenViewModel {
         var key: MarketBarSeriesKey? {
             contract.map { MarketBarSeriesKey(contract: $0, interval: .minute15, extendedHours: true, isLive: true) }
         }
+
+        var snapshotKey: MarketBarSeriesKey? {
+            contract.map { MarketBarSeriesKey(contract: $0, interval: .minute15, extendedHours: true, isLive: false) }
+        }
     }
 
     private var series: Series?
+    private var preparedHiddenLockSymbol: String?
     private var isUpdatingSeries = false
     private var needsSeriesUpdate = false
     private var isAskingTouchID = false
     private var lastActivity: Date?
     private var lastActivityUptime: TimeInterval?
     private var timer: Task<Void, Never>?
+    private var timerGeneration: UInt64 = 0
     private var observerId: UUID?
     private var seenObserverId: UUID?
     private var isRunning = false
     private var lastObservedScheduleKey: (isLocked: Bool, isSeen: Bool, hasPIN: Bool, timeout: AutoLockTimeoutChoice, lockout: Int)?
+
+    /// True when the lock screen's clock/idle/lockout sleep task is currently running.
+    public var hasActiveTimer: Bool { timer != nil }
 
     public init(store: KeelStore) {
         self.store = store
@@ -212,6 +224,15 @@ public final class LockScreenViewModel {
         reducesMotion ? 0 : 0.45
     }
 
+    /// Synchronously prepares `series` with already-known market data so an immediate lock flush on a minimized
+    /// main window has the active symbol and any in-memory candles before async loading finishes (`A173`).
+    public func prepareImmediateLockDisplay() {
+        guard store.isLocked, let wanted = state?.activeSymbol else { return }
+        if series?.symbol != wanted {
+            series = Series(symbol: wanted, contract: store.lockStockContract(forSymbol: wanted), keptBars: [], hasLoadedDiskCache: false)
+        }
+    }
+
     // MARK: Time
 
     /// Follows the lock and the clock until `stop()`.
@@ -222,8 +243,11 @@ public final class LockScreenViewModel {
         observerId = store.addObserver(isVisible: { true }, restsWithMainWindow: false) { [weak self] in
             guard let self else { return }
             let wantsSeries = self.store.isLocked && self.store.isMainWindowSeen
-            if (wantsSeries && (self.series == nil || self.series?.symbol != self.state?.activeSymbol || self.hasBarsToKeep))
-                || (!self.store.isLocked && self.series != nil) {
+            let wantsHiddenSnapshot = self.store.isLocked && !self.store.isMainWindowSeen
+                && self.preparedHiddenLockSymbol != self.state?.activeSymbol
+            if (wantsSeries && (self.series == nil || self.series?.symbol != self.state?.activeSymbol || self.series?.hasLoadedDiskCache != true || self.hasBarsToKeep))
+                || wantsHiddenSnapshot
+                || (!self.store.isLocked && (self.series != nil || self.preparedHiddenLockSymbol != nil)) {
                 Task { await self.updateSeries() }
             }
             let key = self.currentScheduleKey()
@@ -243,6 +267,9 @@ public final class LockScreenViewModel {
         lastActivityUptime = store.clock.uptime
         lastObservedScheduleKey = currentScheduleKey()
         rescheduleTimer(immediateTickIfVisibleLock: store.isLocked && store.isMainWindowSeen)
+        if store.isLocked && !store.isMainWindowSeen {
+            Task { await self.updateSeries() }
+        }
     }
 
     public func stop() async {
@@ -250,6 +277,7 @@ public final class LockScreenViewModel {
         timer?.cancel()
         timer = nil
         lastObservedScheduleKey = nil
+        preparedHiddenLockSymbol = nil
         observerId.map(store.removeObserver)
         observerId = nil
         seenObserverId.map(store.removeMainWindowSeenObserver)
@@ -267,7 +295,7 @@ public final class LockScreenViewModel {
             return
         }
         if isSeen {
-            if series != nil, series?.symbol == state?.activeSymbol {
+            if series != nil, series?.symbol == state?.activeSymbol, series?.hasLoadedDiskCache == true {
                 needSeries()
             } else {
                 Task { await self.updateSeries() }
@@ -275,10 +303,15 @@ public final class LockScreenViewModel {
             onChange?()
             rescheduleTimer(immediateTickIfVisibleLock: true)
         } else {
-            // Release live broker subscriptions while hidden, but keep `series` and its cached bars in memory for instant return.
+            // Release live broker subscriptions while hidden, keep `series` and its cached bars in memory for instant return.
             store.market.release(.lockScreen)
             timer?.cancel()
             timer = nil
+            if let wanted = state?.activeSymbol, series?.symbol == wanted, fetchedBars != nil {
+                preparedHiddenLockSymbol = wanted
+            } else if preparedHiddenLockSymbol != state?.activeSymbol {
+                Task { await self.updateSeries() }
+            }
         }
     }
 
@@ -321,9 +354,17 @@ public final class LockScreenViewModel {
     private func rescheduleTimer(immediateTickIfVisibleLock: Bool) {
         timer?.cancel()
         timer = nil
+        timerGeneration &+= 1
         guard isRunning else { return }
+        guard immediateTickIfVisibleLock || nextWakeDelay() != nil else { return }
+        let generation = timerGeneration
         let clock = store.clock
         timer = Task { [weak self] in
+            defer {
+                if self?.timerGeneration == generation {
+                    self?.timer = nil
+                }
+            }
             if immediateTickIfVisibleLock {
                 guard await self?.tick() != nil else { return }
             }
@@ -588,8 +629,10 @@ public final class LockScreenViewModel {
     }
 
     private var fetchedBars: [Bar]? {
-        guard let key = series?.key, let bars = store.market.bars(key).value else { return nil }
-        guard let contract = series?.contract else { return Self.shown(bars) }
+        guard let series, let key = series.key else { return nil }
+        let raw = store.market.bars(key).value ?? series.snapshotKey.flatMap { store.market.bars($0).value }
+        guard let bars = raw else { return nil }
+        guard let contract = series.contract else { return Self.shown(bars) }
         return LockCandles.besideTrade(Self.shown(bars), of: contract, extendedHours: key.extendedHours, in: store.market)
     }
 
@@ -616,22 +659,24 @@ public final class LockScreenViewModel {
         isUpdatingSeries = false
     }
 
-    /// Needs the candles of the chosen stock while Keel is locked and visible; pauses live broker needs when covered
-    /// while preserving `series` in memory so returning into sight draws immediately (`A138`).
+    /// Needs the candles of the chosen stock while Keel is locked and visible; when locked while minimized,
+    /// performs a single non-live snapshot load so the minimized backing holds the complete lock screen without
+    /// leaving any live subscription or timer running (`A138`, `A173`).
     private func matchSeriesToLock() async {
         guard store.isLocked, let wanted = state?.activeSymbol else {
+            preparedHiddenLockSymbol = nil
             releaseSeries()
             return
         }
         guard store.isMainWindowSeen else {
-            store.market.release(.lockScreen)
+            await prepareHiddenLockSnapshot(for: wanted)
             return
         }
-        if series?.symbol != wanted {
+        if series?.symbol != wanted || series?.hasLoadedDiskCache != true {
             // Until IB answers, and at launch before there is a connection: what the disk has.
             let kept = await store.log.attempt("cached lock bars") { try await store.marketDisk.passing.cachedLockBars(symbol: wanted) }
             guard store.isLocked, state?.activeSymbol == wanted else { return needsSeriesUpdate = true }
-            series = Series(symbol: wanted, contract: store.lockStockContract(forSymbol: wanted), keptBars: kept?.bars ?? [])
+            series = Series(symbol: wanted, contract: store.lockStockContract(forSymbol: wanted), keptBars: kept?.bars ?? [], hasLoadedDiskCache: true)
             needSeries()
             onChange?()
         } else {
@@ -639,6 +684,65 @@ public final class LockScreenViewModel {
         }
         askAgainAfterRefusal()
         await keepBars()
+    }
+
+    private func prepareHiddenLockSnapshot(for wanted: String) async {
+        guard preparedHiddenLockSymbol != wanted else {
+            store.market.release(.lockScreen)
+            return
+        }
+        preparedHiddenLockSymbol = wanted
+        if series?.symbol != wanted || series?.hasLoadedDiskCache != true {
+            let kept = await store.log.attempt("cached lock bars") { try await store.marketDisk.passing.cachedLockBars(symbol: wanted) }
+            guard store.isLocked, state?.activeSymbol == wanted else {
+                preparedHiddenLockSymbol = nil
+                needsSeriesUpdate = true
+                return
+            }
+            series = Series(
+                symbol: wanted,
+                contract: store.lockStockContract(forSymbol: wanted),
+                keptBars: kept?.bars ?? [],
+                hasLoadedDiskCache: true
+            )
+        }
+        guard !store.isMainWindowSeen else {
+            needSeries()
+            onChange?()
+            return
+        }
+        if store.connectionState.isConnected,
+           let series,
+           let contract = series.contract,
+           let snapshotKey = series.snapshotKey,
+           fetchedBars == nil || store.liveQuote(for: contract)?.hasPrice != true {
+            var needs: Set<MarketNeed> = []
+            if fetchedBars == nil {
+                needs.insert(.bars(snapshotKey, count: Self.barCount))
+            }
+            if store.liveQuote(for: contract)?.hasPrice != true {
+                needs.insert(.quote(contract))
+            }
+            if !needs.isEmpty {
+                store.market.setNeeds(needs, for: .lockScreen)
+                await store.market.settled()
+                guard store.isLocked, state?.activeSymbol == wanted else {
+                    if !store.isLocked { releaseSeries() }
+                    preparedHiddenLockSymbol = nil
+                    needsSeriesUpdate = true
+                    return
+                }
+                if store.isMainWindowSeen {
+                    needSeries()
+                    await keepBars()
+                    onChange?()
+                    return
+                }
+            }
+        }
+        await keepBars(notify: false)
+        store.market.release(.lockScreen)
+        onHiddenSnapshotReady?()
     }
 
     private func needSeries() {
@@ -675,10 +779,10 @@ public final class LockScreenViewModel {
     }
 
     /// The disk keeps the candles for the next lock, once for each new quarter of an hour.
-    private func keepBars() async {
+    private func keepBars(notify: Bool = true) async {
         guard hasBarsToKeep, let symbol = series?.symbol, let bars = fetchedBars, let newest = bars.last?.timestamp else { return }
         series?.newestKept = newest
         await store.log.attempt("cache lock bars") { try await store.marketDisk.passing.cacheLockBars(symbol: symbol, bars: bars, at: store.clock.now) }
-        onChange?()
+        if notify { onChange?() }
     }
 }

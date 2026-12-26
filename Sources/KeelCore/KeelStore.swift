@@ -1226,6 +1226,22 @@ public final class KeelStore {
         }
     }
 
+    /// Refreshes visible surfaces of the main window once while it remains minimized (for example right after
+    /// unlocking, so its backing store and Dock snapshot reflect current state without opening it or waking quotes).
+    public func refreshVisibleMainWindowObserversOnce() {
+        let currentVersion = stateVersion
+        let snapshotOrder = observerOrder
+        for id in snapshotOrder {
+            guard let entry = observers[id],
+                  entry.lastDeliveredVersion < currentVersion,
+                  entry.restsWithMainWindow,
+                  entry.isVisible() else {
+                continue
+            }
+            deliver(currentVersion, to: id, isVisible: false)
+        }
+    }
+
     // MARK: - Computed Selectors (Appearance, Effective Live vs Replay, Strip, Toolbar, Gate)
 
     public var isLocked: Bool {
@@ -5639,6 +5655,7 @@ public final class KeelStore {
         if wasLocked && !updated.isLocked {
             await completeWorkspaceUnlock()
         } else if !wasLocked && updated.isLocked {
+            heldReturn.end()
             heldConfirmationAlertWhileLocked = overlays.confirmationAlert
             overlays.openMenuId = nil
             overlays.contextMenu = nil

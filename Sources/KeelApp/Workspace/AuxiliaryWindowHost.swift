@@ -113,7 +113,6 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         store.hasSeparateAuxiliaryWindows = true
         for content in contents {
             content.card.isInOwnWindow = true
-            content.card.isHidden = store.isLocked
         }
         keyObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
@@ -250,6 +249,7 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         window.backgroundColor = KeelTheme.default.background  // before the first drawing
         // These windows are only ever closed: the two buttons that would never work are not drawn (the owner, 2026-12-24).
         for button in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { window.standardWindowButton(button)?.isHidden = true }
+        window.title = content.title()
         window.isReleasedWhenClosed = false
         window.isExcludedFromWindowsMenu = true // Keel lists its windows itself (`MenuController`).
         window.contentView = content.card
@@ -262,8 +262,8 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
             guard let self, let window else { return }
             if let coordinator = self.lockCoordinator {
                 coordinator.handleWillDeminiaturize(window: window, isLocked: self.store.isLocked)
-            } else if self.store.isLocked {
-                LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: true, windowOrder: self.windowOrder)
+            } else {
+                LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: self.store.isLocked, windowOrder: self.windowOrder)
             }
         }
         LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: store.isLocked, windowOrder: windowOrder)
@@ -284,6 +284,7 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
     }
 
     private func present(_ window: NSWindow, asKey: Bool) {
+        LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: store.isLocked, windowOrder: windowOrder)
         guard windowOrder.canOrderWindows() else { return }
         if asKey {
             windowOrder.makeKeyAndOrderFront(window)
@@ -322,10 +323,12 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
               let id = windows.first(where: { $0.value === window })?.key else { return }
         if let lockCoordinator {
             _ = lockCoordinator.handleDeminiaturizedIfLocked(id: .auxiliary(id), window: window, isLocked: store.isLocked)
-        } else if store.isLocked {
-            LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: true, windowOrder: windowOrder)
-            shownIds.remove(id)
-            windowOrder.orderOut(window)
+        } else {
+            LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: store.isLocked, windowOrder: windowOrder)
+            if store.isLocked {
+                shownIds.remove(id)
+                windowOrder.orderOut(window)
+            }
         }
     }
 

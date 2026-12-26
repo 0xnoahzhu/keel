@@ -45,8 +45,12 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
 
     /// Counts how many times `noteUserActivity()` was forwarded by workspace events (used by A09 tests per `ANSWERS.md`).
     public private(set) var recordedActivityCount: Int = 0
+    /// Counts how many times `reloadFromViewModel()` ran (used by A173 minimized/locked quote-cost checks).
+    public private(set) var reloadCount: Int = 0
     /// True once `viewModel.start()` was invoked at launch (`ANSWERS.md`).
     public private(set) var isStarted: Bool = false
+    /// Invoked once when the one-shot minimized lock candle snapshot finishes loading so the host can flush the backing store (`A173`).
+    var onHiddenLockSnapshotReady: (@MainActor () -> Void)?
 
     private var resolvedTheme: KeelTheme
     public let pickerButton: LockStockPickerButton
@@ -126,6 +130,11 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
 
         vm.onChange = { [weak self] in
             self?.reloadFromViewModel()
+        }
+        vm.onHiddenSnapshotReady = { [weak self] in
+            guard let self else { return }
+            self.reloadFromViewModel()
+            self.onHiddenLockSnapshotReady?()
         }
         observerToken = store.addObserver(isVisible: { [weak store] in store?.isLocked == true }) { [weak self] in
             self?.reloadFromViewModel()
@@ -208,6 +217,7 @@ public final class LockScreenCoverView: KeelGroundView, KeelThemeable {
     }
 
     public func reloadFromViewModel() {
+        reloadCount += 1
         if store.isLocked {
             store.viewModelBuildCount &+= 1
         }

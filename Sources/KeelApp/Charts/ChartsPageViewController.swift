@@ -142,7 +142,9 @@ public final class ChartsPageViewController: NSViewController {
             guard let store else { return false }
             let isPageSeen = store.isMainWindowSeen && store.navigation.page == .charts
             let hasSeenPopOut = store.hasAnySeenPopOutChartsWindow
-            let hasHiddenPopOutToReveal = !store.isLocked && (self?.popOutWindows.values.contains { $0.window?.contentView?.isHidden == true } == true)
+            let hasHiddenPopOutToReveal = !store.isLocked && (self?.popOutWindows.values.contains {
+                $0.window?.contentView?.isHidden == true || $0.window?.contentView?.isAccessibilityHidden() == true
+            } == true)
             let needsPopOutLifecycle = (self?.popOutPanes.count ?? 0) != store.chartsGridState.poppedOutWindows.count
                 || Set(self?.popOutPanes.keys.map { $0 } ?? []) != Set(store.chartsGridState.poppedOutWindows.map(\.setId))
                 || (store.isLocked && (self?.windowsWithNeeds.isEmpty == false || self?.popOutWindows.values.contains {
@@ -545,6 +547,17 @@ public final class ChartsPageViewController: NSViewController {
         markPinnedBar()
     }
 
+    /// Rebuilds the main window's Charts page once while the main window remains minimized (for example right
+    /// after unlocking so its backing store shows fresh prices without waking ongoing quote draws, `A173`).
+    func refreshMainPageOnce() {
+        guard isOnShow, !store.isLocked, !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        store.alignChartsTileWithSelection()
+        _ = rebuild(skipPopOutSetIds: skippedUnseenPopOutSetIds)
+        surfaceView.needsLayout = true
+    }
+
     /// The tiles on screen ask for their quotes and bars, here and in the windows of their own; hidden ones give them back.
     private func needVisibleTiles(skipPopOutSetIds: Set<String> = []) {
         let isPageVisible = isOnShow && !store.isLocked
@@ -864,8 +877,8 @@ public final class ChartsPageViewController: NSViewController {
                 if let coordinator = self.lockCoordinator {
                     return coordinator.handleDeminiaturizedIfLocked(id: .chart(id), window: win, isLocked: self.store.isLocked)
                 }
+                LockWindowCoordinator.applyLockedPrivacy(to: win, isLocked: self.store.isLocked, windowOrder: self.windowOrder)
                 guard self.store.isLocked else { return false }
-                LockWindowCoordinator.applyLockedPrivacy(to: win, isLocked: true, windowOrder: self.windowOrder)
                 self.popOutsToShow.insert(id)
                 self.windowOrder.orderOut(win)
                 return true
@@ -880,8 +893,8 @@ public final class ChartsPageViewController: NSViewController {
                 guard let self, let window else { return }
                 if let coordinator = self.lockCoordinator {
                     coordinator.handleWillDeminiaturize(window: window, isLocked: self.store.isLocked)
-                } else if self.store.isLocked {
-                    LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: true, windowOrder: self.windowOrder)
+                } else {
+                    LockWindowCoordinator.applyLockedPrivacy(to: window, isLocked: self.store.isLocked, windowOrder: self.windowOrder)
                 }
             }
             popOutWindows[item.setId] = controller

@@ -62,8 +62,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return base.appendingPathComponent("Keel", isDirectory: true)
     }
 
-    private var sleepNotificationToken: (any NSObjectProtocol)?
-    private var wakeNotificationToken: (any NSObjectProtocol)?
+    private var systemLockObservers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
     private var isTerminating = false
     /// The person was told that an order is on its way, and quits all the same.
     private var quitsWithOrderOnItsWay = false
@@ -106,7 +105,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if !isHeadless {
             // For this run only, nothing is written: macOS waits longer before a help tag than the design does.
             UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": Int(KeelMetrics.tooltipDelay * 1000)])
-            installSystemSleepObserver()
+            installSystemLockObservers()
         }
         Task { @MainActor in
             await bootstrapWorkspace()
@@ -392,14 +391,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public func performGracefulQuit(
         maxWriteWait: Duration = WorkspaceTerminationCoordinator.defaultMaxWriteWait
     ) async -> WorkspaceTerminationOutcome {
-        if let sleepNotificationToken {
-            NSWorkspace.shared.notificationCenter.removeObserver(sleepNotificationToken)
-            self.sleepNotificationToken = nil
-        }
-        if let wakeNotificationToken {
-            NSWorkspace.shared.notificationCenter.removeObserver(wakeNotificationToken)
-            self.wakeNotificationToken = nil
-        }
+        removeSystemLockObservers()
         if hasCompletedTermination {
             return WorkspaceTerminationOutcome(writesCompletedBeforeTimeout: true, brokerDisconnected: true)
         }
@@ -421,14 +413,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_ notification: Notification) {
         _ = notification
-        if let sleepNotificationToken {
-            NSWorkspace.shared.notificationCenter.removeObserver(sleepNotificationToken)
-            self.sleepNotificationToken = nil
-        }
-        if let wakeNotificationToken {
-            NSWorkspace.shared.notificationCenter.removeObserver(wakeNotificationToken)
-            self.wakeNotificationToken = nil
-        }
+        removeSystemLockObservers()
         guard !hasCompletedTermination else { return }
         endLog(why: "quit before the store was closed")
         let winCtrl = mainWindowController
@@ -479,28 +464,37 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         store?.isAppInForeground = true
     }
 
-    private func installSystemSleepObserver() {
-        guard sleepNotificationToken == nil else { return }
-        sleepNotificationToken = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.willSleepNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let store = self?.store else { return }
-                _ = await store.updateLock { lock in
-                    _ = try await lock.handleSystemWillSleep()
-                    return try await lock.state()
-                }
-                await store.macWillSleep()
-            }
+    func removeSystemLockObservers() {
+        for (center, token) in systemLockObservers {
+            center.removeObserver(token)
         }
-        wakeNotificationToken = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.store?.macDidWake() }
+        systemLockObservers.removeAll()
+    }
+
+    /// Observes system sleep and wake (`A173`).
+    func installSystemLockObservers(
+        workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        targetStore: KeelStore? = nil
+    ) {
+        guard systemLockObservers.isEmpty else { return }
+        func observe(_ center: NotificationCenter, _ name: Notification.Name, _ action: @escaping @MainActor (KeelStore) async -> Void) {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self, weak targetStore] _ in
+                Task { @MainActor [weak self, weak targetStore] in
+                    guard let activeStore = targetStore ?? self?.store else { return }
+                    await action(activeStore)
+                }
+            }
+            systemLockObservers.append((center, token))
+        }
+        observe(workspaceCenter, NSWorkspace.willSleepNotification) { store in
+            _ = await store.updateLock { lock in
+                _ = try await lock.handleSystemWillSleep()
+                return try await lock.state()
+            }
+            await store.macWillSleep()
+        }
+        observe(workspaceCenter, NSWorkspace.didWakeNotification) { store in
+            store.macDidWake()
         }
     }
 }

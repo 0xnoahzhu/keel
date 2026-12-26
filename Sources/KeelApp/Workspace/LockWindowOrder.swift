@@ -2,6 +2,16 @@ import AppKit
 import KeelCore
 import KeelUI
 
+/// Remembers what the lock changed on a window's Dock tile so unlocking undoes only what the lock did (`A173`).
+@MainActor
+fileprivate final class LockedWindowRedaction {
+    let originalMiniwindowImage: NSImage?
+
+    init(originalMiniwindowImage: NSImage?) {
+        self.originalMiniwindowImage = originalMiniwindowImage
+    }
+}
+
 /// Thin seam around AppKit window-ordering calls so tests can exercise real `NSWindow` instances
 /// without placing any window on screen or changing activation policy (`RULES.md` Rule 15).
 @MainActor
@@ -27,7 +37,13 @@ final class WindowOrderSystem {
     var detachChildWindow: @MainActor (_ parent: NSWindow, _ child: NSWindow) -> Void
     var childWindowParent: @MainActor (NSWindow) -> NSWindow?
     var applicationIconImage: @MainActor () -> NSImage?
+    var miniwindowTitle: @MainActor (NSWindow) -> String?
+    var setMiniwindowTitle: @MainActor (NSWindow, String) -> Void
+    var miniwindowImage: @MainActor (NSWindow) -> NSImage?
+    var setMiniwindowImage: @MainActor (NSWindow, NSImage?) -> Void
     var flushWindowContent: @MainActor (NSWindow) -> Void
+    /// Per-window lock redaction state owned by this window system (weak keys release automatically on window teardown).
+    fileprivate let redactedWindows = NSMapTable<NSWindow, LockedWindowRedaction>.weakToStrongObjects()
 
     init(
         canOrderWindows: @escaping @MainActor () -> Bool,
@@ -51,6 +67,10 @@ final class WindowOrderSystem {
         detachChildWindow: @escaping @MainActor (_ parent: NSWindow, _ child: NSWindow) -> Void,
         childWindowParent: @escaping @MainActor (NSWindow) -> NSWindow?,
         applicationIconImage: @escaping @MainActor () -> NSImage?,
+        miniwindowTitle: @escaping @MainActor (NSWindow) -> String?,
+        setMiniwindowTitle: @escaping @MainActor (NSWindow, String) -> Void,
+        miniwindowImage: @escaping @MainActor (NSWindow) -> NSImage?,
+        setMiniwindowImage: @escaping @MainActor (NSWindow, NSImage?) -> Void,
         flushWindowContent: @escaping @MainActor (NSWindow) -> Void
     ) {
         self.canOrderWindows = canOrderWindows
@@ -74,6 +94,10 @@ final class WindowOrderSystem {
         self.detachChildWindow = detachChildWindow
         self.childWindowParent = childWindowParent
         self.applicationIconImage = applicationIconImage
+        self.miniwindowTitle = miniwindowTitle
+        self.setMiniwindowTitle = setMiniwindowTitle
+        self.miniwindowImage = miniwindowImage
+        self.setMiniwindowImage = setMiniwindowImage
         self.flushWindowContent = flushWindowContent
     }
 
@@ -110,8 +134,24 @@ final class WindowOrderSystem {
             detachChildWindow: { $0.removeChildWindow($1) },
             childWindowParent: { $0.parent },
             applicationIconImage: { NSApplication.shared.applicationIconImage },
+            miniwindowTitle: { $0.miniwindowTitle },
+            setMiniwindowTitle: { window, title in
+                let safeTitle = LockWindowCoordinator.miniwindowTitle(for: title)
+                guard window.miniwindowTitle != safeTitle else { return }
+                window.miniwindowTitle = safeTitle
+            },
+            miniwindowImage: { $0.miniwindowImage },
+            setMiniwindowImage: { window, image in
+                guard window.miniwindowImage !== image else { return }
+                window.miniwindowImage = image
+            },
             flushWindowContent: { window in
-                guard window.windowNumber > 0 else { return }
+                guard window.windowNumber > 0,
+                      let contentView = window.contentView,
+                      contentView.bounds.width > 0,
+                      contentView.bounds.height > 0,
+                      window.isVisible || window.isMiniaturized else { return }
+                contentView.layoutSubtreeIfNeeded()
                 window.display()
             }
         )
@@ -363,50 +403,115 @@ final class LockWindowCoordinator {
     func reset() {
         isLockedCycleActive = false
         savedSnapshot = nil
+        windowOrder.redactedWindows.removeAllObjects()
+    }
+
+    /// Resolves a non-empty Dock tile title (`A173`): an empty or whitespace-only title becomes `"Keel"`.
+    static func miniwindowTitle(for rawTitle: String) -> String {
+        rawTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Keel" : rawTitle
+    }
+
+    /// Single small function that writes a window's Dock tile title and image through `WindowOrderSystem` (`A173`).
+    /// Never writes `nil` or empty text to `miniwindowTitle`, and skips any value that is right already.
+    static func writeDockTile(
+        of window: NSWindow,
+        title rawTitle: String,
+        image: NSImage?,
+        windowOrder: WindowOrderSystem
+    ) {
+        let title = miniwindowTitle(for: rawTitle)
+        if windowOrder.miniwindowImage(window) !== image {
+            windowOrder.setMiniwindowImage(window, image)
+        }
+        if windowOrder.miniwindowTitle(window) != title {
+            windowOrder.setMiniwindowTitle(window, title)
+        }
     }
 
     /// Single source of truth for hiding/showing a managed window's content and redacting/restoring its Dock tile.
-    /// Always derived from `isLocked` (never reference-counted), so content can never remain hidden after unlocking.
+    /// Content visibility follows from `isLocked` alone (never from a record); only the Dock tile keeps a record so
+    /// unlocking undoes only what the lock did without writing to the tile or flushing un-redacted windows (`A167`, `A173`).
+    ///
+    /// - Parameters:
+    ///   - hidesContentViewWhenLocked: `true` for chart/auxiliary windows (which hide their whole `contentView`
+    ///     and show only the ground color); `false` for the main window (which keeps `contentView` visible so its
+    ///     opaque `LockScreenCoverView` draws the complete lock screen directly into the backing store).
+    ///   - forceFlush: when `true`, flushes the window backing store immediately even if `contentView.isHidden` did not toggle.
     static func applyLockedPrivacy(
         to window: NSWindow,
         isLocked: Bool,
-        windowOrder: WindowOrderSystem
+        windowOrder: WindowOrderSystem,
+        hidesContentViewWhenLocked: Bool = true,
+        forceFlush: Bool = false
     ) {
         let isMiniaturized = windowOrder.isMiniaturized(window)
         if isLocked {
+            if windowOrder.redactedWindows.object(forKey: window) == nil {
+                windowOrder.redactedWindows.setObject(
+                    LockedWindowRedaction(originalMiniwindowImage: windowOrder.miniwindowImage(window)),
+                    forKey: window
+                )
+            }
+
             let wasVisibleContent = (window.contentView?.isHidden == false)
-            if window.contentView?.isHidden != true {
-                window.contentView?.isHidden = true
+            if hidesContentViewWhenLocked {
+                if let contentView = window.contentView {
+                    if !contentView.isHidden {
+                        contentView.isHidden = true
+                    }
+                    if !contentView.isAccessibilityHidden() {
+                        contentView.setAccessibilityHidden(true)
+                    }
+                }
+            } else if let contentView = window.contentView {
+                if contentView.isHidden {
+                    contentView.isHidden = false
+                }
+                if contentView.isAccessibilityHidden() {
+                    contentView.setAccessibilityHidden(false)
+                }
             }
-            window.contentView?.setAccessibilityHidden(true)
-            let icon = windowOrder.applicationIconImage()
-            if window.miniwindowImage !== icon {
-                window.miniwindowImage = icon
-            }
-            if window.miniwindowTitle != "Keel" {
-                window.miniwindowTitle = "Keel"
-            }
+
+            writeDockTile(
+                of: window,
+                title: "Keel",
+                image: windowOrder.applicationIconImage(),
+                windowOrder: windowOrder
+            )
+
             // Overwrite a minimized window's cached backing surface at lock time so opening it from the Dock
-            // displays only the empty ground colour from frame 1.
-            if wasVisibleContent && isMiniaturized {
+            // displays only the ground color (chart/auxiliary) or the complete lock screen (main) from frame 1.
+            if window.contentView != nil && ((hidesContentViewWhenLocked && wasVisibleContent && isMiniaturized) || forceFlush) {
                 windowOrder.flushWindowContent(window)
             }
         } else {
+            // Content visibility follows from `isLocked` alone, never from the Dock-tile record.
             let wasHiddenContent = (window.contentView?.isHidden == true)
-            if wasHiddenContent {
-                window.contentView?.isHidden = false
+            if let contentView = window.contentView {
+                if contentView.isHidden {
+                    contentView.isHidden = false
+                }
+                if contentView.isAccessibilityHidden() {
+                    contentView.setAccessibilityHidden(false)
+                }
             }
-            window.contentView?.setAccessibilityHidden(false)
-            if wasHiddenContent && isMiniaturized {
+
+            // Only the Dock tile keeps a record and undoes only what the lock did:
+            // not locked and not in the record -> no write to the tile, no flush.
+            guard let redaction = windowOrder.redactedWindows.object(forKey: window) else {
+                return
+            }
+            windowOrder.redactedWindows.removeObject(forKey: window)
+
+            if window.contentView != nil && ((wasHiddenContent && isMiniaturized) || forceFlush) {
                 windowOrder.flushWindowContent(window)
             }
-            if window.miniwindowImage != nil {
-                window.miniwindowImage = nil
-            }
-            let title = window.title
-            if window.miniwindowTitle != title {
-                window.miniwindowTitle = title
-            }
+            writeDockTile(
+                of: window,
+                title: window.title,
+                image: redaction.originalMiniwindowImage,
+                windowOrder: windowOrder
+            )
         }
     }
 
@@ -418,26 +523,43 @@ final class LockWindowCoordinator {
                     Self.applyLockedPrivacy(to: win, isLocked: isLocked, windowOrder: windowOrder)
                 }
             }
+            if !isLocked {
+                for pane in chartsPage.popOutPanes.values {
+                    if pane.isHidden { pane.isHidden = false }
+                    if pane.isAccessibilityHidden() { pane.setAccessibilityHidden(false) }
+                }
+            }
         }
         if let auxiliaryHost {
-            for win in auxiliaryHost.windows.values {
-                Self.applyLockedPrivacy(to: win, isLocked: isLocked, windowOrder: windowOrder)
+            if isLocked {
+                for (_, win) in auxiliaryHost.openWindowEntries {
+                    Self.applyLockedPrivacy(to: win, isLocked: true, windowOrder: windowOrder)
+                }
+            } else {
+                for win in auxiliaryHost.windows.values {
+                    Self.applyLockedPrivacy(to: win, isLocked: false, windowOrder: windowOrder)
+                }
+                for card in auxiliaryHost.cards {
+                    if card.isHidden { card.isHidden = false }
+                    if card.isAccessibilityHidden() { card.setAccessibilityHidden(false) }
+                }
             }
         }
     }
 
-    /// Second safety invoked before `NSWindow.deminiaturize(_:)` runs: asserts content stays hidden while locked.
+    /// Second safety invoked before `NSWindow.deminiaturize(_:)` runs: aligns content visibility with `isLocked`.
     func handleWillDeminiaturize(window: NSWindow, isLocked: Bool) {
-        if isLocked {
-            Self.applyLockedPrivacy(to: window, isLocked: true, windowOrder: windowOrder)
-        }
+        Self.applyLockedPrivacy(to: window, isLocked: isLocked, windowOrder: windowOrder)
     }
 
     /// Handles a window opened from the Dock while Keel is locked: keeps content hidden, orders the window out,
     /// and ensures it restores behind the main window on unlock. Returns `true` when suppressed by the lock.
     @discardableResult
     func handleDeminiaturizedIfLocked(id: LockManagedWindowID, window: NSWindow, isLocked: Bool) -> Bool {
-        guard isLocked else { return false }
+        guard isLocked else {
+            Self.applyLockedPrivacy(to: window, isLocked: false, windowOrder: windowOrder)
+            return false
+        }
         Self.applyLockedPrivacy(to: window, isLocked: true, windowOrder: windowOrder)
         if let snap = savedSnapshot, snap.aboveMain.contains(id) {
             savedSnapshot = LockWindowSnapshot(

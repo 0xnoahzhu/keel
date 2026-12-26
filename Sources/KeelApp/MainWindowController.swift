@@ -109,6 +109,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private var lastAppliedAppearanceChoice: AppearanceThemeChoice?
     private var lastAppliedLanguage: SupportedLanguage?
     private var lastChromeLayoutKey: ChromeLayoutKey?
+    /// Tracks the last lock state synced to the main window's Dock tile & backing store (`A173`).
+    private var lastSyncedMainLocked: Bool?
+    /// True between `NSWindow.willMiniaturizeNotification` and `didMiniaturizeNotification` on the main window (`A173`).
+    private var isMainWindowMiniaturizing = false
     /// A94: says the page and the account while the toolbar is hidden.
     let hiddenToolbarTitle = HiddenToolbarTitleView(theme: .default)
 
@@ -208,6 +212,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             guard let self else { return }
             self.settingsWindowController.dismissPopUpMenu()
             self.settingsWindowController.viewModel.closeSearch()
+        }
+        lockScreenCoverView.onHiddenLockSnapshotReady = { [weak self] in
+            self?.flushMinimizedMainWindowForLockIfNeeded()
         }
         connectAccountMenu()
         tradePageViewController.quoteHeaderView.onShowAlerts = { [weak self, weak alerts] symbol, anchor in
@@ -819,6 +826,127 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         } else if hasOverlayThatFollowsItsContent {
             rootView.needsLayout = true
         }
+
+        syncMainWindowLockedPrivacy(locked: locked)
+    }
+
+    /// Extends `LockWindowCoordinator.applyLockedPrivacy` to the main window (`A173`): redacts the Dock tile,
+    /// flushes the complete lock screen immediately when locking while minimized/miniaturizing, and refreshes and
+    /// flushes unlocked content once when unlocking while still minimized without opening the window.
+    private func syncMainWindowLockedPrivacy(locked: Bool) {
+        guard let main = window else { return }
+        let previousLocked = lastSyncedMainLocked
+        lastSyncedMainLocked = locked
+        guard previousLocked != locked else { return }
+        let isMinimizedOrMiniaturizing = windowOrder.isMiniaturized(main) || isMainWindowMiniaturizing
+
+        if locked {
+            lockScreenCoverView.viewModel.prepareImmediateLockDisplay()
+            lockScreenCoverView.reloadFromViewModel()
+            let shouldFlush = isMinimizedOrMiniaturizing && main.contentView != nil
+            if shouldFlush && main.contentView === rootView {
+                rootView.needsLayout = true
+                rootView.layoutSubtreeIfNeeded()
+            }
+            LockWindowCoordinator.applyLockedPrivacy(
+                to: main,
+                isLocked: true,
+                windowOrder: windowOrder,
+                hidesContentViewWhenLocked: false,
+                forceFlush: shouldFlush
+            )
+        } else {
+            guard previousLocked == true else { return }
+            let shouldFlush = isMinimizedOrMiniaturizing && main.contentView != nil
+            if shouldFlush {
+                refreshMinimizedUnlockedContentOnce()
+                if main.contentView === rootView {
+                    rootView.needsLayout = true
+                    rootView.layoutSubtreeIfNeeded()
+                }
+            }
+            LockWindowCoordinator.applyLockedPrivacy(
+                to: main,
+                isLocked: false,
+                windowOrder: windowOrder,
+                hidesContentViewWhenLocked: false,
+                forceFlush: shouldFlush
+            )
+        }
+    }
+
+    /// Flushes the minimized main window once when the one-shot lock candle snapshot finishes loading (`A173`).
+    private func flushMinimizedMainWindowForLockIfNeeded() {
+        guard store.isLocked, let main = window,
+              main.contentView != nil,
+              windowOrder.isMiniaturized(main) || isMainWindowMiniaturizing else { return }
+        if main.contentView === rootView {
+            rootView.needsLayout = true
+            rootView.layoutSubtreeIfNeeded()
+        }
+        LockWindowCoordinator.applyLockedPrivacy(
+            to: main,
+            isLocked: true,
+            windowOrder: windowOrder,
+            hidesContentViewWhenLocked: false,
+            forceFlush: true
+        )
+    }
+
+    /// Updates visible surfaces of a still-minimized main window once right after unlocking so its backing store
+    /// shows current prices, positions, and orders without opening the window or resuming quote redraws (`A173`).
+    private func refreshMinimizedUnlockedContentOnce() {
+        store.refreshVisibleMainWindowObserversOnce()
+        if store.navigation.page == .charts {
+            chartsPageViewController.refreshMainPageOnce()
+        }
+        if store.overlays.isPeekOpen && !store.overlays.isPeekFloating {
+            peekContainerController.syncFromStore()
+        }
+    }
+
+    private func handleMainWindowWillMiniaturize(_ main: NSWindow) {
+        isMainWindowMiniaturizing = true
+        guard store.isLocked else { return }
+        lockScreenCoverView.viewModel.prepareImmediateLockDisplay()
+        lockScreenCoverView.reloadFromViewModel()
+        let hasContent = main.contentView != nil
+        if hasContent && main.contentView === rootView {
+            rootView.needsLayout = true
+            rootView.layoutSubtreeIfNeeded()
+        }
+        LockWindowCoordinator.applyLockedPrivacy(
+            to: main,
+            isLocked: true,
+            windowOrder: windowOrder,
+            hidesContentViewWhenLocked: false,
+            forceFlush: hasContent
+        )
+    }
+
+    private func handleMainWindowDidMiniaturize(_ main: NSWindow) {
+        isMainWindowMiniaturizing = false
+        store.setMainWindowSeen(false)
+        guard store.isLocked else { return }
+        lockScreenCoverView.viewModel.prepareImmediateLockDisplay()
+        lockScreenCoverView.reloadFromViewModel()
+        let hasContent = main.contentView != nil
+        if hasContent && main.contentView === rootView {
+            rootView.needsLayout = true
+            rootView.layoutSubtreeIfNeeded()
+        }
+        LockWindowCoordinator.applyLockedPrivacy(
+            to: main,
+            isLocked: true,
+            windowOrder: windowOrder,
+            hidesContentViewWhenLocked: false,
+            forceFlush: hasContent
+        )
+    }
+
+    private func handleMainWindowDidDeminiaturize(_ main: NSWindow) {
+        isMainWindowMiniaturizing = false
+        store.setMainWindowSeen(true)
     }
 
     // MARK: - Windows of macOS (A21)
@@ -906,8 +1034,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             })
         }
         follow(NSWindow.didChangeOcclusionStateNotification) { $0.setMainWindowSeen($1.occlusionState.contains(.visible)) }
-        follow(NSWindow.didMiniaturizeNotification) { store, _ in store.setMainWindowSeen(false) }
-        follow(NSWindow.didDeminiaturizeNotification) { store, _ in store.setMainWindowSeen(true) }
+        follow(NSWindow.willMiniaturizeNotification) { [weak self] _, main in self?.handleMainWindowWillMiniaturize(main) }
+        follow(NSWindow.didMiniaturizeNotification) { [weak self] _, main in self?.handleMainWindowDidMiniaturize(main) }
+        follow(NSWindow.didDeminiaturizeNotification) { [weak self] _, main in self?.handleMainWindowDidDeminiaturize(main) }
+        follow(NSWindow.willCloseNotification) { [weak self] _, _ in self?.isMainWindowMiniaturizing = false }
         follow(NSWindow.didEnterFullScreenNotification) { store, _ in store.setFullScreen(true) }
         follow(NSWindow.didExitFullScreenNotification) { store, _ in store.setFullScreen(false) }
         for change in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
