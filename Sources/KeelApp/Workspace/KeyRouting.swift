@@ -48,8 +48,8 @@ protocol NumberFormKeys: NSView {
 /// the window, and only there the page is asked.
 @MainActor
 final class KeyRouter {
-    private let store: KeelStore
-    private unowned let window: KeyRoutingWindow
+    let store: KeelStore
+    unowned let window: KeyRoutingWindow
     weak var owner: (any KeyRouterOwner)?
 
     /// The press that is being decided.
@@ -66,11 +66,11 @@ final class KeyRouter {
 
     // MARK: - A press arrives
 
-    func take(_ event: NSEvent) {
+    func take(_ event: NSEvent, bypassPostPinGuard: Bool = false) {
         let isForReview = isReturnForReview(event)
         store.keyAnswers.press { [weak self] in
             guard let self, !isForReview || store.overlays.sheet != nil else { return }
-            decide(event)
+            decide(event, bypassPostPinGuard: bypassPostPinGuard)
         }
     }
 
@@ -99,12 +99,14 @@ final class KeyRouter {
             windowNumber: window.windowNumber, context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}",
             isARepeat: false, keyCode: 53
         )
-        if let escape { take(escape) }
+        if let escape { take(escape, bypassPostPinGuard: true) }
     }
 
     /// A press with Command or Control, before the views and the menu bar get it. True when it ends here.
     func takeShortcut(_ event: NSEvent) -> Bool {
-        store.heldReturn.end()
+        if !store.isLocked, !store.postPinKeyGuard.wouldSwallow(event) {
+            store.heldReturn.end()
+        }
         if store.keyAnswers.isAnswering {
             store.keyAnswers.press { [weak self] in
                 guard let self, !self.takeShortcut(event) else { return }
@@ -113,6 +115,9 @@ final class KeyRouter {
             }
             return true
         }
+        if !store.isLocked, store.postPinKeyGuard.shouldSwallow(event) { return true }
+        KeelPressLog.shared.saw(event, in: window)
+        window.onUserActivity?()
         if !store.isLocked, owner?.openMenuForKeys != nil, let key = MainWindowController.convertKeyEvent(event, in: window) {
             // An open menu keeps the shortcuts from the page; Lock, Quit and what else always works still does.
             let command = CommandRouter.match(key, in: store.menus())
@@ -121,7 +126,10 @@ final class KeyRouter {
         return window.passShortcutToViews(event)
     }
 
-    private func decide(_ event: NSEvent) {
+    private func decide(_ event: NSEvent, bypassPostPinGuard: Bool = false) {
+        if !bypassPostPinGuard, !store.isLocked, store.postPinKeyGuard.shouldSwallow(event) { return }
+        KeelPressLog.shared.saw(event, in: window)
+        window.onUserActivity?()
         guard let owner, let key = MainWindowController.convertKeyEvent(event, in: window) else {
             window.deliver(event)
             return
@@ -280,6 +288,7 @@ final class KeyRoutingWindow: KeelWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if let router, router.handleWindowKeyEvent(event) { return }
         KeelPressLog.shared.saw(event, in: self)
         switch event.type {
         case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
@@ -329,6 +338,7 @@ final class KeyRoutingWindow: KeelWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let router, let handled = router.handleWindowKeyEquivalent(event) { return handled }
         KeelPressLog.shared.saw(event, in: self)
         guard event.type == .keyDown, let router, !event.modifierFlags.isDisjoint(with: [.command, .control]) else {
             return super.performKeyEquivalent(with: event)

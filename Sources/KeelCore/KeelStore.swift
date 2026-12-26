@@ -362,6 +362,8 @@ public final class KeelStore {
     public let undoStack: UndoStack
     /// Whatever answers a key in the background goes through here, so that quick presses act in their order.
     public let keyAnswers = KeyAnswers()
+    /// Shared post-PIN key guard in front of every window (`A176`).
+    public let postPinKeyGuard: PostPinKeyGuard
     public let effects: SystemEffects
     /// Starts sounds and notifications without waiting for them (A27).
     let effectsDesk: SystemEffectsDesk
@@ -680,6 +682,7 @@ public final class KeelStore {
         self.simulationControl = simulationControl
         self.clock = clock
         self.diskStore = diskStore
+        self.postPinKeyGuard = PostPinKeyGuard(clock: clock, log: diskStore.log)
         let undoStack = givenUndoStack ?? UndoStack(log: diskStore.log)
         self.undoStack = undoStack
         self.effects = effects
@@ -984,6 +987,7 @@ public final class KeelStore {
         eventStreamTask?.cancel()
         eventStreamTask = nil
         isProcessingBrokerEvent = false
+        postPinKeyGuard.disarm()
         if isStarted { log.write(.app, "store-closed") }
         isStarted = false
         await stopT27MarketHub()
@@ -1086,6 +1090,7 @@ public final class KeelStore {
         nextAlertBarRequests = [:]
         await restartAlertWatch()
         symbolsWithoutContract = []
+        postPinKeyGuard.disarm()
         heldReturn.end()
         waitingAdds.end()
         chartsAddPointedSymbol = nil
@@ -1851,12 +1856,18 @@ public final class KeelStore {
                 isOption: event.modifiers.contains(.option),
                 isCapsLockOn: event.isCapsLockOn
             )
+            let isPINCharacter: Bool
+            if case .character = event.key, event.modifiers.isDisjoint(with: [.command, .control, .option]) {
+                isPINCharacter = true
+            } else {
+                isPINCharacter = false
+            }
             if let outcome = (await log.attempt("handle key") { try await lockManager.handleKey(lockEvent) }) {
                 let updatedLock = await readLockState()
                 let wasLocked = isLocked
                 lockState = updatedLock
                 if wasLocked && !isLocked {
-                    await completeWorkspaceUnlock()
+                    await completeWorkspaceUnlock(byPIN: isPINCharacter)
                 }
                 bumpVersion()
                 return .handledByLock(outcome)
@@ -3283,6 +3294,7 @@ public final class KeelStore {
             openSettings(pane: .privacyAndSecurity)
             return act.no("no PIN is set")
         }
+        postPinKeyGuard.disarm()
         heldReturn.end()
         waitingAdds.end()
         // The clock of the idle time may have seen the closed lock already, while this waited: the screen is put away once.
@@ -3307,13 +3319,16 @@ public final class KeelStore {
         let updated = (await log.attempt("enter text") { try await lockManager.enterText(pinText, capsLock: capsLock) }) ?? closedLockState()
         lockState = updated
         if wasLocked && !updated.isLocked {
-            await completeWorkspaceUnlock()
+            await completeWorkspaceUnlock(byPIN: true)
         }
         bumpVersion()
         return updated
     }
 
-    private func completeWorkspaceUnlock() async {
+    private func completeWorkspaceUnlock(byPIN: Bool = false) async {
+        if byPIN {
+            postPinKeyGuard.arm()
+        }
         if let held = heldConfirmationAlertWhileLocked {
             if !held.kind.isAboutOrders { overlays.confirmationAlert = held }
             heldConfirmationAlertWhileLocked = nil
@@ -5705,6 +5720,7 @@ public final class KeelStore {
         if wasLocked && !updated.isLocked {
             await completeWorkspaceUnlock()
         } else if !wasLocked && updated.isLocked {
+            postPinKeyGuard.disarm()
             heldReturn.end()
             heldConfirmationAlertWhileLocked = overlays.confirmationAlert
             overlays.openMenuId = nil

@@ -22,6 +22,8 @@ final class SettingsPopoverWindow: AuxiliaryWindow {
         isExcludedFromWindowsMenu = true
         appearance = host.appearance
         answers = (host as? AuxiliaryWindow)?.answers
+        postPinKeyGuard = (host as? AuxiliaryWindow)?.postPinKeyGuard
+        menuBarForKeys = (host as? AuxiliaryWindow)?.menuBarForKeys
         onUserActivity = (host as? AuxiliaryWindow)?.onUserActivity
         closeInnermost = {
             onClose()

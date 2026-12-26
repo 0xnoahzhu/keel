@@ -12,6 +12,9 @@ import KeelUI
 public final class PeekFloatingPanel: NSPanel {
     public var onUserActivity: (() -> Void)?
     var heldReturn: HeldReturn?
+    var keyAnswers: KeyAnswers?
+    var postPinKeyGuard: PostPinKeyGuard?
+    var menuBarForKeys: (@MainActor () -> NSMenu?)?
     public var onRouteKeyDown: ((NSEvent) -> Bool)?
     public var onDoubleClickHome: (() -> Void)?
 
@@ -155,17 +158,66 @@ public final class PeekFloatingPanel: NSPanel {
     }
 
     override public func sendEvent(_ event: NSEvent) {
+        if event.type == .keyUp {
+            postPinKeyGuard?.noteKeyUp(event)
+            super.sendEvent(event)
+            return
+        }
+        if event.type == .keyDown {
+            postPinKeyGuard?.noteKeyDown(event)
+            if keyAnswers?.isAnswering != true {
+                if postPinKeyGuard?.shouldSwallow(event) == true { return }
+                heldReturn?.end()
+            } else if postPinKeyGuard?.wouldSwallow(event) != true {
+                heldReturn?.end()
+            }
+            let handle: @MainActor () -> Void = { [weak self] in
+                guard let self else { return }
+                if self.postPinKeyGuard?.shouldSwallow(event) == true { return }
+                KeelPressLog.shared.saw(event, in: self)
+                self.onUserActivity?()
+                if let onRouteKeyDown = self.onRouteKeyDown, onRouteKeyDown(event) { return }
+                self.deliverEvent(event)
+            }
+            if let keyAnswers { keyAnswers.press(handle) } else { handle() }
+            return
+        }
         KeelPressLog.shared.saw(event, in: self)
         switch event.type {
-        case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
             onUserActivity?()
         default:
             break
         }
         heldReturn?.end(at: event)
-        if event.type == .keyDown, let onRouteKeyDown, onRouteKeyDown(event) {
-            return
-        }
         super.sendEvent(event)
     }
+
+    override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown {
+            postPinKeyGuard?.noteKeyDown(event)
+            if postPinKeyGuard?.wouldSwallow(event) != true {
+                heldReturn?.end()
+            }
+            if let keyAnswers, keyAnswers.isAnswering, !event.modifierFlags.isDisjoint(with: [.command, .control]) {
+                keyAnswers.press { [weak self] in
+                    guard let self else { return }
+                    if self.postPinKeyGuard?.shouldSwallow(event) == true { return }
+                    if self.passShortcutToViews(event) { return }
+                    if (self.menuBarForKeys?() ?? NSApp.mainMenu)?.performKeyEquivalent(with: event) == true { return }
+                    KeelPressLog.shared.saw(event, in: self)
+                    self.onUserActivity?()
+                    if let onRouteKeyDown = self.onRouteKeyDown, onRouteKeyDown(event) { return }
+                    self.deliverEvent(event)
+                }
+                return true
+            }
+            if postPinKeyGuard?.shouldSwallow(event) == true { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func deliverEvent(_ event: NSEvent) { super.sendEvent(event) }
+
+    private func passShortcutToViews(_ event: NSEvent) -> Bool { super.performKeyEquivalent(with: event) }
 }

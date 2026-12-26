@@ -865,6 +865,7 @@ struct MainWindowMinimizedLockA173Tests {
             await self.deminiaturizeMain(user, server: server)
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
+            try await Task.sleep(for: .milliseconds(350))
             await user.press(.escape)
             await user.settle()
             #expect(user.controller.orderWindowSheetController.view.isHidden == true)
@@ -1628,6 +1629,7 @@ struct MainWindowMinimizedLockA173Tests {
             Self.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "R4-1 after unlock")
 
             // 1. Settings (Command-,): shown, VoiceOver reachable, drawn; close and open again.
+            try await Task.sleep(for: .milliseconds(350))
             await user.press(",", .command)
             let settings1 = try #require(await user.opensWindow("settings") as? AuxiliaryWindow)
             await user.settle()
@@ -1816,6 +1818,7 @@ struct MainWindowMinimizedLockA173Tests {
             await user.settle()
             Self.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "R4-3 after unlock")
 
+            try await Task.sleep(for: .milliseconds(350))
             tiles.clear()
             server.clearCalls()
             await user.press(",", .command)

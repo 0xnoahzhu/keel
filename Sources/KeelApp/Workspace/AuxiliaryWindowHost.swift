@@ -16,6 +16,8 @@ class AuxiliaryWindow: KeelWindow {
     /// Closes what lies open inside the window; false when nothing did, and then the window itself closes.
     var closeInnermost: (() -> Bool)?
     var answers: KeyAnswers?
+    var postPinKeyGuard: PostPinKeyGuard?
+    var menuBarForKeys: (@MainActor () -> NSMenu?)?
     var onWillDeminiaturize: (() -> Void)?
 
     override func deminiaturize(_ sender: Any?) {
@@ -24,22 +26,39 @@ class AuxiliaryWindow: KeelWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyUp {
+            postPinKeyGuard?.noteKeyUp(event)
+            deliver(event)
+            return
+        }
+        if event.type == .keyDown {
+            postPinKeyGuard?.noteKeyDown(event)
+            if answers?.isAnswering != true {
+                if postPinKeyGuard?.shouldSwallow(event) == true { return }
+                answers?.heldReturn.end()
+            } else if postPinKeyGuard?.wouldSwallow(event) != true {
+                answers?.heldReturn.end()
+            }
+            let handle: @MainActor () -> Void = { [weak self] in
+                guard let self else { return }
+                if self.postPinKeyGuard?.shouldSwallow(event) == true { return }
+                KeelPressLog.shared.saw(event, in: self)
+                self.onUserActivity?()
+                self.deliver(event)
+            }
+            // In the order in which they were pressed (`KeyAnswers`), like the keys of the main window.
+            if let answers { answers.press(handle) } else { handle() }
+            return
+        }
         KeelPressLog.shared.saw(event, in: self)
         switch event.type {
-        case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
             onUserActivity?()
         default:
             break
         }
         answers?.heldReturn.end(at: event)
         switch event.type {
-        case .keyDown:
-            // In the order in which they were pressed (`KeyAnswers`), like the keys of the main window.
-            if let answers {
-                answers.press { [weak self] in self?.deliver(event) }
-            } else {
-                deliver(event)
-            }
         case .leftMouseDown:
             KeelPointer.deliverClick(event, in: self) { deliver(event) }
         default:
@@ -50,10 +69,30 @@ class AuxiliaryWindow: KeelWindow {
     private func deliver(_ event: NSEvent) { super.sendEvent(event) }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        // A shortcut ends it like every other key.
-        if event.type == .keyDown { answers?.heldReturn.end() }
+        if event.type == .keyDown {
+            postPinKeyGuard?.noteKeyDown(event)
+            if postPinKeyGuard?.wouldSwallow(event) != true {
+                // A shortcut ends it immediately when pressed, like every other non-swallowed key.
+                answers?.heldReturn.end()
+            }
+            if let answers, answers.isAnswering, !event.modifierFlags.isDisjoint(with: [.command, .control]) {
+                answers.press { [weak self] in
+                    guard let self else { return }
+                    if self.postPinKeyGuard?.shouldSwallow(event) == true { return }
+                    if self.passShortcutToViews(event) { return }
+                    if (self.menuBarForKeys?() ?? NSApp.mainMenu)?.performKeyEquivalent(with: event) == true { return }
+                    KeelPressLog.shared.saw(event, in: self)
+                    self.onUserActivity?()
+                    self.deliver(event)
+                }
+                return true
+            }
+            if postPinKeyGuard?.shouldSwallow(event) == true { return true }
+        }
         return super.performKeyEquivalent(with: event)
     }
+
+    private func passShortcutToViews(_ event: NSEvent) -> Bool { super.performKeyEquivalent(with: event) }
 
     override func performClose(_ sender: Any?) {
         if closeInnermost?() == true { return }
@@ -104,6 +143,7 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
     private var keyObserver: (any NSObjectProtocol)?
     var windowOrder = WindowOrderSystem.live()
     weak var lockCoordinator: LockWindowCoordinator?
+    var menuBar: (@MainActor () -> NSMenu?)?
 
     init(store: KeelStore, mainWindow: NSWindow?, contents: [Content]) {
         self.store = store
@@ -257,6 +297,8 @@ final class AuxiliaryWindowHost: NSObject, NSWindowDelegate {
         window.delegate = self
         window.closeInnermost = content.closeInnermost
         window.answers = store.keyAnswers
+        window.postPinKeyGuard = store.postPinKeyGuard
+        window.menuBarForKeys = { [weak self] in self?.menuBar?() }
         window.onUserActivity = content.onUserActivity
         window.onWillDeminiaturize = { [weak self, weak window] in
             guard let self, let window else { return }

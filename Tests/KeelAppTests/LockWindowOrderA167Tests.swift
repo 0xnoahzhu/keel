@@ -949,6 +949,7 @@ struct LockWindowOrderA167Tests {
             await user.settle()
             #expect(server.order(of: [main, settings]) == [settings, main])
 
+            try await Task.sleep(for: .milliseconds(350))
             await user.press("l", .command)
             #expect(await user.waits { user.store.isLocked })
             server.keyWindowNumber = server.number(for: main)
@@ -975,6 +976,7 @@ struct LockWindowOrderA167Tests {
             user.controller.settingsWindowController.viewModel.stripSearch.open()
             await user.settle()
             #expect(user.controller.settingsWindowController.viewModel.stripSearch.isOpen)
+            try await Task.sleep(for: .milliseconds(350))
             await user.press("l", .command)
             #expect(await user.waits { user.store.isLocked })
             await user.settle()

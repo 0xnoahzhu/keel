@@ -340,6 +340,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = notification
         guard !isHeadless else { return }
         store?.isAppInForeground = false
+        store?.postPinKeyGuard.clearPhysicallyDownKeys()
     }
 
     public func applicationDidHide(_ notification: Notification) {

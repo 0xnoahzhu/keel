@@ -997,6 +997,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         ])
         auxiliaryWindows?.windowOrder = windowOrder
         auxiliaryWindows?.lockCoordinator = lockWindowCoordinator
+        auxiliaryWindows?.menuBar = { [weak self] in self?.menuBarForKeys }
         lockWindowCoordinator.auxiliaryHost = auxiliaryWindows
         if let main { lockWindowCoordinator.mainWindow = main }
     }
@@ -1006,6 +1007,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     private func useRealWindows(beside main: NSWindow) {
         useAuxiliaryWindows(beside: main)
         chartsWindowKeys = ChartsWindowKeys(store: store, mainWindow: main, page: chartsPageViewController)
+        chartsPageViewController.menuBarForKeys = { [weak self] in self?.menuBarForKeys }
+        peekContainerController.menuBarForKeys = { [weak self] in self?.menuBarForKeys }
         chartsPageViewController.onWindowActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
         chartsPageViewController.onWindowKey = { [weak self] event, window in
             guard let self, let key = Self.convertKeyEvent(event, in: window) else { return }

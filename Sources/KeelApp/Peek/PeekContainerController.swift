@@ -61,6 +61,7 @@ public final class PeekContainerController: NSViewController {
     public private(set) var floatingPanel: PeekFloatingPanel?
     var windowOrder = WindowOrderSystem.live()
     var onBeforeLock: (@MainActor () -> Void)?
+    var menuBarForKeys: (@MainActor () -> NSMenu?)?
 
     private let rootHostView: PeekRootHostView
     private let bodyContainerView = KeelFlippedView()
@@ -242,6 +243,9 @@ public final class PeekContainerController: NSViewController {
             let created = PeekFloatingPanel(contentRect: rect)
             created.onUserActivity = { [weak self] in self?.onUserActivity?() }
             created.heldReturn = store.heldReturn
+            created.keyAnswers = store.keyAnswers
+            created.postPinKeyGuard = store.postPinKeyGuard
+            created.menuBarForKeys = { [weak self] in self?.menuBarForKeys?() }
             created.onDoubleClickHome = { [weak self] in
                 self?.store.dockPeekHome()
             }

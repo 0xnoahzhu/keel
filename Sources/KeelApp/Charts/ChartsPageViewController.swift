@@ -61,6 +61,7 @@ public final class ChartsPageViewController: NSViewController {
     var onWindowActivity: (() -> Void)?
     /// A key that the tiles of such a window have no use for.
     var onWindowKey: ((_ event: NSEvent, _ window: NSWindow) -> Void)?
+    var menuBarForKeys: (@MainActor () -> NSMenu?)?
     /// Window ordering bridge (live AppKit by default; injected in tests to observe window order without showing on screen).
     var windowOrder = WindowOrderSystem.live()
     /// Shared lock-order coordinator owned by `MainWindowController`.
@@ -885,6 +886,8 @@ public final class ChartsPageViewController: NSViewController {
             }
             let window = controller.window as? ChartsWindow
             window?.keyAnswers = store.keyAnswers
+            window?.postPinKeyGuard = store.postPinKeyGuard
+            window?.menuBarForKeys = { [weak self] in self?.menuBarForKeys?() }
             window?.onUserActivity = { [weak self] in self?.onWindowActivity?() }
             window?.onUnusedKey = { [weak self, weak window] event in
                 if let window { self?.onWindowKey?(event, window) }

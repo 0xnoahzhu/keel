@@ -10,6 +10,8 @@ import KeelUI
 final class ChartsWindow: KeelWindow {
     /// The presses of all windows are answered one after the other.
     var keyAnswers: KeyAnswers?
+    var postPinKeyGuard: PostPinKeyGuard?
+    var menuBarForKeys: (@MainActor () -> NSMenu?)?
     var onUserActivity: (() -> Void)?
     var onUnusedKey: ((NSEvent) -> Void)?
     var onWillDeminiaturize: (() -> Void)?
@@ -20,22 +22,68 @@ final class ChartsWindow: KeelWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyUp {
+            postPinKeyGuard?.noteKeyUp(event)
+            super.sendEvent(event)
+            return
+        }
+        if event.type == .keyDown {
+            postPinKeyGuard?.noteKeyDown(event)
+            if keyAnswers?.isAnswering != true {
+                if postPinKeyGuard?.shouldSwallow(event) == true { return }
+                keyAnswers?.heldReturn.end()
+            } else if postPinKeyGuard?.wouldSwallow(event) != true {
+                keyAnswers?.heldReturn.end()
+            }
+            let handle: @MainActor () -> Void = { [weak self] in
+                guard let self else { return }
+                if self.postPinKeyGuard?.shouldSwallow(event) == true { return }
+                KeelPressLog.shared.saw(event, in: self)
+                self.onUserActivity?()
+                self.take(event)
+            }
+            if let keyAnswers { keyAnswers.press(handle) } else { handle() }
+            return
+        }
         KeelPressLog.shared.saw(event, in: self)
         switch event.type {
-        case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
             onUserActivity?()
         default:
             break
         }
         keyAnswers?.heldReturn.end(at: event)
-        if event.type == .keyDown, let keyAnswers {
-            keyAnswers.press { [weak self] in self?.take(event) }
-        } else if event.type == .leftMouseDown {
+        if event.type == .leftMouseDown {
             KeelPointer.deliverClick(event, in: self) { super.sendEvent(event) }
         } else {
             super.sendEvent(event)
         }
     }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown {
+            postPinKeyGuard?.noteKeyDown(event)
+            if postPinKeyGuard?.wouldSwallow(event) != true {
+                keyAnswers?.heldReturn.end()
+            }
+            if let keyAnswers, keyAnswers.isAnswering, !event.modifierFlags.isDisjoint(with: [.command, .control]) {
+                keyAnswers.press { [weak self] in
+                    guard let self else { return }
+                    if self.postPinKeyGuard?.shouldSwallow(event) == true { return }
+                    if self.passShortcutToViews(event) { return }
+                    if (self.menuBarForKeys?() ?? NSApp.mainMenu)?.performKeyEquivalent(with: event) == true { return }
+                    KeelPressLog.shared.saw(event, in: self)
+                    self.onUserActivity?()
+                    self.take(event)
+                }
+                return true
+            }
+            if postPinKeyGuard?.shouldSwallow(event) == true { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func passShortcutToViews(_ event: NSEvent) -> Bool { super.performKeyEquivalent(with: event) }
 
     private func take(_ event: NSEvent) {
         if event.keyCode == 53, KeelPointer.cancelDrag?() == true { return }
