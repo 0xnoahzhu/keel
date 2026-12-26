@@ -214,6 +214,5 @@ A176	fix(app): let keys typed on after the PIN do nothing	ui
 A178	fix(app): say when a change of an alert could not be saved, and take it back	ui
 A187	fix(app): give both side bars one colour	ui
 A189	fix(app): give the picture of a card no border	app
-A165	feat(app): give the chosen row of Portfolio a second line in a narrow window	ui
 A179	test: find the button itself, and say when it is missing	logic
 A188	fix(app): send only the review that the window shows, and show it as soon as it is opened	ui

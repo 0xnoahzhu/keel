@@ -640,16 +640,7 @@ struct UsingOrdersTests {
             try await user.clicksTab("orders")
             let row = Spot.row("NVDA", in: PortfolioTableView.self)
             try await user.click(row)
-            let table = user.controller.portfolioPageViewController.tableView.ordersTableView
-            if width > 1_000 {
-                try await user.click(row.part(0.886, 0.5))
-            } else {
-                // Under A165, at 960 wide the chosen order row places Modify… on its second line (66 pt).
-                let ordId = try #require(user.controller.portfolioPageViewController.viewModel.ordersTab.workingRows.first { $0.underlyingSymbol == "NVDA" }?.orderId)
-                let modRect = try #require(table.modifyButtonRect(forOrderId: ordId))
-                let modPt = table.convert(CGPoint(x: modRect.midX, y: modRect.midY), to: user.window.contentView)
-                try await user.click(.at(modPt.x, modPt.y))
-            }
+            try await user.click(row.part(width > 1_000 ? 0.886 : 0.81, 0.5))
             #expect(await user.nowSees(.kind(ModifyOrderPopover.self)))
             await user.press(.tab)
             await user.press("a", .command)
@@ -659,6 +650,7 @@ struct UsingOrdersTests {
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(OrderReviewView.self)))
 
+            let table = user.controller.portfolioPageViewController.tableView.ordersTableView
             @MainActor func parked() -> String? {
                 user.controller.portfolioPageViewController.viewModel.ordersTab.workingRows
                     .first { $0.underlyingSymbol == "NVDA" }?.pendingModification?.summaryChipText
@@ -668,7 +660,7 @@ struct UsingOrdersTests {
             let column = try #require(table.tableColumns.firstIndex { $0.title == "State" })
             let start = table.rect(ofColumn: column).minX + 5
             let end = start + KeelTypography.measureSingleLine(words, font: KeelTypography.systemFont(ofSize: 13, weight: .semibold)).width
-            let middle = table.rect(ofRow: 0).minY + 18
+            let middle = table.rect(ofRow: 0).midY
             @MainActor func place(_ x: CGFloat) -> Spot {
                 let point = table.convert(CGPoint(x: x, y: middle), to: user.window.contentView)
                 return .at(point.x, point.y)

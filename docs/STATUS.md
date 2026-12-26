@@ -41,12 +41,11 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **A change of an alert that could not be saved is said and taken back:** the alert is again what it was, a notice says so and goes by itself, and there is no Undo for what was never saved (`A178`).
 - **Both side bars have one colour:** the main window's is now the solid ground of the one in Settings, in light and in dark; its buttons stay glass, and the rows of Settings answer the pointer too (`A187`).
 - **A result card is saved as the card alone:** Copy and Save give a picture with transparent corners and no ground around it. The button that makes a card has the icon of the prototype. The time on a card of today is the day in New York on which it is made, and a small result is told as `−0.03%` instead of `0.0%` (`A189`).
-- **Portfolio in a narrow window:** where the buttons of a row have no room beside its figures, the chosen row gets a second line for them, on all four tabs. With the standard columns no button covers a figure (a table with added columns scrolls sideways, and there they still lie over the chosen row), the other rows keep their height, and a narrow window keeps more columns (`A165`).
 - **The bar above the chart of Trade:** four groups, each a glass of its own: how far back the chart looks (5D 1M 3M YTD 1Y 5Y Max), the length of a candle (D W M Q Y, the pinned ones and More), the tools, and Extended Hours. A range picks its own candles and goes out when the chart is moved in time. Charts and the order window keep their buttons until `A186` (`A157`).
 - **What is sent is what the window shows:** a review of an exercise, a close, a combination or an order is complete at its first sight, and Confirm sends only the very review that was last drawn; when they differ it sends nothing and draws the new one. The same holds for questions such as the one before a cancel. The 0.6 seconds count only while the review can be seen (`A188`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 
-Being built: `A146`, `A171`, `A175` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
+Being built: `A146`, `A165` (a mark of an order or an exercise must stay in sight in a wide window), `A171`, `A175` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours, and a search field that also leads to pages and settings.
 
 ## What waits for the owner
 

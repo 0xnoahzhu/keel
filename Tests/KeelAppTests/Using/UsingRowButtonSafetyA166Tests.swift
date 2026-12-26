@@ -857,8 +857,7 @@ struct UsingRowButtonSafetyA166Tests {
 
     @Test("Part 1-3: repeated self-change resets 0.6s guard; row gone, filter, app scroll guard; user scroll does not; undrawn button tooltip absent")
     func selfChangeTriggersUserScrollAndTooltips() async throws {
-        // Under A165, unselected Orders hover buttons show only when wide enough for inline actions (1440 x 500 still scrolls Positions).
-        try await AppUser.opensKeel(width: 1440, height: 500) { user in
+        try await AppUser.opensKeel(width: 960, height: 600) { user in
             user.marketMoves = false
             let tv = table(user)
 
@@ -1081,11 +1080,6 @@ struct UsingRowButtonSafetyA166Tests {
                             }
                             user.store.setSelection(chosen.selection)
                             await user.settle()
-                            if let clip = activeTV.enclosingScrollView?.contentView, clip.bounds.origin.y > 0.5 {
-                                clip.scroll(to: .zero)
-                                activeTV.enclosingScrollView?.reflectScrolledClipView(clip)
-                                await user.settle()
-                            }
                             user.clock.advance(by: .milliseconds(650))
 
                             let rowRect = activeTV.rect(ofRow: target.rowIndex)
@@ -1158,11 +1152,6 @@ struct UsingRowButtonSafetyA166Tests {
                     // Verify: after a guarded double-click below chosen row, pressing a button after 0.61s ACTS!
                     user.store.setSelection(chosen.selection)
                     await user.settle()
-                    if let clip = activeTV.enclosingScrollView?.contentView, clip.bounds.origin.y > 0.5 {
-                        clip.scroll(to: .zero)
-                        activeTV.enclosingScrollView?.reflectScrolledClipView(clip)
-                        await user.settle()
-                    }
                     user.clock.advance(by: .milliseconds(650))
                     let belowRow = belowRows[0]
                     let rRect = activeTV.rect(ofRow: belowRow.rowIndex)
@@ -1206,8 +1195,7 @@ struct UsingRowButtonSafetyA166Tests {
 
     @Test("Second round 3: clip pull-back after wheel/scroller/live scroll arms 0.6s guard; plain wheel, trackpad, and scroller arm nothing")
     func nonUserScrollAfterWheelScrollerAndDuringLiveScroll() async throws {
-        // Under A165, unselected Orders hover buttons show only when wide enough for inline actions (1440 x 560 still overflows 14 QQQ orders).
-        try await AppUser.opensKeel(width: 1440, height: 560) { user in
+        try await AppUser.opensKeel(width: 960, height: 560) { user in
             user.marketMoves = false
             let tv = table(user)
             let account = try #require(user.store.shownAccount)
@@ -1457,9 +1445,6 @@ struct UsingRowButtonSafetyA166Tests {
             user.clock.advance(by: .milliseconds(650))
             await user.press(.space) // close preview for wide Orders layout
             #expect(await user.nowMisses(.kind(PeekCommandBarView.self)))
-            // Under A165, 1000 wide keeps Orders in 2-line mode; widen to 1440 for the wide 1-line Orders hover checks below.
-            user.window.setFrame(CGRect(origin: user.window.frame.origin, size: CGSize(width: 1440, height: 700)), display: false)
-            await user.settle()
             user.store.selectPortfolioTab(.orders)
             await user.settle()
             let ordersTV = tv.ordersTableView

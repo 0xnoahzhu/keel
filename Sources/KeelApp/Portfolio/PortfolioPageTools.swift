@@ -79,9 +79,6 @@ final class PortfolioPageTools: KeelFlippedView, KeelThemeable {
     /// What the row of tabs leaves free for the tools at its end, the gap before them included.
     var room: CGFloat { isHidden ? 0 : width + 10 }
 
-    /// Exact width of the visible tools controls (without the leading gap).
-    var toolsWidth: CGFloat { isHidden ? 0 : width }
-
     private var width: CGFloat { modes.intrinsicContentSize.width + (eye.isHidden ? 0 : 8 + eye.intrinsicContentSize.width) }
 
     func place(endingAt end: CGFloat, y: CGFloat) {

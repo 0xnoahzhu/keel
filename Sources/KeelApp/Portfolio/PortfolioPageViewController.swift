@@ -218,16 +218,12 @@ public final class PortfolioPageViewController: NSViewController {
             && abs(accountSummaryView.preferredHeight(forWidth: pageW) - accountSummaryView.frame.height) > 0.5
         let whatIfHeightChanged = !whatIfHidden && pageW > 0
             && abs(whatIfStressView.preferredHeight(forWidth: Self.whatIfWidth(inPage: pageW)) - whatIfStressView.frame.height) > 0.5
-        let isPreviewDocked = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
-        let dockedChanged = tableView.isPreviewDocked != isPreviewDocked
-        tableView.isPreviewDocked = isPreviewDocked
-        let toolsRoomChanged = tableView.roomForTools != tools.room || tableView.toolsWidth != tools.toolsWidth
+        let toolsRoomChanged = tableView.roomForTools != tools.room
         let structureChanged = wasWhatIfHidden != whatIfHidden
             || wasAccountHidden != accountSummaryView.isHidden
             || summaryHeightChanged
             || whatIfHeightChanged
             || toolsRoomChanged
-            || dockedChanged
             || modeChanged
             || hasMessage
             || previousVM.accountHeader.isDetailsExpanded != nextVM.accountHeader.isDetailsExpanded
@@ -892,9 +888,7 @@ public final class PortfolioPageViewController: NSViewController {
             width: bounds.width,
             height: max(80, bounds.height - yCursor)
         )
-        tableView.isPreviewDocked = store.overlays.isPeekOpen && !store.overlays.isPeekFloating
         tableView.roomForTools = tools.room
-        tableView.toolsWidth = tools.toolsWidth
         galleryView.roomForTools = tools.room
         messageView.roomForTools = tools.room
         tableView.frame = contentRect
@@ -913,18 +907,14 @@ public final class PortfolioPageViewController: NSViewController {
         let bounds = surfaceView.bounds
         guard bounds.width > 0 else { return }
         let activeBarY: CGFloat
-        let activeRightInset: CGFloat
         if !messageView.isHidden {
             activeBarY = messageView.toolsBarY
-            activeRightInset = 24
         } else if !galleryView.isHidden {
             activeBarY = galleryView.toolsBarY
-            activeRightInset = 24
         } else {
             activeBarY = tableView.toolsBarY
-            activeRightInset = tableView.toolsRightInset
         }
-        tools.place(endingAt: bounds.width - activeRightInset, y: tableView.frame.minY + activeBarY)
+        tools.place(endingAt: bounds.width - 24, y: tableView.frame.minY + activeBarY)
     }
 
     public static func overlayHostView(for view: NSView, windowContentView: NSView? = nil) -> NSView {

@@ -2424,16 +2424,6 @@ The owner found a white border around a saved card, and another icon on its butt
 - **Moment:** a card of today carries the calendar day and the clock of New York. Where the trade date is another day, at a weekend or in the evening, the line under the title says "Trade date Dec 28".
 - **Small results:** two digits below 0.1 %, and `0.00%` without a sign below 0.005 %. Colour and words of a gain or a loss appear only with a sign.
 
-### A165 Portfolio Down to 960 (`ui`, after `A166`)
-
-In a narrow window, or beside the docked preview, the buttons of a row lay over its figures: `Replay This Moment` covered the realized result of a fill.
-
-- **Rows:** the columns are chosen without regard to the buttons. Where these do not fit behind the last figure, the chosen row is 66 points high and has them on a second line. The other rows stay at 36 and show no buttons under the pointer. This holds for Positions, Orders, Filled and Cancelled.
-- **Columns:** at 960 with the side bar Positions keeps average cost, the day's result and the percentage; Orders keeps the time and the whole state; Cancelled keeps the time in force. Beside the preview Positions shows four columns.
-- **Bar:** never more than two lines; `Cancel All…` stands at the right, beside the tools.
-- **Order mark:** it stands beside the symbol and is shortened there. Where not one word of it fits it is left out, and the tooltip and VoiceOver say it.
-- **Steady:** prices and the choice of a row never move a column. A second click that lands on a button which has just moved under the pointer does nothing (`A166`).
-
 ### A179 A Missing Button Is Missing (`tests`, after `A180`)
 
 The hidden hand made up a button when it found none, and that button said it could be pressed. It now returns nothing, so a test fails where the button is missing, and it lays the window out after its pause and not before it, so what a test reads is what stands there. This was the reason why the test of an exercise out of the money failed now and then. No source of the app was touched. On the way it proved two faults of the app: an exercise without a price of the stock (`A180`), and a review that opens blank while nothing moves (`A188`).

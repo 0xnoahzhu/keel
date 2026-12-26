@@ -178,9 +178,9 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
 
     private static func figureBoxHeight(isHero: Bool, heroSize: CGFloat, regularSize: CGFloat) -> CGFloat {
         if isHero {
-            return heroSize >= 32 ? 38 : (heroSize >= 28 ? 34 : ceil(heroSize * 1.2))
+            return heroSize >= 32 ? 38 : (heroSize >= 28 ? 32 : ceil(heroSize * 1.15))
         }
-        return regularSize >= 18 ? 23 : ceil(regularSize * 1.25)
+        return regularSize >= 18 ? 21 : ceil(regularSize * 1.2)
     }
 
     private static var subtitleFont: NSFont { KeelTypography.figures(ofSize: 12, weight: .regular) }
@@ -435,7 +435,7 @@ public final class AccountSummaryView: KeelFlippedView, KeelThemeable {
     }
 
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
-        let innerW = max(200, width - 28)
+        let innerW = max(240, width - 28)
         let grid = computeGrid(forWidth: width)
         let detailH: CGFloat
         if viewModel.isDetailsExpanded {
