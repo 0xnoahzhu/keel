@@ -839,6 +839,37 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
     }
 
+    /// Optional visual circle diameter smaller than `bounds` so compact round buttons keep a `>= 28 x 28` clickable area (`A159`).
+    public var visualDiameter: CGFloat? {
+        didSet {
+            guard visualDiameter != oldValue else { return }
+            layoutIconParts()
+            needsDisplay = true
+        }
+    }
+
+    /// The visible circle/body rect in this button's own coordinate space (`bounds` unless `visualDiameter` insets it).
+    public var visualBounds: CGRect {
+        guard !bounds.isNull, bounds.width > 0, bounds.height > 0 else { return .zero }
+        if let visualDiameter, visualDiameter > 0,
+           visualDiameter < bounds.width || visualDiameter < bounds.height {
+            let d = min(visualDiameter, min(bounds.width, bounds.height))
+            return CGRect(
+                x: (bounds.width - d) * 0.5,
+                y: (bounds.height - d) * 0.5,
+                width: d,
+                height: d
+            )
+        }
+        return bounds
+    }
+
+    /// Point size currently used to draw `symbolName`.
+    public var effectiveSymbolPointSize: CGFloat {
+        let boxSide = usesCapsuleIconSize ? KeelDrawing.capsuleIconBox(forHeight: visualBounds.height) : sizeStyle.iconBox
+        return symbolPointSize ?? KeelDrawing.symbolPointSize(for: symbolName, box: boxSide) ?? sizeStyle.symbolPointSize
+    }
+
     public var badgeText: String? {
         didSet {
             guard badgeText != oldValue else { return }
@@ -1012,10 +1043,11 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     private func layoutIconParts() {
         let valid = !bounds.isNull && bounds.width > 0 && bounds.height > 0
-        let bodyFrame = valid ? bounds : .zero
-        let overlayFrame = valid ? bounds.insetBy(dx: -Self.overlayPad, dy: -Self.overlayPad) : .zero
+        let bodyFrame = valid ? visualBounds : .zero
+        let glyphFrame = glass == .none ? bodyFrame : CGRect(origin: .zero, size: bodyFrame.size)
+        let overlayFrame = valid ? bodyFrame.insetBy(dx: -Self.overlayPad, dy: -Self.overlayPad) : .zero
         if let glassBody, glassBody.frame != bodyFrame { glassBody.frame = bodyFrame }
-        if iconGlyphView.frame != bodyFrame { iconGlyphView.frame = bodyFrame }
+        if iconGlyphView.frame != glyphFrame { iconGlyphView.frame = glyphFrame }
         if let overlayView, overlayView.frame != overlayFrame { overlayView.frame = overlayFrame }
     }
 
@@ -1059,7 +1091,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
                 // Keep overlay above body and icon.
                 addSubview(overlayView, positioned: .above, relativeTo: nil)
             }
-            overlayView?.frame = bounds.insetBy(dx: -Self.overlayPad, dy: -Self.overlayPad)
+            overlayView?.frame = visualBounds.insetBy(dx: -Self.overlayPad, dy: -Self.overlayPad)
         } else {
             overlayView?.removeFromSuperview()
             overlayView = nil
@@ -1234,7 +1266,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
         }
         let iconColor = isEnabled ? baseColor : theme.disabledInk
         let iconBox = rect.insetBy(dx: 3, dy: 3)
-        let boxSide = usesCapsuleIconSize ? KeelDrawing.capsuleIconBox(forHeight: bounds.height) : sizeStyle.iconBox
+        let boxSide = usesCapsuleIconSize ? KeelDrawing.capsuleIconBox(forHeight: rect.height) : sizeStyle.iconBox
         let pointSize = symbolPointSize ?? KeelDrawing.symbolPointSize(for: symbolName, box: boxSide) ?? sizeStyle.symbolPointSize
         KeelDrawing.drawSymbol(
             named: symbolName,
@@ -1270,7 +1302,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
 
     override public func draw(_ dirtyRect: NSRect) {
         guard glass == .none else { return }
-        let rect = bounds
+        let rect = visualBounds
         guard rect.width > 0, rect.height > 0 else { return }
         let radius = sizeStyle.cornerRadius
 

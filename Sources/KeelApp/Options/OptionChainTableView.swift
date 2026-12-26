@@ -3,6 +3,32 @@ import KeelCore
 import KeelDomain
 import KeelUI
 
+/// Widest measured texts across all rows of the current chain (`A159` R2), sticky so quote ticks never oscillate column widths.
+public struct OptionChainFigureTexts: Sendable, Hashable {
+    public var priceText: String = ""
+    public var strikeText: String = ""
+    public var spotText: String = ""
+
+    public static let empty = OptionChainFigureTexts()
+
+    public init(priceText: String = "", strikeText: String = "", spotText: String = "") {
+        self.priceText = priceText
+        self.strikeText = strikeText
+        self.spotText = spotText
+    }
+
+    var isEmpty: Bool { priceText.isEmpty && strikeText.isEmpty && spotText.isEmpty }
+}
+
+/// Resolved columns, cell horizontal padding, and whole-table figure font size (`A159` R2).
+@MainActor
+public struct OptionChainResolvedLayout: Sendable, Hashable {
+    public let geometry: OptionChainColumnGeometry
+    public let cellLeftPad: CGFloat
+    public let cellRightPad: CGFloat
+    public let figureFontSize: CGFloat
+}
+
 /// Resolved horizontal column geometry across `Calls | Strike | Puts`.
 @MainActor
 public struct OptionChainColumnGeometry: Sendable, Hashable {
@@ -17,12 +43,74 @@ public struct OptionChainColumnGeometry: Sendable, Hashable {
     }
 
     static let narrowestStrikeWidth: CGFloat = 76
+    static let normalCellLeftPad: CGFloat = 4
+    static let normalCellRightPad: CGFloat = 5
+    static let minimumCellSidePad: CGFloat = 3
+    public static let defaultFigureFontSize: CGFloat = 13
+    public static let minimumFigureFontSize: CGFloat = 11
+
+    static func isPriceColumn(_ col: OptionChainColumn) -> Bool {
+        col == .bid || col == .ask || col == .last || col == .mark
+    }
+
+    private struct WidthCacheKey: Hashable {
+        let text: String
+        let fontSize: CGFloat
+        let isSemibold: Bool
+    }
+
+    private static var widthCache: [WidthCacheKey: CGFloat] = [:]
+
+    private static func measuredWidth(_ text: String, fontSize: CGFloat, isSemibold: Bool) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        let key = WidthCacheKey(text: text, fontSize: fontSize, isSemibold: isSemibold)
+        if let cached = widthCache[key] { return cached }
+        if widthCache.count >= 128 { widthCache.removeAll(keepingCapacity: true) }
+        let font = KeelTypography.figures(ofSize: fontSize, weight: isSemibold ? .semibold : .regular)
+        let w = ceil(KeelTypography.measureSingleLine(text, font: font).width)
+        widthCache[key] = w
+        return w
+    }
+
+    static func measure(_ figures: OptionChainFigureTexts, at fontSize: CGFloat) -> (priceW: CGFloat, minStrikeW: CGFloat) {
+        let priceW = measuredWidth(figures.priceText, fontSize: fontSize, isSemibold: false)
+        let strikeTextW = measuredWidth(figures.strikeText, fontSize: fontSize, isSemibold: true)
+        let spotTextW = measuredWidth(figures.spotText, fontSize: fontSize, isSemibold: true)
+        // Strike keeps clear of both 3-pt ±1σ bars (5 + 5 = 10); spot capsule keeps >= 4.5 pt air per side (+9).
+        let neededStrike = max(strikeTextW > 0 ? strikeTextW + 10 : 0, spotTextW > 0 ? spotTextW + 9 : 0)
+        return (priceW, neededStrike > 0 ? neededStrike : narrowestStrikeWidth)
+    }
+
+    /// Least table width (including side insets) where every figure fits at `fontSize` with `3 pt` cell padding per side.
+    public static func minimumTableWidth(
+        calls: [OptionColumnHead],
+        puts: [OptionColumnHead],
+        figures: OptionChainFigureTexts,
+        fontSize: CGFloat = defaultFigureFontSize,
+        inset: CGFloat = OptionChainTableView.sideInset
+    ) -> CGFloat {
+        guard !figures.isEmpty else { return 0 }
+        let m = measure(figures, at: fontSize)
+        let tightPriceCol = m.priceW + minimumCellSidePad * 2
+        let priceCols = calls.filter { isPriceColumn($0.id) }.count + puts.filter { isPriceColumn($0.id) }.count
+        let nonPriceCols = (calls + puts).filter { !isPriceColumn($0.id) }.reduce(0 as CGFloat) { $0 + CGFloat($1.id.minimumWidth) }
+        return 2 * inset + m.minStrikeW + CGFloat(priceCols) * tightPriceCol + nonPriceCols
+    }
 
     public static func resolve(
         calls: [OptionColumnHead],
         puts: [OptionColumnHead],
         totalWidth: CGFloat,
         strikeBaseWidth: CGFloat = OptionChainTableView.strikeBaseWidth
+    ) -> OptionChainColumnGeometry {
+        resolveDefault(calls: calls, puts: puts, totalWidth: totalWidth, strikeBaseWidth: strikeBaseWidth)
+    }
+
+    private static func resolveDefault(
+        calls: [OptionColumnHead],
+        puts: [OptionColumnHead],
+        totalWidth: CGFloat,
+        strikeBaseWidth: CGFloat
     ) -> OptionChainColumnGeometry {
         guard totalWidth > 0 else {
             return OptionChainColumnGeometry(callRects: [], strikeRect: .zero, putRects: [])
@@ -35,6 +123,15 @@ public struct OptionChainColumnGeometry: Sendable, Hashable {
         // and the others share the rest (`minmax(60px, 1fr)` in `options.js`).
         let minimums = calls.map { CGFloat($0.id.minimumWidth) * shrink } + [strikeBaseWidth]
             + puts.map { CGFloat($0.id.minimumWidth) * shrink }
+        return distribute(calls: calls, puts: puts, totalWidth: totalWidth, minimums: minimums)
+    }
+
+    private static func distribute(
+        calls: [OptionColumnHead],
+        puts: [OptionColumnHead],
+        totalWidth: CGFloat,
+        minimums: [CGFloat]
+    ) -> OptionChainColumnGeometry {
         let shares = calls.map { _ in CGFloat(1) } + [1.2] + puts.map { _ in CGFloat(1) }
         var widths: [CGFloat?] = minimums.map { _ in nil }
         while true {
@@ -60,16 +157,159 @@ public struct OptionChainColumnGeometry: Sendable, Hashable {
         )
     }
 
+    /// Exact integer symmetric layout for Bid & Ask + Strike so no Bid/Ask column loses a point to rounding.
+    private static func buildFittedGeometry(
+        calls: [OptionColumnHead],
+        puts: [OptionColumnHead],
+        totalWidth: CGFloat,
+        strikeWidth: CGFloat,
+        priceColMin: CGFloat
+    ) -> OptionChainColumnGeometry {
+        let allPriceOnly = calls.count == puts.count
+            && calls.allSatisfy { isPriceColumn($0.id) }
+            && puts.allSatisfy { isPriceColumn($0.id) }
+        let sideCount = calls.count + puts.count
+        if allPriceOnly, sideCount > 0 {
+            let strikeW = min(totalWidth, ceil(strikeWidth))
+            let colW = max(1, floor((totalWidth - strikeW) / CGFloat(sideCount)))
+            let finalStrikeW = max(0, totalWidth - colW * CGFloat(sideCount))
+            var x: CGFloat = 0
+            var callRects: [CGRect] = []
+            for _ in calls {
+                callRects.append(CGRect(x: x, y: 0, width: colW, height: 1))
+                x += colW
+            }
+            let strikeRect = CGRect(x: x, y: 0, width: finalStrikeW, height: 1)
+            x += finalStrikeW
+            var putRects: [CGRect] = []
+            for _ in puts {
+                putRects.append(CGRect(x: x, y: 0, width: colW, height: 1))
+                x += colW
+            }
+            return OptionChainColumnGeometry(callRects: callRects, strikeRect: strikeRect, putRects: putRects)
+        }
+        let nonPriceWanted = (calls + puts).filter { !isPriceColumn($0.id) }.reduce(0 as CGFloat) { $0 + CGFloat($1.id.minimumWidth) }
+        let priceCols = calls.filter { isPriceColumn($0.id) }.count + puts.filter { isPriceColumn($0.id) }.count
+        let nonPriceRoom = max(0, totalWidth - strikeWidth - CGFloat(priceCols) * priceColMin)
+        let nonPriceShrink = nonPriceWanted > 0 ? min(1, nonPriceRoom / nonPriceWanted) : 1
+        let minimums = calls.map { isPriceColumn($0.id) ? priceColMin : CGFloat($0.id.minimumWidth) * nonPriceShrink }
+            + [strikeWidth]
+            + puts.map { isPriceColumn($0.id) ? priceColMin : CGFloat($0.id.minimumWidth) * nonPriceShrink }
+        return distribute(calls: calls, puts: puts, totalWidth: totalWidth, minimums: minimums)
+    }
+
+    /// Resolves columns, cell padding, and whole-table figure font size in the order of giving way (`A159` R2):
+    /// unchanged wherever nothing is cut today; then strike down to widest strike/spot pill; then cell padding down to `3 pt`
+    /// a side; then Bid/Ask never below widest price; then figure font down to `11 pt` for the whole table.
+    public static func resolveLayout(
+        calls: [OptionColumnHead],
+        puts: [OptionColumnHead],
+        totalWidth: CGFloat,
+        strikeBaseWidth: CGFloat = OptionChainTableView.strikeBaseWidth,
+        figures: OptionChainFigureTexts = .empty
+    ) -> OptionChainResolvedLayout {
+        let defaultGeom = resolveDefault(calls: calls, puts: puts, totalWidth: totalWidth, strikeBaseWidth: strikeBaseWidth)
+        guard totalWidth > 0, !figures.isEmpty else {
+            return OptionChainResolvedLayout(
+                geometry: defaultGeom,
+                cellLeftPad: normalCellLeftPad,
+                cellRightPad: normalCellRightPad,
+                figureFontSize: defaultFigureFontSize
+            )
+        }
+
+        let m13 = measure(figures, at: defaultFigureFontSize)
+        let normalPadTotal = normalCellLeftPad + normalCellRightPad
+        let normalPriceMin13 = m13.priceW > 0 ? m13.priceW + normalPadTotal : 0
+        let defaultPriceColsOk = zip(calls, defaultGeom.callRects).allSatisfy { !isPriceColumn($0.id) || $1.width >= normalPriceMin13 }
+            && zip(puts, defaultGeom.putRects).allSatisfy { !isPriceColumn($0.id) || $1.width >= normalPriceMin13 }
+        let defaultStrikeOk = defaultGeom.strikeRect.width >= m13.minStrikeW
+        if defaultPriceColsOk && defaultStrikeOk {
+            return OptionChainResolvedLayout(
+                geometry: defaultGeom,
+                cellLeftPad: normalCellLeftPad,
+                cellRightPad: normalCellRightPad,
+                figureFontSize: defaultFigureFontSize
+            )
+        }
+
+        let priceCols = calls.filter { isPriceColumn($0.id) }.count + puts.filter { isPriceColumn($0.id) }.count
+        let nonPriceColsWanted = (calls + puts).filter { !isPriceColumn($0.id) }.reduce(0 as CGFloat) { $0 + CGFloat($1.id.minimumWidth) }
+        let tightPadTotal = minimumCellSidePad * 2
+
+        for fontSize in [13.0, 12.0, 11.0] as [CGFloat] {
+            let m = measure(figures, at: fontSize)
+            let normalCol = m.priceW + normalPadTotal
+            let tightCol = m.priceW + tightPadTotal
+            let neededNormal = m.minStrikeW + CGFloat(priceCols) * normalCol + nonPriceColsWanted
+            if totalWidth >= neededNormal {
+                let spareStrike = floor(totalWidth - CGFloat(priceCols) * normalCol - nonPriceColsWanted)
+                let strikeW = max(m.minStrikeW, min(narrowestStrikeWidth, spareStrike))
+                let geom = buildFittedGeometry(
+                    calls: calls, puts: puts, totalWidth: totalWidth, strikeWidth: strikeW, priceColMin: normalCol
+                )
+                return OptionChainResolvedLayout(
+                    geometry: geom,
+                    cellLeftPad: normalCellLeftPad,
+                    cellRightPad: normalCellRightPad,
+                    figureFontSize: fontSize
+                )
+            }
+
+            let neededTight = m.minStrikeW + CGFloat(priceCols) * tightCol + nonPriceColsWanted
+            if totalWidth >= neededTight || fontSize <= minimumFigureFontSize {
+                let availForPrice = max(0, totalWidth - m.minStrikeW - nonPriceColsWanted)
+                let colW = priceCols > 0 ? floor(availForPrice / CGFloat(priceCols)) : 0
+                let availPad = max(tightPadTotal, colW - m.priceW)
+                let rightPad = min(normalCellRightPad, max(minimumCellSidePad, ceil(availPad * 0.5)))
+                let leftPad = min(normalCellLeftPad, max(minimumCellSidePad, floor(availPad - rightPad)))
+                let geom = buildFittedGeometry(
+                    calls: calls, puts: puts, totalWidth: totalWidth, strikeWidth: m.minStrikeW, priceColMin: tightCol
+                )
+                return OptionChainResolvedLayout(
+                    geometry: geom,
+                    cellLeftPad: leftPad,
+                    cellRightPad: rightPad,
+                    figureFontSize: fontSize
+                )
+            }
+        }
+
+        return OptionChainResolvedLayout(
+            geometry: defaultGeom,
+            cellLeftPad: minimumCellSidePad,
+            cellRightPad: minimumCellSidePad,
+            figureFontSize: minimumFigureFontSize
+        )
+    }
+
     /// The columns inside the margins of a table that is `width` wide. The heads begin one point before the rows.
     static func resolve(
         heads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]),
         tableWidth width: CGFloat,
         inset: CGFloat = OptionChainTableView.sideInset
     ) -> OptionChainColumnGeometry {
-        let columns = resolve(calls: heads.calls, puts: heads.puts, totalWidth: width - 2 * inset)
+        resolveLayout(heads: heads, tableWidth: width, inset: inset, figures: .empty).geometry
+    }
+
+    static func resolveLayout(
+        heads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]),
+        tableWidth width: CGFloat,
+        inset: CGFloat = OptionChainTableView.sideInset,
+        figures: OptionChainFigureTexts
+    ) -> OptionChainResolvedLayout {
+        let resolved = resolveLayout(calls: heads.calls, puts: heads.puts, totalWidth: width - 2 * inset, figures: figures)
         func moved(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: inset, dy: 0) }
-        return OptionChainColumnGeometry(
-            callRects: columns.callRects.map(moved), strikeRect: moved(columns.strikeRect), putRects: columns.putRects.map(moved)
+        let geom = OptionChainColumnGeometry(
+            callRects: resolved.geometry.callRects.map(moved),
+            strikeRect: moved(resolved.geometry.strikeRect),
+            putRects: resolved.geometry.putRects.map(moved)
+        )
+        return OptionChainResolvedLayout(
+            geometry: geom,
+            cellLeftPad: resolved.cellLeftPad,
+            cellRightPad: resolved.cellRightPad,
+            figureFontSize: resolved.figureFontSize
         )
     }
 }
@@ -83,7 +323,41 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
     public static let rowHeight: CGFloat = 28
     public static let strikeBaseWidth: CGFloat = 96
     /// The rows keep this distance from both edges of the table.
-    static let sideInset: CGFloat = 10
+    public static let sideInset: CGFloat = 10
+
+    /// Identifies the shown symbol and expiry so the sticky figure high-water mark resets when switching chains (`A159` R2).
+    public var chainIdentity: String = ""
+
+    /// Short localized words (`Buy` / `Sell`) used on the spot row when `"Buy 100 sh"` / `"Sell 100 sh"` do not fit (`A159` R2).
+    public var shortBuyTitle: String = Localizer.english.string("trade.buy") {
+        didSet { documentView.shortBuyTitle = shortBuyTitle }
+    }
+
+    public var shortSellTitle: String = Localizer.english.string("trade.sell") {
+        didSet { documentView.shortSellTitle = shortSellTitle }
+    }
+
+    private struct HighWaterKey: Equatable {
+        var chainIdentity: String = ""
+        var strikeCount: Int = 0
+        var firstStrike: Double = 0
+        var lastStrike: Double = 0
+        var priceColumnMask: UInt8 = 0
+        var strikeTitle: String = ""
+    }
+
+    private var highWaterKey = HighWaterKey()
+    private var highWaterCharCounts: (price: Int, strike: Int, spot: Int) = (0, 0, 0)
+    public private(set) var figureTexts: OptionChainFigureTexts = .empty
+
+    /// Least table width where every figure of this chain fits at 13 pt with 3 pt padding per side.
+    public var minimumTableWidthForFullFigures: CGFloat {
+        OptionChainColumnGeometry.minimumTableWidth(
+            calls: columnHeads.calls,
+            puts: columnHeads.puts,
+            figures: figureTexts
+        )
+    }
 
     public var columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) {
         didSet {
@@ -98,11 +372,56 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
         didSet {
             // Strikes that this expiry does not have go while the others are being read (`A113`): what is looked at stays where it is.
             let anchor = rows.strikes == oldValue.strikes && rows.spotIndex == oldValue.spotIndex ? nil : anchor(in: oldValue)
+            updateFigureTexts()
             documentView.rows = rows
             updateDocumentFrame()
             if let anchor { hold(anchor) }
             needsDisplay = true
         }
+    }
+
+    private func updateFigureTexts() {
+        let bounds = rows.figureBounds
+        let key = HighWaterKey(
+            chainIdentity: chainIdentity,
+            strikeCount: rows.strikes.count,
+            firstStrike: rows.strikes.first ?? 0,
+            lastStrike: rows.strikes.last ?? 0,
+            priceColumnMask: bounds?.priceColumnMask ?? 0,
+            strikeTitle: columnHeads.strike
+        )
+        if key != highWaterKey {
+            highWaterKey = key
+            highWaterCharCounts = (0, 0, 0)
+            figureTexts = .empty
+        }
+        guard !rows.isEmpty else {
+            headerView.figureTexts = figureTexts
+            documentView.figureTexts = figureTexts
+            return
+        }
+
+        // Never index `rows[i]` (`strikeRow`): format only when a raw figure's character count grows (`A159` R3).
+        var next = figureTexts
+        if let price = bounds?.price, price.characterCount > highWaterCharCounts.price {
+            highWaterCharCounts.price = price.characterCount
+            next.priceText = price.formatted()
+        }
+        if let strike = bounds?.strike, strike.characterCount > highWaterCharCounts.strike {
+            highWaterCharCounts.strike = strike.characterCount
+            next.strikeText = strike.formatted()
+        }
+        let spotText = bounds?.spotText ?? rows.spotPriceText
+        let spotCount = spotText.utf16.count
+        if spotCount > highWaterCharCounts.spot {
+            highWaterCharCounts.spot = spotCount
+            next.spotText = spotText
+        }
+        if next != figureTexts {
+            figureTexts = next
+        }
+        headerView.figureTexts = figureTexts
+        documentView.figureTexts = figureTexts
     }
 
     public var isFrozen: Bool = false {
@@ -386,6 +705,10 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
         didSet { if columnsWidth != oldValue { needsDisplay = true } }
     }
 
+    var figureTexts: OptionChainFigureTexts = .empty {
+        didSet { if figureTexts != oldValue { needsDisplay = true } }
+    }
+
     var strikeHelp = ""
 
     init(
@@ -410,13 +733,42 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
     }
 
     /// The titles from left to right and where they stand: one point to the left of the figures below them.
-    private var headCells: [HeadCell] {
+    private var resolvedHeader: (cells: [HeadCell], rightPad: CGFloat) {
         let width = columnsWidth > 0 ? columnsWidth : bounds.width
-        let geometry = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: width, inset: OptionChainTableView.sideInset - 1)
+        let docResolved = OptionChainColumnGeometry.resolveLayout(
+            heads: columnHeads, tableWidth: width, inset: OptionChainTableView.sideInset, figures: figureTexts
+        )
+        let isDefault = docResolved.figureFontSize == OptionChainColumnGeometry.defaultFigureFontSize
+            && docResolved.cellLeftPad == OptionChainColumnGeometry.normalCellLeftPad
+            && docResolved.cellRightPad == OptionChainColumnGeometry.normalCellRightPad
+            && docResolved.geometry == OptionChainColumnGeometry.resolve(
+                heads: columnHeads, tableWidth: width, inset: OptionChainTableView.sideInset
+            )
+        let resolved: OptionChainResolvedLayout
+        if isDefault {
+            resolved = OptionChainColumnGeometry.resolveLayout(
+                heads: columnHeads, tableWidth: width, inset: OptionChainTableView.sideInset - 1, figures: .empty
+            )
+        } else {
+            let shifted = OptionChainColumnGeometry(
+                callRects: docResolved.geometry.callRects.map { $0.offsetBy(dx: -1, dy: 0) },
+                strikeRect: docResolved.geometry.strikeRect.offsetBy(dx: -1, dy: 0),
+                putRects: docResolved.geometry.putRects.map { $0.offsetBy(dx: -1, dy: 0) }
+            )
+            resolved = OptionChainResolvedLayout(
+                geometry: shifted,
+                cellLeftPad: docResolved.cellLeftPad,
+                cellRightPad: docResolved.cellRightPad,
+                figureFontSize: docResolved.figureFontSize
+            )
+        }
+        let geometry = resolved.geometry
         let calls = zip(columnHeads.calls, geometry.callRects).map { HeadCell(title: $0.title, help: $0.help, rect: $1, isStrike: false) }
         let puts = zip(columnHeads.puts, geometry.putRects).map { HeadCell(title: $0.title, help: $0.help, rect: $1, isStrike: false) }
-        return calls + [HeadCell(title: columnHeads.strike, help: strikeHelp, rect: geometry.strikeRect, isStrike: true)] + puts
+        return (calls + [HeadCell(title: columnHeads.strike, help: strikeHelp, rect: geometry.strikeRect, isStrike: true)] + puts, resolved.cellRightPad + 2)
     }
+
+    private var headCells: [HeadCell] { resolvedHeader.cells }
 
     /// What the title at `point` stands for.
     private func help(at point: CGPoint) -> String? {
@@ -459,13 +811,14 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
         theme.edgeBand.setFill()
         rect.fill()
 
+        let header = resolvedHeader
         let font = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
-        for cell in headCells {
+        for cell in header.cells {
             theme.tableHeaderSeparator.setFill()
             CGRect(x: cell.rect.minX, y: (rect.height - 16) * 0.5, width: 1, height: 16).fill()
             KeelTypography.drawSingleLine(
                 cell.title,
-                in: CGRect(x: cell.rect.minX + 1, y: 0, width: max(0, cell.rect.width - (cell.isStrike ? 1 : 7)), height: rect.height),
+                in: CGRect(x: cell.rect.minX + 1, y: 0, width: max(0, cell.rect.width - (cell.isStrike ? 1 : header.rightPad)), height: rect.height),
                 font: font,
                 color: theme.glassInk,
                 alignment: cell.isStrike ? .center : .right
@@ -523,6 +876,23 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
             }
             guard !rows.isEmpty else { return }
             let rowH = OptionChainTableView.rowHeight
+            if let changes = rows.rowChanges(from: oldValue) {
+                switch changes {
+                case .all:
+                    syncSpotButtons()
+                    needsDisplay = true
+                case .indices(let changed):
+                    var spotChanged = false
+                    for i in changed {
+                        if i == rows.spotIndex { spotChanged = true }
+                        let rect = CGRect(x: 0, y: 2 + CGFloat(i) * rowH, width: bounds.width, height: rowH)
+                        onRowRectInvalidated?(rect)
+                        setNeedsDisplay(rect)
+                    }
+                    if spotChanged { syncSpotButtons() }
+                }
+                return
+            }
             var spotChanged = false
             // Mark every changed row (not just `visibleRect`) so AppKit's scroll-ahead preparedContentRect never shows stale prices (`A138`).
             for i in 0..<rows.count where rows[i] != oldValue[i] {
@@ -533,6 +903,22 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
             }
             if spotChanged { syncSpotButtons() }
         }
+    }
+
+    var figureTexts: OptionChainFigureTexts = .empty {
+        didSet {
+            guard figureTexts != oldValue else { return }
+            syncSpotButtons()
+            needsDisplay = true
+        }
+    }
+
+    var shortBuyTitle: String = Localizer.english.string("trade.buy") {
+        didSet { if shortBuyTitle != oldValue { syncSpotButtons() } }
+    }
+
+    var shortSellTitle: String = Localizer.english.string("trade.sell") {
+        didSet { if shortSellTitle != oldValue { syncSpotButtons() } }
     }
 
     var isFrozen: Bool = false {
@@ -557,8 +943,6 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
     var onFocusChanged: ((Bool) -> Void)?
     var onKeyInput: ((KeyInputEvent) -> Bool)?
 
-    private static var cellFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .regular) }
-    private static var strikeFont: NSFont { KeelTypography.figures(ofSize: 13, weight: .semibold) }
     private static var spotLegFont: NSFont { KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: false) }
 
     let spotBuyBody: KeelGlassBody
@@ -639,9 +1023,13 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         )
     }
 
+    private func resolvedLayout(forTableWidth width: CGFloat) -> OptionChainResolvedLayout {
+        OptionChainColumnGeometry.resolveLayout(heads: columnHeads, tableWidth: width, figures: figureTexts)
+    }
+
     func cellFrame(strike: Double, right: OptionRight, column: OptionChainColumn) -> CGRect? {
         guard let rowIdx = rows.index(ofStrike: strike) else { return nil }
-        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
+        let geom = resolvedLayout(forTableWidth: bounds.width).geometry
         let rowR = rowFrame(at: rowIdx)
         switch right {
         case .call:
@@ -659,7 +1047,7 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
 
     func strikeCellFrame(strike: Double) -> CGRect? {
         guard let rowIdx = rows.index(ofStrike: strike) else { return nil }
-        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
+        let geom = resolvedLayout(forTableWidth: bounds.width).geometry
         let rowR = rowFrame(at: rowIdx)
         return CGRect(
             x: geom.strikeRect.minX,
@@ -673,16 +1061,26 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         buyButton: CGRect,
         pillRect: CGRect,
         sellButton: CGRect,
+        buyTitle: String,
+        sellTitle: String,
         legRect: CGRect?
     ) {
         let gap: CGFloat = KeelMetrics.tableRowButtonGap
+        let edgeAir: CGFloat = 4
         let btnH = OptionsLook.buttonHeight
         let btnY = rowRect.midY - btnH * 0.5
-        let buyW = OptionsLook.buttonWidth(spot.buyTitle)
-        let sellW = OptionsLook.buttonWidth(spot.sellTitle)
+        let fullBuyW = OptionsLook.buttonWidth(spot.buyTitle)
+        let fullSellW = OptionsLook.buttonWidth(spot.sellTitle)
+        let fullFits = strikeRect.minX - gap - fullBuyW >= edgeAir
+            && strikeRect.maxX + gap + fullSellW <= bounds.width - edgeAir
+        let buyTitle = fullFits || shortBuyTitle.isEmpty ? spot.buyTitle : shortBuyTitle
+        let sellTitle = fullFits || shortSellTitle.isEmpty ? spot.sellTitle : shortSellTitle
+        let buyW = fullFits ? fullBuyW : OptionsLook.buttonWidth(buyTitle)
+        let sellW = fullFits ? fullSellW : OptionsLook.buttonWidth(sellTitle)
 
-        let buyRect = CGRect(x: max(4, strikeRect.minX - gap - buyW), y: btnY, width: buyW, height: btnH)
-        let sellRect = CGRect(x: strikeRect.maxX + gap, y: btnY, width: sellW, height: btnH)
+        let buyRect = CGRect(x: max(edgeAir, strikeRect.minX - gap - buyW), y: btnY, width: buyW, height: btnH)
+        let sellX = min(strikeRect.maxX + gap, max(strikeRect.maxX + 2, bounds.width - edgeAir - sellW))
+        let sellRect = CGRect(x: sellX, y: btnY, width: sellW, height: btnH)
         let pillH = btnH
         let pillRect = CGRect(x: strikeRect.minX, y: rowRect.midY - pillH * 0.5, width: strikeRect.width, height: pillH)
 
@@ -693,14 +1091,14 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
             let x = buyRect.minX - 8 - legW
             if x >= 4 { legRect = CGRect(x: x, y: rowRect.minY, width: legW, height: rowRect.height) }
         }
-        return (buyRect, pillRect, sellRect, legRect)
+        return (buyRect, pillRect, sellRect, buyTitle, sellTitle, legRect)
     }
 
     func spotBuyButtonFrame() -> CGRect? {
         guard let idx = rows.spotIndex, case .spot(let spot) = rows[idx] else {
             return nil
         }
-        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
+        let geom = resolvedLayout(forTableWidth: bounds.width).geometry
         return spotLayout(in: rowFrame(at: idx), strikeRect: geom.strikeRect, spot: spot).buyButton
     }
 
@@ -708,7 +1106,7 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         guard let idx = rows.spotIndex, case .spot(let spot) = rows[idx] else {
             return nil
         }
-        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
+        let geom = resolvedLayout(forTableWidth: bounds.width).geometry
         return spotLayout(in: rowFrame(at: idx), strikeRect: geom.strikeRect, spot: spot).sellButton
     }
 
@@ -737,7 +1135,7 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
 
     /// The rows in sight, and as many above and below, so that VoiceOver finds the next one before the chain has moved.
     override func accessibilityChildren() -> [Any]? {
-        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
+        let geom = resolvedLayout(forTableWidth: bounds.width).geometry
         var children: [PageAccessibilityElement] = []
         let sight = visibleRect
         for index in rowIndices(in: sight.insetBy(dx: 0, dy: -sight.height)) {
@@ -797,7 +1195,7 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         let rowIdx = Int(floor((pt.y - 2) / OptionChainTableView.rowHeight))
         guard rows.indices.contains(rowIdx) else { return (nil, nil, nil, nil) }
 
-        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
+        let geom = resolvedLayout(forTableWidth: bounds.width).geometry
         let rowR = rowFrame(at: rowIdx)
 
         switch rows[rowIdx] {
@@ -919,14 +1317,14 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
     private func syncSpotButtons() {
         let next: SpotButtonsState
         if bounds.width > 0, let idx = rows.spotIndex, rows.indices.contains(idx), case .spot(let spot) = rows[idx] {
-            let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: bounds.width)
+            let geom = resolvedLayout(forTableWidth: bounds.width).geometry
             let layout = spotLayout(in: rowFrame(at: idx), strikeRect: geom.strikeRect, spot: spot)
             next = SpotButtonsState(
                 isVisible: true,
                 buyFrame: layout.buyButton,
                 sellFrame: layout.sellButton,
-                buyTitle: spot.buyTitle,
-                sellTitle: spot.sellTitle,
+                buyTitle: layout.buyTitle,
+                sellTitle: layout.sellTitle,
                 isBuyHovered: hoverTarget == .spotBuy,
                 isSellHovered: hoverTarget == .spotSell,
                 isBuyPressed: pressedSpotTarget == .spotBuy && hoverTarget == .spotBuy,
@@ -1030,10 +1428,11 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         theme.background.setFill()
         rect.fill()
 
-        let geom = OptionChainColumnGeometry.resolve(heads: columnHeads, tableWidth: rect.width)
+        let resolved = resolvedLayout(forTableWidth: rect.width)
+        let geom = resolved.geometry
 
-        let cellFont = Self.cellFont
-        let strikeFont = Self.strikeFont
+        let cellFont = KeelTypography.figures(ofSize: resolved.figureFontSize, weight: .regular)
+        let strikeFont = KeelTypography.figures(ofSize: resolved.figureFontSize, weight: .semibold)
         let badgeFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: true)
 
         for rowIdx in rowIndices(in: dirtyRect.intersection(rect)) {
@@ -1089,7 +1488,9 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
                         in: cellR,
                         isHovered: hoverTarget == .optionCell(rowIndex: rowIdx, right: .call, colIndex: cIdx),
                         cellFont: cellFont,
-                        badgeFont: badgeFont
+                        badgeFont: badgeFont,
+                        leftPad: resolved.cellLeftPad,
+                        rightPad: resolved.cellRightPad
                     )
                 }
 
@@ -1120,7 +1521,9 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
                         in: cellR,
                         isHovered: hoverTarget == .optionCell(rowIndex: rowIdx, right: .put, colIndex: cIdx),
                         cellFont: cellFont,
-                        badgeFont: badgeFont
+                        badgeFont: badgeFont,
+                        leftPad: resolved.cellLeftPad,
+                        rightPad: resolved.cellRightPad
                     )
                 }
 
@@ -1145,7 +1548,9 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         in cellR: CGRect,
         isHovered: Bool,
         cellFont: NSFont,
-        badgeFont: NSFont
+        badgeFont: NSFont,
+        leftPad: CGFloat,
+        rightPad: CGFloat
     ) {
         if cell.isInTheMoney {
             OptionsLook.inTheMoney.setFill()
@@ -1161,11 +1566,11 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
             KeelDrawing.strokeRoundedRect(cellR, radius: 5, lineWidth: 2.0, color: theme.focusRing)
         }
 
-        var leftReserved: CGFloat = 4
+        var leftReserved: CGFloat = leftPad
         if let legText = cell.legText, !legText.isEmpty {
             // In a narrow column the badge gives up its margins, so that the price stays whole.
             let legW = ceil(KeelTypography.measureSingleLine(legText, font: badgeFont).width)
-            let room = cellR.width - ceil(KeelTypography.measureSingleLine(cell.text, font: cellFont).width) - 8
+            let room = cellR.width - ceil(KeelTypography.measureSingleLine(cell.text, font: cellFont).width) - (rightPad + 3)
             let bw = max(legW + 1, min(room, legW + 8))
             let bh = OptionsLook.tagHeight
             let badgeR = CGRect(x: cellR.minX + 2, y: cellR.midY - bh * 0.5, width: bw, height: bh)
@@ -1183,7 +1588,7 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         let textR = CGRect(
             x: cellR.minX + leftReserved,
             y: cellR.minY,
-            width: max(0, cellR.width - leftReserved - 5),
+            width: max(0, cellR.width - leftReserved - rightPad),
             height: cellR.height
         )
         KeelTypography.drawSingleLine(

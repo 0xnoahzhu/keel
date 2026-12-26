@@ -65,7 +65,7 @@ public final class OptionChainViewController: NSViewController {
     private var restingStrikes: (chain: String, strikes: [Double]) = ("", [])
 
     private var laidOutChainWidth: CGFloat = 0
-    private var laidOutExpiryChipWidth: Double = 0
+    private var laidOutExpiryChipWidths: (full: Double, compact: Double) = (0, 0)
     /// The contract that the chain and the preview panel both stand on.
     private var sharedContractId: String?
     private var comboPreviewTask: Task<Void, Never>?
@@ -95,14 +95,18 @@ public final class OptionChainViewController: NSViewController {
             sellSharesHelp: loc.format("options.ui.sellSharesHelp", initialEnv.underlying.symbol),
             theme: theme
         )
-        let initialChipWidth = Double(OptionExpiryStripView.requiredChipWidth(for: initialVM.allExpiryChips()))
+        let initialChips = initialVM.allExpiryChips()
+        let initialFullChipW = Double(OptionExpiryStripView.requiredChipWidth(for: initialChips))
+        let initialCompactChipW = Double(OptionExpiryStripView.compactChipWidth(for: initialChips))
         self.expiryStripView = OptionExpiryStripView(
-            strip: initialVM.expiryStrip(width: 835, chipWidth: initialChipWidth),
+            strip: initialVM.expiryStrip(width: 835, chipWidth: initialFullChipW, compactChipWidth: initialCompactChipW),
             earningsBadgeText: loc.string("options.ui.earningsBadge"),
             earlierExpiriesHelp: loc.string("options.ui.earlierExpiries"),
             laterExpiriesHelp: loc.string("options.ui.laterExpiries"),
             theme: theme
         )
+        self.expiryStripView.fullChipWidth = CGFloat(initialFullChipW)
+        self.expiryStripView.compactChipWidth = CGFloat(initialCompactChipW)
         self.groupBarView = OptionGroupBarView(
             callsTitle: loc.string("options.ui.calls"),
             expiryLine: initialVM.expiryLine ?? "",
@@ -287,7 +291,8 @@ public final class OptionChainViewController: NSViewController {
         openStrategyAgain()
         if Self.canBeSeen(in: store), let place = store.takeRequestedChainCursor(of: viewModel.environment.underlying.symbol) {
             viewModel.open(at: place)
-            viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: currentExpiryChipWidth)
+            let w = currentExpiryChipWidths
+            viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: w.full, compactChipWidth: w.compact)
             bringsCursorIntoView = true
             chainTableView.keyboardView.takeKeyboard()
             viewModel.setFocused(true)
@@ -318,7 +323,10 @@ public final class OptionChainViewController: NSViewController {
         let shownExpiry = viewModel.expiryId
         viewModel.receive(Self.makeEnvironment(from: store))
         if viewModel.chosenColumns != store.optionChainColumns { viewModel.chooseColumns(store.optionChainColumns) }
-        if viewModel.expiryId != shownExpiry { viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: currentExpiryChipWidth) }
+        if viewModel.expiryId != shownExpiry {
+            let w = currentExpiryChipWidths
+            viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: w.full, compactChipWidth: w.compact)
+        }
     }
 
     /// The contract under the cursor is the one Quick Look shows; the arrow keys in the panel move the cursor along.
@@ -429,7 +437,8 @@ public final class OptionChainViewController: NSViewController {
     @discardableResult
     public func selectExpiry(_ id: String) async -> Bool {
         let changed = viewModel.chooseExpiry(id)
-        viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: currentExpiryChipWidth)
+        let w = currentExpiryChipWidths
+        viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: w.full, compactChipWidth: w.compact)
         syncViews()
         if changed {
             await ensureChainLoaded()
@@ -440,7 +449,8 @@ public final class OptionChainViewController: NSViewController {
     @discardableResult
     public func stepExpiry(by step: Int) async -> Bool {
         let changed = viewModel.stepExpiry(by: step)
-        viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: currentExpiryChipWidth)
+        let w = currentExpiryChipWidths
+        viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: w.full, compactChipWidth: w.compact)
         syncViews()
         if changed {
             await ensureChainLoaded()
@@ -629,7 +639,8 @@ public final class OptionChainViewController: NSViewController {
             return .ignored
         case .handled:
             if viewModel.expiryId != prevExpiry {
-                viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: currentExpiryChipWidth)
+                let w = currentExpiryChipWidths
+                viewModel.revealExpiry(width: Double(currentChainColumnWidth), chipWidth: w.full, compactChipWidth: w.compact)
                 syncViews()
                 await ensureChainLoaded()
             } else {
@@ -682,7 +693,8 @@ public final class OptionChainViewController: NSViewController {
         }
         expiryStripView.onScrollExpiries = { [weak self] step in
             guard let self else { return }
-            self.viewModel.scrollExpiries(by: step, width: Double(self.currentChainColumnWidth), chipWidth: self.currentExpiryChipWidth)
+            let w = self.currentExpiryChipWidths
+            self.viewModel.scrollExpiries(by: step, width: Double(self.currentChainColumnWidth), chipWidth: w.full, compactChipWidth: w.compact)
             self.syncViews()
         }
 
@@ -727,7 +739,8 @@ public final class OptionChainViewController: NSViewController {
             case .handled:
                 let expChanged = (self.viewModel.expiryId != prevExpiry)
                 if expChanged {
-                    self.viewModel.revealExpiry(width: Double(self.currentChainColumnWidth), chipWidth: self.currentExpiryChipWidth)
+                    let w = self.currentExpiryChipWidths
+                    self.viewModel.revealExpiry(width: Double(self.currentChainColumnWidth), chipWidth: w.full, compactChipWidth: w.compact)
                 }
                 self.syncViews()
                 if !expChanged, let strike = self.viewModel.cursor?.strike {
@@ -856,9 +869,23 @@ public final class OptionChainViewController: NSViewController {
         return w >= StrategyBuilderView.paneWidth + Self.narrowestChainWidth
     }
 
+    private func strategyPaneWidth(forTotalWidth totalW: CGFloat) -> CGFloat {
+        let defaultMainW = totalW - StrategyBuilderView.paneWidth
+        guard viewModel.phase == .chain else { return StrategyBuilderView.paneWidth }
+        let defaultHeads = viewModel.columnHeads(width: Double(defaultMainW))
+        let needed = OptionChainColumnGeometry.minimumTableWidth(
+            calls: defaultHeads.calls,
+            puts: defaultHeads.puts,
+            figures: chainTableView.figureTexts
+        )
+        guard needed > defaultMainW else { return StrategyBuilderView.paneWidth }
+        return max(StrategyBuilderView.minimumPaneWidth, StrategyBuilderView.paneWidth - (needed - defaultMainW))
+    }
+
     private var currentChainColumnWidth: CGFloat {
         let totalW = surfaceView.bounds.width > 0 ? surfaceView.bounds.width : 1176
-        return isSplitVisible ? totalW - StrategyBuilderView.paneWidth : max(Self.narrowestChainWidth, totalW)
+        guard isSplitVisible else { return max(Self.narrowestChainWidth, totalW) }
+        return totalW - strategyPaneWidth(forTotalWidth: totalW)
     }
 
     /// That an adjusted contract cannot be a leg, after a click on one.
@@ -967,6 +994,9 @@ public final class OptionChainViewController: NSViewController {
             configureGroupBar()
 
             chainTableView.isFrozen = (viewModel.environment.frozenSince != nil)
+            chainTableView.chainIdentity = "\(sym):\(viewModel.expiryId ?? "")"
+            chainTableView.shortBuyTitle = loc.string("trade.buy")
+            chainTableView.shortSellTitle = loc.string("trade.sell")
             chainTableView.strikeHelpText = loc.string("options.column.help.strike")
             chainTableView.spotHelpText = loc.string("options.ui.spotHelp")
             chainTableView.addBuySharesHelpText = loc.format("options.ui.addBuySharesHelp", sym)
@@ -976,6 +1006,10 @@ public final class OptionChainViewController: NSViewController {
                 chainTableView.rows = viewModel.rows(width: chainW)
 
                 scrollChain()
+            }
+            let updatedChainW = Double(currentChainColumnWidth)
+            if abs(updatedChainW - chainW) > 0.5 {
+                configureStrip(width: updatedChainW)
             }
 
         case .index(let text, let buttonTitle, let proxySymbol):
@@ -1023,17 +1057,19 @@ public final class OptionChainViewController: NSViewController {
         syncPopoverAndMenuOverlays()
     }
 
-    private var expiryChipWidthCache: (language: SupportedLanguage, key: [String], width: Double)?
+    private var expiryChipWidthCache: (language: SupportedLanguage, key: [String], full: Double, compact: Double)?
 
-    private var currentExpiryChipWidth: Double {
+    private var currentExpiryChipWidths: (full: Double, compact: Double) {
         let lang = store.localizer.language
         let key = viewModel.environment.expirations.map { "\($0.id)|\($0.dte)|\($0.expectedMove)" }
         if let cached = expiryChipWidthCache, cached.language == lang, cached.key == key {
-            return cached.width
+            return (cached.full, cached.compact)
         }
-        let width = Double(OptionExpiryStripView.requiredChipWidth(for: viewModel.allExpiryChips()))
-        expiryChipWidthCache = (lang, key, width)
-        return width
+        let allChips = viewModel.allExpiryChips()
+        let full = Double(OptionExpiryStripView.requiredChipWidth(for: allChips))
+        let compact = Double(OptionExpiryStripView.compactChipWidth(for: allChips))
+        expiryChipWidthCache = (lang, key, full, compact)
+        return (full, compact)
     }
 
     private func configureStrip(width: Double) {
@@ -1041,12 +1077,14 @@ public final class OptionChainViewController: NSViewController {
         expiryStripView.earningsBadgeText = loc.string("options.ui.earningsBadge")
         expiryStripView.earlierExpiriesHelp = loc.string("options.ui.earlierExpiries")
         expiryStripView.laterExpiriesHelp = loc.string("options.ui.laterExpiries")
-        let chipW = currentExpiryChipWidth
-        if chipW != laidOutExpiryChipWidth {
-            laidOutExpiryChipWidth = chipW
-            viewModel.revealExpiry(width: width, chipWidth: chipW)
+        let w = currentExpiryChipWidths
+        expiryStripView.fullChipWidth = CGFloat(w.full)
+        expiryStripView.compactChipWidth = CGFloat(w.compact)
+        if w.full != laidOutExpiryChipWidths.full || w.compact != laidOutExpiryChipWidths.compact {
+            laidOutExpiryChipWidths = w
+            viewModel.revealExpiry(width: width, chipWidth: w.full, compactChipWidth: w.compact)
         }
-        expiryStripView.strip = viewModel.expiryStrip(width: width, chipWidth: chipW)
+        expiryStripView.strip = viewModel.expiryStrip(width: width, chipWidth: w.full, compactChipWidth: w.compact)
     }
 
     private func configureGroupBar() {
@@ -1068,15 +1106,17 @@ public final class OptionChainViewController: NSViewController {
         guard bounds.width > 0, bounds.height > 0 else { return }
 
         let split = isSplitVisible
-        let sideW: CGFloat = split ? StrategyBuilderView.paneWidth : 0
+        let sideW: CGFloat = split ? strategyPaneWidth(forTotalWidth: bounds.width) : 0
         let mainW = currentChainColumnWidth
-        let chipW = currentExpiryChipWidth
-        if mainW != laidOutChainWidth || chipW != laidOutExpiryChipWidth {
+        let w = currentExpiryChipWidths
+        expiryStripView.fullChipWidth = CGFloat(w.full)
+        expiryStripView.compactChipWidth = CGFloat(w.compact)
+        if mainW != laidOutChainWidth || w.full != laidOutExpiryChipWidths.full || w.compact != laidOutExpiryChipWidths.compact {
             // Fewer expiries fit now (width, preview, or language changed): the one on show stays among them.
             laidOutChainWidth = mainW
-            laidOutExpiryChipWidth = chipW
-            viewModel.revealExpiry(width: Double(mainW), chipWidth: chipW)
-            expiryStripView.strip = viewModel.expiryStrip(width: Double(mainW), chipWidth: chipW)
+            laidOutExpiryChipWidths = w
+            viewModel.revealExpiry(width: Double(mainW), chipWidth: w.full, compactChipWidth: w.compact)
+            expiryStripView.strip = viewModel.expiryStrip(width: Double(mainW), chipWidth: w.full, compactChipWidth: w.compact)
         }
         let mainX: CGFloat = 0
         let sideX: CGFloat = mainW
@@ -1110,7 +1150,8 @@ public final class OptionChainViewController: NSViewController {
             // Re-sync width-responsive columns and chips if `mainW` changed
             let heads = viewModel.columnHeads(width: Double(mainW))
             if heads.calls != chainTableView.columnHeads.calls || heads.puts != chainTableView.columnHeads.puts {
-                expiryStripView.strip = viewModel.expiryStrip(width: Double(mainW), chipWidth: currentExpiryChipWidth)
+                let chipW = currentExpiryChipWidths
+                expiryStripView.strip = viewModel.expiryStrip(width: Double(mainW), chipWidth: chipW.full, compactChipWidth: chipW.compact)
                 chainTableView.columnHeads = heads
                 chainTableView.rows = viewModel.rows(width: Double(mainW))
                 columnChooserPopover.droppedColumnsText = viewModel.droppedColumnsText(width: Double(mainW))
@@ -1787,9 +1828,14 @@ final class OptionGroupBarView: KeelFlippedView, KeelThemeable {
         if centerMaxX > centerMinX {
             let centerRect = CGRect(x: centerMinX, y: 0, width: centerMaxX - centerMinX, height: rect.height)
             var shown = expiryLine
+            let parts = expiryLine.components(separatedBy: " \u{00B7} ")
             while KeelTypography.measureSingleLine(shown, font: subFont).width > centerRect.width,
                   let lastDot = shown.range(of: " \u{00B7} ", options: .backwards) {
                 shown = String(shown[..<lastDot.lowerBound])
+            }
+            if parts.count >= 2, shown == parts[0],
+               KeelTypography.measureSingleLine(parts[1], font: subFont).width <= centerRect.width {
+                shown = parts[1]
             }
             let shownW = KeelTypography.measureSingleLine(shown, font: subFont).width
             KeelTypography.drawSingleLine(shown, in: centerRect, font: subFont, color: theme.muted, alignment: .center)

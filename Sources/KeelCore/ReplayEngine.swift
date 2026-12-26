@@ -654,7 +654,7 @@ public final class ReplayEngine {
         let phrases = TradingPhrases(localizer: localizer, today: liveTradeDate)
         let isToday = day == liveTradeDate
         let axis = axis(for: day)
-        let safeW = max(120.0, trackWidth)
+        let safeW = max(44.0, trackWidth)
         let safeH = max(20.0, trackHeight)
 
         let bands: [ReplaySessionBand] = axis.dayInfo.sessions.map { ses in
@@ -662,7 +662,7 @@ public final class ReplayEngine {
             let toRel = ses.endRelativeMinuteET
             let x0 = axis.xPosition(forRelativeMinute: fromRel, trackWidth: safeW)
             let x1 = axis.xPosition(forRelativeMinute: toRel, trackWidth: safeW)
-            let bandW = max(1.0, x1 - x0)
+            let bandW = min(max(0.0, safeW - x0), max(1.0, x1 - x0))
             let name = phraseBook.sessionName(ses.session)
             return ReplaySessionBand(
                 session: ses.session,

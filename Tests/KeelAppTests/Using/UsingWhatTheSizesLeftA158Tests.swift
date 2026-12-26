@@ -437,12 +437,21 @@ struct UsingWhatTheSizesLeftA158Tests {
                         let maxW = widths.max() ?? 0
                         #expect(maxW - minW <= 1.0, "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)): unequal chip widths \(widths)")
 
-                        // Every visible chip without an earnings badge MUST draw its daysText.
-                        for (chip, _) in visibleChips where !chip.hasEarnings {
-                            #expect(
-                                drawn.contains { $0.text == chip.daysText },
-                                "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)): chip '\(chip.title)' missing daysText '\(chip.daysText)' in \(drawn.map(\.text))"
-                            )
+                        // Every visible chip without an earnings badge draws its daysText when the strip is in full mode (A158);
+                        // in A159 narrow two-chip mode (`!showsDays`), date and move stay whole and days stand in the line below.
+                        if strip.strip.showsDays {
+                            for (chip, _) in visibleChips where !chip.hasEarnings {
+                                #expect(
+                                    drawn.contains { $0.text == chip.daysText },
+                                    "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)): chip '\(chip.title)' missing daysText '\(chip.daysText)' in \(drawn.map(\.text))"
+                                )
+                            }
+                        } else {
+                            #expect(visibleChips.count == 2, "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)): compact mode expected 2 chips")
+                            for (chip, _) in visibleChips {
+                                #expect(drawn.contains { $0.text == chip.title })
+                                #expect(drawn.contains { $0.text == chip.moveText })
+                            }
                         }
 
                         // English at 1440 undocked stays 140 wide with all 5 chips.
@@ -713,21 +722,23 @@ struct UsingWhatTheSizesLeftA158Tests {
                         let maxW = widths.max() ?? 0
                         #expect(maxW - minW <= 1.0, "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)): unequal chip widths \(widths)")
 
-                        // English at 1440 undocked stays 5 chips of 140 at the same places.
+                        // English at 1440 undocked stays 5 chips of 140 beside the 28-pt arrows (A158, A159).
                         if language == .english && !isDocked && w == 1440 {
                             #expect(visibleChips.count == 5, "EN 1440 undocked expected 5 chips, got \(visibleChips.count)")
+                            let leadInset = CGFloat(OptionExpiryStripMetrics.leadingChipInset(arrowSize: strip.strip.arrowSize))
                             for (idx, (_, frame)) in visibleChips.enumerated() {
-                                let expectedX = CGFloat(44 + idx * 140)
+                                let expectedX = leadInset + CGFloat(idx) * 140
                                 #expect(abs(frame.width - 140) <= 0.5, "EN 1440 chip[\(idx)] width \(frame.width) != 140")
                                 #expect(abs(frame.minX - expectedX) <= 0.5, "EN 1440 chip[\(idx)] x \(frame.minX) != \(expectedX)")
                             }
                         }
 
-                        // Later arrow stands at right edge (same relation to capsule) and matches canGoOn.
+                        // Later arrow visual circle stands at right edge (same relation to capsule) and matches canGoOn.
                         if !strip.nextButton.isHidden {
-                            let expectedNextX = strip.bounds.width - 12 - strip.nextButton.frame.width
-                            #expect(abs(strip.nextButton.frame.minX - expectedNextX) <= 0.5, "\(language) nextButton x shifted")
-                            #expect(strip.nextButton.frame.minX >= strip.bar.frame.maxX + 5.0, "\(language) nextButton overlaps capsule")
+                            let nextVisual = strip.nextArrowVisualFrame
+                            let expectedNextX = strip.bounds.width - CGFloat(OptionExpiryStripMetrics.edgePadding) - nextVisual.width
+                            #expect(abs(nextVisual.minX - expectedNextX) <= 0.5, "\(language) nextButton x shifted")
+                            #expect(nextVisual.minX >= strip.bar.frame.maxX + 5.0, "\(language) nextButton overlaps capsule")
                             #expect(strip.nextButton.isEnabled == strip.strip.canGoOn)
                         }
 
@@ -739,23 +750,15 @@ struct UsingWhatTheSizesLeftA158Tests {
                                 inside.first { $0.text == chip.title },
                                 "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)): missing title '\(chip.title)' in chip"
                             )
-                            let daysEntry = try #require(
-                                inside.first { $0.text == chip.daysText },
-                                "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)): missing days '\(chip.daysText)' in chip '\(chip.title)'"
-                            )
                             let moveEntry = try #require(
                                 inside.first { $0.text == chip.moveText },
                                 "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)): missing move '\(chip.moveText)' in chip '\(chip.title)'"
                             )
 
-                            #expect(!titleEntry.isCutOff && !daysEntry.isCutOff && !moveEntry.isCutOff)
+                            #expect(!titleEntry.isCutOff && !moveEntry.isCutOff)
 
                             let leftPad = titleEntry.frame.minX - frame.minX
                             let rightPad = frame.maxX - moveEntry.frame.maxX
-                            let dateToDays = daysEntry.frame.minX - titleEntry.frame.maxX
-                            let daysToMoveFrame = moveEntry.frame.minX - daysEntry.frame.maxX
-                            let daysToMoveGlyph = moveEntry.frame.minX - (daysEntry.frame.minX + daysEntry.neededSize.width)
-
                             #expect(
                                 leftPad >= minEdge - 0.1,
                                 "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)) '\(chip.title)': left pad \(leftPad) < \(minEdge)"
@@ -764,14 +767,32 @@ struct UsingWhatTheSizesLeftA158Tests {
                                 rightPad >= minEdge - 0.1,
                                 "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)) '\(chip.title)': right pad \(rightPad) < \(minEdge)"
                             )
-                            #expect(
-                                dateToDays >= minGap - 0.1,
-                                "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)) '\(chip.title)': date-to-days gap \(dateToDays) < \(minGap)"
-                            )
-                            #expect(
-                                daysToMoveFrame >= minGap - 0.1 && daysToMoveGlyph >= minGap - 0.1,
-                                "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)) '\(chip.title)': days-to-move gap frame=\(daysToMoveFrame) glyph=\(daysToMoveGlyph) < \(minGap)"
-                            )
+
+                            if strip.strip.showsDays {
+                                let daysEntry = try #require(
+                                    inside.first { $0.text == chip.daysText },
+                                    "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)): missing days '\(chip.daysText)' in chip '\(chip.title)'"
+                                )
+                                #expect(!daysEntry.isCutOff)
+                                let dateToDays = daysEntry.frame.minX - titleEntry.frame.maxX
+                                let daysToMoveFrame = moveEntry.frame.minX - daysEntry.frame.maxX
+                                let daysToMoveGlyph = moveEntry.frame.minX - (daysEntry.frame.minX + daysEntry.neededSize.width)
+
+                                #expect(
+                                    dateToDays >= minGap - 0.1,
+                                    "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)) '\(chip.title)': date-to-days gap \(dateToDays) < \(minGap)"
+                                )
+                                #expect(
+                                    daysToMoveFrame >= minGap - 0.1 && daysToMoveGlyph >= minGap - 0.1,
+                                    "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)) '\(chip.title)': days-to-move gap frame=\(daysToMoveFrame) glyph=\(daysToMoveGlyph) < \(minGap)"
+                                )
+                            } else {
+                                let titleToMove = moveEntry.frame.minX - titleEntry.frame.maxX
+                                #expect(
+                                    titleToMove >= minGap - 0.1,
+                                    "\(language) docked=\(isDocked) \(Int(w))x\(Int(h)) '\(chip.title)': title-to-move gap \(titleToMove) < \(minGap)"
+                                )
+                            }
                         }
                     }
                 }

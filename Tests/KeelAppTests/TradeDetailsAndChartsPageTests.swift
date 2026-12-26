@@ -211,7 +211,7 @@ struct TradeDetailsPageTests {
                         bar.layoutSubtreeIfNeeded()
                         let name = "\(language) \(width) replay \(isReplay) collapsed \(isCollapsed)"
                         expectNoOverlap(bar.subviews.filter { $0 !== bar.dateButton }, in: bar.bounds, name)
-                        #expect(bar.trackView.isHidden || bar.trackView.trackRect.width >= 120, "\(name)")
+                        #expect(bar.trackView.isHidden || bar.trackView.trackRect.width >= 44, "\(name)")
                     }
                 }
                 await page.store.setReplayTimelineCollapsed(false)

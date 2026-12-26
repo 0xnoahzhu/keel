@@ -12,7 +12,8 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
     public static let preferredChipWidth: CGFloat = 140
     public static let minimumChipWidth: CGFloat = 116
     public static let chipSpacing: CGFloat = 0
-    private static let barInset: CGFloat = KeelMetrics.chipLensInset
+    /// The same as `KeelMetrics.chipLensInset`; the model counts with it how many expiries fit.
+    private static let barInset: CGFloat = CGFloat(OptionExpiryStripMetrics.barInset)
 
     public var strip: OptionExpiryStrip {
         didSet {
@@ -25,6 +26,8 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
                 || strip.chips.map(\.hasEarnings) != oldValue.chips.map(\.hasEarnings)
                 || strip.canGoBack != oldValue.canGoBack
                 || strip.canGoOn != oldValue.canGoOn
+                || strip.showsDays != oldValue.showsDays
+                || strip.arrowSize != oldValue.arrowSize
             if layoutChanged {
                 needsLayout = true
             } else {
@@ -78,8 +81,23 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
         let showsDays: Bool
     }
 
+    public var fullChipWidth: CGFloat? {
+        didSet {
+            guard fullChipWidth != oldValue else { return }
+            needsLayout = true
+        }
+    }
+
+    public var compactChipWidth: CGFloat? {
+        didSet {
+            guard compactChipWidth != oldValue else { return }
+            needsLayout = true
+        }
+    }
+
     private var chipForm = standardForm
     private static let standardForm = ChipForm(padding: 8, gap: 5, showsDays: true)
+    private static let compactForm = ChipForm(padding: 8, gap: 5, showsDays: false)
     private var chipFrames: [(id: String, frame: CGRect, chip: OptionExpiryChip)] = []
     private var barFrame: CGRect = .zero
     private var hasPlacedLens = false
@@ -191,6 +209,16 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
         }
     }
 
+    /// Visible circle rect of the earlier-expiries arrow in `OptionExpiryStripView` coordinates.
+    public var prevArrowVisualFrame: CGRect {
+        prevButton.convert(prevButton.visualBounds, to: self)
+    }
+
+    /// Visible circle rect of the later-expiries arrow in `OptionExpiryStripView` coordinates.
+    public var nextArrowVisualFrame: CGRect {
+        nextButton.convert(nextButton.visualBounds, to: self)
+    }
+
     /// Returns the frame of a visible expiration chip in `OptionExpiryStripView` coordinates.
     public func chipFrame(forExpiryId id: String) -> CGRect? {
         chipFrames.first(where: { $0.id == id })?.frame
@@ -226,6 +254,13 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
         return max(preferredChipWidth, needed)
     }
 
+    /// Equal chip width needed when a narrow pane drops days to fit two expiries with date and expected move whole (`A159`).
+    /// Independent of `hasEarnings` so late earnings arrivals never shift chips (`chain-19`).
+    public static func compactChipWidth(for chips: [OptionExpiryChip]) -> CGFloat {
+        guard !chips.isEmpty else { return minimumChipWidth }
+        return chips.map { chipWidth($0, in: compactForm) }.max() ?? minimumChipWidth
+    }
+
     private static func chipWidth(_ chip: OptionExpiryChip, in form: ChipForm) -> CGFloat {
         let titleW = ceil(KeelTypography.measureSingleLine(chip.title, font: titleFont).width)
         let daysW = form.showsDays ? ceil(KeelTypography.measureSingleLine(chip.daysText, font: daysFont).width) + form.gap : 0
@@ -246,31 +281,42 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
             return
         }
 
-        let padX: CGFloat = 12
+        let padX = CGFloat(OptionExpiryStripMetrics.edgePadding)
+        let arrowGap = CGFloat(OptionExpiryStripMetrics.arrowGap)
         let cy = rect.height * 0.5
         let showArrows = showsPagingArrows
-        let arrowW: CGFloat = 24
+        let arrowW = CGFloat(strip.arrowSize)
+        let hitSize = max(CGFloat(OptionExpiryStripMetrics.minimumHitSize), arrowW)
 
         var windowMinX = padX
         var windowMaxX = max(padX, rect.width - padX)
 
         if showArrows {
+            let leadCenterX = padX + arrowW * 0.5
+            let trailCenterX = rect.width - padX - arrowW * 0.5
             let leadRect = CGRect(
-                x: padX,
-                y: cy - arrowW * 0.5,
-                width: arrowW,
-                height: arrowW
+                x: leadCenterX - hitSize * 0.5,
+                y: cy - hitSize * 0.5,
+                width: hitSize,
+                height: hitSize
             )
             let trailRect = CGRect(
-                x: rect.width - padX - arrowW,
-                y: cy - arrowW * 0.5,
-                width: arrowW,
-                height: arrowW
+                x: trailCenterX - hitSize * 0.5,
+                y: cy - hitSize * 0.5,
+                width: hitSize,
+                height: hitSize
             )
-            prevButton.frame = leadRect
-            nextButton.frame = trailRect
-            windowMinX = padX + arrowW + 6
-            windowMaxX = max(windowMinX, rect.width - padX - arrowW - 6)
+            let buttonStyle: KeelIconButton.SizeStyle = arrowW >= CGFloat(OptionExpiryStripMetrics.mediumArrowSize)
+                ? .regular24
+                : .compact20
+            let visualDiameter: CGFloat? = arrowW < hitSize ? arrowW : nil
+            for (button, frame) in [(prevButton, leadRect), (nextButton, trailRect)] {
+                if button.sizeStyle != buttonStyle { button.sizeStyle = buttonStyle }
+                if button.visualDiameter != visualDiameter { button.visualDiameter = visualDiameter }
+                if button.frame != frame { button.frame = frame }
+            }
+            windowMinX = padX + arrowW + arrowGap
+            windowMaxX = max(windowMinX, rect.width - padX - arrowW - arrowGap)
         }
 
         let availableW = max(0, windowMaxX - windowMinX)
@@ -284,26 +330,33 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
             return
         }
 
-        // All visible chips stay equally wide (`preferredChipWidth = 140` when room allows) with `padding 8` and `gap 5` (`A158`).
+        // All visible chips stay equally wide (`preferredChipWidth = 140` when room allows) with `padding 8` and `gap 5` (`A158`, `A159`).
         // Chip width never depends on `hasEarnings` so late-arriving earnings never shift chips (`chain-19`).
         let room = max(0, availableW - Self.barInset * 2)
         let standard = Self.standardForm
-        let short = ChipForm(padding: 8, gap: 5, showsDays: false)
+        let short = Self.compactForm
 
         func maxNeeded(in form: ChipForm) -> CGFloat {
             strip.chips.map { Self.chipWidth($0, in: form) }.max() ?? 0
         }
 
-        let standardW = maxNeeded(in: standard)
+        let standardW = max(fullChipWidth ?? 0, maxNeeded(in: standard))
+        let compactW = max(compactChipWidth ?? 0, maxNeeded(in: short))
         let chosenForm: ChipForm
         let equalChipW: CGFloat
         let maxPerChip = floor(room / CGFloat(count))
-        if standardW <= Self.preferredChipWidth, Self.preferredChipWidth <= maxPerChip {
+        if !strip.showsDays {
+            chosenForm = short
+            equalChipW = max(48, min(maxPerChip, max(compactW, Self.preferredChipWidth)))
+        } else if standardW <= Self.preferredChipWidth, Self.preferredChipWidth <= maxPerChip {
             chosenForm = standard
             equalChipW = Self.preferredChipWidth
         } else if standardW <= maxPerChip {
             chosenForm = standard
             equalChipW = max(Self.preferredChipWidth <= maxPerChip ? Self.preferredChipWidth : 0, standardW)
+        } else if count >= 2, compactW <= maxPerChip {
+            chosenForm = short
+            equalChipW = max(48, min(maxPerChip, max(compactW, Self.preferredChipWidth)))
         } else if standardW <= room {
             // Only reached if a caller supplies more chips than physically fit with days in `room`.
             chosenForm = standard
@@ -395,11 +448,25 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
         }
         guard let hit else { return toolTip = nil }
         let chip = hit.chip
-        if let earnings = chip.earningsHelp, chip.hasEarnings, badgeRect(in: hit.frame).contains(pt) {
+        let showsBadge = drawsEarningsBadge(for: chip, in: hit.frame)
+        if let earnings = chip.earningsHelp, showsBadge, badgeRect(in: hit.frame).contains(pt) {
             toolTip = earnings
         } else {
-            toolTip = chip.kindText.isEmpty ? chip.help : "\(chip.kindText) \u{00B7} \(chip.help)"
+            let base = chip.kindText.isEmpty ? chip.help : "\(chip.kindText) \u{00B7} \(chip.help)"
+            if let earnings = chip.earningsHelp, chip.hasEarnings, !showsBadge {
+                toolTip = "\(base)\n\(earnings)"
+            } else {
+                toolTip = base
+            }
         }
+    }
+
+    private func drawsEarningsBadge(for chip: OptionExpiryChip, in rect: CGRect) -> Bool {
+        guard chip.hasEarnings else { return false }
+        let titleW = ceil(KeelTypography.measureSingleLine(chip.title, font: Self.titleFont).width)
+        let moveFont = chip.isSelected ? Self.selectedMoveFont : Self.moveFont
+        let moveW = ceil(KeelTypography.measureSingleLine(chip.moveText, font: moveFont).width)
+        return rect.width - chipForm.padding * 2 - badgeWidth - 5 - moveW - chipForm.gap >= titleW
     }
 
     override public func mouseExited(with event: NSEvent) {
@@ -519,7 +586,7 @@ public final class OptionExpiryStripView: KeelFlippedView, KeelThemeable, KeelAc
             var leftX = r.minX + chipForm.padding
             var rightX = r.maxX - chipForm.padding
 
-            if chip.hasEarnings {
+            if drawsEarningsBadge(for: chip, in: r) {
                 let badgeRect = badgeRect(in: r)
                 OptionsLook.drawTag(earningsBadgeText, in: badgeRect, fill: theme.warningSoft, ink: theme.warning)
                 rightX = badgeRect.minX - 5

@@ -11,6 +11,8 @@ import KeelUI
 @MainActor
 public final class StrategyBuilderView: KeelGroundView, KeelThemeable {
     public static let paneWidth: CGFloat = 340
+    /// Least width the strategy pane keeps when lending points to a narrow option chain (`A159` R2).
+    public static let minimumPaneWidth: CGFloat = 280
 
     public private(set) var builder: StrategyBuilderViewModel
 

@@ -172,11 +172,51 @@ public struct OptionExpiryChip: Sendable, Hashable, Identifiable {
     public let earningsHelp: String?
 }
 
+/// Shared horizontal geometry for the option expiry strip and its earlier/later arrows (`A159`).
+/// Both `OptionChainViewModel` and `OptionExpiryStripView` read from here so arrow deductions never diverge.
+public enum OptionExpiryStripMetrics {
+    public static let edgePadding: Double = 12
+    public static let arrowGap: Double = 6
+    public static let barInset: Double = 2
+    public static let standardArrowSize: Double = 28
+    public static let mediumArrowSize: Double = 24
+    public static let compactArrowSize: Double = 20
+    public static let minimumHitSize: Double = 28
+
+    /// Distance from the strip edge to the first chip (or from the last chip to the trailing edge) when arrows of `arrowSize` are shown.
+    public static func leadingChipInset(arrowSize: Double) -> Double {
+        edgePadding + arrowSize + arrowGap + barInset
+    }
+
+    /// Total horizontal width deducted for both earlier/later arrows, edge padding, gaps, and capsule insets.
+    public static func arrowDeduction(arrowSize: Double) -> Double {
+        2 * leadingChipInset(arrowSize: arrowSize)
+    }
+}
+
 /// The chips that fit the width, and whether the arrows beside them lead on.
 public struct OptionExpiryStrip: Sendable, Hashable {
     public let chips: [OptionExpiryChip]
     public let canGoBack: Bool
     public let canGoOn: Bool
+    /// False when a narrow pane drops days to fit two expiries instead of one (`A159`).
+    public let showsDays: Bool
+    /// Visual diameter of the earlier/later round buttons (`28`, `24`, or `20`; `A159`).
+    public let arrowSize: Double
+
+    public init(
+        chips: [OptionExpiryChip],
+        canGoBack: Bool,
+        canGoOn: Bool,
+        showsDays: Bool = true,
+        arrowSize: Double = OptionExpiryStripMetrics.standardArrowSize
+    ) {
+        self.chips = chips
+        self.canGoBack = canGoBack
+        self.canGoOn = canGoOn
+        self.showsDays = showsDays
+        self.arrowSize = arrowSize
+    }
 }
 
 public struct OptionColumnHead: Sendable, Hashable, Identifiable {
@@ -474,26 +514,87 @@ extension OptionChainViewModel {
     }
 
     public static let chipWidth = 140.0
+    public static let compactChipWidth = 116.0
 
-    private func visibleRange(width: Double, chipWidth: Double = Self.chipWidth) -> Range<Int> {
+    private func visibleStripLayout(
+        width: Double,
+        chipWidth: Double = Self.chipWidth,
+        compactChipWidth: Double? = nil
+    ) -> (range: Range<Int>, showsDays: Bool, arrowSize: Double) {
         let count = environment.expirations.count
-        let fitting = max(1, Int(((width - 88) / max(1, chipWidth)).rounded(.down)))
-        guard count > fitting else { return 0..<count }
+        let fullW = max(1, chipWidth)
+        let compactW = max(1, compactChipWidth ?? min(chipWidth, Self.compactChipWidth))
+        let room28 = width - OptionExpiryStripMetrics.arrowDeduction(arrowSize: OptionExpiryStripMetrics.standardArrowSize)
+        let room24 = width - OptionExpiryStripMetrics.arrowDeduction(arrowSize: OptionExpiryStripMetrics.mediumArrowSize)
+        let room20 = width - OptionExpiryStripMetrics.arrowDeduction(arrowSize: OptionExpiryStripMetrics.compactArrowSize)
+
+        let withDays28 = min(count, max(0, Int((room28 / fullW).rounded(.down))))
+        let withDays24 = min(count, max(0, Int((room24 / fullW).rounded(.down))))
+
+        let fitting: Int
+        let showsDays: Bool
+        let arrowSize: Double
+        if withDays28 >= 2 && withDays28 >= withDays24 {
+            // Arrows 28 and expiries with days.
+            fitting = withDays28
+            showsDays = true
+            arrowSize = OptionExpiryStripMetrics.standardArrowSize
+        } else if withDays24 > withDays28 && (withDays24 >= 3 || (withDays24 == count && withDays24 >= 2)) {
+            // Keep every expiry visible with 24-pt arrows so no expiry is lost when arrows grow to 28.
+            fitting = withDays24
+            showsDays = true
+            arrowSize = OptionExpiryStripMetrics.mediumArrowSize
+        } else if count >= 2, room28 >= 2 * compactW {
+            // Arrows 28 and two expiries without days.
+            fitting = 2
+            showsDays = false
+            arrowSize = OptionExpiryStripMetrics.standardArrowSize
+        } else if count >= 2, room24 >= 2 * compactW {
+            // Arrows give way to 24 so two expiries without days still fit.
+            fitting = 2
+            showsDays = false
+            arrowSize = OptionExpiryStripMetrics.mediumArrowSize
+        } else if count >= 2, room20 >= 2 * compactW {
+            // Arrows give way to 20 so two expiries without days still fit.
+            fitting = 2
+            showsDays = false
+            arrowSize = OptionExpiryStripMetrics.compactArrowSize
+        } else {
+            // One expiry with days, and arrows 28 again when they fit.
+            fitting = 1
+            showsDays = true
+            if room28 >= fullW {
+                arrowSize = OptionExpiryStripMetrics.standardArrowSize
+            } else if room24 >= fullW {
+                arrowSize = OptionExpiryStripMetrics.mediumArrowSize
+            } else {
+                arrowSize = OptionExpiryStripMetrics.compactArrowSize
+            }
+        }
+        guard count > fitting else { return (0..<count, showsDays, OptionExpiryStripMetrics.standardArrowSize) }
         let start = min(max(firstVisibleExpiry, 0), count - fitting)
-        return start..<(start + fitting)
+        return (start..<(start + fitting), showsDays, arrowSize)
+    }
+
+    private func visibleRange(
+        width: Double,
+        chipWidth: Double = Self.chipWidth,
+        compactChipWidth: Double? = nil
+    ) -> Range<Int> {
+        visibleStripLayout(width: width, chipWidth: chipWidth, compactChipWidth: compactChipWidth).range
     }
 
     /// Brings the chosen expiry into the row of chips after a key moved it.
-    public mutating func revealExpiry(width: Double, chipWidth: Double = Self.chipWidth) {
+    public mutating func revealExpiry(width: Double, chipWidth: Double = Self.chipWidth, compactChipWidth: Double? = nil) {
         guard let index = environment.expirations.firstIndex(where: { $0.id == expiryId }) else { return }
-        let range = visibleRange(width: width, chipWidth: chipWidth)
+        let range = visibleRange(width: width, chipWidth: chipWidth, compactChipWidth: compactChipWidth)
         if index < range.lowerBound { firstVisibleExpiry = index }
         if index >= range.upperBound { firstVisibleExpiry = index - range.count + 1 }
     }
 
     /// The arrows beside the chips.
-    public mutating func scrollExpiries(by step: Int, width: Double, chipWidth: Double = Self.chipWidth) {
-        let range = visibleRange(width: width, chipWidth: chipWidth)
+    public mutating func scrollExpiries(by step: Int, width: Double, chipWidth: Double = Self.chipWidth, compactChipWidth: Double? = nil) {
+        let range = visibleRange(width: width, chipWidth: chipWidth, compactChipWidth: compactChipWidth)
         firstVisibleExpiry = min(max(range.lowerBound + step, 0), environment.expirations.count - range.count)
     }
 
@@ -503,14 +604,17 @@ extension OptionChainViewModel {
         return environment.expirations.map { chip(for: $0, phrases: phrases) }
     }
 
-    public func expiryStrip(width: Double, chipWidth: Double = Self.chipWidth) -> OptionExpiryStrip {
-        let range = visibleRange(width: width, chipWidth: chipWidth)
+    public func expiryStrip(width: Double, chipWidth: Double = Self.chipWidth, compactChipWidth: Double? = nil) -> OptionExpiryStrip {
+        let layout = visibleStripLayout(width: width, chipWidth: chipWidth, compactChipWidth: compactChipWidth)
+        let range = layout.range
         let phrases = phrases
         let chips = environment.expirations[range].map { chip(for: $0, phrases: phrases) }
         return OptionExpiryStrip(
             chips: chips,
             canGoBack: range.lowerBound > 0,
-            canGoOn: range.upperBound < environment.expirations.count
+            canGoOn: range.upperBound < environment.expirations.count,
+            showsDays: layout.showsDays,
+            arrowSize: layout.arrowSize
         )
     }
 
@@ -746,28 +850,117 @@ extension OptionChainViewModel {
     /// The strikes and, among them, the line of the current price. A row is worked out when it is read.
     public func rows(width: Double) -> OptionChainRows {
         guard let chain, let expiry else { return OptionChainRows() }
+        let columns = visibleColumns(width: width)
+        let priceMask = OptionChainFigureBounds.priceColumnMask(for: columns)
+        let hasBid = (priceMask & 1) != 0
+        let hasAsk = (priceMask & 2) != 0
+        let hasLast = (priceMask & 4) != 0
+        let hasMark = (priceMask & 8) != 0
+
+        let rawRows = chain.rows
+        var strikes: [Double] = []
+        strikes.reserveCapacity(rawRows.count)
+        var firstInside: Int?
+        var lastInside: Int?
+        var decimals = 0
+        var spotPlace: Int?
+        var openingPlace: Int?
+        let hasSpot = chain.spot > 0
+        let lastClose = environment.lastClose
+        var maxStrikeMag = -1.0
+        var widestStrikeValue: Double?
+        var priceTracker = OptionChainFigureBounds.PriceTracker()
+
+        for index in rawRows.indices {
+            let row = rawRows[index]
+            strikes.append(row.place)
+            if row.isInsideExpectedMove && !row.isBeingLookedUp {
+                if firstInside == nil { firstInside = index }
+                lastInside = index
+            }
+            let d = Self.strikeDecimals(step: row.strike)
+            if d > decimals { decimals = d }
+            if hasSpot && spotPlace == nil && row.strike > chain.spot { spotPlace = index }
+            if let lastClose, openingPlace == nil && row.strike >= lastClose { openingPlace = index }
+            let strikeMag = abs(row.strike)
+            if strikeMag > maxStrikeMag {
+                maxStrikeMag = strikeMag
+                widestStrikeValue = row.strike
+            }
+            if hasBid {
+                priceTracker.consider(row.call.bid)
+                priceTracker.consider(row.put.bid)
+            }
+            if hasAsk {
+                priceTracker.consider(row.call.ask)
+                priceTracker.consider(row.put.ask)
+            }
+            if hasLast {
+                priceTracker.consider(row.call.last)
+                priceTracker.consider(row.put.last)
+            }
+            if hasMark {
+                priceTracker.consider(row.call.mark)
+                priceTracker.consider(row.put.mark)
+            }
+        }
+        if hasSpot && spotPlace == nil { spotPlace = rawRows.count }
+
+        let legs = Dictionary(builder.legs.map { ($0.mergeKey, $0.quantity) }, uniquingKeysWith: +)
+        let held = Dictionary(environment.positions.map { ($0.contract.id, $0.quantity.wholeShares) }, uniquingKeysWith: +)
+        let working = Set(environment.workingOrders.filter { $0.status.isWorking }.flatMap { order in
+            [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
+        })
+        let cursor = isFocused ? currentCursor : nil
+        let day = phrases.shortDay(expiry.tradeDate)
         let context = RowContext(
             chain: chain,
             expiry: expiry,
-            columns: visibleColumns(width: width),
-            legs: Dictionary(builder.legs.map { ($0.mergeKey, $0.quantity) }, uniquingKeysWith: +),
-            held: Dictionary(environment.positions.map { ($0.contract.id, $0.quantity.wholeShares) }, uniquingKeysWith: +),
-            working: Set(environment.workingOrders.filter { $0.status.isWorking }.flatMap { order in
-                [order.contract.id] + order.comboLegs.compactMap { $0.contract?.id }
-            }),
-            firstInside: chain.rows.firstIndex { $0.isInsideExpectedMove && !$0.isBeingLookedUp },
-            lastInside: chain.rows.lastIndex { $0.isInsideExpectedMove && !$0.isBeingLookedUp },
+            columns: columns,
+            legs: legs,
+            held: held,
+            working: working,
+            firstInside: firstInside,
+            lastInside: lastInside,
             // Around the price an expiry has finer steps than far from it: the finest one says how a strike is written.
-            decimals: chain.rows.map { Self.strikeDecimals(step: $0.strike) }.max() ?? 0,
-            cursor: isFocused ? currentCursor : nil,
-            day: phrases.shortDay(expiry.tradeDate)
+            decimals: decimals,
+            cursor: cursor,
+            day: day
+        )
+        let spot = hasSpot ? spotRow(chain) : nil
+        let figureBounds = OptionChainFigureBounds(
+            price: priceTracker.best(),
+            strike: widestStrikeValue.map { OptionChainFigureCandidate(value: $0, decimals: decimals) },
+            spotText: spot?.priceText ?? "",
+            priceColumnMask: priceMask
+        )
+        let diffSnapshot = OptionChainRowsDiffSnapshot(
+            shared: OptionChainRowsDiffSnapshot.Shared(
+                symbol: environment.underlying.symbol,
+                language: environment.localizer.language,
+                nowDay: EasternWallTime(date: environment.now).calendarDate,
+                expiry: expiry,
+                columns: columns,
+                legs: legs,
+                held: held,
+                working: working,
+                firstInside: firstInside,
+                lastInside: lastInside,
+                decimals: decimals,
+                day: day
+            ),
+            atmIndex: chain.atmIndex,
+            cursor: cursor,
+            rawRows: rawRows
         )
         return OptionChainRows(
-            strikes: chain.rows.map(\.place),
+            strikes: strikes,
             // Without a price there is no line of the price, and the chain opens at the last close.
-            spotPlace: chain.spot > 0 ? chain.rows.firstIndex { $0.strike > chain.spot } ?? chain.rows.count : nil,
-            spot: chain.spot > 0 ? spotRow(chain) : nil,
-            openingPlace: environment.lastClose.flatMap { close in chain.rows.firstIndex { $0.strike >= close } }
+            spotPlace: spotPlace,
+            spot: spot,
+            openingPlace: openingPlace,
+            figureBounds: figureBounds,
+            diffSnapshot: diffSnapshot
         ) { strikeRow($0, context) }
     }
 

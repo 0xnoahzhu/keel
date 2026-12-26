@@ -333,12 +333,45 @@ struct OptionChainTests {
         for _ in 0..<2 { model.stepExpiry(by: -1) }
         model.revealExpiry(width: 500)
         #expect(model.expiryStrip(width: 500).chips.first?.id == "20261204")
-        // A narrow pane shows as many as stand there whole, and never none (A158).
-        #expect(model.expiryStrip(width: 368).chips.count == 2)
-        #expect(model.expiryStrip(width: 367).chips.count == 1)
+        // Arrows are 28 where there is room, yield to 24 to preserve 3+ expiries, then drop days with arrows 28,
+        // then arrows yield to 24 and 20 to keep 2 expiries, then 1 expiry with days and arrows 28 again (A158, A159).
+        #expect(model.expiryStrip(width: 516).chips.count == 3)
+        #expect(model.expiryStrip(width: 516).showsDays && model.expiryStrip(width: 516).arrowSize == 28)
+        #expect(model.expiryStrip(width: 515).chips.count == 3)
+        #expect(model.expiryStrip(width: 515).showsDays && model.expiryStrip(width: 515).arrowSize == 24)
+        #expect(model.expiryStrip(width: 508).chips.count == 3)
+        #expect(model.expiryStrip(width: 508).showsDays && model.expiryStrip(width: 508).arrowSize == 24)
+        #expect(model.expiryStrip(width: 376).chips.count == 2)
+        #expect(model.expiryStrip(width: 376).showsDays && model.expiryStrip(width: 376).arrowSize == 28)
+        #expect(model.expiryStrip(width: 375).chips.count == 2)
+        #expect(!model.expiryStrip(width: 375).showsDays && model.expiryStrip(width: 375).arrowSize == 28)
+        #expect(model.expiryStrip(width: 328).chips.count == 2)
+        #expect(!model.expiryStrip(width: 328).showsDays && model.expiryStrip(width: 328).arrowSize == 28)
+        #expect(model.expiryStrip(width: 327).chips.count == 2)
+        #expect(!model.expiryStrip(width: 327).showsDays && model.expiryStrip(width: 327).arrowSize == 24)
+        #expect(model.expiryStrip(width: 320).chips.count == 2)
+        #expect(!model.expiryStrip(width: 320).showsDays && model.expiryStrip(width: 320).arrowSize == 24)
+        #expect(model.expiryStrip(width: 319).chips.count == 2)
+        #expect(!model.expiryStrip(width: 319).showsDays && model.expiryStrip(width: 319).arrowSize == 20)
+        #expect(model.expiryStrip(width: 312).chips.count == 2)
+        #expect(!model.expiryStrip(width: 312).showsDays && model.expiryStrip(width: 312).arrowSize == 20)
+        #expect(model.expiryStrip(width: 311).chips.count == 1)
+        #expect(model.expiryStrip(width: 311).showsDays && model.expiryStrip(width: 311).arrowSize == 28)
         #expect(model.expiryStrip(width: 100).chips.count == 1)
+        #expect(model.expiryStrip(width: 100).showsDays && model.expiryStrip(width: 100).arrowSize == 20)
         #expect(model.expiryStrip(width: 500, chipWidth: 170).chips.count == 2)
-        #expect(model.expiryStrip(width: 420, chipWidth: 170).chips.count == 1)
+        #expect(model.expiryStrip(width: 500, chipWidth: 170).showsDays && model.expiryStrip(width: 500, chipWidth: 170).arrowSize == 28)
+        #expect(model.expiryStrip(width: 420, chipWidth: 170).chips.count == 2)
+        #expect(!model.expiryStrip(width: 420, chipWidth: 170).showsDays && model.expiryStrip(width: 420, chipWidth: 170).arrowSize == 28)
+        #expect(model.expiryStrip(width: 340, chipWidth: 170, compactChipWidth: 126).chips.count == 2)
+        #expect(!model.expiryStrip(width: 340, chipWidth: 170, compactChipWidth: 126).showsDays
+            && model.expiryStrip(width: 340, chipWidth: 170, compactChipWidth: 126).arrowSize == 24)
+        #expect(model.expiryStrip(width: 332, chipWidth: 170, compactChipWidth: 126).chips.count == 2)
+        #expect(!model.expiryStrip(width: 332, chipWidth: 170, compactChipWidth: 126).showsDays
+            && model.expiryStrip(width: 332, chipWidth: 170, compactChipWidth: 126).arrowSize == 20)
+        #expect(model.expiryStrip(width: 331, chipWidth: 170, compactChipWidth: 126).chips.count == 1)
+        #expect(model.expiryStrip(width: 331, chipWidth: 170, compactChipWidth: 126).showsDays
+            && model.expiryStrip(width: 331, chipWidth: 170, compactChipWidth: 126).arrowSize == 28)
     }
 
     // MARK: Columns
@@ -401,6 +434,93 @@ struct OptionChainTests {
         #expect(try cell(model, 180, .call, .bid).isInTheMoney)
         #expect(try !cell(model, 180, .put, .bid).isInTheMoney)
         #expect(try cell(model, 190, .put, .bid).isInTheMoney)
+    }
+
+    @Test("Third round: widest price text handles mixed 2 and 4 decimals, missing bid, no quotes, and highest price out of view")
+    func widestPriceBounds() throws {
+        // Exact character count matches KeelFormat.decimal across rounding, commas, signs, and 0..4 decimals.
+        let samples: [(Double, Int)] = [
+            (0.0, 2), (-0.001, 2), (-1.25, 2), (0.05, 2), (0.0525, 4), (0.455, 3),
+            (9.995, 2), (99.995, 2), (117.27, 2), (999.995, 2), (1_117.27, 2),
+            (6_150, 0), (167.5, 1), (12_345.67, 2)
+        ]
+        for (value, decimals) in samples {
+            let formatted = KeelFormat.decimal(value, decimals: decimals)
+            #expect(
+                OptionChainFigureCandidate.characterCount(of: value, decimals: decimals) == formatted.count,
+                "charCount mismatch for \(value) (d=\(decimals)): formatted='\(formatted)'"
+            )
+        }
+
+        func makeRow(strike: Double, call: OptionChainQuote, put: OptionChainQuote = OptionChainQuote(bid: nil, ask: nil)) -> OptionChainRow {
+            OptionChainRow(strike: strike, call: call, put: put, spot: 184.0, expectedMove: 10)
+        }
+
+        // 1. Mixed 2 and 4 decimals: 0.0550 (6 chars at 4 decimals) beats 17.57 (5 chars at 2 decimals),
+        //    while 1,117.27 (8 chars at 2 decimals) beats 0.0550.
+        let mixedRows = [
+            makeRow(strike: 170, call: OptionChainQuote(bid: 0.0525, ask: 0.0550)),
+            makeRow(strike: 185, call: OptionChainQuote(bid: 17.27, ask: 17.57))
+        ]
+        let mixedWinner = try #require(OptionChainFigureBounds.widestPrice(
+            in: mixedRows, columns: [.bid, .ask], decimalsForPrice: { KeelFormat.priceDecimals($0) }
+        ))
+        #expect(mixedWinner.formatted() == "0.0550" && mixedWinner.characterCount == 6)
+
+        let mixedWithLarge = mixedRows + [makeRow(strike: 100, call: OptionChainQuote(bid: 1_117.00, ask: 1_117.27))]
+        let largeWinner = try #require(OptionChainFigureBounds.widestPrice(
+            in: mixedWithLarge, columns: [.bid, .ask], decimalsForPrice: { KeelFormat.priceDecimals($0) }
+        ))
+        #expect(largeWinner.formatted() == "1,117.27" && largeWinner.characterCount == 8)
+
+        // 2. Missing bid: skips nil bid, uses ask; ignores hidden Last until Last is shown.
+        let missingBidRows = [makeRow(strike: 185, call: OptionChainQuote(bid: nil, ask: 17.27, last: 117.27))]
+        let bidAskOnly = try #require(OptionChainFigureBounds.widestPrice(in: missingBidRows, columns: [.bid, .ask]))
+        #expect(bidAskOnly.formatted() == "17.27")
+        let withLast = try #require(OptionChainFigureBounds.widestPrice(in: missingBidRows, columns: [.bid, .ask, .last]))
+        #expect(withLast.formatted() == "117.27")
+
+        // 3. Chain without quotes: widestPrice is nil; OptionChainRows still keeps strike & spot bounds.
+        let emptyQuoteRows = [
+            makeRow(strike: 180, call: OptionChainQuote(bid: nil, ask: nil)),
+            makeRow(strike: 185, call: OptionChainQuote(bid: nil, ask: nil))
+        ]
+        #expect(OptionChainFigureBounds.widestPrice(in: emptyQuoteRows, columns: [.bid, .ask, .last, .mark]) == nil)
+
+        var env = try Fixture.environment()
+        let expId = try #require(env.expirations.first?.id)
+        let emptyChain = OptionChain(
+            symbol: "NVDA", expiryId: expId, expiryDate: TradeDate(yyyymmdd: expId),
+            expiryLabel: "Dec 11", dte: 7, spot: 184.35, impliedVolatility: 0.45, ivRank: 38,
+            expectedMove: 10, strikeStep: 5, rows: emptyQuoteRows
+        )
+        env.chains[expId] = OptionChainSnapshot(chain: emptyChain)
+        var emptyVM = OptionChainViewModel(environment: env)
+        _ = emptyVM.chooseExpiry(expId)
+        let emptyBounds = try #require(emptyVM.rows(width: 260).figureBounds)
+        #expect(emptyBounds.price == nil)
+        #expect(emptyBounds.strike?.formatted() == "185")
+        #expect(emptyBounds.spotText == "184.35")
+
+        // 4. Highest price far out of view (row 0 of 165 strikes): found without materializing any strikeRow.
+        let longRows = (0..<165).map { idx in
+            let strike = 100.0 + Double(idx)
+            let p = idx == 0 ? 1_117.27 : 4.72
+            return makeRow(strike: strike, call: OptionChainQuote(bid: p, ask: p + 0.10), put: OptionChainQuote(bid: 3.10, ask: 3.20))
+        }
+        let longChain = OptionChain(
+            symbol: "NVDA", expiryId: expId, expiryDate: TradeDate(yyyymmdd: expId),
+            expiryLabel: "Dec 11", dte: 7, spot: 184.35, impliedVolatility: 0.45, ivRank: 38,
+            expectedMove: 10, strikeStep: 1, rows: longRows
+        )
+        env.chains[expId] = OptionChainSnapshot(chain: longChain)
+        var longVM = OptionChainViewModel(environment: env)
+        _ = longVM.chooseExpiry(expId)
+        final class Counter: @unchecked Sendable { var count = 0 }
+        let counter = Counter()
+        let observed = longVM.rows(width: 260).observingRowBuilds { _ in counter.count += 1 }
+        #expect(observed.figureBounds?.price?.formatted() == "1,117.37")
+        #expect(counter.count == 0)
     }
 
     @Test("Figures have the decimals of their kind, and a missing Greek says why")
