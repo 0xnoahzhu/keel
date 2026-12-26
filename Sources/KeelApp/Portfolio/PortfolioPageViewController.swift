@@ -625,12 +625,11 @@ public final class PortfolioPageViewController: NSViewController {
         switch kind {
         case .add:
             let side: OrderSide = isLong ? .buy : .sell
-            let qty = isOption ? 1 : 100
-            _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: side, quantity: qty)
+            _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: side, draftHandling: .keepDraft)
         case .reduce:
             let side: OrderSide = isLong ? .sell : .buy
             let qty = isOption ? 1 : max(1, min(100, abs(pos.quantity.wholeShares)))
-            _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: side, quantity: qty)
+            _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: side, draftHandling: .keepDraftOrSuggest(quantity: qty))
         case .close:
             // The contract of this row, never the shares or another option of the same underlying (A87).
             Task { @MainActor [store] in _ = await store.openClosingReview(contractId: pos.contract.id) }
@@ -645,7 +644,7 @@ public final class PortfolioPageViewController: NSViewController {
                 // A21: the review of the exercise is the sheet for it.
                 Task { @MainActor [store] in await store.askToExercise(pos.contract, action: .exercise) }
             } else {
-                _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: .buy, quantity: 1)
+                _ = store.openPortfolioContractOrderTicket(contract: pos.contract, side: .buy, draftHandling: .keepDraft)
             }
         case .lapse:
             guard isOption, pos.quantity > 0 else { return }

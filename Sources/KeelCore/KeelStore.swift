@@ -2614,12 +2614,38 @@ public final class KeelStore {
 
     // MARK: - Order Draft, Review & Gated Broker Order Actions (`FEATURE-SPEC.md` §3, §4, §8)
 
+    /// How opening the order window treats an existing draft of the same contract and how a fresh order is sized (`A174`).
+    public enum OrderTicketDraftHandling: Sendable, Equatable {
+        /// Keep an existing open or parked draft (turning only the side); without one, open an untouched fresh order with Settings defaults.
+        case keepDraft
+        /// Keep an existing open or parked draft (turning only the side); without one, open an untouched fresh order with this suggested quantity in shares or contracts.
+        case keepDraftOrSuggest(quantity: Int)
+        /// Replace any existing open or parked draft with an order carrying this command's own type and quantity (Undo brings the replaced draft back).
+        case replaceWithOrder
+    }
+
     @discardableResult
     public func openOrderTicket(
         symbol rawSymbol: String,
         side: OrderSide,
-        menuOrderType: OrderMenuEntryId = .limit,
-        quantity: Int = 100
+        draftHandling: OrderTicketDraftHandling = .keepDraft
+    ) -> Bool {
+        openOrderTicket(
+            symbol: rawSymbol,
+            side: side,
+            menuOrderType: .limit,
+            quantity: 100,
+            draftHandling: draftHandling
+        )
+    }
+
+    @discardableResult
+    public func openOrderTicket(
+        symbol rawSymbol: String,
+        side: OrderSide,
+        menuOrderType: OrderMenuEntryId,
+        quantity: Int,
+        draftHandling: OrderTicketDraftHandling = .replaceWithOrder
     ) -> Bool {
         let act = LoggedAct(log, "open-order-ticket",
             ["symbol": rawSymbol, "side": side, "menuOrderType": String(describing: menuOrderType), "quantity": quantity]
@@ -2636,33 +2662,69 @@ public final class KeelStore {
         }
         registerContract(contract)
 
-        if let existing = activeOrderDraft, existing.contract.id != contract.id {
-            closeOrderWindowParkingDraft()
-        }
+        let isSameContractOpen = activeOrderDraft?.contract.id == contract.id
+        let openDraft = (isSameContractOpen && isActiveOrderDraftTouched) ? activeOrderDraft : nil
+        let keptDraft = openDraft ?? parkedOrderDraftsByKey[contract.id]
+        let environment = orderTicketEnvironment(for: contract)
 
-        if let parked = parkedOrderDraftsByKey.removeValue(forKey: contract.id) {
-            if parked.side != side, let environment = orderTicketEnvironment(for: contract) {
-                var ticket = OrderTicketViewModel(draft: parked, environment: environment)
-                ticket.chooseSide(side)
-                activeOrderDraft = ticket.draft
+        switch draftHandling {
+        case .keepDraft, .keepDraftOrSuggest:
+            if let kept = keptDraft {
+                if !isSameContractOpen, activeOrderDraft != nil {
+                    closeOrderWindowParkingDraft()
+                }
+                parkedOrderDraftsByKey.removeValue(forKey: contract.id)
+                if kept.side != side {
+                    if let environment {
+                        var ticket = OrderTicketViewModel(draft: kept, environment: environment)
+                        ticket.chooseSide(side)
+                        activeOrderDraft = ticket.draft
+                    } else {
+                        var turned = kept
+                        turned.side = side
+                        turned.isClosingPosition = false
+                        activeOrderDraft = turned
+                    }
+                } else {
+                    activeOrderDraft = kept
+                }
+                isActiveOrderDraftTouched = activeOrderDraft?.isTouched ?? true
             } else {
-                activeOrderDraft = parked
+                // The defaults of Settings and of the order type (hours, size mode, stop and target) come from the ticket (T18).
+                guard let environment else { return act.no() }
+                if !isSameContractOpen, activeOrderDraft != nil {
+                    closeOrderWindowParkingDraft()
+                }
+                parkedOrderDraftsByKey.removeValue(forKey: contract.id)
+                var draft = OrderTicketViewModel.freshDraft(side: side, menuType: menuOrderType, environment: environment)
+                if case .keepDraftOrSuggest(let suggested) = draftHandling {
+                    draft.sizeMode = .shares
+                    draft.quantity = max(1, suggested)
+                    draft.dollarAmount = nil
+                }
+                draft.isTouched = false
+                activeOrderDraft = draft
+                isActiveOrderDraftTouched = false
             }
-            isActiveOrderDraftTouched = true
-        } else {
-            // The defaults of Settings and of the order type (hours, size mode, stop and target) come from the ticket (T18).
-            guard let environment = orderTicketEnvironment(for: contract) else { return act.no() }
-            let touched = (menuOrderType != .limit || quantity != 100)
+
+        case .replaceWithOrder:
+            guard let environment else { return act.no() }
+            if !isSameContractOpen, activeOrderDraft != nil {
+                closeOrderWindowParkingDraft()
+            }
+            parkedOrderDraftsByKey.removeValue(forKey: contract.id)
             var draft = OrderTicketViewModel.freshDraft(side: side, menuType: menuOrderType, environment: environment)
-            if touched {
-                draft.sizeMode = .shares
-                draft.quantity = max(1, quantity)
-            }
-            draft.isTouched = touched
+            draft.sizeMode = .shares
+            draft.quantity = max(1, quantity)
+            draft.dollarAmount = nil
+            draft.isTouched = true
             // Keel's own prices, so they follow the market until the user sets one.
-            if touched { draft.proposedPrices = Set(ProposedPrice.allCases) }
+            draft.proposedPrices = Set(ProposedPrice.allCases)
             activeOrderDraft = draft
-            isActiveOrderDraftTouched = touched
+            isActiveOrderDraftTouched = true
+            if let replaced = keptDraft, replaced.isTouched, replaced != draft {
+                Task { @MainActor [weak self] in await self?.recordDiscard(of: replaced, redo: draft) }
+            }
         }
 
         trading.contractFocusingPriceInTicket = nil

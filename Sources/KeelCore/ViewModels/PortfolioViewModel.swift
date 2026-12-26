@@ -4412,13 +4412,14 @@ extension KeelStore {
         openAlertWindow(order.contract.kind == .option ? .option(contractId: order.contract.id) : .symbol(order.contract.symbol))
     }
 
-    /// Opens the Order Window (`OrderDraft` sheet, never 1-click transmitting) pre-filled for any stock, ETF, or listed option `Contract` (`PLAN.md` A02, A169).
+    /// Opens the Order Window (`OrderDraft` sheet, never 1-click transmitting) pre-filled for any stock, ETF, or listed option `Contract` (`PLAN.md` A02, A169, A174).
     @discardableResult
     public func openPortfolioContractOrderTicket(
         contract: Contract,
         side: OrderSide,
         orderType: String = "LMT",
-        quantity: Int = 1
+        quantity: Int = 1,
+        draftHandling: OrderTicketDraftHandling = .keepDraft
     ) -> Bool {
         let act = LoggedAct(log, "open-portfolio-contract-order-ticket",
             ["contract": contract, "side": side, "orderType": orderType, "quantity": quantity]
@@ -4431,7 +4432,8 @@ extension KeelStore {
                 symbol: contract.symbol,
                 side: side,
                 menuOrderType: menuType,
-                quantity: max(1, quantity)
+                quantity: max(1, quantity),
+                draftHandling: draftHandling
             )
         }
         let gate = currentTradeGate(forSymbol: contract.symbol)
@@ -4440,26 +4442,38 @@ extension KeelStore {
             return act.no()
         }
         registerT16Contract(contract)
-        if let existing = activeOrderDraft, existing.contract.id != contract.id {
+        let isSameContractOpen = activeOrderDraft?.contract.id == contract.id
+        if !isSameContractOpen, activeOrderDraft != nil {
             closeOrderWindowParkingDraft()
         }
-        let isSpecificOrder = orderType != "LMT" || quantity != 1
-        if !isSpecificOrder,
-           let kept = activeOrderDraft.flatMap({ $0.contract.id == contract.id ? $0 : nil }) ?? parkedOrderDraftsByKey[contract.id] {
-            var restored = kept
-            if restored.side != side {
-                if let environment = orderTicketEnvironment(for: contract) {
-                    var ticket = OrderTicketViewModel(draft: restored, environment: environment)
-                    ticket.chooseSide(side)
-                    restored = ticket.draft
-                } else {
-                    restored.side = side
-                    restored.isClosingPosition = false
+        let openDraft = (isSameContractOpen && isActiveOrderDraftTouched) ? activeOrderDraft : nil
+        let keptDraft = openDraft ?? parkedOrderDraftsByKey[contract.id]
+        switch draftHandling {
+        case .keepDraft, .keepDraftOrSuggest:
+            if let kept = keptDraft {
+                var restored = kept
+                if restored.side != side {
+                    if let environment = orderTicketEnvironment(for: contract) {
+                        var ticket = OrderTicketViewModel(draft: restored, environment: environment)
+                        ticket.chooseSide(side)
+                        restored = ticket.draft
+                    } else {
+                        restored.side = side
+                        restored.isClosingPosition = false
+                    }
                 }
+                showOrderWindow(restored, isUnderReview: false)
+                Task { [weak self] in await self?.loadFacts(for: contract) }
+                return true
             }
-            showOrderWindow(restored, isUnderReview: false)
-            Task { [weak self] in await self?.loadFacts(for: contract) }
-            return true
+        case .replaceWithOrder:
+            break
+        }
+        let isExplicitOrder = (draftHandling == .replaceWithOrder)
+        let freshQuantity: Int = switch draftHandling {
+        case .keepDraft: 1
+        case .keepDraftOrSuggest(let suggested): max(1, suggested)
+        case .replaceWithOrder: max(1, quantity)
         }
         let menuType: OrderMenuEntryId = (orderType == "STP") ? .stop : .limit
         let draft: OrderDraft
@@ -4468,9 +4482,9 @@ extension KeelStore {
             fresh.tradingHours = OrderDraft.resolvedDefaultHours(
                 settings.defaultTradingHours, for: contract, schedule: orderSchedule(of: contract)
             )
-            if isSpecificOrder {
-                fresh.sizeMode = .shares
-                fresh.quantity = max(1, quantity)
+            fresh.sizeMode = .shares
+            fresh.quantity = freshQuantity
+            if isExplicitOrder {
                 fresh.isTouched = true
                 fresh.proposedPrices = Set(ProposedPrice.allCases)
             }
@@ -4483,17 +4497,20 @@ extension KeelStore {
                 side: side,
                 orderType: orderType,
                 sizeMode: .shares,
-                quantity: max(1, quantity),
+                quantity: freshQuantity,
                 riskDollars: settings.riskPerTrade(in: shownAccount),
                 limitPrice: orderType == "LMT" ? defaultPx : nil,
                 stopPrice: orderType == "STP" ? defaultPx : nil,
                 tif: settings.defaultTimeInForce,
                 tradingHours: OrderDraft.resolvedDefaultHours(settings.defaultTradingHours, for: contract, schedule: orderSchedule(of: contract)),
-                isTouched: isSpecificOrder,
+                isTouched: isExplicitOrder,
                 proposedPrices: [.limit, .stop]
             ).onPriceSteps(rule: priceRule(of: contract))
         }
         showOrderWindow(draft, isUnderReview: false)
+        if isExplicitOrder, let replaced = keptDraft, replaced.isTouched, replaced != draft {
+            Task { @MainActor [weak self] in await self?.recordDiscard(of: replaced, redo: draft) }
+        }
         Task { [weak self] in await self?.loadFacts(for: contract) }
         return true
     }

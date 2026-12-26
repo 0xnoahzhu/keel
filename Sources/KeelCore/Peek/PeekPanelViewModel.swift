@@ -2595,10 +2595,10 @@ extension KeelStore {
 
         switch action {
         case .addToPosition(let symbol, let side):
-            return act.said(openOrderTicket(symbol: symbol, side: side))
+            return act.said(openOrderTicket(symbol: symbol, side: side, draftHandling: .keepDraft))
 
         case .reducePosition(let symbol, let side, let quantity):
-            return act.said(openOrderTicket(symbol: symbol, side: side, menuOrderType: .limit, quantity: max(1, quantity)))
+            return act.said(openOrderTicket(symbol: symbol, side: side, draftHandling: .keepDraftOrSuggest(quantity: max(1, quantity))))
 
         case .closePositionReview(let positionId):
             guard let position = effectivePositions.first(where: { $0.id == positionId && $0.quantity != 0 }) else {
@@ -2706,7 +2706,7 @@ extension KeelStore {
                 return true
             }
             let orderSide: OrderSide = (side == .sell) ? .sell : .buy
-            return act.said(openOrderTicket(symbol: symbol, side: orderSide, menuOrderType: .limit, quantity: max(1, quantity)))
+            return act.said(openOrderTicket(symbol: symbol, side: orderSide, menuOrderType: .limit, quantity: max(1, quantity), draftHandling: .replaceWithOrder))
 
         case .showOrderInPortfolio(let orderId, let symbol):
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
