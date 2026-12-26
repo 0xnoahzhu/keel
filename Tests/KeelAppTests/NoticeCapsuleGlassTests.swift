@@ -13,7 +13,8 @@ import KeelTestSupport
 /// Verifies one shared `KeelGlassBody` between the bell and notice capsule, single-clock motion (5 moments out and 5 back),
 /// replacement on the way, readability contrast over dark, light, and a bright chart via `GlassCamera`, narrow/ordinary/wide widths,
 /// Reduce Motion, lock and account changes mid-motion, rim pointer/click handling, VoiceOver, and plain non-glass fallback.
-@Suite("A135: The capsule of the bell on glass")
+/// One after the other: a test here waits on the wall clock, and the pictures of the others would hold the main thread meanwhile.
+@Suite("A135: The capsule of the bell on glass", .serialized)
 @MainActor
 struct NoticeCapsuleGlassTests {
     // MARK: - Helpers

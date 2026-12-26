@@ -333,8 +333,12 @@ struct OptionChainTests {
         for _ in 0..<2 { model.stepExpiry(by: -1) }
         model.revealExpiry(width: 500)
         #expect(model.expiryStrip(width: 500).chips.first?.id == "20261204")
-        // Even a narrow pane shows two.
-        #expect(model.expiryStrip(width: 100).chips.count == 2)
+        // A narrow pane shows as many as stand there whole, and never none (A158).
+        #expect(model.expiryStrip(width: 368).chips.count == 2)
+        #expect(model.expiryStrip(width: 367).chips.count == 1)
+        #expect(model.expiryStrip(width: 100).chips.count == 1)
+        #expect(model.expiryStrip(width: 500, chipWidth: 170).chips.count == 2)
+        #expect(model.expiryStrip(width: 420, chipWidth: 170).chips.count == 1)
     }
 
     // MARK: Columns
