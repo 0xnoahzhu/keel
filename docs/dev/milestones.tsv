@@ -203,3 +203,4 @@ A164	feat(app): show the alert itself in its preview	ui
 A174	fix(app): let Reduce of a stock turn a kept draft and change nothing else in it	ui
 A159	feat(app): let the replay row give way in order, and keep two expiries in a narrow pane	ui
 A173	fix(app): show nothing of the main window in the Dock while Keel is locked	ui
+A170	feat(app): open the preview of the chosen row of the bell with Space	ui

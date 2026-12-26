@@ -142,7 +142,10 @@ final class AlertsTabView: AlertsSurfaceView {
 
     private func connect(_ view: AlertListRowView, to row: AlertListRow) {
         let id = row.id
-        view.onPick = { [weak self] in self?.model.selectAlert(id) }
+        view.onPick = { [weak self] in
+            self?.model.selectAlert(id)
+            self?.reclaimKeys()
+        }
         view.onCommand = { [weak self] in self?.perform($0, onAlert: id) }
         view.onOpenMenu = { [weak self, weak view] point in
             guard let self, let view else { return }
@@ -181,7 +184,10 @@ final class AlertsTabView: AlertsSurfaceView {
 
     private func connect(_ view: PositionRiskRowView, to risk: PositionRiskRow) {
         let id = risk.id
-        view.onPick = { [weak self] in self?.model.selectRisk(id) }
+        view.onPick = { [weak self] in
+            self?.model.selectRisk(id)
+            self?.reclaimKeys()
+        }
         view.onOpen = { [weak self] in self?.openRisk(id) }
         view.onOpenMenu = { [weak self, weak view] point in
             guard let self, let view else { return }
@@ -274,6 +280,15 @@ final class AlertsTabView: AlertsSurfaceView {
 
         text(footerLabel, above: 10, below: 8)
         return top
+    }
+
+    /// Keeps the selected alert or risk row in sight while the arrow keys walk the list (`A170`).
+    func revealSelection() {
+        if let view = alertRows.first(where: \.isSelected) {
+            view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -4))
+        } else if let view = riskRows.first(where: \.isSelected) {
+            view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -4))
+        }
     }
 }
 

@@ -1930,7 +1930,9 @@ extension KeelStore {
     public func openPeek() {
         let act = LoggedAct(log, "open-peek"); defer { act.end() }
         guard !overlays.isPeekOpen, isPreviewPossible else { act.no("!overlays.isPeekOpen, isPreviewPossible"); return }
-        snapSelectionToGalleryTileIfNeeded()
+        if !isBellPreviewActive {
+            snapSelectionToGalleryTileIfNeeded()
+        }
         settlePreviewSelection(isOpening: true)
         peekState.floatingOrigin = nil
         peekState.dragSessionStartOrigin = nil
@@ -2110,6 +2112,11 @@ extension KeelStore {
         guard case .alert(let selectedId) = selection,
               previousRules.contains(where: { $0.id == selectedId }),
               !alertEngineState.rules.contains(where: { $0.id == selectedId }) else {
+            return
+        }
+        if bellPreviewContext?.tab == .alerts,
+           bellPreviewContext?.selection == .alert(id: selectedId),
+           followDeletedAlertInBellPreview(previousRules: previousRules, deletedId: selectedId) {
             return
         }
         let survivingIds = Set(alertEngineState.rules.map(\.id))
@@ -2418,6 +2425,12 @@ extension KeelStore {
         isShift: Bool = false,
         windowWidth: Double = PeekLayoutGeometry.defaultWindowWidth
     ) -> Bool {
+        // 0. Bell preview walk (`↑` / `↓` across the bell's visible previewable list, leaving page behind untouched; `A170`).
+        if overlays.isPeekOpen && isBellPreviewActive {
+            guard key == .up || key == .down else { return false }
+            return stepBellPreviewSequence(delta: key == .up ? -1 : 1)
+        }
+
         // 1. Market Strip index walk (`←` / `→` across read-only indices); `↑` / `↓` go on in the list of the page.
         if case .index(let curSym) = previewSelection, key == .left || key == .right, !isPeekTileInFront(.index(curSym)) {
             peekState.previewedOptionContract = nil
@@ -2494,9 +2507,11 @@ extension KeelStore {
             return false
         }
 
-        // Space toggles Peek (unless timeline has focus)
+        // Space toggles Peek (unless timeline has focus). Holding Space does not toggle open and closed (`A170`).
         if event.key == .space && event.modifiers.isEmpty && !event.isTimelineFocused {
-            togglePeek()
+            if !event.isRepeat {
+                togglePeek()
+            }
             return true
         }
 
@@ -2882,12 +2897,13 @@ extension KeelStore {
         }
 
         let isTradeOrCharts = (navigation.page == .trade || navigation.page == .charts)
+        let isFromBell = isBellPreviewActive
 
         switch effectiveSel {
         case .position(let id):
             if let pos = positions.first(where: { $0.id == id }) {
                 // On Trade / Charts, a Portfolio position row is not on screen: preview `navSym` (`Q-Peek.src.html` line 595).
-                if isTradeOrCharts {
+                if isTradeOrCharts && !isFromBell {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 if pos.contract.kind == .option {
@@ -2928,7 +2944,7 @@ extension KeelStore {
         case .notification(let id):
             if let entry = notificationEntries.first(where: { $0.id == id }) {
                 let sym = entry.item.symbol ?? navSym
-                if isTradeOrCharts && entry.item.symbol != navSym {
+                if isTradeOrCharts && !isFromBell && entry.item.symbol != navSym {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 return .notification(id: entry.id, chartSymbol: sym)
@@ -2943,7 +2959,7 @@ extension KeelStore {
         case .alert(let id):
             if let rule = alertEngineState.rules.first(where: { $0.id == id }) {
                 let sym = rule.subject.underlyingSymbol
-                if isTradeOrCharts && sym != navSym {
+                if isTradeOrCharts && !isFromBell && sym != navSym {
                     return resolveSymbolOrIndexTarget(navSym)
                 }
                 return .alert(id: rule.id, symbol: sym)

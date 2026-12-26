@@ -177,6 +177,17 @@ final class KeyRouter {
             }
             return
         }
+        // While Peek shows a bell list, Up and Down walk that list without moving the page behind (`A170`).
+        if surface == nil,
+           store.overlays.isPeekOpen,
+           store.isBellPreviewActive,
+           !key.isEditingText,
+           !key.isTimelineFocused,
+           key.modifiers.isEmpty,
+           (key.key == .arrowUp || key.key == .arrowDown) {
+            store.keyAnswers.answer { [weak owner] in await owner?.answerPageKey(key) }
+            return
+        }
         if let holder, holder.isHiddenOrHasHiddenAncestor, key.key != .tab {
             nobodyUsed(event)
             return
@@ -236,6 +247,7 @@ final class KeyRouter {
         let isWalk = [.arrowUp, .arrowDown, .arrowLeft, .arrowRight, .return].contains(key.key)
             || (store.navigation.page == .portfolio && [.delete, .forwardDelete].contains(key.key) && isKeyboardOnPage)
         guard isWalk, !key.isTimelineFocused, store.overlays.popover == nil, owner?.topSurfaceForKeys == nil else { return false }
+        if store.overlays.isPeekOpen, store.isBellPreviewActive { return false }
         if case .index = store.selection, store.overlays.isPeekOpen { return false }
         return store.optionPreview == nil
     }

@@ -135,7 +135,8 @@ public final class AlertsCoordinator {
         if let alertWindow, await alertWindow.handleKey(event) {
             return Self.handled
         }
-        guard overlays.sheet == nil, overlays.auxiliaryWindow == nil else { return nil }
+        guard overlays.sheet == nil, overlays.auxiliaryWindow == nil,
+              !store.isOrderReviewOpen, !store.isReviewBeingSent else { return nil }
         if showsLevelField, event.isEditingText || event.key == .escape {
             return await handleLevelKey(event) ? Self.handled : nil
         }

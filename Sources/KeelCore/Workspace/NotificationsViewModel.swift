@@ -238,7 +238,10 @@ public final class NotificationsViewModel {
         get { store.notificationsAlertSymbol }
         set { store.notificationsAlertSymbol = newValue }
     }
-    public private(set) var selectedRiskId: String?
+    public private(set) var selectedRiskId: String? {
+        get { store.notificationsSelectedRiskId }
+        set { store.notificationsSelectedRiskId = newValue }
+    }
     public private(set) var levelEditor: AlertLevelEditor?
 
     /// The five-minute bars of a whole trade date, from 8:00 PM to 8:00 PM.
@@ -567,7 +570,7 @@ public final class NotificationsViewModel {
             kindText: kindText(item),
             needsAction: entry.activeNeedsAction,
             isUnread: item.isUnread,
-            isSelected: item.id == (shown ?? selectedId),
+            isSelected: item.id == (shown ?? (selectedRiskId == nil ? selectedId : nil)),
             replayTooltip: replayTooltip
         )
     }
@@ -1221,18 +1224,36 @@ public final class NotificationsViewModel {
 
     // MARK: Keys
 
-    /// Up and Down walk the list, Return does the first button, U marks as read or unread, Delete deletes with Undo.
-    /// They act on the popover while it is open, and on the page while it is shown.
+    /// Up and Down walk the list, Space previews the chosen bell row, Return does the first button, U marks as read or unread,
+    /// Delete deletes with Undo. They act on the popover while it is open, and on the page while it is shown.
     public func handleKey(_ event: KeyInputEvent) async -> Bool {
         let overlays = store.overlays
         guard !event.isEditingText,
               event.modifiers.isDisjoint(with: [.command, .control, .option]),
               overlays.sheet == nil, overlays.auxiliaryWindow == nil,
               overlays.contextMenu == nil, overlays.openMenuId == nil,
-              overlays.confirmationAlert == nil else {
+              overlays.confirmationAlert == nil,
+              !store.isOrderReviewOpen, !store.isReviewBeingSent else {
             return false
         }
         let inPopover = isPopoverOpen
+        if inPopover {
+            if event.key == .space, event.modifiers.isEmpty {
+                guard !event.isRepeat else { return true }
+                _ = openPreviewFromBell()
+                return true
+            }
+            if tab == .alerts {
+                switch event.key {
+                case .arrowDown:
+                    return walkAlerts(by: 1)
+                case .arrowUp:
+                    return walkAlerts(by: -1)
+                default:
+                    return false
+                }
+            }
+        }
         guard inPopover ? tab == .notifications : store.navigation.page == .notifications else { return false }
 
         switch event.key {
@@ -1277,6 +1298,62 @@ public final class NotificationsViewModel {
         return true
     }
 
+    /// Visible rows of the bell's Alerts tab (alerts first, then risks under From Your Positions).
+    public var shownBellAlertRows: [BellPopoverRow] {
+        store.bellVisibleAlertTabRows(alertSymbol: alertSymbol)
+    }
+
+    /// The currently chosen row in the bell's visible list (`tab`, `filter`, `alertSymbol`), or `nil` when none is shown (`A170`).
+    public func chosenVisibleBellRow() -> BellPopoverRow? {
+        switch tab {
+        case .notifications:
+            guard selectedRiskId == nil, let id = selectedId else { return nil }
+            let visibleIds = store.bellVisibleNotificationEntries(filter: filter).map(\.id)
+            guard visibleIds.contains(id) else { return nil }
+            return .notification(id: id)
+        case .alerts:
+            let rows = shownBellAlertRows
+            if let riskId = selectedRiskId {
+                return rows.first {
+                    if case .risk(let id, _) = $0 { return id == riskId }
+                    return false
+                }
+            }
+            if case .alert(let ruleId)? = store.selection {
+                return rows.first { $0 == .alert(id: ruleId) }
+            }
+            return nil
+        }
+    }
+
+    /// Closes the bell and opens the preview of the chosen visible row in one step (`A170`).
+    @discardableResult
+    public func openPreviewFromBell() -> Bool {
+        guard isPopoverOpen, let row = chosenVisibleBellRow() else { return false }
+        return store.openPeekFromBell(row: row, tab: tab, filter: filter, alertSymbol: alertSymbol)
+    }
+
+    private func walkAlerts(by step: Int) -> Bool {
+        let rows = shownBellAlertRows
+        guard !rows.isEmpty else { return false }
+        let next: Int
+        if let current = chosenVisibleBellRow(), let index = rows.firstIndex(of: current) {
+            next = index + step
+        } else {
+            next = 0
+        }
+        switch rows[min(max(next, 0), rows.count - 1)] {
+        case .alert(let id):
+            selectAlert(id)
+        case .risk(let id, _):
+            selectRisk(id)
+        case .notification:
+            return false
+        }
+        changed()
+        return true
+    }
+
     // MARK: Alerts Tab
 
     private var shownRules: [AlertRule] {
@@ -1304,7 +1381,7 @@ public final class NotificationsViewModel {
                 stateHelp: remark == state ? nil : remark,
                 isDelayed: quote?.feedKind == .delayed,
                 isOn: rule.isEnabled,
-                isSelected: store.selection == .alert(id: rule.id),
+                isSelected: selectedRiskId == nil && store.selection == .alert(id: rule.id),
                 switchTooltip: localizer.string(rule.isEnabled ? "notifications.alerts.pause.tip" : "notifications.alerts.resume.tip"),
                 afterSound: offers
                     .filter { $0 == .notAgainToday || ($0 == .moveLevel && rule.chartLevelPrice != nil) }
@@ -1512,13 +1589,13 @@ public final class NotificationsViewModel {
     public func selectRisk(_ id: String) {
         let act = LoggedAct(store.log, "select-risk", ["id": id]); defer { act.end() }
         selectedRiskId = id
+        store.notifyT16StateChanged()
         changed()
     }
 
     public func openRisk(_ id: String) async {
         let act = LoggedAct(store.log, "open-risk", ["id": id]); defer { act.end() }
         guard let risk = store.positionRisks().first(where: { $0.id == id }) else { act.no("the risk is gone"); return }
-        selectedRiskId = id
         if risk.opensOptionChain {
             let contract = store.effectivePositions.first { $0.id == risk.positionId }?.contract
             await store.openOptionChain(of: risk.underlyingSymbol, at: contract)
@@ -1526,6 +1603,7 @@ public final class NotificationsViewModel {
             store.setDisplayMode(.list, for: .trade)
             await store.selectSymbol(risk.underlyingSymbol, page: .trade, tradeSubView: .chart)
         }
+        selectedRiskId = id
         changed()
     }
 

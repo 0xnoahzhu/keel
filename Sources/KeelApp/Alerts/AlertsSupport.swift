@@ -131,7 +131,8 @@ final class AlertsKeyboard {
     /// A control that Return and Space press while it has the keyboard.
     static func isPressedByKeys(_ view: NSView) -> Bool {
         view is KeelButton || view is KeelIconButton || view is KeelSwitch || view is KeelPullDownButton || view is KeelChip
-            || view is KeelTabBar
+            || view is KeelTabBar || view is KeelSegmentedControl || view is KeelPopUpButton || view is KeelCheckbox
+            || view is AlertsLinkView
     }
 }
 

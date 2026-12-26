@@ -1069,6 +1069,7 @@ extension KeelStore {
         if let symbolFilter {
             portfolioState.orderSymbolFilter = symbolFilter
         }
+        bellPreviewContext = nil
         settlePreviewSelection()
         notifyT16StateChanged()
     }

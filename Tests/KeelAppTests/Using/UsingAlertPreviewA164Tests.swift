@@ -87,7 +87,7 @@ struct UsingAlertPreviewA164Tests {
         )
     }
 
-    @Test("A164-1: Real click on an alert row in Bell > Alerts, Space kept by bell, close bell, Space shows alert preview")
+    @Test("A164-1: Real click on an alert row in Bell > Alerts, Space closes bell and shows alert preview (updated for A170)")
     func clickAlertInBellAlertsThenSpace() async throws {
         try await AppUser.opensKeel { user in
             // Open Bell popover and switch to Alerts tab
@@ -103,17 +103,12 @@ struct UsingAlertPreviewA164Tests {
             try await user.click(.view(firstRow))
             #expect(await user.waits { user.store.selection == .alert(id: expectedRuleId) })
 
-            // Bell keeps Space while open
+            // A170: Space on the chosen alert closes the bell and opens its Alert preview in one step
             await user.press(.space)
-            await user.settle()
-            #expect(!user.store.overlays.isPeekOpen)
-
-            // Close bell with Escape, then Space opens Alert preview
-            await user.press(.escape)
-            #expect(await user.waits { user.store.overlays.popover == nil })
-
-            await user.press(.space)
+            #expect(await user.nowMisses(.kind(BellPopoverBodyView.self)))
             #expect(await user.nowSees(.kind(PeekCommandBarView.self)))
+            #expect(user.store.overlays.popover == nil)
+            #expect(user.store.overlays.isPeekOpen)
 
             let peek = user.controller.peekContainerController
             #expect(peek.viewModel.titleBar.kindLabel == "Alert")

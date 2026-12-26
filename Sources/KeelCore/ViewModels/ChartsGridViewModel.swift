@@ -2103,6 +2103,7 @@ extension KeelStore {
 
     /// Lets the chosen tile follow a symbol chosen elsewhere (the sidebar, the quick search), so that only one is marked.
     public func alignChartsTileWithSelection() {
+        guard !isBellPreviewActive else { return }
         switch selection {
         case .symbol(let symbol), .index(let symbol):
             if chartsGridState.selectedTileSymbol != symbol {

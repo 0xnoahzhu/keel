@@ -182,6 +182,7 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     let alertsScroll: AlertsScrollColumn
     private var menuTargetId: String?
     private var selectedId: String?
+    private var selectedAlertTabRow: BellPopoverRow?
 
     init(coordinator: AlertsCoordinator, theme: KeelTheme) {
         self.coordinator = coordinator
@@ -215,7 +216,9 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         tabs.onSelectTab = { [weak self] id in
             guard let self, let tab = NotificationPopoverTab(rawValue: id) else { return }
             self.model.chooseTab(tab)
-            self.reclaimKeys()
+            if self.window?.firstResponder !== self.tabs {
+                self.reclaimKeys()
+            }
         }
         settingsButton.onAction = { [weak self] in self?.model.openSettings() }
         seeAllButton.onAction = { [weak self] in self?.run { await $0.notifications.seeAll() } }
@@ -346,6 +349,14 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
             selectedId = model.selectedId
             list.layoutSubtreeIfNeeded()
             list.revealSelection()
+        }
+        let currentAlertRow = model.tab == .alerts ? model.chosenVisibleBellRow() : nil
+        if selectedAlertTabRow != currentAlertRow {
+            selectedAlertTabRow = currentAlertRow
+            if currentAlertRow != nil {
+                alertsTab.layoutSubtreeIfNeeded()
+                alertsTab.revealSelection()
+            }
         }
     }
 }

@@ -425,7 +425,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             modifiers: mods,
             isEditingText: editingText,
             isCapsLockOn: flags.contains(.capsLock),
-            isTimelineFocused: isReplayTimelineFocused(in: window)
+            isTimelineFocused: isReplayTimelineFocused(in: window),
+            isRepeat: event.type == .keyDown && event.isARepeat
         )
     }
 

@@ -158,7 +158,8 @@ struct UsingKeysTests {
             await user.press(.space)
             try await user.click(.named("Notifications, "))
             #expect(await user.nowSees(.kind(BellPopoverBodyView.self)))
-            for key in [Key.down, "b", .space] { await user.press(key) }
+            // Space before a bell row is chosen stays in the bell (A170); Down and B stay in the bell too.
+            for key in [Key.space, .down, "b"] { await user.press(key) }
             #expect(user.store.selection != .position(id: "MSFT"))
             #expect(user.draft == nil)
             #expect(user.sees(.kind(BellPopoverBodyView.self)))

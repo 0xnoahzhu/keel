@@ -391,8 +391,16 @@ public final class KeelStore {
 
     public private(set) var navigation: NavigationState = NavigationState(page: .portfolio)
     public private(set) var selection: WorkspaceSelection? {
-        didSet { selectionPlace = placeInFront }
+        didSet {
+            selectionPlace = placeInFront
+            if !isKeepingBellPreview {
+                bellPreviewContext = nil
+                notificationsSelectedRiskId = nil
+            }
+        }
     }
+    /// True only while `applyBellPreviewSelection` updates `selection` without leaving the bell's preview list (`A170`).
+    private var isKeepingBellPreview = false
     /// Where the selection was made (`PeekSelection.swift`).
     private(set) var selectionPlace: SelectionPlace?
     public private(set) var multiSelectedPositionIds: [String] = []
@@ -555,6 +563,10 @@ public final class KeelStore {
     public internal(set) var notificationsCategory: NotificationPageCategory = .needsAction
     /// The symbol filter active in the Alerts tab (`nil` = all alerts), kept in the store so Peek arrows follow the list (`A164`).
     public internal(set) var notificationsAlertSymbol: String?
+    /// Selected risk row under From Your Positions in the bell's Alerts tab (`A170`).
+    public internal(set) var notificationsSelectedRiskId: String?
+    /// Active bell preview list and row (`A170`).
+    public internal(set) var bellPreviewContext: BellPreviewContext?
     public private(set) var notificationBadge: NotificationBadgeSummary = NotificationBadgeSummary(
         unreadCount: 0,
         needsActionCount: 0,
@@ -1905,7 +1917,9 @@ public final class KeelStore {
             && overlays.popover == nil
             && overlays.sheet == nil
             && overlays.auxiliaryWindow == nil {
-            toggleQuickLook()
+            if !event.isRepeat {
+                toggleQuickLook()
+            }
             return .handledByPeek
         }
 
@@ -2013,6 +2027,7 @@ public final class KeelStore {
         }
         navigation.forwardStack.removeAll()
         navigation.page = page
+        bellPreviewContext = nil
         settlePreviewSelection()
         await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(page) }
         bumpVersion()
@@ -2073,6 +2088,7 @@ public final class KeelStore {
         navigation.page = previous.page
         navigation.activeSymbol = previous.activeSymbol
         navigation.tradeSubView = previous.tradeSubView
+        bellPreviewContext = nil
         settlePreviewSelection()
         await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(previous.page) }
         bumpVersion()
@@ -2092,6 +2108,7 @@ public final class KeelStore {
         navigation.page = next.page
         navigation.activeSymbol = next.activeSymbol
         navigation.tradeSubView = next.tradeSubView
+        bellPreviewContext = nil
         settlePreviewSelection()
         await act.attempt("record visited page") { try await settingsStore.recordVisitedPage(next.page) }
         bumpVersion()
@@ -2113,6 +2130,7 @@ public final class KeelStore {
         }
         // The button of an open popover, Columns for one, may be gone with the view it stands in (A111).
         if overlays.popover != nil { closePopover() }
+        bellPreviewContext = nil
         settlePreviewSelection()
         scheduleWorkspaceLayoutSave()
         bumpVersion()
@@ -2138,6 +2156,32 @@ public final class KeelStore {
 
     /// The selection is a row of the place in front, wherever it was made.
     func rememberSelectionPlace() { selectionPlace = placeInFront }
+
+    /// Updates `selection` while keeping the active bell preview context (`A170`).
+    func applyBellPreviewSelection(
+        _ newSelection: WorkspaceSelection,
+        context: BellPreviewContext,
+        selectedRiskId: String?,
+        clearMulti: Bool
+    ) {
+        isKeepingBellPreview = true
+        defer { isKeepingBellPreview = false }
+        bellPreviewContext = context
+        notificationsSelectedRiskId = selectedRiskId
+        if clearMulti {
+            multiSelectedPositionIds.removeAll()
+        }
+        selection = newSelection
+    }
+
+    /// Atomically closes the open popover and opens Peek in one state update (`A170`).
+    func closePopoverAndOpenPeek(isFloating: Bool) {
+        overlays.popover = nil
+        overlays.isPeekOpen = true
+        overlays.isPeekFloating = isFloating
+        overlays.isPeekMoreMenuOpen = false
+        bumpVersion()
+    }
 
     public func toggleQuickLook() {
         let act = LoggedAct(log, "toggle-quick-look"); defer { act.end() }

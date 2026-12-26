@@ -320,19 +320,32 @@ public struct KeyInputEvent: Sendable, Hashable, Codable {
     public let isEditingText: Bool
     public let isCapsLockOn: Bool
     public let isTimelineFocused: Bool
+    public let isRepeat: Bool
 
     public init(
         key: ShortcutKey,
         modifiers: KeyModifiers = [],
         isEditingText: Bool = false,
         isCapsLockOn: Bool = false,
-        isTimelineFocused: Bool = false
+        isTimelineFocused: Bool = false,
+        isRepeat: Bool = false
     ) {
         self.key = key
         self.modifiers = modifiers
         self.isEditingText = isEditingText
         self.isCapsLockOn = isCapsLockOn
         self.isTimelineFocused = isTimelineFocused
+        self.isRepeat = isRepeat
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        key = try container.decode(ShortcutKey.self, forKey: .key)
+        modifiers = try container.decode(KeyModifiers.self, forKey: .modifiers)
+        isEditingText = try container.decode(Bool.self, forKey: .isEditingText)
+        isCapsLockOn = try container.decode(Bool.self, forKey: .isCapsLockOn)
+        isTimelineFocused = try container.decode(Bool.self, forKey: .isTimelineFocused)
+        isRepeat = try container.decodeIfPresent(Bool.self, forKey: .isRepeat) ?? false
     }
 }
 

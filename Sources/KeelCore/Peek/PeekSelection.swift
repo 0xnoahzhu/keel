@@ -32,6 +32,7 @@ extension KeelStore {
     }
 
     private func countsInFront(_ selection: WorkspaceSelection) -> Bool {
+        if isBellPreviewActive && selection == bellPreviewContext?.selection { return true }
         let isMadeHere = selectionPlace == placeInFront
         switch navigation.page {
         case .notifications:
@@ -141,6 +142,7 @@ extension KeelStore {
 
     /// A row that a filter, a range or the other view hides. What became of a selected order or position is no row of its tab.
     private func isHiddenRow(_ selection: WorkspaceSelection) -> Bool {
+        if isBellPreviewActive && selection == bellPreviewContext?.selection { return false }
         switch selection {
         case .position, .order, .fill, .cancelledOrder, .tradeDay, .trade:
             return !isRowInFront(selection) && followedSelection != selection && departedSelection?.selection != selection

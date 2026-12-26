@@ -97,7 +97,8 @@ extension KeelStore {
     /// On an earlier day the lists of the account are one sentence, and there is nothing to preview; the same goes for a day
     /// without notifications, and for a history without trades.
     public var isPreviewPossible: Bool {
-        switch navigation.page {
+        if isBellPreviewActive { return true }
+        return switch navigation.page {
         case .portfolio: isPortfolioKnown && !isAccountUnknownWithoutConnection
         case .history: !tradeHistory.rowSelections(localizer: localizer).isEmpty
         case .notifications: previewSelection != nil
