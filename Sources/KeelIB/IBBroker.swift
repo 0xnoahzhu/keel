@@ -229,6 +229,10 @@ public actor IBBroker: KeelBroker {
     /// The lines that got a target, by its key. Some of them may have lost it since: `quoteIds(of:)` looks.
     var quoteIdsByTarget: [String: Set<String>] = [:]
     var depthLines: [String: DepthLine] = [:]
+    /// Highest retired depth request number of recently closed contracts on this connection (`A183`).
+    var retiredDepthReqIds: [String: Int32] = [:]
+    /// Optional test hook invoked in `renewBooks()` right after `resetBook()` and before `client.renewMarketDepth(target:)` (`A183`).
+    var onBeforeDepthRenew: (@Sendable (String) async -> Void)?
     var tapeLines: [String: TapeLine] = [:]
     /// The time of the newest print the app has of a contract, also after its tape was closed (`A116`).
     var newestPrints: [String: Int64] = [:]
@@ -307,6 +311,7 @@ public actor IBBroker: KeelBroker {
         reconnector?.cancel()
         poller?.cancel()
         for flush in flushes.values { flush.cancel() }
+        for line in depthLines.values { line.gapRenewalTask?.cancel() }
     }
 
     // MARK: - Connection
@@ -446,6 +451,7 @@ public actor IBBroker: KeelBroker {
         delayedTypeTask = nil
         loseOrderAnswers()
         abandonWaits()
+        forgetDepthConnectionRequests()
         await client.disconnect()
         farms = farms.map { BrokerDataFarmStatus(name: $0.name, connectivity: .broken, statusCode: $0.statusCode, detail: $0.detail) }
         hub.publish([.connectionChanged(.disconnected), .gatewayInfoUpdated(makeGatewayInfo())])
@@ -904,7 +910,7 @@ public actor IBBroker: KeelBroker {
         case .quoteSnapshotUpdated(let target, _, let snapshot): quoteChanged(target, snapshot)
         case .mark(let id): arrive(.mark(id))
         case .sessionStateChanged(let state): await stateChanged(state)
-        case .lineChanged(let owner, let hasLine): lineChanged(owner, hasLine: hasLine)
+        case .lineChanged(let owner, let hasLine, let reqId): lineChanged(owner, hasLine: hasLine, reqId: reqId)
         case .lineRefused(let owner, let error): lineRefused(owner, error)
         case .connectivityLost(_, let lostAt, _):
             upstreamLosses += 1
@@ -940,10 +946,10 @@ public actor IBBroker: KeelBroker {
             budget = next
             if isLoaded { hub.publish(.dataBudgetUpdated(next)) }
         case .classifiedError(let error): handle(error)
-        case .depthUnsubscribedExchangesNoted(_, let target, let exchanges, let message):
+        case .depthUnsubscribedExchangesNoted(let reqId, let target, let exchanges, let message):
             if let target {
                 let top = IBErrorClassifier.parseTopOfBookExchanges(from: message)
-                noteMissingDepth(target, exchanges: exchanges, topOnly: top.count)
+                noteMissingDepth(target, reqId: reqId, exchanges: exchanges, topOnly: top.count)
                 noteDepth(there: IBErrorClassifier.parseDepthThere(from: message), top: top, missing: exchanges)
             }
         case .messageSkipped(let count, _):
@@ -961,6 +967,7 @@ public actor IBBroker: KeelBroker {
         case .connecting:
             beginLists()
             outage?.hadPositions = false
+            forgetDepthConnectionRequests()
         case .connected(let snapshot):
             // Back after an outage of IB's servers: the client asks for the positions anew when the Gateway forgot them.
             if !wasHealthy { beginLists() }

@@ -464,7 +464,7 @@ public enum IBClientEvent: Sendable, Equatable {
     case quoteLineShed(IBShedQuoteRecord)
     /// A quote, a book, a tape or a running series has got a line, also when it got another one, or it has lost its line and waits.
     /// What came over the line before counts no more.
-    case lineChanged(IBLineOwner, hasLine: Bool)
+    case lineChanged(IBLineOwner, hasLine: Bool, reqId: Int32? = nil)
     /// The Gateway does not give this book or this tape, and nobody asks for it again.
     case lineRefused(IBLineOwner, IBClassifiedError)
     case quoteSnapshotUpdated(target: IBSubscriptionTarget, reqId: Int32, quote: IBLiveQuoteSnapshot)
@@ -1629,7 +1629,7 @@ public actor IBClient {
         for (owner, number) in numbers {
             if let known = before[owner], known == number { continue }
             if number != nil, case .quote(let target) = owner { quoteSnapshotsByTargetKey[target.key] = nil }
-            emit(.lineChanged(owner, hasLine: number != nil))
+            emit(.lineChanged(owner, hasLine: number != nil, reqId: number))
         }
         startedDepthLines.formIntersection(marketDataBudget.activeDepthLines.map(\.reqId))
     }

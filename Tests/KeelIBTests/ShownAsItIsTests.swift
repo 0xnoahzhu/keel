@@ -237,14 +237,29 @@ struct ShownAsItIsTests {
         await rig.end()
     }
 
-    @Test("IN-7: a change of a row that is not there is no row")
-    func changeWithoutRow() {
+    @Test("IN-7: a change of a row that is not there leaves the same request empty")
+    func changeWithoutRowSameRequest() {
         var line: IBBroker.DepthLine? = IBBroker.DepthLine(contract: Self.apple, rows: 10)
-        IBBroker.apply(IBMarketDepthRow(position: 7, operation: 1, side: 1, price: 100, size: 200), to: &line)
+        IBBroker.apply(IBMarketDepthRow(position: 7, operation: 1, side: 1, price: 100, size: 200), reqId: 1, to: &line)
         #expect(line?.bids.isEmpty == true)
-        IBBroker.apply(IBMarketDepthRow(position: 0, operation: 0, side: 1, price: 100, size: 200), to: &line)
-        IBBroker.apply(IBMarketDepthRow(position: 0, operation: 1, side: 1, price: 101, size: 300), to: &line)
+        #expect(line?.lostBeginning == true)
+        IBBroker.apply(IBMarketDepthRow(position: 0, operation: 0, side: 1, price: 100, size: 200), reqId: 1, to: &line)
+        IBBroker.apply(IBMarketDepthRow(position: 0, operation: 1, side: 1, price: 101, size: 300), reqId: 1, to: &line)
+        #expect(line?.bids.isEmpty == true)
+    }
+
+    @Test("IN-7: a newer request begins the book anew after an earlier request missed its beginning")
+    func changeWithoutRowNewerRequest() {
+        var line: IBBroker.DepthLine? = IBBroker.DepthLine(contract: Self.apple, rows: 10)
+        IBBroker.apply(IBMarketDepthRow(position: 7, operation: 1, side: 1, price: 100, size: 200), reqId: 1, to: &line)
+        #expect(line?.bids.isEmpty == true)
+        #expect(line?.lostBeginning == true)
+        IBBroker.apply(IBMarketDepthRow(position: 0, operation: 0, side: 1, price: 100, size: 200), reqId: 2, to: &line)
+        IBBroker.apply(IBMarketDepthRow(position: 0, operation: 1, side: 1, price: 101, size: 300), reqId: 2, to: &line)
+        // A late row from the older request changes nothing.
+        IBBroker.apply(IBMarketDepthRow(position: 7, operation: 1, side: 1, price: 99, size: 50), reqId: 1, to: &line)
         #expect(line?.bids.map(\.price) == [101])
+        #expect(line?.lostBeginning == false)
     }
 
     // MARK: - Options

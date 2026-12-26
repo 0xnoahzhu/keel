@@ -78,17 +78,40 @@ extension IBBroker {
         let rows: Int
         var isHeld = false
         var hasLine = true
+        /// The request number this book is built from (`A183`), or `nil` before a request has begun on this connection.
+        var reqId: Int32?
+        /// Highest retired request number on this connection; rows with `reqId <= retiredReqId` are passed over (`A183`).
+        var retiredReqId: Int32?
         var bids: [DepthLevel] = []
         var asks: [DepthLevel] = []
         /// Per side, whether an insert at 0 has been seen since the last subscribe, renew, or reset (`A177`).
         var bidsBegun = false
         var asksBegun = false
-        /// Set when an incoming delta proves the initial book was missed or has a true gap; cleared on reset/resubscribe (`A177`).
+        /// Set when an incoming delta proves the initial book was missed or has a true gap; cleared on reset/resubscribe or newer request (`A177`, `A183`).
         var lostBeginning = false
         var hasPublishedRows = false
+        /// When a true gap last triggered `renewMarketDepth` for this line (`A183`).
+        var lastGapRenewalAt: Date?
+        /// Deferred renewal task when a second gap occurs within one minute (`A183`).
+        var gapRenewalTask: Task<Void, Never>?
         var limitation: OrderBookLimitation?
         var note: String?
         var readers = 1
+
+        var highestKnownReqId: Int32? {
+            switch (reqId, retiredReqId) {
+            case (let current?, let retired?): max(current, retired)
+            case (let current?, nil): current
+            case (nil, let retired?): retired
+            case (nil, nil): nil
+            }
+        }
+
+        func isOlderRequest(_ incoming: Int32) -> Bool {
+            if let retired = retiredReqId, incoming <= retired { return true }
+            if let current = reqId, incoming < current { return true }
+            return false
+        }
 
         mutating func resetBook() {
             bids = []
@@ -97,6 +120,33 @@ extension IBBroker {
             asksBegun = false
             lostBeginning = false
             hasPublishedRows = false
+        }
+
+        mutating func retireCurrentRequest() {
+            if let reqId { retire(reqId: reqId) }
+        }
+
+        mutating func retire(reqId number: Int32) {
+            retiredReqId = retiredReqId.map { max($0, number) } ?? number
+            if let current = reqId, current <= number { reqId = nil }
+        }
+
+        mutating func noteSubscribed(reqId number: Int32) {
+            if let retired = retiredReqId, number <= retired { return }
+            if let current = reqId, number <= current { return }
+            reqId = number
+        }
+
+        mutating func cancelGapRenewal() {
+            gapRenewalTask?.cancel()
+            gapRenewalTask = nil
+        }
+
+        mutating func forgetConnectionRequests() {
+            reqId = nil
+            retiredReqId = nil
+            lastGapRenewalAt = nil
+            cancelGapRenewal()
         }
     }
 
@@ -484,7 +534,7 @@ extension IBBroker {
 
     // MARK: - Lines that come and go
 
-    func lineChanged(_ owner: IBLineOwner, hasLine: Bool) {
+    func lineChanged(_ owner: IBLineOwner, hasLine: Bool, reqId: Int32? = nil) {
         switch owner {
         case .quote(let target):
             for id in quoteIds(of: target) {
@@ -505,9 +555,22 @@ extension IBBroker {
             if !hasLine { tellNoLine(101, "No market data line is left for \(target.symbol).") }
         case .depth(let target):
             guard let (id, line) = depthLines.first(where: { $0.value.target?.key == target.key }) else { return }
-            depthLines[id]?.resetBook()
+            if hasLine, let reqId {
+                if line.isOlderRequest(reqId) { return }
+                if line.reqId != reqId {
+                    depthLines[id]?.retireCurrentRequest()
+                    depthLines[id]?.resetBook()
+                    depthLines[id]?.cancelGapRenewal()
+                    depthLines[id]?.reqId = reqId
+                    hub.forgetMarketLine(.book, contractId: id)
+                }
+            } else {
+                depthLines[id]?.retireCurrentRequest()
+                depthLines[id]?.resetBook()
+                depthLines[id]?.cancelGapRenewal()
+                hub.forgetMarketLine(.book, contractId: id)
+            }
             depthLines[id]?.hasLine = hasLine
-            hub.forgetMarketLine(.book, contractId: id)
             guard line.hasLine != hasLine else { return }
             depthLines[id]?.note = hasLine ? nil : "IBKR allows \(budget.depthLinesLimit) order books at a time."
             hub.publish(.marketLineChanged(contractId: id, line: .book, hasLine: hasLine))
@@ -535,7 +598,9 @@ extension IBBroker {
             guard let id = depthLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
             depthLines[id]?.isHeld = false
             depthLines[id]?.target = nil
+            depthLines[id]?.retireCurrentRequest()
             depthLines[id]?.resetBook()
+            depthLines[id]?.cancelGapRenewal()
             depthLines[id]?.note = error.message
             publishBook(id)
             noteRefusedBook(error)
@@ -788,13 +853,42 @@ extension IBBroker {
 
     // MARK: - Order book
 
+    /// Minimum interval between automatic gap-triggered book renewals for a single line (`A183`).
+    static let bookGapRenewalSeconds: TimeInterval = 60
+    private static let retiredDepthReqIdCap = 64
+
+    func setBeforeDepthRenew(_ hook: (@Sendable (String) async -> Void)?) {
+        onBeforeDepthRenew = hook
+    }
+
+    func hasPendingDepthGapRenewal(for contractId: String) -> Bool {
+        depthLines[contractId]?.gapRenewalTask != nil
+    }
+
+    func forgetDepthConnectionRequests() {
+        retiredDepthReqIds.removeAll()
+        for id in depthLines.keys {
+            depthLines[id]?.forgetConnectionRequests()
+        }
+    }
+
+    private func rememberRetiredDepthReqId(_ reqId: Int32, for id: String) {
+        retiredDepthReqIds[id] = retiredDepthReqIds[id].map { max($0, reqId) } ?? reqId
+        if retiredDepthReqIds.count > Self.retiredDepthReqIdCap,
+           let oldest = retiredDepthReqIds.min(by: { $0.value < $1.value })?.key {
+            retiredDepthReqIds.removeValue(forKey: oldest)
+        }
+    }
+
     public func subscribeDepth(_ contract: Contract, rows: Int) async {
         let id = contract.id
         if depthLines[id] != nil {
             depthLines[id]?.readers += 1
             if depthLines[id]?.lostBeginning != true { publishBook(id) }
         } else {
-            depthLines[id] = DepthLine(contract: contract, rows: max(1, rows))
+            depthLines[id] = DepthLine(
+                contract: contract, rows: max(1, rows), retiredReqId: retiredDepthReqIds.removeValue(forKey: id)
+            )
             if contract.kind == .index {
                 depthLines[id]?.limitation = .indexHasNoOrderBook
                 depthLines[id]?.note = OrderBookLimitation.indexHasNoOrderBook.note
@@ -813,6 +907,8 @@ extension IBBroker {
     private func stepBook(_ id: String) async {
         guard let line = depthLines[id] else { return }
         guard line.readers > 0 else {
+            if let retired = line.highestKnownReqId { rememberRetiredDepthReqId(retired, for: id) }
+            depthLines[id]?.cancelGapRenewal()
             depthLines[id] = nil
             hub.forgetMarketLine(.book, contractId: id)
             if line.isHeld, let target = line.target { try? await client.unsubscribeMarketDepth(target: target) }
@@ -825,7 +921,16 @@ extension IBBroker {
         depthLines[id]?.note = nil
         depthLines[id]?.resetBook()
         depthLines[id]?.isHeld = true
-        if (try? await client.subscribeMarketDepth(target: target, numRows: Int32(clamping: line.rows))) == nil {
+        do {
+            let entry = try await client.subscribeMarketDepth(target: target, numRows: Int32(clamping: line.rows))
+            if let reqId = entry?.reqId {
+                if connection.isConnected {
+                    depthLines[id]?.noteSubscribed(reqId: reqId)
+                } else {
+                    depthLines[id]?.retire(reqId: reqId)
+                }
+            }
+        } catch {
             depthLines[id]?.isHeld = false
             depthLines[id]?.target = nil
         }
@@ -836,7 +941,7 @@ extension IBBroker {
         switch event {
         case .marketDepth(let row):
             let hadRows = depthLines[id]?.hasPublishedRows == true
-            switch Self.apply(row.row, to: &depthLines[id]) {
+            switch Self.apply(row.row, reqId: row.reqId, to: &depthLines[id]) {
             case .ignored:
                 return
             case .lostBeginning(let side, let place, let count):
@@ -855,8 +960,10 @@ extension IBBroker {
                         symbol: line.contract.symbol, bids: [], asks: [], isFullDepthSubscribed: false, limitation: nil, note: nil
                     )))
                 }
+                scheduleGapRenewal(id, brokenReqId: row.reqId)
                 return
             case .updated:
+                depthLines[id]?.cancelGapRenewal()
                 if let venue = row.row.marketMaker { noteDepth(from: venue) }
                 let hasRows = !(depthLines[id]?.bids.isEmpty == true && depthLines[id]?.asks.isEmpty == true)
                 depthLines[id]?.hasPublishedRows = hasRows
@@ -865,7 +972,10 @@ extension IBBroker {
             let error = IBErrorClassifier.classify(message)
             // 316 and 317: the book is stopped or starts anew, and what is in it counts no more.
             if error.code == 316 || error.code == 317 {
+                if let line = depthLines[id], line.isOlderRequest(message.id) { return }
+                if error.code == 316 { depthLines[id]?.retire(reqId: message.id) }
                 depthLines[id]?.resetBook()
+                depthLines[id]?.cancelGapRenewal()
                 hub.forgetMarketLine(.book, contractId: id)
                 if let line = depthLines[id] {
                     hub.publish(.depthUpdated(contractId: id, book: OrderBookSnapshot(
@@ -883,17 +993,75 @@ extension IBBroker {
         publishBook(id)
     }
 
-    /// Applies one incremental depth delta per side (`A177`).
+    private func scheduleGapRenewal(_ id: String, brokenReqId: Int32) {
+        guard let line = depthLines[id],
+              line.lostBeginning,
+              line.reqId == brokenReqId,
+              line.isHeld, line.hasLine, line.target != nil,
+              connection.isConnected else { return }
+        let now = clock.now
+        let wait: TimeInterval
+        if let last = line.lastGapRenewalAt {
+            wait = min(Self.bookGapRenewalSeconds, Self.bookGapRenewalSeconds - now.timeIntervalSince(last))
+        } else {
+            wait = 0
+        }
+        if wait <= 0 {
+            depthLines[id]?.cancelGapRenewal()
+            depthLines[id]?.lastGapRenewalAt = now
+            Task { [weak self] in await self?.performGapRenewal(id, expectedReqId: brokenReqId) }
+        } else if line.gapRenewalTask == nil {
+            let clock = self.clock
+            depthLines[id]?.gapRenewalTask = Task { [weak self] in
+                guard (try? await clock.sleep(seconds: wait)) != nil else { return }
+                await self?.fireDeferredGapRenewal(id, expectedReqId: brokenReqId)
+            }
+        }
+    }
+
+    private func fireDeferredGapRenewal(_ id: String, expectedReqId: Int32) async {
+        depthLines[id]?.gapRenewalTask = nil
+        await performGapRenewal(id, expectedReqId: expectedReqId)
+    }
+
+    private func performGapRenewal(_ id: String, expectedReqId: Int32) async {
+        guard let line = depthLines[id],
+              line.lostBeginning,
+              line.reqId == expectedReqId,
+              line.isHeld, line.hasLine,
+              let target = line.target,
+              connection.isConnected else { return }
+        depthLines[id]?.lastGapRenewalAt = clock.now
+        log.write(.line, "book-gap-renew", [
+            "symbol": line.contract.symbol,
+            "request": Int(expectedReqId)
+        ])
+        try? await client.renewMarketDepth(target: target)
+    }
+
+    /// Applies one incremental depth delta per side, scoped to `reqId` (`A177`, `A183`).
     ///
-    /// - Negative places, places at/above `rows` on a begun side, and deletes at `count` on a begun side are passed over.
-    /// - Updates, deletes, or inserts above `0` on a side that has not begun, or any place `> count` below `rows` on a begun side,
-    ///   prove rows are missing: clears the book and returns `.lostBeginning` once until reset or resubscribed.
+    /// - Rows from an older or retired request are passed over without modifying the book, publishing, or logging.
+    /// - The first valid row of a newer request starts the book anew by itself, even if the previous request had `lostBeginning`.
+    /// - Within one request: negative places, places at/above `rows` on a begun side, and deletes at `count` on a begun side are passed over;
+    ///   updates, deletes, or inserts above `0` on a side that has not begun, or any place `> count` below `rows` on a begun side,
+    ///   prove rows are missing: clears the book and returns `.lostBeginning` once until reset, resubscribed, or superseded by a newer request.
     @discardableResult
-    static func apply(_ row: IBMarketDepthRow, to line: inout DepthLine?) -> DepthApplyOutcome {
-        guard var changed = line, let operation = row.operationKind, let side = row.sideKind else { return .ignored }
-        guard !changed.lostBeginning else { return .ignored }
+    static func apply(_ row: IBMarketDepthRow, reqId: Int32 = 0, to line: inout DepthLine?) -> DepthApplyOutcome {
+        guard var changed = line else { return .ignored }
+        if changed.isOlderRequest(reqId) { return .ignored }
+        guard let operation = row.operationKind, let side = row.sideKind else { return .ignored }
         let place = Int(row.position)
         guard place >= 0 else { return .ignored }
+
+        if let current = changed.reqId, reqId > current {
+            changed.resetBook()
+            changed.reqId = reqId
+        } else if changed.reqId == nil {
+            changed.reqId = reqId
+        }
+
+        guard !changed.lostBeginning else { return .ignored }
         let begun = side == .bid ? changed.bidsBegun : changed.asksBegun
         var levels = side == .bid ? changed.bids : changed.asks
         let count = levels.count
@@ -942,8 +1110,9 @@ extension IBBroker {
     }
 
     /// IB names the exchanges whose depth the account does not get, and those that give no more than their best price (`2152`).
-    func noteMissingDepth(_ target: IBSubscriptionTarget, exchanges: [String], topOnly: Int) {
+    func noteMissingDepth(_ target: IBSubscriptionTarget, reqId: Int32? = nil, exchanges: [String], topOnly: Int) {
         guard let id = depthLines.first(where: { $0.value.target?.key == target.key })?.key else { return }
+        if let reqId, let line = depthLines[id], line.isOlderRequest(reqId) { return }
         let missing = exchanges.isEmpty ? nil : "Without the depth of \(exchanges.joined(separator: ", "))."
         let top = topOnly == 0 ? nil : "Best bid and ask only: \(topOnly) more."
         let words = [missing, top].compactMap(\.self)
@@ -1074,8 +1243,10 @@ extension IBBroker {
                 depthLines[id]?.target = nil
                 depthLines[id]?.isHeld = false
                 depthLines[id]?.hasLine = true
+                depthLines[id]?.forgetConnectionRequests()
                 depthLines[id]?.resetBook()
             }
+            retiredDepthReqIds.removeAll()
             for id in tapeLines.keys {
                 tapeLines[id]?.target = nil
                 tapeLines[id]?.isHeld = false
@@ -1103,8 +1274,11 @@ extension IBBroker {
     func renewBooks() async {
         for (id, line) in depthLines where line.isHeld && line.hasLine {
             guard let target = line.target else { continue }
+            depthLines[id]?.retireCurrentRequest()
             depthLines[id]?.resetBook()
+            depthLines[id]?.cancelGapRenewal()
             hub.forgetMarketLine(.book, contractId: id)
+            if let hook = onBeforeDepthRenew { await hook(id) }
             try? await client.renewMarketDepth(target: target)
         }
     }
@@ -1130,7 +1304,9 @@ extension IBBroker {
     /// A lost line leaves an order book that nothing keeps up to date.
     func clearBooks() {
         for id in depthLines.keys {
+            depthLines[id]?.retireCurrentRequest()
             depthLines[id]?.resetBook()
+            depthLines[id]?.cancelGapRenewal()
             hub.forgetMarketLine(.book, contractId: id)
         }
     }

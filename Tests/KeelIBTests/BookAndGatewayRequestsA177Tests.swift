@@ -114,11 +114,17 @@ struct BookAndGatewayRequestsA177Tests {
         #expect(detailVM.book.spreadText == nil)
         #expect(detailVM.book.unavailableMessage == store.localizer.string("detail.book.loading"))
 
-        // Now IBKR resets the book (317) and sends a clean whole beginning (positions 0..1 on each side).
-        await rig.gateway.notify(317, "Market depth data has been RESET. Please empty deep book contents before applying any new entries.", id: reqId)
+        // A183: a true gap triggers a renewal to a new reqId. Wait for that renewal and verify IBKR resetting (317)
+        // and sending a clean whole beginning on the active reqId restores the book.
+        try await rig.until("gap triggered renewal") { await rig.gateway.requests(named: "MarketDepthRequest").count == 2 }
+        let activeReqId = try #require(await rig.gateway.requests(named: "MarketDepthRequest").last?.integer("reqId"))
+        #expect(activeReqId > reqId)
+
+        // Now IBKR resets the active book (317) and sends a clean whole beginning (positions 0..1 on each side).
+        await rig.gateway.notify(317, "Market depth data has been RESET. Please empty deep book contents before applying any new entries.", id: activeReqId)
         for (pos, price) in [(0, 221.20), (1, 221.19)] {
             await rig.gateway.say(WireMessage("MarketDepthL2", [
-                "reqId": reqId,
+                "reqId": activeReqId,
                 "marketDepthData": WireMessage("MarketDepthData", [
                     "position": pos, "operation": 0, "side": 1,
                     "price": price, "size": Decimal(300), "marketMaker": "NASDAQ", "isSmartDepth": true
@@ -127,7 +133,7 @@ struct BookAndGatewayRequestsA177Tests {
         }
         for (pos, price) in [(0, 221.30), (1, 221.31)] {
             await rig.gateway.say(WireMessage("MarketDepthL2", [
-                "reqId": reqId,
+                "reqId": activeReqId,
                 "marketDepthData": WireMessage("MarketDepthData", [
                     "position": pos, "operation": 0, "side": 0,
                     "price": price, "size": Decimal(400), "marketMaker": "ARCA", "isSmartDepth": true
@@ -274,7 +280,7 @@ struct BookAndGatewayRequestsA177Tests {
         await Self.sendDepth(rig, reqId: reqId, pos: 0, op: 0, side: 1, price: 221.21)
         await Self.sendDepth(rig, reqId: reqId, pos: 2, op: 2, side: 1, price: 0, size: 0, venue: "")
         await Self.sendDepth(rig, reqId: reqId, pos: 4, op: 1, side: 1, price: 221.16)
-        try await Self.syncBookWire(rig, price: 221.26)
+        try await Self.syncBookWire(rig, price: 221.28)
 
         let latest = try #require(await rig.log.since(0).compactMap { ev -> OrderBookSnapshot? in
             if case .depthUpdated(Self.apple.id, let b) = ev { b } else { nil }

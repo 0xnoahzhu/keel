@@ -208,3 +208,4 @@ A166	fix(app): let a button of a row act on letting go, and only on the row it w
 A180	fix(core): let an exercise without a price of the stock ask for a tick	logic
 A181	fix(app): keep the way back to a draft that Add Stop in the preview replaces	ui
 A177	fix(app): keep the prices that come before Keel listens	ui
+A183	fix(ib): let a late row of a former request change nothing in the book of the new one	logic
