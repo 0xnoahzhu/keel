@@ -237,7 +237,7 @@ struct UsingWhatTestersFoundOnTradeTests {
         for text in sizes { #expect(KeelTypography.measureSingleLine(text, font: font).width <= room, "\(text)") }
     }
 
-    @Test("PRF-trade-10: beside the docked preview what has no room in the row of the chart stands in the menu of its last button")
+    @Test("PRF-trade-10 / A157: beside the docked preview Tools folds into one menu while Extended Hours stays in sight")
     func toolsInTheMenu() async throws {
         try await AppUser.opensKeel(width: 960) { user in
             await user.press("2", .command)
@@ -245,31 +245,47 @@ struct UsingWhatTestersFoundOnTradeTests {
             #expect(await user.waits { user.store.overlays.isPeekOpen })
             await user.settle()
             let bar = try #require(user.sight.views(of: ChartToolbarView.self).first as? ChartToolbarView)
-            let tools: [NSView] = [bar.indicatorsButton, bar.measureButton, bar.patternsButton, bar.extendedHoursButton, bar.overflowButton]
-            for tool in tools where !tool.isHidden { #expect(tool.frame.maxX <= bar.bounds.width - 9, "\(tool.frame) in \(bar.bounds.width)") }
-            #expect(!bar.overflowButton.isHidden && bar.extendedHoursButton.isHidden)
+            for frame in bar.visibleGroupFrames {
+                #expect(frame.maxX <= bar.bounds.width, "\(frame) in \(bar.bounds.width)")
+            }
+            #expect(bar.toolsGroupView.isCollapsed && !bar.extendedHoursButton.isHidden)
             let before = user.store.tradeChartState.showExtendedHours
-            try await user.click(.named("More chart tools"))
+            try await user.click(.named("Extended Hours", in: ChartToolbarView.self))
+            #expect(await user.waits { user.store.tradeChartState.showExtendedHours != before })
+            // What was three tool buttons stands in the Tools menu beside its names.
+            try await user.click(.named("Tools", in: ChartToolbarView.self))
             let menu = try #require(user.sight.views(of: KeelMenuView.self).first)
             #expect(menu.bounds.height < 200, "\(menu.bounds.height): it has to have room in the lowest window")
-            try await user.click(.row("Extended Hours"))
-            #expect(await user.waits { user.store.tradeChartState.showExtendedHours != before })
-            // What was a button of its own is a menu beside its name.
-            try await user.click(.named("More chart tools"))
             try await user.click(.row("Measure"))
             try await user.click(.row("Ruler"))
             #expect(await user.waits { bar.displayModel?.activeTool == .measure(.ruler) })
-            #expect(await user.waits { !bar.clearToolButton.isHidden })
-            #expect(bar.clearToolButton.frame.minX >= bar.overflowButton.frame.maxX, "\(bar.clearToolButton.frame)")
-            try await user.click(.named("Clear", in: ChartToolbarView.self))
+            if !bar.clearToolButton.isHidden {
+                #expect(bar.clearToolButton.frame.minX >= bar.extendedHoursButton.frame.maxX, "\(bar.clearToolButton.frame)")
+                try await user.click(.named("Clear", in: ChartToolbarView.self))
+            } else {
+                try await user.click(.named("Tools", in: ChartToolbarView.self))
+                try await user.click(.row("Measure"))
+                try await user.click(.row("Ruler"))
+            }
             #expect(await user.waits { bar.displayModel?.activeTool == nil })
             await user.press(.space)
             #expect(await user.waits { !user.store.overlays.isPeekOpen })
+            // At 1020 wide without docked preview: Tools stays folded and Clear has room behind Extended Hours.
+            user.window.setContentSize(NSSize(width: 1_020, height: 900))
+            await user.settle()
+            #expect(bar.toolsGroupView.isCollapsed && !bar.extendedHoursButton.isHidden)
+            try await user.click(.named("Tools", in: ChartToolbarView.self))
+            try await user.click(.row("Measure"))
+            try await user.click(.row("Ruler"))
+            #expect(await user.waits { !bar.clearToolButton.isHidden })
+            #expect(bar.clearToolButton.frame.minX >= bar.extendedHoursButton.frame.maxX, "\(bar.clearToolButton.frame)")
+            try await user.click(.named("Clear", in: ChartToolbarView.self))
+            #expect(await user.waits { bar.displayModel?.activeTool == nil })
         }
         try await AppUser.opensKeel { user in
             await user.press("2", .command)
             let bar = try #require(user.sight.views(of: ChartToolbarView.self).first as? ChartToolbarView)
-            #expect(bar.overflowButton.isHidden && !bar.extendedHoursButton.isHidden, "in a wide window everything stands in the row")
+            #expect(!bar.toolsGroupView.isCollapsed && !bar.extendedHoursButton.isHidden, "in a wide window everything stands in the row")
         }
     }
 

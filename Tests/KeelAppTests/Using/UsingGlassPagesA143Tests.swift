@@ -301,8 +301,7 @@ struct UsingGlassPagesA143Tests {
             #expect(await user.nowMisses(.kind(WatchlistPickerPopover.self)))
 
             // Interval popover: pills & stars mount KeelGlassBody and clicking chooses interval.
-            let toolbar = user.controller.tradePageViewController.chartToolbarView
-            try await user.click(.view(toolbar.moreButton))
+            try await user.click(.named("More", in: ChartToolbarView.self))
             #expect(await user.nowSees(.kind(ChartIntervalPopover.self)))
             let intervalPopover = try #require(user.sight.views(of: ChartIntervalPopover.self).first)
             let pillBodies = glassBodies(in: intervalPopover)

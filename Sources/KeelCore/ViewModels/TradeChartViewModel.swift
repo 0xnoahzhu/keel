@@ -2,15 +2,14 @@ import Foundation
 import KeelDomain
 import KeelStorage
 
-// MARK: - Chart Interval Catalog (28 Intervals Across 5 Groups + `★` Favorites)
+// MARK: - Chart Interval Catalog (22 Intervals Across 4 Groups + `★` Favorites) & Separate Ranges (`A157`)
 
-/// Category group in the Trade chart's `More` interval pull-down (`chart.js` `IVG`).
+/// Category group in the Trade chart's `More` interval pull-down (`CHART-BAR.md` §3).
 public enum ChartIntervalGroupId: String, Sendable, Hashable, Codable, CaseIterable {
     case seconds = "Seconds"
     case minutes = "Minutes"
     case hours = "Hours"
     case daysAndLonger = "Days and Longer"
-    case ranges = "Ranges"
 
     public var title: String { rawValue }
 
@@ -20,7 +19,6 @@ public enum ChartIntervalGroupId: String, Sendable, Hashable, Codable, CaseItera
         case .minutes: return localizer.string("trade.ivGroup.minutes")
         case .hours: return localizer.string("trade.ivGroup.hours")
         case .daysAndLonger: return localizer.string("trade.ivGroup.days")
-        case .ranges: return localizer.string("trade.ivGroup.ranges")
         }
     }
 
@@ -28,7 +26,7 @@ public enum ChartIntervalGroupId: String, Sendable, Hashable, Codable, CaseItera
         switch self {
         case .seconds:
             return localizer.string("trade.ivGroup.secondsNote")
-        case .minutes, .hours, .daysAndLonger, .ranges:
+        case .minutes, .hours, .daysAndLonger:
             return nil
         }
     }
@@ -46,16 +44,37 @@ extension PatternKind {
     }
 }
 
-/// Descriptor for one of the 28 chart interval or range presets (`chart.js` `IVG`, `DATA`, `RANGE`, `COUNT`).
+/// Descriptor for one of the 22 chart candle intervals (`CHART-BAR.md` §1–3; ranges live in `ChartRangeCatalog`).
 public struct ChartIntervalSpec: Sendable, Hashable, Codable, Identifiable {
-    /// `5 minutes`, `Year to date, daily bars`.
+    /// `5 minutes`, `Day`, `Month`.
     public func localizedLongLabel(using localizer: Localizer) -> String {
         localizer.string("trade.interval.\(id)", default: longLabel)
     }
 
-    /// `5m`, `1D`, `Max`: what the chip shows. Minutes and hours are written the same way in both languages.
+    /// Short bar label (`5m`, `D`, `M` in English, or the localized short label in Chinese).
     public func localizedShortLabel(using localizer: Localizer) -> String {
         localizer.string("trade.intervalShort.\(id)", default: shortLabel)
+    }
+
+    /// What a pill inside the `More` popover shows for calendar intervals when they give way (`D Day` in English, long candle name in Chinese).
+    public func localizedMenuPillLabel(using localizer: Localizer) -> String {
+        guard !isPinnable else { return localizedShortLabel(using: localizer) }
+        if localizer.language == .simplifiedChinese {
+            return localizedLongLabel(using: localizer)
+        }
+        return "\(localizedShortLabel(using: localizer)) \(localizedLongLabel(using: localizer))"
+    }
+
+    /// Pre-A157 button name (`1D`, `1W`, `Mo`, `Qtr`, `Yr`; `1m..4h` ASCII in both languages) for surfaces moved in `A186`.
+    public func legacyShortLabel(using localizer: Localizer) -> String {
+        switch id {
+        case "D": return localizer.string("charts.intervalShort.D")
+        case "W": return localizer.language == .simplifiedChinese ? localizedShortLabel(using: localizer) : "1W"
+        case "M": return localizer.language == .simplifiedChinese ? localizedShortLabel(using: localizer) : "Mo"
+        case "Q": return localizer.language == .simplifiedChinese ? localizedShortLabel(using: localizer) : "Qtr"
+        case "Y": return localizer.language == .simplifiedChinese ? localizedShortLabel(using: localizer) : "Yr"
+        default: return shortLabel
+        }
     }
 
     public let id: String
@@ -63,8 +82,6 @@ public struct ChartIntervalSpec: Sendable, Hashable, Codable, Identifiable {
     public let longLabel: String
     public let group: ChartIntervalGroupId
     public let barInterval: BarInterval
-    public let rangeDailyBarCount: Int?
-    public let isYearToDateRange: Bool
     public let defaultIntradayBarCount: Int?
 
     public init(
@@ -73,8 +90,6 @@ public struct ChartIntervalSpec: Sendable, Hashable, Codable, Identifiable {
         longLabel: String,
         group: ChartIntervalGroupId,
         barInterval: BarInterval,
-        rangeDailyBarCount: Int? = nil,
-        isYearToDateRange: Bool = false,
         defaultIntradayBarCount: Int? = nil
     ) {
         self.id = id
@@ -82,23 +97,184 @@ public struct ChartIntervalSpec: Sendable, Hashable, Codable, Identifiable {
         self.longLabel = longLabel
         self.group = group
         self.barInterval = barInterval
-        self.rangeDailyBarCount = rangeDailyBarCount
-        self.isYearToDateRange = isYearToDateRange
         self.defaultIntradayBarCount = defaultIntradayBarCount
     }
 
-    public var isRangePreset: Bool {
-        group == .ranges
-    }
-
-    public var isFullHistoryRange: Bool {
-        id == "r5Y" || id == "rMax"
+    /// Only seconds, minutes, and hours can be pinned with `★`; `D W M Q Y` always stand in the bar (`A157`).
+    public var isPinnable: Bool {
+        group != .daysAndLonger
     }
 }
 
-/// Complete 28-entry chart interval catalog (`chart.js` `IVG`).
+/// Chart lookback range identifier (`5D 1M 3M YTD 1Y 5Y Max`), separate from candle length (`A157`).
+public enum ChartRangeId: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
+    case fiveDays = "5D"
+    case oneMonth = "1M"
+    case threeMonths = "3M"
+    case yearToDate = "YTD"
+    case oneYear = "1Y"
+    case fiveYears = "5Y"
+    case max = "Max"
+
+    public var id: String { rawValue }
+}
+
+/// How far back a chart range stretches from the latest shown candle (including the running/replayed candle).
+public enum ChartRangeSpan: Sendable, Hashable, Codable {
+    /// Exact number of trading dates from `SessionSchedule` (over weekends, holidays, and half-days).
+    case tradingDays(Int)
+    /// Calendar months back from the latest bar's trade date.
+    case calendarMonths(Int)
+    /// From January 1 of the latest bar's calendar year through the latest bar.
+    case yearToDate
+    /// Calendar years back from the latest bar's trade date.
+    case calendarYears(Int)
+    /// All history available.
+    case allHistory
+}
+
+/// Descriptor for one of the 7 chart ranges (`CHART-BAR.md` §1, §3; `A157`).
+public struct ChartRangeSpec: Sendable, Hashable, Codable, Identifiable {
+    public let id: ChartRangeId
+    public let shortLabel: String
+    public let longLabel: String
+    public let intervalId: String
+    public let barInterval: BarInterval
+    public let span: ChartRangeSpan
+
+    public init(
+        id: ChartRangeId,
+        shortLabel: String,
+        longLabel: String,
+        intervalId: String,
+        barInterval: BarInterval,
+        span: ChartRangeSpan
+    ) {
+        self.id = id
+        self.shortLabel = shortLabel
+        self.longLabel = longLabel
+        self.intervalId = intervalId
+        self.barInterval = barInterval
+        self.span = span
+    }
+
+    public func localizedShortLabel(using localizer: Localizer) -> String {
+        localizer.string("trade.rangeShort.\(id.rawValue)", default: shortLabel)
+    }
+
+    public func localizedLongLabel(using localizer: Localizer) -> String {
+        localizer.string("trade.range.\(id.rawValue)", default: longLabel)
+    }
+
+    /// Number of bars to request (before moving-average warm-up) so the whole stretch fits cleanly.
+    public func wantedBarCount(barsPerTradeDate: Int) -> Int {
+        switch span {
+        case .tradingDays(let days):
+            return max(1, days) * max(1, barsPerTradeDate)
+        case .calendarMonths(let months):
+            return max(24, months * 23)
+        case .yearToDate:
+            return 260
+        case .calendarYears(let years):
+            switch barInterval {
+            case .week1: return max(52, years * 53)
+            case .month1: return max(12, years * 12)
+            default: return max(252, years * 260)
+            }
+        case .allHistory:
+            return ChartSeriesRequest.monthlyCount
+        }
+    }
+
+    /// Earliest trade date included in this range ending on `endDate` (using `schedule` for trading-day spans).
+    public func startTradeDate(endingAt endDate: TradeDate, schedule: SessionSchedule) -> TradeDate? {
+        switch span {
+        case .tradingDays(let count):
+            var day = endDate
+            for _ in 1..<max(1, count) {
+                day = schedule.previousTradingDay(before: day)
+            }
+            return day
+        case .calendarMonths(let months):
+            return Self.subtractingMonths(months, from: endDate)
+        case .yearToDate:
+            return TradeDate(year: endDate.year, month: 1, day: 1)
+        case .calendarYears(let years):
+            return Self.subtractingMonths(years * 12, from: endDate)
+        case .allHistory:
+            return nil
+        }
+    }
+
+    /// Index of the first candle in `bars` that belongs to this range (returns `0` when history is shorter than the range).
+    public func firstBarIndex(in bars: [Bar], schedule: SessionSchedule) -> Int {
+        guard let last = bars.last else { return 0 }
+        let endDate = BarStatistics.barTradeDate(of: last, schedule: schedule)
+        guard let start = startTradeDate(endingAt: endDate, schedule: schedule) else { return 0 }
+        if let idx = bars.firstIndex(where: { BarStatistics.barTradeDate(of: $0, schedule: schedule) >= start }) {
+            return idx
+        }
+        return 0
+    }
+
+    private static func subtractingMonths(_ months: Int, from date: TradeDate) -> TradeDate {
+        let totalMonths = date.year * 12 + (date.month - 1) - months
+        let targetYear = totalMonths >= 0 ? totalMonths / 12 : (totalMonths - 11) / 12
+        let targetMonth = totalMonths - targetYear * 12 + 1
+        let maxDay = TradeDate.daysInMonth(year: targetYear, month: targetMonth)
+        return TradeDate(year: targetYear, month: targetMonth, day: min(date.day, maxDay))
+    }
+}
+
+/// Complete 7-entry chart range catalog (`5D 1M 3M YTD 1Y 5Y Max`, `A157`).
+public enum ChartRangeCatalog: Sendable {
+    public static let all: [ChartRangeSpec] = [
+        ChartRangeSpec(id: .fiveDays, shortLabel: "5D", longLabel: "5 days, 30-minute candles", intervalId: "30m", barInterval: .minute30, span: .tradingDays(5)),
+        ChartRangeSpec(id: .oneMonth, shortLabel: "1M", longLabel: "1 month, daily candles", intervalId: "D", barInterval: .day1, span: .calendarMonths(1)),
+        ChartRangeSpec(id: .threeMonths, shortLabel: "3M", longLabel: "3 months, daily candles", intervalId: "D", barInterval: .day1, span: .calendarMonths(3)),
+        ChartRangeSpec(id: .yearToDate, shortLabel: "YTD", longLabel: "Year to date, daily candles", intervalId: "D", barInterval: .day1, span: .yearToDate),
+        ChartRangeSpec(id: .oneYear, shortLabel: "1Y", longLabel: "1 year, daily candles", intervalId: "D", barInterval: .day1, span: .calendarYears(1)),
+        ChartRangeSpec(id: .fiveYears, shortLabel: "5Y", longLabel: "5 years, weekly candles", intervalId: "W", barInterval: .week1, span: .calendarYears(5)),
+        ChartRangeSpec(id: .max, shortLabel: "Max", longLabel: "All history, monthly candles", intervalId: "M", barInterval: .month1, span: .allHistory)
+    ]
+
+    private static let byId: [ChartRangeId: ChartRangeSpec] = Dictionary(
+        uniqueKeysWithValues: all.map { ($0.id, $0) }
+    )
+
+    public static func spec(for id: ChartRangeId) -> ChartRangeSpec {
+        byId[id] ?? all[0]
+    }
+
+    /// Maps a legacy `"r..."` range id from earlier versions (`r1M..rMax`) to its `ChartRangeSpec`.
+    public static func spec(forLegacyOnlyId rawId: String) -> ChartRangeSpec? {
+        switch rawId {
+        case "r1M": return spec(for: .oneMonth)
+        case "r3M": return spec(for: .threeMonths)
+        case "rYTD": return spec(for: .yearToDate)
+        case "r1Y": return spec(for: .oneYear)
+        case "r5Y": return spec(for: .fiveYears)
+        case "rMax": return spec(for: .max)
+        default: return nil
+        }
+    }
+
+    /// Maps either a current `ChartRangeId` raw value (`"5D"`, `"1M"`, ..., `"Max"`) or a legacy `"r..."` id to its `ChartRangeSpec`.
+    public static func spec(forRawOrLegacyId rawId: String) -> ChartRangeSpec? {
+        if let direct = ChartRangeId(rawValue: rawId) {
+            return spec(for: direct)
+        }
+        return spec(forLegacyOnlyId: rawId)
+    }
+}
+
+/// Complete 22-entry chart interval catalog (`CHART-BAR.md` §1–3; ranges are in `ChartRangeCatalog`).
 public enum ChartIntervalCatalog: Sendable {
-    public static let defaultPinnedIds: [String] = ["1m", "5m", "15m", "1h", "D"]
+    /// Fixed calendar intervals always shown in the Trade bar (cannot be pinned; drop into `More` only when narrow).
+    public static let fixedBarIds: [String] = ["D", "W", "M", "Q", "Y"]
+    /// Default pinned intraday intervals on a new Keel (`A157`).
+    public static let defaultPinnedIds: [String] = ["1m", "5m", "15m", "1h"]
+    /// 5-step interval cycle retained by Charts, Order Window, and Peek Alert Preview until `A186`.
     public static let tileCycleIds: [String] = ["1m", "5m", "15m", "1h", "D"]
     public static let availableMovingAverages: [Int] = [5, 10, 20, 50, 200]
 
@@ -124,24 +300,41 @@ public enum ChartIntervalCatalog: Sendable {
         ChartIntervalSpec(id: "3h", shortLabel: "3h", longLabel: "3 hours", group: .hours, barInterval: .hour3, defaultIntradayBarCount: 40),
         ChartIntervalSpec(id: "4h", shortLabel: "4h", longLabel: "4 hours", group: .hours, barInterval: .hour4, defaultIntradayBarCount: 40),
         // Days and Longer
-        ChartIntervalSpec(id: "D", shortLabel: "1D", longLabel: "Day", group: .daysAndLonger, barInterval: .day1),
-        ChartIntervalSpec(id: "W", shortLabel: "1W", longLabel: "Week", group: .daysAndLonger, barInterval: .week1),
-        ChartIntervalSpec(id: "M", shortLabel: "Mo", longLabel: "Month", group: .daysAndLonger, barInterval: .month1),
-        ChartIntervalSpec(id: "Q", shortLabel: "Qtr", longLabel: "Quarter", group: .daysAndLonger, barInterval: .quarter1),
-        ChartIntervalSpec(id: "Y", shortLabel: "Yr", longLabel: "Year", group: .daysAndLonger, barInterval: .year1),
-        // Ranges
-        ChartIntervalSpec(id: "r1M", shortLabel: "1M", longLabel: "1 month of daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 21),
-        ChartIntervalSpec(id: "r3M", shortLabel: "3M", longLabel: "3 months of daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 63),
-        ChartIntervalSpec(id: "rYTD", shortLabel: "YTD", longLabel: "Year to date, daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 230, isYearToDateRange: true),
-        ChartIntervalSpec(id: "r1Y", shortLabel: "1Y", longLabel: "1 year of daily bars", group: .ranges, barInterval: .day1, rangeDailyBarCount: 250),
-        ChartIntervalSpec(id: "r5Y", shortLabel: "5Y", longLabel: "5 years of weekly bars", group: .ranges, barInterval: .week1),
-        ChartIntervalSpec(id: "rMax", shortLabel: "Max", longLabel: "All monthly bars", group: .ranges, barInterval: .month1)
+        ChartIntervalSpec(id: "D", shortLabel: "D", longLabel: "Day", group: .daysAndLonger, barInterval: .day1),
+        ChartIntervalSpec(id: "W", shortLabel: "W", longLabel: "Week", group: .daysAndLonger, barInterval: .week1),
+        ChartIntervalSpec(id: "M", shortLabel: "M", longLabel: "Month", group: .daysAndLonger, barInterval: .month1),
+        ChartIntervalSpec(id: "Q", shortLabel: "Q", longLabel: "Quarter", group: .daysAndLonger, barInterval: .quarter1),
+        ChartIntervalSpec(id: "Y", shortLabel: "Y", longLabel: "Year", group: .daysAndLonger, barInterval: .year1)
     ]
 
     private static let byId: [String: ChartIntervalSpec] = Dictionary(
         uniqueKeysWithValues: all.map { ($0.id, $0) }
     )
 
+    private static let orderById: [String: Int] = Dictionary(
+        uniqueKeysWithValues: all.enumerated().map { ($1.id, $0) }
+    )
+
+    public static func isPinnable(_ rawId: String) -> Bool {
+        byId[rawId]?.isPinnable == true
+    }
+
+    /// One rule in one place for pinned intervals (this Mac's layout file and another Mac's):
+    /// keeps only seconds/minutes/hours in time order, drops ranges, fixed `D W M Q Y`, unknowns, and duplicates;
+    /// preserves an empty list (never falls back to defaults).
+    public static func normalizedPinnedIds(_ rawIds: [String]) -> [String] {
+        var seen = Set<String>()
+        var kept: [String] = []
+        for raw in rawIds {
+            guard let spec = byId[raw], spec.isPinnable, seen.insert(spec.id).inserted else { continue }
+            kept.append(spec.id)
+        }
+        kept.sort { (orderById[$0] ?? 0) < (orderById[$1] ?? 0) }
+        return kept
+    }
+
+    /// One rule in one place: maps any interval or range (current or legacy) to its candle interval.
+    /// Places that cannot show a range call this so a range chosen on Trade never leaks there.
     public static func spec(for rawId: String) -> ChartIntervalSpec {
         if let direct = byId[rawId] {
             return direct
@@ -155,11 +348,35 @@ public enum ChartIntervalCatalog: Sendable {
         if rawId == "1M", let monthSpec = byId["M"] {
             return monthSpec
         }
+        if let rangeSpec = ChartRangeCatalog.spec(forRawOrLegacyId: rawId),
+           let paired = byId[rangeSpec.intervalId] {
+            return paired
+        }
         return byId["5m"] ?? all[9]
     }
 
+    /// One rule in one place for reading saved `(tradeInterval, tradeRange)` from a local or another-Mac layout file.
+    /// An older file with `tradeInterval = "r1Y"` and no `tradeRange` opens with `(intervalId: "D", rangeId: .oneYear)`.
+    public static func normalizedChartSelection(
+        interval rawInterval: String?,
+        range rawRange: String?
+    ) -> (intervalId: String, rangeId: ChartRangeId?) {
+        if let rawRange, !rawRange.isEmpty {
+            if let rangeSpec = ChartRangeCatalog.spec(forRawOrLegacyId: rawRange) {
+                return (rangeSpec.intervalId, rangeSpec.id)
+            }
+        }
+        if rawRange == nil, let rawInterval, let legacyRange = ChartRangeCatalog.spec(forLegacyOnlyId: rawInterval) {
+            return (legacyRange.intervalId, legacyRange.id)
+        }
+        if let rawInterval {
+            return (spec(for: rawInterval).id, nil)
+        }
+        return (ChartInstanceState().intervalId, nil)
+    }
+
     public static func nextTileIntervalId(after currentId: String) -> String {
-        let normalized = (currentId == "1D") ? "D" : currentId
+        let normalized = spec(for: currentId).id
         if let idx = tileCycleIds.firstIndex(of: normalized) {
             return tileCycleIds[(idx + 1) % tileCycleIds.count]
         }
@@ -304,6 +521,8 @@ public struct ChartInstanceState: Sendable, Hashable, Codable {
     public static let mainInstanceId = "main"
 
     public var intervalId: String
+    /// Active chart range, or `nil` when no range is lit (`A157`, reusable by `A186`).
+    public var rangeId: ChartRangeId?
     public var zoomLevel: Int
     public var pinnedBar: PinnedBarAnchor?
     public var activeTool: ActiveChartTool?
@@ -316,12 +535,19 @@ public struct ChartInstanceState: Sendable, Hashable, Codable {
 
     public init(
         intervalId: String = "5m",
+        rangeId: ChartRangeId? = nil,
         zoomLevel: Int = 0,
         pinnedBar: PinnedBarAnchor? = nil,
         activeTool: ActiveChartTool? = nil,
         toolDrawing: ChartToolDragState? = nil
     ) {
-        self.intervalId = ChartIntervalCatalog.spec(for: intervalId).id
+        if let rangeId {
+            self.rangeId = rangeId
+            self.intervalId = ChartRangeCatalog.spec(for: rangeId).intervalId
+        } else {
+            self.rangeId = nil
+            self.intervalId = ChartIntervalCatalog.spec(for: intervalId).id
+        }
         self.zoomLevel = max(-6, min(8, zoomLevel))
         self.pinnedBar = pinnedBar
         self.activeTool = activeTool
@@ -470,7 +696,7 @@ public struct TradeChartWorkspaceState: Sendable, Hashable, Codable {
         hover: ChartHoverState? = nil,
         tagDrag: ChartTagDragState? = nil
     ) {
-        self.pinnedIntervals = pinnedIntervals
+        self.pinnedIntervals = ChartIntervalCatalog.normalizedPinnedIds(pinnedIntervals)
         self.showExtendedHours = showExtendedHours
         self.enabledMovingAverages = enabledMovingAverages.sorted()
         self.showVolume = showVolume
@@ -550,7 +776,18 @@ public struct TradeQuoteHeaderViewModel: Sendable, Hashable, Codable {
     public var haltedTooltip: String?
 }
 
-/// Pinned interval chip on the Trade chart toolbar (`1m`, `5m`, `15m`, `1h`, `1D`).
+/// Range chip on Group 1 of the Trade chart toolbar (`5D 1M 3M YTD 1Y 5Y Max`, `A157`).
+public struct ChartRangeChipViewModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: ChartRangeId
+    public let shortLabel: String
+    public let longLabel: String
+    public let tooltip: String
+    public let isSelected: Bool
+    /// Why IB has no bars of this range's interval for the contract; dimmed when non-nil.
+    public let unavailableReason: String?
+}
+
+/// Pinned or fixed interval chip on the Trade chart toolbar (`D W M Q Y`, `1m 5m 15m 1h`).
 public struct ChartPinnedIntervalChipViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let shortLabel: String
@@ -560,19 +797,21 @@ public struct ChartPinnedIntervalChipViewModel: Sendable, Hashable, Codable, Ide
     public let unavailableReason: String?
 }
 
-/// Menu row in the `More` interval pull-down (`★` pin/unpin star alongside each of the 27 presets).
+/// Menu row in the `More` interval pull-down (`★` pin/unpin star alongside pinnable presets only; none for `D W M Q Y`).
 public struct ChartIntervalMenuItemViewModel: Sendable, Hashable, Codable, Identifiable {
     public let id: String
     public let shortLabel: String
     public let longLabel: String
+    public let menuPillLabel: String
     public let isSelected: Bool
     public let isPinned: Bool
+    public let isPinnable: Bool
     public let pinStarTooltip: String
     /// Why IB has no such bars for the contract; the row is dimmed then.
     public let unavailableReason: String?
 }
 
-/// Group section in the `More` interval pull-down (`Seconds`, `Minutes`, `Hours`, `Days and Longer`, `Ranges`).
+/// Group section in the `More` interval pull-down (`Seconds`, `Minutes`, `Hours`, and `Days and Longer` only when needed).
 public struct ChartIntervalMenuGroupViewModel: Sendable, Hashable, Codable, Identifiable {
     public var id: String { group.rawValue }
     public let group: ChartIntervalGroupId
@@ -589,17 +828,26 @@ public struct ChartIndicatorOptionViewModel: Sendable, Hashable, Codable, Identi
     public let isChecked: Bool
 }
 
-/// Controls bar directly above the Trade candle plot (`chart.js` `barVals`).
+/// Controls bar directly above the Trade candle plot (`CHART-BAR.md` §1–3, `A157`).
 public struct TradeChartToolbarViewModel: Sendable, Hashable, Codable {
     public static let intervalPopoverId = "chart.iv"
+    public static let rangePopoverId = "chart.range"
 
+    public let activeRangeId: ChartRangeId?
+    public let activeRangeShortLabel: String?
+    public let rangeChips: [ChartRangeChipViewModel]
+    public let rangeButtonLabel: String
+    public let isRangePopoverOpen: Bool
     public let activeIntervalId: String
     public let activeIntervalShortLabel: String
+    public let activeIntervalLongLabel: String
+    public let calendarChips: [ChartPinnedIntervalChipViewModel]
     public let pinnedChips: [ChartPinnedIntervalChipViewModel]
     public let moreButtonLabel: String
     public let isMoreIntervalActive: Bool
     public let isIntervalPopoverOpen: Bool
     public let intervalMenuGroups: [ChartIntervalMenuGroupViewModel]
+    public let toolsButtonLabel: String
     public let indicatorOptions: [ChartIndicatorOptionViewModel]
     public let measureTools: [MeasureKind]
     public let patternTools: [PatternKind]
@@ -932,7 +1180,41 @@ extension KeelStore {
         )
     }
 
-    // MARK: - Interval, Pinning, Zoom, Indicator, & `Hide Details` (`⇧⌘Y`) Actions
+    // MARK: - Range, Interval, Pinning, Zoom, Indicator, & `Hide Details` (`⇧⌘Y`) Actions
+
+    /// Chooses a range (`5D 1M 3M YTD 1Y 5Y Max`), sets its paired interval, and shows that whole stretch (`A157`).
+    /// Clicking the already-lit range restores that exact stretch whole again.
+    public func selectTradeChartRange(
+        _ rangeId: ChartRangeId,
+        instanceId: String = ChartInstanceState.mainInstanceId
+    ) {
+        let act = LoggedAct(log, "select-trade-chart-range", ["rangeId": rangeId.rawValue, "instanceId": instanceId]); defer { act.end() }
+        let rangeSpec = ChartRangeCatalog.spec(for: rangeId)
+        let contract = chartContract(forSymbol: navigation.activeSymbol)
+        if chartIntervalRefusal(rangeSpec.barInterval, for: contract) != nil {
+            act.no("chartIntervalRefusal for range \(rangeId.rawValue)")
+            return
+        }
+        var inst = tradeChartState.instance(for: instanceId)
+        inst.rangeId = rangeSpec.id
+        inst.intervalId = rangeSpec.intervalId
+        inst.zoomLevel = 0
+        inst.olderBarCount = 0
+        inst.viewedPart = nil
+        tradeChartState.instancesById[instanceId] = inst
+        refreshTradeChartNeeds()
+        closeT16PopoverIfMatching(TradeChartToolbarViewModel.rangePopoverId)
+        closeT16PopoverIfMatching(TradeChartToolbarViewModel.intervalPopoverId)
+        notifyT16StateChanged()
+    }
+
+    public func toggleTradeChartRangePopover(
+        instanceId: String = ChartInstanceState.mainInstanceId,
+        anchor: OverlayAnchorRect? = nil
+    ) {
+        let act = LoggedAct(log, "toggle-trade-chart-range-popover", ["instanceId": instanceId]); defer { act.end() }
+        togglePopover(TradeChartToolbarViewModel.rangePopoverId, anchor: anchor, argument: instanceId)
+    }
 
     public func selectTradeChartInterval(
         _ intervalId: String,
@@ -941,13 +1223,33 @@ extension KeelStore {
         let act = LoggedAct(log, "select-trade-chart-interval", ["intervalId": intervalId, "instanceId": instanceId]); defer { act.end() }
         let spec = ChartIntervalCatalog.spec(for: intervalId)
         var inst = tradeChartState.instance(for: instanceId)
-        inst.intervalId = spec.id
-        inst.zoomLevel = 0
-        inst.olderBarCount = 0
-        inst.viewedPart = nil
+        if inst.intervalId == spec.id, let activeRangeId = inst.rangeId {
+            // Choosing the interval that is already lit while a range is lit puts only the range out (no jump, `A157`).
+            let symbol = navigation.activeSymbol
+            let box = tradeChartState.visibleBoxesByInstanceId[instanceId] ?? ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0)
+            let width = max(80.0, max(200.0, floor(box.width)) - TradeChartViewModel.axisWidthPoints)
+            let fitting = Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: inst.zoomLevel)
+            if let request = tradeChartRequest(symbol: symbol, instance: inst, visibleCount: fitting) {
+                let bars = chartSeries(request, quote: chartQuote(forSymbol: symbol)).bars
+                if !bars.isEmpty {
+                    let schedule = chartSchedule(forSymbol: symbol)
+                    let startIdx = ChartRangeCatalog.spec(for: activeRangeId).firstBarIndex(in: bars, schedule: schedule)
+                    let part = ChartPart(left: Double(startIdx), count: Double(bars.count - startIdx) + ChartViewedPart.room)
+                    inst.viewedPart = ChartViewedPart(subject: chartSubject(of: inst, symbol: symbol), part: part, of: bars)
+                }
+            }
+            inst.rangeId = nil
+        } else {
+            inst.intervalId = spec.id
+            inst.rangeId = nil
+            inst.zoomLevel = 0
+            inst.olderBarCount = 0
+            inst.viewedPart = nil
+        }
         tradeChartState.instancesById[instanceId] = inst
         refreshTradeChartNeeds()
         closeT16PopoverIfMatching(TradeChartToolbarViewModel.intervalPopoverId)
+        closeT16PopoverIfMatching(TradeChartToolbarViewModel.rangePopoverId)
         notifyT16StateChanged()
     }
 
@@ -955,6 +1257,7 @@ extension KeelStore {
         let act = LoggedAct(log, "step-trade-chart-interval", ["instanceId": instanceId]); defer { act.end() }
         var inst = tradeChartState.instance(for: instanceId)
         inst.intervalId = ChartIntervalCatalog.nextTileIntervalId(after: inst.intervalId)
+        inst.rangeId = nil
         inst.zoomLevel = 0
         inst.olderBarCount = 0
         inst.viewedPart = nil
@@ -964,20 +1267,22 @@ extension KeelStore {
     }
 
     /// Toggles `★` favorite pin status for `intervalId` on the chart toolbar (`chart.js` `ivMenu.star`).
+    /// Only seconds, minutes, and hours can be pinned; `D W M Q Y` and ranges cannot (`A157`).
     public func togglePinnedChartInterval(_ intervalId: String) {
         let act = LoggedAct(log, "toggle-pinned-chart-interval", ["intervalId": intervalId]); defer { act.end() }
-        let canonicalId = ChartIntervalCatalog.spec(for: intervalId).id
-        if let idx = tradeChartState.pinnedIntervals.firstIndex(of: canonicalId) {
-            tradeChartState.pinnedIntervals.remove(at: idx)
-        } else {
-            let orderedIds = ChartIntervalCatalog.all.map(\.id)
-            var next = tradeChartState.pinnedIntervals
-            next.append(canonicalId)
-            next.sort { lhs, rhs in
-                (orderedIds.firstIndex(of: lhs) ?? 0) < (orderedIds.firstIndex(of: rhs) ?? 0)
-            }
-            tradeChartState.pinnedIntervals = next
+        guard ChartIntervalCatalog.isPinnable(intervalId) else {
+            act.no("interval \(intervalId) is not pinnable")
+            return
         }
+        let canonicalId = ChartIntervalCatalog.spec(for: intervalId).id
+        var next = ChartIntervalCatalog.normalizedPinnedIds(tradeChartState.pinnedIntervals)
+        if let idx = next.firstIndex(of: canonicalId) {
+            next.remove(at: idx)
+        } else {
+            next.append(canonicalId)
+            next = ChartIntervalCatalog.normalizedPinnedIds(next)
+        }
+        tradeChartState.pinnedIntervals = next
         notifyT16StateChanged()
     }
 
@@ -1006,23 +1311,30 @@ extension KeelStore {
     }
 
     /// The chart with a quarter fewer candles or more; `nil` when it stays as it is.
+    /// Any zoom puts an active range out without jumping the picture (`A157`).
     private func zoomedTradeChart(by delta: Int, instanceId: String) -> ChartInstanceState? {
         guard delta != 0 else { return nil }
         let symbol = navigation.activeSymbol
         var inst = tradeChartState.instance(for: instanceId)
         let spec = ChartIntervalCatalog.spec(for: inst.intervalId)
-        let isWholeRange = spec.isRangePreset || spec.isFullHistoryRange
+        let activeRange = inst.rangeId.map(ChartRangeCatalog.spec(for:))
+        let schedule = chartSchedule(forSymbol: symbol)
         let box = tradeChartState.visibleBoxesByInstanceId[instanceId] ?? ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0)
         let width = max(80.0, max(200.0, floor(box.width)) - TradeChartViewModel.axisWidthPoints)
         let fitting = Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: inst.zoomLevel)
         guard let request = tradeChartRequest(symbol: symbol, instance: inst, visibleCount: fitting) else { return nil }
         let bars = chartSeries(request, quote: nil).bars
         guard !bars.isEmpty else { return nil }
-        let hasMore = !isWholeRange && !market.hasOldestBar(chartSeriesKey(request))
+        let hasMore = !market.hasOldestBar(chartSeriesKey(request))
         let (newest, room) = (Double(bars.count), ChartViewedPart.room)
 
         let shown = viewedPart(of: inst, symbol: symbol)?.part(in: bars) ?? {
-            let count = isWholeRange ? newest : min(Double(fitting), newest)
+            if let activeRange {
+                let startIdx = activeRange.firstBarIndex(in: bars, schedule: schedule)
+                let count = Double(bars.count - startIdx)
+                return ChartPart(left: Double(startIdx), count: count + room)
+            }
+            let count = min(Double(fitting), newest)
             return ChartPart(left: newest - count, count: count + room)
         }()
         // Those that are still to come count too: the chart asks for them.
@@ -1034,11 +1346,7 @@ extension KeelStore {
         var next = shown
         next.count = wanted
         next.left = fixed - (fixed - shown.left) * wanted / shown.count
-        // The whole range again: it takes in the candles that come.
-        if isWholeRange, wanted >= limits.upperBound - 1e-6, next.prices == nil, next.right >= newest {
-            inst.viewedPart = nil
-            return inst
-        }
+        inst.rangeId = nil
         inst.viewedPart = ChartViewedPart(subject: chartSubject(of: inst, symbol: symbol), part: next, of: bars)
         // Farther back than the candles that are there: as many as are wanted have to come.
         if next.left < 0, hasMore { inst.viewedPart?.barCount = Int(ceil(wanted)) }
@@ -1050,6 +1358,7 @@ extension KeelStore {
         isRangeSetByPerson = true
         defer { isRangeSetByPerson = false }
         var inst = tradeChartState.instance(for: instanceId)
+        inst.rangeId = nil
         inst.zoomLevel = max(-6, min(8, zoom))
         inst.viewedPart = nil
         tradeChartState.instancesById[instanceId] = inst
@@ -1065,6 +1374,7 @@ extension KeelStore {
         in box: ChartBox = ChartBox(x: 0.0, y: 0.0, width: 860.0, height: 420.0),
         isAtRest: Bool = true,
         needsOlder: Bool = false,
+        clearsRange: Bool = true,
         instanceId: String = ChartInstanceState.mainInstanceId
     ) {
         guard !bars.isEmpty else { return }
@@ -1072,8 +1382,10 @@ extension KeelStore {
         isChartUnderGesture = !isAtRest
         defer { isRangeSetByPerson = false }
         var inst = tradeChartState.instance(for: instanceId)
+        let clearedRange = clearsRange && inst.rangeId != nil
+        if clearsRange { inst.rangeId = nil }
         let viewed = ChartViewedPart(subject: chartSubject(of: inst, symbol: navigation.activeSymbol), part: part, of: bars)
-        let isNew = inst.viewedPart != viewed
+        let isNew = inst.viewedPart != viewed || clearedRange
         inst.viewedPart = viewed
         tradeChartState.instancesById[instanceId] = inst
         if needsOlder { showOlderTradeChartBars(instanceId: instanceId, in: box) }
@@ -1106,7 +1418,9 @@ extension KeelStore {
     public func automaticTradeChartCount(in box: ChartBox, instanceId: String = ChartInstanceState.mainInstanceId) -> Double {
         let inst = tradeChartState.instance(for: instanceId)
         let spec = ChartIntervalCatalog.spec(for: inst.intervalId)
-        if spec.isRangePreset || spec.isFullHistoryRange { return .greatestFiniteMagnitude }
+        if let rangeId = inst.rangeId, ChartRangeCatalog.spec(for: rangeId).span == .allHistory {
+            return .greatestFiniteMagnitude
+        }
         let width = max(80.0, max(200.0, floor(box.width)) - TradeChartViewModel.axisWidthPoints)
         return Double(Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: 0)) + ChartViewedPart.room
     }
@@ -1937,12 +2251,13 @@ extension KeelStore {
         let pinnedIdx = resolvePinnedBarIndex(anchor: inst.pinnedBar, in: bars, schedule: schedule) ?? -1
         let fromIndex: Int
         let toIndex: Int?
+        let activeRange = inst.rangeId.map(ChartRangeCatalog.spec(for:))
         let part = viewedPart?.part(in: bars)
         if let part {
             fromIndex = min(max(0, Int(floor(part.left + 1e-6))), bars.count - 1)
             toIndex = min(max(fromIndex, Int(ceil(part.right - 1e-6)) - 1), bars.count - 1)
-        } else if spec.isRangePreset || spec.isFullHistoryRange {
-            fromIndex = 0
+        } else if let activeRange {
+            fromIndex = activeRange.firstBarIndex(in: bars, schedule: schedule)
             toIndex = nil
         } else if pinnedIdx >= 0 && pinnedIdx < bars.count - wantCount {
             let shifted = max(0, pinnedIdx - Int((Double(wantCount) * 0.6).rounded()))
@@ -2022,6 +2337,7 @@ extension KeelStore {
         var request = ChartSeriesRequest(
             contract: contract,
             spec: ChartIntervalCatalog.spec(for: instance.intervalId),
+            range: instance.rangeId.map(ChartRangeCatalog.spec(for:)),
             extendedHours: tradeChartState.showExtendedHours,
             visibleCount: visibleCount
         )
@@ -2083,8 +2399,8 @@ extension KeelStore {
     ) {
         var instance = tradeChartState.instance(for: instanceId)
         let spec = ChartIntervalCatalog.spec(for: instance.intervalId)
-        // A range shows its range; there is nothing on its left.
-        guard !spec.isRangePreset else { return }
+        // A range ends once the user moves past it; older bars load freely from then on (`A157`).
+        guard instance.rangeId == nil else { return }
         let width = max(80.0, max(200.0, floor(box.width)) - TradeChartViewModel.axisWidthPoints)
         let count = Self.fittingBarCount(plotWidth: width, interval: spec.barInterval, zoomLevel: instance.zoomLevel)
         guard let request = tradeChartRequest(symbol: navigation.activeSymbol, instance: instance, visibleCount: count) else { return }
@@ -2852,14 +3168,85 @@ extension KeelStore {
         return header
     }
 
+    internal struct TradeToolbarCacheKey: Equatable {
+        let language: SupportedLanguage
+        let instanceId: String
+        let intervalId: String
+        let rangeId: ChartRangeId?
+        let pinnedIntervals: [String]
+        let contractKind: AssetKind?
+        let activeTool: ActiveChartTool?
+        let showExtendedHours: Bool
+        let showMovingAverages: Bool
+        let enabledMovingAverages: [Int]
+        let showVolume: Bool
+        let showVolumeProfile: Bool
+        let isHollowRising: Bool
+        let areDetailsVisible: Bool
+        let isReplaying: Bool
+        let replayDate: TradeDate?
+        let openPopoverId: String?
+        let openPopoverArg: String?
+    }
+
     private func buildToolbar(
         instanceId: String,
         instance: ChartInstanceState,
         spec: ChartIntervalSpec,
         contract: Contract?
     ) -> TradeChartToolbarViewModel {
-        let pinnedIds = tradeChartState.pinnedIntervals.filter { id in
-            ChartIntervalCatalog.all.contains(where: { $0.id == id })
+        let pinnedIds = ChartIntervalCatalog.normalizedPinnedIds(tradeChartState.pinnedIntervals)
+        let cacheKey = TradeToolbarCacheKey(
+            language: localizer.language,
+            instanceId: instanceId,
+            intervalId: spec.id,
+            rangeId: instance.rangeId,
+            pinnedIntervals: pinnedIds,
+            contractKind: contract?.kind,
+            activeTool: instance.activeTool,
+            showExtendedHours: tradeChartState.showExtendedHours,
+            showMovingAverages: settings.showMovingAverages,
+            enabledMovingAverages: tradeChartState.enabledMovingAverages,
+            showVolume: tradeChartState.showVolume,
+            showVolumeProfile: settings.showVolumeProfile,
+            isHollowRising: settings.candleStyle == .hollowRising,
+            areDetailsVisible: settings.showTradeDetails,
+            isReplaying: replayEngine.isReplaying,
+            replayDate: replayEngine.isReplaying ? replayEngine.moment.calendarDate : nil,
+            openPopoverId: overlays.popover?.id,
+            openPopoverArg: overlays.popover?.argument
+        )
+        if let cached = cachedTradeChartToolbar, cached.key == cacheKey {
+            return cached.model
+        }
+
+        let rangeChips: [ChartRangeChipViewModel] = ChartRangeCatalog.all.map { r in
+            let refusal = chartIntervalRefusal(r.barInterval, for: contract)
+            let long = r.localizedLongLabel(using: localizer)
+            return ChartRangeChipViewModel(
+                id: r.id,
+                shortLabel: r.localizedShortLabel(using: localizer),
+                longLabel: long,
+                tooltip: refusal ?? long,
+                isSelected: instance.rangeId == r.id,
+                unavailableReason: refusal
+            )
+        }
+        let activeRangeSpec = instance.rangeId.map(ChartRangeCatalog.spec(for:))
+        let activeRangeShort = activeRangeSpec?.localizedShortLabel(using: localizer)
+        let rangeButtonLabel = activeRangeShort ?? localizer.string("trade.rangeLabel")
+        let isRangePopOpen = overlays.popover?.id == TradeChartToolbarViewModel.rangePopoverId
+            && (overlays.popover?.argument == nil || overlays.popover?.argument == instanceId)
+
+        let calendarChips: [ChartPinnedIntervalChipViewModel] = ChartIntervalCatalog.fixedBarIds.map { calId in
+            let calSpec = ChartIntervalCatalog.spec(for: calId)
+            return ChartPinnedIntervalChipViewModel(
+                id: calSpec.id,
+                shortLabel: calSpec.localizedShortLabel(using: localizer),
+                tooltip: chartIntervalRefusal(calSpec.barInterval, for: contract) ?? calSpec.localizedLongLabel(using: localizer),
+                isSelected: calSpec.id == spec.id,
+                unavailableReason: chartIntervalRefusal(calSpec.barInterval, for: contract)
+            )
         }
         let pinnedChips: [ChartPinnedIntervalChipViewModel] = pinnedIds.map { pinId in
             let pinSpec = ChartIntervalCatalog.spec(for: pinId)
@@ -2871,24 +3258,31 @@ extension KeelStore {
                 unavailableReason: chartIntervalRefusal(pinSpec.barInterval, for: contract)
             )
         }
-        let isCurrentPinned = pinnedIds.contains(spec.id)
-        let moreLabel = isCurrentPinned ? localizer.string("trade.more") : spec.localizedShortLabel(using: localizer)
+        let isCurrentInFullBar = ChartIntervalCatalog.fixedBarIds.contains(spec.id) || pinnedIds.contains(spec.id)
+        let moreLabel = isCurrentInFullBar ? localizer.string("trade.more") : spec.localizedShortLabel(using: localizer)
         let isIvPopOpen = overlays.popover?.id == TradeChartToolbarViewModel.intervalPopoverId
             && (overlays.popover?.argument == nil || overlays.popover?.argument == instanceId)
 
         let menuGroups: [ChartIntervalMenuGroupViewModel] = ChartIntervalGroupId.allCases.map { grp in
             let groupSpecs = ChartIntervalCatalog.all.filter { $0.group == grp }
             let items: [ChartIntervalMenuItemViewModel] = groupSpecs.map { item in
-                let pinned = pinnedIds.contains(item.id)
-                let tip = pinned
-                    ? localizer.format("trade.unpinIntervalTip", item.localizedLongLabel(using: localizer))
-                    : localizer.format("trade.pinIntervalTip", item.localizedLongLabel(using: localizer))
+                let pinned = item.isPinnable && pinnedIds.contains(item.id)
+                let tip: String
+                if item.isPinnable {
+                    tip = pinned
+                        ? localizer.format("trade.unpinIntervalTip", item.localizedLongLabel(using: localizer))
+                        : localizer.format("trade.pinIntervalTip", item.localizedLongLabel(using: localizer))
+                } else {
+                    tip = ""
+                }
                 return ChartIntervalMenuItemViewModel(
                     id: item.id,
                     shortLabel: item.localizedShortLabel(using: localizer),
                     longLabel: item.localizedLongLabel(using: localizer),
+                    menuPillLabel: item.localizedMenuPillLabel(using: localizer),
                     isSelected: item.id == spec.id,
                     isPinned: pinned,
+                    isPinnable: item.isPinnable,
                     pinStarTooltip: tip,
                     unavailableReason: chartIntervalRefusal(item.barInterval, for: contract)
                 )
@@ -2935,27 +3329,37 @@ extension KeelStore {
             )
             : nil
 
-        return TradeChartToolbarViewModel(
+        let built = TradeChartToolbarViewModel(
+            activeRangeId: instance.rangeId,
+            activeRangeShortLabel: activeRangeShort,
+            rangeChips: rangeChips,
+            rangeButtonLabel: rangeButtonLabel,
+            isRangePopoverOpen: isRangePopOpen,
             activeIntervalId: spec.id,
             activeIntervalShortLabel: spec.localizedShortLabel(using: localizer),
+            activeIntervalLongLabel: spec.localizedLongLabel(using: localizer),
+            calendarChips: calendarChips,
             pinnedChips: pinnedChips,
             moreButtonLabel: moreLabel,
-            isMoreIntervalActive: !isCurrentPinned,
+            isMoreIntervalActive: !isCurrentInFullBar,
             isIntervalPopoverOpen: isIvPopOpen,
             intervalMenuGroups: menuGroups,
+            toolsButtonLabel: localizer.string("trade.bar.tools"),
             indicatorOptions: indicatorOptions,
             measureTools: MeasureKind.allCases,
             patternTools: PatternKind.allCases,
             activeTool: instance.activeTool,
             toolBannerText: instance.activeTool?.guidanceText(using: localizer),
             isExtendedHoursEnabled: ext,
-            extendedHoursLabel: localizer.string("trade.extendedHours"),
+            extendedHoursLabel: localizer.string("trade.bar.extendedHours"),
             extendedHoursTooltip: extTip,
             isHollowRisingCandles: settings.candleStyle == .hollowRising,
             areDetailsVisible: settings.showTradeDetails,
             isReplaying: replayEngine.isReplaying,
             replayBadgeText: replayText
         )
+        cachedTradeChartToolbar = (cacheKey, built)
+        return built
     }
 
     private struct RawChartLineDescriptor {

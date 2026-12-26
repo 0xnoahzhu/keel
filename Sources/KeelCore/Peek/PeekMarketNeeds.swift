@@ -206,7 +206,7 @@ extension KeelStore {
     ) -> (key: MarketBarSeriesKey, count: Int) {
         let extended = contract.kind != .index
         let isLive = replayDate == nil
-        if spec.barInterval == .minute5 && !spec.isRangePreset {
+        if spec.barInterval == .minute5 {
             return PeekBarSeries.today.request(for: contract, replayDate: replayDate)
         }
         let isIntraday = spec.barInterval.isIntraday
@@ -218,11 +218,7 @@ extension KeelStore {
             tradeDate: replayDate
         )
         let count: Int
-        if let rangeDays = spec.rangeDailyBarCount {
-            count = max(rangeDays + 60, 120)
-        } else if spec.isFullHistoryRange {
-            count = 320
-        } else if isIntraday {
+        if isIntraday {
             let perDay = 86_400 / max(60, spec.barInterval.durationSeconds ?? 300)
             count = max(PeekBarSeries.dayCount, perDay)
         } else {
@@ -258,12 +254,6 @@ extension KeelStore {
 
     public func alertPreviewChartBarCount(plotWidth: Double, intervalId: String? = nil) -> Int {
         let spec = ChartIntervalCatalog.spec(for: intervalId ?? peekState.alertPreviewChartIntervalId)
-        if let rangeDays = spec.rangeDailyBarCount {
-            return rangeDays
-        }
-        if spec.isFullHistoryRange {
-            return 260
-        }
         return Self.fittingBarCount(plotWidth: max(0, plotWidth), interval: spec.barInterval, zoomLevel: 0)
     }
 

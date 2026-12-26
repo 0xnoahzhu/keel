@@ -347,7 +347,7 @@ internal enum PeekAlertKind {
             headerChangeColorRole: headerChangeColorRole,
             isHeaderPriceStanding: isHeaderPriceStanding,
             intervalId: spec.id,
-            intervalShortLabel: spec.localizedShortLabel(using: loc),
+            intervalShortLabel: spec.legacyShortLabel(using: loc),
             intervalTooltip: loc.format("peek.alert.intervalTip", spec.localizedLongLabel(using: loc)),
             accountLabel: accountLabel,
             accountValueText: accountValueText,

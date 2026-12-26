@@ -67,12 +67,16 @@ struct UsingTradeTests {
         ("2 hours", 7_200), ("3 hours", 10_800), ("Quarter", 91 * 86_400)
     ]
 
-    @Test("T6: every interval of More shows its own bars", arguments: intervals)
+    @Test("T6: every interval shows its own bars", arguments: intervals)
     func intervalShowsItsOwnBars(_ name: String, seconds: Double) async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
-            try await user.click(.named("More", in: ChartToolbarView.self))
-            try await user.click(.named(name, in: ChartIntervalPopover.self))
+            if name == "Quarter" {
+                try await user.click(.named(name, in: ChartToolbarView.self))
+            } else {
+                try await user.click(.named("More", in: ChartToolbarView.self))
+                try await user.click(.named(name, in: ChartIntervalPopover.self))
+            }
             let chart = user.controller.tradePageViewController.chartCanvasView
             #expect(await user.waits { chart.model.interval.rawValue != "5m" && chart.model.bars.count > 5 })
             let steps = zip(chart.model.bars, chart.model.bars.dropFirst()).map { $1.timestamp.timeIntervalSince($0.timestamp) }.sorted()
@@ -651,8 +655,7 @@ struct UsingTradeTests {
     func firstCandle() async throws {
         try await AppUser.opensKeel { user in
             try await user.chooses("View", "Trade")
-            try await user.click(.named("More", in: ChartToolbarView.self))
-            try await user.click(.named("Month", in: ChartIntervalPopover.self))
+            try await user.click(.named("Month", in: ChartToolbarView.self))
             let chart = user.controller.tradePageViewController.chartCanvasView
             #expect(await user.waits { chart.model.interval == .month1 && chart.model.bars.count > 3 })
             let frame = chart.currentLayout.frame

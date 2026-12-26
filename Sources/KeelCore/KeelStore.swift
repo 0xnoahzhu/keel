@@ -5014,6 +5014,7 @@ public final class KeelStore {
     public var portfolioState: PortfolioWorkspaceState = PortfolioWorkspaceState()
     public var watchlistUIState: WatchlistUIState = WatchlistUIState()
     public var tradeChartState: TradeChartWorkspaceState = TradeChartWorkspaceState()
+    internal var cachedTradeChartToolbar: (key: TradeToolbarCacheKey, model: TradeChartToolbarViewModel)?
     public var tradeDetailState: TradeDetailWorkspaceState = TradeDetailWorkspaceState()
     public var chartsGridState: ChartsGridWorkspaceState = ChartsGridWorkspaceState()
 
@@ -6003,6 +6004,8 @@ public final class KeelStore {
         var isQuickLookHintClosed: Bool?
         // G07: a name that this Keel does not know is passed over.
         var tradeInterval: String?
+        // A157: lookback range chosen on Trade; optional so older Keel opens with `tradeInterval`.
+        var tradeRange: String?
         var chainColumns: [String]?
         // A151: lower half height of Trade; an older file without it keeps the standard height.
         var tradeDetailHeight: Int?
@@ -6013,7 +6016,7 @@ public final class KeelStore {
         var personSettings: [PersonSetting: SettingValue] {
             [
                 .sidebarWidth: .number(Double(sidebarWidth)), .portfolioView: .text(portfolioDisplayMode.rawValue),
-                .tradeView: .text(tradeDisplayMode.rawValue), .pinnedIntervals: .texts(pinnedIntervals),
+                .tradeView: .text(tradeDisplayMode.rawValue), .pinnedIntervals: .texts(ChartIntervalCatalog.normalizedPinnedIds(pinnedIntervals)),
                 .showsExtendedHours: .flag(showExtendedHours), .movingAverages: .numbers(enabledMovingAverages.map(Double.init)),
                 .showsVolume: .flag(showVolume), .chartMode: .text(chartMode.rawValue), .chartsInterval: .text(chartsToolbarInterval.rawValue),
                 .chartsSyncIntervals: .flag(chartsIsIntervalSynced), .chartsSyncCrosshair: .flag(chartsIsCrosshairSynced),
@@ -6021,6 +6024,7 @@ public final class KeelStore {
                 .chartsIntervalBySymbol: .table((chartsIntervalsBySymbol ?? [:]).mapValues { .text($0.rawValue) }),
                 .quickLookHintClosed: .flag(isQuickLookHintClosed ?? false),
                 .chartInterval: .text(tradeInterval ?? ChartInstanceState().intervalId),
+                .chartRange: .text(tradeRange ?? ""),
                 .chainColumns: .texts(chainColumns ?? OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue)),
                 .tradeDetailHeight: .number(Double(KeelStore.clampTradeDetailHeight(tradeDetailHeight ?? KeelStore.defaultTradeDetailHeight)))
             ]
@@ -6039,7 +6043,9 @@ public final class KeelStore {
             }
             choice(.portfolioView, \.portfolioDisplayMode)
             choice(.tradeView, \.tradeDisplayMode)
-            if let intervals = values[.pinnedIntervals]?.texts, !intervals.isEmpty { pinnedIntervals = intervals }
+            if let intervals = values[.pinnedIntervals]?.texts {
+                pinnedIntervals = ChartIntervalCatalog.normalizedPinnedIds(intervals)
+            }
             flag(.showsExtendedHours, \.showExtendedHours)
             if case .list(let averages)? = values[.movingAverages] {
                 enabledMovingAverages = averages.compactMap(\.wholeNumber).filter { (1...1_000).contains($0) }
@@ -6056,6 +6062,12 @@ public final class KeelStore {
                 }
             }
             if case .flag(let isClosed)? = values[.quickLookHintClosed] { isQuickLookHintClosed = isClosed ? true : nil }
+            if case .text(let range)? = values[.chartRange] {
+                tradeRange = range.isEmpty ? nil : range
+            } else if case .text(let interval)? = values[.chartInterval] {
+                tradeRange = nil
+                tradeInterval = interval
+            }
             if case .text(let interval)? = values[.chartInterval] { tradeInterval = interval }
             if let columns = values[.chainColumns]?.texts { chainColumns = columns }
             if let detailH = values[.tradeDetailHeight]?.wholeNumber { tradeDetailHeight = KeelStore.clampTradeDetailHeight(detailH) }
@@ -6115,7 +6127,7 @@ public final class KeelStore {
             sidebarWidth: WatchlistColumnLayout.clampSidebarWidth(watchlistUIState.sidebarWidth),
             portfolioDisplayMode: navigation.portfolioDisplayMode,
             tradeDisplayMode: navigation.tradeDisplayMode,
-            pinnedIntervals: tradeChartState.pinnedIntervals,
+            pinnedIntervals: ChartIntervalCatalog.normalizedPinnedIds(tradeChartState.pinnedIntervals),
             showExtendedHours: tradeChartState.showExtendedHours,
             enabledMovingAverages: tradeChartState.enabledMovingAverages,
             showVolume: tradeChartState.showVolume,
@@ -6131,6 +6143,7 @@ public final class KeelStore {
             mainWindowFrame: mainWindowFrame,
             isQuickLookHintClosed: isQuickLookHintClosed ? true : nil,
             tradeInterval: tradeChartState.instance().intervalId,
+            tradeRange: tradeChartState.instance().rangeId?.rawValue,
             chainColumns: optionChainColumns.map(\.rawValue),
             tradeDetailHeight: Self.clampTradeDetailHeight(tradeDetailHeight),
             sidebarWidthMigrated: true
@@ -6152,7 +6165,7 @@ public final class KeelStore {
             : WatchlistColumnLayout.migratedSidebarWidth(loaded.sidebarWidth)
         navigation.portfolioDisplayMode = loaded.portfolioDisplayMode
         navigation.tradeDisplayMode = loaded.tradeDisplayMode
-        tradeChartState.pinnedIntervals = loaded.pinnedIntervals
+        tradeChartState.pinnedIntervals = ChartIntervalCatalog.normalizedPinnedIds(loaded.pinnedIntervals)
         tradeChartState.showExtendedHours = loaded.showExtendedHours
         tradeChartState.enabledMovingAverages = loaded.enabledMovingAverages.sorted()
         tradeChartState.showVolume = loaded.showVolume
@@ -6172,7 +6185,12 @@ public final class KeelStore {
         if let frame = loaded.mainWindowFrame { mainWindowFrame = frame }
         isQuickLookHintClosed = loaded.isQuickLookHintClosed ?? false
         var mainChart = tradeChartState.instance()
-        mainChart.intervalId = ChartIntervalCatalog.spec(for: loaded.tradeInterval ?? ChartInstanceState().intervalId).id
+        let selection = ChartIntervalCatalog.normalizedChartSelection(
+            interval: loaded.tradeInterval,
+            range: loaded.tradeRange
+        )
+        mainChart.intervalId = selection.intervalId
+        mainChart.rangeId = selection.rangeId
         tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = mainChart
         optionChainColumns = OptionChainViewModel.ordered(
             loaded.chainColumns?.compactMap(OptionChainColumn.init(rawValue:)) ?? OptionChainColumn.defaultColumns
@@ -6232,6 +6250,7 @@ public final class KeelStore {
         chartWindows: [],
         chartWindowFrames: [:],
         tradeInterval: ChartInstanceState().intervalId,
+        tradeRange: ChartInstanceState().rangeId?.rawValue,
         chainColumns: OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue),
         tradeDetailHeight: defaultTradeDetailHeight,
         sidebarWidthMigrated: true

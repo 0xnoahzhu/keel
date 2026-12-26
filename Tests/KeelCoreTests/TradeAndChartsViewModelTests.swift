@@ -180,7 +180,7 @@ struct TradeAndChartsViewModelTests {
 
     // MARK: - 2. Trade Chart Header, Intervals, Pin Bar, Tag Drag, 0.05 Instant Alert + Undo, Tools, Hide Details (`⇧⌘Y`), & Gallery
 
-    @Test("TradeChartViewModel covers quote header, 28 intervals & pins, bar pin, tag drag (order/alert/draft), 0.05 instant alert + Undo, tools, Hide Details, and Gallery")
+    @Test("TradeChartViewModel covers quote header, 22 intervals & 7 ranges, pins, bar pin, tag drag (order/alert/draft), 0.05 instant alert + Undo, tools, Hide Details, and Gallery")
     @MainActor
     func tradeChartHeaderIntervalsPinTagDragInstantAlertToolsHideDetailsAndGallery() async throws {
         let clock = TestClock()
@@ -195,8 +195,9 @@ struct TradeAndChartsViewModelTests {
         #expect(initialChart.quoteHeader.isReadOnlyIndex == false)
         #expect(initialChart.quoteHeader.buyButton?.isEnabled == true)
         #expect(initialChart.quoteHeader.sellButton?.isEnabled == true)
-        #expect(ChartIntervalCatalog.all.count == 28)
-        #expect(initialChart.toolbar.intervalMenuGroups.count == 5)
+        #expect(ChartIntervalCatalog.all.count == 22)
+        #expect(ChartRangeCatalog.all.count == 7)
+        #expect(initialChart.toolbar.intervalMenuGroups.count == 4)
         #expect(initialChart.readout.source == .latest)
         #expect(initialChart.readout.tagText == "Latest")
 

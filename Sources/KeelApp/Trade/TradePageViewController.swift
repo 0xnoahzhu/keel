@@ -525,8 +525,12 @@ public final class TradePageViewController: NSViewController {
         chartCanvasView.onPinBar = { [weak self] pinEvent in
             guard let self else { return }
             if let ev = pinEvent {
-                // The chart stays where it is, also when the pinned bar leaves on the left one day.
-                self.store.viewTradeChart(self.chartCanvasView.shownPart, of: self.chartCanvasView.model.bars, in: self.lastProjectedBox)
+                // Keep a pinned candle inside its viewport without putting an active range out (`A157`).
+                if self.store.tradeChartState.instance().rangeId == nil {
+                    self.store.viewTradeChart(
+                        self.chartCanvasView.shownPart, of: self.chartCanvasView.model.bars, in: self.lastProjectedBox, clearsRange: false
+                    )
+                }
                 var inst = self.store.tradeChartState.instance()
                 inst.pinnedBar = PinnedBarAnchor(bar: ev.bar)
                 self.store.tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = inst
@@ -541,7 +545,7 @@ public final class TradePageViewController: NSViewController {
             guard let self else { return }
             self.store.viewTradeChart(
                 viewport.part, of: self.chartCanvasView.model.bars, in: self.lastProjectedBox,
-                isAtRest: viewport.isAtRest, needsOlder: viewport.needsOlder
+                isAtRest: viewport.isAtRest, needsOlder: viewport.needsOlder, clearsRange: viewport.changedTime
             )
         }
 
@@ -771,7 +775,9 @@ public final class TradePageViewController: NSViewController {
     private func applyProjectedViewModel(_ vm: TradeChartViewModel) {
         currentChartViewModel = vm
         quoteHeaderView.displayModel = TradeQuoteHeaderDisplayModel(vm.quoteHeader)
+        chartToolbarView.rangeGroupLabel = store.localizer.string("a11y.group.range")
         chartToolbarView.intervalGroupLabel = store.localizer.string("a11y.group.interval")
+        chartToolbarView.toolsGroupLabel = store.localizer.string("a11y.group.tools")
         chartToolbarView.displayModel = ChartToolbarDisplayModel(vm.toolbar)
         chartReadoutView.priceLabels = Self.priceLabels(store.localizer)
         chartReadoutView.volPrefixLabel = store.localizer.string("trade.volLabel")

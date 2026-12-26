@@ -12,8 +12,8 @@ struct ChartSeriesRequest: Sendable, Hashable {
     var visibleCount: Int
     /// The number of bars an interval always shows (the last 48 half hours); `nil` for the bars of the trade date.
     var fixedCount: Int?
-    /// Only daily bars of the year of the shown day.
-    var isYearToDate = false
+    /// Active lookback range (`5D 1M 3M YTD 1Y 5Y Max`), or `nil` when showing an interval by itself (`A157`).
+    var range: ChartRangeSpec? = nil
     /// More candles than the interval shows of itself, because the user zoomed out.
     var isZoomedOut = false
     /// The first candle of the part the user went to; it stays on the chart when a new trade date begins.
@@ -33,17 +33,27 @@ struct ChartSeriesRequest: Sendable, Hashable {
         self.fixedCount = fixedCount
     }
 
-    init(contract: Contract, spec: ChartIntervalSpec, extendedHours: Bool, visibleCount: Int) {
+    init(
+        contract: Contract,
+        spec: ChartIntervalSpec,
+        range: ChartRangeSpec? = nil,
+        extendedHours: Bool,
+        visibleCount: Int
+    ) {
         self.init(contract: contract, interval: spec.barInterval, extendedHours: extendedHours, visibleCount: visibleCount)
-        isYearToDate = spec.isYearToDateRange
-        switch spec.barInterval {
-        case .day1: fixedCount = spec.isYearToDateRange ? Self.dailyCount : (spec.rangeDailyBarCount ?? Self.dailyCount)
-        case .week1: fixedCount = Self.weeklyCount
-        case .month1: fixedCount = Self.monthlyCount
-        // The twenty years of the monthly chart.
-        case .quarter1: fixedCount = Self.monthlyCount / 3
-        case .year1: fixedCount = Self.monthlyCount / 12
-        default: fixedCount = spec.defaultIntradayBarCount
+        self.range = range
+        if let range {
+            fixedCount = range.wantedBarCount(barsPerTradeDate: barsPerTradeDate)
+        } else {
+            switch spec.barInterval {
+            case .day1: fixedCount = Self.dailyCount
+            case .week1: fixedCount = Self.weeklyCount
+            case .month1: fixedCount = Self.monthlyCount
+            // The twenty years of the monthly chart.
+            case .quarter1: fixedCount = Self.monthlyCount / 3
+            case .year1: fixedCount = Self.monthlyCount / 12
+            default: fixedCount = spec.defaultIntradayBarCount
+            }
         }
     }
 
@@ -78,9 +88,10 @@ struct ChartSeriesRequest: Sendable, Hashable {
     }
 
     /// How many of the newest candles the chart wants.
+    /// Includes moving-average warm-up bars for ranges too so averages run from the very first candle (`A157`).
     var wantedCount: Int {
         let shown = max(fixedCount ?? 0, fixedCount == nil || isZoomedOut ? visibleCount : 0)
-        let base = interval.isIntraday || isZoomedOut ? shown + warmUpCount : shown
+        let base = (interval.isIntraday || isZoomedOut || range != nil) ? shown + warmUpCount : shown
         return needsWholeDay && interval.isIntraday ? max(base, barsPerTradeDate + warmUpCount) : base
     }
 
@@ -94,11 +105,11 @@ struct ChartSeriesRequest: Sendable, Hashable {
         guard let last = bars.last else { return [] }
         let viewed = firstBar.map { first in bars.reversed().prefix { $0.timestamp >= first }.count } ?? 0
         let zoomed = max(isZoomedOut ? visibleCount : 0, viewed)
+        if range != nil {
+            // Keep loaded candles ahead of the range start so averages warm up cleanly and panning left never jumps (`A157`).
+            return bars
+        }
         if !interval.isIntraday {
-            if isYearToDate {
-                let year = tradeDate(last).year
-                return bars.allSatisfy { tradeDate($0).year == year } ? bars : bars.filter { tradeDate($0).year == year }
-            }
             return tail(bars, count: max(fixedCount ?? visibleCount, zoomed) + olderCount)
         }
         if let fixedCount {
@@ -179,6 +190,11 @@ extension KeelStore {
     public func chartIntervalRefusal(_ interval: BarInterval, for contract: Contract?) -> String? {
         guard contract?.kind == .option, !interval.isIntraday else { return nil }
         return localizer.string("charts.optionNoDailyBars")
+    }
+
+    /// Why IB has no bars for `range` on `contract` (always the refusal of its paired interval, `A157`).
+    public func chartRangeRefusal(_ range: ChartRangeSpec, for contract: Contract?) -> String? {
+        chartIntervalRefusal(range.barInterval, for: contract)
     }
 
     /// Everything the candles of `request` need. The needs of a replay change with its day, not with its minute.

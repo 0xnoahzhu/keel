@@ -154,6 +154,35 @@ public struct TradeQuoteHeaderDisplayModel: Sendable, Hashable {
     }
 }
 
+public struct ChartRangeChipDisplayItem: Sendable, Hashable, Identifiable {
+    public let id: ChartRangeId
+    public let shortLabel: String
+    public let longLabel: String
+    public let tooltip: String
+    public let isSelected: Bool
+    /// False when the range's paired interval is unavailable for the contract; tooltip says why.
+    public let isAvailable: Bool
+    public let unavailableReason: String?
+
+    public init(
+        id: ChartRangeId,
+        shortLabel: String,
+        longLabel: String,
+        tooltip: String,
+        isSelected: Bool,
+        isAvailable: Bool = true,
+        unavailableReason: String? = nil
+    ) {
+        self.id = id
+        self.shortLabel = shortLabel
+        self.longLabel = longLabel
+        self.tooltip = tooltip
+        self.isSelected = isSelected
+        self.isAvailable = isAvailable
+        self.unavailableReason = unavailableReason
+    }
+}
+
 public struct ChartPinnedChipDisplayItem: Sendable, Hashable, Identifiable {
     public let id: String
     public let shortLabel: String
@@ -177,6 +206,7 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
         public let shortLabel: String
         public let longLabel: String
         public let isSelected: Bool
+        public let isPinnable: Bool
         public let isPinned: Bool
         public let pinStarTooltip: String
         /// Why IB has no such bars of the contract on the chart; nil when it has them.
@@ -187,6 +217,7 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
             shortLabel: String,
             longLabel: String,
             isSelected: Bool,
+            isPinnable: Bool = true,
             isPinned: Bool,
             pinStarTooltip: String,
             unavailableReason: String? = nil
@@ -195,6 +226,7 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
             self.shortLabel = shortLabel
             self.longLabel = longLabel
             self.isSelected = isSelected
+            self.isPinnable = isPinnable
             self.isPinned = isPinned
             self.pinStarTooltip = pinStarTooltip
             self.unavailableReason = unavailableReason
@@ -212,34 +244,57 @@ public struct ChartIntervalGroupDisplayModel: Sendable, Hashable, Identifiable {
         self.items = items
     }
 
+    /// Builds `More` interval groups from ONE measured `calendarOverflowIds` result (`A157`, `CHART-BAR.md` §3).
+    /// `Days and Longer` is omitted completely when all five calendar intervals stand in the bar; when present,
+    /// it holds only the calendar intervals that gave way, with no pin stars.
     @MainActor
-    public static func buildGroups(from store: KeelStore) -> [ChartIntervalGroupDisplayModel] {
+    public static func buildGroups(from store: KeelStore, calendarOverflowIds: [String] = []) -> [ChartIntervalGroupDisplayModel] {
         let loc = store.localizer
         let inst = store.tradeChartState.instance()
         let activeSpec = ChartIntervalCatalog.spec(for: inst.intervalId)
-        let pinnedIds = store.tradeChartState.pinnedIntervals
+        let pinnedIds = Set(ChartIntervalCatalog.normalizedPinnedIds(store.tradeChartState.pinnedIntervals))
+        let overflowSet = Set(calendarOverflowIds)
         let contract = store.chartContract(forSymbol: store.navigation.activeSymbol)
-        return ChartIntervalGroupId.allCases.map { g in
-            let items = ChartIntervalCatalog.all.filter { $0.group == g }.map { s in
-                let pinned = pinnedIds.contains(s.id)
+
+        var built: [ChartIntervalGroupDisplayModel] = []
+        for g in ChartIntervalGroupId.allCases {
+            let specs: [ChartIntervalSpec]
+            if g == .daysAndLonger {
+                guard !overflowSet.isEmpty else { continue }
+                specs = ChartIntervalCatalog.all.filter { $0.group == g && overflowSet.contains($0.id) }
+                guard !specs.isEmpty else { continue }
+            } else {
+                specs = ChartIntervalCatalog.all.filter { $0.group == g }
+            }
+            let items = specs.map { s in
+                let pinnable = s.isPinnable
+                let pinned = pinnable && pinnedIds.contains(s.id)
+                let longLabel = s.localizedLongLabel(using: loc)
                 return Item(
                     id: s.id,
-                    shortLabel: s.localizedShortLabel(using: loc),
-                    longLabel: s.localizedLongLabel(using: loc),
+                    shortLabel: pinnable ? s.localizedShortLabel(using: loc) : s.localizedMenuPillLabel(using: loc),
+                    longLabel: longLabel,
                     isSelected: s.id == activeSpec.id,
+                    isPinnable: pinnable,
                     isPinned: pinned,
-                    pinStarTooltip: loc.format(pinned ? "trade.unpinIntervalTip" : "trade.pinIntervalTip", s.localizedLongLabel(using: loc)),
+                    pinStarTooltip: pinnable ? loc.format(pinned ? "trade.unpinIntervalTip" : "trade.pinIntervalTip", longLabel) : "",
                     unavailableReason: store.chartIntervalRefusal(s.barInterval, for: contract)
                 )
             }
-            return ChartIntervalGroupDisplayModel(title: g.localizedTitle(using: loc), footnote: g.footnote(using: loc), items: items)
+            built.append(ChartIntervalGroupDisplayModel(title: g.localizedTitle(using: loc), footnote: g.footnote(using: loc), items: items))
         }
+        return built
     }
 }
 
 public struct ChartToolbarDisplayModel: Sendable, Hashable {
+    public let activeRangeId: ChartRangeId?
+    public let rangeChips: [ChartRangeChipDisplayItem]
+    public let rangeButtonLabel: String
     public let activeIntervalId: String
     public let activeIntervalShortLabel: String
+    public let activeIntervalLongLabel: String
+    public let calendarChips: [ChartPinnedChipDisplayItem]
     public let pinnedChips: [ChartPinnedChipDisplayItem]
     public let moreButtonLabel: String
     public let isMoreIntervalActive: Bool
@@ -251,8 +306,13 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
     public let replayBadgeText: String?
 
     public init(
+        activeRangeId: ChartRangeId? = nil,
+        rangeChips: [ChartRangeChipDisplayItem] = [],
+        rangeButtonLabel: String = "Range",
         activeIntervalId: String,
         activeIntervalShortLabel: String,
+        activeIntervalLongLabel: String = "",
+        calendarChips: [ChartPinnedChipDisplayItem] = [],
         pinnedChips: [ChartPinnedChipDisplayItem],
         moreButtonLabel: String,
         isMoreIntervalActive: Bool,
@@ -263,8 +323,13 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
         isReplaying: Bool,
         replayBadgeText: String?
     ) {
+        self.activeRangeId = activeRangeId
+        self.rangeChips = rangeChips
+        self.rangeButtonLabel = rangeButtonLabel
         self.activeIntervalId = activeIntervalId
         self.activeIntervalShortLabel = activeIntervalShortLabel
+        self.activeIntervalLongLabel = activeIntervalLongLabel
+        self.calendarChips = calendarChips
         self.pinnedChips = pinnedChips
         self.moreButtonLabel = moreButtonLabel
         self.isMoreIntervalActive = isMoreIntervalActive
@@ -278,8 +343,31 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
 
     public init(_ vm: TradeChartToolbarViewModel) {
         self.init(
+            activeRangeId: vm.activeRangeId,
+            rangeChips: vm.rangeChips.map {
+                ChartRangeChipDisplayItem(
+                    id: $0.id,
+                    shortLabel: $0.shortLabel,
+                    longLabel: $0.longLabel,
+                    tooltip: $0.tooltip,
+                    isSelected: $0.isSelected,
+                    isAvailable: $0.unavailableReason == nil,
+                    unavailableReason: $0.unavailableReason
+                )
+            },
+            rangeButtonLabel: vm.rangeButtonLabel,
             activeIntervalId: vm.activeIntervalId,
             activeIntervalShortLabel: vm.activeIntervalShortLabel,
+            activeIntervalLongLabel: vm.activeIntervalLongLabel,
+            calendarChips: vm.calendarChips.map {
+                ChartPinnedChipDisplayItem(
+                    id: $0.id,
+                    shortLabel: $0.shortLabel,
+                    tooltip: $0.tooltip,
+                    isSelected: $0.isSelected,
+                    isAvailable: $0.unavailableReason == nil
+                )
+            },
             pinnedChips: vm.pinnedChips.map {
                 ChartPinnedChipDisplayItem(
                     id: $0.id,
@@ -989,33 +1077,241 @@ public final class TradeQuoteHeaderView: KeelFlippedView, KeelThemeable {
 
 // MARK: - Chart Controls Toolbar View (`34 pt`, `chart.html` `.ch-bar`, `chart.css`)
 
-/// `34 pt` chart toolbar hosting pinned interval favorites (`1m | 5m | 15m | 1h | 1D`), `More ⌄` (`28` intervals + `★` pins),
-/// `Indicators ⌄`, `Measure ⌄`, `Patterns ⌄`, `Extended Hours`, active tool guidance + `Clear`, and replay badge (`PLAN.md` A03).
+/// Single measured layout plan shared by `ChartToolbarView` and `ChartIntervalPopover` (`A157`, `CHART-BAR.md` §2).
+public struct ChartBarLayoutPlan: Sendable, Equatable {
+    public let isRangeCollapsed: Bool
+    public let visibleCalendarIds: [String]
+    public let calendarOverflowIds: [String]
+    public let visiblePinnedIds: [String]
+    public let isToolsCollapsed: Bool
+    public let moreLabel: String
+    public let isMoreActive: Bool
+    public let edgeInset: CGFloat
+    public let groupGap: CGFloat
+    public let rangeWidth: CGFloat
+    public let intervalWidth: CGFloat
+    public let toolsWidth: CGFloat
+    public let extendedHoursWidth: CGFloat
+
+    public static let empty = ChartBarLayoutPlan(
+        isRangeCollapsed: false,
+        visibleCalendarIds: ChartIntervalCatalog.fixedBarIds,
+        calendarOverflowIds: [],
+        visiblePinnedIds: [],
+        isToolsCollapsed: false,
+        moreLabel: "More",
+        isMoreActive: false,
+        edgeInset: 10,
+        groupGap: 16,
+        rangeWidth: 0,
+        intervalWidth: 0,
+        toolsWidth: 0,
+        extendedHoursWidth: 0
+    )
+
+    @MainActor
+    public static func compute(
+        availableWidth: CGFloat,
+        rangeChips: [ChartRangeChipDisplayItem],
+        rangeCollapsedLabel: String,
+        calendarChips: [ChartPinnedChipDisplayItem],
+        pinnedChips: [ChartPinnedChipDisplayItem],
+        activeIntervalId: String,
+        activeIntervalShortLabel: String,
+        defaultMoreLabel: String,
+        indicatorsTitle: String,
+        measureTitle: String,
+        patternsTitle: String,
+        toolsTitle: String,
+        extendedHoursTitle: String
+    ) -> ChartBarLayoutPlan {
+        let stdEdge: CGFloat = 10
+        let stdGap: CGFloat = 16
+
+        let rangeFullW = ChartRangeStripView.measuredWidth(for: rangeChips)
+        let rangePullW = CompactToolbarPullDownButton.measuredWidth(for: rangeCollapsedLabel)
+        let toolsFullW = ChartToolsGroupView.fullWidth(indicators: indicatorsTitle, measure: measureTitle, patterns: patternsTitle)
+        let toolsPullW = ChartToolsGroupView.collapsedWidth(tools: toolsTitle)
+        let extW = CompactToolbarToggleButton.measuredWidth(for: extendedHoursTitle)
+
+        let calWidthById = Dictionary(uniqueKeysWithValues: calendarChips.map { ($0.id, CompactPinnedIntervalsView.chipWidth(for: $0.shortLabel)) })
+        let pinWidthById = Dictionary(uniqueKeysWithValues: pinnedChips.map { ($0.id, CompactPinnedIntervalsView.chipWidth(for: $0.shortLabel)) })
+        let allCalendarIds = calendarChips.map(\.id)
+        let allPinnedIds = pinnedChips.map(\.id)
+
+        func intervalMetrics(calIds: [String], pinIds: [String]) -> (width: CGFloat, moreLabel: String, isMoreActive: Bool) {
+            let visible = Set(calIds).union(pinIds)
+            let moreActive = !visible.contains(activeIntervalId)
+            let label = moreActive ? activeIntervalShortLabel : defaultMoreLabel
+            let chipsW = calIds.reduce(0) { $0 + (calWidthById[$1] ?? 36) }
+                + pinIds.reduce(0) { $0 + (pinWidthById[$1] ?? 36) }
+            return (chipsW + CompactPinnedIntervalsView.moreWidth(for: label), label, moreActive)
+        }
+
+        func fits(rangeW: CGFloat, ivW: CGFloat, toolsW: CGFloat, edge: CGFloat = stdEdge, gap: CGFloat = stdGap) -> Bool {
+            edge * 2 + rangeW + gap + ivW + gap + toolsW + gap + extW <= availableWidth + 0.01
+        }
+
+        func makePlan(
+            isRangeCollapsed: Bool,
+            visibleCal: [String],
+            visiblePins: [String],
+            isToolsCollapsed: Bool,
+            edge: CGFloat = stdEdge,
+            gap: CGFloat = stdGap
+        ) -> ChartBarLayoutPlan {
+            let iv = intervalMetrics(calIds: visibleCal, pinIds: visiblePins)
+            let visCalSet = Set(visibleCal)
+            let overflowCal = allCalendarIds.filter { !visCalSet.contains($0) }
+            return ChartBarLayoutPlan(
+                isRangeCollapsed: isRangeCollapsed,
+                visibleCalendarIds: visibleCal,
+                calendarOverflowIds: overflowCal,
+                visiblePinnedIds: visiblePins,
+                isToolsCollapsed: isToolsCollapsed,
+                moreLabel: iv.moreLabel,
+                isMoreActive: iv.isMoreActive,
+                edgeInset: edge,
+                groupGap: gap,
+                rangeWidth: isRangeCollapsed ? rangePullW : rangeFullW,
+                intervalWidth: iv.width,
+                toolsWidth: isToolsCollapsed ? toolsPullW : toolsFullW,
+                extendedHoursWidth: extW
+            )
+        }
+
+        // Step 0: Full bar
+        let fullIv = intervalMetrics(calIds: allCalendarIds, pinIds: allPinnedIds)
+        if fits(rangeW: rangeFullW, ivW: fullIv.width, toolsW: toolsFullW) {
+            return makePlan(isRangeCollapsed: false, visibleCal: allCalendarIds, visiblePins: allPinnedIds, isToolsCollapsed: false)
+        }
+
+        // Step 1: Range collapses to Range ▾
+        if fits(rangeW: rangePullW, ivW: fullIv.width, toolsW: toolsFullW) {
+            return makePlan(isRangeCollapsed: true, visibleCal: allCalendarIds, visiblePins: allPinnedIds, isToolsCollapsed: false)
+        }
+
+        // Step 2a: Q, Y move to More (keep D, W, M)
+        let cal2a = allCalendarIds.filter { $0 == "D" || $0 == "W" || $0 == "M" }
+        let iv2a = intervalMetrics(calIds: cal2a, pinIds: allPinnedIds)
+        if fits(rangeW: rangePullW, ivW: iv2a.width, toolsW: toolsFullW) {
+            return makePlan(isRangeCollapsed: true, visibleCal: cal2a, visiblePins: allPinnedIds, isToolsCollapsed: false)
+        }
+
+        // Step 2b: W, M move to More (keep D)
+        let cal2b = allCalendarIds.filter { $0 == "D" }
+        let iv2b = intervalMetrics(calIds: cal2b, pinIds: allPinnedIds)
+        if fits(rangeW: rangePullW, ivW: iv2b.width, toolsW: toolsFullW) {
+            return makePlan(isRangeCollapsed: true, visibleCal: cal2b, visiblePins: allPinnedIds, isToolsCollapsed: false)
+        }
+
+        // Step 2c: D moves to More (none of D W M Q Y in bar)
+        let iv2c = intervalMetrics(calIds: [], pinIds: allPinnedIds)
+        if fits(rangeW: rangePullW, ivW: iv2c.width, toolsW: toolsFullW) {
+            return makePlan(isRangeCollapsed: true, visibleCal: [], visiblePins: allPinnedIds, isToolsCollapsed: false)
+        }
+
+        // Step 3: Indicators, Measure, Patterns collapse to Tools ▾
+        if fits(rangeW: rangePullW, ivW: iv2c.width, toolsW: toolsPullW) {
+            return makePlan(isRangeCollapsed: true, visibleCal: [], visiblePins: allPinnedIds, isToolsCollapsed: true)
+        }
+
+        // Step 4: Drop pinned intervals from the right one by one
+        var remainingPins = allPinnedIds
+        while !remainingPins.isEmpty {
+            remainingPins.removeLast()
+            let iv4 = intervalMetrics(calIds: [], pinIds: remainingPins)
+            if fits(rangeW: rangePullW, ivW: iv4.width, toolsW: toolsPullW) {
+                return makePlan(isRangeCollapsed: true, visibleCal: [], visiblePins: remainingPins, isToolsCollapsed: true)
+            }
+        }
+
+        // Below minimum width at 16 pt gaps (down to 340 pt): keep all four glass groups uncut and shrink the 3 gaps equally.
+        let ivMin = intervalMetrics(calIds: [], pinIds: [])
+        let contentW = rangePullW + ivMin.width + toolsPullW + extW
+        let spare = max(0, availableWidth - contentW)
+        let edge: CGFloat
+        let gap: CGFloat
+        if spare >= stdEdge * 2 + 6 {
+            edge = min(stdEdge, floor(spare / 5))
+            gap = min(stdGap, max(2, floor((spare - edge * 2) / 3)))
+        } else {
+            edge = max(2, min(stdEdge, floor(spare / 5)))
+            gap = min(stdGap, max(2, floor(max(0, spare - edge * 2) / 3)))
+        }
+        return makePlan(isRangeCollapsed: true, visibleCal: [], visiblePins: [], isToolsCollapsed: true, edge: edge, gap: gap)
+    }
+}
+
+/// `34 pt` Trade chart toolbar with four separate capsule glass groups (`16 pt` gaps, `10 pt` leading inset):
+/// lookback ranges (`5D 1M 3M YTD 1Y 5Y Max` or `Range ▾`), calendar & pinned intervals (`D W M Q Y`, pinned s/m/h) with `More ▾`,
+/// tools (`Indicators ▾`, `Measure ▾`, `Patterns ▾`, or `Tools ▾`), and `Extended Hours`, plus trailing active-tool guidance,
+/// `Clear`, and replay badge in leftover space (`A157`, `CHART-BAR.md`).
 @MainActor
 public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     public static let barHeight: CGFloat = 34
 
     public let store: KeelStore
 
-    /// What VoiceOver calls the strip of pinned intervals.
-    public var intervalGroupLabel = "" {
+    /// What VoiceOver calls each of the four groups.
+    public var rangeGroupLabel = "Range" {
+        didSet {
+            guard oldValue != rangeGroupLabel else { return }
+            rangeStripView.setAccessibilityLabel(rangeGroupLabel)
+        }
+    }
+
+    public var intervalGroupLabel = "Interval" {
         didSet {
             guard oldValue != intervalGroupLabel else { return }
             pinnedStripView.setAccessibilityLabel(intervalGroupLabel)
         }
     }
 
+    public var toolsGroupLabel = "Tools" {
+        didSet {
+            guard oldValue != toolsGroupLabel else { return }
+            toolsGroupView.setAccessibilityLabel(toolsGroupLabel)
+        }
+    }
+
+    /// Notified whenever the single measured layout plan changes so open popovers follow live resize (`A157`).
+    public var onLayoutPlanChanged: ((ChartBarLayoutPlan) -> Void)?
+
+    public private(set) var currentLayoutPlan: ChartBarLayoutPlan = .empty
+    /// Counters for Part 5 performance tests: a price tick alone increments none of these.
+    public private(set) var controlSyncCount = 0
+    public private(set) var layoutComputeCount = 0
+    public private(set) var menuBuildCount = 0
+
     private var lastSyncedLanguage: SupportedLanguage?
     private var lastSyncedMoreOpen: Bool?
+    private var lastSyncedRangeOpen: Bool?
+    private var lastSyncedOpenToolSegment: ChartToolsGroupView.Segment?
+
+    private struct LayoutInputKey: Equatable {
+        let width: CGFloat
+        let height: CGFloat
+        let language: SupportedLanguage
+        let displayModel: ChartToolbarDisplayModel?
+    }
+
+    private var lastLayoutInput: LayoutInputKey?
 
     public var displayModel: ChartToolbarDisplayModel? {
         didSet {
             let langChanged = lastSyncedLanguage != store.localizer.language
             let moreOpen = store.overlays.popover?.id == TradeChartToolbarViewModel.intervalPopoverId
+            let rangeOpen = store.overlays.popover?.id == TradeChartToolbarViewModel.rangePopoverId
             let moreOpenChanged = lastSyncedMoreOpen != moreOpen
-            guard displayModel != oldValue || langChanged || moreOpenChanged else { return }
+            let rangeOpenChanged = lastSyncedRangeOpen != rangeOpen
+            let openSeg = currentOpenToolSegment()
+            let openSegChanged = lastSyncedOpenToolSegment != openSeg
+            guard displayModel != oldValue || langChanged || moreOpenChanged || rangeOpenChanged || openSegChanged else { return }
             lastSyncedLanguage = store.localizer.language
             lastSyncedMoreOpen = moreOpen
+            lastSyncedRangeOpen = rangeOpen
+            lastSyncedOpenToolSegment = openSeg
             syncControls()
             if displayModel != oldValue || langChanged {
                 needsLayout = true
@@ -1027,44 +1323,38 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     public var theme: KeelTheme {
         didSet {
             guard theme != oldValue else { return }
+            rangeStripView.theme = theme
+            rangePullButton.theme = theme
             pinnedStripView.theme = theme
-            toolsStripBody.theme = theme
-            toolsStripBody.tint = theme.glassBar
-            moreButton.theme = theme
-            indicatorsButton.theme = theme
-            measureButton.theme = theme
-            patternsButton.theme = theme
+            toolsGroupView.theme = theme
             extendedHoursButton.theme = theme
-            overflowButton.theme = theme
             clearToolButton.theme = theme
             needsLayout = true
             needsDisplay = true
         }
     }
 
+    /// Group 1: full range strip or collapsed `Range ▾` pull-down (mutually exclusive; 1 glass body at any time).
+    public let rangeStripView: ChartRangeStripView
+    public let rangePullButton: CompactToolbarPullDownButton
+    /// Group 2: calendar + pinned intervals + `More ▾` in ONE glass body.
     public let pinnedStripView: CompactPinnedIntervalsView
-    let toolsStripBody: KeelGlassBody
-    public let moreButton: CompactToolbarPullDownButton
-    public let indicatorsButton: CompactToolbarPullDownButton
-    public let measureButton: CompactToolbarPullDownButton
-    public let patternsButton: CompactToolbarPullDownButton
+    /// Group 3: `Indicators ▾ Measure ▾ Patterns ▾` or `Tools ▾` in ONE glass body.
+    public let toolsGroupView: ChartToolsGroupView
+    /// Group 4: `Extended Hours` in its own glass body, always visible.
     public let extendedHoursButton: CompactToolbarToggleButton
+    /// Trailing clear button for active measure/pattern tools; shown only in leftover space behind Group 4.
     public let clearToolButton: KeelButton
-    /// What has no room in the row, beside the docked preview for one, stands in its menu (`PRF-trade-10`, A122).
-    public let overflowButton: CompactToolbarPullDownButton
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
         self.theme = theme
         let loc = store.localizer
+        self.rangeStripView = ChartRangeStripView(theme: theme)
+        self.rangePullButton = CompactToolbarPullDownButton(title: loc.string("trade.rangeLabel"), theme: theme)
         self.pinnedStripView = CompactPinnedIntervalsView(theme: theme)
-        self.toolsStripBody = KeelGlassBody(cornerRadius: nil, tint: theme.glassBar, isInteractive: false, theme: theme)
-        self.moreButton = CompactToolbarPullDownButton(title: loc.string("trade.more"), theme: theme)
-        self.indicatorsButton = CompactToolbarPullDownButton(title: loc.string("trade.indicators"), theme: theme)
-        self.measureButton = CompactToolbarPullDownButton(title: loc.string("trade.measure"), theme: theme)
-        self.patternsButton = CompactToolbarPullDownButton(title: loc.string("trade.patterns"), theme: theme)
-        self.extendedHoursButton = CompactToolbarToggleButton(title: loc.string("trade.extendedHours"), theme: theme)
-        self.overflowButton = CompactToolbarPullDownButton(title: "\u{00BB}", theme: theme)
+        self.toolsGroupView = ChartToolsGroupView(theme: theme)
+        self.extendedHoursButton = CompactToolbarToggleButton(title: loc.string("trade.bar.extendedHours"), theme: theme)
         self.clearToolButton = KeelButton(
             title: loc.string("trade.clear"),
             role: .standard,
@@ -1078,37 +1368,40 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
 
-        for tool in [moreButton, indicatorsButton, measureButton, patternsButton, extendedHoursButton, overflowButton] as [ChartBarControl] {
-            tool.usesOwnGlass = false
-        }
-        toolsStripBody.onDraw = { [weak self] rect in self?.drawToolsStripSeparator(in: rect) }
+        // Four isolated glass groups: Group 1 (rangeStripView OR rangePullButton), Group 2 (pinnedStripView),
+        // Group 3 (toolsGroupView), Group 4 (extendedHoursButton).
+        rangePullButton.usesOwnGlass = true
+        extendedHoursButton.usesOwnGlass = true
+        rangePullButton.isHidden = true
+        clearToolButton.isHidden = true
 
+        addSubview(rangeStripView)
+        addSubview(rangePullButton)
         addSubview(pinnedStripView)
-        addSubview(toolsStripBody)
-        addSubview(moreButton)
-        addSubview(indicatorsButton)
-        addSubview(measureButton)
-        addSubview(patternsButton)
+        addSubview(toolsGroupView)
         addSubview(extendedHoursButton)
-        addSubview(overflowButton)
         addSubview(clearToolButton)
-        overflowButton.isHidden = true
-        overflowButton.onPress = { [weak self] in self?.presentOverflowMenu() }
 
+        rangeStripView.onSelectRange = { [weak self] rangeId in
+            self?.store.selectTradeChartRange(rangeId)
+        }
+        rangePullButton.onPress = { [weak self] in
+            self?.toggleRangePopover()
+        }
         pinnedStripView.onSelectInterval = { [weak self] intervalId in
             self?.store.selectTradeChartInterval(intervalId)
         }
-        moreButton.onPress = { [weak self] in
+        pinnedStripView.onPressMore = { [weak self] in
             self?.toggleIntervalPopover()
         }
-        indicatorsButton.onPress = { [weak self] in
-            self?.presentIndicatorsMenu()
-        }
-        measureButton.onPress = { [weak self] in
-            self?.presentMeasureMenu()
-        }
-        patternsButton.onPress = { [weak self] in
-            self?.presentPatternsMenu()
+        toolsGroupView.onPressSegment = { [weak self] segment in
+            guard let self else { return }
+            switch segment {
+            case .indicators: self.presentIndicatorsMenu()
+            case .measure: self.presentMeasureMenu()
+            case .patterns: self.presentPatternsMenu()
+            case .tools: self.presentToolsMenu()
+            }
         }
         extendedHoursButton.onToggle = { [weak self] in
             guard let self else { return }
@@ -1125,36 +1418,64 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         fatalError("Programmatic AppKit only")
     }
 
+    private func currentOpenToolSegment() -> ChartToolsGroupView.Segment? {
+        guard let firstId = store.overlays.contextMenu?.items.first?.id else { return nil }
+        if firstId == "ma" || firstId.hasPrefix("ch-ma:") { return .indicators }
+        if firstId.hasPrefix("ch-meas:") { return .measure }
+        if firstId.hasPrefix("ch-pat:") { return .patterns }
+        if firstId.hasPrefix("ch-tools:") { return .tools }
+        return nil
+    }
+
+    public func rangeButtonAnchorInRoot(_ rootView: NSView) -> CGRect {
+        let source: NSView = rangePullButton.isHidden ? rangeStripView : rangePullButton
+        return convert(source.frame, to: rootView)
+    }
+
     public func moreButtonAnchorInRoot(_ rootView: NSView) -> CGRect {
-        convert(moreButton.frame, to: rootView)
+        let moreInSelf = pinnedStripView.convert(pinnedStripView.moreSegmentRect, to: self)
+        return convert(moreInSelf, to: rootView)
+    }
+
+    public func toggleRangePopover() {
+        let rect = rangePullButton.isHidden ? rangeStripView.frame : rangePullButton.frame
+        store.toggleTradeChartRangePopover(anchor: PageOverlaySupport.anchor(for: rect, of: self))
     }
 
     public func toggleIntervalPopover() {
-        store.toggleTradeChartIntervalPopover(anchor: PageOverlaySupport.anchor(for: moreButton.frame, of: self))
+        let moreInSelf = pinnedStripView.convert(pinnedStripView.moreSegmentRect, to: self)
+        store.toggleTradeChartIntervalPopover(anchor: PageOverlaySupport.anchor(for: moreInSelf, of: self))
     }
 
-    public func presentIndicatorsMenu() { presentMenuBelow(button: indicatorsButton, items: indicatorItems()) }
+    public func presentIndicatorsMenu() {
+        let rect = toolsGroupView.convert(toolsGroupView.segmentRect(for: .indicators), to: self)
+        presentMenuBelow(rect: rect, items: indicatorItems())
+    }
 
-    public func presentMeasureMenu() { presentMenuBelow(button: measureButton, items: measureItems()) }
+    public func presentMeasureMenu() {
+        let rect = toolsGroupView.convert(toolsGroupView.segmentRect(for: .measure), to: self)
+        presentMenuBelow(rect: rect, items: measureItems())
+    }
 
-    public func presentPatternsMenu() { presentMenuBelow(button: patternsButton, items: patternItems()) }
+    public func presentPatternsMenu() {
+        let rect = toolsGroupView.convert(toolsGroupView.segmentRect(for: .patterns), to: self)
+        presentMenuBelow(rect: rect, items: patternItems())
+    }
 
-    /// The menus of the buttons without room, each beside its name, so that the menu is not higher than the lowest window; and Extended Hours.
-    public func presentOverflowMenu() {
-        let groups = [(indicatorsButton, indicatorItems()), (measureButton, measureItems()), (patternsButton, patternItems())]
-        var items = groups.filter(\.0.isHidden).enumerated().map { index, group in
-            TradeMenuSpecCodec.submenuParent(actionId: "ch-more:\(index)", title: group.0.title, submenu: group.1)
-        }
-        if extendedHoursButton.isHidden {
-            if !items.isEmpty { items.append(TradeMenuSpecCodec.separator(1)) }
-            items.append(TradeMenuSpecCodec.checkable(
-                actionId: "ch-ext", title: extendedHoursButton.title, isChecked: displayModel?.isExtendedHoursEnabled ?? true
-            ))
-        }
-        presentMenuBelow(button: overflowButton, items: items)
+    /// Collapsed `Tools ▾` menu holding Indicators, Measure, and Patterns as submenus (`CHART-BAR.md` §2).
+    public func presentToolsMenu() {
+        let loc = store.localizer
+        let items = [
+            TradeMenuSpecCodec.submenuParent(actionId: "ch-tools:0", title: loc.string("trade.indicators"), submenu: indicatorItems()),
+            TradeMenuSpecCodec.submenuParent(actionId: "ch-tools:1", title: loc.string("trade.measure"), submenu: measureItems()),
+            TradeMenuSpecCodec.submenuParent(actionId: "ch-tools:2", title: loc.string("trade.patterns"), submenu: patternItems())
+        ]
+        let rect = toolsGroupView.convert(toolsGroupView.segmentRect(for: .tools), to: self)
+        presentMenuBelow(rect: rect, items: items)
     }
 
     private func indicatorItems() -> [ContextMenuItemSpec] {
+        menuBuildCount += 1
         let loc = store.localizer
         let enabledMAs = store.settings.showMovingAverages ? store.tradeChartState.enabledMovingAverages : []
         var items: [ContextMenuItemSpec] = [
@@ -1188,6 +1509,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     }
 
     private func measureItems() -> [ContextMenuItemSpec] {
+        menuBuildCount += 1
         let loc = store.localizer
         let active = displayModel?.activeTool
         return MeasureKind.allCases.map { kind in
@@ -1200,6 +1522,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     }
 
     private func patternItems() -> [ContextMenuItemSpec] {
+        menuBuildCount += 1
         let loc = store.localizer
         let active = displayModel?.activeTool
         func patItem(_ kind: PatternKind) -> ContextMenuItemSpec {
@@ -1224,19 +1547,23 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         ]
     }
 
-    private func presentMenuBelow(button: NSView, items: [ContextMenuItemSpec]) {
-        let localPt = CGPoint(x: button.frame.minX, y: button.frame.maxY + 4)
+    private func presentMenuBelow(rect: CGRect, items: [ContextMenuItemSpec]) {
+        let localPt = CGPoint(x: rect.minX, y: rect.maxY + 4)
         let rootPt = convert(localPt, to: PageOverlaySupport.rootView(of: self))
         store.presentContextMenu(ContextMenuOverlay(x: Double(rootPt.x), y: Double(rootPt.y), items: items))
     }
 
     private func syncControls() {
+        controlSyncCount += 1
         let loc = store.localizer
-        moreButton.toolTip = loc.string("trade.moreIntervalTip")
-        indicatorsButton.title = loc.string("trade.indicators")
-        measureButton.title = loc.string("trade.measure")
-        patternsButton.title = loc.string("trade.patterns")
-        extendedHoursButton.title = loc.string("trade.extendedHours")
+        pinnedStripView.moreToolTip = loc.string("trade.moreIntervalTip")
+        toolsGroupView.indicatorsTitle = loc.string("trade.indicators")
+        toolsGroupView.measureTitle = loc.string("trade.measure")
+        toolsGroupView.patternsTitle = loc.string("trade.patterns")
+        toolsGroupView.toolsTitle = loc.string("trade.bar.tools")
+        toolsGroupView.toolsToolTip = loc.string("trade.moreTools")
+        toolsGroupView.openSegment = currentOpenToolSegment()
+        extendedHoursButton.title = loc.string("trade.bar.extendedHours")
         clearToolButton.title = loc.string("trade.clear")
 
         guard let vm = displayModel else {
@@ -1244,108 +1571,149 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
             return
         }
 
-        pinnedStripView.chips = vm.pinnedChips
-        moreButton.title = vm.moreButtonLabel
-        moreButton.isTintedActive = vm.isMoreIntervalActive
-        moreButton.isShowingOpen = store.overlays.popover?.id == TradeChartToolbarViewModel.intervalPopoverId
-        measureButton.isTintedActive = (vm.activeTool?.isMeasure == true)
-        patternsButton.isTintedActive = (vm.activeTool?.isPattern == true)
+        rangeStripView.chips = vm.rangeChips
+        rangePullButton.title = vm.rangeButtonLabel
+        rangePullButton.isTintedActive = (vm.activeRangeId != nil)
+        rangePullButton.isShowingOpen = store.overlays.popover?.id == TradeChartToolbarViewModel.rangePopoverId
+        if let activeRange = vm.activeRangeId, let chip = vm.rangeChips.first(where: { $0.id == activeRange }) {
+            rangePullButton.toolTip = chip.tooltip
+            rangePullButton.setAccessibilityLabel("\(chip.longLabel), \(loc.string("a11y.group.range"))")
+        } else {
+            rangePullButton.toolTip = loc.string("trade.rangeTip")
+            rangePullButton.setAccessibilityLabel(loc.string("trade.rangeLabel"))
+        }
+
+        pinnedStripView.isMoreShowingOpen = store.overlays.popover?.id == TradeChartToolbarViewModel.intervalPopoverId
+        toolsGroupView.isMeasureActive = (vm.activeTool?.isMeasure == true)
+        toolsGroupView.isPatternActive = (vm.activeTool?.isPattern == true)
         extendedHoursButton.isOn = vm.isExtendedHoursEnabled
         extendedHoursButton.toolTip = vm.extendedHoursTooltip
-        overflowButton.toolTip = loc.string("trade.moreTools")
-        overflowButton.setAccessibilityLabel(loc.string("trade.moreTools"))
-        clearToolButton.isHidden = (vm.activeTool == nil)
+        if vm.activeTool == nil {
+            clearToolButton.isHidden = true
+        }
     }
 
-    private var separatorX: CGFloat = 0
-    /// Where the last button of the row ends.
-    private var toolsEnd: CGFloat = 0
+    /// Trailing edge of Group 4 (`Extended Hours`).
+    public private(set) var groupsEnd: CGFloat = 0
 
-    /// `Replaying Thu, Dec 3`, where the buttons leave room for all of it. The replay bar below the chart says the day in any case.
+    /// The four visible glass group frames in order: `[Range, Interval+More, Tools, Extended Hours]`.
+    public var visibleGroupFrames: [CGRect] {
+        let rangeFrame = rangePullButton.isHidden ? rangeStripView.frame : rangePullButton.frame
+        return [rangeFrame, pinnedStripView.frame, toolsGroupView.frame, extendedHoursButton.frame]
+    }
+
+    /// `Replaying Thu, Dec 3`, where the groups leave room for all of it.
     private var replayBadge: (tag: KeelTagModel, size: CGSize)? {
         guard let vm = displayModel, vm.isReplaying, let text = vm.replayBadgeText, !text.isEmpty else { return nil }
         let tag = KeelTagModel(text: text, tone: .info, isCompact: false)
         let size = KeelTagView.measuredSize(for: tag)
         let clear = clearToolButton.isHidden ? 0 : clearToolButton.intrinsicContentSize.width + 8
-        return toolsEnd + 8 + clear + size.width <= bounds.width - 10 ? (tag, size) : nil
+        return groupsEnd + 8 + clear + size.width <= bounds.width - currentLayoutPlan.edgeInset ? (tag, size) : nil
     }
 
     override public func layout() {
         super.layout()
-        let cy = bounds.height * 0.5
-        let compact = bounds.width < 420
-        pinnedStripView.isCompact = compact
-        let edge: CGFloat = compact ? 6 : 10
-        let pinsGap: CGFloat = compact ? 4 : 6
-        let sepBefore: CGFloat = compact ? 4 : 8
-        let sepAfter: CGFloat = compact ? 5 : 9
-        var x: CGFloat = edge
-
-        let pinsSize = pinnedStripView.intrinsicContentSize
-        pinnedStripView.frame = CGRect(x: x, y: cy - pinsSize.height * 0.5, width: pinsSize.width, height: pinsSize.height)
-        x += pinsSize.width + pinsGap
-
-        let moreSize = moreButton.intrinsicContentSize
-        moreButton.frame = CGRect(x: x, y: cy - moreSize.height * 0.5, width: moreSize.width, height: moreSize.height)
-        x += moreSize.width + sepBefore
-
-        let prevSeparatorX = separatorX
-        separatorX = x
-        x += sepAfter
-
-        // From the end what has no room as a whole goes into the menu of the last button.
-        let tools: [NSView] = [indicatorsButton, measureButton, patternsButton, extendedHoursButton]
-        let widths = tools.map(\.intrinsicContentSize.width)
-        let limit = bounds.width - edge - (clearToolButton.isHidden ? 0 : clearToolButton.intrinsicContentSize.width + 6)
-        func end(of count: Int) -> CGFloat { x + widths.prefix(count).reduce(0) { $0 + $1 + 6 } }
-        var shown = tools.count
-        if end(of: shown) - 6 > limit {
-            let more = overflowButton.intrinsicContentSize.width
-            while shown > 0, end(of: shown) + more > limit { shown -= 1 }
-        }
-        for (index, tool) in tools.enumerated() {
-            let size = tool.intrinsicContentSize
-            tool.hide(index >= shown)
-            guard index < shown else { continue }
-            tool.frame = CGRect(x: x, y: cy - size.height * 0.5, width: size.width, height: size.height)
-            x += size.width + 6
-        }
-        overflowButton.hide(shown == tools.count)
-        overflowButton.isTintedActive = [measureButton, patternsButton].contains { $0.isHidden && $0.isTintedActive }
-        if !overflowButton.isHidden {
-            let size = overflowButton.intrinsicContentSize
-            overflowButton.frame = CGRect(x: x, y: cy - size.height * 0.5, width: size.width, height: size.height)
-            x += size.width + 6
-        }
-        toolsEnd = x - 6
-        let stripFrame = CGRect(
-            x: moreButton.frame.minX,
-            y: cy - ChartButtonLook.height * 0.5,
-            width: max(0, toolsEnd - moreButton.frame.minX),
-            height: ChartButtonLook.height
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let loc = store.localizer
+        let inputKey = LayoutInputKey(
+            width: bounds.width,
+            height: bounds.height,
+            language: loc.language,
+            displayModel: displayModel
         )
-        let stripChanged = toolsStripBody.frame != stripFrame
-        if stripChanged {
-            toolsStripBody.frame = stripFrame
-        }
-        if stripChanged || prevSeparatorX != separatorX {
-            toolsStripBody.needsDisplay = true
+        if inputKey == lastLayoutInput { return }
+        lastLayoutInput = inputKey
+        layoutComputeCount += 1
+
+        let cy = bounds.height * 0.5
+        let h = ChartButtonLook.height
+        let y = cy - h * 0.5
+
+        let plan: ChartBarLayoutPlan
+        if let vm = displayModel {
+            plan = ChartBarLayoutPlan.compute(
+                availableWidth: bounds.width,
+                rangeChips: vm.rangeChips,
+                rangeCollapsedLabel: vm.rangeButtonLabel,
+                calendarChips: vm.calendarChips,
+                pinnedChips: vm.pinnedChips,
+                activeIntervalId: vm.activeIntervalId,
+                activeIntervalShortLabel: vm.activeIntervalShortLabel,
+                defaultMoreLabel: loc.string("trade.more"),
+                indicatorsTitle: loc.string("trade.indicators"),
+                measureTitle: loc.string("trade.measure"),
+                patternsTitle: loc.string("trade.patterns"),
+                toolsTitle: loc.string("trade.bar.tools"),
+                extendedHoursTitle: loc.string("trade.bar.extendedHours")
+            )
+            let visibleCalSet = Set(plan.visibleCalendarIds)
+            let visiblePinSet = Set(plan.visiblePinnedIds)
+            let barChips = vm.calendarChips.filter { visibleCalSet.contains($0.id) }
+                + vm.pinnedChips.filter { visiblePinSet.contains($0.id) }
+            pinnedStripView.apply(
+                chips: barChips,
+                moreTitle: plan.moreLabel,
+                isMoreSelected: plan.isMoreActive,
+                moreAccessibilityLabel: plan.isMoreActive
+                    ? "\(vm.activeIntervalLongLabel), \(loc.string("trade.more"))"
+                    : loc.string("trade.more")
+            )
+        } else {
+            plan = .empty
         }
 
-        var rightX = bounds.width - edge
-        if let badge = replayBadge { rightX -= badge.size.width + 8 }
-        if !clearToolButton.isHidden {
+        let planChanged = plan != currentLayoutPlan
+        currentLayoutPlan = plan
+
+        // Group 1: Range (full strip or collapsed pull-down)
+        rangeStripView.hide(plan.isRangeCollapsed)
+        rangePullButton.hide(!plan.isRangeCollapsed)
+        var x = plan.edgeInset
+        if plan.isRangeCollapsed {
+            rangePullButton.frame = CGRect(x: x, y: y, width: plan.rangeWidth, height: h)
+        } else {
+            rangeStripView.frame = CGRect(x: x, y: y, width: plan.rangeWidth, height: h)
+        }
+        x += plan.rangeWidth + plan.groupGap
+
+        // Group 2: Interval + More (always one glass body)
+        pinnedStripView.frame = CGRect(x: x, y: y, width: plan.intervalWidth, height: h)
+        x += plan.intervalWidth + plan.groupGap
+
+        // Group 3: Tools (full 3-segment strip or collapsed Tools ▾)
+        toolsGroupView.isCollapsed = plan.isToolsCollapsed
+        toolsGroupView.frame = CGRect(x: x, y: y, width: plan.toolsWidth, height: h)
+        x += plan.toolsWidth + plan.groupGap
+
+        // Group 4: Extended Hours (always visible)
+        extendedHoursButton.frame = CGRect(x: x, y: y, width: plan.extendedHoursWidth, height: h)
+        groupsEnd = extendedHoursButton.frame.maxX
+
+        // Trailing Clear button only in leftover space behind Group 4; never pushes a group out.
+        var rightX = bounds.width - plan.edgeInset
+        if let vm = displayModel, vm.isReplaying, let text = vm.replayBadgeText, !text.isEmpty {
+            let tag = KeelTagModel(text: text, tone: .info, isCompact: false)
+            let size = KeelTagView.measuredSize(for: tag)
+            if groupsEnd + 8 + size.width <= rightX {
+                rightX -= size.width + 8
+            }
+        }
+        if displayModel?.activeTool != nil {
             let cs = clearToolButton.intrinsicContentSize
-            rightX -= cs.width
-            clearToolButton.frame = CGRect(x: rightX, y: cy - cs.height * 0.5, width: cs.width, height: cs.height)
+            let clearX = rightX - cs.width
+            if clearX >= groupsEnd + 8 {
+                clearToolButton.isHidden = false
+                clearToolButton.frame = CGRect(x: clearX, y: cy - cs.height * 0.5, width: cs.width, height: cs.height)
+            } else {
+                clearToolButton.isHidden = true
+            }
+        } else {
+            clearToolButton.isHidden = true
         }
-    }
 
-    private func drawToolsStripSeparator(in rect: CGRect) {
-        let localX = separatorX - toolsStripBody.frame.minX
-        guard localX > 4, localX < rect.width - 4 else { return }
-        theme.glassDivider.setFill()
-        CGRect(x: localX, y: rect.midY - 6, width: 1, height: 12).fill(using: .sourceOver)
+        if planChanged {
+            onLayoutPlanChanged?(plan)
+        }
     }
 
     override public func draw(_ dirtyRect: NSRect) {
@@ -1356,7 +1724,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         let cy = bounds.height * 0.5
 
         guard let vm = displayModel else { return }
-        var rightCursor = bounds.width - 10
+        var rightCursor = bounds.width - currentLayoutPlan.edgeInset
 
         if let badge = replayBadge {
             rightCursor -= badge.size.width
@@ -1370,7 +1738,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         }
 
         if let banner = vm.toolBannerText, !banner.isEmpty {
-            let leftLimit = toolsEnd + 12
+            let leftLimit = groupsEnd + 12
             let availW = max(0, rightCursor - leftLimit)
             if availW >= 60 {
                 KeelTypography.drawSingleLine(
@@ -1385,17 +1753,18 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
     }
 }
 
-// MARK: - 28-Interval `More` Popover With `★` Favorites (`chart.html` `.ch-ivpop`, `300 pt` Wide)
+// MARK: - Interval `More` Popover With `★` Favorites (`chart.html` `.ch-ivpop`, `300 pt` Wide)
 
-/// `300 pt` Liquid Glass interval chooser popover (`popover id: "chart.iv"`, `chart.html` `.ch-ivpop`, `chart.css`).
+/// `300 pt` Liquid Glass interval chooser popover (`popover id: "chart.iv"`, `A157`, `CHART-BAR.md` §3).
 ///
-/// Displays all 28 chart intervals grouped into `Seconds`, `Minutes`, `Hours`, `Days and Longer`, and `Ranges`,
-/// with an interactive `★` pin/unpin button inside every interval pill.
+/// Displays Seconds, Minutes, Hours (with `★` pin buttons), and `Days and Longer` ONLY for calendar intervals
+/// that gave way from the bar (no stars). Takes its overflow list from the single `ChartBarLayoutPlan`.
 @MainActor
 public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
     public static let preferredWidth: CGFloat = 300
 
     public let store: KeelStore
+    public private(set) var calendarOverflowIds: [String]
 
     public var groups: [ChartIntervalGroupDisplayModel] {
         didSet {
@@ -1425,10 +1794,12 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
 
     public init(
         store: KeelStore,
+        calendarOverflowIds: [String] = [],
         theme: KeelTheme = .default
     ) {
         self.store = store
-        let built = ChartIntervalGroupDisplayModel.buildGroups(from: store)
+        self.calendarOverflowIds = calendarOverflowIds
+        let built = ChartIntervalGroupDisplayModel.buildGroups(from: store, calendarOverflowIds: calendarOverflowIds)
         self.groups = built
         self.theme = theme
         self.cardView = ChartIntervalPopoverCardView(groups: built, theme: theme)
@@ -1449,8 +1820,9 @@ public final class ChartIntervalPopover: KeelFlippedView, KeelThemeable {
 
     override public var acceptsFirstResponder: Bool { true }
 
-    public func reloadFromStore() {
-        self.groups = ChartIntervalGroupDisplayModel.buildGroups(from: store)
+    public func reloadFromStore(calendarOverflowIds: [String]? = nil) {
+        if let calendarOverflowIds { self.calendarOverflowIds = calendarOverflowIds }
+        self.groups = ChartIntervalGroupDisplayModel.buildGroups(from: store, calendarOverflowIds: self.calendarOverflowIds)
     }
 
     @available(*, unavailable)
@@ -1502,6 +1874,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         let starRect: CGRect
         let shortLabel: String
         let isSelected: Bool
+        let isPinnable: Bool
         let isPinned: Bool
         let isAvailable: Bool
         let isPillHovered: Bool
@@ -1617,13 +1990,15 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             var x = innerLeft
             for item in group.items {
                 let textW = ceil(KeelTypography.measureSingleLine(item.shortLabel, font: measureFont).width)
-                let pillW = textW + 7 + 2 + 20 + 2
+                let pillW = item.isPinnable ? (textW + 7 + 2 + 20 + 2) : (textW + 16)
                 if x > innerLeft && x + pillW > innerRight {
                     x = innerLeft
                     y += pillHeight + 4
                 }
                 let pRect = CGRect(x: x, y: y, width: pillW, height: pillHeight)
-                let sRect = CGRect(x: pRect.maxX - 22, y: pRect.minY + (pillHeight - 20) * 0.5, width: 20, height: 20)
+                let sRect = item.isPinnable
+                    ? CGRect(x: pRect.maxX - 22, y: pRect.minY + (pillHeight - 20) * 0.5, width: 20, height: 20)
+                    : .zero
                 pills.append(PlacedPill(item: item, pillRect: pRect, starRect: sRect))
                 x += pillW + 4
             }
@@ -1650,15 +2025,20 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             let item = pill.item
             let choose: @MainActor () -> Void = { [weak self] in self?.onSelectInterval?(item.id) }
             let reason = item.unavailableReason.map { ", \($0)" } ?? ""
-            return [
+            var elems: [PageAccessibilityElement] = [
                 PageAccessibilityElement.make(
                     label: item.longLabel + reason, rect: pill.pillRect, in: self, isSelected: item.isSelected,
                     onPress: item.unavailableReason == nil ? choose : nil
-                ),
-                PageAccessibilityElement.make(
-                    label: [item.pinStarTooltip, item.longLabel].spokenList(), rect: pill.starRect, in: self, isSelected: item.isPinned
-                ) { [weak self] in self?.onToggleStar?(item.id) }
+                )
             ]
+            if item.isPinnable, !pill.starRect.isEmpty {
+                elems.append(
+                    PageAccessibilityElement.make(
+                        label: [item.pinStarTooltip, item.longLabel].spokenList(), rect: pill.starRect, in: self, isSelected: item.isPinned
+                    ) { [weak self] in self?.onToggleStar?(item.id) }
+                )
+            }
+            return elems
         }
     }
 
@@ -1683,7 +2063,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
         var tip: String?
         for p in layout.pills where p.pillRect.contains(pt) {
             nextPill = p.item.id
-            if p.starRect.contains(pt) {
+            if p.item.isPinnable, p.starRect.contains(pt) {
                 nextStar = p.item.id
                 tip = p.item.pinStarTooltip
             } else {
@@ -1709,7 +2089,7 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
     private func target(at event: NSEvent) -> Target? {
         let point = convert(event.locationInWindow, from: nil)
         guard let pill = computeLayout(forWidth: bounds.width).pills.first(where: { $0.pillRect.contains(point) }) else { return nil }
-        let isStar = pill.starRect.contains(point)
+        let isStar = pill.item.isPinnable && pill.starRect.contains(point)
         return isStar || pill.item.unavailableReason == nil ? Target(id: pill.item.id, isStar: isStar) : nil
     }
 
@@ -1766,18 +2146,19 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
             }
 
             let isAvailable = p.item.unavailableReason == nil
-            let localStar = p.starRect.offsetBy(dx: -p.pillRect.minX, dy: -p.pillRect.minY)
+            let localStar = p.item.isPinnable ? p.starRect.offsetBy(dx: -p.pillRect.minX, dy: -p.pillRect.minY) : .zero
             let state = PillVisualState(
                 frame: p.pillRect,
                 starRect: localStar,
                 shortLabel: p.item.shortLabel,
                 isSelected: p.item.isSelected,
+                isPinnable: p.item.isPinnable,
                 isPinned: p.item.isPinned,
                 isAvailable: isAvailable,
                 isPillHovered: hoveredPillId == id && hoveredStarId != id,
-                isStarHovered: hoveredStarId == id,
+                isStarHovered: p.item.isPinnable && hoveredStarId == id,
                 isPillPressed: pressed == Target(id: id, isStar: false),
-                isStarPressed: pressed == Target(id: id, isStar: true),
+                isStarPressed: p.item.isPinnable && pressed == Target(id: id, isStar: true),
                 theme: theme
             )
 
@@ -1852,28 +2233,33 @@ private final class ChartIntervalPopoverCardView: KeelFlippedView, KeelThemeable
 
         let pillFont = state.isSelected ? Self.selectedLabelFont : Self.labelFont
         let fg: NSColor = (state.isAvailable || state.isSelected) ? state.theme.glassInk : state.theme.faint.faded(by: 0.6)
-        let labelRect = CGRect(x: 8, y: 0, width: max(0, state.starRect.minX - 8), height: rect.height)
-        KeelTypography.drawSingleLine(state.shortLabel, in: labelRect, font: pillFont, color: fg, alignment: .left)
+        if state.isPinnable {
+            let labelRect = CGRect(x: 8, y: 0, width: max(0, state.starRect.minX - 8), height: rect.height)
+            KeelTypography.drawSingleLine(state.shortLabel, in: labelRect, font: pillFont, color: fg, alignment: .left)
 
-        let starRadius = state.starRect.height * 0.5
-        if !state.theme.isWindowInactive, state.isStarPressed || state.isStarHovered {
-            let starBg = state.isStarPressed ? state.theme.glassPress : state.theme.glassHover
-            KeelDrawing.fillRoundedRect(state.starRect, radius: starRadius, color: starBg)
-        }
-        let starSymbol = state.isPinned ? "star.fill" : "star"
-        let starColor: NSColor
-        if state.isPinned {
-            starColor = state.theme.warningFill
+            let starRadius = state.starRect.height * 0.5
+            if !state.theme.isWindowInactive, state.isStarPressed || state.isStarHovered {
+                let starBg = state.isStarPressed ? state.theme.glassPress : state.theme.glassHover
+                KeelDrawing.fillRoundedRect(state.starRect, radius: starRadius, color: starBg)
+            }
+            let starSymbol = state.isPinned ? "star.fill" : "star"
+            let starColor: NSColor
+            if state.isPinned {
+                starColor = state.theme.warningFill
+            } else {
+                starColor = state.theme.glassInk.withAlphaComponent(state.isStarHovered ? 1 : 0.6)
+            }
+            KeelDrawing.drawSymbol(
+                named: starSymbol,
+                in: state.starRect.insetBy(dx: 3.5, dy: 3.5),
+                pointSize: 11,
+                weight: .regular,
+                color: starColor
+            )
         } else {
-            starColor = state.theme.glassInk.withAlphaComponent(state.isStarHovered ? 1 : 0.6)
+            let labelRect = CGRect(x: 8, y: 0, width: max(0, rect.width - 16), height: rect.height)
+            KeelTypography.drawSingleLine(state.shortLabel, in: labelRect, font: pillFont, color: fg, alignment: .center)
         }
-        KeelDrawing.drawSymbol(
-            named: starSymbol,
-            in: state.starRect.insetBy(dx: 3.5, dy: 3.5),
-            pointSize: 11,
-            weight: .regular,
-            color: starColor
-        )
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1910,4 +2296,334 @@ private final class IntervalPopoverPaintView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) { onDraw?(bounds) }
+}
+
+// MARK: - Chart Range Popover (`popover id: "chart.range"`, `pop-range-*.png`, `A157`)
+
+/// Liquid Glass lookback range popover shown from the collapsed `Range ▾` button (`pop-range-dark/light.png`, `A157`).
+@MainActor
+public final class ChartRangePopover: KeelFlippedView, KeelThemeable {
+    public static let preferredWidth: CGFloat = 224
+
+    public let store: KeelStore
+
+    public var items: [ChartRangeChipDisplayItem] {
+        didSet {
+            cardView.items = items
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    public var theme: KeelTheme {
+        didSet {
+            cardView.theme = theme
+            needsDisplay = true
+            needsLayout = true
+        }
+    }
+
+    public var popoverCardFrame: CGRect { cardView.frame }
+
+    private let surface = KeelLayerSurfaceView(kind: .popover, theme: .default)
+    private let cardView: ChartRangePopoverCardView
+    private var anchorInWindow: CGRect = .zero
+    private var hasOpened = false
+
+    public init(store: KeelStore, theme: KeelTheme = .default) {
+        self.store = store
+        self.theme = theme
+        let built = Self.buildItems(from: store)
+        self.items = built
+        self.cardView = ChartRangePopoverCardView(items: built, theme: theme)
+        super.init(frame: .zero)
+        addSubview(surface)
+        addSubview(cardView)
+        takesKeyboard()
+        setAccessibilityElement(true)
+        setAccessibilityRole(.popover)
+
+        cardView.onSelectRange = { [weak self] rangeId in
+            self?.store.selectTradeChartRange(rangeId)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public var acceptsFirstResponder: Bool { true }
+
+    public static func buildItems(from store: KeelStore) -> [ChartRangeChipDisplayItem] {
+        let loc = store.localizer
+        let inst = store.tradeChartState.instance()
+        let contract = store.chartContract(forSymbol: store.navigation.activeSymbol)
+        return ChartRangeCatalog.all.map { spec in
+            let refusal = store.chartRangeRefusal(spec, for: contract)
+            let longLabel = spec.localizedLongLabel(using: loc)
+            return ChartRangeChipDisplayItem(
+                id: spec.id,
+                shortLabel: spec.localizedShortLabel(using: loc),
+                longLabel: longLabel,
+                tooltip: refusal ?? longLabel,
+                isSelected: inst.rangeId == spec.id,
+                isAvailable: refusal == nil,
+                unavailableReason: refusal
+            )
+        }
+    }
+
+    public func reloadFromStore() {
+        self.items = Self.buildItems(from: store)
+    }
+
+    public var preferredCardSize: CGSize {
+        CGSize(width: Self.preferredWidth, height: cardView.measuredHeight)
+    }
+
+    public func place(at anchor: CGRect, within windowBounds: CGRect) {
+        frame = windowBounds
+        anchorInWindow = anchor
+        let placed = KeelPlacement.place(
+            anchor: anchor,
+            size: preferredCardSize,
+            preferredSide: .bottom,
+            alignment: .start,
+            gap: 6,
+            bounds: windowBounds.insetBy(dx: 8, dy: 8)
+        )
+        cardView.frame = placed.frame
+        surface.place(in: bounds, card: placed.frame, radius: KeelMetrics.popoverCornerRadius, theme: theme)
+        if !hasOpened, window != nil {
+            hasOpened = true
+            KeelLayerMotion.opens(self, from: CGPoint(x: placed.frame.minX + 24, y: placed.frame.minY), theme: theme)
+        }
+    }
+
+    override public func keyDown(with event: NSEvent) {
+        if cardView.handleKeyDown(event) { return }
+        super.keyDown(with: event)
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if !cardView.frame.contains(pt) && !anchorInWindow.contains(pt) {
+            store.closePopover()
+        }
+    }
+}
+
+@MainActor
+private final class ChartRangePopoverCardView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
+    private static let rowHeight: CGFloat = 42
+    private static let verticalPad: CGFloat = 6
+    private static let shortFont = KeelTypography.systemFont(ofSize: 13, weight: .medium, tabularDigits: true)
+    private static let selectedShortFont = KeelTypography.systemFont(ofSize: 13, weight: .semibold, tabularDigits: true)
+    private static let longFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+
+    var items: [ChartRangeChipDisplayItem] {
+        didSet {
+            guard items != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
+    var theme: KeelTheme {
+        didSet {
+            guard theme != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
+    var onSelectRange: ((ChartRangeId) -> Void)?
+
+    private var hoveredIndex: Int?
+    private var pressedIndex: Int?
+    private var highlightedIndex: Int?
+    private var trackingAreaRef: NSTrackingArea?
+
+    var measuredHeight: CGFloat {
+        Self.verticalPad * 2 + CGFloat(items.count) * Self.rowHeight
+    }
+
+    init(items: [ChartRangeChipDisplayItem], theme: KeelTheme) {
+        self.items = items
+        self.theme = theme
+        super.init(frame: .zero)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            guard let self else { return }
+            let changed = self.pressedIndex != nil || (clearHover && self.hoveredIndex != nil)
+            self.pressedIndex = nil
+            if clearHover { self.hoveredIndex = nil; self.toolTip = nil }
+            if changed { self.needsDisplay = true }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    private func rowRect(at index: Int) -> CGRect {
+        CGRect(x: 6, y: Self.verticalPad + CGFloat(index) * Self.rowHeight, width: max(0, bounds.width - 12), height: Self.rowHeight)
+    }
+
+    private func rowIndex(at point: CGPoint) -> Int? {
+        for idx in items.indices where rowRect(at: idx).contains(point) { return idx }
+        return nil
+    }
+
+    func handleKeyDown(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 126: // Up
+            moveHighlight(delta: -1)
+            return true
+        case 125: // Down
+            moveHighlight(delta: 1)
+            return true
+        case 36, 49: // Return, Space
+            let idx = highlightedIndex ?? items.firstIndex(where: \.isSelected) ?? items.firstIndex(where: \.isAvailable)
+            if let idx, items.indices.contains(idx), items[idx].isAvailable {
+                onSelectRange?(items[idx].id)
+            }
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func moveHighlight(delta: Int) {
+        let base = highlightedIndex ?? items.firstIndex(where: \.isSelected)
+        var next = base.map { $0 + delta } ?? (delta > 0 ? 0 : items.count - 1)
+        while items.indices.contains(next), !items[next].isAvailable { next += delta }
+        if items.indices.contains(next) {
+            highlightedIndex = next
+            needsDisplay = true
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        var result: [PageAccessibilityElement] = []
+        for (idx, item) in items.enumerated() {
+            let reason = item.unavailableReason.map { ", \($0)" } ?? ""
+            let choose: @MainActor () -> Void = { [weak self] in self?.onSelectRange?(item.id) }
+            result.append(PageAccessibilityElement.make(
+                label: "\(item.shortLabel), \(item.longLabel)\(reason)",
+                rect: rowRect(at: idx),
+                in: self,
+                isSelected: item.isSelected,
+                onPress: item.isAvailable ? choose : nil
+            ))
+        }
+        return result
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        keelAccessibilityHitTestChild(at: point) { ($0 as? ChartRangePopoverCardView)?.keelAccessibilityChild(at: point) }
+            ?? super.accessibilityHitTest(point)
+    }
+
+    func keelAccessibilityChild(at screenPoint: NSPoint) -> Any? {
+        guard let kids = accessibilityChildren() else { return nil }
+        for kid in kids.reversed() {
+            if let el = kid as? NSAccessibilityElement, el.accessibilityFrame().contains(screenPoint) { return el }
+        }
+        return nil
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let idx = rowIndex(at: convert(event.locationInWindow, from: nil))
+        guard idx != hoveredIndex else { return }
+        hoveredIndex = idx
+        highlightedIndex = nil
+        toolTip = idx.flatMap { items[$0].unavailableReason }
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard hoveredIndex != nil else { return }
+        hoveredIndex = nil
+        toolTip = nil
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let idx = rowIndex(at: convert(event.locationInWindow, from: nil))
+        if let idx, items.indices.contains(idx), items[idx].isAvailable {
+            pressedIndex = idx
+            needsDisplay = true
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let pressed = pressedIndex else { return }
+        pressedIndex = nil
+        let released = rowIndex(at: convert(event.locationInWindow, from: nil))
+        needsDisplay = true
+        if released == pressed, items.indices.contains(pressed), items[pressed].isAvailable {
+            onSelectRange?(items[pressed].id)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        for (idx, item) in items.enumerated() {
+            let rect = rowRect(at: idx)
+            let isHot = (hoveredIndex == idx || highlightedIndex == idx)
+            let isPressed = (pressedIndex == idx && hoveredIndex == idx)
+            if item.isSelected {
+                KeelDrawing.fillRoundedRect(rect, radius: 7, color: theme.selectedRowOverlay)
+            } else if !theme.isWindowInactive, item.isAvailable {
+                if isPressed {
+                    KeelDrawing.fillRoundedRect(rect, radius: 7, color: theme.glassPress)
+                } else if isHot {
+                    KeelDrawing.fillRoundedRect(rect, radius: 7, color: theme.glassHover)
+                }
+            }
+
+            let titleColor: NSColor = item.isAvailable ? theme.glassInk : theme.faint.faded(by: 0.6)
+            let subColor: NSColor = item.isAvailable ? theme.muted : theme.faint.faded(by: 0.5)
+            let textLeft = rect.minX + 10
+            let textRight = item.isSelected ? rect.maxX - 28 : rect.maxX - 10
+            let textW = max(0, textRight - textLeft)
+
+            KeelTypography.drawSingleLine(
+                item.shortLabel,
+                in: CGRect(x: textLeft, y: rect.minY + 4, width: textW, height: 18),
+                font: item.isSelected ? Self.selectedShortFont : Self.shortFont,
+                color: titleColor,
+                alignment: .left
+            )
+            KeelTypography.drawSingleLine(
+                item.longLabel,
+                in: CGRect(x: textLeft, y: rect.minY + 21, width: max(0, rect.maxX - 10 - textLeft), height: 16),
+                font: Self.longFont,
+                color: subColor,
+                alignment: .left
+            )
+            if item.isSelected {
+                KeelDrawing.drawSymbol(
+                    named: "checkmark",
+                    in: CGRect(x: rect.maxX - 24, y: rect.minY + 6, width: 14, height: 14),
+                    pointSize: 11,
+                    weight: .semibold,
+                    color: titleColor
+                )
+            }
+        }
+    }
 }

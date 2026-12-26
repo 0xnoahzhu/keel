@@ -487,9 +487,9 @@ public struct ChartsGridViewModel: Sendable, Hashable, Codable {
 }
 
 extension ChartsGridInterval {
-    /// `5m`, `1D`: the same words as the chart of the Trade page.
+    /// `5m`, `1D`: kept as before on Charts until `A186`.
     public func localizedLabel(using localizer: Localizer) -> String {
-        self == .day1 ? localizer.string("trade.intervalShort.D") : label
+        self == .day1 ? localizer.string("charts.intervalShort.D") : label
     }
 }
 

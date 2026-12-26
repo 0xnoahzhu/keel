@@ -60,6 +60,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     public private(set) var watchlistPickerPopoverView: WatchlistPickerPopover?
     public private(set) var addSymbolPopoverView: AddSymbolPopover?
     public private(set) var chartIntervalPopoverView: ChartIntervalPopover?
+    public private(set) var chartRangePopoverView: ChartRangePopover?
+    private var pendingRangePopoverClose = false
 
     public private(set) var theme: KeelTheme
 
@@ -476,6 +478,9 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         pageContainerView.addSubview(portfolioPageViewController.view)
         pageContainerView.addSubview(tradePageViewController.view)
+        tradePageViewController.chartToolbarView.onLayoutPlanChanged = { [weak self] plan in
+            self?.handleChartToolbarLayoutChanged(plan)
+        }
         pageContainerView.addSubview(chartsPageViewController.view)
         pageContainerView.addSubview(historyPageViewController.view)
         pageContainerView.addSubview(notificationsPageViewController.view)
@@ -782,6 +787,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             pop?.id == WatchlistPickerPopoverViewModel.popoverId
                 || pop?.id == WatchlistAddResultsPopoverViewModel.popoverId
                 || pop?.id == TradeChartToolbarViewModel.intervalPopoverId
+                || pop?.id == TradeChartToolbarViewModel.rangePopoverId
         )
         syncWatchlistAndChartPopovers(popover: isA03Popover ? pop : nil)
 
@@ -1132,7 +1138,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
     /// Popovers whose size depends on what they list, and the floating preview panel: they are placed again although the chrome of the window is the same.
     private var hasOverlayThatFollowsItsContent: Bool {
-        watchlistPickerPopoverView != nil || addSymbolPopoverView != nil || chartIntervalPopoverView != nil
+        watchlistPickerPopoverView != nil || addSymbolPopoverView != nil || chartIntervalPopoverView != nil || chartRangePopoverView != nil
             || !commandPalettePopover.isHidden || !bellPopoverController.view.isHidden || accountMenu.superview != nil
             || (store.overlays.isPeekOpen && store.overlays.isPeekFloating)
     }
@@ -1255,6 +1261,8 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             addSymbolPopoverView = nil
             chartIntervalPopoverView?.removeFromSuperview()
             chartIntervalPopoverView = nil
+            chartRangePopoverView?.removeFromSuperview()
+            chartRangePopoverView = nil
             return
         }
 
@@ -1269,6 +1277,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         if popover.id != TradeChartToolbarViewModel.intervalPopoverId {
             chartIntervalPopoverView?.removeFromSuperview()
             chartIntervalPopoverView = nil
+        }
+        if popover.id != TradeChartToolbarViewModel.rangePopoverId {
+            chartRangePopoverView?.removeFromSuperview()
+            chartRangePopoverView = nil
         }
 
         switch popover.id {
@@ -1305,13 +1317,25 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             }
 
         case TradeChartToolbarViewModel.intervalPopoverId:
+            tradePageViewController.chartToolbarView.layoutSubtreeIfNeeded()
+            let overflowIds = tradePageViewController.chartToolbarView.currentLayoutPlan.calendarOverflowIds
             if let existing = chartIntervalPopoverView {
+                existing.theme = theme
+                existing.reloadFromStore(calendarOverflowIds: overflowIds)
+            } else {
+                let ivPop = ChartIntervalPopover(store: store, calendarOverflowIds: overflowIds, theme: theme)
+                rootView.addSubview(ivPop, positioned: .below, relativeTo: lockScreenCoverView)
+                chartIntervalPopoverView = ivPop
+            }
+
+        case TradeChartToolbarViewModel.rangePopoverId:
+            if let existing = chartRangePopoverView {
                 existing.theme = theme
                 existing.reloadFromStore()
             } else {
-                let ivPop = ChartIntervalPopover(store: store, theme: theme)
-                rootView.addSubview(ivPop, positioned: .below, relativeTo: lockScreenCoverView)
-                chartIntervalPopoverView = ivPop
+                let rPop = ChartRangePopover(store: store, theme: theme)
+                rootView.addSubview(rPop, positioned: .below, relativeTo: lockScreenCoverView)
+                chartRangePopoverView = rPop
             }
 
         default:
@@ -1668,6 +1692,10 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         if let ivPop = chartIntervalPopoverView {
             tradePageViewController.view.layoutSubtreeIfNeeded()
+            let overflowIds = tradePageViewController.chartToolbarView.currentLayoutPlan.calendarOverflowIds
+            if ivPop.calendarOverflowIds != overflowIds {
+                ivPop.reloadFromStore(calendarOverflowIds: overflowIds)
+            }
             let live = tradePageViewController.chartToolbarView.moreButtonAnchorInRoot(rootView)
             let anchor = live.isEmpty
                 ? (store.overlays.popover?.anchor.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? live)
@@ -1675,7 +1703,59 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             ivPop.place(at: anchor, within: bounds)
         }
 
+        if let rPop = chartRangePopoverView {
+            tradePageViewController.view.layoutSubtreeIfNeeded()
+            if tradePageViewController.chartToolbarView.currentLayoutPlan.isRangeCollapsed {
+                rPop.isHidden = false
+                let live = tradePageViewController.chartToolbarView.rangeButtonAnchorInRoot(rootView)
+                let anchor = live.isEmpty
+                    ? (store.overlays.popover?.anchor.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? live)
+                    : live
+                rPop.place(at: anchor, within: bounds)
+            } else {
+                rPop.isHidden = true
+                scheduleCloseRangePopoverAfterLayout()
+            }
+        }
+
         placeMenuAndTooltip(in: bounds)
+    }
+
+    private func scheduleCloseRangePopoverAfterLayout() {
+        guard !pendingRangePopoverClose else { return }
+        pendingRangePopoverClose = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.pendingRangePopoverClose = false
+            if self.store.overlays.popover?.id == TradeChartToolbarViewModel.rangePopoverId,
+               !self.tradePageViewController.chartToolbarView.currentLayoutPlan.isRangeCollapsed {
+                self.store.closePopover()
+            }
+        }
+    }
+
+    private func handleChartToolbarLayoutChanged(_ plan: ChartBarLayoutPlan) {
+        if let ivPop = chartIntervalPopoverView {
+            if ivPop.calendarOverflowIds != plan.calendarOverflowIds {
+                ivPop.reloadFromStore(calendarOverflowIds: plan.calendarOverflowIds)
+            }
+            let live = tradePageViewController.chartToolbarView.moreButtonAnchorInRoot(rootView)
+            if !live.isEmpty, rootView.bounds.width > 0, rootView.bounds.height > 0 {
+                ivPop.place(at: live, within: rootView.bounds)
+            }
+        }
+        if let rPop = chartRangePopoverView {
+            if !plan.isRangeCollapsed {
+                rPop.isHidden = true
+                scheduleCloseRangePopoverAfterLayout()
+            } else {
+                rPop.isHidden = false
+                let live = tradePageViewController.chartToolbarView.rangeButtonAnchorInRoot(rootView)
+                if !live.isEmpty, rootView.bounds.width > 0, rootView.bounds.height > 0 {
+                    rPop.place(at: live, within: rootView.bounds)
+                }
+            }
+        }
     }
 
     /// Open Menu / Context Menu & Tooltip

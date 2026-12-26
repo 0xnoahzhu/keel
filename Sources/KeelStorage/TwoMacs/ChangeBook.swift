@@ -62,7 +62,7 @@ extension PersonSetting {
         case .listColumns, .listColumnWidths: .lists
         case .sidebarWidth, .tradeDetailHeight, .portfolioView, .tradeView, .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume, .movingAverages,
              .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed,
-             .chartInterval, .chainColumns: .layout
+             .chartInterval, .chartRange, .chainColumns: .layout
         default: .settings
         }
     }

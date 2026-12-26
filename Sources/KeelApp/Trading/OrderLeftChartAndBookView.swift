@@ -230,7 +230,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         let underlyingSymbol = contract.symbol
         let spec = ChartIntervalCatalog.spec(for: selectedIntervalId)
         self.currentInterval = spec.barInterval
-        intervalButton.title = spec.localizedShortLabel(using: store.localizer)
+        intervalButton.title = spec.legacyShortLabel(using: store.localizer)
         intervalButton.customToolTip = localizer.format(
             "ticket.tip.interval",
             ChartIntervalCatalog.spec(for: ChartIntervalCatalog.nextTileIntervalId(after: selectedIntervalId)).localizedLongLabel(using: localizer)

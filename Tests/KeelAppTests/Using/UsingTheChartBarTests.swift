@@ -46,7 +46,7 @@ struct UsingTheChartBarTests {
         }
     }
 
-    @Test("Tab goes through the bar: Space presses what has the ring, the arrows choose the interval; a click takes no focus")
+    @Test("Tab goes through the four bar groups: Space presses what has the ring, the arrows choose inside each group; a click takes no focus")
     func keyboard() async throws {
         try await AppUser.opensKeel { user in
             try await opensTrade(user)
@@ -54,19 +54,32 @@ struct UsingTheChartBarTests {
             try await user.click("Extended Hours")
             #expect(user.window.firstResponder !== bar.extendedHoursButton)
 
+            let rangeFirst: NSView = bar.rangePullButton.isHidden ? bar.rangeStripView : bar.rangePullButton
             #expect(user.window.makeFirstResponder(bar.pinnedStripView))
             await user.press(.right)
             #expect(user.store.tradeChartState.instance().intervalId == "15m")
             await user.press(.left)
             #expect(user.store.tradeChartState.instance().intervalId == "5m")
 
-            var seen: [NSView] = [bar.pinnedStripView]
-            for _ in 0..<5 {
+            // Group 2 includes More at the right end via arrows + Space.
+            await user.press(.right) // 15m
+            await user.press(.right) // 1h
+            await user.press(.right) // More
+            await user.press(.space)
+            #expect(await user.nowSees(.kind(ChartIntervalPopover.self)))
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(ChartIntervalPopover.self)))
+            user.store.selectTradeChartInterval("5m")
+            await user.settle()
+
+            #expect(user.window.makeFirstResponder(rangeFirst))
+            var seen: [NSView] = [rangeFirst]
+            for _ in 0..<3 {
                 await user.press(.tab)
                 if let view = user.window.firstResponder as? NSView { seen.append(view) }
             }
             #expect(seen == [
-                bar.pinnedStripView, bar.moreButton, bar.indicatorsButton, bar.measureButton, bar.patternsButton, bar.extendedHoursButton
+                rangeFirst, bar.pinnedStripView, bar.toolsGroupView, bar.extendedHoursButton
             ])
             let isOn = user.store.tradeChartState.showExtendedHours
             await user.press(.space)
@@ -78,11 +91,11 @@ struct UsingTheChartBarTests {
     func moreStaysPressed() async throws {
         try await AppUser.opensKeel { user in
             try await opensTrade(user)
-            #expect(!bar(user).moreButton.isShowingOpen)
+            #expect(!bar(user).pinnedStripView.isMoreShowingOpen)
             try await user.click("More")
-            #expect(bar(user).moreButton.isShowingOpen)
+            #expect(bar(user).pinnedStripView.isMoreShowingOpen)
             await user.press(.escape)
-            #expect(!bar(user).moreButton.isShowingOpen)
+            #expect(!bar(user).pinnedStripView.isMoreShowingOpen)
         }
     }
 

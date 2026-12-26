@@ -637,7 +637,7 @@ extension IBBroker {
             }
             return plan
         }
-        if let days = query.durationTradingDays, query.tradeDate == nil {
+        if let days = query.durationTradingDays {
             plan.duration = "\(max(1, days)) D"
         } else if query.tradeDate != nil {
             plan.tradeDate = query.tradeDate

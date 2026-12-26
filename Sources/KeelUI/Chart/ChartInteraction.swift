@@ -121,13 +121,16 @@ public struct ChartViewportEvent: Sendable, Hashable {
     public let isAtRest: Bool
     /// Less than a screen of older candles is left.
     public let needsOlder: Bool
+    /// False when only the vertical price axis changed (`stretchPrices` / `fitPrices`), so time-range presets stay lit (`A157`).
+    public let changedTime: Bool
     public var visibleCount: Int { visibleRange.count }
 
-    public init(part: ChartPart, visibleRange: ClosedRange<Int>, isAtRest: Bool, needsOlder: Bool) {
+    public init(part: ChartPart, visibleRange: ClosedRange<Int>, isAtRest: Bool, needsOlder: Bool, changedTime: Bool = true) {
         self.part = part
         self.visibleRange = visibleRange
         self.isAtRest = isAtRest
         self.needsOlder = needsOlder
+        self.changedTime = changedTime
     }
 }
 
@@ -176,6 +179,8 @@ internal final class ChartInteractionController {
     var keepsUserViewport = false
     /// The chart has moved, and whoever keeps its place has not heard of it yet.
     private(set) var isMoving = false
+    /// Whether the active gesture altered the horizontal time axis (`left` or `count`).
+    private var movedTime = false
     /// The oldest candle there was when older ones were asked for.
     private var askedAt: Date?
 
@@ -188,6 +193,7 @@ internal final class ChartInteractionController {
         candlesOwed = 0
         livePart = nil
         isMoving = false
+        movedTime = false
         askedAt = nil
     }
 
@@ -676,7 +682,7 @@ internal final class ChartInteractionController {
 
     /// Brings the chart to `wanted`, as far as its limits let it. `wantsMore`: it would take in more candles than are loaded.
     private func show(
-        _ wanted: ChartPart, wantsMore: Bool = false, model: ChartCanvasModel, layout: ChartResolvedLayout,
+        _ wanted: ChartPart, wantsMore: Bool = false, changedTime: Bool = true, model: ChartCanvasModel, layout: ChartResolvedLayout,
         onViewportChange: ((ChartViewportEvent) -> Void)?, requestRedraw: () -> Void
     ) {
         let count = model.bars.count
@@ -684,29 +690,34 @@ internal final class ChartInteractionController {
         let part = wanted.within(layout.frame.countLimits, barCount: count)
         if part != before {
             isMoving = true
+            if changedTime { movedTime = true }
             livePart = part
             requestRedraw()
+        } else if changedTime && (wanted.left < 0 || wantsMore) {
+            movedTime = true
         }
         // Older candles are asked for before their place comes into sight, once for each oldest one.
         guard wanted.left < part.count, let oldest = model.bars.first?.timestamp, askedAt != oldest, part != before || wanted.left < 0 || wantsMore else { return }
         askedAt = oldest
         isMoving = true
         livePart = part
-        onViewportChange?(event(part, count: count, isAtRest: false))
+        onViewportChange?(event(part, count: count, isAtRest: false, changedTime: movedTime))
     }
 
-    private func event(_ part: ChartPart, count: Int, isAtRest: Bool) -> ChartViewportEvent {
-        ChartViewportEvent(part: part, visibleRange: range(part, of: count), isAtRest: isAtRest, needsOlder: part.left < part.count)
+    private func event(_ part: ChartPart, count: Int, isAtRest: Bool, changedTime: Bool) -> ChartViewportEvent {
+        ChartViewportEvent(part: part, visibleRange: range(part, of: count), isAtRest: isAtRest, needsOlder: part.left < part.count, changedTime: changedTime)
     }
 
     /// The gesture has come to rest: what is to be said of it, once.
     func rest(model: ChartCanvasModel) -> ChartViewportEvent? {
+        let didChangeTime = movedTime
         defer {
             isMoving = false
+            movedTime = false
             askedAt = nil
         }
         guard let part = livePart, isMoving, !model.bars.isEmpty else { return nil }
-        return event(part, count: model.bars.count, isAtRest: true)
+        return event(part, count: model.bars.count, isAtRest: true, changedTime: didChangeTime)
     }
 
     func handleScroll(
@@ -791,13 +802,13 @@ internal final class ChartInteractionController {
         let lower = min(max(middle - length / 2, fit.upperBound - length), fit.lowerBound)
         var part = current(layout)
         part.prices = length <= fitted * (1 + 1e-9) ? nil : lower...max(fit.upperBound, lower + length)
-        show(part, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
+        show(part, changedTime: false, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
     }
 
     func fitPrices(model: ChartCanvasModel, layout: ChartResolvedLayout, onViewportChange: ((ChartViewportEvent) -> Void)?, requestRedraw: () -> Void) {
         var part = current(layout)
         part.prices = nil
-        show(part, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
+        show(part, changedTime: false, model: model, layout: layout, onViewportChange: onViewportChange, requestRedraw: requestRedraw)
     }
 
     /// The width a chart begins with; the right edge stays.

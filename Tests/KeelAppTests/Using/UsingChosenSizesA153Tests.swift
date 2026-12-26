@@ -268,17 +268,18 @@ struct UsingChosenSizesA153Tests {
             #expect(toolbar.pinnedStripView.bar.tint != toolbar.theme.tint)
 
             // 2. Interval popover (`More`): chosen interval uses grey KeelGlassLens over untinted KeelGlassBody.
-            try await user.click(.view(toolbar.moreButton))
+            try await user.click(.named("More", in: ChartToolbarView.self))
             #expect(await user.nowSees(.kind(ChartIntervalPopover.self)))
             let popover = try #require(user.sight.views(of: ChartIntervalPopover.self).first as? ChartIntervalPopover)
             #expect(!popover.selectedIntervalLens.isHidden && !popover.selectedIntervalLens.isPlain)
             #expect(popover.intervalPillBodies.values.allSatisfy { $0.tint == nil }, "Interval pills must never be tinted blue")
 
-            // 3. Choosing a non-pinned interval ("4h") puts the inner grey lens on `More` (`4h ▾`), not blue.
+            // 3. Choosing a non-pinned interval ("4h") puts the grey lens on `More` (`4h ▾`) inside Group 2, not blue.
             try await user.click(.named("4 hours", in: ChartIntervalPopover.self))
             #expect(await user.waits { user.store.tradeChartState.instance().intervalId == "4h" })
-            #expect(!toolbar.moreButton.activeLens.isHidden && !toolbar.moreButton.activeLens.isPlain)
-            #expect(glassBodies(in: toolbar.moreButton).allSatisfy { $0.tint == nil }, "Active More pull-down (4h) must use grey lens, not blue tint")
+            #expect(toolbar.pinnedStripView.isMoreSelected && toolbar.pinnedStripView.moreTitle == "4h")
+            #expect(!toolbar.pinnedStripView.lens.isHidden && !toolbar.pinnedStripView.lens.isPlain)
+            #expect(toolbar.pinnedStripView.bar.tint != toolbar.theme.tint, "Active More segment (4h) must use grey lens, not blue tint")
 
             // 4. Extended Hours toggle keeps its faint blue switched-on tint.
             #expect(toolbar.extendedHoursButton.isOn)

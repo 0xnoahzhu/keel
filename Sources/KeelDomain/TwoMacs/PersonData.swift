@@ -183,7 +183,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     case chartMode, pinnedIntervals, showsExtendedHours, showsVolume, showsVolumeProfile, showsMovingAverages, movingAverages
     case chartsInterval, chartsIntervalBySymbol, chartsSyncIntervals, chartsSyncCrosshair, chartsArrangement
     case quickLookHintClosed
-    case chartInterval, chainColumns
+    case chartInterval, chartRange, chainColumns
 
     var form: SettingValue.Form {
         switch self {
@@ -196,7 +196,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
             .number
         case .theme, .launchPage, .language, .candleStyle, .riseAndFall, .tradingHours, .quantityMode, .timeInForce,
              .orderWording, .bracketStopDistance, .bracketTargetDistance, .bracketStopType, .alertRepeat, .portfolioView, .tradeView,
-             .chartMode, .chartsInterval, .chartsArrangement, .chartInterval:
+             .chartMode, .chartsInterval, .chartsArrangement, .chartInterval, .chartRange:
             .text
         // The choice first; with sessions that the person picked, their names behind it.
         case .alertHours, .marketStripSymbols, .listColumns, .portfolioColumns, .pinnedIntervals, .chainColumns:
@@ -224,7 +224,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
         case .showsSidebar, .sidebarWidth, .listColumns, .listColumnWidths, .portfolioView, .portfolioColumns, .portfolioColumnWidths,
              .tradeView, .showsReplayBar, .showsTradeDetails, .tradeDetailHeight, .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume,
              .showsVolumeProfile, .showsMovingAverages, .movingAverages, .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals,
-             .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed, .chartInterval, .chainColumns:
+             .chartsSyncCrosshair, .chartsArrangement, .quickLookHintClosed, .chartInterval, .chartRange, .chainColumns:
             true
         default: false
         }

@@ -82,13 +82,17 @@ extension MarketHub {
         let keptBars = KeptCandles.bars(of: kept, now: clock.now, schedule: schedule)
 
         if let day = key.tradeDate {
+            let needsMultiDayIntraday = key.interval.isIntraday && count > candlesPerDay(key)
             // A finished day does not change, and of less than a day the broker gives this day only.
-            if keptBars.count >= count || (key.interval.isIntraday && !keptBars.isEmpty) {
+            if keptBars.count >= count || (key.interval.isIntraday && !needsMultiDayIntraday && !keptBars.isEmpty) {
                 return AnsweredBars(bars: Array(keptBars.suffix(count)), answeredAt: clock.now)
             }
             if seriesStore.storeKept(keptBars, for: key) { notifyChanged() }
             if historySilence != nil, !isTrial { throw Self.silence }
-            let answer = try await ask(key, on: line, .tradeDay(day, count: count))
+            let query: BarQuery = needsMultiDayIntraday
+                ? BarQuery(tradeDate: day, maxCount: count, durationTradingDays: daysHolding(count, of: key, schedule: schedule))
+                : .tradeDay(day, count: count)
+            let answer = try await ask(key, on: line, query)
             let now = clock.now
             keep(answer, answeredAt: now, startsWhole: answer.bars.count < count, of: series, schedule: schedule)
             return AnsweredBars(bars: Array(KeptCandles.joined(keptBars, answer.bars).suffix(count)), answeredAt: now)

@@ -159,14 +159,12 @@ struct UsingLensAndHoursBarA152Tests {
                     "Trade pinned interval lens \(pinned.lens.frame.size) must be >= 1.5x as wide as high")
             checkedNames.append("TradePinnedIntervals")
 
-            // Choose an unpinned interval ("30m") so More pull-down holds the chosen interval ("30m ▾")
+            // Choose an unpinned interval ("30m") so More segment inside Group 2 holds the chosen interval ("30m ▾") under the grey lens.
             user.store.selectTradeChartInterval("30m")
             await user.settle()
             trade.chartToolbarView.layoutSubtreeIfNeeded()
-            let moreBtn = trade.chartToolbarView.moreButton
-            #expect(moreBtn.isTintedActive, "Unpinned 30m interval should activate More pull-down")
-            #expect(!allViews(of: KeelGlassLens.self, in: moreBtn).filter({ !$0.isHidden }).isEmpty,
-                    "Active More interval pull-down must show a neutral KeelGlassLens")
+            #expect(pinned.isMoreSelected && pinned.moreTitle == "30m", "Unpinned 30m interval should activate More segment")
+            #expect(!pinned.lens.isHidden && !pinned.lens.isPlain, "Active More interval must show neutral KeelGlassLens")
             checkedNames.append("TradeMoreIntervalActive")
             user.store.selectTradeChartInterval("5m")
             await user.settle()

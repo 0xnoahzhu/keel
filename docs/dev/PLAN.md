@@ -2350,7 +2350,12 @@ With extended hours a candle of one hour runs from full hour to full hour over t
 
 ### A157 Four Groups in the Bar of the Chart (`ui`, after `A158`)
 
-Range, candles with More, tools, Extended Hours, each a glass of its own. Not in the version of 2026-12-25.
+How far back a chart looks and how long a candle is were one list. They are two things now, in a bar of four groups with 16 points between them.
+
+- **Range:** 5D 1M 3M YTD 1Y 5Y Max, each with its own candles (30 minutes, day, week or month). Five days are trading days. The averages begin at the first candle shown. Moving or zooming the chart in time puts the range out without a jump; the scale of the prices, a pinned candle, another symbol and a replay leave it lit.
+- **Interval:** D W M Q Y always stand in the bar and cannot be pinned; seconds, minutes and hours can. A layout of an earlier version is taken over, also one from another Mac: `r1Y` becomes days with 1Y lit, ranges and D among the pins go.
+- **Narrow:** first Range becomes one button, then Q Y, W M and D go into More, then the tools become one button, then the pinned ones go. The line with the figures of a candle leaves out whole figures and cuts none.
+- **Left for `A186`:** Charts, its windows, the order window and the preview keep their names and their buttons.
 
 ### A158 What the Joined Sizes Left Over (`ui`, after `A153` to `A155`)
 

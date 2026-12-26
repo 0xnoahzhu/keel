@@ -1200,7 +1200,7 @@ struct ChartNeedsOfTheWindowTests {
         var chosen: [String] = []
         strip.onSelectInterval = { chosen.append($0) }
         let elements = try #require(strip.accessibilityChildren() as? [NSAccessibilityElement])
-        #expect(elements.map { $0.accessibilityLabel() } == ["5 minutes", "IB has none"])
+        #expect(elements.map { $0.accessibilityLabel() } == ["5 minutes", "IB has none", "More"])
         elements.forEach { _ = $0.accessibilityPerformPress() }
         #expect(chosen == ["5m"])
     }

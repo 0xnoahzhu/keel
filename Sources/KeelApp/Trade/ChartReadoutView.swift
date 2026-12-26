@@ -148,6 +148,22 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// One laid-out whole item on the readout strip (`A157`: never drawn in part; dropped whole from the right).
+    public struct DrawnItem: Sendable, Equatable {
+        public enum Kind: Sendable, Equatable {
+            case time
+            case price(index: Int, label: String, value: String)
+            case change(text: String, tone: SemanticValueTone)
+            case volume(label: String, value: String)
+            case tag(text: String, isPinned: Bool)
+            case movingAverage(period: Int, label: String, value: String)
+        }
+
+        public let kind: Kind
+        public let frame: CGRect
+        public let requiredWidth: CGFloat
+    }
+
     /// What gives way when the width is short, so that the moving averages stay: the date first, then the volume.
     static func shownParts(
         of vm: ChartReadoutDisplayModel,
@@ -176,6 +192,110 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         return (false, needed + volume <= width)
     }
 
+    /// Computes exact whole items that fit within `[10, width - 10]` so no item is ever drawn in part (`A157`).
+    public static func layoutItems(
+        of vm: ChartReadoutDisplayModel,
+        priceLabels: [String] = ["O", "H", "L", "C"],
+        volumeLabel: String = "Vol",
+        width: CGFloat,
+        height: CGFloat = barHeight
+    ) -> [DrawnItem] {
+        guard width > 40, height > 0 else { return [] }
+        let limit = width - 10
+        var x: CGFloat = 10
+        var items: [DrawnItem] = []
+
+        func measure(_ text: String, _ font: NSFont) -> CGFloat {
+            ceil(KeelTypography.measureSingleLine(text, font: font).width)
+        }
+
+        let shown = shownParts(of: vm, priceLabels: priceLabels, volumeLabel: volumeLabel, width: width)
+        if shown.time, !vm.timeLabel.isEmpty {
+            let measuredTimeW = measure(vm.timeLabel, timeFont) + 2
+            let timeColW = width >= 680 ? max(164, measuredTimeW) : measuredTimeW
+            if x + measuredTimeW <= limit {
+                items.append(DrawnItem(
+                    kind: .time,
+                    frame: CGRect(x: x, y: 0, width: min(timeColW, limit - x), height: height),
+                    requiredWidth: measuredTimeW
+                ))
+                x += timeColW + 10
+            }
+        }
+
+        func appendKeyValue(_ key: String, _ val: String, makeKind: () -> DrawnItem.Kind) -> Bool {
+            let kw = measure(key, labelFont)
+            let vw = measure(val, figureFont)
+            let slotW = max(vw, measure(HeadFigures.widest(val), figureFont))
+            let drawnW = kw + 3 + vw + 2
+            guard x + drawnW <= limit else { return false }
+            items.append(DrawnItem(
+                kind: makeKind(),
+                frame: CGRect(x: x, y: 0, width: drawnW, height: height),
+                requiredWidth: drawnW
+            ))
+            x += kw + 3 + slotW + 10
+            return true
+        }
+
+        var stopped = false
+        for (idx, (name, price)) in zip(priceLabels, [vm.openText, vm.highText, vm.lowText, vm.closeText]).enumerated() {
+            if !appendKeyValue(name, price, makeKind: { .price(index: idx, label: name, value: price) }) {
+                stopped = true
+                break
+            }
+        }
+
+        if !stopped, !vm.changeSummaryText.isEmpty {
+            let cw = measure(vm.changeSummaryText, figureFont) + 2
+            if x + cw <= limit {
+                items.append(DrawnItem(
+                    kind: .change(text: vm.changeSummaryText, tone: vm.tone),
+                    frame: CGRect(x: x, y: 0, width: cw, height: height),
+                    requiredWidth: cw
+                ))
+                x += (cw - 2) + 10
+            } else {
+                stopped = true
+            }
+        }
+
+        if !stopped, shown.volume, !vm.volumeText.isEmpty {
+            if !appendKeyValue(volumeLabel, vm.volumeText, makeKind: { .volume(label: volumeLabel, value: vm.volumeText) }) {
+                stopped = true
+            }
+        }
+
+        if !stopped, let tagText = vm.tagText, !tagText.isEmpty, !vm.timeLabel.isEmpty {
+            let tagModel = KeelTagModel(text: tagText, tone: vm.isPinned ? .info : .neutral)
+            let tagSize = KeelTagView.measuredSize(for: tagModel)
+            if x + tagSize.width <= limit {
+                let tagRect = CGRect(x: x, y: (height - tagSize.height) * 0.5, width: tagSize.width, height: tagSize.height)
+                items.append(DrawnItem(kind: .tag(text: tagText, isPinned: vm.isPinned), frame: tagRect, requiredWidth: tagSize.width))
+                x = tagRect.maxX + 12
+            } else {
+                stopped = true
+            }
+        }
+
+        if !stopped {
+            x += 6
+            for ma in vm.movingAverages where !ma.formattedValue.isEmpty {
+                let lw = measure(ma.label, labelFont)
+                let vw = measure(ma.formattedValue, figureFont)
+                let drawnW = lw + 4 + vw + 2
+                guard x + drawnW <= limit else { break }
+                items.append(DrawnItem(
+                    kind: .movingAverage(period: ma.period, label: ma.label, value: ma.formattedValue),
+                    frame: CGRect(x: x, y: 0, width: drawnW, height: height),
+                    requiredWidth: drawnW
+                ))
+                x += lw + 4 + vw + 10
+            }
+        }
+        return items
+    }
+
     override public func draw(_ dirtyRect: NSRect) {
         theme.background.setFill()
         bounds.fill()
@@ -185,83 +305,30 @@ public final class ChartReadoutView: KeelFlippedView, KeelThemeable {
         let labelFont = Self.labelFont
         let timeFont = Self.timeFont
         let figureFont = Self.figureFont
-
-        var x: CGFloat = 10
         let h = bounds.height
 
-        let shown = Self.shownParts(of: vm, priceLabels: priceLabels, volumeLabel: volPrefixLabel, width: bounds.width)
-        if shown.time, !vm.timeLabel.isEmpty { // no bar, no time and no room for it
-            let measuredTimeW = ceil(KeelTypography.measureSingleLine(vm.timeLabel, font: timeFont).width) + 2
-            let timeColW = bounds.width >= 680 ? max(164, measuredTimeW) : measuredTimeW
-            KeelTypography.drawSingleLine(
-                vm.timeLabel,
-                in: CGRect(x: x, y: 0, width: min(timeColW, max(0, bounds.width - x - 10)), height: h),
-                font: timeFont,
-                color: theme.muted,
-                alignment: .left
-            )
-            x += timeColW + 10
-        }
-
-        func drawKeyValue(_ key: String, _ val: String) {
-            guard x + 28 < bounds.width - 10 else { return }
-            let kw = ceil(KeelTypography.measureSingleLine(key, font: labelFont).width)
-            KeelTypography.drawSingleLine(key, in: CGRect(x: x, y: 0, width: kw + 2, height: h), font: labelFont, color: theme.muted, alignment: .left)
-            x += kw + 3
-            let vw = ceil(KeelTypography.measureSingleLine(val, font: figureFont).width)
-            let slotW = max(vw, ceil(KeelTypography.measureSingleLine(HeadFigures.widest(val), font: figureFont).width))
-            KeelTypography.drawSingleLine(val, in: CGRect(x: x, y: 0, width: vw + 2, height: h), font: figureFont, color: theme.text, alignment: .left)
-            x += slotW + 10
-        }
-
-        for (name, price) in zip(priceLabels, [vm.openText, vm.highText, vm.lowText, vm.closeText]) {
-            drawKeyValue(name, price)
-        }
-
-        if x + 36 < bounds.width - 10 {
-            let chgColor: NSColor = vm.tone == .positive ? theme.rise : (vm.tone == .negative ? theme.fall : theme.text)
-            let cw = ceil(KeelTypography.measureSingleLine(vm.changeSummaryText, font: figureFont).width)
-            KeelTypography.drawSingleLine(
-                vm.changeSummaryText,
-                in: CGRect(x: x, y: 0, width: cw + 2, height: h),
-                font: figureFont,
-                color: chgColor,
-                alignment: .left
-            )
-            x += cw + 10
-        }
-
-        if shown.volume, !vm.volumeText.isEmpty { drawKeyValue(volPrefixLabel, vm.volumeText) }
-
-        let tagModel = KeelTagModel(text: vm.tagText ?? "", tone: vm.isPinned ? .info : .neutral)
-        let tagSize = KeelTagView.measuredSize(for: tagModel)
-        if !tagModel.text.isEmpty, !vm.timeLabel.isEmpty, x + tagSize.width < bounds.width - 10 {
-            let tagRect = CGRect(x: x, y: (h - tagSize.height) * 0.5, width: tagSize.width, height: tagSize.height)
-            KeelTagView.draw(model: tagModel, in: tagRect, theme: theme)
-            x = tagRect.maxX + 12
-        }
-
-        x += 6
-        for ma in vm.movingAverages where !ma.formattedValue.isEmpty {
-            let lw = ceil(KeelTypography.measureSingleLine(ma.label, font: labelFont).width)
-            let vw = ceil(KeelTypography.measureSingleLine(ma.formattedValue, font: figureFont).width)
-            guard x + lw + 4 + vw <= bounds.width - 10 else { break }
-            KeelTypography.drawSingleLine(
-                ma.label,
-                in: CGRect(x: x, y: 0, width: lw + 2, height: h),
-                font: labelFont,
-                color: maLabelColor(for: ma.period),
-                alignment: .left
-            )
-            x += lw + 4
-            KeelTypography.drawSingleLine(
-                ma.formattedValue,
-                in: CGRect(x: x, y: 0, width: vw + 2, height: h),
-                font: figureFont,
-                color: theme.text,
-                alignment: .left
-            )
-            x += vw + 10
+        let items = Self.layoutItems(of: vm, priceLabels: priceLabels, volumeLabel: volPrefixLabel, width: bounds.width, height: h)
+        for item in items {
+            switch item.kind {
+            case .time:
+                KeelTypography.drawSingleLine(vm.timeLabel, in: item.frame, font: timeFont, color: theme.muted, alignment: .left)
+            case .price(_, let key, let val), .volume(let key, let val):
+                let kw = ceil(KeelTypography.measureSingleLine(key, font: labelFont).width)
+                let vw = ceil(KeelTypography.measureSingleLine(val, font: figureFont).width)
+                KeelTypography.drawSingleLine(key, in: CGRect(x: item.frame.minX, y: 0, width: kw + 2, height: h), font: labelFont, color: theme.muted, alignment: .left)
+                KeelTypography.drawSingleLine(val, in: CGRect(x: item.frame.minX + kw + 3, y: 0, width: vw + 2, height: h), font: figureFont, color: theme.text, alignment: .left)
+            case .change(let text, let tone):
+                let chgColor: NSColor = tone == .positive ? theme.rise : (tone == .negative ? theme.fall : theme.text)
+                KeelTypography.drawSingleLine(text, in: item.frame, font: figureFont, color: chgColor, alignment: .left)
+            case .tag(let text, let isPinned):
+                let tagModel = KeelTagModel(text: text, tone: isPinned ? .info : .neutral)
+                KeelTagView.draw(model: tagModel, in: item.frame, theme: theme)
+            case .movingAverage(let period, let label, let value):
+                let lw = ceil(KeelTypography.measureSingleLine(label, font: labelFont).width)
+                let vw = ceil(KeelTypography.measureSingleLine(value, font: figureFont).width)
+                KeelTypography.drawSingleLine(label, in: CGRect(x: item.frame.minX, y: 0, width: lw + 2, height: h), font: labelFont, color: maLabelColor(for: period), alignment: .left)
+                KeelTypography.drawSingleLine(value, in: CGRect(x: item.frame.minX + lw + 4, y: 0, width: vw + 2, height: h), font: figureFont, color: theme.text, alignment: .left)
+            }
         }
     }
 }

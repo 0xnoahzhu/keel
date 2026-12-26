@@ -363,7 +363,7 @@ private extension PersonSetting {
         case .listColumns, .listColumnWidths: "lists"
         case .portfolioColumns, .portfolioColumnWidths: "portfolio"
         case .chartMode, .pinnedIntervals, .showsExtendedHours, .showsVolume, .showsVolumeProfile, .showsMovingAverages, .movingAverages,
-             .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement, .chartInterval:
+             .chartsInterval, .chartsIntervalBySymbol, .chartsSyncIntervals, .chartsSyncCrosshair, .chartsArrangement, .chartInterval, .chartRange:
             "charts"
         case .chainColumns: "chain"
         }

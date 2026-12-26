@@ -424,7 +424,7 @@ public final class PeekContainerController: NSViewController {
     }
 
     private func buildAlertIntervalMenuRows(selectedId: String, localizer loc: Localizer) -> [KeelMenuView.Row] {
-        var rows: [KeelMenuView.Row] = ChartIntervalCatalog.defaultPinnedIds.map { id in
+        var rows: [KeelMenuView.Row] = ChartIntervalCatalog.tileCycleIds.map { id in
             let spec = ChartIntervalCatalog.spec(for: id)
             return .item(KeelMenuView.Item(
                 id: spec.id,

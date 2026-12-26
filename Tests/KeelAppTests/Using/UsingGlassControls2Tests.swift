@@ -161,17 +161,19 @@ struct UsingGlassControls2Tests {
             // ChartToolbarView is lifted above ChartReadoutView so shadows are not clipped.
             #expect((toolbar.layer?.zPosition ?? 0) > (readout.layer?.zPosition ?? 0))
 
-            // All chart tool buttons share ONE glass strip and have no individual glass bodies.
-            #expect(!toolbar.toolsStripBody.isPlain)
-            #expect(toolbar.toolsStripBody.cornerRadius == nil)
-            let stripControls: [ChartBarControl] = [
-                toolbar.moreButton, toolbar.indicatorsButton, toolbar.measureButton,
-                toolbar.patternsButton, toolbar.extendedHoursButton, toolbar.overflowButton
-            ]
-            for control in stripControls {
-                #expect(!control.usesOwnGlass)
-                #expect(glassBodies(in: control).isEmpty)
+            // Four isolated glass bodies (A157): Range, Interval+More, Tools, Extended Hours; no divider line, 16 pt gaps.
+            let groups = toolbar.visibleGroupFrames
+            #expect(groups.count == 4)
+            for idx in 0..<3 {
+                let gap = groups[idx + 1].minX - groups[idx].maxX
+                #expect(abs(gap - 16) <= 0.5, "Expected 16 pt gap between group \(idx) and \(idx + 1), got \(gap)")
             }
+            let groupRangeBody = toolbar.rangePullButton.isHidden ? toolbar.rangeStripView.bar : glassBodies(in: toolbar.rangePullButton).first
+            #expect(groupRangeBody?.isPlain == false && groupRangeBody?.cornerRadius == nil)
+            #expect(!toolbar.pinnedStripView.bar.isPlain && toolbar.pinnedStripView.bar.cornerRadius == nil)
+            #expect(!toolbar.toolsGroupView.bar.isPlain && toolbar.toolsGroupView.bar.cornerRadius == nil)
+            #expect(toolbar.extendedHoursButton.usesOwnGlass)
+            #expect(glassBodies(in: toolbar.extendedHoursButton).first?.isPlain == false)
             #expect(toolbar.clearToolButton.glass == .regular)
 
             // Clicking Extended Hours on the shared glass strip toggles it.

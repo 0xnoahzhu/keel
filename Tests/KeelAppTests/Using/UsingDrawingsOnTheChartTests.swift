@@ -255,11 +255,11 @@ struct UsingDrawingsOnTheChartTests {
         }
     }
 
-    @Test("Zoom In on 1Y begins from the year; Zoom Out gives it back and is dimmed at the end")
+    @Test("Zoom In on 1Y begins from the year and clears the range without a jump; Zoom Out gives it back and loads older daily candles")
     func zoomOfAYear() async throws {
         try await AppUser.opensKeel { user in
             try await opensTrade(user)
-            user.store.selectTradeChartInterval("r1Y")
+            user.store.selectTradeChartRange(.oneYear)
             await user.store.market.settled()
             await user.settle()
             @MainActor func shown() -> Int { chart(user).currentLayout.frame.visibleCount }
@@ -272,14 +272,14 @@ struct UsingDrawingsOnTheChartTests {
                 return item.isEnabled
             }
             let year = shown()
-            #expect(user.store.tradeChartState.instance().intervalId == "r1Y" && year > 40)
-            #expect(try await zoomItem("Zoom Out") == false)
+            #expect(user.store.tradeChartState.instance().rangeId == .oneYear)
+            #expect(user.store.tradeChartState.instance().intervalId == "D" && year > 40)
             #expect(try await zoomItem("Zoom In"))
-            // A quarter fewer (`A119`), the empty room behind the newest one included.
+            // Range goes out while D stays lit; a quarter fewer candles (`A119`), empty room included.
+            #expect(user.store.tradeChartState.instance().rangeId == nil && user.store.tradeChartState.instance().intervalId == "D")
             #expect(abs(chart(user).shownPart.count - Double(year + 3) / 1.25) < 1e-6 && shown() < year)
             #expect(try await zoomItem("Zoom Out"))
             #expect(shown() == year)
-            #expect(try await zoomItem("Zoom Out") == false)
             var steps = 0
             while try await zoomItem("Zoom In"), steps < 25 { steps += 1 }
             #expect(abs(chart(user).shownPart.count - 5) < 1e-6 && steps < 25)
