@@ -1366,13 +1366,12 @@ internal enum ChartDrawing {
         if let target = onlyIndex {
             // Fast O(1) tail lookup for live-tick forming candle (`A138`).
             for (wicks, color) in [(frame.paths.upWicks, upColor), (frame.paths.downWicks, downColor)] {
+                ctx.setFillColor(color.cgColor)
+                // A candle has up to two: one above its body and one below (`A204`).
                 for wick in wicks.reversed() {
-                    if wick.index == target {
-                        ctx.setFillColor(color.cgColor)
-                        ctx.fill(CGRect(x: grid.wick(wick.index) - 0.5, y: ChartMath.cg(wick.y0), width: 1, height: ChartMath.cg(wick.y1 - wick.y0)))
-                        break
-                    }
                     if wick.index < target { break }
+                    guard wick.index == target else { continue }
+                    ctx.fill(CGRect(x: grid.wick(wick.index) - 0.5, y: ChartMath.cg(wick.y0), width: 1, height: ChartMath.cg(wick.y1 - wick.y0)))
                 }
             }
             ctx.setLineWidth(1.0)
