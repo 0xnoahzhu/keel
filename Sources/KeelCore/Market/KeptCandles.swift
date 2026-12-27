@@ -102,6 +102,58 @@ enum KeptCandles {
         }
     }
 
+    /// The Monday of the week, or the first of the month, that `day` lies in; for every other length the day itself.
+    private static func periodStart(of day: TradeDate, interval: BarInterval) -> TradeDate {
+        switch interval {
+        case .week1: day.addingCalendarDays(1 - isoWeekday(day))
+        case .month1: TradeDate(year: day.year, month: day.month, day: 1)
+        default: day
+        }
+    }
+
+    /// The candles of an answer that lie before `edge`. A question that ends with the date of a week or month brings a part of that week
+    /// or month again, under an earlier day of it: it is there already, and whole (`A205`).
+    static func before(_ edge: Bar, in answer: [Bar], interval: BarInterval) -> [Bar] {
+        let older = answer.filter { $0.timestamp < edge.timestamp }
+        guard interval == .week1 || interval == .month1 else { return older }
+        let start = periodStart(of: TradeDate(easternCalendarDateOf: edge.timestamp), interval: interval)
+        return older.filter { TradeDate(easternCalendarDateOf: $0.timestamp) < start }
+    }
+
+    /// The weeks or months after the last kept one, put together from candles of a day, for as long as the broker does not answer (`A205`).
+    /// The last one may still run: it reaches as far as the days do, and is dated on the last of them. Nothing comes back when the first
+    /// day of the first such week or month is not there, for then its candle would leave trades out.
+    static func periods(after last: Bar, of interval: BarInterval, from days: [Bar], schedule: SessionSchedule) -> [Bar] {
+        guard interval == .week1 || interval == .month1 else { return [] }
+        func start(_ day: TradeDate) -> TradeDate { periodStart(of: day, interval: interval) }
+        func date(_ bar: Bar) -> TradeDate { TradeDate(easternCalendarDateOf: bar.timestamp) }
+
+        let shown = start(date(last))
+        // Eight days after a Monday, or thirty-two after the first of a month, lie in the next one.
+        let next = start(shown.addingCalendarDays(interval == .week1 ? 8 : 32))
+        let first = schedule.isTradingDay(next) ? next : schedule.nextTradingDay(after: next)
+        guard let from = days.firstIndex(where: { date($0) >= next }), date(days[from]) == first else { return [] }
+
+        var groups: [[Bar]] = []
+        for day in days[from...] {
+            if let open = groups.last?.last, start(date(open)) == start(date(day)) {
+                groups[groups.count - 1].append(day)
+            } else {
+                groups.append([day])
+            }
+        }
+        return groups.compactMap { group in
+            guard let first = group.first, let last = group.last else { return nil }
+            let trades = group.compactMap(\.tradeCount)
+            return Bar(
+                timestamp: last.timestamp, open: first.open, high: group.map(\.high).max() ?? first.high,
+                low: group.map(\.low).min() ?? first.low, close: last.close, volume: group.reduce(0) { $0 + $1.volume },
+                tradeCount: trades.count == group.count ? trades.reduce(0, +) : nil,
+                interval: interval, session: last.session, tradeDayOffset: last.tradeDayOffset
+            )
+        }
+    }
+
     // MARK: - What to ask for
 
     /// How far back a question reaches so that it brings the whole newest kept trade date again, and everything since: in trade

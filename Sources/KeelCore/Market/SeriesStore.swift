@@ -20,6 +20,8 @@ public final class SeriesStore {
         var lastTouchedSequence: UInt64
         /// Finished candles that are there before the answer is. Between their end and now some are missing (`A43`).
         var kept: [Bar] = []
+        /// From here on `kept` was put together from candles of a day (`A205`).
+        var madeOfDaysFrom: Date?
         /// When the broker answered with the end of `reading`; what came later was built from single updates.
         var answeredAt: Date?
         /// When the last candle came, or moved (`A110`).
@@ -111,6 +113,12 @@ public final class SeriesStore {
         return record.kept
     }
 
+    /// Whether the last of the candles that stand there for an answer was put together from candles of a day (`A205`).
+    func endsWithDays(_ key: MarketBarSeriesKey) -> Bool {
+        guard let record = seriesByKey[key], !record.reading.isReady, let from = record.madeOfDaysFrom else { return false }
+        return record.kept.last.map { $0.timestamp >= from } ?? false
+    }
+
     /// What can be shown until the answer comes. A tile and a preview want the same candles, one with and one without the live end:
     /// what came for one serves the other (`REH-P14`).
     func barsBeforeTheAnswer(for key: MarketBarSeriesKey) -> [Bar] {
@@ -129,13 +137,19 @@ public final class SeriesStore {
     }
 
     /// Shows `bars` until the answer comes. `false` when there is one already.
-    func storeKept(_ bars: [Bar], for key: MarketBarSeriesKey) -> Bool {
+    /// Those from `madeOfDaysFrom` on were put together from candles of a day.
+    func storeKept(_ bars: [Bar], madeOfDaysFrom: Date? = nil, for key: MarketBarSeriesKey) -> Bool {
         guard var record = seriesByKey[key], !record.reading.isReady else { return false }
         // The disk has finished trade dates only. What was on show before a silence reaches farther: today's candles stay (`A82`).
         var kept = bars
-        if let end = record.kept.last?.timestamp, end > (bars.last?.timestamp ?? .distantPast) { kept = KeptCandles.joined(bars, record.kept) }
+        var madeOfDaysFrom = madeOfDaysFrom
+        if let end = record.kept.last?.timestamp, end > (bars.last?.timestamp ?? .distantPast) {
+            kept = KeptCandles.joined(bars, record.kept)
+            madeOfDaysFrom = record.madeOfDaysFrom
+        }
         guard record.kept != kept else { return false }
         record.kept = kept
+        record.madeOfDaysFrom = madeOfDaysFrom
         seriesByKey[key] = record
         return true
     }
@@ -143,7 +157,7 @@ public final class SeriesStore {
     /// The broker does not answer for the moment. What is there stays, as the part before a gap; without anything there is the reason.
     func storeSilence(_ error: BrokerError, for key: MarketBarSeriesKey) {
         guard var record = seriesByKey[key] else { return }
-        if case .ready(let bars, _) = record.reading { record.kept = bars }
+        if case .ready(let bars, _) = record.reading { (record.kept, record.madeOfDaysFrom) = (bars, nil) }
         record.reading = record.kept.isEmpty ? .refused(error) : .waiting
         seriesByKey[key] = record
     }

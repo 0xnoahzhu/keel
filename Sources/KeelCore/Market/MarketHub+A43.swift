@@ -30,6 +30,9 @@ extension MarketHub {
         seriesStore.barsBeforeTheAnswer(for: key)
     }
 
+    /// Whether the last of them was put together from candles of a day (`A205`).
+    func endsWithDays(_ key: MarketBarSeriesKey) -> Bool { seriesStore.endsWithDays(key) }
+
     /// Whether the history of IBKR does not answer at the moment.
     public var isHistorySilent: Bool { historySilence?.waiting.isEmpty == false || isHistoryFarmAway }
 
@@ -48,6 +51,31 @@ extension MarketHub {
         await log.attempt("name kept candles again") { try await candles.keep(named, of: series) }
         let byDay = Dictionary(uniqueKeysWithValues: named.map { ($0.tradeDate, $0) })
         return days.map { byDay[$0.tradeDate] ?? $0 }
+    }
+
+    /// The week or month that runs is not kept, and the broker may be silent for hours: until it answers, the days that Keel has
+    /// make it, so that a chart of months does not end a month before one of days (`A205`). They are shown only, never kept or compared.
+    private func periodsFromDays(after last: Bar?, of key: MarketBarSeriesKey, schedule: SessionSchedule) async -> [Bar] {
+        guard let last, key.interval == .week1 || key.interval == .month1 else { return [] }
+        // What was on show before the silence reaches farther, and has the prices of the broker.
+        if let shown = seriesStore.keptBars(for: key).last, shown.timestamp > last.timestamp { return [] }
+        let missing = schedule.tradeDate(at: clock.now).calendarDays(from: TradeDate(easternCalendarDateOf: last.timestamp))
+        guard missing > 0 else { return [] }
+        let kept = await keptDays(
+            of: CandleSeriesID(contract: key.contract, interval: .day1, extendedHours: false), endingWith: nil, count: missing + 1,
+            schedule: schedule
+        )
+        var days = KeptCandles.bars(of: kept, now: clock.now, schedule: schedule)
+        // The day that runs, and those that came a moment ago, are in the series of a chart of days.
+        for isLive in [false, true] {
+            let daily = MarketBarSeriesKey(contract: key.contract, interval: .day1, isLive: isLive)
+            let there = seriesStore.reading(for: daily).value ?? seriesStore.keptBars(for: daily)
+            guard let first = there.first, let end = there.last, end.timestamp > (days.last?.timestamp ?? .distantPast) else { continue }
+            // Between two rows that do not touch a day may be missing.
+            days = days.isEmpty || days.contains { $0.timestamp == first.timestamp } || first.timestamp < days[0].timestamp
+                ? KeptCandles.joined(days, there) : there
+        }
+        return KeptCandles.periods(after: last, of: key.interval, from: days, schedule: schedule)
     }
 
     /// The bars of `key`: those that are kept, joined with the answer for the missing end. `nil` when nobody waits any more.
@@ -121,7 +149,9 @@ extension MarketHub {
             return AnsweredBars(bars: Array(KeptCandles.joined(wholeTailBars, answer.bars).suffix(count)), answeredAt: now)
         }
 
-        if seriesStore.storeKept(keptBars, for: key) { notifyChanged() }
+        let newerPeriods = await periodsFromDays(after: keptBars.last, of: key, schedule: schedule)
+        guard isCurrent() else { return nil }
+        if seriesStore.storeKept(keptBars + newerPeriods, madeOfDaysFrom: newerPeriods.first?.timestamp, for: key) { notifyChanged() }
         if historySilence != nil, !isTrial { throw Self.silence }
 
         let days = requestedDays ?? daysHolding(wanted, of: key, schedule: schedule)
@@ -512,8 +542,20 @@ extension MarketHub {
     /// Whether the oldest bar there is has come.
     func hasOldestBar(_ key: MarketBarSeriesKey) -> Bool { seriesStore.hasReachedEarliestHistory(for: key) }
 
-    /// `count` bars from before `earliest`: the kept ones, and the rest from the broker.
+    /// How many older candles one question brings at most. A screen of years is several hundred candles, each of them twelve months:
+    /// nobody has prices of four hundred years, and IB refuses to look for them (`A205`). Twenty years are what a chart of months begins
+    /// with; whoever goes on to the left asks for the next twenty.
+    nonisolated static func olderAtOnce(_ interval: BarInterval) -> Int {
+        switch interval {
+        case .month1: 240
+        case .week1: 1_040
+        default: .max
+        }
+    }
+
+    /// `count` bars from before `earliest`, or as many as come at once: the kept ones, and the rest from the broker.
     func bringOlderBars(before earliest: Bar, for key: MarketBarSeriesKey, count: Int, isCurrent: @MainActor () -> Bool) async {
+        let count = min(count, Self.olderAtOnce(key.interval))
         let schedule = schedule(for: key.contract)
         let contract = symbolDirectory.knownContract(id: key.contract.id) ?? key.contract
         let series = CandleSeriesID(contract: contract, interval: key.interval, extendedHours: key.extendedHours)
@@ -583,7 +625,7 @@ extension MarketHub {
         }
         guard isCurrent() else { return }
         let updatedSchedule = self.schedule(for: key.contract)
-        let before = answer.bars.filter { $0.timestamp < edge.timestamp }
+        let before = KeptCandles.before(edge, in: answer.bars, interval: key.interval)
         if isExtendedIndex, before.isEmpty, !fallbackRemainder.isEmpty {
             if seriesStore.mergeOlderBars(fallbackRemainder, for: key, asOf: clock.now) { notifyChanged() }
             return

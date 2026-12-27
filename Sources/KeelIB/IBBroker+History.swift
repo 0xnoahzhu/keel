@@ -671,6 +671,10 @@ extension IBBroker {
         }
     }
 
+    /// A chart of years that is made small has room for centuries. How many years IB takes in one question is not known, only that a
+    /// chart of twenty is answered; what is left out here comes when somebody goes on to the left (`A205`).
+    static let mostYears = 60
+
     /// Formats a day count for IBKR's `durationStr`: up to 365 days in `D`, above 365 in years (`Y`) rounded up.
     static func daysDuration(_ days: Int, isCalendarDays: Bool = false) -> String {
         let clamped = max(1, days)
@@ -701,8 +705,8 @@ extension IBBroker {
                 plan.maxTradingDays = max(1, days)
             }
             switch interval {
-            case .week1: plan.duration = count <= 52 ? "\(count) W" : "\((count + 51) / 52) Y"
-            case .month1: plan.duration = count <= 12 ? "\(count) M" : "\((count + 11) / 12) Y"
+            case .week1: plan.duration = count <= 52 ? "\(count) W" : "\(min(mostYears, (count + 51) / 52)) Y"
+            case .month1: plan.duration = count <= 12 ? "\(count) M" : "\(min(mostYears, (count + 11) / 12)) Y"
             default: plan.duration = Self.daysDuration(count)
             }
             return plan

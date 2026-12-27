@@ -209,6 +209,7 @@ struct WireHistory {
             guard count <= 12 else { return nil }
             oldest = back(anchor, months: count)
         case "Y":
+            // An assumption: no real Gateway was asked for so many (`A205`).
             guard count <= 68 else { return nil }
             oldest = back(anchor, months: 12 * count)
         default: return nil

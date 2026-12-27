@@ -435,6 +435,8 @@ struct A202FaultsTests {
         hub.setNeeds([], for: .tradeChart)
         await broker.disconnect()
         try await broker.connect()
+        // The hub hears of the outage before it asks: else an answer can come first and be forgotten with the outage (`A205`).
+        await hub.settled()
         hub.setNeeds([.bars(spxKey, count: 20)], for: .tradeChart)
         await hub.settled()
         #expect(!hub.isProvenRegularHoursOnly(Self.spx), "A half-day-only answer must not prove an index regular-hours-only")
@@ -448,6 +450,8 @@ struct A202FaultsTests {
         hub.setNeeds([], for: .tradeChart)
         await broker.disconnect()
         try await broker.connect()
+        // The hub hears of the outage before it asks: else an answer can come first and be forgotten with the outage (`A205`).
+        await hub.settled()
         hub.setNeeds([.bars(spxKey, count: 20)], for: .tradeChart)
         await hub.settled()
         #expect(hub.isProvenRegularHoursOnly(Self.spx), "Whole normal-day regular-only answer must prove SPX regular-hours-only")

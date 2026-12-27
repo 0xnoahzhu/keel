@@ -371,8 +371,13 @@ extension KeelStore {
     /// Its time is that of the last candle that came: one that has stopped does not go on with the clock (`A110`).
     func endOfCandles(_ last: Bar, of key: MarketBarSeriesKey?) -> String {
         let schedule = SessionSchedule.usEquities
-        let day = BarStatistics.barTradeDate(of: last, schedule: schedule)
-        guard last.interval.isIntraday, day == schedule.tradeDate(at: clock.now) else { return chartDayLabel(day) }
+        // A quarter or a year has the date of its first month, and reaches as far as its last one (`A205`).
+        let reached = last.interval.isIntraday || last.interval.composition == nil ? last : key.flatMap { market.keptBars($0).last } ?? last
+        let day = BarStatistics.barTradeDate(of: reached, schedule: schedule)
+        guard last.interval.isIntraday, day == schedule.tradeDate(at: clock.now) else {
+            let isMadeOfDays = key.map(market.endsWithDays) ?? false
+            return isMadeOfDays ? localizer.format("chart.note.madeOfDays", chartDayLabel(day)) : chartDayLabel(day)
+        }
         let came = max(last.timestamp, key.flatMap(market.candlesCameAt) ?? clock.now)
         let endDate = min(came, last.timestamp.addingTimeInterval(TimeInterval(last.interval.durationSeconds ?? 0)))
         if localizer.clock.isDefault {
