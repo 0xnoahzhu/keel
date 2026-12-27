@@ -13,7 +13,8 @@ struct TheWordCloseTests {
         "panel.close",
         // Keel itself was not running, or a connection ended.
         "notifications.missed.closed.many", "notifications.missed.closed.one",
-        "notifications.missed.closed.body", "settings.alerts.missed", "alerts.status.crossedWhileClosed", "alerts.status.whileClosed",
+        "notifications.missed.closed.body", "settings.alerts.missed", "palette.short.alerts.missed",
+        "alerts.status.crossedWhileClosed", "alerts.status.whileClosed",
         "alerts.status.crossedSoundsAfter",
         "gateway.problem.notPaper", "gateway.fact.notPaper",
         "phrase.makeOrderCondition", "notifications.fact.sample.levelGuide", "notifications.text.closedInOutage",

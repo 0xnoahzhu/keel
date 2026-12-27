@@ -1439,6 +1439,13 @@ public enum CommandRouter: Sendable {
             if !rows.isEmpty {
                 groups.append(ShortcutCheatSheetGroup(title: section.title, rows: rows))
             }
+            // After Edit, where the first column has room: with the keys of the lists the last column is taller than the window.
+            if section.id == .edit {
+                groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.search"), rows: [
+                    row("\u{2191} \u{2193}", "shortcuts.search.move"),
+                    row("\u{23CE}", "shortcuts.search.open")
+                ]))
+            }
         }
 
         groups.append(
@@ -1459,10 +1466,6 @@ public enum CommandRouter: Sendable {
                 ]
             )
         )
-        groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.search"), rows: [
-            row("\u{2191} \u{2193}", "shortcuts.search.move"),
-            row("\u{23CE}", "shortcuts.search.open")
-        ]))
         groups.append(ShortcutCheatSheetGroup(title: localizer.string("shortcuts.group.lists"), rows: [
             row("\u{2191} \u{2193}", "shortcuts.lists.move"),
             row("\u{2190} \u{2192}", "shortcuts.lists.step"),
