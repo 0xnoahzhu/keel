@@ -329,7 +329,10 @@ struct MainThreadStackTests {
         let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
             .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
         #expect(files.count > 100)
-        for file in files {
+        // The one exception (A193): the helper out of the same signed Keel, which puts a new version in place once Keel has closed. No program can
+        // exchange itself while it runs, and macOS asks nobody about a program that lies in the app itself.
+        #expect(files.contains { $0.path.hasSuffix("Sources/KeelUpdate/HelperLink.swift") })
+        for file in files where !file.path.hasSuffix("Sources/KeelUpdate/HelperLink.swift") {
             let text = try String(contentsOf: file, encoding: .utf8)
             for word in [/\bProcess\(/, /\bProcess\.(?:init|run)\b/, /\bNSTask\b/, /\bposix_spawnp?\b/, /\bpopen\(/, /\bexecvp?e?\(/, /\bNSUserUnixTask\b/] where text.contains(word) {
                 Issue.record("\(file.lastPathComponent) starts a program")

@@ -720,6 +720,7 @@ public final class KeelStore {
         gateway: GatewayRun = GatewayRun(),
         marketConfiguration: MarketHubConfiguration = MarketHubConfiguration(),
         releaseTransport: (any ReleaseTransportProtocol)? = nil,
+        releaseInstaller: (any ReleaseInstalling)? = nil,
         currentAppVersion: String = AppVersion.initial.displayString
     ) throws(StorageError) {
         self.broker = broker
@@ -738,7 +739,8 @@ public final class KeelStore {
             transport: releaseTransport,
             cacheStore: ReleaseCacheStore(diskStore: diskStore),
             clock: clock,
-            log: diskStore.log
+            log: diskStore.log,
+            installer: releaseInstaller
         )
         self.orderThreads = OrderThreads(log: diskStore.log, clock: clock)
         self.useIsolatedSampleDayFolder = useIsolatedSampleDayFolder
@@ -839,6 +841,7 @@ public final class KeelStore {
         market.handle(.connectionChanged(.disconnected))
         chooseFirstSymbol()
         firstConnectionDesk.place = (navigation.activeSymbol, selection)
+        returnAfterUpdate()
         isStarted = true
         releaseUpdate.start()
         beginNewDayAtMidnight()
@@ -4621,6 +4624,16 @@ public final class KeelStore {
     internal func takeOver(_ contract: Contract) {
         guard contractsById[contract.id] != contract else { return }
         registerContract(contract)
+    }
+
+    /// Keel closed to put a new version in place (`A193`): it opens where the person was, whatever page the settings name for a start.
+    private func returnAfterUpdate() {
+        guard let place = releaseUpdate.takePlaceToReturnTo() else { return }
+        navigation.page = WorkspacePageId(rawValue: place.page) ?? navigation.page
+        navigation.tradeSubView = TradeSubView(rawValue: place.tradeSubView) ?? navigation.tradeSubView
+        guard let symbol = try? Contract.normalizeUSSymbol(place.symbol), symbol != navigation.activeSymbol else { return }
+        navigation.activeSymbol = symbol
+        selection = knownContract(forSymbol: symbol)?.kind == .index ? .index(symbol) : .symbol(symbol)
     }
 
     /// What the workspace opens on when nothing was saved: the symbol of the demo content, a held one, the first of the

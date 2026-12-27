@@ -49,7 +49,12 @@ if [ -n "$n" ]; then echo "FAIL only IBClient opens the lock, and only tests let
 # A118: a run that may send although the hidden hand opened it gets in with the invented accounts only. One line says so, and only for a rehearsal.
 n=$(grep -rnE 'onlyAccounts' Sources | grep -vE '^Sources/KeelIB/IBClient.swift:[0-9]+: *(package var onlyAccounts: \[String\]\?$|if let only = configuration\.onlyAccounts [{])|^Sources/KeelGateway/GatewayMarket.swift:[0-9]+: *if rehearsal\?\.maySend == true [{] session\.onlyAccounts = Rehearsal\.accounts [}]$'; grep -rnE 'Rehearsal\(' Sources | grep -vE '^Sources/KeelApp/AppDelegate.swift:[0-9]+:.*Rehearsal\(environment: environment\)')
 if [ -n "$n" ]; then echo "FAIL the invented accounts count only in a rehearsal of the hidden hand (rule 1)"; print -r -- "$n" | head -5; fail=1; else echo "ok   the invented accounts count only in a rehearsal of the hidden hand (rule 1)"; fi
-chk "no Keychain (rule 21)" 'import +([a-z]+ +)?Security|"Security"|SecItem[A-Z]|SecKey[A-Z]|SecKeychain|SecCertificate|SecIdentity|SecPKCS12|kSec[A-Z]|URLCredentialStorage' Sources Tests Package.swift
+# A193: one file may ask macOS about code signatures, and about nothing else of Security: no key, no item, no identity, no certificate.
+keychain='"Security"|SecItem|SecKey|SecKeychain|SecAccess|SecACL|SecCertificate|SecIdentity|SecTrust|SecPKCS12|SecImport|SecExport|kSecClass|kSecAttr|kSecMatch|kSecReturn|kSecValue|kSecUse|URLCredentialStorage'
+chk "no Keychain (rule 21)" "import +([a-z]+ +)?Security|kSec[A-Z]|$keychain" --exclude=CodeProof.swift Sources Tests Package.swift
+chk "no Keychain in CodeProof.swift either (rule 21)" "$keychain" Sources/KeelUpdate/CodeProof.swift
+n=$(find Sources Tests -name CodeProof.swift | grep -vx 'Sources/KeelUpdate/CodeProof.swift'; grep -noE '\bk?Sec[A-Z][A-Za-z]*' Sources/KeelUpdate/CodeProof.swift | grep -vE ':(Security|Sec(Code|StaticCode|Requirement|CSFlags)[A-Za-z]*|kSec(CS|CodeInfo|GuestAttribute)[A-Za-z]*)$')
+if [ -n "$n" ]; then echo "FAIL CodeProof.swift only proves signatures (rule 21)"; print -r -- "$n" | head -5; fail=1; else echo "ok   CodeProof.swift only proves signatures (rule 21)"; fi
 # A join of two steps can leave the marks of a conflict in a file. In a language file the reader skips every text between them without a word.
 n=$(git grep --untracked -nE '^(<<<<<<<|=======|>>>>>>>|[|]{7})( |$)' -- Sources Tests docs/dev Package.swift | head -5)
 if [ -n "$n" ]; then echo "FAIL no mark of a conflict is left"; print -r -- "$n"; fail=1; else echo "ok   no mark of a conflict is left"; fi

@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import KeelStorage
 import KeelUI
+import KeelUpdate
 
 /// Command-line options parsed by `KeelApp` (`--snapshot <folder>`, optional `--only <name>`,
 /// and `--language <en or zh-Hans>` for the same screens in the other language).
@@ -60,7 +61,7 @@ public enum KeelCommandLineMode: Sendable, Equatable {
                 }
                 language = choice
                 idx += 2
-            } else if arg.hasPrefix("--"), arg != "--trouble", !HangOnPurpose.isAsked(by: arg) {
+            } else if arg.hasPrefix("--"), arg != "--trouble", arg != UpdatePlaces.afterUpdateOption, !HangOnPurpose.isAsked(by: arg) {
                 throw NSError(domain: "KeelAppCLI", code: 2, userInfo: [NSLocalizedDescriptionKey: "Unknown option \(arg). \(usage)"])
             } else {
                 // macOS adds words of its own, such as -NSDocumentRevisionsDebugMode YES. AppDelegate reads --trouble.

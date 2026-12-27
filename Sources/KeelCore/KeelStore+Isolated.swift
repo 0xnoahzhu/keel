@@ -25,6 +25,7 @@ extension KeelStore {
         symbolPause: TimeInterval = 0,
         gateway: GatewayRun = GatewayRun(),
         releaseTransport: (any ReleaseTransportProtocol)? = nil,
+        releaseInstaller: (any ReleaseInstalling)? = nil,
         currentAppVersion: String = AppVersion.initial.displayString
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
@@ -69,6 +70,7 @@ extension KeelStore {
             refreshInterval: refreshInterval,
             gateway: gateway,
             releaseTransport: releaseTransport,
+            releaseInstaller: releaseInstaller,
             currentAppVersion: currentAppVersion
         )
         store.waitsForFirstAnswers = waitsForFirstAnswers

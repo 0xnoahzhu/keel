@@ -1,3 +1,5 @@
+import CryptoKit
+import Darwin
 import Foundation
 import KeelDomain
 import Synchronization
@@ -97,6 +99,151 @@ public final class ReleaseTransport: ReleaseTransportProtocol, Sendable {
             }
         } onCancel: {
             delegate.cancel()
+        }
+    }
+
+    /// Longest silence of a download, and the longest it may take altogether.
+    static let downloadSilence: TimeInterval = 60
+    static let downloadLimit: TimeInterval = 3_600
+
+    /// The archive of a new version (`A193`), under the same rules: the same hosts at every hop, nothing kept, nothing told about this Mac.
+    public func download(_ package: ReleasePackage, to file: URL, progress: @escaping @Sendable (Int) -> Void) async throws -> String {
+        // Without an address for the check there is none for a download either, whatever a release names.
+        guard endpoint != nil else { throw ReleaseTransportError.noAddress }
+        guard policy.allows(package.url) else {
+            log.write(.fault, "release-url-refused", ["why": refusalReason(for: package.url)])
+            throw ReleaseTransportError.disallowedURL
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.urlCredentialStorage = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = Self.downloadSilence
+        config.timeoutIntervalForResource = Self.downloadLimit
+        config.waitsForConnectivity = false
+
+        let target = open(file.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard target >= 0 else { throw ReleaseTransportError.cannotWrite(errno) }
+        let (stream, ending) = AsyncThrowingStream.makeStream(of: String.self)
+        let delegate = DownloadDelegate(policy: policy, target: target, size: package.size, log: log, progress: progress, ending: ending)
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        let task = session.dataTask(with: Self.archiveRequest(for: package.url))
+        // The delegate closes the file when macOS has told it the end, which comes after a cancel too.
+        ending.onTermination = { _ in task.cancel() }
+        task.resume()
+        session.finishTasksAndInvalidate()
+        for try await digest in stream { return digest }
+        throw CancellationError()
+    }
+
+    private static func archiveRequest(for url: URL) -> URLRequest {
+        var request = cleanRequest(for: url, acceptEncoding: "identity")
+        request.timeoutInterval = downloadSilence
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+        return request
+    }
+
+    /// Writes what comes to the file, counts it and adds it up. macOS calls it on one queue, one call after the other.
+    private final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let policy: HostPolicy
+        private let target: Int32
+        private let size: Int64
+        private let log: KeelLog
+        private let progress: @Sendable (Int) -> Void
+        private let ending: AsyncThrowingStream<String, any Error>.Continuation
+        private var sum = SHA256()
+        private var got: Int64 = 0
+        private var percent = -1
+        private var redirects = 0
+        private var refusal: ReleaseTransportError?
+
+        init(
+            policy: HostPolicy, target: Int32, size: Int64, log: KeelLog, progress: @escaping @Sendable (Int) -> Void,
+            ending: AsyncThrowingStream<String, any Error>.Continuation
+        ) {
+            self.policy = policy
+            self.target = target
+            self.size = size
+            self.log = log
+            self.progress = progress
+            self.ending = ending
+        }
+
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            redirects += 1
+            guard redirects <= ReleaseTransport.maxRedirects, let next = request.url, policy.allows(next) else {
+                refusal = .redirectRefused
+                log.write(.fault, "release-redirect-refused", ["why": redirects > ReleaseTransport.maxRedirects ? "too-many-redirects" : "host-not-allowed"])
+                completionHandler(nil)
+                return task.cancel()
+            }
+            completionHandler(ReleaseTransport.archiveRequest(for: next))
+        }
+
+        func urlSession(
+            _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+            completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+        ) {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if refusal != nil {
+            } else if status != 200 {
+                refusal = .badStatus(status)
+            } else if response.expectedContentLength >= 0, response.expectedContentLength != size {
+                refusal = .wrongLength(announced: size, got: response.expectedContentLength)
+            }
+            completionHandler(refusal == nil ? .allow : .cancel)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            guard refusal == nil else { return }
+            got += Int64(data.count)
+            guard got <= size else {
+                refusal = .wrongLength(announced: size, got: got)
+                return dataTask.cancel()
+            }
+            sum.update(data: data)
+            let failure = data.withUnsafeBytes { bytes -> Int32? in
+                var rest = bytes
+                while !rest.isEmpty {
+                    let written = Darwin.write(target, rest.baseAddress, rest.count)
+                    if written < 0 {
+                        if errno == EINTR { continue }
+                        return errno
+                    }
+                    rest = UnsafeRawBufferPointer(rebasing: rest.dropFirst(written))
+                }
+                return nil
+            }
+            if let failure {
+                refusal = .cannotWrite(failure)
+                return dataTask.cancel()
+            }
+            let now = Int(got * 100 / size)
+            if now != percent {
+                percent = now
+                progress(now)
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            close(target)
+            if let refusal {
+                ending.finish(throwing: refusal)
+            } else if let error {
+                ending.finish(throwing: ReleaseTransportError.networkError((error as NSError).domain + " \((error as NSError).code)"))
+            } else if got != size {
+                // Without a length in the answer a connection that breaks looks like an end.
+                ending.finish(throwing: ReleaseTransportError.networkError("ended after \(got) of \(size) bytes"))
+            } else {
+                ending.yield(sum.finalize().map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined())
+                ending.finish()
+            }
         }
     }
 

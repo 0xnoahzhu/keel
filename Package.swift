@@ -45,6 +45,11 @@ let package = Package(
         .library(
             name: "KeelIB",
             targets: ["KeelIB"]
+        ),
+        // A193 — the helper that lies inside Keel.app
+        .executable(
+            name: "KeelPlacer",
+            targets: ["KeelPlacer"]
         )
     ],
     targets: [
@@ -88,7 +93,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "KeelApp",
-            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI", "KeelGateway"],
+            dependencies: ["KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI", "KeelGateway", "KeelUpdate"],
             exclude: [
                 "Resources/Info.plist"
             ],
@@ -205,7 +210,7 @@ let package = Package(
             name: "KeelGatewayTests",
             dependencies: [
                 "KeelDomain", "KeelStorage", "KeelSimulate", "KeelCore", "KeelUI", "KeelApp", "KeelWire", "KeelIB", "KeelMock", "KeelGateway",
-                "KeelTestSupport", "KeelRehearsalKit", "KeelRehearsal"
+                "KeelTestSupport", "KeelRehearsalKit", "KeelRehearsal", "KeelUpdate", "KeelUpdateRehearsalKit"
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -233,6 +238,46 @@ let package = Package(
             name: "KeelRehearsal",
             dependencies: ["KeelRehearsalKit"],
             path: "Tests/KeelRehearsal",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        // A193 — a new version: proves the package and puts it in place
+        .target(
+            name: "KeelUpdate",
+            dependencies: ["KeelDomain"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        // A193 — the helper inside Keel.app that exchanges the versions while Keel is closed
+        .executableTarget(
+            name: "KeelPlacer",
+            dependencies: ["KeelUpdate"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        // A193 — invented little apps, and the program in them that is app and helper at once; no part of the app
+        .target(
+            name: "KeelUpdateRehearsalKit",
+            dependencies: ["KeelDomain", "KeelUpdate"],
+            path: "Tests/KeelUpdateRehearsalKit",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .executableTarget(
+            name: "KeelPlacerRehearsal",
+            dependencies: ["KeelDomain", "KeelUpdate", "KeelUpdateRehearsalKit"],
+            path: "Tests/KeelPlacerRehearsal",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "KeelUpdateTests",
+            dependencies: ["KeelDomain", "KeelUpdate", "KeelUpdateRehearsalKit", "KeelPlacerRehearsal", "KeelPlacer", "KeelTestSupport"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

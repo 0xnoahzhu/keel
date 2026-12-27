@@ -6047,3 +6047,8 @@
 "about.copyright" = "© 2026 Keel";
 "about.lostOne" = "正在填写的订单将会丢失";
 "about.lostMany" = "正在填写的 {n} 笔订单将会丢失";
+
+/* A193 */
+"about.notVerified" = "{v} 没有通过验证";
+"about.noSpace" = "空间不够，装不下 {v}";
+"about.notAllowed" = "没有权限替换这个文件夹里的 Keel";

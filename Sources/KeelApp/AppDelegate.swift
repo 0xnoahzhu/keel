@@ -6,6 +6,7 @@ import KeelGateway
 import KeelSimulate
 import KeelStorage
 import KeelUI
+import KeelUpdate
 
 /// Programmatic AppKit application delegate wiring the broker of the chosen market, `KeelStore`, `MenuController`, and `MainWindowController`
 /// (`PLAN.md` A01 & A16, `RULES.md` Rules 12, 14, 15).
@@ -38,6 +39,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let rehearsal: Rehearsal?
     /// Optional explicit release transport for tests; never read from environment, settings, or a file (`A192`).
     private let customReleaseTransport: (any ReleaseTransportProtocol)?
+    /// The same for what puts a new version in place (`A193`).
+    private let customReleaseInstaller: (any ReleaseInstalling)?
     /// Whether this launch is an ordinary interactive Keel app allowed to query GitHub for updates (`A192`).
     let allowsGitHubReleaseChecks: Bool
     private let currentAppVersion: String
@@ -105,6 +108,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         gateway: SimulatedBroker.GatewayMishap? = nil,
         gatewayBroker: MakeGatewayBroker? = nil,
         releaseTransport: (any ReleaseTransportProtocol)? = nil,
+        releaseInstaller: (any ReleaseInstalling)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         bundleIdentifier: String? = Bundle.main.bundleIdentifier,
         appVersion: String? = nil,
@@ -120,6 +124,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         customGateway = gateway
         customGatewayBroker = gatewayBroker
         customReleaseTransport = releaseTransport
+        customReleaseInstaller = releaseInstaller
         isForcedToRead = Self.isForcedToRead(by: environment)
         opensSimulatedMarket = Self.opensSimulatedMarket(by: environment)
         rehearsal = Rehearsal(environment: environment)
@@ -263,6 +268,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             builtStore.isAppInForeground = true
         }
         appLog?.log.write(.app, "started", ["part": "windows", "took": windowsBegan.duration(to: .now)])
+        // As the menu does it, and outside of every task: Keel closes its files and its connection first.
+        builtStore.releaseUpdate.quitKeel = { Self.outsideOfTasks { NSApplication.shared.terminate(nil) } }
+        arriveAfterUpdate(builtStore)
         appLog?.follow(builtStore)
         if let fileToOpen { builtStore.anotherMac.open(fileToOpen) }
         fileToOpen = nil
@@ -311,6 +319,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             gateway: market.gateway,
             marketConfiguration: .ofTheApp,
             releaseTransport: releaseTransport,
+            releaseInstaller: customReleaseInstaller ?? makeDefaultReleaseInstaller(disk: disk, transport: releaseTransport),
             currentAppVersion: currentAppVersion
         ), market)
     }
@@ -333,6 +342,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             endpoint: allowsGitHubReleaseChecks ? ReleaseTransport.latestReleaseURL : nil,
             log: log
         )
+    }
+
+    /// Only an ordinary Keel can replace itself: one that may not ask GitHub has nothing that could (`A193`).
+    func makeDefaultReleaseInstaller(disk: DiskStore, transport: any ReleaseTransportProtocol) -> (any ReleaseInstalling)? {
+        guard allowsGitHubReleaseChecks, let version = AppVersion(parsing: currentAppVersion) else { return nil }
+        return UpdateInstaller(
+            app: Bundle.main.bundleURL, version: version,
+            downloads: disk.rootDirectory.appending(path: "update", directoryHint: .isDirectory), transport: transport, log: disk.log
+        )
+    }
+
+    /// Opened by the helper of an update: the new version says that it stands, and only then the old one is removed.
+    private func arriveAfterUpdate(_ store: KeelStore) {
+        guard allowsGitHubReleaseChecks, CommandLine.arguments.contains(UpdatePlaces.afterUpdateOption), let version = AppVersion(parsing: currentAppVersion),
+              let arrival = UpdatePlaces(app: Bundle.main.bundleURL).arrive(as: version) else { return }
+        store.releaseUpdate.arrived(arrival)
     }
 
     /// Without its folder Keel has no settings, no lists and no lock: it says so in the language of the Mac, and quits.
@@ -416,8 +441,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateLater
         }
         if !quitsWithOrderOnItsWay, store?.asksBeforeQuitting() == true {
+            let updateWaits = store?.releaseUpdate.quitWasCalledOff()
             store?.quitsAnyway = { [weak self] in
                 self?.quitsWithOrderOnItsWay = true
+                if let updateWaits, let desk = self?.store?.releaseUpdate { return desk.quitAfterAll(for: updateWaits) }
                 Self.outsideOfTasks { NSApplication.shared.terminate(nil) }
             }
             // The question stands in the main window, which may be closed.
@@ -454,6 +481,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         isTerminating = false
         hasCompletedTermination = true
+        // After the last write: from here on the helper of an update may take the end of this process for the closing of Keel.
+        store?.releaseUpdate.keelIsClosing()
         appLog?.log.write(.app, "quit", [
             "writesDone": outcome.writesCompletedBeforeTimeout, "disconnected": outcome.brokerDisconnected
         ])

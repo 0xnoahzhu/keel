@@ -68,9 +68,11 @@ else
 
   if [ "$BUILD_CONFIG" = "debug" ]; then
     swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --product KeelApp
+    swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --product KeelPlacer
     BIN_DIR="$(swift build --disable-sandbox --jobs 4 -Xswiftc -warnings-as-errors --show-bin-path)"
   else
     swift build --disable-sandbox --jobs 4 -c "$BUILD_CONFIG" -Xswiftc -warnings-as-errors --product KeelApp
+    swift build --disable-sandbox --jobs 4 -c "$BUILD_CONFIG" -Xswiftc -warnings-as-errors --product KeelPlacer
     BIN_DIR="$(swift build --disable-sandbox --jobs 4 -c "$BUILD_CONFIG" -Xswiftc -warnings-as-errors --show-bin-path)"
   fi
 fi
@@ -89,6 +91,13 @@ mkdir -p "$MACOS_DIR" "$RES_DIR"
 
 cp "$BIN_DIR/KeelApp" "$MACOS_DIR/KeelApp"
 chmod +x "$MACOS_DIR/KeelApp"
+# A193: the helper that puts a new version in place while Keel is closed. It is signed with the app, by --deep below; a release signs it first.
+if [ ! -x "$BIN_DIR/KeelPlacer" ]; then
+  echo "Missing compiled KeelPlacer executable at $BIN_DIR/KeelPlacer" >&2
+  exit 1
+fi
+cp "$BIN_DIR/KeelPlacer" "$MACOS_DIR/KeelPlacer"
+chmod +x "$MACOS_DIR/KeelPlacer"
 
 if [ ! -d "$BIN_DIR/Keel_KeelCore.bundle" ]; then
   echo "Missing SwiftPM resource bundle at $BIN_DIR/Keel_KeelCore.bundle" >&2

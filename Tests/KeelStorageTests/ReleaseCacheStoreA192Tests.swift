@@ -27,6 +27,31 @@ struct ReleaseCacheStoreA192Tests {
         #expect(broken.etag == nil)
     }
 
+    @Test("A193: the archive and the place to return to are kept; an archive somebody wrote in from elsewhere is not")
+    func archiveInTheCache() async throws {
+        let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a193-cache")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ReleaseCacheStore(diskStore: try DiskStore(rootDirectory: root, clock: TestClock()))
+        func cache(_ url: String) throws -> ReleaseCheckCache {
+            var cache = ReleaseCheckCache()
+            cache.availableRelease = ReleaseInfo(
+                version: try #require(AppVersion(parsing: "0.0.2")), tag: "v0.0.2", sizeBytes: 5,
+                pageURL: try #require(URL(string: "https://github.com/0xnoahzhu/keel/releases/tag/v0.0.2")), notes: ReleaseNotes(english: ["One"], chinese: []),
+                package: ReleasePackage(name: "Keel.zip", url: try #require(URL(string: url)), size: 5, sha256: String(repeating: "0a", count: 32))
+            )
+            cache.placeToReturnTo = .init(page: "trade", symbol: "MSFT", tradeSubView: "chart")
+            return cache
+        }
+        let good = try cache("https://github.com/0xnoahzhu/keel/releases/download/v0.0.2/Keel.zip")
+        await store.save(good)
+        #expect(await store.load() == good)
+
+        await store.save(try cache("https://github.com/somebody/keel/releases/download/v0.0.2/Keel.zip"))
+        let changed = await store.load()
+        #expect(changed.availableRelease?.package == nil && changed.availableRelease?.tag == "v0.0.2")
+        #expect(changed.placeToReturnTo?.symbol == "MSFT")
+    }
+
     @Test("Cache round-trips version, size, page URL, both languages of notes, ETag, last check time, and notified version")
     func roundTripAndReset() async throws {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a192-cache-rt")

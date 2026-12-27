@@ -11,6 +11,20 @@ public struct ReleaseCheckCache: Sendable, Hashable, Codable {
     public var lastCheckedAt: Date?
     public var availableRelease: ReleaseInfo?
     public var notifiedVersion: AppVersion?
+    /// Where the person was when Keel closed to put a new version in place; used once, by the next start (`A193`).
+    public var placeToReturnTo: PlaceToReturnTo?
+
+    public struct PlaceToReturnTo: Sendable, Hashable, Codable {
+        public let page: String
+        public let symbol: String
+        public let tradeSubView: String
+
+        public init(page: String, symbol: String, tradeSubView: String) {
+            self.page = page
+            self.symbol = symbol
+            self.tradeSubView = tradeSubView
+        }
+    }
 
     public init(
         etag: String? = nil,
@@ -58,11 +72,18 @@ public actor ReleaseCacheStore {
                         tag: release.tag,
                         sizeBytes: release.sizeBytes,
                         pageURL: fallback,
-                        notes: release.notes
+                        notes: release.notes,
+                        package: release.package
                     )
                 } else {
                     loaded.availableRelease = nil
                 }
+            }
+            // The same for the archive: without it the button opens the page of the release.
+            if let release = loaded.availableRelease, let package = release.package, !ReleasePackage.isAllowed(package.url) {
+                loaded.availableRelease = ReleaseInfo(
+                    version: release.version, tag: release.tag, sizeBytes: release.sizeBytes, pageURL: release.pageURL, notes: release.notes
+                )
             }
             return loaded
         } catch {

@@ -186,7 +186,7 @@ public final class SettingsWindowController: NSWindowController {
             return lastCheckedAt != nil
         case .upToDate:
             return true
-        case .checking, .available, .offline, .downloading, .reopening:
+        case .checking, .available, .offline, .downloading, .reopening, .refused:
             return false
         }
     }

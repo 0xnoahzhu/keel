@@ -465,19 +465,23 @@ public struct ReleaseInfo: Sendable, Hashable, Codable {
     public let sizeBytes: Int64?
     public let pageURL: URL
     public let notes: ReleaseNotes
+    /// `nil` when the release has no archive that Keel can install (`A193`).
+    public let package: ReleasePackage?
 
     public init(
         version: AppVersion,
         tag: String,
         sizeBytes: Int64?,
         pageURL: URL,
-        notes: ReleaseNotes
+        notes: ReleaseNotes,
+        package: ReleasePackage? = nil
     ) {
         self.version = version
         self.tag = tag
         self.sizeBytes = sizeBytes
         self.pageURL = pageURL
         self.notes = notes
+        self.package = package
     }
 
     /// Deterministic human-readable decimal size (`"18.4 MB"`), or `nil` when no asset size was reported.
@@ -536,6 +540,12 @@ public enum ReleaseTransportError: Error, Sendable, Hashable {
     case responseTooLarge
     /// Connection failed or broke before the response completed.
     case networkError(String)
+    /// The server answered the download with something else than 200 (`A193`).
+    case badStatus(Int)
+    /// The download has another length than GitHub announced (`A193`).
+    case wrongLength(announced: Int64, got: Int64)
+    /// What came could not be written; the number is `errno` (`A193`).
+    case cannotWrite(Int32)
 }
 
 /// Abstract transport used by `KeelCore` to ask GitHub for the latest release (`RULES.md` rule 13, `A192`).
@@ -543,6 +553,15 @@ public protocol ReleaseTransportProtocol: Sendable {
     /// `false` in tests, snapshot mode, the hidden hand, and rehearsals unless explicitly configured by a test.
     var hasAddress: Bool { get }
     func fetchLatestRelease(etag: String?) async throws -> ReleaseHTTPResponse
+    /// Writes the archive to `file`, which must not exist yet, and returns the SHA-256 of what was written, in hexadecimal digits (`A193`).
+    /// Exactly `package.size` bytes are taken; one more ends it.
+    func download(_ package: ReleasePackage, to file: URL, progress: @escaping @Sendable (_ percent: Int) -> Void) async throws -> String
+}
+
+extension ReleaseTransportProtocol {
+    public func download(_ package: ReleasePackage, to file: URL, progress: @escaping @Sendable (_ percent: Int) -> Void) async throws -> String {
+        throw ReleaseTransportError.noAddress
+    }
 }
 
 /// Result of parsing a GitHub `/releases/latest` 200 OK JSON payload.
@@ -562,6 +581,8 @@ public enum GitHubReleaseParser: Sendable {
     private struct AssetPayload: Decodable {
         let name: String?
         let size: Int64?
+        let digest: String?
+        let browser_download_url: String?
     }
 
     private struct ReleasePayload: Decodable {
@@ -606,15 +627,29 @@ public enum GitHubReleaseParser: Sendable {
         } else {
             return .invalidJSON("invalid page URL")
         }
-        let sizeBytes = preferredAssetSize(in: payload.assets ?? [])
+        let package = installablePackage(in: payload.assets ?? [], version: version)
+        let sizeBytes = package?.size ?? preferredAssetSize(in: payload.assets ?? [])
         let notes = ReleaseNotesParser.parse(payload.body ?? "")
         return .release(ReleaseInfo(
             version: version,
             tag: rawTag,
             sizeBytes: sizeBytes,
             pageURL: pageURL,
-            notes: notes
+            notes: notes,
+            package: package
         ))
+    }
+
+    /// The one `.zip` of the release. Of several only the one that is called after the version counts.
+    private static func installablePackage(in assets: [AssetPayload], version: AppVersion) -> ReleasePackage? {
+        let archives = assets.compactMap { asset -> ReleasePackage? in
+            guard let name = asset.name, name.lowercased().hasSuffix(".zip"), let size = asset.size, size > 0,
+                  let url = asset.browser_download_url.flatMap({ URL(string: $0) }), ReleasePackage.isAllowed(url) else { return nil }
+            return ReleasePackage(name: name, url: url, size: size, sha256: ReleasePackage.sha256(fromDigest: asset.digest))
+        }
+        if archives.count == 1 { return archives[0] }
+        let named = archives.filter { $0.name == "Keel-\(version.displayString).zip" }
+        return named.count == 1 ? named[0] : nil
     }
 
     private static func preferredAssetSize(in assets: [AssetPayload]) -> Int64? {
