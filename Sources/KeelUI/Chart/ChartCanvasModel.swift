@@ -572,6 +572,8 @@ public struct ChartCanvasModel: Sendable, Hashable, Codable {
     public var dropChangeTooltip: String?
     /// The language of the dates on the time axis and beside the crosshair; `nil` is English.
     public var dateLocaleIdentifier: String?
+    /// Active display clock for time ticks, spans, and crosshair labels (`TIME.md` §4, step A162).
+    public var clock: ShownClock = .default
     /// The candles before the first of `bars`, which no chart shows: the moving averages are reckoned over them too.
     public var barsBefore: [Bar] = []
     /// Whether this series carries extended-hours candles (`nil` infers from `bars` and `showsSessionBands`, `A156`).

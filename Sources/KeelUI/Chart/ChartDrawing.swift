@@ -320,6 +320,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
             opts.part = model.part
             opts.namesTimesToCome = style != .lock
             opts.today = model.today
+            opts.clock = model.clock
             frame = ChartGeometry.frame(bars: model.bars, box: mainBox, options: opts)
         }
 
@@ -441,6 +442,7 @@ public struct ChartResolvedLayout: Sendable, Hashable {
         opts.extendedHours = model.extendedHours ?? (model.showsSessionBands ? nil : false)
         opts.part = model.part
         opts.today = model.today
+        opts.clock = model.clock
         let frame = ChartGeometry.frame(bars: model.bars, box: stageGeom.plot, options: opts)
 
         let payoffGeom: PayoffChartGeometry?

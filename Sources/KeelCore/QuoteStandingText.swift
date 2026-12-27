@@ -6,10 +6,11 @@ import KeelDomain
 extension Localizer {
     /// "10:48 AM ET", and with its day when that is not today.
     public func standingTime(_ since: Date, now: Date) -> String {
-        let then = EasternWallTime(date: since)
-        let time = format("ticket.when.time", KeelFormat.timeOfDay(minute: then.minuteOfDay))
-        guard then.calendarDate != EasternWallTime(date: now).calendarDate else { return time }
-        let day = WorkspaceDayNames(language: language).translated(then.calendarDate.shortLabel)
+        let localThen = clock.wallTime(of: since)
+        let localNow = clock.wallTime(of: now)
+        let time = formattedTimeWithZone(of: since)
+        guard localThen.date != localNow.date else { return time }
+        let day = WorkspaceDayNames(language: language).date(localThen.date)
         return language == .simplifiedChinese ? "\(day)\(time)" : "\(day), \(time)"
     }
 

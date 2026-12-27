@@ -22,7 +22,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
-            guard localizer.language != oldValue.language else { return }
+            guard localizer != oldValue else { return }
             syncLocalizedControls()
             syncFromViewModel(previous: nil)
         }
@@ -348,6 +348,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         let innerW: Int
         let activeTab: PortfolioTabId
         let language: SupportedLanguage
+        let clockIdentity: UInt64
         let isPreviewDocked: Bool
         let isWhatIfOpen: Bool
         let hasDefaultColumns: Bool
@@ -1130,7 +1131,18 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         ).width) + 22
         let more = min(wanted - symbol, max(0, room - button - time - symbol - side))
         let short = wanted - symbol - more
-        let fromTime = min(short, max(0, time - widest(rows.map(\.timeLabel), "portfolio.col.timeET", .regular, figures: true)))
+        let timeNeed: CGFloat
+        if localizer.clock.isNewYork {
+            timeNeed = widest(rows.map(\.timeLabel), "portfolio.col.timeET", .regular, figures: true)
+        } else {
+            let font = KeelTypography.figures(ofSize: 13, weight: .regular)
+            let headFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
+            let samples = rows.map(\.timeLabel) + [localizer.widest12HourTimeSample(withSeconds: false, withWeekday: true)]
+            let maxText = samples.map { KeelTypography.measureSingleLine($0, font: font).width }.max() ?? 0
+            let headW = KeelTypography.measureSingleLine(localizer.timeColumnHeaderInParens, font: headFont).width
+            timeNeed = max(maxText, headW).rounded(.up) + 12
+        }
+        let fromTime = min(short, max(0, time - timeNeed))
         let fromSide = min(short - fromTime, max(0, side - widest(rows.map(\.sideWord), "portfolio.col.side", .regular)))
         return (time - fromTime, symbol + more + fromTime + fromSide, side - fromSide, more)
     }
@@ -1261,6 +1273,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             innerW: Int((innerW * 2).rounded()),
             activeTab: vm.activeTab,
             language: localizer.language,
+            clockIdentity: localizer.clock.identity,
             isPreviewDocked: isPreviewDocked,
             isWhatIfOpen: vm.accountHeader.whatIf.isOpen,
             hasDefaultColumns: vm.positionsTab.hasDefaultColumns,
@@ -1937,12 +1950,21 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         // 12:10 prototype (`TEXT-SIZES.md` §5): Orders columns `124, 48, 46, 64, 100, 36, 44, >= 252 (State), 74 (Time), 172 (Actions)` (min 960 pt).
         let tifW: CGFloat = localizer.language == .english ? 36 : 48
         let hoursW: CGFloat = 44
-        let timeHeadTitle = vm.ordersTab.doneTodayRows.isEmpty ? "" : localizer.string("portfolio.col.timeET")
+        let timeHeadTitle = vm.ordersTab.doneTodayRows.isEmpty ? "" : localizer.timeColumnHeaderInParens
         let timeHeadFont = KeelTypography.font(.subheadline, tabularDigits: false)
         let timeValueFont = KeelTypography.figures(ofSize: 13)
-        var ordersTimeW = KeelTypography.columnWidth(74)
+        let ordersTimeBase: CGFloat = switch localizer.clock.widthTier {
+        case .newYork: 74
+        case .wide: 96
+        case .long: 112
+        }
+        var ordersTimeW = KeelTypography.columnWidth(ordersTimeBase)
         if !timeHeadTitle.isEmpty {
             ordersTimeW = max(ordersTimeW, ceil(KeelTypography.measureSingleLine(timeHeadTitle, font: timeHeadFont).width) + 10)
+        }
+        if !localizer.clock.isNewYork {
+            let ordersTimeSample = localizer.widest12HourTimeSample(withSeconds: false, withWeekday: true)
+            ordersTimeW = max(ordersTimeW, ceil(KeelTypography.measureSingleLine(ordersTimeSample, font: timeValueFont).width) + 10)
         }
         for entry in ordersFlatEntries {
             if case .done(let row) = entry, let tm = row.timeLabel, !tm.isEmpty {
@@ -2007,12 +2029,32 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         let replayButtonW = ceil(replayTitleW) + 22
         let actualReplayBtnW = ceil(replayTitleW + 10)
 
+        let filledTimeHeadTitle = localizer.timeColumnHeaderInParens
+        let filledWideTimeBase: CGFloat = switch localizer.clock.widthTier {
+        case .newYork: 111
+        case .wide: 122
+        case .long: 132
+        }
+        let filledNarrowTimeBase: CGFloat = switch localizer.clock.widthTier {
+        case .newYork: 107
+        case .wide: 118
+        case .long: 128
+        }
+        let nonNYFilledSampleW: CGFloat = localizer.clock.isNewYork
+            ? 0
+            : max(
+                ceil(KeelTypography.measureSingleLine(filledTimeHeadTitle, font: timeHeadFont).width) + 12,
+                ceil(KeelTypography.measureSingleLine(localizer.widest12HourTimeSample(withSeconds: false, withWeekday: true), font: timeValueFont).width) + 12
+            )
+
         let widePrice = max(KeelTypography.columnWidth(81), Self.priceRoom(filledPrices))
         let wideQty = max(KeelTypography.columnWidth(60), filledRoom)
         let wideComm = KeelTypography.columnWidth(104)
         let wideReal = KeelTypography.columnWidth(104)
         let wideMinVenue = KeelTypography.columnWidth(166)
-        let wideBaseTime = KeelTypography.columnWidth(111)
+        let wideBaseTime = localizer.clock.isNewYork
+            ? KeelTypography.columnWidth(111)
+            : max(KeelTypography.columnWidth(filledWideTimeBase), nonNYFilledSampleW)
         let wideBaseSym = KeelTypography.columnWidth(130 + contractNameRoom)
         let wideBaseSide = KeelTypography.columnWidth(56)
         let wideNamesWithInline = roomForFilledNames(
@@ -2024,11 +2066,17 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         let wideMinWithoutInline = wideBaseTime + wideBaseSym + wideBaseSide + wideQty + widePrice + wideMinVenue + wideComm + wideReal
 
         if !isPreviewDocked && !isDockedCompact && tableW >= wide8ColsSum + actualReplayBtnW + 4 {
-            // Full 8-column wide layout with inline `Replay This Moment` button (0 pt change from pre-A165 wide Filled, `A195`/`A199`).
+            // Full 8-column wide layout with inline `Replay This Moment` button (0 pt change from pre-A165 wide Filled in NY 12h, `A195`/`A199`).
             filledActionsHaveOwnLine = false
-            let fixedSum: CGFloat = 111 + 130 + contractNameRoom + 56 + 104 + 104 + Self.filledWideActionsWidth
-            let venueW = max(wideMinVenue, tableW - KeelTypography.columnWidth(fixedSum) - wideQty - widePrice - wideNamesWithInline.more)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: wideNamesWithInline.time)
+            let venueW: CGFloat
+            if localizer.clock.isNewYork {
+                let fixedSum: CGFloat = 111 + 130 + contractNameRoom + 56 + 104 + 104 + Self.filledWideActionsWidth
+                venueW = max(wideMinVenue, tableW - KeelTypography.columnWidth(fixedSum) - wideQty - widePrice - wideNamesWithInline.more)
+            } else {
+                let fixedTail: CGFloat = 130 + contractNameRoom + 56 + 104 + 104 + Self.filledWideActionsWidth
+                venueW = max(wideMinVenue, tableW - wideBaseTime - KeelTypography.columnWidth(fixedTail) - wideQty - widePrice - wideNamesWithInline.more)
+            }
+            addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: filledTimeHeadTitle, width: wideNamesWithInline.time)
             addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: wideNamesWithInline.symbol)
             addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: wideNamesWithInline.side)
             addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: wideQty, numeric: true)
@@ -2044,7 +2092,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 time: wideBaseTime, symbol: wideBaseSym, side: wideBaseSide
             )
             let venueW = max(wideMinVenue, tableW - names.time - names.symbol - names.side - wideQty - widePrice - wideComm - wideReal)
-            addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: names.time)
+            addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: filledTimeHeadTitle, width: names.time)
             addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: names.symbol)
             addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: names.side)
             addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: wideQty, numeric: true)
@@ -2054,7 +2102,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             addSimpleTrack(to: &fTracks, x: &fx, id: "real", title: localizer.string("portfolio.col.realizedPnL"), width: wideReal, numeric: true)
         } else {
             // 6 core columns (`Time | Symbol | Side | Qty | Price | Realized P&L`).
-            let stdTime = KeelTypography.columnWidth(107)
+            let stdTime = localizer.clock.isNewYork
+                ? KeelTypography.columnWidth(107)
+                : max(KeelTypography.columnWidth(filledNarrowTimeBase), nonNYFilledSampleW)
             let stdSym = KeelTypography.columnWidth(128 + contractNameRoom)
             let stdSide = KeelTypography.columnWidth(58)
             let stdQty = max(KeelTypography.columnWidth(58), filledRoom)
@@ -2065,14 +2115,17 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             let num11 = KeelTypography.figures(ofSize: 11)
             let boldFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
             let bodyFont = KeelTypography.systemFont(ofSize: 13, weight: .regular, tabularDigits: true)
-            func minCol(_ texts: [String], headKey: String, font: NSFont, textPad: CGFloat = 8, headPad: CGFloat = 9) -> CGFloat {
-                let hW = KeelTypography.measureSingleLine(localizer.string(headKey), font: headFont).width + headPad
+            func minColTitle(_ texts: [String], headTitle: String, font: NSFont, textPad: CGFloat = 8, headPad: CGFloat = 9) -> CGFloat {
+                let hW = KeelTypography.measureSingleLine(headTitle, font: headFont).width + headPad
                 let tW = (texts.map { KeelTypography.measureSingleLine($0, font: font).width }.max() ?? 0) + textPad
                 return ceil(max(hW, tW))
             }
+            func minCol(_ texts: [String], headKey: String, font: NSFont, textPad: CGFloat = 8, headPad: CGFloat = 9) -> CGFloat {
+                minColTitle(texts, headTitle: localizer.string(headKey), font: font, textPad: textPad, headPad: headPad)
+            }
 
             let minReal = max(minCol(filledRows.map(\.realizedPnLText), headKey: "portfolio.col.realizedPnL", font: num11), KeelTypography.columnWidth(70))
-            let minTime = minCol(filledRows.map(\.timeLabel), headKey: "portfolio.col.timeET", font: numFont)
+            let minTime = minColTitle(filledRows.map(\.timeLabel), headTitle: filledTimeHeadTitle, font: numFont)
             let minSym = minCol(filledRows.map(\.instrumentLabel), headKey: "portfolio.col.symbol", font: boldFont)
             let minSide = minCol(filledRows.map(\.sideWord), headKey: "portfolio.col.side", font: bodyFont, textPad: 6, headPad: 8)
             let minQty = max(minCol(filledRows.map(\.quantityText), headKey: "portfolio.col.qty", font: numFont), filledRoom)
@@ -2090,7 +2143,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 // Rare intermediate width where 6 core columns AND inline Replay fit cleanly without overlap.
                 filledActionsHaveOwnLine = false
                 let fReal = tableW - (fTime + fSym + fSide + fQty + fPx) - replayButtonW
-                addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: fTime)
+                addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: filledTimeHeadTitle, width: fTime)
                 addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: fSym)
                 addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: fSide)
                 addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: fQty, numeric: true)
@@ -2127,13 +2180,13 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                     // If Chinese narrowest 350 pt with 7-figure P&L still needs a few points, shave 1-2 pt from figure tracks
                     // (drawFilledRow uses PeekFittingText down to 11 pt so figures stay uncut).
                     if excess > 0 {
-                        let timeFloor = ceil(KeelTypography.measureSingleLine(localizer.string("portfolio.col.timeET"), font: headFont).width + 8)
+                        let timeFloor = ceil(KeelTypography.measureSingleLine(filledTimeHeadTitle, font: headFont).width + 8)
                         trim(&fTime, floor: min(fTime, max(54, timeFloor)))
                         trim(&fPx, floor: min(fPx, 48))
                         trim(&fQty, floor: min(fQty, 48))
                     }
                 }
-                addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: localizer.string("portfolio.col.timeET"), width: fTime)
+                addSimpleTrack(to: &fTracks, x: &fx, id: "time", title: filledTimeHeadTitle, width: fTime)
                 addSimpleTrack(to: &fTracks, x: &fx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: fSym)
                 addSimpleTrack(to: &fTracks, x: &fx, id: "side", title: localizer.string("portfolio.col.side"), width: fSide)
                 addSimpleTrack(to: &fTracks, x: &fx, id: "qty", title: localizer.string("portfolio.col.qty"), width: fQty, numeric: true)
@@ -2148,7 +2201,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         var cx: CGFloat = 4
         let cancelledLayout = cancelledColumnsLayout(in: tableW, replayButtonW: replayButtonW)
         cancelledActionsHaveOwnLine = cancelledLayout.actionsHaveOwnLine
-        addSimpleTrack(to: &cTracks, x: &cx, id: "time", title: localizer.string("portfolio.col.timeET"), width: cancelledLayout.timeWidth)
+        addSimpleTrack(to: &cTracks, x: &cx, id: "time", title: localizer.timeColumnHeaderInParens, width: cancelledLayout.timeWidth)
         addSimpleTrack(to: &cTracks, x: &cx, id: "sym", title: localizer.string("portfolio.col.symbol"), width: cancelledLayout.columns.symbol)
         addSimpleTrack(to: &cTracks, x: &cx, id: "ord", title: localizer.string("portfolio.col.order"), width: cancelledLayout.columns.order)
         addSimpleTrack(to: &cTracks, x: &cx, id: "qty", title: localizer.string("portfolio.col.qty"), width: cancelledLayout.columns.quantity, numeric: true)
@@ -2350,7 +2403,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             let timeEndX = timeStartX + timeWidth
             let timeHeadW = portfolioViewModel.ordersTab.doneTodayRows.isEmpty
                 ? 0
-                : ceil(KeelTypography.measureSingleLine(localizer.string("portfolio.col.timeET"), font: headFont).width)
+                : ceil(KeelTypography.measureSingleLine(localizer.timeColumnHeaderInParens, font: headFont).width)
             let timeContentEndX = timeStartX + 4 + max(timeHeadW, maxDoneTimeTextW)
             let workingFits = workingCount == 0 || stateRoomBesideWorkingBtns >= max(70, min(252, workingStateTwoLines + 12))
             let doneFits = maxDoneBtnW == 0
@@ -2577,7 +2630,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         func room(_ text: String, _ font: NSFont) -> CGFloat { ceil(KeelTypography.measureSingleLine(text, font: font).width) + 10 }
         func wideRoom(_ text: String, _ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width + 10 }
 
-        var needTime = room(localizer.string("portfolio.col.timeET"), headFont)
+        var needTime = room(localizer.timeColumnHeaderInParens, headFont)
         var needSym = room(localizer.string("portfolio.col.symbol"), headFont)
         var needOrd = room(localizer.string("portfolio.col.order"), headFont)
         var needQty = room(localizer.string("portfolio.col.qty"), headFont)
@@ -2603,11 +2656,18 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
             reasonTwoLines = max(reasonTwoLines, Self.widthInTwoLines(row.reasonText, font: body.withSize(11)))
             if row.happenedAt != nil { hasReplayRow = true }
         }
+        let nonNYCancelledTimeFloor: CGFloat = localizer.clock.isNewYork
+            ? 0
+            : max(
+                KeelTypography.columnWidth(localizer.clock.widthTier == .long ? 126 : 112),
+                needTime,
+                room(localizer.widest12HourTimeSample(withSeconds: false, withWeekday: true), fig)
+            )
 
         // Step 1: Without a docked preview (and not compact < 720 pt), try the exact pre-A165 `fitted` inline form first
         // (`TIF` drops first, `Order` wraps, `Reason` >= 160 pt beside `Replay This Moment` with tooltip showing the full text, `A199`).
         if !isPreviewDocked && !isDockedCompact {
-            let wideTime = KeelTypography.columnWidth(102)
+            let wideTime = localizer.clock.isNewYork ? KeelTypography.columnWidth(102) : nonNYCancelledTimeFloor
             let wideTif = KeelTypography.columnWidth(52)
             let wideButtons = KeelTypography.columnWidth(168)
             let wideCols = fitted(
@@ -2630,7 +2690,9 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         }
 
         // Step 2: Narrow / docked layout — keep TIF whenever Reason fits cleanly without buttons (`A165`).
-        var timeW = max(KeelTypography.columnWidth(88), needTime)
+        var timeW = localizer.clock.isNewYork
+            ? max(KeelTypography.columnWidth(88), needTime)
+            : nonNYCancelledTimeFloor
         var symW = max(KeelTypography.columnWidth(60), needSym)
         var ordW = max(KeelTypography.columnWidth(124), needOrd)
         var qtyW = max(KeelTypography.columnWidth(56), needQty)
@@ -2722,7 +2784,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
         for (idx, track) in tracks.enumerated() where idx < tableView.tableColumns.count {
             let col = tableView.tableColumns[idx]
             // The time of what is done stands under no head; VoiceOver has to name it all the same.
-            col.title = track.id == "time" && track.title.isEmpty ? localizer.string("portfolio.col.timeET") : track.title
+            col.title = track.id == "time" && track.title.isEmpty ? localizer.timeColumnHeaderInParens : track.title
             col.minWidth = 24
             col.maxWidth = 800
             col.width = track.width

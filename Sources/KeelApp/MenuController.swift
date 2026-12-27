@@ -98,7 +98,7 @@ public final class MenuController {
     private var observerToken: UUID?
     private var hasBuiltInitialMenu: Bool = false
     private var lastMenuState: CommandMenuState?
-    private var lastLanguage: SupportedLanguage?
+    private var lastLocalizer: Localizer?
     private var lastSections: [MenuSection]?
     private var lastWindowTitles: [String] = []
     private var needsSyncAfterMenuClose: Bool = false
@@ -150,14 +150,14 @@ public final class MenuController {
         }
 
         let currentState = store.commandMenuState()
-        let currentLanguage = store.localizer.language
+        let currentLocalizer = store.localizer
         let windows = store.isLocked ? [] : (otherWindows?() ?? [])
         let windowTitles = windows.map(\.title)
         if !force,
            hasBuiltInitialMenu,
            windowTitles == lastWindowTitles,
            currentState == lastMenuState,
-           currentLanguage == lastLanguage {
+           currentLocalizer == lastLocalizer {
             needsSyncAfterMenuClose = false
             return
         }
@@ -165,7 +165,7 @@ public final class MenuController {
         let sections = CommandRouter.menus(for: currentState, localizer: store.localizer)
         store.viewModelBuildCount &+= 1
         lastMenuState = currentState
-        lastLanguage = currentLanguage
+        lastLocalizer = currentLocalizer
         needsSyncAfterMenuClose = false
 
         if !force,

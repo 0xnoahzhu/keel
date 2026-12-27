@@ -44,14 +44,15 @@ enum AppUserStage {
         }
         replace(NSTextView.self, #selector(NSTextView.dragSelection(with:offset:slideBack:)), with: noDrag)
 
-        // A menu of AppKit would open on the screen and wait there. The user sees its items and chooses one.
-        let popUp: @convention(block) @MainActor (NSMenu, NSMenuItem?, NSPoint, NSView?) -> Bool = { menu, _, _, _ in
-            user?.nativeMenu = menu
+        // A menu of AppKit would open on the screen and wait there. The user sees its items, anchor, and chooses one.
+        let popUp: @convention(block) @MainActor (NSMenu, NSMenuItem?, NSPoint, NSView?) -> Bool = { menu, item, point, view in
+            user?.recordNativeMenu(menu, positioned: item, at: point, in: view)
             return true
         }
         replace(NSMenu.self, #selector(NSMenu.popUp(positioning:at:in:)), with: popUp)
-        let contextMenu: @convention(block) @MainActor (AnyObject, NSMenu, NSEvent, NSView) -> Void = { _, menu, _, _ in
-            user?.nativeMenu = menu
+        let contextMenu: @convention(block) @MainActor (AnyObject, NSMenu, NSEvent, NSView) -> Void = { _, menu, event, view in
+            let pt = view.convert(event.locationInWindow, from: nil)
+            user?.recordNativeMenu(menu, positioned: nil, at: pt, in: view)
         }
         replace(object_getClass(NSMenu.self), #selector(NSMenu.popUpContextMenu(_:with:for:)), with: contextMenu)
 

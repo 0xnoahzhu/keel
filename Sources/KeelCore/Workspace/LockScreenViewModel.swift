@@ -45,6 +45,8 @@ public struct LockChart: Sendable, Hashable {
     public var standingHelp: String?
     /// The line at now and its tag on the time axis: the only clock of the screen.
     public let now: Mark
+    /// The display clock used for axis ticks and the `Now` tag (`A162`).
+    public let clock: ShownClock
     /// True only when the displayed span includes a weekend block (`A196`).
     public let hasWeekendBlock: Bool
 
@@ -52,11 +54,13 @@ public struct LockChart: Sendable, Hashable {
     /// later time has only its line and its tag (`A91`, `A101`).
     public init(
         bars: [Bar], lastPrice: Double?, closesLastCandle: Bool = true, now date: Date, width: Double, height: Double,
+        clock: ShownClock = .default,
         dayName: (TradeDate) -> String = { $0.shortLabel }
     ) {
         self.init(
             bars: bars, lastPrice: lastPrice, closesLastCandle: closesLastCandle, now: date, width: width, height: height,
             schedule: .usEquities,
+            clock: clock,
             blockName: { block, short in
                 switch block {
                 case .tradeDate(let day): return dayName(day)
@@ -69,8 +73,11 @@ public struct LockChart: Sendable, Hashable {
     public init(
         bars: [Bar], lastPrice: Double?, closesLastCandle: Bool = true, now date: Date, width: Double, height: Double,
         schedule: SessionSchedule,
+        clock: ShownClock = .default,
+        weekday: (TradeDate.Weekday) -> String = { $0.shortName },
         blockName: (ChartDayBlock, Bool) -> String
     ) {
+        self.clock = clock
         let lastX = max(width - min(Self.futureWidth, width * 0.2), Self.bodyWidth)
         let visible = bars.suffix(Int((lastX - Self.barSpacing / 2) / Self.barSpacing) + 1)
         let current = Self.slot(of: date)
@@ -78,10 +85,10 @@ public struct LockChart: Sendable, Hashable {
         let slotsSince = max(0, (current - newest) / Self.barSeconds)
         // Long after the last candle the tag waits at the right edge.
         let nowX = min(lastX + slotsSince * Self.barSpacing, max(lastX, width - Self.priceInset))
-        now = Mark(position: nowX, text: LockClockDisplay.format(date: date).accessibilityLabel)
+        now = Mark(position: nowX, text: LockClockDisplay.format(date: date, clock: clock).accessibilityLabel)
         let resolvedHours = Self.hourMarks(
             visible: Array(visible), newest: newest, lastX: lastX, nowX: nowX, width: width,
-            schedule: schedule, blockName: blockName
+            schedule: schedule, clock: clock, weekday: weekday, blockName: blockName
         )
         hours = resolvedHours.marks
         hasWeekendBlock = resolvedHours.hasWeekend
@@ -136,10 +143,12 @@ public struct LockChart: Sendable, Hashable {
     }
 
     /// Every second hour, on the left edge of its candle, and with the name of its day or weekend where a block begins (`A196`).
-    /// Without a weekend block the original rules run verbatim; with one, crowded labels keep the newest block and use the short form when needed.
+    /// Without a weekend block the original NY 12-hour rules run verbatim; non-default clocks align ticks to the chosen zone (`A162`).
     private static func hourMarks(
         visible: [Bar], newest: Double, lastX: Double, nowX: Double, width: Double,
-        schedule: SessionSchedule, blockName: (ChartDayBlock, Bool) -> String
+        schedule: SessionSchedule, clock: ShownClock,
+        weekday: (TradeDate.Weekday) -> String,
+        blockName: (ChartDayBlock, Bool) -> String
     ) -> (marks: [Mark], hasWeekend: Bool) {
         let past = visible.isEmpty
             ? (0...Int(lastX / barSpacing)).map { newest - Double($0) * barSeconds }.reversed()
@@ -155,7 +164,7 @@ public struct LockChart: Sendable, Hashable {
                 }
             }
         }
-        if !hasWeekend {
+        if !hasWeekend && clock.isDefault {
             var before: TradeDate?
             let marks = slots.enumerated().compactMap { index, seconds -> Mark? in
                 let wall = EasternWallTime(date: Date(timeIntervalSince1970: seconds))
@@ -170,6 +179,8 @@ public struct LockChart: Sendable, Hashable {
             return (marks, false)
         }
         var before: ChartDayBlock?
+        var prevLocalEpochDay: Int?
+        var markedMidnightForLocalDay: Int?
         struct Candidate {
             let x: Double
             let text: String
@@ -178,13 +189,49 @@ public struct LockChart: Sendable, Hashable {
         }
         var candidates: [Candidate] = []
         for (index, seconds) in slots.enumerated() {
-            let wall = EasternWallTime(date: Date(timeIntervalSince1970: seconds))
-            let (minute, block) = (wall.minuteOfDay, ChartDayBlock.of(wallTime: wall, schedule: schedule))
+            let instant = Date(timeIntervalSince1970: seconds)
+            let wall = EasternWallTime(date: instant)
+            let block: ChartDayBlock = hasWeekend
+                ? ChartDayBlock.of(wallTime: wall, schedule: schedule)
+                : .tradeDate(schedule.tradeDate(wallTime: wall))
             defer { before = block }
             let isNewBlock = before != nil && before != block
+            let local = clock.isDefault ? nil : clock.wallTime(of: instant)
+            let localEpochDay: Int? = local == nil ? nil : clock.localEpochDay(of: instant)
+            let crossedMidnight = !clock.isNewYork
+                && prevLocalEpochDay != nil
+                && localEpochDay != prevLocalEpochDay
+            if let localEpochDay {
+                if isNewBlock {
+                    // Start of a new market block resets the midnight badge tracker for the new day.
+                    markedMidnightForLocalDay = localEpochDay
+                }
+                prevLocalEpochDay = localEpochDay
+            }
             let x = lastX + Double(index - past.count + 1) * barSpacing - barSpacing / 2
-            guard minute % 120 == 0 || isNewBlock, (0...width).contains(x) else { continue }
-            let text = isNewBlock ? blockName(block, false) : KeelFormat.timeOfDay(minute: minute).replacingOccurrences(of: ":00", with: "")
+            let minute = local?.minuteOfDay ?? wall.minuteOfDay
+            let isRepeated = !clock.isDefault && clock.isRepeatedFallBackHour(at: instant)
+            let onHourMark = (minute % 120 == 0 && !isRepeated)
+            guard onHourMark || isNewBlock, (0...width).contains(x) else { continue }
+            let text: String
+            if isNewBlock {
+                text = blockName(block, false)
+            } else if clock.isDefault {
+                text = KeelFormat.timeOfDay(minute: minute).replacingOccurrences(of: ":00", with: "")
+            } else {
+                let showWeekday: Bool
+                if !clock.isNewYork, let localEpochDay,
+                   (crossedMidnight || markedMidnightForLocalDay != localEpochDay) && markedMidnightForLocalDay != nil {
+                    showWeekday = true
+                    markedMidnightForLocalDay = localEpochDay
+                } else {
+                    if let localEpochDay, markedMidnightForLocalDay == nil {
+                        markedMidnightForLocalDay = localEpochDay
+                    }
+                    showWeekday = false
+                }
+                text = clock.tick(of: instant, showWeekday: showWeekday, weekday: weekday)
+            }
             let shortText: String? = isNewBlock && block.isWeekend ? blockName(block, true) : nil
             let clearNow = max(64.0, HorizontalAxisTag.estimatedWidth(for: text, horizontalPadding: 6.0) * 0.5 + 36.0)
             let shown: String
@@ -197,7 +244,7 @@ public struct LockChart: Sendable, Hashable {
             }
             candidates.append(Candidate(x: x, text: shown, shortText: shortText, isMajor: isNewBlock))
         }
-        // De-collide from newest back so the newest block keeps its label and a wider weekend range never overlaps a neighbor.
+        // De-collide from newest back so the newest block keeps its label and wider labels never overlap a neighbor.
         var placed: [(x: Double, halfW: Double)] = []
         var result: [Mark] = Array(repeating: Mark(position: 0, text: ""), count: candidates.count)
         for idx in candidates.indices.reversed() {
@@ -221,7 +268,7 @@ public struct LockChart: Sendable, Hashable {
                 result[idx] = Mark(position: c.x, text: "")
             }
         }
-        return (result, true)
+        return (result, hasWeekend)
     }
 }
 
@@ -507,10 +554,12 @@ public final class LockScreenViewModel {
 
     public var title: String { localizer.string("app.name") }
 
-    /// `Friday, December 4`.
+    /// `Friday, December 4` (in the chosen time zone, `A162`).
     public var dateText: String {
-        WorkspaceDayNames(language: localizer.language)
-            .longWeekdayAndDate(EasternWallTime(date: store.clock.now).calendarDate)
+        let shownDate = localizer.clock.isNewYork
+            ? EasternWallTime(date: store.clock.now).calendarDate
+            : localizer.clock.wallTime(of: store.clock.now).date
+        return WorkspaceDayNames(language: localizer.language).longWeekdayAndDate(shownDate)
     }
 
     // MARK: PIN
@@ -684,6 +733,8 @@ public final class LockScreenViewModel {
             width: width,
             height: height,
             schedule: schedule,
+            clock: store.localizer.clock,
+            weekday: { store.localizer.shortWeekday($0) },
             blockName: { block, short in
                 switch block {
                 case .tradeDate(let day): return phrases.shortDay(day)

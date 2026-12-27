@@ -368,7 +368,11 @@ public struct StrategyBuilderViewModel: Sendable, Hashable {
     /// Why nothing can be begun with an expiry that has passed.
     private func expiredReason(_ id: String?) -> String? {
         guard isExpired(id), let day = id.flatMap({ TradeDate(yyyymmdd: String($0.prefix(8))) }) else { return nil }
-        return t("options.expired", KeelFormat.timeOfDay(minute: EasternWallTime(date: OptionExpiryTime.close(of: day)).minuteOfDay))
+        let closeInstant = OptionExpiryTime.close(of: day)
+        if environment.localizer.clock.isDefault {
+            return t("options.expired", KeelFormat.timeOfDay(minute: EasternWallTime(date: closeInstant).minuteOfDay))
+        }
+        return t("time.options.expired", environment.localizer.formattedTimeWithZone(of: closeInstant))
     }
 
     /// The volatility of the expiry, else that of the legs. Nil while neither is known: then nothing is said about chances (`A93`).
@@ -1056,9 +1060,24 @@ extension StrategyBuilderViewModel {
         }
         let schedule = environment.schedule
         let day = schedule.workingDay(for: .regular, from: environment.now)
-        let close = KeelFormat.timeOfDay(minute: schedule.regularCloseMinute(on: day) ?? 960)
-        guard let name = phrases.nameOfOtherDay(day, seenFrom: environment.now) else { return t("options.hours", close) }
-        return t("options.hours.on", name, KeelFormat.timeOfDay(minute: schedule.regularOpenMinute(on: day) ?? 570), close)
+        let loc = environment.localizer
+        let closeMin = schedule.regularCloseMinute(on: day) ?? 960
+        let openMin = schedule.regularOpenMinute(on: day) ?? 570
+        if loc.clock.isDefault {
+            let close = KeelFormat.timeOfDay(minute: closeMin)
+            guard let name = phrases.nameOfOtherDay(day, seenFrom: environment.now) else { return t("options.hours", close) }
+            return t("options.hours.on", name, KeelFormat.timeOfDay(minute: openMin), close)
+        }
+        let closeInstant = day.easternDate(minuteOfDay: closeMin)
+        if phrases.nameOfOtherDay(day, seenFrom: environment.now) == nil {
+            return t("time.options.hours", loc.formattedBoundary(closeInstant, relativeToNow: environment.now, includeZone: true, useLongWeekday: false))
+        }
+        let openInstant = day.easternDate(minuteOfDay: openMin)
+        let openLocal = loc.clock.wallTime(of: openInstant)
+        let dayWord = loc.clock.isNewYork && RelativeDay(day, seenFrom: environment.now) == .tomorrow
+            ? t("ticket.sentence.tomorrow")
+            : loc.longWeekday(openLocal.date.weekday)
+        return t("time.options.hours.on", dayWord, loc.formattedTimeRange(from: openInstant, to: closeInstant))
     }
 
     public var hoursHelp: String {

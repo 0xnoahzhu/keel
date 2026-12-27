@@ -14,15 +14,23 @@ extension KeelStore {
         return localizer.string("portfolio.replay.ordersOfNow")
     }
 
+    private var pastDayExplanation: String {
+        if localizer.clock.isDefault {
+            return localizer.string("portfolio.past.text")
+        }
+        let today = EasternWallTime(date: clock.now).calendarDate
+        return localizer.format("time.past.text", localizer.formattedMidnightET(on: today))
+    }
+
     /// Why nothing happened in a symbol on the day that is replayed: IBKR keeps no orders and fills of it.
     var noActivityOfPastDay: String? {
-        replayEngine.isReplaying && !isPortfolioKnown ? localizer.string("portfolio.past.text") : nil
+        replayEngine.isReplaying && !isPortfolioKnown ? pastDayExplanation : nil
     }
 
     /// The sentence of a set of Charts that fills itself and is empty.
     func emptySetText(_ set: WatchlistSet, named name: String) -> String {
         if replayEngine.isReplaying, !isPortfolioKnown, set.id != WatchlistSet.automaticWithAlertsId {
-            return localizer.string("portfolio.past.text")
+            return pastDayExplanation
         }
         // The account is not known yet: nobody has said that it holds nothing (A117).
         if !connectionState.isConnected, !isPortfolioKnown, set.id != WatchlistSet.automaticWithAlertsId { return noConnectionText }

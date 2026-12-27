@@ -1036,6 +1036,7 @@ extension KeelStore {
         let rowsAvail = avail >= 24.0 + 22.0 ? avail - 22.0 : avail
         let visibleCount = max(1, min(50, Int(floor(rowsAvail / 24.0))))
 
+        let currentTradeDate = currentReferenceTradeDate()
         let rows: [TradeTapePrintRowViewModel] = Array(Array(sourcePrints.prefix(visibleCount)).enumerated().flatMap { idx, p in
             let glyph: String
             let word: String
@@ -1060,8 +1061,7 @@ extension KeelStore {
                 tone = .neutral
             }
 
-            let wall = EasternWallTime(date: p.timestamp)
-            let timeWithSeconds = Self.timeWithSeconds(wall)
+            let timeWithSeconds = localizer.formattedTime(of: p.timestamp, relativeTo: currentTradeDate, seconds: true)
             let pxFormatted = KeelFormat.price(p.price, upTo: dp)
             let session = p.session.flatMap(SessionKind.init(rawValue:))
             let sessionSuffix = session.flatMap { $0 == .regular ? nil : " \u{00B7} \(phraseBook.sessionName($0))" } ?? ""
@@ -1088,8 +1088,12 @@ extension KeelStore {
         let refTimestamp = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let sched = facts.value?.schedule ?? .usEquities
         if sched.session(at: refTimestamp) == .closed, let latest = sourcePrints.first {
-            let wall = EasternWallTime(date: latest.timestamp)
-            notes.append(localizer.format("trade.lastTradeAtET", wall.timeLabel))
+            if localizer.clock.isDefault {
+                let wall = EasternWallTime(date: latest.timestamp)
+                notes.append(localizer.format("trade.lastTradeAtET", wall.timeLabel))
+            } else {
+                notes.append(localizer.format("time.trade.lastTradeAt", localizer.formattedTimeWithZone(of: latest.timestamp)))
+            }
         }
 
         return TradeTapeViewModel(
@@ -1158,12 +1162,16 @@ extension KeelStore {
         // has none of its own: otherwise the news of the market would look like news about it.
         let marketTag = " \u{00B7} \(localizer.string("peek.news.marketTag"))"
 
-        let today = EasternWallTime(date: clock.now).calendarDate
+        let localToday = localizer.clock.wallTime(of: clock.now).date
         let headlineRows: [TradeNewsHeadlineRowViewModel] = ordered.map { n in
             let cleanTitle = TradeDetailViewModel.stripIBHeadlineMetadata(n.headline)
             let wall = EasternWallTime(date: n.timestamp)
-            let dayPrefix = wall.calendarDate == today ? "" : dayNames.translated(wall.calendarDate.shortLabel) + localizer.string("ticket.sentence.separator")
-            let meta = "\(dayPrefix)\(explained("\(n.timeLabel) ET")) \u{00B7} \(n.providerName)\(isAbout(n) ? "" : marketTag)"
+            let localWall = localizer.clock.wallTime(of: n.timestamp)
+            let dayPrefix = localWall.date == localToday ? "" : dayNames.date(localWall.date) + localizer.string("ticket.sentence.separator")
+            let timePart = localizer.clock.isDefault
+                ? explained("\(n.timeLabel) ET")
+                : localizer.formattedTimeWithZone(of: n.timestamp)
+            let meta = "\(dayPrefix)\(timePart) \u{00B7} \(n.providerName)\(isAbout(n) ? "" : marketTag)"
             let isRead = tradeDetailState.readArticleIds.contains(n.id)
                 || tradeDetailState.readArticleIds.contains(n.articleId)
             return TradeNewsHeadlineRowViewModel(
@@ -1186,8 +1194,12 @@ extension KeelStore {
            let body = tradeDetailState.loadedArticle, body.id == openId, isKnownYet(body.timestamp) {
             let cleanHead = TradeDetailViewModel.stripIBHeadlineMetadata(body.headline)
             let wall = EasternWallTime(date: body.timestamp)
-            let dayPrefix = wall.calendarDate == today ? "" : dayNames.translated(wall.calendarDate.shortLabel) + localizer.string("ticket.sentence.separator")
-            let meta = "\(body.providerName) \u{00B7} \(dayPrefix)\(explained("\(body.timeLabel) ET"))"
+            let localWall = localizer.clock.wallTime(of: body.timestamp)
+            let dayPrefix = localWall.date == localToday ? "" : dayNames.date(localWall.date) + localizer.string("ticket.sentence.separator")
+            let timePart = localizer.clock.isDefault
+                ? explained("\(body.timeLabel) ET")
+                : localizer.formattedTimeWithZone(of: body.timestamp)
+            let meta = "\(body.providerName) \u{00B7} \(dayPrefix)\(timePart)"
             readerVM = TradeNewsArticleReaderViewModel(
                 id: body.id,
                 providerCode: body.providerCode,
@@ -1205,18 +1217,22 @@ extension KeelStore {
 
         let bulletinVMs: [TradeBulletinViewModel] = liveBulletins.filter { isKnownYet($0.timestamp) }.map { b in
             let wall = EasternWallTime(date: b.timestamp)
-            let dayPrefix = wall.calendarDate == today
+            let localWall = localizer.clock.wallTime(of: b.timestamp)
+            let dayPrefix = localWall.date == localToday
                 ? localizer.string("portfolio.range.today")
-                : dayNames.translated(wall.calendarDate.shortLabel)
+                : dayNames.date(localWall.date)
             // A title that is the beginning of the text, or only the exchange, is not said beside it (`A84`, `A103`).
             let sentence = BulletinNotice.sentence(of: BulletinNotice.item(for: b))
             let (title, body) = TradeDetailViewModel.bulletinWords(title: sentence ?? b.title, text: sentence ?? b.text)
+            let stamp = localizer.clock.isDefault
+                ? localizer.format("portfolio.dayAndTimeET", dayPrefix, KeelFormat.timeOfDay(minute: wall.minuteOfDay))
+                : localizer.format("time.dayAndTime", dayPrefix, localizer.formattedTimeWithZone(of: b.timestamp))
             return TradeBulletinViewModel(
                 id: b.id,
                 kind: b.kind,
                 title: title,
                 body: body,
-                timestampLabel: localizer.format("portfolio.dayAndTimeET", dayPrefix, KeelFormat.timeOfDay(minute: wall.minuteOfDay))
+                timestampLabel: stamp
             )
         }
 
@@ -1779,7 +1795,11 @@ extension KeelStore {
 
         func weekendTime(of wall: EasternWallTime) -> String? {
             guard ChartDayBlock.of(wallTime: wall, schedule: blockSchedule).isWeekend else { return nil }
-            return explained("\(wall.calendarDate.weekday.shortName) \(wall.timeLabel)")
+            if localizer.clock.isDefault {
+                return explained("\(wall.calendarDate.weekday.shortName) \(wall.timeLabel)")
+            }
+            let local = localizer.clock.wallTime(of: wall.toDate())
+            return "\(localizer.shortWeekday(local.date.weekday)) \(localizer.clock.time(minute: local.minuteOfDay))"
         }
 
         // 1. Working & rejected orders (`IB Gateway`)
@@ -1790,7 +1810,7 @@ extension KeelStore {
             let ordTitle = localizer.language == .english
                 ? described.title
                 : phrases.title(of: draftForRow(of: ord), quote: equityOrIndexQuote(forSymbol: ord.contract.symbol))
-            let ordDetail = localizer.language == .english ? described.detail : phrases.detail(of: ord)
+            let ordDetail = (localizer.language == .english && localizer.clock.isDefault) ? described.detail : phrases.detail(of: ord)
             let ordState = phrases.text(described.state)
             entries.append(
                 RawActivityEntry(
@@ -1828,7 +1848,9 @@ extension KeelStore {
                         kindWord: localizer.string("tradeDetail.activity.fill"),
                         summaryText: "\(verb) \(KeelFormat.quantity(exec.quantity)) @ \(KeelFormat.price(exec.price, isOption: exec.contract.kind == .option)) \u{00B7} \(vName)",
                         sourceLabel: phraseBook.ibGateway,
-                        tooltip: localizer.string("portfolio.filledTip"),
+                        tooltip: localizer.clock.isDefault
+                            ? localizer.string("portfolio.filledTip")
+                            : localizer.format("time.filledTip", localizer.formattedMidnightET(on: currentTradeDate)),
                         selectionTarget: .fill(id: fill.id)
                     )
                 )
@@ -1861,7 +1883,9 @@ extension KeelStore {
                     kindWord: localizer.string(comp.outcome == .rejected ? "portfolio.rejectedState" : "tradeDetail.activity.cancelled"),
                     summaryText: "\(title) \u{00D7} \(KeelFormat.quantity(ord.totalQuantity)) \u{00B7} \(reason)",
                     sourceLabel: phraseBook.ibGateway,
-                    tooltip: localizer.string("portfolio.filledTip"),
+                    tooltip: localizer.clock.isDefault
+                        ? localizer.string("portfolio.filledTip")
+                        : localizer.format("time.filledTip", localizer.formattedMidnightET(on: currentTradeDate)),
                     selectionTarget: .cancelledOrder(id: ord.id)
                 )
             )
@@ -1931,9 +1955,16 @@ extension KeelStore {
         for entry in entries {
             let tradeDay = replayDayIndex(of: entry.tradeDate)
             let canReplay = (entry.minuteET != nil && entry.kind != .order && entry.kind != .alert)
-            let timeStr = entry.customTimeLabel
-                ?? entry.minuteET.map { KeelFormat.timeOfDay(minute: $0) }
-                ?? dayNames.translated(entry.day.shortLabel)
+            let timeStr: String
+            if let custom = entry.customTimeLabel {
+                timeStr = custom
+            } else if let minute = entry.minuteET {
+                timeStr = localizer.clock.isDefault
+                    ? KeelFormat.timeOfDay(minute: minute)
+                    : localizer.formattedTime(easternCalendarDate: entry.day, minuteET: minute, relativeTo: entry.tradeDate)
+            } else {
+                timeStr = dayNames.translated(entry.day.shortLabel)
+            }
             let rowVM = TradeActivityRowViewModel(
                 id: entry.id,
                 referenceId: entry.referenceId,

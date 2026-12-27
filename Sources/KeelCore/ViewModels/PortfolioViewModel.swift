@@ -1882,11 +1882,15 @@ extension KeelStore {
         return SessionSchedule.usEquities.tradeDate(at: clock.now)
     }
 
-    /// `1:52:07 PM`; the head of a chart and the line over a list are narrow and say `1:52 PM`.
+    /// `1:52:07 PM ET` (or chosen clock); the head of a chart and the line over a list are narrow and omit seconds/zone.
     internal func currentLostConnectionClockLabel(withSeconds: Bool = true) -> String? {
         var lost = lastDisconnectedAt
         if case .reconnecting(let lostAt, _) = connectionState { lost = lostAt }
-        return lost.map { withSeconds ? PhraseBook.easternClockLabel(for: $0) : KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay) }
+        return lost.map {
+            withSeconds
+                ? localizer.formattedTimeWithZone(of: $0, seconds: true)
+                : localizer.formattedTime(of: $0)
+        }
     }
 
     private func firstLegDisplayPrice(orders: [Order]) -> String {
@@ -2097,15 +2101,28 @@ extension KeelStore {
         let replayBanner: String?
         if replayEngine.isReplaying {
             let m = replayEngine.moment
-            let dayLbl = m.calendarDate.label
-            if localizer.language == .english {
-                replayBanner = localizer.format("portfolio.replayBanner", dayLbl, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
+            if localizer.clock.isDefault {
+                let dayLbl = m.calendarDate.label
+                if localizer.language == .english {
+                    replayBanner = localizer.format("portfolio.replayBanner", dayLbl, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
+                } else {
+                    let dayNames = WorkspaceDayNames(language: localizer.language)
+                    replayBanner = localizer.format(
+                        "charts.replayingBanner",
+                        dayNames.translated(dayLbl),
+                        KeelFormat.timeOfDay(minute: m.calendarMinuteET)
+                    )
+                }
             } else {
-                let dayNames = WorkspaceDayNames(language: localizer.language)
+                let localWall = localizer.clock.wallTime(of: m.timestamp)
+                let dayLbl = localizer.language == .english
+                    ? localWall.date.label
+                    : WorkspaceDayNames(language: localizer.language).weekdayAndDate(localWall.date)
+                let timeLbl = localizer.formattedTimeWithZone(of: m.timestamp)
                 replayBanner = localizer.format(
-                    "charts.replayingBanner",
-                    dayNames.translated(dayLbl),
-                    KeelFormat.timeOfDay(minute: m.calendarMinuteET)
+                    localizer.language == .english ? "time.portfolio.replayBanner" : "time.charts.replayingBanner",
+                    dayLbl,
+                    timeLbl
                 )
             }
         } else {
@@ -2508,6 +2525,8 @@ extension KeelStore {
         // Grouped Position Rows & Subtotals
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let tickNow = flashClock
+        let todayET = EasternWallTime(date: nowRef).calendarDate
+        let localTodayEpochDay = localizer.clock.localEpochDay(of: nowRef)
         let phrases = TradingPhrases(localizer: localizer, now: nowRef)
         let todayYear = EasternWallTime(date: nowRef).calendarDate.year
 
@@ -2554,7 +2573,9 @@ extension KeelStore {
                     isFrozen: isFrozen,
                     standing: standingHelp(of: row),
                     tickNow: tickNow,
-                    nowRef: nowRef
+                    nowRef: nowRef,
+                    todayET: todayET,
+                    localTodayEpochDay: localTodayEpochDay
                 )
 
                 // The stop stands first: whether a position has one is what the eye looks for (A111).
@@ -2910,11 +2931,15 @@ extension KeelStore {
         isFrozen: Bool,
         standing: String?,
         tickNow: Int,
-        nowRef: Date
+        nowRef: Date,
+        todayET: TradeDate,
+        localTodayEpochDay: Int
     ) -> [PortfolioPositionCellViewModel] {
         let sources = isScenarioMode ? .none : columnSources(of: row)
-        let before = writtenCells[row.id].flatMap { $0.language == localizer.language ? $0 : nil }
-        var written = WrittenCells(language: localizer.language)
+        let before = writtenCells[row.id].flatMap {
+            $0.localizer == localizer && $0.todayET == todayET && $0.localTodayEpochDay == localTodayEpochDay ? $0 : nil
+        }
+        var written = WrittenCells(localizer: localizer, todayET: todayET, localTodayEpochDay: localTodayEpochDay)
         defer { if !isScenarioMode { writtenCells[row.id] = written } }
         return headers.enumerated().map { idx, header in
             if isScenarioMode {
@@ -3008,7 +3033,8 @@ extension KeelStore {
             let col = header.columnId ?? .last
             let value = row.value(of: col, from: sources)
             let known = before?.text(at: written.cells.count, of: col, value)
-            let (text, tone) = known.map { ($0.text, $0.tone) } ?? columnText(value, isGain: col.isGain, isOption: row.isOption)
+            let (text, tone) = known.map { ($0.text, $0.tone) }
+                ?? columnText(value, isGain: col.isGain, isOption: row.isOption, todayET: todayET, localTodayEpochDay: localTodayEpochDay)
             written.cells.append(.init(column: col, value: value, text: text, tone: tone))
             let isQtyEditable = col == .quantity && !row.isOption && !isScenarioMode
             // Outside the columns for editing a cell is chosen only as long as something is typed into it.
@@ -3463,7 +3489,6 @@ extension KeelStore {
             for fillRow in group.rows where TradeDate(easternCalendarDateOf: fillRow.execution.timestamp) == doneDay {
                 let ex = fillRow.execution
                 guard filterSym == nil || ex.contract.symbol == filterSym else { continue }
-                let wall = EasternWallTime(date: ex.timestamp)
                 let verb = localizer.string(ex.side == .buy ? "portfolio.bought" : "portfolio.sold")
                 let pxStr = KeelFormat.price(ex.price, isOption: ex.contract.kind == .option)
                 let qtyStr = KeelFormat.quantity(ex.quantity)
@@ -3486,7 +3511,7 @@ extension KeelStore {
                                 : "\(verb) \(qtyStr) \(inst) \u{00B7} \(pxStr)",
                             stateLabel: filledWord,
                             stateDetail: "\(filledWord) \u{00B7} \(ex.venue)",
-                            timeLabel: wall.timeLabel,
+                            timeLabel: localizer.formattedTime(of: ex.timestamp, relativeTo: currentReferenceTradeDate()),
                             happenedAt: ex.timestamp,
                             isRejected: false,
                             isSelected: selection == .fill(id: ex.id),
@@ -3502,7 +3527,6 @@ extension KeelStore {
             guard filterSym == nil || ord.contract.symbol == filterSym else { continue }
             let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
             let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
-            let wall = comp.completedAt.map(EasternWallTime.init(date:))
             let px = ord.relevantStopPrice ?? ord.relevantTriggerPrice ?? ord.relevantLimitPrice
             let pxStr = px.map { KeelFormat.price($0, isOption: ord.contract.kind == .option) } ?? KeelFormat.emDash
             let tally = OrderTally(ord)
@@ -3531,7 +3555,7 @@ extension KeelStore {
                         stateLabel: compState,
                         stateDetail: [comp.statusText.isEmpty ? compState : phrases.reason(comp.statusText), tally.hadFilled(localizer)]
                             .compactMap(\.self).joined(separator: " \u{00B7} "),
-                        timeLabel: wall?.timeLabel,
+                        timeLabel: comp.completedAt.map { localizer.formattedTime(of: $0, relativeTo: currentReferenceTradeDate()) },
                         happenedAt: comp.completedAt,
                         isRejected: false,
                         isSelected: selection == .cancelledOrder(id: ord.id),
@@ -3580,7 +3604,7 @@ extension KeelStore {
                         summaryLine: "\(rejTitle) \(qtyStr) \(rejInst)" + (px == nil ? "" : localizer.format("portfolio.atPrice", pxStr)),
                         stateLabel: localizer.string("portfolio.rejectedState"),
                         stateDetail: reason,
-                        timeLabel: refused.completedAt.map { EasternWallTime(date: $0).timeLabel },
+                        timeLabel: refused.completedAt.map { localizer.formattedTime(of: $0, relativeTo: currentReferenceTradeDate()) },
                         happenedAt: refused.completedAt,
                         isRejected: true,
                         isSelected: selection == .cancelledOrder(id: rej.id),
@@ -3758,8 +3782,15 @@ extension KeelStore {
                     executionId: ex.id,
                     underlyingSymbol: ex.contract.symbol,
                     instrumentLabel: localizer.language == .english ? ex.contract.displayLabel : phrases.contractLabel(ex.contract),
-                    timeLabel: explained(row.displayTimeLabel),
-                    timeTooltip: row.priorEveningExplanation.map(explained) ?? localizer.string("portfolio.replayThisMomentTip"),
+                    timeLabel: {
+                        if !localizer.clock.isDefault,
+                           ChartDayBlock.of(wallTime: EasternWallTime(date: ex.timestamp), schedule: marketSchedule).isWeekend {
+                            let local = localizer.clock.wallTime(of: ex.timestamp)
+                            return "\(localizer.shortWeekday(local.date.weekday)) \(localizer.clock.time(minute: local.minuteOfDay))"
+                        }
+                        return localizer.formattedTime(of: ex.timestamp, relativeTo: group.tradeDate)
+                    }(),
+                    timeTooltip: row.priorEveningExplanation.map { explained($0, at: ex.timestamp) } ?? localizer.string("portfolio.replayThisMomentTip"),
                     isPriorEveningFill: row.isPriorEveningFill,
                     sideWord: sideWord,
                     sideTone: sideTone,
@@ -3797,7 +3828,9 @@ extension KeelStore {
                 realizedSubtotalText: localizer.format("portfolio.realizedSum", KeelFormat.signed(group.totalRealizedPnL, decimals: 2)),
                 realizedTone: SemanticValueTone.forSignedNumber(group.totalRealizedPnL),
                 provenancePillText: phraseBook.todayFromIBKR,
-                provenanceTooltip: localizer.string("portfolio.filledTip"),
+                provenanceTooltip: localizer.clock.isDefault
+                    ? localizer.string("portfolio.filledTip")
+                    : localizer.format("time.filledTip", localizer.formattedMidnightET(on: currentTradeDate)),
                 rows: rows
             )
         }
@@ -3812,11 +3845,11 @@ extension KeelStore {
     private func buildCancelledTab(cancelledCompleted: [CompletedOrder]) -> PortfolioCancelledTabViewModel {
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let phrases = TradingPhrases(localizer: localizer, now: nowRef)
+        let currentTradeDate = currentReferenceTradeDate()
         let rows: [PortfolioCancelledRowViewModel] = cancelledCompleted.map { comp in
             let ord = comp.order
             let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
             let desc = OrderDescriber.describe(ord, context: OrderDescriptionContext(quote: q, now: comp.completedAt ?? nowRef))
-            let wall = comp.completedAt.map(EasternWallTime.init(date:))
             let tally = OrderTally(ord)
             let summary = localizer.language == .english
                 ? desc.title
@@ -3826,7 +3859,7 @@ extension KeelStore {
                 orderId: ord.id,
                 underlyingSymbol: ord.contract.symbol,
                 instrumentLabel: localizer.language == .english ? ord.contract.displayLabel : phrases.contractLabel(ord.contract),
-                timeLabel: wall?.timeLabel ?? "",
+                timeLabel: comp.completedAt.map { localizer.formattedTime(of: $0, relativeTo: currentTradeDate) } ?? "",
                 orderSummaryText: summary,
                 quantityText: tally.quantityText,
                 tifText: ord.tif.rawValue,
@@ -4007,19 +4040,37 @@ extension KeelStore {
     /// Where a trade date begins and ends and what its regular session is, in words, and where in it a moment lies.
     private struct TradeDateSpan {
         let startText: String, endText: String, regularText: String
+        let rangeWithZone: String, regularWithZone: String
         let regular: ClosedRange<Double>?
         private let start: Date, length: TimeInterval
 
         init?(_ tradeDate: TradeDate, phrases: TradingPhrases) {
             let segments = SessionSchedule.usEquities.segments(for: tradeDate)
             guard let first = segments.first, let last = segments.last else { return nil }
-            start = first.start.toDate()
-            length = last.end.toDate().timeIntervalSince(first.start.toDate())
+            let startDate = first.start.toDate()
+            let endDate = last.end.toDate()
+            start = startDate
+            length = endDate.timeIntervalSince(startDate)
             guard length > 0 else { return nil }
-            startText = "\(phrases.weekday(first.start.calendarDate)) \(first.start.timeLabel)"
-            endText = last.end.timeLabel
+            let loc = phrases.localizer
+            let clock = loc.clock
+            let startWall = clock.wallTime(of: startDate)
+            let endWall = clock.wallTime(of: endDate)
+            startText = "\(loc.shortWeekday(startWall.date.weekday)) \(clock.time(minute: startWall.minuteOfDay))"
+            endText = endWall.date == tradeDate
+                ? clock.time(minute: endWall.minuteOfDay)
+                : "\(loc.shortWeekday(endWall.date.weekday)) \(clock.time(minute: endWall.minuteOfDay))"
+            rangeWithZone = loc.format("time.range.toZone", startText, endText, loc.clockZoneName)
             let session = segments.first { $0.kind == .regular }
-            regularText = session.map { "\($0.start.timeLabel) \u{2013} \($0.end.timeLabel)" } ?? ""
+            if let session {
+                let rs = session.start.toDate()
+                let re = session.end.toDate()
+                regularText = clock.span(fromMinute: clock.wallTime(of: rs).minuteOfDay, toMinute: clock.wallTime(of: re).minuteOfDay)
+                regularWithZone = clock.spanWithZone(from: rs, to: re, isChinese: loc.isChinese)
+            } else {
+                regularText = ""
+                regularWithZone = ""
+            }
             let begin = start, whole = length
             regular = session.map {
                 $0.start.toDate().timeIntervalSince(begin) / whole ... $0.end.toDate().timeIntervalSince(begin) / whole
@@ -4281,19 +4332,29 @@ extension KeelStore {
                     let price = KeelFormat.price(ex.price, isOption: ex.contract.kind == .option)
                     let name = localizer.language == .english ? ex.contract.displayLabel : phrases.contractLabel(ex.contract)
                     let wall = EasternWallTime(date: ex.timestamp)
+                    let tip: String
+                    if localizer.clock.isDefault {
+                        tip = localizer.format(
+                            ex.side == .buy ? "portfolio.gallery.tipBought" : "portfolio.gallery.tipSold",
+                            KeelFormat.quantity(ex.quantity), name, price, localizer.language == .english
+                                ? "\(phrases.shortDay(wall.calendarDate)), \(wall.timeLabel)" : phrases.term("\(wall.calendarDate.shortLabel) \(wall.timeLabel) ET")
+                        )
+                    } else {
+                        tip = localizer.format(
+                            ex.side == .buy ? "time.portfolio.gallery.tipBought" : "time.portfolio.gallery.tipSold",
+                            KeelFormat.quantity(ex.quantity), name, price,
+                            localizer.formattedDateAndTime(of: ex.timestamp, includeWeekday: false, includeZone: true)
+                        )
+                    }
                     return PortfolioGalleryTileLineViewModel(
                         id: "pk-tf-\(ex.id)",
-                        timePrefix: explained(r.displayTimeLabel),
+                        timePrefix: localizer.formattedTime(of: ex.timestamp, relativeTo: group.tradeDate),
                         text: "\(sign)\(KeelFormat.quantity(ex.quantity)) \(ex.contract.symbol)",
                         rightValueText: price,
                         tone: ex.side == .buy ? .positive : .negative,
                         hasOrderMarker: false,
                         isStopMarker: false,
-                        tooltip: localizer.format(
-                            ex.side == .buy ? "portfolio.gallery.tipBought" : "portfolio.gallery.tipSold",
-                            KeelFormat.quantity(ex.quantity), name, price, localizer.language == .english
-                                ? "\(phrases.shortDay(wall.calendarDate)), \(wall.timeLabel)" : phrases.term("\(wall.calendarDate.shortLabel) \(wall.timeLabel) ET")
-                        ),
+                        tooltip: tip,
                         dayPlace: span?.place(of: ex.timestamp),
                         isSelected: selection == .fill(id: ex.id)
                     )
@@ -4332,7 +4393,7 @@ extension KeelStore {
                         sideBadgeText: group.hasRealizedPnL ? localizer.string("portfolio.realizedWord") : nil,
                         sideTone: .neutral,
                         subtitleText: group.hasRealizedPnL ? KeelFormat.signed(group.totalRealizedPnL, decimals: 2) : localizer.string("portfolio.noRealizedPnL"),
-                        statusOrPnLText: localizer.string("portfolio.timesInET"),
+                        statusOrPnLText: localizer.timesInZoneNote,
                         statusOrPnLTone: .neutral,
                         sentenceText: nil,
                         sparkline: nil,
@@ -4348,10 +4409,18 @@ extension KeelStore {
                         contextMenuItems: buildRecordContextMenu(id: dayId, canReplay: true),
                         regularSpan: span?.regular,
                         help: PortfolioGalleryTileHelp(
-                            title: span.map { localizer.format("portfolio.gallery.tipTradeDate", dayLbl, $0.startText, $0.endText) },
+                            title: span.map {
+                                localizer.clock.isDefault
+                                    ? localizer.format("portfolio.gallery.tipTradeDate", dayLbl, $0.startText, $0.endText)
+                                    : localizer.format("time.portfolio.gallery.tipTradeDate", dayLbl, $0.rangeWithZone)
+                            },
                             subtitle: localizer.string(group.hasRealizedPnL ? "portfolio.gallery.tipRealized" : "portfolio.gallery.tipNoRealized"),
-                            value: localizer.string("portfolio.gallery.tipTimes"),
-                            strip: span.map { localizer.format("portfolio.gallery.tipDayStrip", $0.startText, $0.endText, $0.regularText) },
+                            value: localizer.galleryFillTimesTip,
+                            strip: span.map {
+                                localizer.clock.isDefault
+                                    ? localizer.format("portfolio.gallery.tipDayStrip", $0.startText, $0.endText, $0.regularText)
+                                    : localizer.format("time.portfolio.gallery.tipDayStrip", $0.rangeWithZone, $0.regularWithZone)
+                            },
                             footer: localizer.string("portfolio.gallery.tipSource")
                         )
                     )
@@ -4362,8 +4431,17 @@ extension KeelStore {
             for comp in cancelledCompleted {
                 let ord = comp.order
                 let q = equityOrIndexQuote(forSymbol: ord.contract.symbol)
-                let wall = comp.completedAt.map(EasternWallTime.init(date:))
-                let whenText = wall.map { localizer.format("portfolio.dayAndTimeET", "\(phrases.shortDay($0.calendarDate))", "\($0.timeLabel)") } ?? ""
+                let whenText: String
+                if let completedAt = comp.completedAt {
+                    if localizer.clock.isDefault {
+                        let wall = EasternWallTime(date: completedAt)
+                        whenText = localizer.format("portfolio.dayAndTimeET", "\(phrases.shortDay(wall.calendarDate))", "\(wall.timeLabel)")
+                    } else {
+                        whenText = localizer.formattedDateAndTime(of: completedAt, includeWeekday: false, includeZone: true)
+                    }
+                } else {
+                    whenText = ""
+                }
                 let sent = orderSentence(ord, quote: q, now: comp.completedAt ?? nowRef)
                 tiles.append(
                     PortfolioGalleryTileViewModel(

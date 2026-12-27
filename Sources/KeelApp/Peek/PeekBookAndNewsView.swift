@@ -372,13 +372,13 @@ public final class PeekBookAndNewsView: KeelFlippedView, KeelThemeable {
 
         guard !book.isLiveOnlyReplayPlaceholder else { return }
 
-        // Columns sized so Menlo numerals and full `NASDAQ` venue names never truncate in `282 pt`
-        let wTime: CGFloat = 72.0
-        let wPrice: CGFloat = 68.0
-        let wSize: CGFloat = 52.0
+        // Columns sized so Menlo numerals and full `NASDAQ` venue names never truncate in `282 pt` (`TIME.md` §6: wider for non-NY weekday + seconds).
+        let wTime: CGFloat = localizer.clock.isNewYork ? 72.0 : 100.0
+        let wPrice: CGFloat = localizer.clock.isNewYork ? 68.0 : 60.0
+        let wSize: CGFloat = localizer.clock.isNewYork ? 52.0 : 44.0
         let wAt: CGFloat = 28.0
-        let venuePad: CGFloat = 8.0
-        let wVenue = max(48.0, width - wTime - wPrice - wSize - wAt)
+        let venuePad: CGFloat = 6.0
+        let wVenue = max(46.0, width - wTime - wPrice - wSize - wAt)
 
         let xTime = minX
         let xPrice = xTime + wTime

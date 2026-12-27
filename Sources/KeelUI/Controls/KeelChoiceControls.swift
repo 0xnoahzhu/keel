@@ -1266,6 +1266,8 @@ public final class KeelTabBar: NSView, KeelThemeable {
 public struct KeelMenuChoiceOption: Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String
+    /// Optional right-aligned muted label shown in the native pop-up menu (e.g. `"UTC+8"`).
+    public let trailingText: String?
     public let groupHeader: String?
     public let isEnabled: Bool
     public let disabledReason: String?
@@ -1273,12 +1275,14 @@ public struct KeelMenuChoiceOption: Sendable, Hashable, Identifiable {
     public init(
         id: String,
         title: String,
+        trailingText: String? = nil,
         groupHeader: String? = nil,
         isEnabled: Bool = true,
         disabledReason: String? = nil
     ) {
         self.id = id
         self.title = title
+        self.trailingText = trailingText
         self.groupHeader = groupHeader
         self.isEnabled = isEnabled
         self.disabledReason = disabledReason
@@ -1651,6 +1655,18 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
         guard window != nil else { return }
         let menu = NSMenu()
         menu.autoenablesItems = false
+        let menuFont = NSFont.menuFont(ofSize: 0)
+        let trailingFont = KeelTypography.systemFont(ofSize: max(11, menuFont.pointSize - 1), tabularDigits: true)
+        let hasTrailing = options.contains { $0.trailingText?.isEmpty == false }
+        let rightTabStop: NSTextTab?
+        if hasTrailing {
+            let maxTitle = options.map { ($0.title as NSString).size(withAttributes: [.font: menuFont]).width }.max() ?? 0
+            let maxTrailing = options.compactMap(\.trailingText).map { ($0 as NSString).size(withAttributes: [.font: trailingFont]).width }.max() ?? 0
+            rightTabStop = NSTextTab(textAlignment: .right, location: ceil(maxTitle + 28 + maxTrailing), options: [:])
+        } else {
+            rightTabStop = nil
+        }
+
         var lastGroup: String?
         for opt in options {
             if let group = opt.groupHeader, group != lastGroup {
@@ -1661,6 +1677,23 @@ public final class KeelPopUpButton: NSView, KeelThemeable {
                 lastGroup = group
             }
             let item = NSMenuItem(title: opt.title, action: #selector(handleMenuSelection(_:)), keyEquivalent: "")
+            if let trailing = opt.trailingText, !trailing.isEmpty, let tabStop = rightTabStop {
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.tabStops = [tabStop]
+                let attributed = NSMutableAttributedString(
+                    string: opt.title,
+                    attributes: [.font: menuFont, .paragraphStyle: paragraph]
+                )
+                attributed.append(NSAttributedString(
+                    string: "\t\(trailing)",
+                    attributes: [
+                        .font: trailingFont,
+                        .foregroundColor: NSColor.secondaryLabelColor,
+                        .paragraphStyle: paragraph
+                    ]
+                ))
+                item.attributedTitle = attributed
+            }
             item.target = self
             item.representedObject = opt.id
             item.state = (opt.id == selectedId) ? .on : .off

@@ -423,6 +423,7 @@ public final class KeelStore {
     public private(set) var isStarted: Bool = false
 
     public private(set) var settings: KeelSettings = KeelSettings()
+    public private(set) var systemTimeZone: TimeZone = .current
     public private(set) var localizer: Localizer = .english
     public var phraseBook: PhraseBook { PhraseBook(localizer: localizer) }
     public var accessibilityLabels: AccessibilityLabels { AccessibilityLabels(localizer: localizer) }
@@ -4575,11 +4576,42 @@ public final class KeelStore {
         let reconnected = settings.autoReconnect
         settings = newSettings
         if newSettings.autoReconnect != reconnected { followAutoReconnect() }
-        localizer = Localizer(choice: newSettings.language)
+        let shownClock = ShownClock(
+            zone: newSettings.timeZone,
+            format: newSettings.timeFormat,
+            systemTimeZone: systemTimeZone
+        )
+        localizer = Localizer(choice: newSettings.language, clock: shownClock)
         offerNoticeButtons()
         replayEngine.setCollapsed(!newSettings.showReplayBar)
         alertEngineState.configuration = newSettings.alertConfiguration
         portfolioState.columnLayout = newSettings.portfolioColumnLayout
+    }
+
+    /// Follows macOS time zone changes (`NSSystemTimeZoneDidChange` and wake from sleep, `TIME.md` §1, step A161).
+    public func refreshSystemTimeZone(_ override: TimeZone? = nil) {
+        let next: TimeZone
+        if let override {
+            next = override
+        } else {
+            NSTimeZone.resetSystemTimeZone()
+            next = .current
+        }
+        let prevClock = localizer.clock
+        let prevOffset = systemTimeZone.secondsFromGMT(for: clock.now)
+        let nextOffset = next.secondsFromGMT(for: clock.now)
+        guard next.identifier != systemTimeZone.identifier || nextOffset != prevOffset else { return }
+        systemTimeZone = next
+        let updatedClock = ShownClock(
+            zone: settings.timeZone,
+            format: settings.timeFormat,
+            systemTimeZone: next
+        )
+        if updatedClock != prevClock {
+            localizer = Localizer(choice: settings.language, clock: updatedClock)
+            offerNoticeButtons()
+        }
+        bumpVersion()
     }
 
     func reloadStoresAfterUndoRedo() async {
@@ -5768,6 +5800,8 @@ public final class KeelStore {
         case .theme(let value): updated = try await settingsStore.setTheme(value)
         case .launchPage(let value): updated = try await settingsStore.setLaunchPage(value)
         case .language(let value): updated = try await settingsStore.setLanguage(value)
+        case .timeZone(let value): updated = try await settingsStore.setTimeZone(value)
+        case .timeFormat(let value): updated = try await settingsStore.setTimeFormat(value)
         case .candles(let value): updated = try await settingsStore.setCandleStyle(value)
         case .riseAndFall(let value): updated = try await settingsStore.setRiseAndFall(value)
         case .showMarketStrip(let value): updated = try await settingsStore.setShowMarketStrip(value)

@@ -173,13 +173,22 @@ struct CardWordsTests {
             #expect(en.card.from == item.enDate, "\(item.label) EN from: \(en.card.from)")
             #expect(en.options.alt.contains(item.enSub) && en.options.alt.contains(item.enSpan), "\(item.label) EN alt: \(en.options.alt)")
 
-            let zh = CardWords(localizer: Localizer(language: .simplifiedChinese), today: tradeDate) { "\($0) Inc." }
+            // A161 (`TIME.md` §2): result cards stay in New York time regardless of Time zone, and follow Time format in Chinese as in English.
+            let zh24 = CardWords(localizer: Localizer(language: .simplifiedChinese, clock: .newYork24Hour), today: tradeDate) { "\($0) Inc." }
                 .page(facts, style: .chart, choices: CardChoices(), isPaper: false, now: item.now)
-            #expect(zh.card.sub == item.zhSub, "\(item.label) ZH sub: \(zh.card.sub)")
-            #expect(zh.card.span == item.zhSpan, "\(item.label) ZH span: \(zh.card.span)")
-            #expect(zh.card.date == item.zhDate, "\(item.label) ZH foot: \(zh.card.date)")
-            #expect(zh.card.from == item.zhDate, "\(item.label) ZH from: \(zh.card.from)")
-            #expect(zh.options.alt.contains(item.zhSub) && zh.options.alt.contains(item.zhSpan), "\(item.label) ZH alt: \(zh.options.alt)")
+            #expect(zh24.card.sub == item.zhSub, "\(item.label) ZH 24h sub: \(zh24.card.sub)")
+            #expect(zh24.card.span == item.zhSpan, "\(item.label) ZH 24h span: \(zh24.card.span)")
+            #expect(zh24.card.date == item.zhDate, "\(item.label) ZH 24h foot: \(zh24.card.date)")
+            #expect(zh24.card.from == item.zhDate, "\(item.label) ZH 24h from: \(zh24.card.from)")
+            #expect(zh24.options.alt.contains(item.zhSub) && zh24.options.alt.contains(item.zhSpan), "\(item.label) ZH 24h alt: \(zh24.options.alt)")
+
+            let zh12 = CardWords(localizer: Localizer(language: .simplifiedChinese, clock: .newYork12Hour), today: tradeDate) { "\($0) Inc." }
+                .page(facts, style: .chart, choices: CardChoices(), isPaper: false, now: item.now)
+            #expect(zh12.card.sub == item.zhSub && zh12.card.date == item.zhDate)
+            #expect(zh12.card.to.hasSuffix(" AM") || zh12.card.to.hasSuffix(" PM"), "\(item.label) ZH 12h to: \(zh12.card.to)")
+            let zhHK = CardWords(localizer: Localizer(language: .simplifiedChinese, clock: ShownClock(zone: .hongKong, format: .hour24)), today: tradeDate) { "\($0) Inc." }
+                .page(facts, style: .chart, choices: CardChoices(), isPaper: false, now: item.now)
+            #expect(zhHK == zh24, "Hong Kong result card must stay identical to New York")
         }
 
         // A live position card made on Saturday also carries the Saturday calendar day in its foot and span.

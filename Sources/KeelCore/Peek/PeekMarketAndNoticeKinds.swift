@@ -158,7 +158,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             markers: markers,
             statusText: series.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: dp
+            decimals: dp,
+            clock: context.clock.shownClock
         )
 
         let openPx = q.open ?? .nan
@@ -610,7 +611,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 levels: levels,
                 statusText: series.statusText,
                 currentTradeDate: context.clock.tradeDate,
-                decimals: 2
+                decimals: 2,
+                clock: context.clock.shownClock
             )
         }
 
@@ -1024,7 +1026,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                 isPastTradeDate: (is1D && isPast),
                 statusText: rawSeries.statusText,
                 currentTradeDate: context.clock.tradeDate,
-                decimals: dp
+                decimals: dp,
+                clock: context.clock.shownClock
             )
 
             // Rejected-stop vertical gap bracket from marker to rejected stop line (`notification.js` lines 50-52)
@@ -1053,7 +1056,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
                     isPastTradeDate: (is1D && isPast),
                     statusText: rawSeries.statusText,
                     currentTradeDate: context.clock.tradeDate,
-                    decimals: dp
+                    decimals: dp,
+                    clock: context.clock.shownClock
                 )
 
             let orderChip = "\(rj.side) stop \(KeelFormat.price(rj.stopPrice)) \u{00D7} \(KeelFormat.integer(rj.quantity))"
@@ -1315,7 +1319,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             isPastTradeDate: (is1D && isPast),
             statusText: rawSeries.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: dp
+            decimals: dp,
+            clock: context.clock.shownClock
         )
 
         // Pack Overview facts into at most 3 rows (`R9`), widening orphaned single-column cells (`notification.js` lines 90-98)
@@ -1638,7 +1643,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             levels: levels,
             statusText: series.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: dp
+            decimals: dp,
+            clock: context.clock.shownClock
         )
 
         // Regular session progress meter (`9:30 AM` = `570` to `4:00 PM` = `960`)

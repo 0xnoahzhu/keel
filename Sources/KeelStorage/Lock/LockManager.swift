@@ -135,7 +135,28 @@ public struct LockClockDisplay: Sendable, Hashable, Codable {
     }
 
     public var accessibilityLabel: String {
-        "\(twoDigitHour):\(twoDigitMinute) \(period)"
+        period.isEmpty ? "\(twoDigitHour):\(twoDigitMinute)" : "\(twoDigitHour):\(twoDigitMinute) \(period)"
+    }
+
+    public static func format(date: Date, clock: ShownClock) -> LockClockDisplay {
+        let wall = clock.wallTime(of: date)
+        let rawHour = wall.hour
+        let minute = wall.minute
+        let hh: String
+        let period: String
+        if clock.is24Hour {
+            hh = rawHour < 10 ? "0\(rawHour)" : "\(rawHour)"
+            period = ""
+        } else {
+            period = rawHour >= 12 ? "PM" : "AM"
+            let hour12 = (rawHour % 12 == 0) ? 12 : (rawHour % 12)
+            hh = hour12 < 10 ? "0\(hour12)" : "\(hour12)"
+        }
+        let mm = minute < 10 ? "0\(minute)" : "\(minute)"
+        let weekdayIndex = max(0, min(6, wall.date.weekday.rawValue - 1))
+        let monthIndex = max(0, min(11, wall.date.month - 1))
+        let dateText = "\(weekdayNames[weekdayIndex]), \(monthNames[monthIndex]) \(wall.date.day)"
+        return LockClockDisplay(twoDigitHour: hh, twoDigitMinute: mm, period: period, dateText: dateText)
     }
 
     public static func format(date: Date, timeZone: TimeZone = TradeDate.easternTimeZone) -> LockClockDisplay {

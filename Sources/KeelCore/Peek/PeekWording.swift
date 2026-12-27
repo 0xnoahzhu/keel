@@ -51,7 +51,6 @@ struct PeekWording: Sendable {
         panel.newsItems = panel.newsItems.map { item in
             var item = item
             item.tagText = item.mentionsSymbol ? item.tagText : phrases.localizer.string("peek.news.marketTag")
-            item.metaText = text(item.metaText)
             return item
         }
         panel.newsSourceCaption = panel.newsSourceCaption.map(text)
@@ -75,6 +74,36 @@ struct PeekWording: Sendable {
         return head
     }
 
+    /// Translates calendar/weekday parts of chart x-axis labels already formatted in `localizer.clock`,
+    /// without re-converting their clock times as New York times (`A162`).
+    private func localizedClockAxisLabel(_ label: String) -> String {
+        guard phrases.localizer.language == .simplifiedChinese else { return label }
+        if let first = label.first, first.isNumber {
+            return label
+        }
+        if label.count >= 5 {
+            let idx3 = label.index(label.startIndex, offsetBy: 3)
+            if label[idx3] == " " {
+                let prefix = label[..<idx3]
+                let rest = label[label.index(after: idx3)...]
+                if rest.first?.isNumber == true {
+                    let zhDay: String? = switch prefix {
+                    case "Sun": "\u{5468}\u{65E5}"
+                    case "Mon": "\u{5468}\u{4E00}"
+                    case "Tue": "\u{5468}\u{4E8C}"
+                    case "Wed": "\u{5468}\u{4E09}"
+                    case "Thu": "\u{5468}\u{56DB}"
+                    case "Fri": "\u{5468}\u{4E94}"
+                    case "Sat": "\u{5468}\u{516D}"
+                    default: nil
+                    }
+                    if let zhDay { return "\(zhDay) \(rest)" }
+                }
+            }
+        }
+        return text(label)
+    }
+
     func stage(_ english: PeekStageViewModel) -> PeekStageViewModel {
         var stage = english
         stage.sessionHeaders = stage.sessionHeaders.map { mark in
@@ -85,7 +114,11 @@ struct PeekWording: Sendable {
         }
         stage.xLabels = stage.xLabels.map { mark in
             var mark = mark
-            mark.label = text(mark.label)
+            if stage.hasClockFormattedXLabels {
+                mark.label = localizedClockAxisLabel(mark.label)
+            } else {
+                mark.label = text(mark.label)
+            }
             return mark
         }
         stage.rail = stage.rail.map { entry in
@@ -154,7 +187,21 @@ struct PeekWording: Sendable {
             }
             bar.ticks = bar.ticks.map { tick in
                 var tick = tick
-                tick.label = text(tick.label)
+                if !phrases.localizer.clock.isDefault,
+                   let domainTick = bar.domainBar?.ticks.first(where: { abs($0.position * 100.0 - tick.leftPercent) < 0.25 }) {
+                    let instant = domainTick.instant ?? phrases.segmentInstant(
+                        bar.domainBar?.tradeDate ?? phrases.today,
+                        minute: domainTick.minuteOfDay,
+                        label: domainTick.label
+                    )
+                    tick.label = phrases.localizer.clock.tick(
+                        of: instant,
+                        showWeekday: domainTick.weekday != nil,
+                        weekday: phrases.localizer.shortWeekday
+                    )
+                } else {
+                    tick.label = text(tick.label)
+                }
                 return tick
             }
             return bar

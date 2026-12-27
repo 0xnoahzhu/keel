@@ -256,6 +256,142 @@ public enum AlertReminderTiming: String, Sendable, Hashable, Codable, CaseIterab
     }
 }
 
+/// Complete parsed timing for `.reminderAtTime`, supporting the four fixed choices, any custom `tHHMM` time in New York
+/// (`t0000`..`t2359`, with `t1530` identical to `.at1530ET`), and preserving unknown future values without silent fallback (`A162`).
+public enum AlertReminderSpec: Sendable, Hashable {
+    case minutesBeforeClose15
+    case minutesBeforeClose30
+    case minutesBeforeOpen5
+    case atMinuteET(Int)
+    case unknown(String)
+
+    /// Parses the `.choice(raw)` stored in `AlertFieldKey.value`.
+    /// - `nil` (missing parameter on a newly constructed rule) defaults to `.minutesBeforeClose15`.
+    /// - Any unrecognized non-nil string (e.g. `"t9999"` from a newer version) returns `.unknown(raw)` and never fires.
+    public static func parse(_ raw: String?) -> AlertReminderSpec {
+        guard let raw else { return .minutesBeforeClose15 }
+        switch raw {
+        case AlertReminderTiming.minutesBeforeClose15.rawValue:
+            return .minutesBeforeClose15
+        case AlertReminderTiming.minutesBeforeClose30.rawValue:
+            return .minutesBeforeClose30
+        case AlertReminderTiming.minutesBeforeOpen5.rawValue:
+            return .minutesBeforeOpen5
+        default:
+            if let minute = parseCustomChoice(raw) {
+                return .atMinuteET(minute)
+            }
+            return .unknown(raw)
+        }
+    }
+
+    /// Parses `"tHHMM"` (`0000`...`2359`) into Eastern minute-of-day (`0..<1440`).
+    public static func parseCustomChoice(_ raw: String) -> Int? {
+        let bytes = Array(raw.utf8)
+        guard bytes.count == 5, bytes[0] == UInt8(ascii: "t") else { return nil }
+        for i in 1..<5 where bytes[i] < UInt8(ascii: "0") || bytes[i] > UInt8(ascii: "9") {
+            return nil
+        }
+        let hour = Int(bytes[1] - UInt8(ascii: "0")) * 10 + Int(bytes[2] - UInt8(ascii: "0"))
+        let minute = Int(bytes[3] - UInt8(ascii: "0")) * 10 + Int(bytes[4] - UInt8(ascii: "0"))
+        guard (0..<24).contains(hour), (0..<60).contains(minute) else { return nil }
+        return hour * 60 + minute
+    }
+
+    /// Canonical stored `.choice` value for an Eastern minute-of-day (`"t0945"`, `"t1530"`, `"t2100"`).
+    public static func choiceValue(forMinuteET minute: Int) -> String {
+        let norm = ((minute % 1_440) + 1_440) % 1_440
+        let h = norm / 60
+        let m = norm % 60
+        let hh = h < 10 ? "0\(h)" : "\(h)"
+        let mm = m < 10 ? "0\(m)" : "\(m)"
+        return "t\(hh)\(mm)"
+    }
+
+    /// Fixed choice when this spec is one of the four built-in menu entries.
+    public var fixedTiming: AlertReminderTiming? {
+        switch self {
+        case .minutesBeforeClose15: return .minutesBeforeClose15
+        case .minutesBeforeClose30: return .minutesBeforeClose30
+        case .minutesBeforeOpen5: return .minutesBeforeOpen5
+        case .atMinuteET(930): return .at1530ET
+        default: return nil
+        }
+    }
+
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
+
+    public var customMinuteET: Int? {
+        if case .atMinuteET(let minute) = self { return minute }
+        return nil
+    }
+
+    /// Canonical English sentence phrase (always New York 12-hour; converted at the display door).
+    public var sentencePhrase: String {
+        switch self {
+        case .minutesBeforeClose15: return AlertReminderTiming.minutesBeforeClose15.sentencePhrase
+        case .minutesBeforeClose30: return AlertReminderTiming.minutesBeforeClose30.sentencePhrase
+        case .minutesBeforeOpen5: return AlertReminderTiming.minutesBeforeOpen5.sentencePhrase
+        case .atMinuteET(let m): return "at \(KeelFormat.timeOfDay(minute: m)) ET"
+        case .unknown: return "cannot be read"
+        }
+    }
+
+    /// Canonical English short phrase used in `AlertRule.summaryText`.
+    public var shortPhrase: String {
+        switch self {
+        case .minutesBeforeClose15: return AlertReminderTiming.minutesBeforeClose15.shortPhrase
+        case .minutesBeforeClose30: return AlertReminderTiming.minutesBeforeClose30.shortPhrase
+        case .minutesBeforeOpen5: return AlertReminderTiming.minutesBeforeOpen5.shortPhrase
+        case .atMinuteET(let m): return "at \(KeelFormat.timeOfDay(minute: m)) ET"
+        case .unknown: return "cannot be read"
+        }
+    }
+
+    /// Single source of truth for the exact `Date` when this reminder is due on `tradeDate`, shared by the evaluator,
+    /// missed-alert scanner, alert sentence, and New Alert next-sounding line (`A162`).
+    ///
+    /// - Returns `nil` on non-trading days or for `.unknown`.
+    /// - Fixed close/open choices resolve on `tradeDate` honoring early closes.
+    /// - Custom `tHHMM` resolves inside `tradeDate` via `schedule.momentInsideTradeDate(_:minuteET:)`:
+    ///   evening times (e.g. 8:00 PM–11:59 PM ET) lie on the evening before `tradeDate` (Sunday for Monday,
+    ///   holiday evening for the day after a holiday; Friday evening has no trading day).
+    public func dueDate(on tradeDate: TradeDate, schedule: SessionSchedule = .usEquities) -> Date? {
+        guard schedule.isTradingDay(tradeDate) else { return nil }
+        switch self {
+        case .minutesBeforeClose15:
+            guard let min = AlertReminderTiming.minutesBeforeClose15.targetMinuteET(on: tradeDate, schedule: schedule) else { return nil }
+            return tradeDate.easternDate(minuteOfDay: min)
+        case .minutesBeforeClose30:
+            guard let min = AlertReminderTiming.minutesBeforeClose30.targetMinuteET(on: tradeDate, schedule: schedule) else { return nil }
+            return tradeDate.easternDate(minuteOfDay: min)
+        case .minutesBeforeOpen5:
+            guard let min = AlertReminderTiming.minutesBeforeOpen5.targetMinuteET(on: tradeDate, schedule: schedule) else { return nil }
+            return tradeDate.easternDate(minuteOfDay: min)
+        case .atMinuteET(let minute):
+            return schedule.momentInsideTradeDate(tradeDate, minuteET: minute)
+        case .unknown:
+            return nil
+        }
+    }
+
+    /// The next trading day and exact `Date` strictly after `now` when this reminder will sound (`A162`).
+    public func nextDue(after now: Date, schedule: SessionSchedule = .usEquities) -> (tradeDate: TradeDate, due: Date)? {
+        guard !isUnknown else { return nil }
+        var td = schedule.tradeDate(at: now)
+        for _ in 0..<14 {
+            if let due = dueDate(on: td, schedule: schedule), due > now {
+                return (td, due)
+            }
+            td = schedule.nextTradingDay(after: td)
+        }
+        return nil
+    }
+}
+
 /// Editable parameter field keys used across the 33-cell / 44-kind `ALERTS2.md` catalog (`alertwin.js`).
 public enum AlertFieldKey: String, Sendable, Hashable, Codable, CaseIterable {
     /// Primary numeric or choice value (`v` in `alertwin.js`).

@@ -490,9 +490,16 @@ public final class NotificationsViewModel {
     public var replayText: String? {
         guard store.replayEngine.isReplaying else { return nil }
         let moment = store.replayEngine.moment
+        if localizer.clock.isDefault {
+            return localizer.slotted(
+                "notifications.replaying",
+                ["day": dayNames.weekdayAndDate(moment.calendarDate), "t": KeelFormat.timeOfDay(minute: moment.calendarMinuteET)]
+            )
+        }
+        let localWall = localizer.clock.wallTime(of: moment.timestamp)
         return localizer.slotted(
-            "notifications.replaying",
-            ["day": dayNames.weekdayAndDate(moment.calendarDate), "t": KeelFormat.timeOfDay(minute: moment.calendarMinuteET)]
+            "time.notifications.replaying",
+            ["day": dayNames.weekdayAndDate(localWall.date), "t": localizer.formattedTimeWithZone(of: moment.timestamp)]
         )
     }
 
@@ -545,22 +552,34 @@ public final class NotificationsViewModel {
 
     private func row(for entry: StoredNotificationEntry, shown: String?) -> NotificationRow {
         let item = entry.item
-        let moment = EasternWallTime(date: item.timestamp)
-        let daysAgo = EasternWallTime(date: store.clock.now).calendarDate.calendarDays(from: moment.calendarDate)
+        let bucket = NotificationDayBucket.bucket(for: item.timestamp, relativeTo: store.clock.now)
+        let localMoment = localizer.clock.wallTime(of: item.timestamp)
+        let localNow = localizer.clock.wallTime(of: store.clock.now)
+        let timeStr = localizer.clock.time(minute: localMoment.minuteOfDay)
+        let zonedStr = localizer.formattedTimeWithZone(of: item.timestamp)
+        let localDaysAgo = localNow.date.calendarDays(from: localMoment.date)
         let timeText: String
+        switch bucket {
+        case .today:
+            timeText = localMoment.date == localNow.date
+                ? timeStr
+                : "\(localizer.shortWeekday(localMoment.date.weekday)) \(timeStr)"
+        case .yesterday:
+            timeText = localDaysAgo == 1
+                ? localizer.slotted("notifications.time.yesterday", ["t": timeStr])
+                : "\(dayNames.date(localMoment.date)) \(timeStr)"
+        case .thisWeek, .earlier:
+            timeText = "\(dayNames.date(localMoment.date)) \(timeStr)"
+        }
         let replayTooltip: String
-        switch daysAgo {
-        case ...0:
-            timeText = moment.timeLabel
-            replayTooltip = localizer.slotted("notifications.replay.today", ["t": moment.timeLabel])
-        default:
-            timeText = daysAgo == 1
-                ? localizer.slotted("notifications.time.yesterday", ["t": moment.timeLabel])
-                : "\(dayNames.date(moment.calendarDate)) \(moment.timeLabel)"
-            replayTooltip = localizer.slotted(
-                "notifications.replay.day",
-                ["day": dayNames.weekdayAndDate(moment.calendarDate), "t": moment.timeLabel]
-            )
+        if localMoment.date == localNow.date {
+            replayTooltip = localizer.clock.isDefault
+                ? localizer.slotted("notifications.replay.today", ["t": timeStr])
+                : localizer.slotted("time.notifications.replay.today", ["t": zonedStr])
+        } else {
+            replayTooltip = localizer.clock.isDefault
+                ? localizer.slotted("notifications.replay.day", ["day": dayNames.weekdayAndDate(localMoment.date), "t": timeStr])
+                : localizer.slotted("time.notifications.replay.day", ["day": dayNames.weekdayAndDate(localMoment.date), "t": zonedStr])
         }
         return NotificationRow(
             id: item.id,
@@ -630,14 +649,22 @@ public final class NotificationsViewModel {
 
     /// `"Today, 1:00 PM ET"` or `"Thu, Dec 3, 11:45 PM ET"`.
     private func whenText(_ timestamp: Date) -> String {
-        let moment = EasternWallTime(date: timestamp)
-        guard moment.calendarDate != EasternWallTime(date: store.clock.now).calendarDate else {
-            return localizer.slotted("notifications.when.today", ["t": moment.timeLabel])
+        let localMoment = localizer.clock.wallTime(of: timestamp)
+        let localNow = localizer.clock.wallTime(of: store.clock.now)
+        if localizer.clock.isDefault {
+            guard localMoment.date != localNow.date else {
+                return localizer.slotted("notifications.when.today", ["t": localizer.clock.time(minute: localMoment.minuteOfDay)])
+            }
+            return localizer.slotted(
+                "notifications.when.day",
+                ["day": dayNames.weekdayAndDate(localMoment.date), "t": localizer.clock.time(minute: localMoment.minuteOfDay)]
+            )
         }
-        return localizer.slotted(
-            "notifications.when.day",
-            ["day": dayNames.weekdayAndDate(moment.calendarDate), "t": moment.timeLabel]
-        )
+        let zoned = localizer.formattedTimeWithZone(of: timestamp)
+        guard localMoment.date != localNow.date else {
+            return localizer.slotted("time.notifications.when.today", ["t": zoned])
+        }
+        return localizer.slotted("time.notifications.when.day", ["day": dayNames.weekdayAndDate(localMoment.date), "t": zoned])
     }
 
     private func toggleReadButton(for item: NotificationItem) -> NotificationButton {
@@ -653,23 +680,32 @@ public final class NotificationsViewModel {
             // Keel's own market has no account of IBKR, also in what an older Keel wrote down.
             facts = facts.map { $0.label == "Account" ? NotificationFact(label: $0.label, value: store.modeText(of: shown)) : $0 }
         }
+        let scopedEngine = engine.at(item.timestamp)
         switch item.kind {
         case .fill, .order, .reject, .connection, .system:
-            let moment = EasternWallTime(date: item.timestamp)
-            let isToday = moment.calendarDate == EasternWallTime(date: store.clock.now).calendarDate
-            facts = facts.map(engine.fact)
+            let localMoment = localizer.clock.wallTime(of: item.timestamp)
+            let localNow = localizer.clock.wallTime(of: store.clock.now)
+            let isToday = localMoment.date == localNow.date
+            facts = facts.map(scopedEngine.fact)
+            let timeValue: String
+            if localizer.clock.isDefault {
+                let t = localizer.clock.time(minute: localMoment.minuteOfDay)
+                timeValue = isToday
+                    ? localizer.slotted("notifications.fact.time.today", ["t": t])
+                    : localizer.slotted("notifications.fact.time.day", ["t": t, "day": dayNames.weekdayAndDate(localMoment.date)])
+            } else {
+                let zoned = localizer.formattedTimeWithZone(of: item.timestamp)
+                timeValue = isToday
+                    ? localizer.slotted("time.notifications.fact.time.today", ["t": zoned])
+                    : localizer.slotted("time.notifications.fact.time.day", ["t": zoned, "day": dayNames.weekdayAndDate(localMoment.date)])
+            }
             facts.append(NotificationFact(
                 label: localizer.string(Self.carriesTimeOfIB(item) ? "notifications.fact.time" : "notifications.fact.keelTime"),
-                value: isToday
-                    ? localizer.slotted("notifications.fact.time.today", ["t": moment.timeLabel])
-                    : localizer.slotted(
-                        "notifications.fact.time.day",
-                        ["t": moment.timeLabel, "day": dayNames.weekdayAndDate(moment.calendarDate)]
-                    )
+                value: timeValue
             ))
             return facts
         case .priceAlert, .optionRisk:
-            return facts.map(engine.fact)
+            return facts.map(scopedEngine.fact)
         }
     }
 
@@ -712,7 +748,7 @@ public final class NotificationsViewModel {
 
     private func timeline(of entry: StoredNotificationEntry) -> [NotificationTimelineStep] {
         let item = entry.item
-        let time = EasternWallTime(date: item.timestamp).timeLabel
+        let time = localizer.formattedTime(of: item.timestamp)
         let title = engine.title(of: item)
         switch item.kind {
         case .connection:
@@ -792,9 +828,9 @@ public final class NotificationsViewModel {
             if found.alerts != .lookedUp { say(found.alerts == .beingLookedUp ? "outage.lookingUp" : "outage.notLookedUp") }
             let series = store.outageDesk.series
             let isOnlyServers = store.outageDesk.lastWasOnlyServers
-            var steps = [lostStep(EasternWallTime(date: recovery.lostAt).timeLabel, isOnlyServers: isOnlyServers)]
+            var steps = [lostStep(localizer.formattedTime(of: recovery.lostAt), isOnlyServers: isOnlyServers)]
             if let series, series.count > 1 {
-                let values = ["n": KeelFormat.integer(series.count), "from": PhraseBook.easternClockLabel(for: series.firstLostAt)]
+                let values = ["n": KeelFormat.integer(series.count), "from": localizer.formattedTime(of: series.firstLostAt, seconds: true)]
                 steps.insert(NotificationTimelineStep(timeText: "", text: localizer.slotted("outage.step.times", values)), at: 0)
             }
             // Nobody tries anything while only IBKR's servers are away.
@@ -810,11 +846,11 @@ public final class NotificationsViewModel {
             facts[label]?.components(separatedBy: " \u{00B7} ").first
         }
         if let lost = firstPart("Lost"), let restored = firstPart("Restored") {
-            var steps = [step(lost, "linkLost")]
+            var steps = [step(convertTimelineClock(lost, anchor: item.timestamp), "linkLost")]
             if let attempts = facts["Retries"].flatMap({ Int($0) }) {
                 steps.append(triedStep(attempts))
             }
-            steps.append(step(restored, "restoredKept"))
+            steps.append(step(convertTimelineClock(restored, anchor: item.timestamp), "restoredKept"))
             let counts = (facts["Backfilled"] ?? "").components(separatedBy: " \u{00B7} ")
                 .compactMap { $0.split(separator: " ").first.flatMap { Int($0.replacing(",", with: "")) } }
             if counts.count == 2, counts.contains(where: { $0 > 0 }) {
@@ -832,7 +868,7 @@ public final class NotificationsViewModel {
             if parts.count == 2 {
                 let lostAt = item.timestamp.addingTimeInterval(-Double(parts[0] * 60 + parts[1]))
                 return [
-                    lostStep(EasternWallTime(date: lostAt).timeLabel, isOnlyServers: slot("span", ["serversLostFor"]) != nil),
+                    lostStep(localizer.formattedTime(of: lostAt), isOnlyServers: slot("span", ["serversLostFor"]) != nil),
                     step(time, "restored")
                 ]
             }
@@ -844,34 +880,52 @@ public final class NotificationsViewModel {
         let restarted = item.facts.first { $0.label == "Restart" }?.value
         let reconnected = item.facts.first { $0.label == "Reconnected" }?.value
         if let restarted, let reconnected {
-            return [step(restarted, "restarted"), step(reconnected, "reconnected")]
+            return [
+                step(convertTimelineClock(restarted, anchor: item.timestamp), "restarted"),
+                step(convertTimelineClock(reconnected, anchor: item.timestamp), "reconnected")
+            ]
         }
         let bodyKey = "notifications.text.reconnectedAfter"
         if let span = EngineText.englishTemplate(bodyKey).slots(in: item.body)?["span"],
            let seconds = Int(span.dropLast()) {
             let restartedAt = item.timestamp.addingTimeInterval(-Double(seconds))
-            return [step(EasternWallTime(date: restartedAt).timeLabel, "restarted"), step(time, "reconnected")]
+            return [step(localizer.formattedTime(of: restartedAt), "restarted"), step(time, "reconnected")]
         }
         return [NotificationTimelineStep(timeText: time, text: title)]
+    }
+
+    /// Converts a stored English NY clock string (e.g. `"1:53 PM ET"`, `"1:53:12 PM ET"`, `"1:53 PM"`) for timeline columns.
+    private func convertTimelineClock(_ raw: String, anchor: Date) -> String {
+        guard !localizer.clock.isDefault else {
+            return raw.components(separatedBy: " ET").first ?? raw
+        }
+        let stripped = raw.replacingOccurrences(of: " ET", with: "").trimmingCharacters(in: .whitespaces)
+        let anchorDay = EasternWallTime(date: anchor).calendarDate
+        if let parsed = TradingPhrases.parseEasternClock(stripped) {
+            let instant = EasternWallTime(calendarDate: anchorDay, minuteOfDay: parsed.minute, second: parsed.second ?? 0).toDate()
+            return localizer.formattedTime(of: instant, seconds: parsed.second != nil)
+        }
+        return engine.at(anchor).whenText(stripped)
     }
 
     private func alertTimeline(of item: NotificationItem, time: String, title: String) -> [NotificationTimelineStep] {
         // The entry about a stretch that nobody watched is of no one alert.
         if item.id.hasPrefix("missed-") { return [NotificationTimelineStep(timeText: time, text: title)] }
-        let created = alertRule(of: item).map { EasternWallTime(date: $0.createdAt) }
-        let itemDay = EasternWallTime(date: item.timestamp).calendarDate
+        let created = alertRule(of: item).map { localizer.clock.wallTime(of: $0.createdAt) }
+        let itemDay = localizer.clock.wallTime(of: item.timestamp).date
         let setTime: String
         if let created {
-            if created.calendarDate == itemDay {
-                setTime = created.timeLabel
-            } else if created.calendarDate.year == itemDay.year {
-                setTime = dayNames.date(created.calendarDate)
+            if created.date == itemDay {
+                setTime = localizer.clock.time(minute: created.minuteOfDay)
+            } else if created.date.year == itemDay.year {
+                setTime = dayNames.date(created.date)
             } else {
-                setTime = dayNames.translated("\(created.calendarDate.shortLabel) \(created.calendarDate.year)")
+                setTime = dayNames.translated("\(created.date.shortLabel) \(created.date.year)")
             }
         } else {
             setTime = ""
         }
+        let scopedEngine = engine.at(item.timestamp)
         var steps = [step(setTime, "alertSet")]
         let template = EngineText.englishTemplate("notifications.fact.soundAt")
         let plainTemplate = EngineText.englishTemplate("notifications.fact.soundAtPlain")
@@ -882,7 +936,10 @@ public final class NotificationsViewModel {
             let triggered = item.facts.first { $0.label == "Triggered" }?.value
             let moment: String? = triggered.map { raw in
                 let stripped = raw.components(separatedBy: " ET").first ?? raw
-                return engine.translated(stripped, from: ["notifications.fact.soundAtPlain", "notifications.fact.eventAtPlain"]) ?? stripped
+                if let translated = scopedEngine.translated(stripped, from: ["notifications.fact.soundAtPlain", "notifications.fact.eventAtPlain"]) {
+                    return translated
+                }
+                return convertTimelineClock(raw, anchor: item.timestamp)
             }
             steps.append(NotificationTimelineStep(timeText: moment ?? time, text: title))
             return steps
@@ -890,22 +947,24 @@ public final class NotificationsViewModel {
         for sound in sounds {
             if sound.label.hasPrefix("Silent ") {
                 let raw = sound.value.components(separatedBy: " ET").first ?? sound.value
-                let moment = engine.translated(raw, from: ["notifications.fact.soundAtPlain", "notifications.fact.eventAtPlain"]) ?? raw
+                let moment = scopedEngine.translated(raw, from: ["notifications.fact.soundAtPlain", "notifications.fact.eventAtPlain"])
+                    ?? convertTimelineClock(sound.value, anchor: item.timestamp)
                 steps.append(step(moment, "silenced"))
                 continue
             }
             // Of a headline or a halt what happened follows its time.
             if let slots = ofEvent.slots(in: sound.value), slots["t"]?.contains(" at ") == false {
-                steps.append(NotificationTimelineStep(timeText: slots["t"] ?? "", text: slots["event"].map(engine.value) ?? ""))
+                steps.append(NotificationTimelineStep(timeText: convertTimelineClock(slots["t"] ?? "", anchor: item.timestamp), text: slots["event"].map(scopedEngine.value) ?? ""))
             } else if let slots = plainEvent.slots(in: sound.value), slots["t"]?.contains(" at ") == false {
-                steps.append(NotificationTimelineStep(timeText: slots["t"] ?? "", text: slots["event"].map(engine.value) ?? ""))
+                steps.append(NotificationTimelineStep(timeText: convertTimelineClock(slots["t"] ?? "", anchor: item.timestamp), text: slots["event"].map(scopedEngine.value) ?? ""))
             } else if let slots = template.slots(in: sound.value) {
-                steps.append(step(slots["t"] ?? "", "soundedAt", ["v": slots["v"].map(engine.value) ?? ""]))
+                steps.append(step(convertTimelineClock(slots["t"] ?? "", anchor: item.timestamp), "soundedAt", ["v": slots["v"].map(scopedEngine.value) ?? ""]))
             } else if let slots = plainTemplate.slots(in: sound.value) {
-                steps.append(step(slots["t"] ?? "", "soundedAt", ["v": slots["v"].map(engine.value) ?? ""]))
+                steps.append(step(convertTimelineClock(slots["t"] ?? "", anchor: item.timestamp), "soundedAt", ["v": slots["v"].map(scopedEngine.value) ?? ""]))
             } else {
                 let raw = sound.value.replacingOccurrences(of: " ET", with: "")
-                let moment = engine.translated(raw, from: ["notifications.fact.soundAtPlain", "notifications.fact.eventAtPlain"]) ?? raw
+                let moment = scopedEngine.translated(raw, from: ["notifications.fact.soundAtPlain", "notifications.fact.eventAtPlain"])
+                    ?? convertTimelineClock(sound.value, anchor: item.timestamp)
                 steps.append(step(moment, "sounded"))
             }
         }
@@ -1535,12 +1594,14 @@ public final class NotificationsViewModel {
     /// `"Quiet until 3:10 PM"` while alerts are silent.
     public var quietText: String? {
         guard case .until(let end) = store.alertEngineState.doNotDisturb.normalized(at: store.clock.now) else { return nil }
-        return localizer.slotted("alerts.quiet.until", ["t": EasternWallTime(date: end).timeLabel])
+        return localizer.slotted("alerts.quiet.until", ["t": localizer.formattedTime(of: end)])
     }
 
     public var quietTitle: String { localizer.string("alerts.quiet") }
     public var quietForOneHourTitle: String { localizer.string("alerts.quiet.hour") }
-    public var quietUntilNineTitle: String { localizer.string("alerts.quiet.nine") }
+    public var quietUntilNineTitle: String {
+        localizer.formattedQuietUntilNine(on: EasternWallTime(date: store.clock.now).calendarDate)
+    }
     public var quietOffTitle: String { localizer.string("alerts.quiet.off") }
 
     public func beQuietForOneHour() { store.setAlertsQuiet(.forOneHour(from: store.clock.now)) }

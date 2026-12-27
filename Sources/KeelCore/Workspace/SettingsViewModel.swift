@@ -9,6 +9,8 @@ public enum SettingChange: Sendable, Hashable {
     case theme(AppearanceThemeChoice)
     case launchPage(LaunchPageChoice)
     case language(AppLanguageChoice)
+    case timeZone(TimeZoneChoice)
+    case timeFormat(TimeFormatChoice)
     case candles(CandleStyleChoice)
     case riseAndFall(RiseAndFallColorChoice)
     case showMarketStrip(Bool)
@@ -42,6 +44,15 @@ public struct SettingsOption: Sendable, Hashable {
     public let title: String
     public let isSelected: Bool
     public let change: SettingChange
+    /// Optional right-aligned muted label in a pop-up menu (e.g. `"UTC+8"` in Time zone).
+    public let trailing: String?
+
+    public init(title: String, isSelected: Bool, change: SettingChange, trailing: String? = nil) {
+        self.title = title
+        self.isSelected = isSelected
+        self.change = change
+        self.trailing = trailing
+    }
 }
 
 public struct SettingsToggle: Sendable, Hashable {
@@ -541,6 +552,18 @@ public final class SettingsViewModel {
                 row("language", .popUp(options(
                     AppLanguageChoice.allCases, selected: settings.language, title: languageTitle
                 ) { .language($0) })),
+                row("timeZone", .popUp(TimeZoneChoice.allCases.map { choice in
+                    let previewClock = ShownClock(zone: choice, format: localizer.clock.format, systemTimeZone: store.systemTimeZone)
+                    return SettingsOption(
+                        title: localizer.timeZoneOptionTitle(choice, systemTimeZone: store.systemTimeZone),
+                        isSelected: choice == settings.timeZone,
+                        change: .timeZone(choice),
+                        trailing: previewClock.offsetLabel(at: store.clock.now)
+                    )
+                })),
+                row("timeFormat", .segments(options(
+                    TimeFormatChoice.allCases, selected: settings.timeFormat, title: localizer.timeFormatTitle
+                ) { .timeFormat($0) })),
                 row("candles", .popUp(options(
                     CandleStyleChoice.allCases, selected: settings.candleStyle, title: { text("candles.\($0.rawValue)") }
                 ) { .candles($0) })),
@@ -1066,14 +1089,33 @@ public final class SettingsViewModel {
             gateway.append(row("gateway.unread", .info(KeelFormat.integer(count)), help: text("gateway.unread.help")))
         }
         if let minute = info?.nightlyRestartMinuteET {
-            let time = KeelFormat.timeOfDay(minute: minute)
-            // A Gateway gives its time without saying whose it is (`A96`).
+            // A Gateway gives its time without saying whose it is (`A96`); convert only when Keel knows it is ET (`TIME.md`).
             let hasZone = info?.nightlyRestartLabel?.hasSuffix("ET") != false
-            gateway.append(row(
-                "gateway.restart",
-                .info(hasZone ? text("gateway.restart.value", ["t": time]) : time),
-                help: text(hasZone ? "gateway.restart.help" : "gateway.restart.help.asGiven", ["t": time])
-            ))
+            let today = EasternWallTime(date: store.clock.now).calendarDate
+            if hasZone {
+                if localizer.clock.isDefault {
+                    let time = KeelFormat.timeOfDay(minute: minute)
+                    gateway.append(row(
+                        "gateway.restart",
+                        .info(text("gateway.restart.value", ["t": time])),
+                        help: text("gateway.restart.help", ["t": time])
+                    ))
+                } else {
+                    let zoned = localizer.formattedTimeWithZone(easternCalendarDate: today, minuteET: minute)
+                    gateway.append(row(
+                        "gateway.restart",
+                        .info(zoned),
+                        help: text("gateway.restart.help", ["t": zoned])
+                    ))
+                }
+            } else {
+                let time = KeelFormat.timeOfDay(minute: minute)
+                gateway.append(row(
+                    "gateway.restart",
+                    .info(time),
+                    help: text("gateway.restart.help.asGiven", ["t": time])
+                ))
+            }
         }
         return [
             section("address", addressRows), section("connecting", connectingRows),
@@ -1122,7 +1164,7 @@ public final class SettingsViewModel {
                 connectedText: text("data.farms.connected"), connectTitle: localizer.string("start.connect"), offReason: nil, isHelpPrivate: false
             )), help: text("gateway.follows"))
         }
-        let lostAt = store.isAwaitingFirstConnection ? nil : store.lastDisconnectedAt.map(PhraseBook.easternClockLabel(for:))
+        let lostAt = store.isAwaitingFirstConnection ? nil : store.lastDisconnectedAt.map { localizer.formattedTime(of: $0, seconds: true) }
         let label = isConnected ? text("gateway.former") : lostAt.map { text("connection.down", ["t": $0]) } ?? localizer.string("start.notConnected")
         if let off = connectOffReason { return line(label, store.gatewayAddressAsked, off: off) }
         if let place, !isSame { return line(label, text("connect.where", place), isPrivate: true) }

@@ -86,7 +86,7 @@ struct SettingsAndLockViewModelTests {
                     tried[pane, default: 0] += 1
                 }
             }
-            #expect(tried[.general] == 10)
+            #expect(tried[.general] == 22)
             #expect(tried[.trading] == 7)
             // Eight kinds in three channels without the fixed one, the alert defaults, and the two switches of macOS.
             #expect(tried[.notifications] == 23 + 12 + 2)
@@ -210,7 +210,7 @@ struct SettingsAndLockViewModelTests {
 
     /// Numbers, addresses, names, and the names of the languages in themselves.
     private static func isTheSameEverywhere(_ text: String) -> Bool {
-        text.replacing(/AM|PM|ET/, with: "").filter(\.isLetter).isEmpty
+        text.replacing(/AM|PM|ET|UTC/, with: "").filter(\.isLetter).isEmpty
             || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IB Gateway 10.53", "IB Gateway", "F, PFE", "NASDAQ, ARCA, IEX", "PIN", "0.6 s"].contains(text)
             || AppLanguageChoice.allCases.contains { $0 != .system && $0.nativeDisplayName == text }
     }

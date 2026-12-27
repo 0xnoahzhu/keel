@@ -57,7 +57,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
     public var localizer: Localizer {
         get { _localizer }
         set {
-            guard newValue.language != _localizer.language else { return }
+            guard newValue != _localizer else { return }
             _localizer = newValue
             recomputeButtonRects()
             syncGlassBodies()
@@ -157,7 +157,7 @@ public final class PeekCommandBarView: KeelFlippedView, KeelThemeable, KeelAcces
         let oldTarget = self.target
         let oldBar = _commandBar
         let targetChanged = oldTarget != newTarget
-        let languageChanged = _localizer.language != newLocalizer.language
+        let languageChanged = _localizer != newLocalizer
         let visualBarChanged = Self.visualBarDiffers(oldBar, newBar)
 
         if !targetChanged && !languageChanged && !visualBarChanged {

@@ -504,7 +504,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         model.extendedHours = spec.barInterval.isIntraday
         model.fitPricesTitle = localizer.string("chart.fitPrices")
         model.fitPricesTooltip = localizer.string("chart.tip.fitPrices")
-        chartCanvasView.model = model.withDates(inLocale: localizer.language.localeIdentifier)
+        chartCanvasView.model = model.withDates(inLocale: localizer.language.localeIdentifier, clock: localizer.clock)
 
         // 3. Configure chart header & OHLC readout
         let shownPrice = stockQuote?.closeWithoutTrade ?? lastPrice
@@ -561,9 +561,11 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
                 replayAsOfText: isReplaying
                     ? localizer.format(
                         "phrase.asOf",
-                        localizer.format(
-                            "portfolio.dayAndTimeET", store.explained(moment.calendarDate.label), KeelFormat.timeOfDay(minute: moment.calendarMinuteET)
-                        )
+                        localizer.clock.isDefault
+                            ? localizer.format(
+                                "portfolio.dayAndTimeET", store.explained(moment.calendarDate.label), localizer.clock.time(minute: moment.calendarMinuteET)
+                            )
+                            : localizer.formattedDateAndTime(of: moment.timestamp, includeWeekday: true, includeZone: true)
                     )
                     : nil,
                 depthUsed: store.dataBudget.depthLinesUsed,
@@ -688,13 +690,15 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             closeBefore: closeBeforeFirstBar,
             decimals: currentDecimals,
             extendedHours: currentInterval.isIntraday,
-            schedule: chartCanvasView.model.schedule
+            schedule: chartCanvasView.model.schedule,
+            clock: localizer.clock
         )
         let timeStr: String
         if currentInterval.isIntraday {
             timeStr = ChartGeometry.spanLabel(
                 of: currentBars, at: idx, interval: currentInterval,
-                extendedHours: currentInterval.isIntraday, schedule: chartCanvasView.model.schedule
+                extendedHours: currentInterval.isIntraday, schedule: chartCanvasView.model.schedule,
+                clock: localizer.clock
             )
         } else {
             let todayYear = chartCanvasView.model.today?.year ?? EasternWallTime(date: store.clock.now).calendarDate.year

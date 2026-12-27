@@ -409,9 +409,22 @@ final class HistoryTableView: HistoryRowsTableView {
         func fig(_ column: HistoryPageState.TradeColumn, _ base: CGFloat) -> CGFloat {
             max(base, figures[column] ?? 0)
         }
+        let baseDate: CGFloat = isEnglish ? 128 : 136
+        let dateWidth: CGFloat
+        if localizer.clock.isNewYork {
+            dateWidth = baseDate
+        } else {
+            let headFont = KeelTypography.font(.subheadline, tabularDigits: false)
+            let figFont = KeelTypography.figures(ofSize: 13)
+            let scale = 100 / KeelTypography.columnWidth(100)
+            let headNeed = ceil((KeelTypography.measureSingleLine(localizer.dateColumnHeader, font: headFont).width + 14) * scale)
+            let sampleDate = isEnglish ? "Dec 28, 12:59 PM" : "12\u{6708}28\u{65E5} 12:59 PM"
+            let cellNeed = ceil((KeelTypography.measureSingleLine(sampleDate, font: figFont).width + 14) * scale)
+            dateWidth = max(baseDate, headNeed, cellNeed)
+        }
         return [
-            // `TEXT-SIZES.md` §5 (10:00): date column 128 pt (136 pt in Chinese for full month/day AM/PM timestamps).
-            (.date, "history.col.date", isEnglish ? 128 : 136, isEnglish ? 128 : 136, false),
+            // `TEXT-SIZES.md` §5 (10:00): date column 128 pt in NY (136 pt in Chinese), wider for long zone names with zero 12h/24h shift.
+            (.date, localizer.dateColumnHeader, dateWidth, dateWidth, false),
             (.symbol, "history.col.symbol", 92, 56, false),
             (.side, "history.col.side", isEnglish ? 62 : 50, isEnglish ? 60 : 50, false),
             (.quantity, "history.col.quantity", fig(.quantity, 48), fig(.quantity, 46), true),
@@ -484,8 +497,9 @@ final class HistoryTableView: HistoryRowsTableView {
             // The name of an option in Chinese is long: day, side, price and commission still have their room in the narrow widths.
             let givesWay = namesOptions && [.date, .side, .price, .commission].contains($0.id)
             let usual = (isRoomy ? Self.roomy[$0.id] : nil) ?? (hasAmount && !givesWay ? $0.wide : $0.narrow)
-            let own = $0.isNumber ? max(usual, figures[$0.id] ?? 0) : usual
-            return ($0.id.rawValue, localizer.string($0.title), own, $0.id == .symbol ? 1 : 0, $0.isNumber)
+            let own = $0.isNumber ? max(usual, figures[$0.id] ?? 0) : ($0.id == .date ? max(usual, $0.wide) : usual)
+            let titleText = $0.id == .date ? $0.title : localizer.string($0.title)
+            return ($0.id.rawValue, titleText, own, $0.id == .symbol ? 1 : 0, $0.isNumber)
         }, in: width), width: width)
     }
 

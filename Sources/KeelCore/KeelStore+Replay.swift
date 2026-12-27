@@ -551,17 +551,33 @@ extension KeelStore {
     /// What a mark of the timeline says, in the user's language. A headline stays as it was published.
     public func replayMarkText(_ pin: ReplayTimelineEventPin) -> (time: String, text: String) {
         let event = pin.event
-        // At a weekend the time needs its day.
+        let shownClock = localizer.clock
+        // At a weekend the time needs its day; in a non-NY zone any time on another local day needs its weekday too.
         let isAtWeekend = marketSchedule.session(at: event.timestamp) == .weekend
-        let day = isAtWeekend ? EasternWallTime(date: event.timestamp).calendarDate.weekday.shortName + " " : ""
-        let clockText = "\(day)\(KeelFormat.timeOfDay(minute: event.minuteET)) ET"
-        guard localizer.language != .english else { return (clockText, event.text) }
+        let formattedClock: String
+        if shownClock.isDefault {
+            let day = isAtWeekend ? EasternWallTime(date: event.timestamp).calendarDate.weekday.shortName + " " : ""
+            let clockText = "\(day)\(KeelFormat.timeOfDay(minute: event.minuteET)) ET"
+            formattedClock = localizer.language == .english ? clockText : TradingPhrases(localizer: localizer, now: event.timestamp).line(clockText)
+        } else {
+            let td = marketSchedule.tradeDate(at: event.timestamp)
+            let localWall = shownClock.wallTime(of: event.timestamp)
+            let hm = shownClock.time(minute: localWall.minuteOfDay)
+            let showWeekday = isAtWeekend || (!shownClock.isNewYork && localWall.date != td)
+            let body = showWeekday ? "\(localizer.shortWeekday(localWall.date.weekday)) \(hm)" : hm
+            formattedClock = shownClock.withZone(body, isChinese: localizer.isChinese)
+        }
+        if localizer.language == .english && shownClock.isDefault {
+            return (formattedClock, event.text)
+        }
         let phrases = TradingPhrases(localizer: localizer, now: event.timestamp)
         let text: String
         if event.kind == .news {
             text = event.text
         } else if let entry = notificationEntries.first(where: { $0.item.id == event.referenceId }) {
             text = engineText.title(of: entry.item)
+        } else if localizer.language == .english {
+            text = phrases.line(event.text)
         } else if let fill = replayHistorySource?.fill(event.referenceId) {
             text = localizer.string(fill.side == .buy ? "portfolio.bought" : "portfolio.sold")
                 + " \(KeelFormat.quantity(fill.quantity)) \(phrases.contractLabel(fill.contract)) @ \(KeelFormat.price(fill.price, isOption: fill.contract.kind == .option))"
@@ -574,7 +590,7 @@ extension KeelStore {
         } else {
             text = phrases.line(phrases.withDays(ofContractsIn: event.text))
         }
-        return (phrases.line(clockText), text)
+        return (formattedClock, text)
     }
 
     /// The imported trade that a mark of the timeline stands for.

@@ -864,6 +864,25 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return nextTradingDay(after: d)
     }
 
+    /// The unique `Date` for an Eastern clock minute (`0..<1440`) **inside `tradeDate`**, derived directly from
+    /// this schedule's trade-date turn (`A162`).
+    ///
+    /// - Returns `nil` when `tradeDate` is not a trading day.
+    /// - Times before the trade-date roll lie on `tradeDate` itself.
+    /// - Evening times at or after the roll (e.g. 8:00 PM–11:59 PM ET) lie on the calendar day before `tradeDate`
+    ///   (Sunday evening for Monday, holiday evening for the day after a holiday; Friday evening has no trading day).
+    public func momentInsideTradeDate(_ tradeDate: TradeDate, minuteET: Int) -> Date? {
+        guard isTradingDay(tradeDate), (0..<1_440).contains(minuteET) else { return nil }
+        let onDay = EasternWallTime(calendarDate: tradeDate, minuteOfDay: minuteET)
+        if self.tradeDate(wallTime: onDay) == tradeDate {
+            return tradeDate.easternDate(minuteOfDay: minuteET)
+        }
+        let prevDay = tradeDate.addingCalendarDays(-1)
+        let onPrev = EasternWallTime(calendarDate: prevDay, minuteOfDay: minuteET)
+        guard self.tradeDate(wallTime: onPrev) == tradeDate else { return nil }
+        return prevDay.easternDate(minuteOfDay: minuteET)
+    }
+
     /// Classifies the active `SessionKind` at `now` in Eastern time.
     public func session(at now: Date) -> SessionKind {
         session(wallTime: EasternWallTime(date: now))
@@ -1207,7 +1226,8 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         var position = 0.0
         for (seg, width) in zip(segs, widths) {
             let start = seg.start.toDate()
-            let duration = seg.end.toDate().timeIntervalSince(start)
+            let end = seg.end.toDate()
+            let duration = end.timeIntervalSince(start)
             let elapsed = now.timeIntervalSince(start)
             if elapsed >= 0, elapsed < duration {
                 nowFraction = (position + width * elapsed / duration) / span
@@ -1223,6 +1243,8 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
                     endMinute: seg.end.minuteOfDay,
                     startLabel: seg.startLabel,
                     endLabel: seg.endLabel,
+                    startInstant: start,
+                    endInstant: end,
                     hoursLong: seg.hoursLong,
                     isCovered: choice.covers(seg.kind) && (!isNext || isStaying)
                 )
@@ -1234,11 +1256,17 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         var ticks: [CoverageTick] = barSegments.enumerated().map { index, seg in
             CoverageTick(
                 position: seg.from, minuteOfDay: seg.startMinute,
-                weekday: index == 0 && first.kind == .weekend ? first.start.calendarDate.weekday : nil
+                weekday: index == 0 && first.kind == .weekend ? first.start.calendarDate.weekday : nil,
+                instant: seg.startInstant
             )
         }
         ticks.append(
-            CoverageTick(position: 1.0, minuteOfDay: last.end.minuteOfDay, weekday: next.map(\.end.calendarDate.weekday))
+            CoverageTick(
+                position: 1.0,
+                minuteOfDay: last.end.minuteOfDay,
+                weekday: next.map(\.end.calendarDate.weekday),
+                instant: last.end.toDate()
+            )
         )
 
         return CoverageBar(
@@ -1268,7 +1296,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
     }
 
     /// From when to when an order with `choice` works on every normal day; `nil` where it has no pause worth naming, or two spans.
-    func dailySpan(of choice: TradingHoursChoice) -> (start: Int, end: Int)? {
+    public func dailySpan(of choice: TradingHoursChoice) -> (start: Int, end: Int)? {
         switch (choice, profile) {
         case (.always, _), (.earlyVenueOnly, _):
             return nil

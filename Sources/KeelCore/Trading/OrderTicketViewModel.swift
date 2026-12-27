@@ -479,8 +479,14 @@ public struct OrderTicketViewModel: Sendable, Hashable {
             let unit = draft.offsetMode == .percent ? 0.01 : priceIncrement()
             next = max(0, Self.rounded((draft.offsetValue ?? 0) + sign * unit * (isLarge ? 10 : 1)))
         case .goodAfterTime:
-            let start = draft.goodAfterTime.flatMap(Self.minute(ofClockText:))
-            next = Double(start.map { min(1_425, max(0, $0 + direction.signum() * 15)) } ?? firstGoodAfterMinute)
+            let shownClock = environment.localizer.clock
+            if let existing = draft.goodAfterTime, !existing.isEmpty,
+               let resolved = TypedTime.resolved(easternText: existing, in: shownClock, now: environment.now) {
+                let nextLocal = TypedTime.steppedMinute(from: resolved.minuteOfDay, direction: direction.signum(), step: 15)
+                next = Double(TypedTime.easternMinuteOfDay(forLocalMinute: nextLocal, in: shownClock, now: environment.now))
+            } else {
+                next = Double(firstGoodAfterMinute)
+            }
         case .displaySize:
             next = max(1, Double(draft.displaySize ?? 0) + sign * (isLarge ? 100 : 10))
         default:
@@ -995,9 +1001,19 @@ extension OrderTicketViewModel {
             return .success(FieldInput(value: value, note: ""))
         case .goodAfterTime:
             if trimmed.isEmpty { return .success(FieldInput(value: nil, note: "")) }
-            let clock = trimmed == draft.goodAfterTime ? TypedTime.dated(trimmed)?.clock ?? trimmed : trimmed
-            guard let minute = Self.minute(ofClockText: clock) else { return problem("ticket.more.goodAfterBad") }
-            return .success(FieldInput(value: Double(minute), note: ""))
+            let shownClock = environment.localizer.clock
+            if let rawDraft = draft.goodAfterTime,
+               (trimmed == rawDraft || trimmed == storedText(for: .goodAfterTime)),
+               let dated = TypedTime.dated(rawDraft),
+               let existingMin = Self.minute(ofClockText: dated.clock) {
+                return .success(FieldInput(value: Double(existingMin), note: ""))
+            }
+            let clockText = trimmed == draft.goodAfterTime ? TypedTime.dated(trimmed)?.clock ?? trimmed : trimmed
+            guard let localMinute = TypedTime.parseMinute(clockText, clock: shownClock) else {
+                return problem(shownClock.is24Hour ? "time.ticket.more.goodAfterBad24" : "ticket.more.goodAfterBad")
+            }
+            let easternMinute = TypedTime.easternMinuteOfDay(forLocalMinute: localMinute, in: shownClock, now: environment.now)
+            return .success(FieldInput(value: Double(easternMinute), note: ""))
         case .displaySize:
             if trimmed.isEmpty { return .success(FieldInput(value: nil, note: "")) }
             guard let value = Self.number(trimmed), value >= 1, value == value.rounded() else {

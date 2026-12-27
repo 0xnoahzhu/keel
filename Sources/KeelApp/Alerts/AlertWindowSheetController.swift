@@ -552,6 +552,7 @@ final class AlertPreviewColumnView: AlertsSurfaceView {
         chart.isHidden = series == nil
         if let series {
             chart.dateLocaleIdentifier = model.store.localizer.language.localeIdentifier
+            chart.shownClock = model.store.localizer.clock
             chart.show(
                 series,
                 isRising: model.isRising,

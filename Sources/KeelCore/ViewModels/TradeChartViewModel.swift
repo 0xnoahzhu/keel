@@ -2282,6 +2282,7 @@ extension KeelStore {
         options.part = part
         options.namesTimesToCome = true
         options.today = chartToday(schedule)
+        options.clock = localizer.clock
         let frame = ChartGeometry.frame(
             bars: bars,
             box: ChartBox(x: 0.0, y: 0.0, width: fw, height: fh),
@@ -2730,7 +2731,11 @@ extension KeelStore {
             if !effectiveChartExtendedHours(for: contract) && isChartExtendedHoursAvailable(for: contract) && computed.spec.barInterval.isIntraday {
                 let rpClause: String
                 if replayEngine.isReplaying {
-                    rpClause = localizer.format("trade.empty.atTime", KeelFormat.timeOfDay(minute: replayEngine.moment.calendarMinuteET))
+                    if localizer.clock.isDefault {
+                        rpClause = localizer.format("trade.empty.atTime", KeelFormat.timeOfDay(minute: replayEngine.moment.calendarMinuteET))
+                    } else {
+                        rpClause = localizer.format("time.trade.empty.atTime", localizer.formattedTimeWithZone(of: replayEngine.moment.timestamp))
+                    }
                 } else {
                     rpClause = ""
                 }
@@ -2894,7 +2899,7 @@ extension KeelStore {
     ) -> TradeChartReadoutViewModel {
         let numbers = ChartGeometry.readout(
             bars: bars, at: index, closeBefore: closeBefore, decimals: decimals,
-            extendedHours: effectiveChartExtendedHours(forSymbol: symbol), schedule: chartSchedule(forSymbol: symbol)
+            extendedHours: effectiveChartExtendedHours(forSymbol: symbol), schedule: chartSchedule(forSymbol: symbol), clock: localizer.clock
         )
         let tone: SemanticValueTone = numbers.direction == 0 ? .neutral : .forChange(Double(numbers.direction), ofSymbol: symbol)
         return TradeChartReadoutViewModel(
@@ -2991,8 +2996,10 @@ extension KeelStore {
             if let closePx, closePx > 0.0 {
                 let extPct = ((lastPx - closePx) / closePx) * 100.0
                 let closeMinute = schedule.regularCloseMinute(on: closeDay) ?? schedule.defaultRegularCloseMinute
-                let closeTime = KeelFormat.timeOfDay(minute: closeMinute)
-                extendedCloseLine = localizer.format("trade.extendedCloseLine", explained(closeTime), KeelFormat.price(closePx), phraseBook.sessionName(activeSession), KeelFormat.price(lastPx), KeelFormat.percent(extPct, decimals: 2, signed: true))
+                let closeTime = localizer.clock.isDefault
+                    ? explained(KeelFormat.timeOfDay(minute: closeMinute))
+                    : localizer.formattedTime(easternCalendarDate: closeDay, minuteET: closeMinute)
+                extendedCloseLine = localizer.format("trade.extendedCloseLine", closeTime, KeelFormat.price(closePx), phraseBook.sessionName(activeSession), KeelFormat.price(lastPx), KeelFormat.percent(extPct, decimals: 2, signed: true))
             }
         }
         // The name of the close stands where the session has its own: the toolbar says the session (`A116`).
@@ -3000,13 +3007,22 @@ extension KeelStore {
         let sessionTag: String? = closeHelp != nil ? localizer.string("quote.close")
             : (activeSession != .regular && extendedCloseLine == nil) ? phraseBook.sessionName(activeSession) : nil
 
-        let lastTradeWall = EasternWallTime(date: quote?.lastTradeTimestamp ?? clock.now)
+        let lastTradeDate = quote?.lastTradeTimestamp ?? clock.now
+        let lastTradeWall = EasternWallTime(date: lastTradeDate)
         let lastTimeText: String
         if !replayEngine.isReplaying && boxWidth >= 1320.0 && closeHelp == nil {
             let wallNow = EasternWallTime(date: clock.now)
-            lastTimeText = (activeSession == .closed)
-                ? localizer.format("trade.marketClosedLine", explained(KeelFormat.timeOfDay(minute: schedule.lastRegularCloseMinute(before: wallNow))))
-                : localizer.format("trade.lastTradeAtET", lastTradeWall.timeLabel)
+            if activeSession == .closed {
+                let closeMin = schedule.lastRegularCloseMinute(before: wallNow)
+                let closeStr = localizer.clock.isDefault
+                    ? explained(KeelFormat.timeOfDay(minute: closeMin))
+                    : localizer.formattedTime(easternCalendarDate: wallNow.calendarDate, minuteET: closeMin)
+                lastTimeText = localizer.format("trade.marketClosedLine", closeStr)
+            } else if localizer.clock.isDefault {
+                lastTimeText = localizer.format("trade.lastTradeAtET", lastTradeWall.timeLabel)
+            } else {
+                lastTimeText = localizer.format("time.trade.lastTradeAt", localizer.formattedTimeWithZone(of: lastTradeDate))
+            }
         } else {
             lastTimeText = ""
         }
@@ -3015,10 +3031,18 @@ extension KeelStore {
         if let closeHelp {
             lastTradeTip = closeHelp
         } else if replayEngine.isReplaying {
-            let dayLbl = refMoment.tradeDate.label
-            lastTradeTip = localizer.format("trade.lastTradeReplayedTip", explained(dayLbl), KeelFormat.timeOfDay(minute: refMoment.calendarMinuteET))
-        } else {
+            if localizer.clock.isDefault {
+                let dayLbl = refMoment.tradeDate.label
+                lastTradeTip = localizer.format("trade.lastTradeReplayedTip", explained(dayLbl), KeelFormat.timeOfDay(minute: refMoment.calendarMinuteET))
+            } else {
+                let localWall = localizer.clock.wallTime(of: refMoment.timestamp)
+                let dayLbl = WorkspaceDayNames(language: localizer.language).weekdayAndDate(localWall.date)
+                lastTradeTip = localizer.format("time.trade.lastTradeReplayedTip", dayLbl, localizer.formattedTimeWithZone(of: refMoment.timestamp))
+            }
+        } else if localizer.clock.isDefault {
             lastTradeTip = localizer.format("trade.lastTradeTip", lastTradeWall.timeLabel)
+        } else {
+            lastTradeTip = localizer.format("time.trade.lastTradeTip", localizer.formattedTimeWithZone(of: lastTradeDate))
         }
 
         let bidAsk: String?
@@ -4248,24 +4272,37 @@ extension KeelStore {
     private func formatChartBarTimestamp(of bars: [Bar], at index: Int, symbol: String? = nil) -> String {
         let bar = bars[index]
         let interval = bar.interval
-        let wall = EasternWallTime(date: bar.timestamp)
-        let day = wall.calendarDate
         let now = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
-        let dayLabel = CandleDateWords.text(
-            for: day, interval: interval, yearOfNow: EasternWallTime(date: now).calendarDate.year, localeIdentifier: localizer.language.localeIdentifier
-        ) ?? chartDayLabel(day)
         if interval.isIntraday || (interval.durationSeconds ?? 60) < 60 {
             let resolvedSymbol = symbol ?? navigation.activeSymbol
+            let shownClock = localizer.clock
+            let day = shownClock.isNewYork
+                ? EasternWallTime(date: bar.timestamp).calendarDate
+                : shownClock.wallTime(of: bar.timestamp).date
+            let yearOfNow = shownClock.isNewYork
+                ? EasternWallTime(date: now).calendarDate.year
+                : shownClock.wallTime(of: now).date.year
+            let dayLabel = CandleDateWords.text(
+                for: day, interval: interval, yearOfNow: yearOfNow, localeIdentifier: localizer.language.localeIdentifier
+            ) ?? chartDayLabel(day)
             let span = ChartGeometry.spanLabel(
                 of: bars,
                 at: index,
                 interval: interval,
                 extendedHours: effectiveChartExtendedHours(forSymbol: resolvedSymbol),
-                schedule: chartSchedule(forSymbol: resolvedSymbol)
+                schedule: chartSchedule(forSymbol: resolvedSymbol),
+                clock: shownClock
             )
-            return "\(dayLabel) \u{00B7} \(localizer.format("ticket.when.time", span))"
+            if shownClock.isDefault {
+                return "\(dayLabel) \u{00B7} \(localizer.format("ticket.when.time", span))"
+            }
+            return "\(dayLabel) \u{00B7} \(shownClock.withZone(span, isChinese: localizer.isChinese))"
         }
-        return dayLabel
+        let wall = EasternWallTime(date: bar.timestamp)
+        let day = wall.calendarDate
+        return CandleDateWords.text(
+            for: day, interval: interval, yearOfNow: EasternWallTime(date: now).calendarDate.year, localeIdentifier: localizer.language.localeIdentifier
+        ) ?? chartDayLabel(day)
     }
 
     func updateChartTransientToolMarker() {

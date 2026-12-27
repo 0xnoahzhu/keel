@@ -247,8 +247,10 @@ public final class TradeHistory {
     public func viewModel(localizer: Localizer) -> HistoryViewModel {
         let key = HistoryViewModelKey(
             trades: HistoryTradesKey(revision: revision, fills: todaysFills), query: query, state: page,
-            today: store?.newYorkDay ?? TradeDate(easternCalendarDateOf: clock.now), holdings: holdings, cost: dilutedCost,
-            language: localizer.language
+            today: store?.newYorkDay ?? TradeDate(easternCalendarDateOf: clock.now),
+            localToday: localizer.clock.wallTime(of: clock.now).date,
+            holdings: holdings, cost: dilutedCost,
+            localizer: localizer
         )
         if let shownModel, shownModel.key == key { return shownModel.model }
         let trades = shownTrades.flatMap { $0.key == key.trades ? $0 : nil } ?? HistoryTrades(content: shown, key: key.trades)

@@ -90,7 +90,7 @@ final class HistoryStatementsListView: KeelFlippedView {
     var height: CGFloat { Self.headHeight + CGFloat(statements.count) * Self.rowHeight }
 
     func show(_ next: [HistoryViewModel.Statement], localizer: Localizer) {
-        guard next != statements || localizer.language != self.localizer.language else { return }
+        guard next != statements || localizer != self.localizer else { return }
         statements = next
         self.localizer = localizer
         for button in buttons { button.removeFromSuperview() }

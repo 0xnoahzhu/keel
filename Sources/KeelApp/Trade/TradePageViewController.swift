@@ -967,7 +967,7 @@ public final class TradePageViewController: NSViewController {
         model.fitPricesTooltip = loc.string("chart.tip.fitPrices")
         model.clearToolTooltip = loc.string("chart.tip.clearDrawing")
         model.dropChangeTooltip = loc.string("chart.tip.dropChange")
-        return model.withDates(inLocale: loc.language.localeIdentifier)
+        return model.withDates(inLocale: loc.language.localeIdentifier, clock: loc.clock)
     }
 
     private func putWordsOnTool(_ overlay: inout ChartToolOverlay) {

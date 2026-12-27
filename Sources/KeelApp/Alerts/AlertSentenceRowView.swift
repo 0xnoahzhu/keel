@@ -398,6 +398,9 @@ final class AlertNumberTokenView: AlertsSurfaceView, NSTextFieldDelegate {
         case .value where suffix.isEmpty:
             // Price levels fit five figures with two decimals ("12,345.67") cleanly inside capsule ends.
             sampleWidth = ceil(KeelTypography.measureSingleLine("12,345.67", font: Self.font).width)
+        case .value where text.contains(":") || text.contains("AM") || text.contains("PM") || (!suffix.isEmpty && suffix != "%" && !suffix.contains("day") && !suffix.contains("\u{5929}")):
+            // Custom reminder time (`"12:59 PM"` / `"15:30"`).
+            sampleWidth = ceil(KeelTypography.measureSingleLine("12:59 PM", font: Self.font).width)
         default:
             sampleWidth = 44
         }

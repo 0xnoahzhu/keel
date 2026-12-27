@@ -472,9 +472,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         systemLockObservers.removeAll()
     }
 
-    /// Observes system sleep and wake (`A173`).
+    /// Observes system sleep, wake (`A173`), and system time zone changes (`A161`).
     func installSystemLockObservers(
         workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        defaultCenter: NotificationCenter = .default,
         targetStore: KeelStore? = nil
     ) {
         guard systemLockObservers.isEmpty else { return }
@@ -496,6 +497,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         observe(workspaceCenter, NSWorkspace.didWakeNotification) { store in
             store.macDidWake()
+            store.refreshSystemTimeZone()
+        }
+        observe(defaultCenter, .NSSystemTimeZoneDidChange) { store in
+            store.refreshSystemTimeZone()
         }
     }
 }

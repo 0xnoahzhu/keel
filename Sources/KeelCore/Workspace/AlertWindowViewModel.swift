@@ -246,8 +246,10 @@ public struct AlertTexts: Sendable, Hashable {
 
     public func repeatHint(_ rule: AlertRepeatRule, quietMinutes: Int) -> String {
         switch rule {
-        case .onlyOnce, .onceADay:
-            return localizer.string("alerts.repeat.\(rule.rawValue).hint")
+        case .onlyOnce:
+            return localizer.string("alerts.repeat.off.hint")
+        case .onceADay:
+            return localizer.formattedOnceADayRepeatHint(on: engine.today)
         case .everyTime where quietMinutes <= 0:
             return localizer.string("alerts.repeat.every.hint")
         case .everyTime:
@@ -268,15 +270,18 @@ public struct AlertTexts: Sendable, Hashable {
     }
 
     public func hoursSubtitle(_ hours: AlertHoursChoice) -> String {
-        guard case .custom = hours else {
-            return localizer.string("alerts.hours.\(hours.id).range")
-        }
-        return ""
+        localizer.formattedAlertHoursSubtitle(hours, on: engine.today)
     }
 
     /// The muted line under the sentence, such as `"now 184.35, 3.1% away"`.
     public func nowText(_ english: String) -> String {
-        engine.translated(english, from: Self.nowKeys) ?? english
+        if !localizer.clock.isDefault, english.hasPrefix("the close follows the day\u{2019}s hours (") {
+            return localizer.format(
+                "time.alertwin.close",
+                localizer.formattedTimeWithZone(easternCalendarDate: engine.today, minuteET: 13 * 60)
+            )
+        }
+        return engine.translated(english, from: Self.nowKeys) ?? english
     }
 
     static let nowKeys: [String] = [
@@ -327,6 +332,9 @@ public struct AlertTexts: Sendable, Hashable {
     }
 
     public func word(_ english: String) -> String {
+        if english == "at 3:30 PM ET" {
+            return localizer.formattedReminderAt1530(on: engine.today)
+        }
         guard localizer.language != .english, let key = EngineText.wordKey(forEnglish: english) else { return english }
         return localizer.string(key)
     }
@@ -362,6 +370,13 @@ public final class AlertWindowViewModel {
     public var focusedField: AlertFieldKey?
 
     public var onChange: (@MainActor () -> Void)?
+
+    /// Choice id for the 5th `At a Time` picker option (`at…` -> custom typed time, stored as `.choice("tHHMM")`, `A162`).
+    public static let customReminderOptionId = "custom"
+
+    /// Whether `.reminderAtTime` is showing the typed custom time field (`at` + field + stepper + zone).
+    /// Stays `true` even when 3:30 PM New York time (`t1530`) is typed or stepped through (`brief.md` §5).
+    public private(set) var isCustomReminderMode = false
 
     private let catalog: AlertKindCatalog
     /// Typed or stepped values, remembered for each kind while the window is open.
@@ -415,6 +430,12 @@ public final class AlertWindowViewModel {
             hours = rule.hours
             note = rule.note
             values[rule.condition.kind] = rule.condition.parameters
+            if rule.condition.kind == .reminderAtTime {
+                let spec = AlertReminderSpec.parse(rule.condition.parameters.choice(for: .value))
+                if case .atMinuteET(let minute) = spec, minute != 930 {
+                    isCustomReminderMode = true
+                }
+            }
         } else {
             guard let resolved = Self.subject(for: request, store: store) else { return nil }
             editedRuleId = nil
@@ -748,6 +769,7 @@ public final class AlertWindowViewModel {
         kind = catalog.defaultKind(for: next)
         values.removeAll()
         typedText.removeAll()
+        isCustomReminderMode = false
         focusedField = nil
         if history.symbol != next.underlyingSymbol {
             history = AlertHistory()
@@ -800,6 +822,12 @@ public final class AlertWindowViewModel {
             kind = id
             typedText.removeAll()
             focusedField = nil
+            if id == .reminderAtTime {
+                let spec = AlertReminderSpec.parse(values[.reminderAtTime]?.choice(for: .value))
+                if case .atMinuteET(let minute) = spec, minute != 930 {
+                    isCustomReminderMode = true
+                }
+            }
             onChange?()
         }
         return true
@@ -864,28 +892,93 @@ public final class AlertWindowViewModel {
     /// The sentence with its fields, in the order of the user's language.
     public var sentence: [AlertSentencePart] {
         let tokens = tokens
-        var fields: [String: AlertSentencePart] = [:]
+        var fields: [String: [AlertSentencePart]] = [:]
         for token in tokens {
             switch token {
             case .text:
                 continue
             case .numberField(let key, let value, let formatted, let suffix, let spec):
-                fields[key.rawValue] = .number(numberToken(key, value: value, formatted: formatted, suffix: suffix, spec: spec))
+                fields[key.rawValue] = [.number(numberToken(key, value: value, formatted: formatted, suffix: suffix, spec: spec))]
             case .pickerField(let key, let selectedId, let selectedLabel, let options):
-                fields[key.rawValue] = .picker(AlertPickerToken(
-                    id: key,
-                    selectedId: selectedId,
-                    selectedTitle: texts.word(selectedLabel),
-                    options: options.map { AlertPickerOption(id: $0.id, label: texts.word($0.label)) }
-                ))
+                if kind == .reminderAtTime && key == .value {
+                    var pickerOptions = options.map { AlertPickerOption(id: $0.id, label: texts.word($0.label)) }
+                    pickerOptions.append(AlertPickerOption(id: Self.customReminderOptionId, label: localizer.string("alerts.word.atEllipsis")))
+                    if isCustomReminderMode {
+                        let picker = AlertPickerToken(
+                            id: key,
+                            selectedId: Self.customReminderOptionId,
+                            selectedTitle: localizer.string("alerts.word.at"),
+                            options: pickerOptions
+                        )
+                        fields[key.rawValue] = [.picker(picker), .number(customReminderTimeToken())]
+                    } else {
+                        let spec = AlertReminderSpec.parse(parameters(for: .reminderAtTime).choice(for: .value))
+                        let title = spec.isUnknown ? localizer.string("alerts.word.unreadable") : texts.word(selectedLabel)
+                        fields[key.rawValue] = [.picker(AlertPickerToken(
+                            id: key,
+                            selectedId: selectedId,
+                            selectedTitle: title,
+                            options: pickerOptions
+                        ))]
+                    }
+                } else {
+                    fields[key.rawValue] = [.picker(AlertPickerToken(
+                        id: key,
+                        selectedId: selectedId,
+                        selectedTitle: texts.word(selectedLabel),
+                        options: options.map { AlertPickerOption(id: $0.id, label: texts.word($0.label)) }
+                    ))]
+                }
             }
         }
-        return texts.sentence(for: kind, tokens: tokens).compactMap { piece in
+        return texts.sentence(for: kind, tokens: tokens).flatMap { piece -> [AlertSentencePart] in
             switch piece {
-            case .literal(let text): return .text(text)
-            case .slot(let name): return fields[name]
+            case .literal(let text): return [.text(text)]
+            case .slot(let name): return fields[name] ?? []
             }
         }
+    }
+
+    /// Eastern minute-of-day currently held for a custom `At a Time` reminder (starts at 3:30 PM NY).
+    private var customReminderMinuteET: Int {
+        AlertReminderSpec.parse(parameters(for: .reminderAtTime).choice(for: .value)).customMinuteET ?? 930
+    }
+
+    private func customReminderTimeToken() -> AlertNumberToken {
+        let loc = localizer
+        let shownClock = loc.clock
+        let schedule = makeContext().schedule
+        let minuteET = customReminderMinuteET
+        let nextDue = AlertReminderSpec.atMinuteET(minuteET).nextDue(after: store.clock.now, schedule: schedule)
+        let dueDate = nextDue?.due ?? SessionSchedule.usEquities.tradeDate(at: store.clock.now).easternDate(minuteOfDay: minuteET)
+        let localWall = shownClock.wallTime(of: dueDate)
+        let formattedTime = shownClock.time(minute: localWall.minuteOfDay)
+        let suffix: String
+        if shownClock.isNewYork {
+            suffix = " \(loc.clockZoneName)"
+        } else {
+            let nyDate = EasternWallTime(date: dueDate).calendarDate
+            if localWall.date != nyDate {
+                suffix = " \(loc.shortWeekday(localWall.date.weekday)) \(loc.clockZoneName)"
+            } else {
+                suffix = " \(loc.clockZoneName)"
+            }
+        }
+        let typed = typedText[.value]
+        let isValid: Bool
+        if let typed {
+            isValid = TypedTime.parseMinute(typed, clock: shownClock) != nil
+        } else {
+            isValid = true
+        }
+        let invalidMessage = loc.string(shownClock.is24Hour ? "time.ticket.more.goodAfterBad24" : "ticket.more.goodAfterBad")
+        return AlertNumberToken(
+            id: .value,
+            text: typed ?? formattedTime,
+            suffix: suffix,
+            isValid: isValid,
+            tooltip: isValid ? loc.string("alertwin.step.tip") : invalidMessage
+        )
     }
 
     private func numberToken(
@@ -933,7 +1026,11 @@ public final class AlertWindowViewModel {
 
     /// Why the alert cannot be added: what the first field that cannot be read takes. `nil` while every field is good.
     public var invalidText: String? {
-        sentence.lazy.compactMap { part in
+        if kind == .reminderAtTime && !isCustomReminderMode,
+           AlertReminderSpec.parse(parameters(for: .reminderAtTime).choice(for: .value)).isUnknown {
+            return localizer.string("alerts.status.unreadable")
+        }
+        return sentence.lazy.compactMap { part in
             if case .number(let field) = part, !field.isValid { return field.tooltip }
             return nil
         }.first ?? unknownBreakevenText
@@ -955,7 +1052,27 @@ public final class AlertWindowViewModel {
 
     /// The muted line under the sentence: where the market stands now, or that the condition is true already and what it waits for.
     public var nowText: String {
-        texts.nowText(alreadyTrueText ?? catalog.nowText(for: kind, parameters: parameters(for: kind), context: makeContext()))
+        if kind == .reminderAtTime && isCustomReminderMode {
+            let schedule = makeContext().schedule
+            let spec = AlertReminderSpec.atMinuteET(customReminderMinuteET)
+            if let next = spec.nextDue(after: store.clock.now, schedule: schedule) {
+                if !localizer.clock.isNewYork {
+                    return localizer.formattedNewYorkReference(for: next.due)
+                }
+                let days = WorkspaceDayNames(language: localizer.language)
+                let nyCal = EasternWallTime(date: next.due).calendarDate
+                if nyCal == next.tradeDate {
+                    return localizer.format("alertwin.now.tradeDate", days.weekdayAndDate(next.tradeDate))
+                }
+                return localizer.format(
+                    "alertwin.now.eveningTradeDate",
+                    days.weekdayAndDate(nyCal),
+                    days.weekdayAndDate(next.tradeDate)
+                )
+            }
+            return ""
+        }
+        return texts.nowText(alreadyTrueText ?? catalog.nowText(for: kind, parameters: parameters(for: kind), context: makeContext()))
     }
 
     private var alreadyTrueText: String? {
@@ -977,6 +1094,20 @@ public final class AlertWindowViewModel {
 
     /// Takes what is typed in a field. A number that can be read counts at once; anything else stays in the field, marked.
     public func typeText(_ text: String, in key: AlertFieldKey) {
+        if kind == .reminderAtTime && isCustomReminderMode && key == .value {
+            typedText[key] = text
+            if let localMinute = TypedTime.parseMinute(text, clock: localizer.clock) {
+                let nyMinute = TypedTime.easternMinuteOfDay(
+                    forLocalReminderMinute: localMinute,
+                    in: localizer.clock,
+                    now: store.clock.now,
+                    schedule: makeContext().schedule
+                )
+                values[.reminderAtTime, default: [:]][.value] = .choice(AlertReminderSpec.choiceValue(forMinuteET: nyMinute))
+            }
+            onChange?()
+            return
+        }
         guard let spec = catalog.spec(for: kind).fields[key] else { return }
         typedText[key] = text
         if let number = spec.parseNumber(text) {
@@ -987,6 +1118,12 @@ public final class AlertWindowViewModel {
 
     /// Leaves a field: a readable number is written in the usual form, an unreadable one stays marked.
     public func endEditing(_ key: AlertFieldKey) {
+        if kind == .reminderAtTime && isCustomReminderMode && key == .value {
+            guard let typed = typedText[key], TypedTime.parseMinute(typed, clock: localizer.clock) != nil else { return }
+            typedText[key] = nil
+            onChange?()
+            return
+        }
         guard let typed = typedText[key], let spec = catalog.spec(for: kind).fields[key], spec.parseNumber(typed) != nil else {
             return
         }
@@ -997,6 +1134,30 @@ public final class AlertWindowViewModel {
     /// Up and Down in a field, or its two arrows. Shift takes ten steps.
     public func stepValue(_ key: AlertFieldKey, direction: Int, tenSteps: Bool = false) {
         let act = LoggedAct(store.log, "step-alert-value", ["field": key.rawValue, "direction": direction, "tenSteps": tenSteps]); defer { act.end() }
+        if kind == .reminderAtTime && isCustomReminderMode && key == .value {
+            let shownClock = localizer.clock
+            let schedule = makeContext().schedule
+            let currentLocal: Int
+            if let typed = typedText[key], let parsed = TypedTime.parseMinute(typed, clock: shownClock) {
+                currentLocal = parsed
+            } else {
+                let minuteET = customReminderMinuteET
+                let due = AlertReminderSpec.atMinuteET(minuteET).nextDue(after: store.clock.now, schedule: schedule)?.due
+                    ?? SessionSchedule.usEquities.tradeDate(at: store.clock.now).easternDate(minuteOfDay: minuteET)
+                currentLocal = shownClock.wallTime(of: due).minuteOfDay
+            }
+            let nextLocal = TypedTime.steppedMinute(from: currentLocal, direction: direction, step: 15)
+            let nextNY = TypedTime.easternMinuteOfDay(
+                forLocalReminderMinute: nextLocal,
+                in: shownClock,
+                now: store.clock.now,
+                schedule: schedule
+            )
+            typedText[key] = nil
+            values[.reminderAtTime, default: [:]][.value] = .choice(AlertReminderSpec.choiceValue(forMinuteET: nextNY))
+            onChange?()
+            return
+        }
         guard let spec = catalog.spec(for: kind).fields[key],
               let current = parameters(for: kind).number(for: key),
               let next = spec.stepNumber(current, direction: direction, tenSteps: tenSteps) else {
@@ -1011,6 +1172,18 @@ public final class AlertWindowViewModel {
     /// Chooses a word of the sentence. Turning RSI around swaps 70 and 30.
     public func chooseOption(_ optionId: String, for key: AlertFieldKey) {
         let act = LoggedAct(store.log, "choose-alert-option", ["field": key.rawValue, "option": optionId]); defer { act.end() }
+        if kind == .reminderAtTime && key == .value {
+            if optionId == Self.customReminderOptionId {
+                isCustomReminderMode = true
+                if AlertReminderSpec.parse(parameters(for: .reminderAtTime).choice(for: .value)).customMinuteET == nil {
+                    values[.reminderAtTime, default: [:]][.value] = .choice(AlertReminderTiming.at1530ET.rawValue)
+                }
+                typedText.removeAll()
+                onChange?()
+                return
+            }
+            isCustomReminderMode = false
+        }
         guard case .picker(let options)? = catalog.spec(for: kind).fields[key], options.contains(where: { $0.id == optionId }) else {
             act.no("no such option")
             return
@@ -1270,7 +1443,8 @@ public final class AlertWindowViewModel {
             return offReason(kind, makeContext()) ?? texts.noCountReason(kind)
         }
         let moments = result.events.filter(\.soundsUnderSelectedRule).map { event in
-            "\(days.date(event.calendarDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"
+            let local = localizer.clock.wallTime(easternCalendarDate: event.calendarDate, minuteET: event.minuteOfDayET)
+            return "\(days.date(local.date)) \(localizer.clock.time(minute: local.minuteOfDay))"
         }
         guard !moments.isEmpty else {
             return localizer.string("alertwin.preview.silent")
@@ -1349,7 +1523,8 @@ public final class AlertWindowViewModel {
         let dots = result.events.compactMap { event -> AlertPreviewDot? in
             guard bars.indices.contains(event.displayedOneHourBarIndex) else { return nil }
             let height = event.price.map(y) ?? max(frame.plot.minY + 4, y(bars[event.displayedOneHourBarIndex].high) - 8)
-            let moment = "\(days.date(event.calendarDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"
+            let local = localizer.clock.wallTime(easternCalendarDate: event.calendarDate, minuteET: event.minuteOfDayET)
+            let moment = "\(days.date(local.date)) \(localizer.clock.time(minute: local.minuteOfDay))"
             return AlertPreviewDot(
                 x: frame.x(forBarAt: event.displayedOneHourBarIndex),
                 y: height,
@@ -1508,7 +1683,10 @@ extension AlertWindowViewModel {
                     isFilled: event.soundsUnderSelectedRule,
                     tooltip: localizer.slotted(
                         event.soundsUnderSelectedRule ? "alertwin.dot.sounds" : "alertwin.dot.quiet",
-                        ["t": "\(days.date(event.calendarDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"]
+                        ["t": {
+                            let local = localizer.clock.wallTime(easternCalendarDate: event.calendarDate, minuteET: event.minuteOfDayET)
+                            return "\(days.date(local.date)) \(localizer.clock.time(minute: local.minuteOfDay))"
+                        }()]
                     )
                 )
             },

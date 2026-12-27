@@ -28,7 +28,7 @@ public final class ColumnChooserPopover: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
-            guard localizer.language != oldValue.language else { return }
+            guard localizer != oldValue else { return }
             lastPlacement = nil
             bodyContentView.localizer = localizer
             needsLayout = true
@@ -157,7 +157,7 @@ private final class ColumnChooserBodyView: KeelFlippedView, KeelThemeable {
 
     var localizer: Localizer {
         didSet {
-            guard localizer.language != oldValue.language else { return }
+            guard localizer != oldValue else { return }
             resetButton.title = localizer.string("portfolio.chooser.resetToDefault")
             doneButton.title = localizer.string("portfolio.chooser.done")
             syncFromViewModel()

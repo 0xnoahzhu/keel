@@ -8,7 +8,12 @@ extension PortfolioColumnId {
 
     /// What the column means. Symbol says it with its name.
     public func helpText(using localizer: Localizer) -> String? {
-        self == .symbol ? nil : localizer.string("portfolio.column.\(rawValue).help")
+        switch self {
+        case .symbol: return nil
+        case .tradingHours: return localizer.tradingHoursColumnHelp
+        case .regularHours: return localizer.regularHoursColumnHelp
+        default: return localizer.string("portfolio.column.\(rawValue).help")
+        }
     }
 }
 
@@ -25,16 +30,16 @@ struct WrittenCells {
         let tone: SemanticValueTone
     }
 
-    let language: SupportedLanguage
+    let localizer: Localizer
+    let todayET: TradeDate
+    let localTodayEpochDay: Int
     var cells: [Cell] = []
 
-    /// The text of a figure depends on nothing but the figure; a day and an hour also depend on now.
+    /// Every cell (including `.hours`, `.time`, `.day`, `.fullDay`, `.dayAhead`, `.lastTrade`) is valid as long as
+    /// `localizer` (language + clock identity), `todayET`, and `localTodayEpochDay` match.
     func text(at place: Int, of column: PortfolioColumnId, _ value: PortfolioColumnValue) -> Cell? {
         guard cells.indices.contains(place), cells[place].column == column, cells[place].value == value else { return nil }
-        return switch value {
-        case .time, .dayAhead, .day, .fullDay, .lastTrade: nil
-        default: cells[place]
-        }
+        return cells[place]
     }
 }
 
@@ -59,7 +64,13 @@ extension KeelStore {
     }
 
     /// The words of a cell. A plus or a minus is coloured only in the columns of gains.
-    func columnText(_ value: PortfolioColumnValue, isGain: Bool, isOption: Bool) -> (String, SemanticValueTone) {
+    func columnText(
+        _ value: PortfolioColumnValue,
+        isGain: Bool,
+        isOption: Bool,
+        todayET: TradeDate? = nil,
+        localTodayEpochDay: Int? = nil
+    ) -> (String, SemanticValueTone) {
         let dash = KeelFormat.emDash
         // Only the days need them.
         var words: TradingPhrases { TradingPhrases(localizer: localizer, now: momentOnScreen) }
@@ -93,16 +104,26 @@ extension KeelStore {
         case .word(let word): return (localizer.string("portfolio.cell.\(word.rawValue)"), .neutral)
         case .text(let text): return (text, .neutral)
         case .time(let time):
-            let wall = EasternWallTime(date: time), today = EasternWallTime(date: momentOnScreen).calendarDate
-            if wall.calendarDate == today { return (KeelFormat.timeOfDay(minute: wall.minuteOfDay, second: wall.second), .neutral) }
-            return ("\(words.shortDay(wall.calendarDate)) \(KeelFormat.timeOfDay(minute: wall.minuteOfDay))", .neutral)
+            let localTodayDay = localTodayEpochDay ?? localizer.clock.localEpochDay(of: momentOnScreen)
+            if localizer.clock.localEpochDay(of: time) == localTodayDay {
+                return (localizer.clock.time(of: time, seconds: true), .neutral)
+            }
+            let local = localizer.clock.wallTime(of: time)
+            return ("\(words.shortDay(local.date)) \(localizer.clock.time(minute: local.minuteOfDay))", .neutral)
         case .dayAhead(let day, let days): return (localizer.format("portfolio.cell.dayAhead", words.expiryDay(day, daysLeft: days), String(days)), .neutral)
         case .day(let day): return (words.shortDay(day), .neutral)
         case .fullDay(let day): return (localizer.language == .english ? "\(day.shortLabel), \(day.year)" : words.longDay(day), .neutral)
         case .lastTrade(let day, let minute):
-            let date = words.shortDay(day)
-            return (minute.map { localizer.format("portfolio.cell.dayAndTime", date, KeelFormat.timeOfDay(minute: $0)) } ?? date, .neutral)
-        case .hours(let from, let to): return ("\(KeelFormat.timeOfDay(minute: from)) \u{2013} \(KeelFormat.timeOfDay(minute: to))", .neutral)
+            guard let minute else { return (words.shortDay(day), .neutral) }
+            let local = localizer.clock.wallTime(easternCalendarDate: day, minuteET: minute)
+            let date = words.shortDay(local.date)
+            return (localizer.format("portfolio.cell.dayAndTime", date, localizer.clock.time(minute: local.minuteOfDay)), .neutral)
+        case .hours(let from, let to):
+            let today = todayET ?? EasternWallTime(date: momentOnScreen).calendarDate
+            let startDate = from > to ? today.addingCalendarDays(-1) : today
+            let startLocal = localizer.clock.wallTime(easternCalendarDate: startDate, minuteET: from)
+            let endLocal = localizer.clock.wallTime(easternCalendarDate: today, minuteET: to)
+            return ("\(localizer.clock.time(minute: startLocal.minuteOfDay)) \u{2013} \(localizer.clock.time(minute: endLocal.minuteOfDay))", .neutral)
         case .hoursAcrossDays(let start, let end):
             let (s, e) = phraseBook.sessionEdges(from: start, to: end)
             return ("\(s) \u{2013} \(e)", .neutral)

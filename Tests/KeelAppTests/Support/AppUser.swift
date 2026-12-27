@@ -50,8 +50,56 @@ final class AppUser: ShortInReports {
     /// Whether a quote arrives while a button or a key is held down, as in life.
     var marketMoves = true
 
+    /// Presentation details captured when AppKit opens a native `NSMenu` via `popUp(positioning:at:in:)`.
+    struct NativeMenuPresentation {
+        let menu: NSMenu
+        let positionedItem: NSMenuItem?
+        weak var anchorView: NSView?
+        /// Anchor point in the window's top-left coordinate system (matching `AppUser.frame(of:)`).
+        let anchorPointInWindow: CGPoint
+        var highlightedIndex: Int?
+    }
+
+    /// Captured presentation for the currently open native `NSMenu`, if any.
+    var nativeMenuPresentation: NativeMenuPresentation?
+
     /// The menu of AppKit that is open (the choices of a pop-up button). Menus that Keel draws are ordinary things in the window.
-    var nativeMenu: NSMenu?
+    var nativeMenu: NSMenu? {
+        get { nativeMenuPresentation?.menu }
+        set {
+            if let menu = newValue {
+                recordNativeMenu(menu, positioned: menu.items.first(where: { $0.state == .on }), at: .zero, in: nil)
+            } else {
+                nativeMenuPresentation = nil
+            }
+        }
+    }
+
+    func recordNativeMenu(_ menu: NSMenu, positioned item: NSMenuItem?, at point: CGPoint, in view: NSView?) {
+        let anchorInWindow: CGPoint
+        if let view, let targetWindow = view.window {
+            let winPt = view.convert(point, to: nil)
+            anchorInWindow = CGPoint(x: winPt.x, y: targetWindow.frame.height - winPt.y)
+        } else {
+            anchorInWindow = CGPoint(x: point.x, y: window.frame.height - point.y)
+        }
+        let selectable = menu.items.enumerated().compactMap { idx, entry in
+            (!entry.isSeparatorItem && entry.isEnabled && entry.action != nil) ? idx : nil
+        }
+        let initial: Int?
+        if let item, let idx = menu.items.firstIndex(where: { $0 === item }), selectable.contains(idx) {
+            initial = idx
+        } else {
+            initial = selectable.first
+        }
+        nativeMenuPresentation = NativeMenuPresentation(
+            menu: menu,
+            positionedItem: item,
+            anchorView: view,
+            anchorPointInWindow: anchorInWindow,
+            highlightedIndex: initial
+        )
+    }
 
     /// Where the pointer is, in the coordinates of AppKit.
     private(set) var pointer: CGPoint = .zero
@@ -680,6 +728,39 @@ final class AppUser: ShortInReports {
     }
 
     private func strike(_ key: Key, _ modifiers: NSEvent.ModifierFlags = [], at time: TimeInterval? = nil) async {
+        // While macOS tracks a native NSMenu, the system menu owns keyboard events until Escape or Return closes it.
+        if var presentation = nativeMenuPresentation {
+            let selectable = presentation.menu.items.enumerated().compactMap { idx, entry in
+                (!entry.isSeparatorItem && entry.isEnabled && entry.action != nil) ? idx : nil
+            }
+            switch key.code {
+            case Key.escape.code:
+                nativeMenuPresentation = nil
+            case Key.down.code:
+                if !selectable.isEmpty {
+                    let pos = presentation.highlightedIndex.flatMap { selectable.firstIndex(of: $0) } ?? -1
+                    presentation.highlightedIndex = selectable[(pos + 1) % selectable.count]
+                    nativeMenuPresentation = presentation
+                }
+            case Key.up.code:
+                if !selectable.isEmpty {
+                    let pos = presentation.highlightedIndex.flatMap { selectable.firstIndex(of: $0) } ?? 0
+                    presentation.highlightedIndex = selectable[(pos - 1 + selectable.count) % selectable.count]
+                    nativeMenuPresentation = presentation
+                }
+            case Key.return.code, Key.space.code:
+                let menu = presentation.menu
+                let chosen = presentation.highlightedIndex
+                nativeMenuPresentation = nil
+                if let chosen, menu.items.indices.contains(chosen) {
+                    menu.performActionForItem(at: chosen)
+                }
+            default:
+                break
+            }
+            await settle()
+            return
+        }
         let flags = modifiers.union(key.ownModifiers)
         let isCommand = !flags.isDisjoint(with: [.command, .control])
         let down = keyEvent(.keyDown, key, flags, at: time)
@@ -745,7 +826,9 @@ final class AppUser: ShortInReports {
         guard await waits(until: { self.nativeMenu != nil }), let menu = nativeMenu else {
             throw AppUserCannot.choose(title, "no menu is open")
         }
-        guard let item = menu.items.first(where: { $0.title == title }) else {
+        guard let item = menu.items.first(where: {
+            $0.title == title || $0.title.split(separator: "\t", maxSplits: 1).first.map(String.init) == title
+        }) else {
             throw AppUserCannot.choose(title, "the menu has: " + menu.items.map(\.title).joined(separator: ", "))
         }
         nativeMenu = nil

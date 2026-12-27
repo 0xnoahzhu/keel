@@ -96,10 +96,12 @@ extension OrderReviewViewModel {
         let share = draft.side == .buy ? limit / known.price - 1 : 1 - limit / known.price
         guard share > 0.03 else { return [] }
         let when = known.time.map { time -> String in
-            let wall = EasternWallTime(date: time)
-            let clock = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
-            let isToday = wall.calendarDate == EasternWallTime(date: now).calendarDate
-            return localizer.format("ticket.when.time", isToday ? clock : "\(phrases.shortDay(wall.calendarDate)), \(clock)")
+            let local = localizer.clock.wallTime(of: time)
+            let localToday = localizer.clock.wallTime(of: now).date
+            if local.date == localToday {
+                return localizer.formattedTimeWithZone(of: time)
+            }
+            return localizer.formattedDateAndTime(of: time, includeWeekday: false, includeZone: true, relativeToYear: localToday.year)
         }
         let percent = KeelFormat.percent(share * 100, decimals: 1, signed: false)
         let side = draft.side == .buy ? "Above" : "Below"

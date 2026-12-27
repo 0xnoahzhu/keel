@@ -541,14 +541,15 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             closeBefore: tile.closeBefore,
             decimals: tile.frame.decimals,
             extendedHours: content.extendedHours,
-            schedule: content.context.schedule
+            schedule: content.context.schedule,
+            clock: localizer.clock
         )
     }
 
     private func readoutOf(_ bar: Int) -> BarReadout? {
         ChartGeometry.readout(
             bars: tile.bars, at: bar, closeBefore: tile.closeBefore, decimals: tile.frame.decimals,
-            extendedHours: content.extendedHours, schedule: content.context.schedule
+            extendedHours: content.extendedHours, schedule: content.context.schedule, clock: localizer.clock
         )
     }
 
@@ -685,7 +686,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         let markWords = markTexts.map(\.0)
         let lineWords = showsCandles ? content.context.lines.map(\.label).filter { !$0.isEmpty } : []
         let frozenWord = (tile.isFrozen && !showsCandles && hasFrozenInHead) ? frozenTag.text : ""
-        let key = "\(localizer.language.rawValue)|\(tile.symbol)|\(tile.name)|\(tile.lastText)|\(tile.changePercentText)|\(intervalWord)|\(tile.removeTooltip)|\(tile.isSelected)|\(markWords.joined(separator: ","))|\(lineWords.joined(separator: ","))|\(frozenWord)"
+        let key = "\(localizer.language.rawValue)|\(localizer.clock.identity)|\(tile.symbol)|\(tile.name)|\(tile.lastText)|\(tile.changePercentText)|\(intervalWord)|\(tile.removeTooltip)|\(tile.isSelected)|\(markWords.joined(separator: ","))|\(lineWords.joined(separator: ","))|\(frozenWord)"
         guard force || key != lastAppliedTextKey else { return }
         lastAppliedTextKey = key
         openButton.accessibilityTitle = localizer.string("chartsPage.openOnTradeTip")
@@ -774,7 +775,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         model.lastPriceTooltip = tile.isFrozen
             ? tile.frozenTooltip
             : tile.haltedTooltip ?? (tile.countdownOrStatusText == nil ? nil : localizer.string(tile.interval.barInterval.isIntraday ? "trade.tag.timeLeftBar" : "trade.tag.timeLeftSession"))
-        return model.withDates(inLocale: localizer.language.localeIdentifier)
+        return model.withDates(inLocale: localizer.language.localeIdentifier, clock: localizer.clock)
     }
 
     private func taggedLine(_ line: ChartTilePriceLine) -> ChartTaggedLine {

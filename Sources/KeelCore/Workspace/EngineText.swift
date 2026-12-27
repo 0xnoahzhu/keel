@@ -316,10 +316,22 @@ public struct EngineText: Sendable, Hashable {
     public let localizer: Localizer
     /// The calendar day the user reads this on: dates of another year show their year.
     public let today: TradeDate
+    /// Exact instant for DST-aware time zone conversion (`TIME.md`, step A161).
+    public let referenceInstant: Date
 
     public init(localizer: Localizer, now: Date) {
         self.localizer = localizer
         self.today = EasternWallTime(date: now).calendarDate
+        self.referenceInstant = now
+    }
+
+    /// Re-anchors this converter at a specific historical instant (e.g. a stored notification's timestamp).
+    public func at(_ moment: Date) -> EngineText {
+        EngineText(localizer: localizer, now: moment)
+    }
+
+    private var needsConversion: Bool {
+        localizer.language != .english || !localizer.clock.isDefault
     }
 
     public var dayNames: WorkspaceDayNames {
@@ -328,9 +340,12 @@ public struct EngineText: Sendable, Hashable {
 
     /// Reads `text` with the first English text of `keys` that made it. Returns `nil` when none did.
     public func translated(_ text: String, from keys: [String]) -> String? {
-        guard localizer.language != .english else { return text }
+        guard needsConversion else { return text }
         for key in keys {
             guard let slots = Self.englishTemplate(key).slots(in: text, accepts: Self.accepts) else { continue }
+            if !localizer.clock.isDefault, let custom = translatedClockTemplate(key: key, slots: slots) {
+                return custom
+            }
             var values: [String: String] = [:]
             for (name, value) in slots {
                 values[name] = slotText(name: name, value: value)
@@ -375,9 +390,10 @@ public struct EngineText: Sendable, Hashable {
 
     /// The title of a notification that Keel wrote itself. IB's bulletins and their titles stay as they are.
     public func title(of item: NotificationItem) -> String {
-        guard localizer.language != .english, !item.hasBrokersTitle else { return item.title }
+        guard needsConversion, !item.hasBrokersTitle else { return item.title }
         if let order = item.order { return TradingPhrases(localizer: localizer, now: item.timestamp).title(of: order) }
-        let known = knownTitle(of: item)
+        let scoped = at(item.timestamp)
+        let known = scoped.knownTitle(of: item)
         // The note of an alert is the person's own text and is never rewritten.
         let hasNote = item.kind == .priceAlert && !item.lead.isEmpty && item.title.hasSuffix(item.lead)
         // An order without its values is one of an earlier version: read back word by word it would be half translated.
@@ -416,9 +432,10 @@ public struct EngineText: Sendable, Hashable {
 
     /// The second line of a notification. The reason IB gives for a rejection stays in IB's words.
     public func body(of item: NotificationItem) -> String {
-        guard localizer.language != .english, !item.isBulletin, item.brokerWrote == nil else { return item.body }
+        guard needsConversion, !item.isBulletin, item.brokerWrote == nil else { return item.body }
         if let order = item.order, order.hasText { return TradingPhrases(localizer: localizer, now: item.timestamp).body(of: order, at: item.timestamp) }
-        let known = knownBody(of: item)
+        let scoped = at(item.timestamp)
+        let known = scoped.knownBody(of: item)
         // An alert starts with the person's own note.
         let hasNote = item.kind == .priceAlert && !item.lead.isEmpty && item.body.hasPrefix(item.lead)
         return known == item.body && !hasNote ? explained(known, in: item) : known
@@ -464,8 +481,10 @@ public struct EngineText: Sendable, Hashable {
     public func fact(_ written: NotificationFact) -> NotificationFact {
         // Also what was written down before: the number of the account is masked everywhere outside of Settings.
         let fact = NotificationFact(label: written.label, value: AccountNumber.masked(in: written.value))
-        guard localizer.language != .english else { return fact }
-        let label = translated(fact.label, from: ["notifications.fact.sound", "notifications.fact.silent"] + Self.factLabelKeys) ?? fact.label
+        guard needsConversion else { return fact }
+        let label = localizer.language == .english
+            ? fact.label
+            : (translated(fact.label, from: ["notifications.fact.sound", "notifications.fact.silent"] + Self.factLabelKeys) ?? fact.label)
         let value: String
         switch fact.label {
         case "Alert":
@@ -477,7 +496,7 @@ public struct EngineText: Sendable, Hashable {
             // The person's own words, and the name of a file.
             value = fact.value
         case "IBKR said":
-            let phrases = TradingPhrases(localizer: localizer, today: today)
+            let phrases = TradingPhrases(localizer: localizer, now: referenceInstant)
             let parts = fact.value.components(separatedBy: " \u{00B7} ")
             value = parts.enumerated().map { $0.offset == 0 && parts.count > 1 ? phrases.line($0.element) : phrases.reason($0.element) }
                 .joined(separator: " \u{00B7} ")
@@ -488,7 +507,7 @@ public struct EngineText: Sendable, Hashable {
                 from: Self.factValueKeys
                     + (isSound ? ["notifications.fact.soundAtPlain", "notifications.fact.eventAt", "notifications.fact.eventAtPlain"] : [])
                     + Self.missedClauseKeys
-            ) ?? TradingPhrases(localizer: localizer, today: today).line(fact.value)
+            ) ?? TradingPhrases(localizer: localizer, now: referenceInstant).line(fact.value)
         }
         return NotificationFact(label: label, value: value)
     }
@@ -532,12 +551,12 @@ public struct EngineText: Sendable, Hashable {
 
     /// An explanation of the domain that stands outside a notification.
     public func explained(_ english: String) -> String {
-        TradingPhrases(localizer: localizer, today: today).line(english)
+        TradingPhrases(localizer: localizer, now: referenceInstant).line(english)
     }
 
     /// `"TSLA Dec 18 340 P"` with the day in the user's language.
     public func contractLabel(_ contract: Contract) -> String {
-        TradingPhrases(localizer: localizer, today: today).contractLabel(contract)
+        TradingPhrases(localizer: localizer, now: referenceInstant).contractLabel(contract)
     }
 
     // MARK: Position Risks
@@ -570,12 +589,13 @@ public struct EngineText: Sendable, Hashable {
 
     /// The note that a change leaves behind, such as `"Text size: Large."`.
     public func note(_ english: String) -> String {
-        guard localizer.language != .english else { return english }
+        guard needsConversion else { return english }
         if let known = translated(english, from: Self.noteKeys) {
             return known
         }
         // "<label>: <value>." of a setting. The label is a text of the settings catalog; a value may be a number or a symbol.
-        let phrases = TradingPhrases(localizer: localizer, today: today)
+        let phrases = TradingPhrases(localizer: localizer, now: referenceInstant)
+        guard localizer.language != .english else { return phrases.text(english) }
         guard english.hasSuffix("."), let colon = english.range(of: ": ") else { return phrases.text(english) }
         let label = String(english[..<colon.lowerBound])
         let value = String(english[colon.upperBound...].dropLast())
@@ -601,7 +621,65 @@ public struct EngineText: Sendable, Hashable {
 
     // MARK: Slots
 
-    /// Slots whose value is itself a text of the engine are translated too; symbols, prices and clock times stay.
+    /// Converts catalog templates whose English version hardcodes `" ET"` next to `{t}` (`TIME.md`, step A161).
+    private func translatedClockTemplate(key: String, slots: [String: String]) -> String? {
+        switch key {
+        case "notifications.moment.plain":
+            guard let t = slots["t"] else { return nil }
+            return convertEasternSlot(t, includeZone: true)
+        case "notifications.moment.delayed":
+            guard let t = slots["t"] else { return nil }
+            return localizer.slotted("time.notifications.moment.delayed", ["t": convertEasternSlot(t, includeZone: true)])
+        case "notifications.moment.gap":
+            guard let t = slots["t"], let gap = slots["gap"] else { return nil }
+            return localizer.slotted("time.notifications.moment.gap", [
+                "t": convertEasternSlot(t, includeZone: true),
+                "gap": slotText(name: "gap", value: gap)
+            ])
+        case "notifications.moment.gapDelayed":
+            guard let t = slots["t"], let gap = slots["gap"] else { return nil }
+            return localizer.slotted("time.notifications.moment.gapDelayed", [
+                "t": convertEasternSlot(t, includeZone: true),
+                "gap": slotText(name: "gap", value: gap)
+            ])
+        case "notifications.fact.soundAt":
+            guard let t = slots["t"], let v = slots["v"] else { return nil }
+            return localizer.slotted("time.notifications.fact.soundAt", [
+                "t": convertEasternSlot(t, includeZone: true),
+                "v": slotText(name: "v", value: v)
+            ])
+        case "notifications.fact.eventAt":
+            guard let t = slots["t"], let event = slots["event"] else { return nil }
+            return localizer.slotted("time.notifications.fact.eventAt", [
+                "t": convertEasternSlot(t, includeZone: true),
+                "event": slotText(name: "event", value: event)
+            ])
+        default:
+            return nil
+        }
+    }
+
+    /// Converts an English NY clock slot (`"1:52 PM"`, `"1:52 PM ET"`, `"Tue 10:45 AM"`, `"Dec 15 10:45 AM"`, `"Dec 3, 1:52 PM ET"`).
+    private func convertEasternSlot(_ raw: String, includeZone: Bool) -> String {
+        let phrases = TradingPhrases(localizer: localizer, now: referenceInstant)
+        if includeZone {
+            let withET = raw.hasSuffix(" ET") ? raw : "\(raw) ET"
+            if let converted = phrases.clock(withET) { return converted }
+            // Handle "Dec 3, 1:52 PM ET" (with comma)
+            let noComma = withET.replacingOccurrences(of: ", ", with: " ")
+            if let converted = phrases.clock(noComma) { return converted }
+        }
+        if raw.hasSuffix(" ET") {
+            let noComma = raw.replacingOccurrences(of: ", ", with: " ")
+            if let converted = phrases.clock(noComma) { return converted }
+        }
+        if let converted = phrases.convertedClockWord(raw) {
+            return includeZone ? localizer.clock.withZone(converted, isChinese: localizer.isChinese) : converted
+        }
+        return whenText(raw)
+    }
+
+    /// Slots whose value is itself a text of the engine are translated too; clock slots convert to `localizer.clock`.
     private func slotText(name: String, value: String) -> String {
         switch name {
         case "when", "until":
@@ -624,6 +702,14 @@ public struct EngineText: Sendable, Hashable {
             return localizer.list(value.components(separatedBy: ", "))
         case "moment":
             return translated(value, from: Self.momentKeys) ?? value
+        case "timing" where value == "at 3:30 PM ET":
+            return localizer.formattedReminderAt1530(on: today)
+        case "timing" where value.hasPrefix("at ") && value.hasSuffix(" ET"):
+            let inner = String(value.dropFirst(3).dropLast(3))
+            if let minuteET = TypedTime.minuteOfDay(inner) {
+                return localizer.formattedReminderAtMinuteET(minuteET, on: today)
+            }
+            return value
         case "d", "iv", "w", "timing":
             return Self.wordKeysByEnglish[value].map { localizer.string($0) } ?? value
         case "v":
@@ -631,14 +717,19 @@ public struct EngineText: Sendable, Hashable {
         // What an alert sounded for: a halt, a resumption, or a headline, which stays as it came.
         case "event":
             return translated(value, from: ["alerts.value.halted", "alerts.value.resumed"]) ?? value
-        // "1:52 PM ET" or "Dec 3, 1:52 PM ET"
-        case "t" where value.hasSuffix(" ET"):
-            return whenText(value)
-        // "10:45 AM", "Tue 10:45 AM" or "Dec 15 10:45 AM".
-        case "t" where value.first?.isNumber == false:
-            let words = value.split(separator: " ")
-            guard words.count > 2 else { return value }
-            return "\(dayNames.translated(words.dropLast(2).joined(separator: " "))) \(words.suffix(2).joined(separator: " "))"
+        case "t", "u", "from":
+            if !localizer.clock.isDefault {
+                return convertEasternSlot(value, includeZone: value.hasSuffix(" ET"))
+            }
+            if value.hasSuffix(" ET") {
+                return whenText(value)
+            }
+            if value.first?.isNumber == false {
+                let words = value.split(separator: " ")
+                guard words.count > 2 else { return value }
+                return "\(dayNames.translated(words.dropLast(2).joined(separator: " "))) \(words.suffix(2).joined(separator: " "))"
+            }
+            return value
         // An alert on an option has its contract where an alert on a stock has the symbol.
         case "opt", "label", "sym":
             return withDays(ofContractsIn: value)
@@ -655,17 +746,25 @@ public struct EngineText: Sendable, Hashable {
     /// The slots for a word of an alert sentence take only the words that the catalog of alert kinds uses.
     private static func accepts(slot: String, value: String) -> Bool {
         switch slot {
-        case "d", "iv", "timing": wordKeysByEnglish[value] != nil
+        case "d", "iv": wordKeysByEnglish[value] != nil
+        case "timing":
+            wordKeysByEnglish[value] != nil
+                || (value.hasPrefix("at ") && value.hasSuffix(" ET") && TypedTime.minuteOfDay(String(value.dropFirst(3).dropLast(3))) != nil)
         case "w": wordKeysByEnglish[value] != nil || value.allSatisfy(\.isNumber)
         default: true
         }
     }
 
-    /// `"Mon 4:00 AM ET"` with the weekday in the user's language.
+    /// `"Mon 4:00 AM ET"` with the weekday and clock in the user's language and zone.
     func whenText(_ value: String) -> String {
         // A moment in Eastern Time is written as everywhere else; only a day with a time alone is left for the lines below.
         let moment = explained(value)
-        guard moment == value, let space = value.firstIndex(of: " ") else { return moment }
+        guard moment == value else { return moment }
+        if !localizer.clock.isDefault,
+           let converted = TradingPhrases(localizer: localizer, now: referenceInstant).convertedClockWord(value) {
+            return converted
+        }
+        guard let space = value.firstIndex(of: " ") else { return moment }
         let first = String(value[..<space])
         // "Dec 22 2:04 PM", an end of a stretch that was longer than a week.
         let words = value.split(separator: " ")
@@ -707,7 +806,7 @@ public struct EngineText: Sendable, Hashable {
 
     static let statusKeys: [String] = [
         "endedExpired", "endedClosed", "silencedAtOff", "silencedOff", "soundedAtOff", "soundedOff", "off",
-        "noConnectionSince", "noConnection", "noLine", "noNews", "noPosition", "noStop", "whileClosed", "notToday",
+        "noConnectionSince", "noConnection", "noLine", "noNews", "unreadable", "noPosition", "noStop", "whileClosed", "notToday",
         "optionsRegularOnly", "outsideHours", "waitingForLive", "startsIn",
         "mixedTimesAgainAfter", "mixedTimesQuietUntil", "mixedTimesWatching",
         "silencedTimesAgainAfter", "silencedTimesQuietUntil", "silencedTimesWatching",
@@ -799,6 +898,7 @@ public struct EngineText: Sendable, Hashable {
         "30 minutes before the close": "alerts.word.close30",
         "5 minutes before the open": "alerts.word.open5",
         "at 3:30 PM ET": "alerts.word.at1530",
+        "cannot be read": "alerts.word.unreadable",
         "15 min before the close": "alerts.word.close15",
         "30 min before the close": "alerts.word.close30",
         "5 min before the open": "alerts.word.open5"
@@ -842,15 +942,21 @@ extension KeelStore {
     /// The words of the engine in the user's language, read at the store's clock.
     public var engineText: EngineText { EngineText(localizer: localizer, now: clock.now) }
 
-    /// An explanation that the domain or a store gives in English (`TradingPhrases.text`), in the user's language.
+    /// An explanation that the domain or a store gives in English (`TradingPhrases.text`), in the user's language and clock.
     public func explained(_ english: String) -> String {
-        guard localizer.language != .english else { return english }
-        return TradingPhrases(localizer: localizer, now: clock.now).line(english)
+        explained(english, at: clock.now)
     }
 
-    /// The note with Undo of one area, in the user's language.
+    /// An explanation converted at a specific historical instant.
+    public func explained(_ english: String, at moment: Date) -> String {
+        guard localizer.language != .english || !localizer.clock.isDefault else { return english }
+        return TradingPhrases(localizer: localizer, now: moment).line(english)
+    }
+
+    /// The note with Undo of one area, in the user's language and clock.
     public func shownNote(for area: UndoArea) -> InlineNote? {
-        guard let note = undoSnapshot.note(for: area), localizer.language != .english else {
+        guard let note = undoSnapshot.note(for: area),
+              localizer.language != .english || !localizer.clock.isDefault else {
             return undoSnapshot.note(for: area)
         }
         return InlineNote(

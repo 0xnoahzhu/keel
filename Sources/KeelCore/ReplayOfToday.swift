@@ -5,7 +5,7 @@ extension KeelStore {
     /// What stands over the book while a replay runs: the book is never of the replayed moment (`PLAN.md` `A102`, point 12).
     public var replayedBookNote: String {
         guard replayEngine.moment.tradeDate == replayEngine.liveTradeDate else { return localizer.string("detail.bookNotRecordedReplay") }
-        return localizer.format("detail.bookOfNow", KeelFormat.timeOfDay(minute: EasternWallTime(date: clock.now).minuteOfDay))
+        return localizer.format("detail.bookOfNow", localizer.formattedTime(of: clock.now, relativeTo: replayEngine.liveTradeDate))
     }
 
     /// The same over Time & Sales, which has trades and no book (A122).

@@ -219,10 +219,15 @@ public final class SymbolFactsAndHoursView: KeelGroundView, KeelThemeable {
 
     /// One trade date from `8:00 PM` to `8:00 PM`: each session in proportion with its name, open ones filled.
     private func hoursBarItem(_ bar: CoverageBar) -> PageRowList.Item {
-        let names = PhraseBook(localizer: localizer)
-        let spoken = localizer.list(bar.segments.filter { $0.kind != .closed }
-            .map { "\(names.sessionName($0.kind)) \(names.sessionEdge($0.startLabel)) – \(names.sessionEdge($0.endLabel))" })
         let shown = TradingPhrases(localizer: localizer, today: bar.tradeDate).coverageBar(bar)
+        let spoken: String
+        if localizer.clock.isDefault {
+            let names = PhraseBook(localizer: localizer)
+            spoken = localizer.list(bar.segments.filter { $0.kind != .closed }
+                .map { "\(names.sessionName($0.kind)) \(names.sessionEdge($0.startLabel)) – \(names.sessionEdge($0.endLabel))" })
+        } else {
+            spoken = localizer.list(shown.segments.filter { $0.kind != .closed }.map(\.help))
+        }
         let barWidth = max(120, list.rowWidth - 20)
         let height = OrderCoverageBarRenderer.largeBarTotalHeight(forWidth: barWidth)
         return PageRowList.Item(id: Self.hoursBarId, height: height + 8, toolTip: spoken, label: "\(explained(bar.label)): \(spoken)") { row in

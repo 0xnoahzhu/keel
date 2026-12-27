@@ -289,6 +289,89 @@ struct MovingChartTests {
         #expect(middle < .milliseconds(200))
     }
 
+    @Test("A162 release benchmark: costOfAFrame NY vs HK, 40 alternating turns of 60 frames, 900 with pointer & 4000 without")
+    func costOfAFrameA162Alternating() throws {
+        guard let outputFlag = ProcessInfo.processInfo.environment["KEEL_A162_CHART_SPEED"], !outputFlag.isEmpty else {
+            return
+        }
+        let allBars = Self.bars(0..<6_000)
+        let turns = 40
+        let framesPerTurn = 60
+
+        func runSeries(count: Int, width: Int, hasPointer: Bool) throws -> (nyMs: Double, hkMs: Double) {
+            func makeCanvas(clock: ShownClock) -> (ChartCanvasView, NSWindow) {
+                var model = ChartCanvasModel(bars: allBars, interval: .minute5, lastPrice: 104, averages: [.ma(20)])
+                model.part = ChartPart(left: 1_500, count: Double(count))
+                model.clock = clock
+                let canvas = ChartCanvasView(frame: CGRect(x: 0, y: 0, width: width, height: 800), model: model, style: .full, theme: .default)
+                let window = NSWindow(contentRect: canvas.frame, styleMask: .borderless, backing: .buffered, defer: true)
+                window.contentView = canvas
+                _ = canvas.currentLayout
+                if hasPointer { canvas.simulateHover(at: CGPoint(x: 400, y: 300)) }
+                return (canvas, window)
+            }
+            let (nyCanvas, nyWin) = makeCanvas(clock: .default)
+            let (hkCanvas, hkWin) = makeCanvas(clock: ShownClock(zone: .hongKong, format: .hour12))
+            _ = (nyWin, hkWin)
+            let context = try #require(CGContext(
+                data: nil, width: 2 * width, height: 1_600, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+            ))
+            context.scaleBy(x: 2, y: 2)
+
+            func measureRun(on canvas: ChartCanvasView) throws -> Double {
+                let clock = ContinuousClock()
+                let elapsed = try clock.measure {
+                    for frame in 0..<framesPerTurn {
+                        let event = try wheel(canvas, up: frame.isMultiple(of: 2) ? 2 : -2)
+                        for _ in 0..<4 { canvas.scrollWheel(with: event) }
+                        NSGraphicsContext.saveGraphicsState()
+                        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+                        canvas.viewWillDraw()
+                        canvas.draw(canvas.bounds)
+                        for view in canvas.subviews where !view.isHidden && !view.wantsUpdateLayer { view.draw(view.bounds) }
+                        NSGraphicsContext.restoreGraphicsState()
+                    }
+                }
+                let secs = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+                return (secs / Double(framesPerTurn)) * 1_000.0
+            }
+
+            // Warmup both
+            _ = try measureRun(on: nyCanvas)
+            _ = try measureRun(on: hkCanvas)
+
+            var nyTimes: [Double] = []
+            var hkTimes: [Double] = []
+            for turn in 0..<turns {
+                if turn.isMultiple(of: 2) {
+                    nyTimes.append(try measureRun(on: nyCanvas))
+                    hkTimes.append(try measureRun(on: hkCanvas))
+                } else {
+                    hkTimes.append(try measureRun(on: hkCanvas))
+                    nyTimes.append(try measureRun(on: nyCanvas))
+                }
+            }
+            nyTimes.sort()
+            hkTimes.sort()
+            return (nyTimes[turns / 2], hkTimes[turns / 2])
+        }
+
+        let r900 = try runSeries(count: 900, width: 1_300, hasPointer: true)
+        let r4000 = try runSeries(count: 4_000, width: 4_300, hasPointer: false)
+        let pct900 = ((r900.hkMs - r900.nyMs) / max(0.001, r900.nyMs)) * 100.0
+        let pct4000 = ((r4000.hkMs - r4000.nyMs) / max(0.001, r4000.nyMs)) * 100.0
+        let report = """
+        A162 costOfAFrame (median of \(turns) alternating runs of \(framesPerTurn) frames, ms/frame):
+        900 candles + pointer (1300x800): NY=\(String(format: "%.3f", r900.nyMs)) ms | HK=\(String(format: "%.3f", r900.hkMs)) ms (HK vs NY: \(String(format: "%+.2f%%", pct900)))
+        4000 candles no pointer (4300x800): NY=\(String(format: "%.3f", r4000.nyMs)) ms | HK=\(String(format: "%.3f", r4000.hkMs)) ms (HK vs NY: \(String(format: "%+.2f%%", pct4000)))
+        """
+        if outputFlag != "1" {
+            try report.write(toFile: outputFlag, atomically: true, encoding: .utf8)
+        }
+        print(report)
+    }
+
     @Test("What one live tick costs on a full chart")
     func costOfATick() throws {
         var model = ChartCanvasModel(bars: Self.bars(0..<1_200), interval: .minute5, lastPrice: 104.0, countdownText: "2:59", averages: [.ma(20), .ma(50)])

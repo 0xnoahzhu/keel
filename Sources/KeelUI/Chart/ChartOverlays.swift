@@ -2743,19 +2743,34 @@ internal enum ChartOverlays {
     }
 
     private static func defaultCrosshairTimeLabel(start wall: EasternWallTime, slot: Int, model: ChartCanvasModel) -> String {
-        let yearOfNow = (model.today ?? model.bars.last.map { EasternWallTime(date: $0.timestamp).calendarDate } ?? wall.calendarDate).year
-        let day = CandleDateWords.text(
-            for: wall.calendarDate, interval: model.interval, yearOfNow: yearOfNow, localeIdentifier: model.dateLocaleIdentifier
-        ) ?? ChartDateWords(localeIdentifier: model.dateLocaleIdentifier).withWeekday(wall.calendarDate)
         switch model.interval {
         case .day1, .week1, .month1, .quarter1, .year1:
-            return day
+            let yearOfNow = (model.today ?? model.bars.last.map { EasternWallTime(date: $0.timestamp).calendarDate } ?? wall.calendarDate).year
+            return CandleDateWords.text(
+                for: wall.calendarDate, interval: model.interval, yearOfNow: yearOfNow, localeIdentifier: model.dateLocaleIdentifier
+            ) ?? ChartDateWords(localeIdentifier: model.dateLocaleIdentifier).withWeekday(wall.calendarDate)
         default:
+            let clock = model.clock
+            let startDate = model.bars.indices.contains(slot) ? model.bars[slot].timestamp : wall.toDate()
+            let shownDate = clock.isNewYork ? wall.calendarDate : clock.wallTime(of: startDate).date
+            let yearOfNow: Int
+            if clock.isNewYork {
+                yearOfNow = (model.today ?? model.bars.last.map { EasternWallTime(date: $0.timestamp).calendarDate } ?? shownDate).year
+            } else {
+                yearOfNow = (model.bars.last.map { clock.wallTime(of: $0.timestamp).date } ?? model.today ?? shownDate).year
+            }
+            let day = CandleDateWords.text(
+                for: shownDate, interval: model.interval, yearOfNow: yearOfNow, localeIdentifier: model.dateLocaleIdentifier
+            ) ?? ChartDateWords(localeIdentifier: model.dateLocaleIdentifier).withWeekday(shownDate)
             let extended = model.extendedHours ?? (model.showsSessionBands ? nil : false)
             let span = ChartGeometry.spanLabel(
-                of: model.bars, at: slot, interval: model.interval, extendedHours: extended, schedule: model.schedule
+                of: model.bars, at: slot, interval: model.interval, extendedHours: extended, schedule: model.schedule, clock: clock
             )
-            return "\(day) \u{00B7} \(span)"
+            if clock.isNewYork {
+                return "\(day) \u{00B7} \(span)"
+            }
+            let isChinese = model.dateLocaleIdentifier?.lowercased().hasPrefix("zh") == true
+            return "\(day) \u{00B7} \(clock.withZone(span, isChinese: isChinese))"
         }
     }
 

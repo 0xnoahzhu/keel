@@ -549,7 +549,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let hours: TicketHoursSection
         let more: TicketMoreSection
         let draftNote: InlineNote?
-        let language: SupportedLanguage
+        let localizer: Localizer
         let theme: KeelTheme
         let widths: [CGFloat]
     }
@@ -571,7 +571,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
             hours: ticket.hours,
             more: ticket.more,
             draftNote: draftNote,
-            language: localizer.language,
+            localizer: localizer,
             theme: theme,
             widths: freeWidths
         )
@@ -1627,8 +1627,11 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         let labelW = ([displayLabel] + sharingWidthWith).map {
             KeelTypography.measureSingleLine($0, font: KeelTypography.font(.body)).width.rounded(.up)
         }.max() ?? 0
-        let isStacked = width - labelW - 8 < OrderStepperFieldControl.leastWidth
-        let ctlW = min(OrderStepperFieldControl.usualWidth, isStacked ? width : width - labelW - 8)
+        let trailingW = OrderStepperFieldControl.measuredTrailingWidth(for: field.trailingLabel)
+        let leastW = OrderStepperFieldControl.leastWidth + trailingW
+        let usualW = OrderStepperFieldControl.usualWidth + trailingW
+        let isStacked = width - labelW - 8 < leastW
+        let ctlW = min(usualW, isStacked ? width : width - labelW - 8)
         let ctlX = x + width - ctlW
         let labelY = y
         let fieldY = isStacked ? y + Self.rowHeight : y
@@ -1645,6 +1648,7 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
         fieldCtl.show(
             text: field.text,
             placeholder: field.placeholder,
+            trailingLabel: field.trailingLabel,
             hasError: field.error != nil,
             isEnabled: isEnabled,
             accessibilityLabel: displayLabel,
@@ -1693,6 +1697,17 @@ public final class OrderFormView: KeelFlippedView, KeelThemeable {
                 width: width,
                 style: .subheadline,
                 color: theme.danger
+            )
+        }
+        if let ref = field.referenceNote, !ref.isEmpty {
+            nextY = addWrappedNote(
+                ref,
+                in: rows,
+                x: x,
+                y: nextY - 1,
+                width: width,
+                style: .subheadline,
+                color: theme.muted
             )
         }
         if !suppressHelpLine && !field.help.isEmpty {
@@ -2198,11 +2213,17 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     /// The box (`125 pt`, `TEXT-SIZES.md` §5), 6 between, and the `− | +` glass capsule.
     static let usualWidth: CGFloat = 125 + buttonsWidth
     static let leastWidth: CGFloat = minBoxWidth + buttonsWidth
-    private static let buttonsWidth: CGFloat = 6 + OrderStepCapsuleView.width
+    static let buttonsWidth: CGFloat = 6 + OrderStepCapsuleView.width
+
+    static func measuredTrailingWidth(for label: String?) -> CGFloat {
+        guard let label, !label.isEmpty else { return 0 }
+        return ceil(KeelTypography.measureSingleLine(label, font: trailingLabelFont).width) + 8
+    }
 
     let fieldId: OrderTicketField
     let fieldGlass: KeelFieldGlassView
     private var placeholderText = ""
+    private var trailingLabelText: String?
     private var hasError = false {
         didSet {
             guard hasError != oldValue else { return }
@@ -2294,12 +2315,18 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
     func show(
         text: String,
         placeholder: String,
+        trailingLabel: String? = nil,
         hasError: Bool,
         isEnabled: Bool,
         accessibilityLabel: String,
         disabledTooltip: String?,
         stepTips: OrderFormView.StepTips
     ) {
+        if trailingLabelText != trailingLabel {
+            trailingLabelText = trailingLabel
+            needsLayout = true
+            needsDisplay = true
+        }
         set(\.hasError, hasError)
         set(\.isEnabled, isEnabled)
         set(\.toolTip, disabledTooltip)
@@ -2357,8 +2384,16 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         }
     }
 
+    private static var trailingLabelFont: NSFont { KeelTypography.systemFont(ofSize: 12, weight: .regular) }
+
+    private var trailingLabelWidth: CGFloat {
+        guard let label = trailingLabelText, !label.isEmpty else { return 0 }
+        return ceil(KeelTypography.measureSingleLine(label, font: Self.trailingLabelFont).width) + 8
+    }
+
     private var boxRect: CGRect {
-        CGRect(x: 0, y: 0, width: max(48, bounds.width - Self.buttonsWidth), height: bounds.height)
+        let extra = trailingLabelWidth
+        return CGRect(x: 0, y: 0, width: max(48, bounds.width - Self.buttonsWidth - extra), height: bounds.height)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -2393,7 +2428,7 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
         )
         if input.frame != nextInputFrame { input.frame = nextInputFrame }
         let y = ((bounds.height - OrderStepCapsuleView.height) / 2).rounded()
-        let nextStepperFrame = CGRect(x: box.maxX + 6, y: y, width: OrderStepCapsuleView.width, height: OrderStepCapsuleView.height)
+        let nextStepperFrame = CGRect(x: box.maxX + trailingLabelWidth + 6, y: y, width: OrderStepCapsuleView.width, height: OrderStepCapsuleView.height)
         if stepper.frame != nextStepperFrame { stepper.frame = nextStepperFrame }
     }
 
@@ -2438,6 +2473,17 @@ private final class OrderStepperFieldControl: KeelFlippedView, NSTextFieldDelega
 
     override func draw(_ dirtyRect: NSRect) {
         // Glass body, focus ring, and error ring are drawn by `fieldGlass`.
+        if let label = trailingLabelText, !label.isEmpty {
+            let box = boxRect
+            let rect = CGRect(x: box.maxX + 6, y: 0, width: max(0, trailingLabelWidth - 4), height: bounds.height)
+            KeelTypography.drawSingleLine(
+                label,
+                in: rect,
+                font: Self.trailingLabelFont,
+                color: isEnabled ? theme.muted : theme.faint.faded(by: 0.6),
+                alignment: .left
+            )
+        }
     }
 }
 

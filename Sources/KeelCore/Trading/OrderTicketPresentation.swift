@@ -320,7 +320,21 @@ extension OrderTicketViewModel {
         case .trailing: return draft.trailing.map { KeelFormat.typedDistance($0.value) } ?? ""
         case .limitOffset: return KeelFormat.typedDistance(draft.limitOffset ?? 0)
         case .offset: return KeelFormat.typedDistance(draft.offsetValue ?? 0)
-        case .goodAfterTime: return draft.goodAfterTime.map(phrases.timeWithDay) ?? ""
+        case .goodAfterTime:
+            guard let raw = draft.goodAfterTime, !raw.isEmpty else { return "" }
+            let shownClock = environment.localizer.clock
+            if shownClock.isDefault {
+                return phrases.timeWithDay(raw)
+            }
+            guard let resolved = TypedTime.resolved(easternText: raw, in: shownClock, now: environment.now) else {
+                return phrases.timeWithDay(raw)
+            }
+            let timeText = shownClock.time(minute: resolved.minuteOfDay)
+            if TypedTime.namesDay(raw) {
+                let dayLabel = WorkspaceDayNames(language: environment.localizer.language).date(resolved.date)
+                return "\(dayLabel), \(timeText)"
+            }
+            return timeText
         case .displaySize: return draft.displaySize.map { KeelFormat.integer($0) } ?? ""
         default: return price(in: field).map(phrases.price) ?? ""
         }
@@ -526,9 +540,16 @@ extension OrderTicketViewModel {
     /// `"7:30 AM – 4:15 PM ET"`: the hours of this option contract on the day in which the order works.
     private func optionHoursText(_ choice: TradingHoursChoice) -> String {
         let (schedule, now) = (environment.schedule, environment.now)
-        let covered = schedule.coverage(for: choice, tradeDate: schedule.workingDay(for: choice, from: now), now: now).segments.filter(\.isCovered)
+        let workingDay = schedule.workingDay(for: choice, from: now)
+        let covered = schedule.coverage(for: choice, tradeDate: workingDay, now: now).segments.filter(\.isCovered)
         guard let first = covered.first, let last = covered.last else { return "" }
-        return t("ticket.hours.span", first.startLabel, last.endLabel)
+        let loc = environment.localizer
+        if loc.clock.isDefault {
+            return t("ticket.hours.span", first.startLabel, last.endLabel)
+        }
+        let startInstant = first.startInstant ?? workingDay.easternDate(minuteOfDay: first.startMinute)
+        let endInstant = last.endInstant ?? workingDay.easternDate(minuteOfDay: last.endMinute)
+        return loc.clock.spanWithZone(from: startInstant, to: endInstant, isChinese: loc.isChinese)
     }
 
     // MARK: - More From IB
@@ -558,7 +579,7 @@ extension OrderTicketViewModel {
             conditionReason: condition == nil ? nil : conditionReason.map(phrases.text),
             hasCondition: condition != nil,
             editor: conditionEditor.map(editorSection),
-            goodAfter: moreField(.goodAfterTime, help: t("ticket.more.goodAfterHelp"), reason: inert.goodAfterTime),
+            goodAfter: goodAfterField(reason: inert.goodAfterTime),
             displaySize: moreField(.displaySize, help: displaySizeHelp, reason: inert.iceberg),
             adjustment: [
                 moreField(.adjustTrigger, help: "", reason: inert.adjustableStop),
@@ -576,6 +597,35 @@ extension OrderTicketViewModel {
         return misfits > 0
             ? t("ticket.more.titleMisfit", String(set), String(misfits))
             : t("ticket.more.titleSet", String(set))
+    }
+
+    /// `Good after` in `More from IB`: shows chosen zone & format, zone/weekday tag beside the box, and NY reference line below when not in New York time (`TIME.md` §5, A162).
+    private func goodAfterField(reason: String?) -> TicketFieldState {
+        let loc = environment.localizer
+        let shownClock = loc.clock
+        let tradeDate = environment.schedule.tradeDate(at: environment.now)
+        let help: String
+        if shownClock.isNewYork {
+            help = t("ticket.more.goodAfterHelp")
+        } else {
+            help = loc.format("time.ticket.more.goodAfterHelp", loc.clockZoneName, phrases.shortDay(tradeDate))
+        }
+        var field = moreField(.goodAfterTime, help: help, reason: reason)
+        if let raw = draft.goodAfterTime, !raw.isEmpty,
+           let resolved = TypedTime.resolved(easternText: raw, in: shownClock, now: environment.now) {
+            let localNowDate = shownClock.wallTime(of: environment.now).date
+            if !shownClock.isNewYork && resolved.date != localNowDate {
+                field.trailingLabel = "\(loc.shortWeekday(resolved.date.weekday)) \(loc.clockZoneName)"
+            } else {
+                field.trailingLabel = loc.clockZoneName
+            }
+            if !shownClock.isNewYork {
+                field.referenceNote = loc.formattedNewYorkReference(for: resolved.moment)
+            }
+        } else {
+            field.trailingLabel = loc.clockZoneName
+        }
+        return field
     }
 
     /// A field of this group. A value that is set but does not fit stays editable, so that it can be removed.

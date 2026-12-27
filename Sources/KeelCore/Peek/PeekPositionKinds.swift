@@ -219,7 +219,8 @@ public enum PeekPositionKinds: Sendable {
             levels: levels,
             statusText: series.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: dp
+            decimals: dp,
+            clock: context.clock.shownClock
         )
 
         let tabs: [PeekTabId] = [.overview, .book, .news, .details]
@@ -653,7 +654,8 @@ public enum PeekPositionKinds: Sendable {
             levels: levels,
             statusText: series.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: 2
+            decimals: 2,
+            clock: context.clock.shownClock
         )
 
         // Time-left calendar-day strip (`optionpos-time.html`)
@@ -1069,7 +1071,8 @@ public enum PeekPositionKinds: Sendable {
             overlaySeries: overlays,
             statusText: main.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: 2
+            decimals: 2,
+            clock: context.clock.shownClock
         )
 
         let netLiq = context.knownNetLiquidation

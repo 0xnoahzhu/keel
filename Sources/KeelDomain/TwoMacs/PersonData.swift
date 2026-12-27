@@ -164,7 +164,7 @@ public enum SettingValue: Sendable, Hashable, Codable {
 /// connection and of the data budget, the last page, the chosen list, the places of windows.
 public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
     // General
-    case theme, launchPage, language, candleStyle, riseAndFall
+    case theme, launchPage, language, timeZone, timeFormat, candleStyle, riseAndFall
     case showsMarketStrip, showsMarketStripCharts, marketStripSymbols
     // Trading; the risk per trade has its place beside the settings, because each account has its own
     case tradingHours, quantityMode, timeInForce, orderWording
@@ -194,7 +194,7 @@ public enum PersonSetting: String, Sendable, Hashable, Codable, CaseIterable {
             .flag
         case .notificationDays, .alertQuietMinutes, .alertsPerMinute, .sidebarWidth, .tradeDetailHeight:
             .number
-        case .theme, .launchPage, .language, .candleStyle, .riseAndFall, .tradingHours, .quantityMode, .timeInForce,
+        case .theme, .launchPage, .language, .timeZone, .timeFormat, .candleStyle, .riseAndFall, .tradingHours, .quantityMode, .timeInForce,
              .orderWording, .bracketStopDistance, .bracketTargetDistance, .bracketStopType, .alertRepeat, .portfolioView, .tradeView,
              .chartMode, .chartsInterval, .chartsRange, .chartsArrangement, .chartInterval, .chartRange, .orderChartInterval, .orderChartRange:
             .text

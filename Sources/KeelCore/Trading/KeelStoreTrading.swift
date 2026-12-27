@@ -1278,7 +1278,7 @@ extension KeelStore {
 
 /// Cache key deciding when the search index of pages and settings must be rebuilt (`A163`).
 struct PaletteIndexCacheKey: Sendable, Equatable {
-    let language: SupportedLanguage
+    let localizer: Localizer
     let settings: KeelSettings
     let isConnected: Bool
     let isDemo: Bool
@@ -1298,7 +1298,7 @@ extension KeelStore {
     public func palettePlaces() -> [PaletteIndexedPlace] {
         let info = gatewayInfo
         let key = PaletteIndexCacheKey(
-            language: localizer.language,
+            localizer: localizer,
             settings: settings,
             isConnected: connectionState.isConnected,
             isDemo: isDemo,

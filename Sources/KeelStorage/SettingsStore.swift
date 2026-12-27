@@ -364,6 +364,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
     public var launchPage: LaunchPageChoice
     public var lastVisitedPage: WorkspacePageId
     public var language: AppLanguageChoice
+    public var timeZone: TimeZoneChoice
+    public var timeFormat: TimeFormatChoice
     public var candleStyle: CandleStyleChoice
     public var riseAndFall: RiseAndFallColorChoice
     public var showMarketStrip: Bool
@@ -420,6 +422,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         launchPage: LaunchPageChoice = .portfolio,
         lastVisitedPage: WorkspacePageId = .portfolio,
         language: AppLanguageChoice = .system,
+        timeZone: TimeZoneChoice = .newYork,
+        timeFormat: TimeFormatChoice = .hour12,
         candleStyle: CandleStyleChoice = .hollowRising,
         riseAndFall: RiseAndFallColorChoice = .greenUp,
         showMarketStrip: Bool = true,
@@ -461,6 +465,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
         self.launchPage = launchPage
         self.lastVisitedPage = lastVisitedPage
         self.language = language
+        self.timeZone = timeZone
+        self.timeFormat = timeFormat
         self.candleStyle = candleStyle
         self.riseAndFall = riseAndFall
         self.showMarketStrip = showMarketStrip
@@ -523,6 +529,8 @@ public struct KeelSettings: Sendable, Hashable, Codable {
             launchPage: try container.decodeIfPresent(LaunchPageChoice.self, forKey: .launchPage) ?? .portfolio,
             lastVisitedPage: try container.decodeIfPresent(WorkspacePageId.self, forKey: .lastVisitedPage) ?? .portfolio,
             language: try container.decodeIfPresent(AppLanguageChoice.self, forKey: .language) ?? .system,
+            timeZone: (try? container.decodeIfPresent(String.self, forKey: .timeZone)).flatMap(TimeZoneChoice.init(rawValue:)) ?? .newYork,
+            timeFormat: (try? container.decodeIfPresent(String.self, forKey: .timeFormat)).flatMap(TimeFormatChoice.init(rawValue:)) ?? .hour12,
             candleStyle: try container.decodeIfPresent(CandleStyleChoice.self, forKey: .candleStyle) ?? .hollowRising,
             riseAndFall: try container.decodeIfPresent(RiseAndFallColorChoice.self, forKey: .riseAndFall) ?? .greenUp,
             showMarketStrip: try container.decodeIfPresent(Bool.self, forKey: .showMarketStrip) ?? true,
@@ -693,6 +701,24 @@ public actor SettingsStore {
             keyPath: \.language,
             newValue: language,
             noteText: "Language: \(language.nativeDisplayName)."
+        )
+    }
+
+    @discardableResult
+    public func setTimeZone(_ timeZone: TimeZoneChoice) async throws(StorageError) -> KeelSettings {
+        try await mutateField(
+            keyPath: \.timeZone,
+            newValue: timeZone,
+            noteText: "Time zone: \(timeZone.englishLabel)."
+        )
+    }
+
+    @discardableResult
+    public func setTimeFormat(_ timeFormat: TimeFormatChoice) async throws(StorageError) -> KeelSettings {
+        try await mutateField(
+            keyPath: \.timeFormat,
+            newValue: timeFormat,
+            noteText: "Time format: \(timeFormat.label)."
         )
     }
 

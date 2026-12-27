@@ -79,7 +79,7 @@ enum WorkspaceTestSupport {
         "nvda", "tsla", "aapl", "dec", "rsi", "macd", "kdj", "ema", "bollinger", "delta", "strike", "stop", "bid", "ask", "mid",
         "briefing", "com", "analyst", "actions", "dow", "jones", "keel", "ibkr", "gateway", "nasdaq", "arca", "spy", "usd",
         "spx", "ndx", "rut", "vix", "command", "macos", "mac", "tws", "mobile", "flex", "query", "xml", "csv", "api", "opra", "touch",
-        "pin", "early", "delete", "app", "iex", "nyse", "bats", "bex", "pfe"
+        "pin", "early", "delete", "app", "iex", "nyse", "bats", "bex", "pfe", "utc"
     ]
 }
 
@@ -501,6 +501,12 @@ struct AlertAndNotificationsViewModelTests {
                 id: "qcom",
                 subject: .option(contract: regularOnly, position: nil),
                 condition: try #require(rules.first { $0.condition.kind == .optionPriceAbove }).condition
+            ))
+            // An unreadable reminder choice from a newer version reports "Cannot be read" (A162).
+            rules.append(try AlertRule(
+                id: "unreadable-reminder",
+                subject: try .stock("NVDA"),
+                condition: AlertCondition(kind: .reminderAtTime, parameters: [.value: .choice("t9999")])
             ))
             await store.feedAlertsWithBars()
             let now = store.clock.now

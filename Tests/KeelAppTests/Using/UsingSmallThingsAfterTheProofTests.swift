@@ -40,6 +40,8 @@ struct UsingSmallThingsAfterTheProofTests {
             await user.turns(to: window)
             let root = try #require(window.contentView)
             let toggle = try #require(root.firstSubview(KeelSwitch.self))
+            toggle.scrollToVisible(toggle.bounds)
+            await user.settle()
             let place = toggle.convert(toggle.bounds, to: nil), wasOn = toggle.isOn
             try await user.click(.view(toggle))
             await user.settle()

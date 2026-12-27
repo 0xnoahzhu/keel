@@ -10,6 +10,7 @@ extension KeelSettings {
     public var personSettings: [PersonSetting: SettingValue] {
         var values: [PersonSetting: SettingValue] = [
             .theme: .text(theme.rawValue), .launchPage: .text(launchPage.rawValue), .language: .text(language.rawValue),
+            .timeZone: .text(timeZone.rawValue), .timeFormat: .text(timeFormat.rawValue),
             .candleStyle: .text(candleStyle.rawValue), .riseAndFall: .text(riseAndFall.rawValue),
             .showsMarketStrip: .flag(showMarketStrip), .showsMarketStripCharts: .flag(showMarketStripMiniChart),
             .marketStripSymbols: .texts(marketStripSymbols),
@@ -64,6 +65,8 @@ extension KeelSettings {
         choice(.theme, \.theme)
         choice(.launchPage, \.launchPage)
         choice(.language, \.language)
+        choice(.timeZone, \.timeZone)
+        choice(.timeFormat, \.timeFormat)
         choice(.candleStyle, \.candleStyle)
         choice(.riseAndFall, \.riseAndFall)
         flag(.showsMarketStrip, \.showMarketStrip)

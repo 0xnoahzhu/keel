@@ -315,7 +315,7 @@ extension Localizer {
     func keelWaits(until: Date, now: Date, lastDay: String? = nil) -> String {
         let left = until.timeIntervalSince(now)
         let isSoon = left <= MarketHub.countedSeconds
-        let when = isSoon ? "\(max(5, Int((left / 5).rounded(.up)) * 5))" : EasternWallTime(date: until).timeLabel
+        let when = isSoon ? "\(max(5, Int((left / 5).rounded(.up)) * 5))" : formattedTime(of: until, relativeTo: clock.wallTime(of: now).date)
         let key = isSoon ? "Seconds" : ""
         guard let lastDay else { return format("history.keelWaits\(key)", when) }
         return format("history.keelWaitsUntil\(key)", lastDay, when)

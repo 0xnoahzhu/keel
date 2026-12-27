@@ -563,6 +563,8 @@ public enum AlertEvaluator: Sendable {
         var barEnd: Date?
         /// Whether the present value is past its level, for the kinds whose `isMet` is the crossing itself (`A121`).
         var isPast: Bool?
+        /// For `.reminderAtTime`, the exact trade date whose reminder fired (including when grace crosses 8:00 PM ET, `A162`).
+        var reminderTradeDate: TradeDate? = nil
 
         var isPastNow: Bool { isPast ?? isMet }
     }
@@ -925,7 +927,7 @@ public enum AlertEvaluator: Sendable {
                     )
 
                     let turnsSelfOff = (rule.repeatRule == .onlyOnce)
-                    let nextReminderTD = (rule.condition.kind == .reminderAtTime) ? currentTD : rule.lastFiredReminderTradeDate
+                    let nextReminderTD = (rule.condition.kind == .reminderAtTime) ? (probe.reminderTradeDate ?? currentTD) : rule.lastFiredReminderTradeDate
 
                     rule = rule.copying(
                         isEnabled: turnsSelfOff ? false : rule.isEnabled,
@@ -1350,6 +1352,11 @@ public enum AlertEvaluator: Sendable {
 
         if rule.condition.kind == .newHeadline && !snapshot.hasNewsProviders {
             return "Not watching: no news providers on this login"
+        }
+
+        if rule.condition.kind == .reminderAtTime,
+           AlertReminderSpec.parse(rule.condition.parameters.choice(for: .value)).isUnknown {
+            return "Cannot be read"
         }
 
         // The position may have been closed while Keel was not running: the alert stays, and says why it is silent.
@@ -2690,22 +2697,54 @@ public enum AlertEvaluator: Sendable {
             )
 
         case .reminderAtTime:
-            let timing = AlertReminderTiming(rawValue: v.choice(for: .value) ?? "") ?? .minutesBeforeClose15
-            guard let targetMin = timing.targetMinuteET(on: currentTD, schedule: ruleSchedule) else {
+            let spec = AlertReminderSpec.parse(v.choice(for: .value))
+            guard !spec.isUnknown else {
+                return notReady
+            }
+            let graceSeconds = Double(AlertReminderTiming.graceMinutes * 60)
+            // Check both `currentTD` and the previous trading day so grace windows crossing 8:00 PM ET (e.g. 7:58 PM -> 8:01 PM)
+            // or midnight (11:58 PM -> 12:01 AM) fire once for the exact trade date they belong to (`A162`).
+            let candidates = [currentTD, ruleSchedule.previousTradingDay(before: currentTD)]
+            for td in candidates {
+                guard let due = spec.dueDate(on: td, schedule: ruleSchedule) else { continue }
+                let graceEnd = due.addingTimeInterval(graceSeconds)
+                guard snapshot.timestamp >= due && snapshot.timestamp < graceEnd else { continue }
+                let alreadyFired = (rule.lastFiredReminderTradeDate == td)
+                let createdAfterTarget = (rule.createdAt > due.addingTimeInterval(59))
+                if !alreadyFired && !createdAfterTarget {
+                    var fired = ConditionProbe(
+                        isEvaluatable: true,
+                        isMet: true,
+                        wasPreviouslyMet: false,
+                        isClearlyBack: false,
+                        currentValue: Double(wallNow.minuteOfDay),
+                        formattedValue: wallNow.timeLabel,
+                        rearmMissingReason: "Silent: reminder already sounded today",
+                        dipPhrase: "the start of the next trading day",
+                        barTimestamp: nil,
+                        updatedCrossSide: nil,
+                        updatedHigh: nil,
+                        updatedLow: nil,
+                        updatedHalted: nil,
+                        matchedHeadlineIds: [],
+                        matchedHeadlineCount: 0,
+                        isDelayedFeed: false,
+                        indicatorRearmedSinceLastTrigger: false
+                    )
+                    fired.reminderTradeDate = td
+                    return fired
+                }
+            }
+            guard let dueToday = spec.dueDate(on: currentTD, schedule: ruleSchedule) else {
                 return notReady
             }
             let alreadyFiredToday = (rule.lastFiredReminderTradeDate == currentTD)
-            let onTargetCalendarDay = (wallNow.calendarDate == currentTD)
-            let targetDeadline = currentTD.easternDate(minuteOfDay: targetMin, second: 59)
-            let createdAfterTarget = (rule.createdAt > targetDeadline)
-            // A reminder is for its time: later than a few minutes the day is a missed one.
-            let isItsTime = (targetMin..<targetMin + AlertReminderTiming.graceMinutes).contains(wallNow.minuteOfDay)
-            let reached = onTargetCalendarDay && !alreadyFiredToday && !createdAfterTarget && isItsTime
-            let beforeTargetMoment = !onTargetCalendarDay || wallNow.minuteOfDay < targetMin
+            let createdAfterTarget = (rule.createdAt > dueToday.addingTimeInterval(59))
+            let beforeTargetMoment = snapshot.timestamp < dueToday
             return ConditionProbe(
                 isEvaluatable: true,
-                isMet: reached,
-                wasPreviouslyMet: alreadyFiredToday || (onTargetCalendarDay && createdAfterTarget),
+                isMet: false,
+                wasPreviouslyMet: alreadyFiredToday || createdAfterTarget,
                 isClearlyBack: !alreadyFiredToday && beforeTargetMoment,
                 currentValue: Double(wallNow.minuteOfDay),
                 formattedValue: wallNow.timeLabel,

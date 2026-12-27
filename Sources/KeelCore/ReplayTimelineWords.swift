@@ -67,13 +67,23 @@ extension ReplayEngine {
         let day = timeline.moment.tradeDate
         let axis = timeline.axis
         let minute = axis.clamp(minute)
+        let shownClock = localizer.clock
         func time(_ minute: Int) -> String {
             let moment = ReplayMoment(tradeDate: day, relativeMinuteET: minute, isLive: false, liveTradeDate: liveTradeDate)
-            let clock = KeelFormat.timeOfDay(minute: moment.calendarMinuteET)
-            // At a weekend the time needs its day.
-            return axis.isInWeekend(minute) ? "\(WorkspaceDayNames(language: localizer.language).weekday(moment.calendarDate)) \(clock)" : clock
+            if shownClock.isDefault {
+                let clock = KeelFormat.timeOfDay(minute: moment.calendarMinuteET)
+                // At a weekend the time needs its day.
+                return axis.isInWeekend(minute) ? "\(WorkspaceDayNames(language: localizer.language).weekday(moment.calendarDate)) \(clock)" : clock
+            }
+            let localWall = shownClock.wallTime(of: moment.timestamp)
+            let hm = shownClock.time(minute: localWall.minuteOfDay)
+            let showWeekday = axis.isInWeekend(minute) || (!shownClock.isNewYork && localWall.date != day)
+            return showWeekday ? "\(localizer.shortWeekday(localWall.date.weekday)) \(hm)" : hm
         }
-        var parts = [TradingPhrases(localizer: localizer, today: liveTradeDate).line("\(time(minute)) ET")]
+        let headTime: String = shownClock.isDefault
+            ? TradingPhrases(localizer: localizer, today: liveTradeDate).line("\(time(minute)) ET")
+            : shownClock.withZone(time(minute), isChinese: localizer.isChinese)
+        var parts = [headTime]
         if let band = timeline.sessionBands.first(where: { minute >= $0.startRelativeMinute && minute < $0.endRelativeMinute }) {
             parts.append(band.label)
         }

@@ -90,11 +90,24 @@ struct UsingAlertsTests {
         try await AppUser.opensKeel { user in
             await user.press(",", .command)
             await user.turns(to: try #require(await user.opensWindow("settings")))
+            if let buttonView = try? await user.finds(.named(name)).view {
+                buttonView.scrollToVisible(buttonView.bounds)
+                await user.settle()
+            }
+            let found = try await user.finds(.named(name))
             let button = try await user.frame(of: .named(name))
             try await user.click(.named(name))
-            #expect(try await user.distance(from: .kind(KeelMenuView.self), to: button) <= 8)
-            let menu = try await user.frame(of: .kind(KeelMenuView.self))
-            #expect(CGRect(origin: .zero, size: user.window.frame.size).contains(menu))
+            let menu = try #require(user.nativeMenuPresentation, "\(name) did not open a native NSMenu")
+            #expect(user.sight.views(of: KeelMenuView.self).isEmpty)
+            #expect(menu.anchorView === found.view)
+            #expect(menu.menu.items.count > 1)
+            #expect(menu.positionedItem?.state == .on)
+            let across = max(0, menu.anchorPointInWindow.x - button.maxX, button.minX - menu.anchorPointInWindow.x)
+            let down = max(0, menu.anchorPointInWindow.y - button.maxY, button.minY - menu.anchorPointInWindow.y)
+            #expect(hypot(across, down) <= 8)
+            #expect(CGRect(origin: .zero, size: user.window.frame.size).contains(menu.anchorPointInWindow))
+            await user.press(.escape)
+            #expect(user.nativeMenu == nil)
         }
     }
 
@@ -186,23 +199,30 @@ struct UsingAlertsTests {
         try await AppUser.opensKeel { user in
             await user.press(",", .command)
             await user.turns(to: try #require(await user.opensWindow("settings")))
+            if let candlesView = try? await user.finds(.named("Candles")).view {
+                candlesView.scrollToVisible(candlesView.bounds)
+                await user.settle()
+            }
             let style = user.store.settings.candleStyle
-            func opensMenu() async throws {
+            @MainActor func opensMenu() async throws {
                 try await user.click("Candles")
-                #expect(await user.nowSees(.kind(KeelMenuView.self)))
+                #expect(await user.waits { user.nativeMenu != nil })
+                #expect(user.sight.views(of: KeelMenuView.self).isEmpty)
             }
             try await opensMenu()
+            let initialHighlight = user.nativeMenuPresentation?.highlightedIndex
             await user.press(.down)
+            #expect(user.nativeMenuPresentation?.highlightedIndex != initialHighlight)
             #expect(user.store.settings.candleStyle == style)
             await user.press(.escape)
-            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+            #expect(user.nativeMenu == nil)
             #expect(user.store.auxiliaryWindow("settings") != nil)
             #expect(user.store.settings.candleStyle == style)
 
             try await opensMenu()
             await user.press(.down)
             await user.press(.return)
-            #expect(await user.nowMisses(.kind(KeelMenuView.self)))
+            #expect(user.nativeMenu == nil)
             #expect(await user.waits { user.store.settings.candleStyle != style })
         }
     }

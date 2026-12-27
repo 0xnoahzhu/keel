@@ -22,9 +22,9 @@ public final class SettingsWindowController: NSWindowController {
     public let embeddedCardView: NSView
     var card: any AuxiliaryCard { cardView }
 
-    /// Closes the menu of a pop-up button; true when one was open.
+    /// No custom pop-up overlay remains in Settings (`A161`: native `NSMenu` handles dismissal).
     @discardableResult
-    func dismissPopUpMenu() -> Bool { cardView.dismissPopUpMenu() }
+    func dismissPopUpMenu() -> Bool { false }
 
     public var theme: KeelTheme {
         didSet {
@@ -60,6 +60,8 @@ public final class SettingsWindowController: NSWindowController {
         struct SettingsStoreKey: Equatable {
             let aux: AuxiliaryWindowOverlay?
             let settings: KeelSettings
+            let localizer: Localizer
+            let systemTimeZoneId: String
             let connection: BrokerConnectionState
             let gateway: GatewayInfoSnapshot?
             let budget: BrokerDataBudget?
@@ -91,6 +93,8 @@ public final class SettingsWindowController: NSWindowController {
             let key = SettingsStoreKey(
                 aux: s.auxiliaryWindow("settings"),
                 settings: s.settings,
+                localizer: s.localizer,
+                systemTimeZoneId: s.systemTimeZone.identifier,
                 connection: s.connectionState,
                 gateway: s.gatewayInfo,
                 budget: self.viewModel.pane == .dataBudget ? s.dataBudget : nil,
@@ -194,7 +198,6 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
             formDocumentView.applyKeelTheme(theme)
             searchPopoverView?.theme = theme
             searchPopoverContent?.theme = theme
-            popUpMenuOverlay?.theme = theme
             changePinSheet?.theme = theme
             needsLayout = true
             needsDisplay = true
@@ -217,9 +220,6 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
     private var searchPopoverHost: PopoverCatcherView?
     private(set) var searchPopoverView: KeelPopoverView?
     private var searchPopoverContent: SymbolSearchPopoverContentView?
-
-    private var popUpMenuHost: PopoverCatcherView?
-    private var popUpMenuOverlay: KeelMenuView?
 
     private var sectionFramesById: [String: CGRect] = [:]
     private var sectionViews: [String: NSView] = [:]
@@ -249,7 +249,6 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
         sidebarView.onSelectPane = { [weak self] pane in
             guard let self else { return }
             self.onUserActivity?()
-            self.dismissPopUpMenu()
             self.viewModel.choosePane(pane)
         }
         addSubview(sidebarView)
@@ -528,11 +527,7 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
                 rows: rows,
                 viewModel: viewModel,
                 theme: theme,
-                onUserActivity: { [weak self] in self?.onUserActivity?() },
-                onOpenPopUpMenu: { [weak self] options, button in
-                    guard let self else { return }
-                    self.presentPopUpMenu(options: options, at: button.convert(button.bounds, to: self))
-                }
+                onUserActivity: { [weak self] in self?.onUserActivity?() }
             )
 
         case .marketStrip:
@@ -672,68 +667,8 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
         }
     }
 
-    private func presentPopUpMenu(options: [SettingsOption], at anchor: CGRect) {
-        dismissPopUpMenu()
-        let rows: [KeelMenuView.Row] = options.enumerated().map { idx, opt in
-            .item(
-                KeelMenuView.Item(
-                    id: "opt-\(idx)",
-                    title: opt.title,
-                    isChecked: opt.isSelected
-                )
-            )
-        }
-        let selectedRow = options.firstIndex(where: \.isSelected)
-        let menu = KeelMenuView(
-            rows: rows,
-            highlightedRowIndex: selectedRow,
-            theme: theme,
-            onSelectItem: { [weak self] itemId in
-                guard let self else { return }
-                self.dismissPopUpMenu()
-                if let idxStr = itemId.split(separator: "-").last,
-                   let idx = Int(idxStr),
-                   options.indices.contains(idx) {
-                    self.onUserActivity?()
-                    Task { @MainActor in
-                        await self.viewModel.perform(options[idx].change)
-                    }
-                }
-            }
-        )
-        let host = PopoverCatcherView(overlayView: menu) { [weak self] in
-            self?.dismissPopUpMenu()
-        }
-        menu.onDismiss = { [weak self] in self?.dismissPopUpMenu() }
-        host.takesKeyboard(first: { [weak menu] in menu })
-        host.frame = bounds
-        let size = menu.intrinsicContentSize
-        let placed = KeelPlacement.place(
-            anchor: anchor,
-            size: size,
-            preferredSide: .bottom,
-            alignment: .end,
-            gap: 2,
-            bounds: bounds.insetBy(dx: 8, dy: 8)
-        )
-        menu.frame = placed.frame
-        addSubview(host)
-        popUpMenuHost = host
-        popUpMenuOverlay = menu
-    }
-
     func clearSidebarHover() {
         sidebarView.clearHover()
-    }
-
-    /// The menu of a pop-up button closes; true when one was open.
-    @discardableResult
-    func dismissPopUpMenu() -> Bool {
-        guard let popUpMenuHost else { return false }
-        popUpMenuHost.removeFromSuperview()
-        self.popUpMenuHost = nil
-        popUpMenuOverlay = nil
-        return true
     }
 
     override func layout() {
@@ -764,7 +699,6 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
             for box in [lockScreenStocksView, marketStripReorderView] as [NSView?] { box?.layoutSubtreeIfNeeded() }
             if let searchAnchor { placeSearchPopover(at: searchAnchor) }
         }
-        popUpMenuHost?.frame = rect
         changePinSheet?.frame = rect
     }
 
@@ -780,10 +714,6 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
 
     override func keyDown(with event: NSEvent) {
         onUserActivity?()
-        if let popUpMenuOverlay {
-            popUpMenuOverlay.keyDown(with: event)
-            return
-        }
         if let search = viewModel.openSearch, let keyInput = MainWindowController.convertKeyEvent(event, in: window) {
             answer(event, in: viewModel.store.keyAnswers) { await search.handleKey(keyInput) }
             return
@@ -1207,7 +1137,6 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, K
     private(set) var rows: [SettingsRow]
     let viewModel: SettingsViewModel
     let onUserActivity: () -> Void
-    let onOpenPopUpMenu: ([SettingsOption], KeelPopUpButton) -> Void
 
     override var mouseDownCanMoveWindow: Bool { false }
 
@@ -1265,14 +1194,12 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, K
         rows: [SettingsRow],
         viewModel: SettingsViewModel,
         theme: KeelTheme,
-        onUserActivity: @escaping () -> Void,
-        onOpenPopUpMenu: @escaping ([SettingsOption], KeelPopUpButton) -> Void
+        onUserActivity: @escaping () -> Void
     ) {
         self.rows = rows
         self.viewModel = viewModel
         self.theme = theme.onChoiceSurface
         self.onUserActivity = onUserActivity
-        self.onOpenPopUpMenu = onOpenPopUpMenu
         super.init(frame: .zero)
         buildRowControls()
     }
@@ -1331,7 +1258,9 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, K
             control?.selectedId = options.firstIndex(where: \.isSelected).map(String.init)
         case .popUp(let options):
             let control = entry.primaryView as? KeelPopUpButton
-            control?.options = options.enumerated().map { KeelMenuChoiceOption(id: "\($0.offset)", title: $0.element.title) }
+            control?.options = options.enumerated().map {
+                KeelMenuChoiceOption(id: "\($0.offset)", title: $0.element.title, trailingText: $0.element.trailing)
+            }
             control?.selectedId = options.firstIndex(where: \.isSelected).map(String.init)
         case .toggle(let toggle):
             let control = entry.primaryView as? KeelSwitch
@@ -1412,7 +1341,7 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, K
 
             case .popUp(let options):
                 let menuOptions = options.enumerated().map { idx, opt in
-                    KeelMenuChoiceOption(id: "\(idx)", title: opt.title)
+                    KeelMenuChoiceOption(id: "\(idx)", title: opt.title, trailingText: opt.trailing)
                 }
                 let selectedIdx = options.firstIndex(where: \.isSelected).map(String.init)
                 let pop = KeelPopUpButton(
@@ -1424,11 +1353,6 @@ private final class SettingsRowsGroupCardView: KeelFlippedView, KeelThemeable, K
                     theme: theme,
                     onSelect: { [weak self] selectedId in self?.choose(selectedId, inRow: rowIndex) }
                 )
-                pop.onOpenCustomMenu = { [weak self, weak pop] _ in
-                    guard let self, let pop else { return }
-                    self.onUserActivity()
-                    self.onOpenPopUpMenu(self.options(ofRow: rowIndex), pop)
-                }
                 addSubview(pop)
                 controlView = pop
 

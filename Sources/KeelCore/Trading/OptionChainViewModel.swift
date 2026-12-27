@@ -622,6 +622,30 @@ extension OptionChainViewModel {
         let isKnown = spec.expectedMove > 0
         let hasEarnings = spec.spansEarnings || environment.earnings?.fallsBefore(spec.tradeDate) == true
         let move = isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash
+        let helpBase: String
+        if environment.localizer.clock.isDefault {
+            helpBase = t(
+                "options.expiry.help",
+                phrases.longDay(spec.tradeDate),
+                daysLeft(spec),
+                isKnown ? "\u{00B1}$\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash,
+                isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%" : KeelFormat.emDash,
+                KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
+            )
+        } else {
+            let lastTrade = environment.localizer.formattedTimeWithZone(
+                easternCalendarDate: spec.tradeDate,
+                minuteET: spec.lastTradeMinuteET
+            )
+            helpBase = t(
+                "time.options.expiry.help",
+                phrases.longDay(spec.tradeDate),
+                daysLeft(spec),
+                isKnown ? "\u{00B1}$\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash,
+                isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%" : KeelFormat.emDash,
+                lastTrade
+            )
+        }
         return OptionExpiryChip(
             id: spec.id,
             title: phrases.expiryDay(spec.tradeDate, daysLeft: spec.dte),
@@ -630,14 +654,7 @@ extension OptionChainViewModel {
             kindText: t("options.expiry.\(spec.kind.rawValue)"),
             hasEarnings: hasEarnings,
             isSelected: spec.id == expiryId,
-            help: t(
-                "options.expiry.help",
-                phrases.longDay(spec.tradeDate),
-                daysLeft(spec),
-                isKnown ? "\u{00B1}$\(KeelFormat.decimal(spec.expectedMove))" : KeelFormat.emDash,
-                isKnown ? "\u{00B1}\(KeelFormat.decimal(spec.expectedMovePercent, decimals: 1))%" : KeelFormat.emDash,
-                KeelFormat.timeOfDay(minute: spec.lastTradeMinuteET)
-            ) + (isKnown && environment.expiriesOnThirtyDays.contains(spec.id) ? "\n" + t("options.help.thirtyDays") : ""),
+            help: helpBase + (isKnown && environment.expiriesOnThirtyDays.contains(spec.id) ? "\n" + t("options.help.thirtyDays") : ""),
             earningsHelp: hasEarnings ? t("options.expiry.earnings") : nil
         )
     }
@@ -650,11 +667,14 @@ extension OptionChainViewModel {
     /// `"Fri, Dec 11 · 7 days left · Last trade 4:00 PM ET"`.
     public var expiryLine: String? {
         expiry.map {
-            [
+            let lastTradeText = environment.localizer.clock.isDefault
+                ? t("options.expiry.lastTrade", KeelFormat.timeOfDay(minute: $0.lastTradeMinuteET))
+                : t("time.options.expiry.lastTrade", environment.localizer.formattedTimeWithZone(easternCalendarDate: $0.tradeDate, minuteET: $0.lastTradeMinuteET))
+            return [
                 phrases.longDay($0.tradeDate),
                 $0.dte <= 0 ? daysLeft($0)
                     : $0.dte == 1 ? t("options.expiry.oneDay") : t("options.expiry.dayCount", String($0.dte)),
-                t("options.expiry.lastTrade", KeelFormat.timeOfDay(minute: $0.lastTradeMinuteET))
+                lastTradeText
             ].joined(separator: " \u{00B7} ")
         }
     }
@@ -1097,7 +1117,9 @@ extension OptionChainViewModel {
         let standing = text == KeelFormat.emDash ? nil : quote.standingSince
         if let standing {
             let isExplained = [.farm, .connection, .otherSession].contains(quote.standstill?.reason)
-            let since = isExplained ? environment.localizer.standingHelp(quote.standstill ?? QuoteStanding(since: standing, reason: .notYet), now: environment.now) : t("options.cell.standing", KeelFormat.timeOfDay(minute: EasternWallTime(date: standing).minuteOfDay))
+            let since = isExplained
+                ? environment.localizer.standingHelp(quote.standstill ?? QuoteStanding(since: standing, reason: .notYet), now: environment.now)
+                : t("options.cell.standing", environment.localizer.formattedTime(of: standing))
             help = help.map { "\($0)\n\(since)" } ?? since
         }
         if quote.isDelayed, text != KeelFormat.emDash { help = [help, t("options.help.delayed")].compactMap(\.self).joined(separator: "\n") }

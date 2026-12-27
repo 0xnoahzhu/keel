@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import KeelDomain
 import KeelStorage
 
@@ -441,7 +442,20 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
 
         let phraseBook = PhraseBook(localizer: localizer)
         let dayNames = WorkspaceDayNames(language: localizer.language)
-        let asOf = projected.figures.asOfLabel ?? localizer.string("tradeDetail.now").lowercased()
+        let refTradeDate = replayDayLabel.flatMap { TradingPhrases(localizer: localizer, now: now).parsedDay($0) }
+            ?? SessionSchedule.usEquities.tradeDate(at: now)
+        let asOf: String
+        if let asOfDate = projected.figures.asOfTimestamp {
+            asOf = localizer.formattedTime(of: asOfDate, relativeTo: refTradeDate)
+        } else if let asOfMinute = projected.figures.asOfMinuteET {
+            asOf = localizer.formattedTime(
+                easternCalendarDate: EasternWallTime(date: now).calendarDate,
+                minuteET: asOfMinute,
+                relativeTo: refTradeDate
+            )
+        } else {
+            asOf = projected.figures.asOfLabel ?? localizer.string("tradeDetail.now").lowercased()
+        }
         let localizedStamp: String
         if !hasArrived {
             localizedStamp = localizer.string("account.stampWaiting")
@@ -618,19 +632,33 @@ public struct AccountHeaderViewModel: Sendable, Hashable, Codable {
         let postExpirationTitle = projected.figures.postExpiration.map {
             localizer.format("account.marginPostExpiryTitle", dayNames.translated($0.expiryLabel))
         } ?? ""
+        let lookAheadWhenText: String
+        if let la = projected.figures.lookAhead {
+            lookAheadWhenText = Self.cachedLookAheadWhenText(
+                atTimestamp: la.atTimestamp,
+                atMinute: la.atMinute,
+                atLabel: la.atLabel,
+                now: now,
+                localizer: localizer
+            )
+        } else {
+            lookAheadWhenText = ""
+        }
+        let lookAheadHelpText = Self.cachedExplainedHelp(rawOutlook.lookAheadHelpText, refTradeDate: refTradeDate, now: now, localizer: localizer)
+        let postExpirationHelpText = Self.cachedExplainedHelp(rawOutlook.postExpirationHelpText, refTradeDate: refTradeDate, now: now, localizer: localizer)
         let marginOutlookVM = MarginOutlookPopoverViewModel(
             isOpen: isMarginPopoverOpen,
             lookAheadTitle: localizer.string("account.marginLookAheadTitle"),
-            lookAheadWhenText: projected.figures.lookAhead?.atLabel.map { localizer.format("account.marginLookAheadWhen", $0) } ?? "",
+            lookAheadWhenText: lookAheadWhenText,
             lookAheadExcessLiquidityText: shown(rawOutlook.lookAheadExcessLiquidityText),
             lookAheadInitialMarginText: shown(rawOutlook.lookAheadInitialMarginText),
             lookAheadMaintenanceMarginText: shown(rawOutlook.lookAheadMaintenanceMarginText),
             lookAheadAvailableFundsText: shown(rawOutlook.lookAheadAvailableFundsText),
-            lookAheadHelpText: engineText.explained(rawOutlook.lookAheadHelpText),
+            lookAheadHelpText: lookAheadHelpText,
             postExpirationTitle: postExpirationTitle,
             postExpirationExcessLiquidityText: shown(rawOutlook.postExpirationExcessLiquidityText),
             postExpirationMarginText: shown(rawOutlook.postExpirationMarginText),
-            postExpirationHelpText: engineText.explained(rawOutlook.postExpirationHelpText),
+            postExpirationHelpText: postExpirationHelpText,
             cushionText: shown(rawOutlook.cushionText),
             cushionBand: rawOutlook.cushionBand,
             cushionTone: isBandKnown || isReplay ? SemanticValueTone.forCushionBand(rawOutlook.cushionBand) : .neutral,
@@ -849,6 +877,88 @@ extension StressScenario {
 }
 
 extension AccountHeaderViewModel {
+    private struct LookAheadWhenKey: Hashable, Sendable {
+        let language: SupportedLanguage
+        let clockId: UInt64
+        let tsMinute: Int?
+        let etMinute: Int?
+        let etDay: TradeDate?
+        let atLabel: String?
+    }
+
+    private static let lookAheadWhenCache = Mutex<[LookAheadWhenKey: String]>([:])
+
+    private static func cachedLookAheadWhenText(
+        atTimestamp: Date?,
+        atMinute: Int?,
+        atLabel: String?,
+        now: Date,
+        localizer: Localizer
+    ) -> String {
+        let tsMin = atTimestamp.map { Int($0.timeIntervalSince1970.rounded(.down)) / 60 }
+        let etDay: TradeDate? = (atTimestamp == nil && atMinute != nil && !localizer.clock.isDefault)
+            ? EasternWallTime(date: now).calendarDate
+            : nil
+        let key = LookAheadWhenKey(
+            language: localizer.language,
+            clockId: localizer.clock.identity,
+            tsMinute: tsMin,
+            etMinute: atMinute,
+            etDay: etDay,
+            atLabel: atLabel
+        )
+        if let hit = lookAheadWhenCache.withLock({ $0[key] }) { return hit }
+        let built: String
+        if localizer.clock.isDefault {
+            built = atLabel.map { localizer.format("account.marginLookAheadWhen", $0) } ?? ""
+        } else if let ts = atTimestamp {
+            built = localizer.format("time.account.marginLookAheadWhen", localizer.formattedTimeWithZone(of: ts))
+        } else if let min = atMinute, let day = etDay {
+            built = localizer.format("time.account.marginLookAheadWhen", localizer.formattedTimeWithZone(easternCalendarDate: day, minuteET: min))
+        } else {
+            built = atLabel.map { localizer.format("account.marginLookAheadWhen", $0) } ?? ""
+        }
+        lookAheadWhenCache.withLock { cache in
+            if cache.count >= 64 { cache.removeAll(keepingCapacity: true) }
+            cache[key] = built
+        }
+        return built
+    }
+
+    private struct ExplainedHelpKey: Hashable, Sendable {
+        let language: SupportedLanguage
+        let clockId: UInt64
+        let refTradeDate: TradeDate
+        let localDay: Int
+        let raw: String
+    }
+
+    private static let explainedHelpCache = Mutex<[ExplainedHelpKey: String]>([:])
+
+    private static func cachedExplainedHelp(
+        _ raw: String,
+        refTradeDate: TradeDate,
+        now: Date,
+        localizer: Localizer
+    ) -> String {
+        if localizer.language == .english && localizer.clock.isDefault { return raw }
+        let localDay = localizer.clock.localEpochDay(of: now)
+        let key = ExplainedHelpKey(
+            language: localizer.language,
+            clockId: localizer.clock.identity,
+            refTradeDate: refTradeDate,
+            localDay: localDay,
+            raw: raw
+        )
+        if let hit = explainedHelpCache.withLock({ $0[key] }) { return hit }
+        let built = EngineText(localizer: localizer, now: now).explained(raw)
+        explainedHelpCache.withLock { cache in
+            if cache.count >= 64 { cache.removeAll(keepingCapacity: true) }
+            cache[key] = built
+        }
+        return built
+    }
+
     /// What a figure of the account means, in the language on show.
     static func help(_ id: AccountFigureId, _ localizer: Localizer) -> String { localizer.string("portfolio.figure.help.\(id.rawValue)") }
 }

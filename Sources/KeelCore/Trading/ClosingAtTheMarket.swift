@@ -96,7 +96,7 @@ extension OrderReviewViewModel {
         let side = draft.side == .sell ? "Bid" : "Ask"
         func text(_ key: String, _ arguments: String...) -> String { localizer.format("review.close.\(key)\(side)", arguments: arguments) }
         func time(_ moment: Date?) -> String {
-            moment.map { localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: $0).minuteOfDay)) }
+            moment.map { localizer.formattedTimeWithZone(of: $0) }
                 ?? localizer.string("review.close.earlier")
         }
         var lines: [ReviewWarning] = []
@@ -225,7 +225,7 @@ extension KeelStore {
             lookAgainAfterHalt(id: id)
         } else if let price = environment.map({ ClosingPrice(side: order.side, in: $0) })?.price, let came,
            EasternWallTime(date: came).calendarDate == EasternWallTime(date: clock.now).calendarDate {
-            let time = localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: EasternWallTime(date: came).minuteOfDay))
+            let time = localizer.formattedTimeWithZone(of: came)
             let isDelayed = environment?.quote?.feedKind.isDelayed == true
             note.wait(at: order.side == .sell
                 ? .bid(phrases.price(price), at: time, isDelayed: isDelayed) : .ask(phrases.price(price), at: time, isDelayed: isDelayed))

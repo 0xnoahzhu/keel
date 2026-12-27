@@ -1119,9 +1119,9 @@ public struct AlertKindCatalog: Sendable, Hashable, Codable {
         case .newHeadline:
             return "New headline on \(sym)"
         case .reminderAtTime:
-            let timing = AlertReminderTiming(rawValue: v.choice(for: .value) ?? "") ?? .minutesBeforeClose15
+            let spec = AlertReminderSpec.parse(v.choice(for: .value))
             // Two of them in the list have to be told apart.
-            return sym.isEmpty ? "Reminder \(timing.shortPhrase)" : "\(sym): reminder \(timing.shortPhrase)"
+            return sym.isEmpty ? "Reminder \(spec.shortPhrase)" : "\(sym): reminder \(spec.shortPhrase)"
         }
     }
 

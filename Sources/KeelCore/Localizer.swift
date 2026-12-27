@@ -79,20 +79,25 @@ public struct Localizer: Sendable, Hashable {
     private static let catalogCache = Mutex<[SupportedLanguage: [String: String]]>([:])
 
     public let language: SupportedLanguage
+    /// Active display clock (time zone + 12/24-hour format) carried with the localizer (`TIME.md`, step A161).
+    public let clock: ShownClock
 
-    public init(language: SupportedLanguage = .english) {
+    public init(language: SupportedLanguage = .english, clock: ShownClock = .default) {
         self.language = language
+        self.clock = clock
     }
 
     public init(
         choice: AppLanguageChoice,
-        preferredSystemLanguages: [String] = Locale.preferredLanguages
+        preferredSystemLanguages: [String] = Locale.preferredLanguages,
+        clock: ShownClock = .default
     ) {
         self.init(
             language: SupportedLanguage(
                 resolving: choice,
                 preferredSystemLanguages: preferredSystemLanguages
-            )
+            ),
+            clock: clock
         )
     }
 
@@ -231,25 +236,188 @@ public struct Localizer: Sendable, Hashable {
         b[p] == 0xE2 && b[p + 1] == 0x81 && b[p + 2] == 0xA0 // \u{2060}
     }
 
-    @inline(__always)
-    private static func isZhZoneStart(_ b: UnsafeBufferPointer<UInt8>, at p: Int) -> Bool {
-        b[p] == 0xE7 && b[p + 1] == 0xBE && b[p + 2] == 0x8E // \u{7F8E}
+    /// Pre-split UTF-8 bytes of every supported Chinese zone name (`A161`/`A198` join), keyed by last byte for O(1) dispatch.
+    private static let zhZoneSpecs: [[[UInt8]]] = [
+        "\u{7F8E}\u{4E1C}", // ET
+        "\u{7F8E}\u{4E2D}", // CT
+        "\u{7F8E}\u{897F}", // PT
+        "\u{4F26}\u{6566}", // London
+        "\u{6CD5}\u{5170}\u{514B}\u{798F}", // Frankfurt
+        "\u{9999}\u{6E2F}", // Hong Kong
+        "\u{4E0A}\u{6D77}", // Shanghai
+        "\u{4E1C}\u{4EAC}", // Tokyo
+        "\u{65B0}\u{52A0}\u{5761}", // Singapore
+        "\u{6089}\u{5C3C}", // Sydney
+        "\u{7EBD}\u{7EA6}", // New York
+        "\u{829D}\u{52A0}\u{54E5}", // Chicago
+        "\u{6D1B}\u{6749}\u{77F6}", // Los Angeles
+    ].map { name in
+        name.map { Array(String($0).utf8) }
     }
 
-    @inline(__always)
-    private static func isZhZoneEnd(_ b: UnsafeBufferPointer<UInt8>, at p: Int) -> Bool {
-        b[p] == 0xE4 && b[p + 1] == 0xB8 && b[p + 2] == 0x9C // \u{4E1C}
-    }
-
-    /// Matches `\u{7F8E}\u{2060}?\u{4E1C}` immediately before `end` (`>= minStart`).
-    @inline(__always)
-    private static func matchZhZone(before end: Int, minStart: Int, in b: UnsafeBufferPointer<UInt8>) -> (start: Int, hasWJ: Bool)? {
-        guard end - 6 >= minStart, isZhZoneEnd(b, at: end - 3) else { return nil }
-        if end - 9 >= minStart, isWordJoiner(b, at: end - 6), isZhZoneStart(b, at: end - 9) {
-            return (end - 9, true)
+    private static let zhZoneSpecsByLastByte: [UInt8: [[[UInt8]]]] = {
+        var table: [UInt8: [[[UInt8]]]] = [:]
+        for spec in zhZoneSpecs {
+            if let lastByte = spec.last?.last {
+                table[lastByte, default: []].append(spec)
+            }
         }
-        if isZhZoneStart(b, at: end - 6) {
-            return (end - 6, false)
+        return table
+    }()
+
+    /// Trailing English zone tokens (short names and city names), dispatched by first ASCII byte (`A161`/`A198` join).
+    private static let enZonesByFirstByte: [UInt8: [[UInt8]]] = {
+        let names = [
+            "ET", "EST", "EDT",
+            "CT", "CST", "CDT", "CET", "CEST", "Chicago",
+            "PT", "PST", "PDT",
+            "MT", "MST", "MDT",
+            "AKT", "AKST", "AKDT", "AEST", "AEDT", "ACST", "ACDT", "AWST",
+            "HST", "HKT", "Hong Kong",
+            "JST",
+            "UTC",
+            "GMT",
+            "BST",
+            "SGT", "Shanghai", "Singapore", "Sydney",
+            "IST",
+            "London", "Los Angeles",
+            "Frankfurt",
+            "Tokyo",
+            "New York",
+        ]
+        var table: [UInt8: [[UInt8]]] = [:]
+        // Longer tokens first per bucket so "EST" matches before "ET", "CEST" before "CET", etc.
+        for name in names.sorted(by: { $0.utf8.count > $1.utf8.count }) {
+            let bytes = Array(name.utf8)
+            table[bytes[0], default: []].append(bytes)
+        }
+        return table
+    }()
+
+    /// Leading ASCII zone abbreviations that may stand before a time in Chinese (`"UTC 13:52"`, `"GMT 09:00"`).
+    private static let leadingASCIIZonesByLastByte: [UInt8: [[UInt8]]] = {
+        let names = ["UTC", "GMT"]
+        var table: [UInt8: [[UInt8]]] = [:]
+        for name in names {
+            let bytes = Array(name.utf8)
+            table[bytes[bytes.count - 1], default: []].append(bytes)
+        }
+        return table
+    }()
+
+    /// Matches a leading Chinese zone (allowing optional `\u{2060}` between its characters) or leading ASCII zone immediately before `end`.
+    /// Returns the start offset and byte positions where missing `\u{2060}` word joiners should be inserted (in ascending order).
+    @inline(__always)
+    private static func matchLeadingZone(
+        before end: Int,
+        minStart: Int,
+        in b: UnsafeBufferPointer<UInt8>
+    ) -> (start: Int, missingWJPositions: [Int])? {
+        guard end > minStart else { return nil }
+        let lastByte = b[end - 1]
+        // 1. Chinese zone (all end in multi-byte UTF-8 >= 0x80).
+        if lastByte >= 0x80, let candidates = zhZoneSpecsByLastByte[lastByte] {
+            for chars in candidates {
+                var pos = end
+                var ok = true
+                var missing: [Int] = []
+                for idx in stride(from: chars.count - 1, through: 0, by: -1) {
+                    let ch = chars[idx]
+                    let len = ch.count
+                    if pos - len < minStart { ok = false; break }
+                    var match = true
+                    for k in 0..<len where b[pos - len + k] != ch[k] { match = false; break }
+                    if !match { ok = false; break }
+                    let charStart = pos - len
+                    pos = charStart
+                    if idx > 0 {
+                        if pos - 3 >= minStart && isWordJoiner(b, at: pos - 3) {
+                            pos -= 3
+                        } else {
+                            missing.append(charStart)
+                        }
+                    }
+                }
+                if ok {
+                    return (pos, missing.reversed())
+                }
+            }
+        }
+        // 2. Leading ASCII zone (e.g. "UTC", "GMT", "HKT") with word boundary before it.
+        if lastByte < 0x80, let candidates = leadingASCIIZonesByLastByte[lastByte] {
+            for token in candidates {
+                let len = token.count
+                let start = end - len
+                guard start >= minStart else { continue }
+                if start > 0 && isASCIIAlpha(b[start - 1]) { continue }
+                var match = true
+                for k in 0..<len where b[start + k] != token[k] { match = false; break }
+                if match {
+                    return (start, [])
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Matches a trailing English zone name (or `UTC+...`/`UTC−...` offset) starting at `start` (`< n`).
+    /// Returns the exclusive end offset and any internal ASCII space index (e.g. `"New York"`, `"Hong Kong"`, `"Los Angeles"`).
+    @inline(__always)
+    private static func matchTrailingEnglishZone(
+        at start: Int,
+        in b: UnsafeBufferPointer<UInt8>
+    ) -> (end: Int, internalSpace: Int?)? {
+        let n = b.count
+        guard start < n else { return nil }
+        let first = b[start]
+        // Check `UTC+...` / `UTC-...` / `UTC\u{2212}...` first so `"UTC+5:30"` consumes the offset too.
+        if first == 0x55, start + 4 <= n, b[start + 1] == 0x54, b[start + 2] == 0x43 { // "UTC"
+            var p = start + 3
+            if p < n && (b[p] == 0x2B || b[p] == 0x2D) { // '+' or '-'
+                p += 1
+            } else if p + 2 < n && b[p] == 0xE2 && b[p + 1] == 0x88 && b[p + 2] == 0x92 { // '\u{2212}'
+                p += 3
+            }
+            if p > start + 3, p < n, isASCIIDigit(b[p]) {
+                while p < n && isASCIIDigit(b[p]) { p += 1 }
+                if p + 2 < n && b[p] == 0x3A && isASCIIDigit(b[p + 1]) && isASCIIDigit(b[p + 2]) {
+                    p += 3
+                }
+                if p == n || !isASCIIAlpha(b[p]) {
+                    return (p, nil)
+                }
+            }
+        }
+        guard let candidates = enZonesByFirstByte[first] else { return nil }
+        for token in candidates {
+            let len = token.count
+            guard start + len <= n else { continue }
+            var match = true
+            var innerSpace: Int? = nil
+            var p = start
+            var ok = true
+            for k in 0..<len {
+                if token[k] == 0x20 {
+                    if p < n && b[p] == 0x20 {
+                        innerSpace = p
+                        p += 1
+                    } else if p + 1 < n && b[p] == 0xC2 && b[p + 1] == 0xA0 {
+                        p += 2
+                    } else {
+                        ok = false
+                        break
+                    }
+                } else if p < n && b[p] == token[k] {
+                    p += 1
+                } else {
+                    ok = false
+                    break
+                }
+            }
+            match = ok
+            if match && (p == n || !isASCIIAlpha(b[p])) {
+                return (p, innerSpace)
+            }
         }
         return nil
     }
@@ -326,7 +494,26 @@ public struct Localizer: Sendable, Hashable {
             out!.append(0xA0)
         }
 
+        @inline(__always)
+        func emitMissingWJs(_ positions: [Int]) {
+            for pos in positions {
+                emitWordJoiner(at: pos)
+            }
+        }
+
+        @inline(__always)
+        func separatorBefore(_ end: Int, minStart: Int) -> (start: Int, isASCII: Bool)? {
+            if end - 1 >= minStart && b[end - 1] == 0x20 {
+                return (end - 1, true)
+            }
+            if end - 2 >= minStart && b[end - 2] == 0xC2 && b[end - 1] == 0xA0 {
+                return (end - 2, false)
+            }
+            return nil
+        }
+
         var i = 1
+        var prevTokenEnd = 0
         let limit = n - 2
         while i < limit {
             if b[i] != 0x3A { // ':'
@@ -355,59 +542,65 @@ public struct Localizer: Sendable, Hashable {
                 timeEnd += 3
             }
 
-            // 1. Inspect tokens immediately preceding `hourStart` (space/NBSP, weekday, Chinese zone, span connector).
-            if hourStart > copyFrom {
-                let sepStart: Int
-                let sepIsASCII: Bool
-                if b[hourStart - 1] == 0x20 {
-                    sepStart = hourStart - 1
-                    sepIsASCII = true
-                } else if hourStart - 2 >= copyFrom, b[hourStart - 2] == 0xC2, b[hourStart - 1] == 0xA0 {
-                    sepStart = hourStart - 2
-                    sepIsASCII = false
-                } else {
-                    sepStart = -1
-                    sepIsASCII = false
-                }
-
-                if sepStart >= copyFrom {
-                    if sepStart - 3 >= copyFrom, isEnglishWeekday(b, at: sepStart - 3) {
-                        let wdStart = sepStart - 3
-                        if let connSpace = matchConnectorSpace(before: wdStart, minStart: copyFrom, in: b) {
+            // 1. Inspect tokens immediately preceding `hourStart` (space/NBSP, weekday, Chinese/ASCII zone, span connector).
+            let lookbackFloor = max(copyFrom, prevTokenEnd)
+            if let sep = separatorBefore(hourStart, minStart: lookbackFloor) {
+                let sepStart = sep.start
+                let sepIsASCII = sep.isASCII
+                if sepStart - 3 >= lookbackFloor, isEnglishWeekday(b, at: sepStart - 3) {
+                    let wdStart = sepStart - 3
+                    if let connSpace = matchConnectorSpace(before: wdStart, minStart: lookbackFloor, in: b) {
+                        emitNBSP(replacingSpaceAt: connSpace)
+                    }
+                    if sepIsASCII {
+                        emitNBSP(replacingSpaceAt: sepStart)
+                    }
+                } else if let zhWd = matchZhWeekday(before: sepStart, minStart: lookbackFloor, in: b) {
+                    // Preceding `<zone> <zhWd> <time>` OR preceding span connector `(to|\u{81F3}|\u{2013}) `.
+                    if let zSep = separatorBefore(zhWd.start, minStart: lookbackFloor),
+                       let zone = matchLeadingZone(before: zSep.start, minStart: lookbackFloor, in: b) {
+                        if let connSpace = matchConnectorSpace(before: zone.start, minStart: lookbackFloor, in: b) {
                             emitNBSP(replacingSpaceAt: connSpace)
                         }
-                        if sepIsASCII {
-                            emitNBSP(replacingSpaceAt: sepStart)
+                        emitMissingWJs(zone.missingWJPositions)
+                        if zSep.isASCII {
+                            emitNBSP(replacingSpaceAt: zSep.start)
                         }
-                    } else if let zhWd = matchZhWeekday(before: sepStart, minStart: copyFrom, in: b) {
-                        // Preceding `\u{7F8E}\u{4E1C} ` OR preceding span connector `(to|\u{81F3}|\u{2013}) `.
-                        if zhWd.start > copyFrom, b[zhWd.start - 1] == 0x20,
-                           let zone = matchZhZone(before: zhWd.start - 1, minStart: copyFrom, in: b) {
-                            if !zone.hasWJ {
-                                emitWordJoiner(at: zone.start + 3)
-                            }
-                            emitNBSP(replacingSpaceAt: zhWd.start - 1)
-                        } else if let connSpace = matchConnectorSpace(before: zhWd.start, minStart: copyFrom, in: b) {
+                    } else if let connSpace = matchConnectorSpace(before: zhWd.start, minStart: lookbackFloor, in: b) {
+                        emitNBSP(replacingSpaceAt: connSpace)
+                    }
+                    if !zhWd.hasWJ {
+                        emitWordJoiner(at: zhWd.dayPos)
+                    }
+                    if sepIsASCII {
+                        emitNBSP(replacingSpaceAt: sepStart)
+                    }
+                } else if let zone = matchLeadingZone(before: sepStart, minStart: lookbackFloor, in: b) {
+                    // Preceding `<zhWd> <zone> <time>` (e.g. "\u{5468}\u{4E94} \u{4E0A}\u{6D77} 23:00") OR `<connector> <zone> <time>`.
+                    if let wSep = separatorBefore(zone.start, minStart: lookbackFloor),
+                       let zhWd = matchZhWeekday(before: wSep.start, minStart: lookbackFloor, in: b) {
+                        if let connSpace = matchConnectorSpace(before: zhWd.start, minStart: lookbackFloor, in: b) {
                             emitNBSP(replacingSpaceAt: connSpace)
                         }
                         if !zhWd.hasWJ {
                             emitWordJoiner(at: zhWd.dayPos)
                         }
-                        if sepIsASCII {
-                            emitNBSP(replacingSpaceAt: sepStart)
+                        if wSep.isASCII {
+                            emitNBSP(replacingSpaceAt: wSep.start)
                         }
-                    } else if sepIsASCII, let zone = matchZhZone(before: sepStart, minStart: copyFrom, in: b) {
-                        if !zone.hasWJ {
-                            emitWordJoiner(at: zone.start + 3)
-                        }
-                        emitNBSP(replacingSpaceAt: sepStart)
-                    } else if sepIsASCII, let connSpace = matchConnectorSpace(before: hourStart, minStart: copyFrom, in: b) {
+                    } else if let connSpace = matchConnectorSpace(before: zone.start, minStart: lookbackFloor, in: b) {
                         emitNBSP(replacingSpaceAt: connSpace)
                     }
+                    emitMissingWJs(zone.missingWJPositions)
+                    if sepIsASCII {
+                        emitNBSP(replacingSpaceAt: sepStart)
+                    }
+                } else if sepIsASCII, let connSpace = matchConnectorSpace(before: hourStart, minStart: lookbackFloor, in: b) {
+                    emitNBSP(replacingSpaceAt: connSpace)
                 }
             }
 
-            // 2. Inspect tokens immediately following `timeEnd` (`AM`/`PM`, then optional `ET`).
+            // 2. Inspect tokens immediately following `timeEnd` (optional `AM`/`PM`, then optional zone name/abbreviation).
             var after = timeEnd
             if after + 3 <= n,
                b[after] == 0x20,
@@ -423,22 +616,23 @@ public struct Localizer: Sendable, Hashable {
                 after += 4
             }
 
-            if after + 3 <= n,
-               b[after] == 0x20,
-               b[after + 1] == 0x45, // 'E'
-               b[after + 2] == 0x54, // 'T'
-               (after + 3 == n || !isASCIIAlpha(b[after + 3])) {
-                emitNBSP(replacingSpaceAt: after)
-                after += 3
-            } else if after + 4 <= n,
-                      b[after] == 0xC2,
-                      b[after + 1] == 0xA0,
-                      b[after + 2] == 0x45,
-                      b[after + 3] == 0x54,
-                      (after + 4 == n || !isASCIIAlpha(b[after + 4])) {
-                after += 4
+            if after < n {
+                if b[after] == 0x20, let matched = matchTrailingEnglishZone(at: after + 1, in: b) {
+                    emitNBSP(replacingSpaceAt: after)
+                    if let inner = matched.internalSpace {
+                        emitNBSP(replacingSpaceAt: inner)
+                    }
+                    after = matched.end
+                } else if after + 1 < n, b[after] == 0xC2, b[after + 1] == 0xA0,
+                          let matched = matchTrailingEnglishZone(at: after + 2, in: b) {
+                    if let inner = matched.internalSpace {
+                        emitNBSP(replacingSpaceAt: inner)
+                    }
+                    after = matched.end
+                }
             }
 
+            prevTokenEnd = after
             i = after
         }
 
@@ -447,6 +641,20 @@ public struct Localizer: Sendable, Hashable {
             result.append(contentsOf: UnsafeBufferPointer(rebasing: b[copyFrom..<n]))
         }
         return String(decoding: result, as: UTF8.self)
+    }
+
+    /// Non-breaking clock spacing that also keeps a custom System zone short name attached to its time (`TIME.md`).
+    public func nonBreakingClock(_ text: String) -> String {
+        var result = Self.nonBreakingClock(text)
+        if clock.choice == .system && !clock.isNewYork && text.contains(":") {
+            let zone = clock.shortName(isChinese: language == .simplifiedChinese)
+            if language == .simplifiedChinese {
+                result = result.replacingOccurrences(of: "\(zone) ", with: "\(zone)\u{00A0}")
+            } else {
+                result = result.replacingOccurrences(of: " \(zone)", with: "\u{00A0}\(zone)")
+            }
+        }
+        return result
     }
 
     // MARK: - Internal Bundle Loading

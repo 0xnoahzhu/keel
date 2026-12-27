@@ -14,10 +14,14 @@ extension Localizer {
 
     /// From when to when the prints are missing. A break over a night names the day too (`A116`).
     func tapeGap(from: Date, to: Date) -> String {
-        let start = EasternWallTime(date: from), end = EasternWallTime(date: to)
-        let day = start.calendarDate == end.calendarDate ? ""
-            : "\(WorkspaceDayNames(language: language).translated(start.calendarDate.shortLabel)), "
-        return format("tradeDetail.tapeGap", day + KeelStore.timeWithSeconds(start), KeelStore.timeWithSeconds(end))
+        let start = clock.wallTime(of: from), end = clock.wallTime(of: to)
+        let day = start.date == end.date ? ""
+            : "\(WorkspaceDayNames(language: language).date(start.date)), "
+        return format(
+            "tradeDetail.tapeGap",
+            day + clock.time(minute: start.minuteOfDay, second: start.second),
+            clock.time(minute: end.minuteOfDay, second: end.second)
+        )
     }
 }
 

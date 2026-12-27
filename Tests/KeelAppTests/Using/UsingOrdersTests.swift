@@ -1056,7 +1056,10 @@ struct UsingOrdersTests {
             #expect(await user.nowSees("Buy MSFT"))
             try await user.click("More from IB")
             let field = try await user.frame(of: .named("Good after", in: OrderFormView.self))
-            let plus = Spot.at(field.maxX + 42, field.midY)
+            // A162 places the zone short name (ET / HKT) between the Good after box and its − | + capsule (`goodafter-ny-24-light.png`).
+            let capsules = user.sight.views(of: OrderStepCapsuleView.self).map { user.place(of: $0) }
+            let capsule = try #require(capsules.first { abs($0.midY - field.midY) < 2 && $0.minX > field.midX })
+            let plus = Spot.at(capsule.minX + capsule.width * 0.75, capsule.midY)
             try await user.click(plus)
             let first = try #require(user.draft?.goodAfterTime)
             #expect(try await user.frame(of: .named("Good after", in: OrderFormView.self)).midY == field.midY)

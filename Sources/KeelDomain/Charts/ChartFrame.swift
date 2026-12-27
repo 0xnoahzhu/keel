@@ -127,6 +127,8 @@ public struct ChartFrameOptions: Sendable, Hashable, Codable {
     public var today: TradeDate?
     /// Whether the series includes extended hours (`nil` infers from `bars` and `schedule`).
     public var extendedHours: Bool? = nil
+    /// Display clock ruling time ticks on the axis (`TIME.md` §4, step A162). Candles, sessions, and day blocks stay in market time.
+    public var clock: ShownClock = .default
 
     public init(
         showVolume: Bool = true,
@@ -944,7 +946,8 @@ public enum ChartGeometry: Sendable {
         closeBefore: Double? = nil,
         decimals: Int = 2,
         extendedHours: Bool? = nil,
-        schedule: SessionSchedule = .usEquities
+        schedule: SessionSchedule = .usEquities,
+        clock: ShownClock = .default
     ) -> BarReadout {
         let dp = max(0, min(8, decimals))
         guard bars.indices.contains(index) else {
@@ -982,7 +985,7 @@ public enum ChartGeometry: Sendable {
         case .year1:
             timeString = String(wall.calendarDate.year)
         default:
-            timeString = spanLabel(of: bars, at: index, interval: bar.interval, extendedHours: extendedHours, schedule: schedule)
+            timeString = spanLabel(of: bars, at: index, interval: bar.interval, extendedHours: extendedHours, schedule: schedule, clock: clock)
         }
 
         return BarReadout(

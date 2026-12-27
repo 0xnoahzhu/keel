@@ -285,7 +285,7 @@ public final class TradeDetailViewController: NSViewController {
         store.navigation.page == .trade && store.settings.showTradeDetails
     }
 
-    private var lastSyncedLanguage: SupportedLanguage?
+    private var lastSyncedLocalizer: Localizer?
 
     public func syncFromStore() {
         guard !isSyncing else { return }
@@ -297,11 +297,11 @@ public final class TradeDetailViewController: NSViewController {
         syncReaderMarker()
         guard isOnShow || menuOverlay.superview != nil else { return }
         let prevVM = viewModel
-        let lang = store.localizer.language
-        let langChanged = lastSyncedLanguage != lang
-        lastSyncedLanguage = lang
+        let loc = store.localizer
+        let locChanged = lastSyncedLocalizer != loc
+        lastSyncedLocalizer = loc
         rebuildViewModel()
-        if langChanged || viewModel.activeTab != prevVM.activeTab || viewModel.tabs != prevVM.tabs || viewModel.title != prevVM.title || menuOverlay.superview != nil || openMenuRows() != nil {
+        if locChanged || viewModel.activeTab != prevVM.activeTab || viewModel.tabs != prevVM.tabs || viewModel.title != prevVM.title || menuOverlay.superview != nil || openMenuRows() != nil {
             surfaceView.needsLayout = true
         }
     }

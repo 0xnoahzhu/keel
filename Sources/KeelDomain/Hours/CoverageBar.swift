@@ -16,6 +16,10 @@ public struct CoverageSegment: Sendable, Hashable, Codable {
     public let startLabel: String
     /// Formatted 12-hour end label (e.g. `"9:00 PM"` or `"4:00 PM"`).
     public let endLabel: String
+    /// Exact UTC instant of the segment's start (nil only when constructed without calendar context).
+    public let startInstant: Date?
+    /// Exact UTC instant of the segment's end (nil only when constructed without calendar context).
+    public let endInstant: Date?
     /// Length of this segment in hours (e.g. `1.0`, `7.0`, `5.5`, `6.5`, `4.0`; `49.0` for a weekend).
     public let hoursLong: Double
     /// Whether the inspected `TradingHoursChoice` is active during this segment (`false` for `.closed` segments).
@@ -30,6 +34,8 @@ public struct CoverageSegment: Sendable, Hashable, Codable {
         endMinute: Int,
         startLabel: String,
         endLabel: String,
+        startInstant: Date? = nil,
+        endInstant: Date? = nil,
         hoursLong: Double,
         isCovered: Bool
     ) {
@@ -41,6 +47,8 @@ public struct CoverageSegment: Sendable, Hashable, Codable {
         self.endMinute = endMinute
         self.startLabel = startLabel
         self.endLabel = endLabel
+        self.startInstant = startInstant
+        self.endInstant = endInstant
         self.hoursLong = hoursLong
         self.isCovered = isCovered
     }
@@ -68,15 +76,25 @@ public struct CoverageTick: Sendable, Hashable, Codable {
     public let minuteOfDay: Int
     /// The day that the tick names: the Friday at which a weekend begins, the Sunday at which it ends.
     public let weekday: TradeDate.Weekday?
+    /// Exact UTC instant of this tick (nil only when constructed without calendar context).
+    public let instant: Date?
     /// Compact tick text (`"8 PM"` for whole hours, `"9:30"` without meridiem for fractional hours, `"Fri 8 PM"`, per `HOURS-SPEC.md` §2).
     public private(set) var label: String
 
-    public init(position: Double, minuteOfDay: Int, weekday: TradeDate.Weekday? = nil) {
+    public init(position: Double, minuteOfDay: Int, weekday: TradeDate.Weekday? = nil, instant: Date? = nil) {
         self.position = position
         self.minuteOfDay = minuteOfDay
         self.weekday = weekday
+        self.instant = instant
         let time = Self.formatTickLabel(minuteOfDay: minuteOfDay)
         self.label = weekday.map { "\($0.shortName) \(time)" } ?? time
+    }
+
+    /// Returns a copy with `label` replaced (used when formatting ticks in a `ShownClock`).
+    public func withLabel(_ newLabel: String) -> CoverageTick {
+        var tick = self
+        tick.label = newLabel
+        return tick
     }
 
     /// The same tick at another place of the bar.

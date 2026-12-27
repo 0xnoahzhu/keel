@@ -20,8 +20,28 @@ public struct ChartDateWords: Sendable, Hashable {
         localeIdentifier.flatMap(SupportedLanguage.matchLanguageIdentifier) ?? .english
     }
 
+    private static let zhShortWeekdays: [String: String] = [
+        "Sun": "\u{5468}\u{65E5}",
+        "Mon": "\u{5468}\u{4E00}",
+        "Tue": "\u{5468}\u{4E8C}",
+        "Wed": "\u{5468}\u{4E09}",
+        "Thu": "\u{5468}\u{56DB}",
+        "Fri": "\u{5468}\u{4E94}",
+        "Sat": "\u{5468}\u{516D}"
+    ]
+
     public func shown(_ label: String) -> String {
         guard let localeIdentifier, let first = label.first, first.isUppercase else { return label }
+        // Fast translation for midnight-crossing axis ticks like `"Sat 12 AM"` or `"Sat 00:00"` (`A162`).
+        if supportedLanguage == .simplifiedChinese, label.count >= 5 {
+            let idx3 = label.index(label.startIndex, offsetBy: 3)
+            if label[idx3] == " ", let zhDay = Self.zhShortWeekdays[String(label[..<idx3])] {
+                let rest = label[label.index(after: idx3)...]
+                if rest.first?.isNumber == true {
+                    return "\(zhDay) \(rest)"
+                }
+            }
+        }
         let key = "\(localeIdentifier)|\(label)"
         if let known = Self.cache.withLock({ $0[key] }) { return known }
         let text = written(label, locale: Locale(identifier: localeIdentifier))
@@ -97,11 +117,13 @@ public struct ChartDateWords: Sendable, Hashable {
 }
 
 extension ChartCanvasModel {
-    /// The same chart with its dates in the language of `localeIdentifier`; English is what the geometry writes.
-    public func withDates(inLocale localeIdentifier: String) -> ChartCanvasModel {
-        guard localeIdentifier != "en" else { return self }
+    /// The same chart with its dates in `localeIdentifier` and times in `clock`; English + New York 12-hour is the default.
+    public func withDates(inLocale localeIdentifier: String, clock: ShownClock = .default) -> ChartCanvasModel {
         var copy = self
-        copy.dateLocaleIdentifier = localeIdentifier
+        if localeIdentifier != "en" {
+            copy.dateLocaleIdentifier = localeIdentifier
+        }
+        copy.clock = clock
         return copy
     }
 }

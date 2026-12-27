@@ -37,7 +37,13 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
     let emptyState: ActivityEmptyStateView
 
     static let rowLeading: CGFloat = 17
-    private static let timeWidth: CGFloat = 74
+    static let timeWidth: CGFloat = 74
+
+    private var baseTimeWidth: CGFloat {
+        guard !localizer.clock.isNewYork else { return Self.timeWidth }
+        let sample = localizer.widest12HourTimeSample(withSeconds: false, withWeekday: true)
+        return max(92, ceil(KeelTypography.measureSingleLine(sample, font: KeelTypography.figures(.callout)).width) + 4)
+    }
 
     init(localizer: Localizer, theme: KeelTheme = .default) {
         self.localizer = localizer
@@ -77,6 +83,8 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
         let timeLabels: [String]
         let fontSize: CGFloat
         let fontName: String
+        let language: SupportedLanguage
+        let clockIdentity: UInt64
     }
 
     private var cachedTimeWidth: CGFloat = SymbolActivityView.timeWidth
@@ -86,11 +94,17 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
     private func updateTimeWidthIfNeeded() {
         let timeFont = KeelTypography.figures(.callout)
         let labels = allRows.map { $0.kind == .order ? "" : $0.timeLabel }
-        let key = TimeWidthKey(timeLabels: labels, fontSize: timeFont.pointSize, fontName: timeFont.fontName)
+        let key = TimeWidthKey(
+            timeLabels: labels,
+            fontSize: timeFont.pointSize,
+            fontName: timeFont.fontName,
+            language: localizer.language,
+            clockIdentity: localizer.clock.identity
+        )
         guard cachedTimeWidthKey != key else { return }
         cachedTimeWidthKey = key
         timeWidthComputations += 1
-        var width = Self.timeWidth
+        var width = baseTimeWidth
         var seen = Set<String>()
         for label in labels where !label.isEmpty && seen.insert(label).inserted {
             let measured = ceil(KeelTypography.measureSingleLine(label, font: timeFont).width) + 4

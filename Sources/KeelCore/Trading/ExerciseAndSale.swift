@@ -199,19 +199,20 @@ extension OrderReviewViewModel {
     }
 
     private func exercisePriceMoment(_ since: Date) -> String {
-        let then = EasternWallTime(date: since)
-        let today = EasternWallTime(date: environment.now).calendarDate
-        let time = words("ticket.when.time", KeelFormat.timeOfDay(minute: then.minuteOfDay))
-        if then.calendarDate == today {
+        let loc = environment.localizer
+        let then = loc.clock.wallTime(of: since)
+        let today = loc.clock.wallTime(of: environment.now).date
+        let time = loc.formattedTimeWithZone(of: since)
+        if then.date == today {
             return words("review.exercise.moment.today", time)
         }
-        let names = WorkspaceDayNames(language: environment.localizer.language)
-        let isRecentPast = (1...6).contains { today.addingCalendarDays(-$0) == then.calendarDate }
+        let names = WorkspaceDayNames(language: loc.language)
+        let isRecentPast = (1...6).contains { today.addingCalendarDays(-$0) == then.date }
         let day = isRecentPast
-            ? names.longWeekday(then.calendarDate)
-            : then.calendarDate.year == today.year
-                ? names.date(then.calendarDate)
-                : names.translated("\(then.calendarDate.shortLabel) \(then.calendarDate.year)")
+            ? names.longWeekday(then.date)
+            : then.date.year == today.year
+                ? names.date(then.date)
+                : names.translated("\(then.date.shortLabel) \(then.date.year)")
         return words("review.exercise.moment.day", day, time)
     }
 

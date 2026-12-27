@@ -181,7 +181,7 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
-            guard localizer.language != oldValue.language else { return }
+            guard localizer != oldValue else { return }
             cachedTitleWidth = nil
             needsDisplay = true
         }
@@ -816,7 +816,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
-            guard localizer.language != oldValue.language else { return }
+            guard localizer != oldValue else { return }
             cachedColumnWidthsKey = nil
             cachedLegendItems = nil
             cachedTitleWidth = nil
@@ -880,12 +880,20 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
             return cachedColumnWidths
         }
         let rows = viewModel?.rows ?? []
-        let smallest: [CGFloat] = isWide ? [98, 122, 78] : [78, 76, 46]
-        let heads = ["tradeDetail.timeET", "tradeDetail.price", "tradeDetail.size"].map {
-            BookTabParts.width(ofLongest: [localizer.string($0)], font: BookTabParts.columnHeadFont)
+        let timeMin: CGFloat = localizer.clock.isNewYork ? (isWide ? 98 : 78) : (isWide ? 118 : 112)
+        let smallest: [CGFloat] = isWide ? [timeMin, 122, 78] : [timeMin, 76, 46]
+        let heads = [
+            localizer.timeColumnHeaderSpace,
+            localizer.string("tradeDetail.price"),
+            localizer.string("tradeDetail.size")
+        ].map {
+            BookTabParts.width(ofLongest: [$0], font: BookTabParts.columnHeadFont)
         }
+        let timeSamples = localizer.clock.isNewYork
+            ? rows.map(\.timeText)
+            : rows.map(\.timeText) + [localizer.widest12HourTimeSample(withSeconds: true, withWeekday: true)]
         let figures = [
-            BookTabParts.width(ofLongest: rows.map(\.timeText), font: BookTabParts.timeFont),
+            BookTabParts.width(ofLongest: timeSamples, font: BookTabParts.timeFont),
             BookTabParts.width(ofLongest: rows.map(\.priceWithGlyphText), font: BookTabParts.valueFont),
             BookTabParts.width(ofLongest: rows.map(\.sizeText), font: BookTabParts.valueFont)
         ]
@@ -1010,7 +1018,7 @@ public final class TimeAndSalesPaneView: KeelFlippedView, KeelThemeable {
         let widths = columnWidths
         let heads = columns(widths, y: top, height: BookTabParts.columnHeadHeight)
         let headFont = BookTabParts.columnHeadFont
-        place.draw(localizer.string("tradeDetail.timeET"), in: heads.time, font: headFont, color: theme.muted)
+        place.draw(localizer.timeColumnHeaderSpace, in: heads.time, font: headFont, color: theme.muted)
         place.draw(localizer.string("tradeDetail.price"), in: heads.price, font: headFont, color: theme.muted, atEnd: true)
         place.draw(localizer.string("tradeDetail.size"), in: heads.size, font: headFont, color: theme.muted, atEnd: true)
         place.draw(localizer.string("tradeDetail.venue"), in: heads.venue, font: headFont, color: theme.muted)

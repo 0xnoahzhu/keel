@@ -51,12 +51,15 @@ extension PeekOrderAndFillKinds {
                 + (isPast && range == .oneDay ? "today \(context.clock.formattedTime)" : context.timeOfLast(context.quote(forSymbol: symbol)))
         ))
         let shownDay = wall.calendarDate == context.clock.calendarDate ? "today" : wall.calendarDate.shortLabel
+        let markerTimeLabel = localizer.clock.isDefault
+            ? time
+            : localizer.formattedTime(of: trade.time, relativeTo: trade.tradeDate)
         let marker = PeekStageMarkerSpec(
             id: "mk-fill",
             moment: PeekStageMoment(timestamp: trade.time),
             price: markerPrice,
             tone: isEnd ? .plain : isSold ? .down : .up,
-            label: "\(verb) \(time)",
+            label: "\(verb) \(markerTimeLabel)",
             dayLabel: "\(verb) \(shownDay)"
         )
         let noPrices = words.noReplayReason(trade)
@@ -73,7 +76,8 @@ extension PeekOrderAndFillKinds {
             isPastTradeDate: range == .oneDay && isPast,
             statusText: noPrices ?? series.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: decimals
+            decimals: decimals,
+            clock: context.clock.shownClock
         )
 
         func realized(_ id: String) -> PeekFactRowViewModel {
@@ -179,6 +183,16 @@ extension PeekOrderAndFillKinds {
             ))
         }
 
+        let localTrade = localizer.clock.wallTime(of: trade.time)
+        let localNow = localizer.clock.wallTime(of: context.clock.timestamp)
+        let answerWordText: String
+        if localizer.clock.isDefault {
+            answerWordText = shownDay == "today" ? time : localizer.language == .english ? "\(shownDay) \(time)" : words.dayAndTime(trade.time)
+        } else if localTrade.date == localNow.date {
+            answerWordText = localizer.clock.time(minute: localTrade.minuteOfDay)
+        } else {
+            answerWordText = words.dayAndTime(trade.time)
+        }
         let profit = trade.realizedProfit.map { "Realized \(KeelFormat.money($0, signed: true)) \u{00B7} " } ?? ""
         return PeekKindPayload(
             kind: .fill,
@@ -191,7 +205,7 @@ extension PeekOrderAndFillKinds {
                 eyebrowMuted: option == nil ? context.instrument(symbol)?.name ?? "" : name,
                 answerValue: isEnd ? "\(verb) \(quantity)" : "\(verb) \(quantity) @ \(words.price(trade))",
                 answerTone: .plain,
-                answerWord: shownDay == "today" ? time : localizer.language == .english ? "\(shownDay) \(time)" : words.dayAndTime(trade.time),
+                answerWord: answerWordText,
                 pillText: nil,
                 sentence: "\(profit)commission \(commission)",
                 rightColumnMode: .quote,

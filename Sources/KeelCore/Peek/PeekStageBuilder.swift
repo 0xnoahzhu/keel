@@ -245,11 +245,14 @@ public struct PeekClockSnapshot: Sendable, Hashable {
     public let sessionStatusText: String
     public let formattedTime: String
     public let schedule: SessionSchedule
+    /// Active display clock carried into Peek stage charts (`A162`).
+    public let shownClock: ShownClock
 
     public init(
         replayMoment: ReplayMoment?,
         now: Date,
-        schedule: SessionSchedule = .usEquities
+        schedule: SessionSchedule = .usEquities,
+        shownClock: ShownClock = .default
     ) {
         let replayed = (replayMoment?.isLive == false) ? replayMoment : nil
         let moment = replayed?.timestamp ?? now
@@ -260,6 +263,7 @@ public struct PeekClockSnapshot: Sendable, Hashable {
         self.calendarDate = wall.calendarDate
         self.calendarMinuteET = wall.minuteOfDay
         self.schedule = schedule
+        self.shownClock = shownClock
         let resolvedSession = schedule.session(at: moment)
         self.session = resolvedSession
         self.sessionLabel = Self.displayLabel(for: resolvedSession)
@@ -583,6 +587,8 @@ public struct PeekStageViewModel: Sendable, Hashable, Codable {
     public internal(set) var cancelledSpanMarks: PeekCancelledSpanMarks?
     /// What stands in the frame when there is nothing to draw: the history is on its way, was refused, or does not exist.
     public internal(set) var statusText: String?
+    /// True when `xLabels` were already formatted in the user's `ShownClock` (`A162`) so `PeekWording` localizes dates only.
+    public var hasClockFormattedXLabels: Bool = false
 
     /// Verifies the `PANEL.md` W.4 / R11 minimum `36 pt` (`51 pt` after 3-line entries) top-to-top pitch across all rail entries.
     public var minimumObservedRailPitch: Double? {
@@ -1316,10 +1322,11 @@ public enum PeekStageBuilder: Sendable {
             printsNote = rawPrints.isEmpty ? context.localizer.string("peek.book.noTrades") : nil
         }
         let printRows: [PeekBookPrintRowViewModel] = Array(rawPrints.prefix(15).enumerated().flatMap { idx, pr in
-            let wall = EasternWallTime(date: pr.timestamp)
-            let baseHM = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
-            let secStr = String(format: "%02d", wall.second)
-            let timeWithSec = baseHM.replacingOccurrences(of: " ", with: ":\(secStr) ")
+            let timeWithSec = context.localizer.formattedTime(
+                of: pr.timestamp,
+                relativeTo: context.clock.tradeDate,
+                seconds: true
+            )
             let sideAt: String
             switch pr.side {
             case .buy: sideAt = "Ask"
@@ -1390,13 +1397,17 @@ public enum PeekStageBuilder: Sendable {
             if mentions {
                 anyMentionsSymbol = true
             }
-            let wall = EasternWallTime(date: h.timestamp)
-            let dayPrefix = context.clock.dayWord(wall.calendarDate) { $0.weekdayWord }
-            let timeStr = KeelFormat.timeOfDay(minute: wall.minuteOfDay)
+            let loc = context.localizer
+            let localWall = loc.clock.wallTime(of: h.timestamp)
+            let localNow = loc.clock.wallTime(of: context.clock.timestamp)
+            let dayPrefix = localWall.date == localNow.date
+                ? loc.string("portfolio.range.today")
+                : loc.shortWeekday(localWall.date.weekday)
+            let timeStr = loc.clock.time(minute: localWall.minuteOfDay)
             return PeekNewsItemViewModel(
                 id: h.id,
                 headline: cleanedHeadline,
-                tagText: mentions ? norm : Localizer.english.string("peek.news.marketTag"),
+                tagText: mentions ? norm : loc.string("peek.news.marketTag"),
                 mentionsSymbol: mentions,
                 metaText: "\(h.providerName) \u{00B7} \(dayPrefix) \(timeStr)"
             )
@@ -1437,7 +1448,8 @@ public enum PeekStageBuilder: Sendable {
         currentTradeDate: TradeDate,
         schedule: SessionSchedule = .usEquities,
         decimals: Int = 2,
-        geometry: PeekStageGeometry = PeekPanelMetrics.stageGeometry
+        geometry: PeekStageGeometry = PeekPanelMetrics.stageGeometry,
+        clock: ShownClock = .default
     ) -> PeekStageViewModel {
         // Without bars there is no scale: the frame stays and says why it is empty.
         let levels = bars.isEmpty ? [] : levels.filter(\.price.isFinite)
@@ -1460,21 +1472,23 @@ public enum PeekStageBuilder: Sendable {
             }
         }
 
+        var frameOptions = ChartFrameOptions(
+            showVolume: false,
+            padTop: 10.0,
+            padBottom: 8.0,
+            includePrices: allIncluded,
+            gapRight: frameMode == .candles ? 1.0 : 0.0,
+            minStep: frameMode == .candles ? 2.0 : 0.5,
+            decimals: decimals,
+            mode: frameMode,
+            interval: interval,
+            schedule: schedule
+        )
+        frameOptions.clock = clock
         let frame = ChartGeometry.frame(
             bars: bars,
             box: plot,
-            options: ChartFrameOptions(
-                showVolume: false,
-                padTop: 10.0,
-                padBottom: 8.0,
-                includePrices: allIncluded,
-                gapRight: frameMode == .candles ? 1.0 : 0.0,
-                minStep: frameMode == .candles ? 2.0 : 0.5,
-                decimals: decimals,
-                mode: frameMode,
-                interval: interval,
-                schedule: schedule
-            )
+            options: frameOptions
         )
 
         let halfStep = frame.step / 2.0
@@ -1710,7 +1724,7 @@ public enum PeekStageBuilder: Sendable {
         let isLine = !isCustomMode && frameMode == .line
         let isCandles = !isCustomMode && frameMode == .candles
 
-        return PeekStageViewModel(
+        var built = PeekStageViewModel(
             geometry: geometry,
             plotBox: plot,
             isLineSeries: isLine,
@@ -1741,6 +1755,8 @@ public enum PeekStageBuilder: Sendable {
             cancelledSpanMarks: cancelledMarks,
             statusText: bars.isEmpty ? statusText : nil
         )
+        built.hasClockFormattedXLabels = !clock.isDefault
+        return built
     }
 
     /// Builds a custom non-bar stage (`mode: 'none'`, `range: 'custom'`) for Kind 7 (`Option Contract Payoff`) and Kind 9 (`Trading Day Account P&L Curve`).
@@ -1754,6 +1770,7 @@ public enum PeekStageBuilder: Sendable {
         markers: [PeekStageMarkerSpec] = [],
         customPaths: [PeekStageCustomPath],
         statusText: String? = nil,
+        hasClockFormattedXLabels: Bool = false,
         geometry: PeekStageGeometry = PeekPanelMetrics.stageGeometry
     ) -> PeekStageViewModel {
         let levels = levels.filter(\.price.isFinite)
@@ -1800,7 +1817,7 @@ public enum PeekStageBuilder: Sendable {
             geometry: geometry
         )
 
-        return PeekStageViewModel(
+        var built = PeekStageViewModel(
             geometry: geometry,
             plotBox: plot,
             isLineSeries: false,
@@ -1831,6 +1848,8 @@ public enum PeekStageBuilder: Sendable {
             cancelledSpanMarks: nil,
             statusText: statusText
         )
+        built.hasClockFormattedXLabels = hasClockFormattedXLabels
+        return built
     }
 
     // MARK: - Internal De-Collision & Path Helpers

@@ -212,6 +212,10 @@ public struct TicketFieldState: Sendable, Hashable, Codable, Identifiable {
     public let quickPicks: [TicketOption]
     /// Why the field is read-only; nil when it can be edited.
     public let lockedReason: String?
+    /// Short unit/zone tag drawn beside the input (e.g. `"HKT"`, `"Sat HKT"`, `"ET"` on `Good after`, `A162`).
+    public var trailingLabel: String? = nil
+    /// Secondary muted reference line directly under the input (e.g. `"10:00 AM ET, Fri, Dec 4"` when not in New York time, `A162`).
+    public var referenceNote: String? = nil
 
     public init(
         id: OrderTicketField,
@@ -222,7 +226,9 @@ public struct TicketFieldState: Sendable, Hashable, Codable, Identifiable {
         error: String? = nil,
         units: [TicketOption] = [],
         quickPicks: [TicketOption] = [],
-        lockedReason: String? = nil
+        lockedReason: String? = nil,
+        trailingLabel: String? = nil,
+        referenceNote: String? = nil
     ) {
         self.id = id
         self.label = label
@@ -233,6 +239,8 @@ public struct TicketFieldState: Sendable, Hashable, Codable, Identifiable {
         self.units = units
         self.quickPicks = quickPicks
         self.lockedReason = lockedReason
+        self.trailingLabel = trailingLabel
+        self.referenceNote = referenceNote
     }
 }
 

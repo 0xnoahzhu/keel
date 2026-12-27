@@ -21,7 +21,7 @@ struct PeekNoticeWords: Sendable {
         body = engine.body(of: item)
         lead = item.lead.isEmpty ? "" : engine.lead(of: item)
         guidance = item.actionGuidance.isEmpty ? "" : engine.guidance(of: item)
-        facts = item.facts.map(engine.fact)
+        facts = item.facts.map(engine.at(item.timestamp).fact)
         let localizer = engine.localizer
         if let order = item.order {
             shortTitle = localizer.string("peek.notice.short.\(order.news.rawValue)")

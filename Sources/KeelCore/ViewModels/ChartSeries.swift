@@ -374,10 +374,17 @@ extension KeelStore {
         let day = BarStatistics.barTradeDate(of: last, schedule: schedule)
         guard last.interval.isIntraday, day == schedule.tradeDate(at: clock.now) else { return chartDayLabel(day) }
         let came = max(last.timestamp, key.flatMap(market.candlesCameAt) ?? clock.now)
-        let end = EasternWallTime(date: min(came, last.timestamp.addingTimeInterval(TimeInterval(last.interval.durationSeconds ?? 0))))
-        let time = localizer.format("ticket.when.time", end.timeLabel)
-        // A trade date begins on the evening before, that of a Monday on Friday.
-        return end.calendarDate == TradeDate(easternCalendarDateOf: clock.now) ? time : "\(chartDayLabel(end.calendarDate)), \(time)"
+        let endDate = min(came, last.timestamp.addingTimeInterval(TimeInterval(last.interval.durationSeconds ?? 0)))
+        if localizer.clock.isDefault {
+            let end = EasternWallTime(date: endDate)
+            let time = localizer.format("ticket.when.time", end.timeLabel)
+            // A trade date begins on the evening before, that of a Monday on Friday.
+            return end.calendarDate == TradeDate(easternCalendarDateOf: clock.now) ? time : "\(chartDayLabel(end.calendarDate)), \(time)"
+        }
+        let localEnd = localizer.clock.wallTime(of: endDate)
+        let localToday = localizer.clock.wallTime(of: clock.now).date
+        let time = localizer.formattedTimeWithZone(of: endDate)
+        return localEnd.date == localToday ? time : "\(chartDayLabel(localEnd.date)), \(time)"
     }
 
     /// `Fri, Dec 4` in the words of the language.

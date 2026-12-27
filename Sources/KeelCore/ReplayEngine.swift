@@ -659,6 +659,21 @@ public final class ReplayEngine {
         let safeW = max(44.0, trackWidth)
         let safeH = max(20.0, trackHeight)
 
+        let shownClock = localizer.clock
+        let isDefaultClock = shownClock.isDefault
+        func instant(atRelativeMinute rel: Int) -> Date {
+            let dayDelta = Int(floor(Double(rel) / 1_440.0))
+            let calDate = day.addingCalendarDays(dayDelta)
+            return calDate.easternDate(minuteOfDay: rel - dayDelta * 1_440)
+        }
+        func formatReplayTime(at date: Date, inWeekend: Bool) -> String {
+            let localWall = shownClock.wallTime(of: date)
+            let hm = shownClock.time(minute: localWall.minuteOfDay)
+            let showWeekday = inWeekend || (!shownClock.isNewYork && localWall.date != day)
+            let body = showWeekday ? "\(localizer.shortWeekday(localWall.date.weekday)) \(hm)" : hm
+            return shownClock.withZone(body, isChinese: localizer.isChinese)
+        }
+
         let bands: [ReplaySessionBand] = axis.dayInfo.sessions.map { ses in
             let fromRel = ses.startRelativeMinuteET
             let toRel = ses.endRelativeMinuteET
@@ -666,6 +681,16 @@ public final class ReplayEngine {
             let x1 = axis.xPosition(forRelativeMinute: toRel, trackWidth: safeW)
             let bandW = min(max(0.0, safeW - x0), max(1.0, x1 - x0))
             let name = phraseBook.sessionName(ses.session)
+            let tooltipRange: String
+            if isDefaultClock {
+                tooltipRange = phrases.line("\(ses.timeRangeText) ET")
+            } else {
+                tooltipRange = localizer.formattedTimeRange(
+                    from: instant(atRelativeMinute: fromRel),
+                    to: instant(atRelativeMinute: toRel),
+                    includeWeekdaysIfDifferent: ses.session == .weekend
+                )
+            }
             return ReplaySessionBand(
                 session: ses.session,
                 label: name,
@@ -675,7 +700,7 @@ public final class ReplayEngine {
                 x: x0,
                 width: bandW,
                 showInlineName: bandW > 64.0,
-                tooltip: "\(name) \u{00B7} \(phrases.line("\(ses.timeRangeText) ET"))"
+                tooltip: "\(name) \u{00B7} \(tooltipRange)"
             )
         }
 
@@ -702,12 +727,18 @@ public final class ReplayEngine {
         let pins: [ReplayTimelineEventPin] = activeEvents.enumerated().map { index, ev in
             let rel = relativeMinute(of: ev, on: day)
             let tx = rawPositions[index]
-            let hm = KeelFormat.timeOfDay(minute: ((rel % 1_440) + 1_440) % 1_440)
+            let tipTime: String
+            if isDefaultClock {
+                let hm = KeelFormat.timeOfDay(minute: ((rel % 1_440) + 1_440) % 1_440)
+                tipTime = "\(hm) ET"
+            } else {
+                tipTime = formatReplayTime(at: ev.timestamp, inWeekend: axis.isInWeekend(rel))
+            }
             return ReplayTimelineEventPin(
                 event: ev,
                 relativeMinuteET: rel,
                 trueX: tx,
-                tooltip: "\(hm) ET \u{00B7} \(ev.text)"
+                tooltip: "\(tipTime) \u{00B7} \(ev.text)"
             )
         }
 
@@ -723,6 +754,33 @@ public final class ReplayEngine {
         )
         let playheadX = axis.xPosition(forRelativeMinute: m.relativeMinuteET, trackWidth: safeW)
         let futureStart = isToday ? axis.xPosition(forRelativeMinute: liveNowRelativeMinuteET, trackWidth: safeW) : nil
+
+        let shownTimeLabel: String
+        if isDefaultClock {
+            shownTimeLabel = phrases.line(axis.isInWeekend(m.relativeMinuteET) ? "\(m.calendarDate.weekday.shortName) \(m.formattedTimeET)" : m.formattedTimeET)
+        } else {
+            shownTimeLabel = formatReplayTime(at: m.timestamp, inWeekend: axis.isInWeekend(m.relativeMinuteET))
+        }
+        // Always measure widest 12-hour strings for the chosen zone (with weekday whenever non-NY or weekend),
+        // so switching 12h <-> 24h never moves the track (`TIME.md` §6, `CHART-BAR.md` §5).
+        let longestLabels: [String]
+        if isDefaultClock {
+            longestLabels = (axis.weekendEndMinute == nil ? [""] : ["Fri ", "Sat ", "Sun "]).flatMap { dayPrefix in
+                ["12:00 AM ET", "12:00 PM ET"].map { phrases.line(dayPrefix + $0) }
+            }
+        } else {
+            let prefixes: [String]
+            if !shownClock.isNewYork {
+                prefixes = [TradeDate.Weekday.wednesday, .friday, .saturday, .sunday].map { "\(localizer.shortWeekday($0)) " }
+            } else if axis.weekendEndMinute != nil {
+                prefixes = [TradeDate.Weekday.friday, .saturday, .sunday].map { "\(localizer.shortWeekday($0)) " }
+            } else {
+                prefixes = [""]
+            }
+            longestLabels = prefixes.flatMap { dayPrefix in
+                ["12:00 AM", "12:00 PM"].map { shownClock.withZone(dayPrefix + $0, isChinese: localizer.isChinese) }
+            }
+        }
 
         let dayNames = WorkspaceDayNames(language: localizer.language)
         let momentBlock = ChartDayBlock.of(wallTime: EasternWallTime(date: m.timestamp), schedule: schedule)
@@ -750,7 +808,7 @@ public final class ReplayEngine {
             isZeroDayPnL: abs(knownDayPnL ?? 0) < 0.005,
             isDayPnLKnown: knownDayPnL != nil,
             eventsCountText: evText,
-            timeLabelET: phrases.line(axis.isInWeekend(m.relativeMinuteET) ? "\(m.calendarDate.weekday.shortName) \(m.formattedTimeET)" : m.formattedTimeET),
+            timeLabelET: shownTimeLabel,
             isPlaying: state.isPlaying,
             speed: state.speed,
             isCollapsed: state.isCollapsed,
@@ -765,9 +823,7 @@ public final class ReplayEngine {
             pnlCurvePoints: curvePoints,
             eventPins: pins,
             interruptions: interruptions(on: day, axis: axis),
-            longestTimeLabels: (axis.weekendEndMinute == nil ? [""] : ["Fri ", "Sat ", "Sun "]).flatMap { day in
-                ["12:00 AM ET", "12:00 PM ET"].map { phrases.line(day + $0) }
-            },
+            longestTimeLabels: longestLabels,
             longestDateLabels: longestDateLabels
         )
     }

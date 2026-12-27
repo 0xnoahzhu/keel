@@ -162,7 +162,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
         let uiState: WatchlistUIState
         let heldSymbols: [String]
         let containerWidth: Int
-        let language: SupportedLanguage
+        let localizer: Localizer
         let arrangement: WatchlistArrangement
     }
 
@@ -416,7 +416,7 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
             uiState: store.watchlistUIState,
             heldSymbols: store.livePositions.map(\.contract.symbol),
             containerWidth: containerWidthInt,
-            language: store.localizer.language,
+            localizer: store.localizer,
             arrangement: store.watchlistArrangement
         )
         guard cachedSnapshot == nil || key != lastAsyncStructureKey else { return }
@@ -794,8 +794,15 @@ public final class ListPaneView: NSView, KeelThemeable, KeelKeyStopping, KeelAcc
             stateLine.show(text, isWarning: true, tip: loc.string("watchlist.frozenTip"))
         } else if isShowingReplayLine {
             let moment = store.replayEngine.moment
-            let day = WorkspaceDayNames(language: loc.language).translated(moment.calendarDate.shortLabel)
-            let text = loc.format("watchlist.replayAsOf", day, KeelFormat.timeOfDay(minute: moment.calendarMinuteET))
+            let text: String
+            if loc.clock.isDefault {
+                let day = WorkspaceDayNames(language: loc.language).translated(moment.calendarDate.shortLabel)
+                text = loc.format("watchlist.replayAsOf", day, loc.clock.time(minute: moment.calendarMinuteET))
+            } else {
+                let localWall = loc.clock.wallTime(of: moment.timestamp)
+                let day = WorkspaceDayNames(language: loc.language).date(localWall.date)
+                text = loc.format("time.watchlist.replayAsOf", day, loc.formattedTimeWithZone(of: moment.timestamp))
+            }
             lastStateLineText = text
             stateLine.show(text, isWarning: false, tip: nil)
         } else {

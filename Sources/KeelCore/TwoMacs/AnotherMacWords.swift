@@ -127,8 +127,8 @@ struct AnotherMacWords {
                 remark: nil, problem: problem.map(self.problem), canImport: false, isWorking: isWorking
             )
         }
-        let news = incoming.news, wall = EasternWallTime(date: incoming.file.savedAt)
-        let saved = days.weekdayAndDate(wall.calendarDate) + localizer.string("ticket.sentence.separator") + localizer.format("ticket.when.time", KeelFormat.timeOfDay(minute: wall.minuteOfDay))
+        let news = incoming.news
+        let saved = localizer.formattedDateAndTime(of: incoming.file.savedAt, includeWeekday: true, includeZone: true)
         let leftOut = incoming.file.leftOut.values.reduce(0, +)
         let remarks = [
             news.isNothingNew ? localizer.string(news.staying.isEmpty ? "mac.import.none" : "mac.import.older") : nil,
@@ -349,6 +349,7 @@ private extension PersonSetting {
         switch self {
         case .theme, .candleStyle, .riseAndFall: "appearance"
         case .language: "language"
+        case .timeZone, .timeFormat: "time"
         case .showsMarketStrip, .showsMarketStripCharts, .marketStripSymbols: "strip"
         case .launchPage: "launch"
         case .tradingHours, .quantityMode, .timeInForce, .orderWording, .attachesBracket, .bracketStopDistance, .bracketTargetDistance, .bracketStopType:

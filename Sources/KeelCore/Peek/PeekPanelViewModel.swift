@@ -550,12 +550,13 @@ internal struct PeekBuildContext: Sendable {
             let chgTone = PeekSemanticTone.directional(chg, inverse: Contract.risesWithFear(norm))
             let column: PeekHeadQuoteColumnViewModel
 
+            let shownClockTime = localizer.formattedTime(of: clock.timestamp, relativeTo: clock.tradeDate)
             if resolvedMode == .quote {
                 let baText = clock.isLive
                     ? "\(KeelFormat.price(q.bid)) \u{00D7} \(KeelFormat.price(q.ask))"
                     : (localizer.language == .english
-                        ? "Replay \(clock.formattedTime)"
-                        : localizer.format("replay.replayingDate", clock.formattedTime))
+                        ? "Replay \(shownClockTime)"
+                        : localizer.format("replay.replayingDate", shownClockTime))
                 let sizesText = "\(KeelFormat.integer(q.bidSize)) \u{00D7} \(KeelFormat.integer(q.askSize))"
                 column = PeekHeadQuoteColumnViewModel(
                     symbol: norm,
@@ -569,7 +570,7 @@ internal struct PeekBuildContext: Sendable {
                     sideRows: [],
                     sessionLabel: localizedSessionLabel,
                     sessionTooltip: clock.sessionStatusText,
-                    timeText: clock.formattedTime
+                    timeText: shownClockTime
                 )
             } else {
                 let sideRows: [PeekSideKeyValue]
@@ -581,13 +582,12 @@ internal struct PeekBuildContext: Sendable {
                         )
                     ]
                 } else if !clock.isLive {
-                    let weekday = WorkspaceDayNames(language: localizer.language).translated(
-                        clock.tradeDate.weekday.shortName
-                    )
+                    let localDay = localizer.clock.wallTime(of: clock.timestamp).date
+                    let weekday = localizer.shortWeekday(localDay.weekday)
                     sideRows = [
                         PeekSideKeyValue(
                             label: localizer.string("peek.word.replayed"),
-                            value: "\(weekday) \(clock.formattedTime)"
+                            value: "\(weekday) \(localizer.formattedTime(of: clock.timestamp))"
                         )
                     ]
                 } else {
@@ -614,7 +614,7 @@ internal struct PeekBuildContext: Sendable {
                     sideRows: sideRows,
                     sessionLabel: localizedSessionLabel,
                     sessionTooltip: clock.sessionStatusText,
-                    timeText: clock.formattedTime
+                    timeText: shownClockTime
                 )
             }
             quoteColumn = markingFrozen(column, quote: q, of: norm)
@@ -892,7 +892,7 @@ internal struct PeekBuildContext: Sendable {
 
     func localizedPayload(_ payload: PeekKindPayload) -> PeekKindPayload {
         let complete = payload.withoutHalfEmptyTexts()
-        guard localizer.language != .english, !complete.isWorded else { return complete }
+        guard localizer.language != .english || !localizer.clock.isDefault, !complete.isWorded else { return complete }
         return wording.payload(complete)
     }
 
@@ -1608,7 +1608,8 @@ extension KeelStore {
 
         let peekClock = PeekClockSnapshot(
             replayMoment: moment.isLive ? nil : moment,
-            now: clock.now
+            now: clock.now,
+            shownClock: localizer.clock
         )
 
         let posRows = currentPortfolioPositionRows()
@@ -1864,7 +1865,9 @@ extension KeelStore {
         let m = replayEngine.moment
         let wall = EasternWallTime(date: m.timestamp)
         let isToday = m.tradeDate == SessionSchedule.usEquities.tradeDate(at: clock.now)
-        let whenText = "\(wall.calendarDate.label), \(KeelFormat.timeOfDay(minute: m.calendarMinuteET)) ET"
+        let whenText = (localizer.clock.isDefault && localizer.language == .english)
+            ? "\(wall.calendarDate.label), \(localizer.clock.time(minute: m.calendarMinuteET)) ET"
+            : localizer.formattedDateAndTime(of: m.timestamp, includeWeekday: true, includeZone: true)
         let titleText = localizer.format("peek.replayMoment.title", whenText)
 
         let matchingEvents = replayEngine.timelineEvents()
@@ -1889,9 +1892,12 @@ extension KeelStore {
                 selTarget = nil
             }
             let eventWall = EasternWallTime(date: ev.timestamp)
+            let timeText = localizer.clock.isDefault
+                ? localizer.clock.time(minute: eventWall.minuteOfDay)
+                : localizer.formattedTime(of: ev.timestamp, relativeTo: m.tradeDate)
             return PeekReplayMomentRowViewModel(
                 id: "insp-m-\(idx)-\(ev.id)",
-                timeText: KeelFormat.timeOfDay(minute: eventWall.minuteOfDay),
+                timeText: timeText,
                 text: ev.text,
                 kind: PeekReplayEventKind(rawValue: ev.kind.rawValue) ?? .connection,
                 referenceId: ev.referenceId,

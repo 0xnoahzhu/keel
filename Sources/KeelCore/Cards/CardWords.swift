@@ -107,11 +107,9 @@ struct CardWords {
     }
 
     private func clock(_ moment: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: isChinese ? "zh_Hans" : "en_US")
-        formatter.timeZone = TradeDate.easternTimeZone
-        formatter.dateFormat = t("format.clock")
-        return localizer.format("cards.eastern", formatter.string(from: moment))
+        // Result cards stay in New York time regardless of Time zone; only 12h/24h follows Time format (`TIME.md` §2, A161).
+        let nyClock = ShownClock(zone: .newYork, format: localizer.clock.format)
+        return localizer.format("cards.eastern", nyClock.time(of: moment))
     }
 
     // MARK: The Card

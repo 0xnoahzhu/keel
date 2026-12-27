@@ -14,19 +14,26 @@ public struct TradingPhrases: Sendable, Hashable {
     public let localizer: Localizer
     /// The calendar day the user reads this on: dates of another year show their year.
     public let today: TradeDate
+    /// Exact reference instant when known, used to resolve relative words (`tomorrow`, `Ends at`) and DST offsets (`TIME.md`, A161).
+    public let referenceInstant: Date?
 
     public init(localizer: Localizer = .english, today: TradeDate) {
         self.localizer = localizer
         self.today = today
+        self.referenceInstant = nil
     }
 
     public init(localizer: Localizer = .english, now: Date) {
-        self.init(localizer: localizer, today: EasternWallTime(date: now).calendarDate)
+        self.localizer = localizer
+        self.today = EasternWallTime(date: now).calendarDate
+        self.referenceInstant = now
     }
 
-    private var isEnglish: Bool { localizer.language == .english }
+    var isEnglish: Bool { localizer.language == .english }
+    var needsConversion: Bool { !isEnglish || !localizer.clock.isDefault }
+    var effectiveNow: Date { referenceInstant ?? today.easternDate(hour: 12, minute: 0) }
 
-    private func t(_ key: String, _ arguments: String...) -> String {
+    func t(_ key: String, _ arguments: String...) -> String {
         localizer.format(key, arguments: arguments)
     }
 
@@ -168,14 +175,14 @@ public struct TradingPhrases: Sendable, Hashable {
         return text
     }
 
-    private func weekdayName(_ english: String) -> String {
+    func weekdayName(_ english: String) -> String {
         guard !isEnglish, let offset = (0..<7).first(where: { today.addingCalendarDays($0).weekday.fullName == english }) else {
             return english
         }
         return formatted(today.addingCalendarDays(offset), "EEEE")
     }
 
-    private func shortWeekdayName(_ english: String) -> String {
+    func shortWeekdayName(_ english: String) -> String {
         guard let offset = (0..<7).first(where: { today.addingCalendarDays($0).weekday.shortName == english }) else {
             return english
         }
@@ -290,19 +297,53 @@ public struct TradingPhrases: Sendable, Hashable {
     /// The trade-date bar with session names and tooltips in the user's language.
     public func coverageBar(_ bar: CoverageBar) -> TicketCoverageBar {
         let names = PhraseBook(localizer: localizer)
+        if localizer.clock.isDefault {
+            return TicketCoverageBar(
+                segments: bar.segments.map { segment in
+                    TicketCoverageBar.Segment(
+                        kind: segment.kind,
+                        title: names.sessionName(segment.kind),
+                        shortTitle: names.shortSessionName(segment.kind),
+                        from: segment.from,
+                        to: segment.to,
+                        isCovered: segment.isCovered,
+                        help: t(segment.isCovered || segment.kind == .closed ? "ticket.hours.segment" : "ticket.hours.segmentLeftOut", names.sessionName(segment.kind), names.sessionEdge(segment.startLabel), names.sessionEdge(segment.endLabel))
+                    )
+                },
+                ticks: bar.ticks.map { $0.naming { shortWeekdayName($0.shortName) } },
+                nowPosition: bar.nowPosition,
+                nowLabel: t("ticket.hours.now")
+            )
+        }
+        let clock = localizer.clock
         return TicketCoverageBar(
             segments: bar.segments.map { segment in
-                TicketCoverageBar.Segment(
+                let startInstant = segment.startInstant ?? segmentInstant(bar.tradeDate, minute: segment.startMinute, label: segment.startLabel)
+                let endInstant = segment.endInstant ?? segmentInstant(bar.tradeDate, minute: segment.endMinute, label: segment.endLabel)
+                let spanText = localizer.formattedTimeRange(
+                    from: startInstant,
+                    to: endInstant,
+                    includeWeekdaysIfDifferent: segment.kind == .weekend
+                )
+                return TicketCoverageBar.Segment(
                     kind: segment.kind,
                     title: names.sessionName(segment.kind),
                     shortTitle: names.shortSessionName(segment.kind),
                     from: segment.from,
                     to: segment.to,
                     isCovered: segment.isCovered,
-                    help: t(segment.isCovered || segment.kind == .closed ? "ticket.hours.segment" : "ticket.hours.segmentLeftOut", names.sessionName(segment.kind), names.sessionEdge(segment.startLabel), names.sessionEdge(segment.endLabel))
+                    help: t(
+                        segment.isCovered || segment.kind == .closed ? "time.ticket.hours.segment" : "time.ticket.hours.segmentLeftOut",
+                        names.sessionName(segment.kind),
+                        spanText
+                    )
                 )
             },
-            ticks: bar.ticks.map { $0.naming { shortWeekdayName($0.shortName) } },
+            ticks: bar.ticks.map { tick in
+                let instant = tick.instant ?? segmentInstant(bar.tradeDate, minute: tick.minuteOfDay, label: tick.label)
+                let label = clock.tick(of: instant, showWeekday: tick.weekday != nil, weekday: localizer.shortWeekday)
+                return tick.withLabel(label)
+            },
             nowPosition: bar.nowPosition,
             nowLabel: t("ticket.hours.now")
         )
@@ -503,10 +544,14 @@ public struct TradingPhrases: Sendable, Hashable {
         }
         var parts = [head, what(draft, quote: quote, rule: rule)]
         if let auction = draft.menuEntryId.flatMap({ OrderDescriber.auctionTiming(for: $0, now: now, schedule: schedule) }) {
-            switch (auction.kind, auction.isToday) {
-            case (.opening, _): parts.append(t("ticket.sentence.openingAuction", auction.timeLabel, day(auction.tradeDate)))
-            case (.closing, true): parts.append(t("ticket.sentence.closingAuctionToday", auction.timeLabel))
-            case (.closing, false): parts.append(t("ticket.sentence.closingAuction", auction.timeLabel, day(auction.tradeDate)))
+            if localizer.clock.isDefault {
+                switch (auction.kind, auction.isToday) {
+                case (.opening, _): parts.append(t("ticket.sentence.openingAuction", auction.timeLabel, day(auction.tradeDate)))
+                case (.closing, true): parts.append(t("ticket.sentence.closingAuctionToday", auction.timeLabel))
+                case (.closing, false): parts.append(t("ticket.sentence.closingAuction", auction.timeLabel, day(auction.tradeDate)))
+                }
+            } else {
+                parts.append(convertedAuctionClause(auction, now: now))
             }
         } else {
             parts += [timeInForce(draft), hours]
@@ -523,7 +568,13 @@ public struct TradingPhrases: Sendable, Hashable {
     /// What was set beside price and time: the start, the shown part, IBKR's algorithm, the conditions.
     private func extras(of draft: OrderDraft) -> [String] {
         var parts: [String] = []
-        if let time = draft.goodAfterTime, !time.isEmpty { parts.append(t("ticket.sentence.goodAfter", timeWithDay(time))) }
+        if let time = draft.goodAfterTime, !time.isEmpty {
+            if localizer.clock.isDefault {
+                parts.append(t("ticket.sentence.goodAfter", timeWithDay(time)))
+            } else {
+                parts.append(t("time.ticket.sentence.goodAfter", convertedGoodAfter(time)))
+            }
+        }
         if let shown = draft.displaySize, shown > 0 { parts.append(t("ticket.sentence.showsOnly", KeelFormat.integer(shown))) }
         if let move = draft.adjustableStop?.complete {
             let key = Self.adjustmentKey(draft.menuEntryId, "ticket.sentence.stopMoves")
@@ -611,7 +662,12 @@ public struct TradingPhrases: Sendable, Hashable {
     func timeInForceText(of order: Order, schedule: SessionSchedule) -> String {
         guard order.tif == .gtd, let raw = order.goodTillDate, let day = parsedDay(raw) else { return text(order.tif.label) }
         let end = order.fillingHours.closingMinute(on: day, schedule: schedule)
-        return t("ticket.tif.goodTill", shortDay(day), KeelFormat.timeOfDay(minute: end))
+        if localizer.clock.isDefault {
+            return t("ticket.tif.goodTill", shortDay(day), KeelFormat.timeOfDay(minute: end))
+        }
+        let endInstant = day.easternDate(minuteOfDay: end)
+        let localWall = localizer.clock.wallTime(of: endInstant)
+        return t("time.ticket.tif.goodTill", shortDay(localWall.date), localizer.formattedTimeWithZone(of: endInstant))
     }
 
     /// The order as traders write it: `"Buy 100 NVDA LMT 184.30 DAY"`. The type, the time in force and the hours stand in IBKR's own
@@ -658,7 +714,10 @@ public struct TradingPhrases: Sendable, Hashable {
             case .always, .earlyVenueOnly: codes.append(draft.tradingHours.badgeMark)
             }
         }
-        if let time = draft.goodAfterTime, !time.isEmpty { codes += ["GAT", time] }
+        if let time = draft.goodAfterTime, !time.isEmpty {
+            let shown = localizer.clock.isDefault ? time : convertedGoodAfter(time)
+            codes += ["GAT", shown]
+        }
         if let shown = draft.displaySize, shown > 0 { codes += ["DISPLAY", KeelFormat.integer(shown)] }
         if let move = draft.adjustableStop?.complete { codes += ["ADJ STP", number(move.stop), "AT", number(move.trigger)] }
         if let algorithm = draft.algoStrategy, !algorithm.isEmpty {
@@ -692,8 +751,20 @@ public struct TradingPhrases: Sendable, Hashable {
         case .margin: return "MARGIN CUSHION \(sign) \(condition.valueLabel)"
         case .time:
             let time = condition.watchedTime
-            return (["TIME", sign, time.map { KeelFormat.timeOfDay(minute: $0.minute) } ?? KeelFormat.emDash] + [time?.day.map(shortDay)].compactMap(\.self))
-                .joined(separator: " ")
+            if localizer.clock.isDefault {
+                return (["TIME", sign, time.map { KeelFormat.timeOfDay(minute: $0.minute) } ?? KeelFormat.emDash] + [time?.day.map(shortDay)].compactMap(\.self))
+                    .joined(separator: " ")
+            }
+            guard let time else { return "TIME \(sign) \(KeelFormat.emDash)" }
+            let instant = (time.day ?? today).easternDate(minuteOfDay: time.minute)
+            let local = localizer.clock.wallTime(of: instant)
+            let localNowDate = localizer.clock.wallTime(of: effectiveNow).date
+            let shownTime = localizer.clock.time(minute: local.minuteOfDay)
+            if time.day != nil {
+                return ["TIME", sign, shownTime, shortDay(local.date)].joined(separator: " ")
+            }
+            let dayPart = local.date != localNowDate ? localizer.shortWeekday(local.date.weekday) : nil
+            return (["TIME", sign] + [dayPart, shownTime].compactMap(\.self)).joined(separator: " ")
         }
     }
 
@@ -723,9 +794,18 @@ public struct TradingPhrases: Sendable, Hashable {
         let isAbove = condition.operator == .above
         let name = condition.symbol ?? t("ticket.condition.anotherSymbol")
         if condition.kind == .time {
-            let time = condition.watchedTime.map { time in
-                let clock = KeelFormat.timeOfDay(minute: time.minute)
-                return time.day.map { t("ticket.condition.timeOnDay", clock, shortDay($0)) } ?? t("ticket.condition.timeOfDay", clock)
+            let time = condition.watchedTime.map { time -> String in
+                if localizer.clock.isDefault {
+                    let clock = KeelFormat.timeOfDay(minute: time.minute)
+                    return time.day.map { t("ticket.condition.timeOnDay", clock, shortDay($0)) } ?? t("ticket.condition.timeOfDay", clock)
+                }
+                let instant = (time.day ?? today).easternDate(minuteOfDay: time.minute)
+                let local = localizer.clock.wallTime(of: instant)
+                if time.day != nil {
+                    return t("time.ticket.condition.timeOnDay", localizer.formattedTimeWithZone(of: instant), shortDay(local.date))
+                }
+                let localNowDate = localizer.clock.wallTime(of: effectiveNow).date
+                return localizer.formattedTimeWithZone(of: instant, relativeTo: localNowDate)
             }
             return t(isAbove ? "ticket.condition.timeAfter" : "ticket.condition.timeBefore", time ?? KeelFormat.emDash)
         }
@@ -739,6 +819,9 @@ public struct TradingPhrases: Sendable, Hashable {
     func hoursClause(
         _ choice: TradingHoursChoice, tif: TimeInForce, schedule: SessionSchedule, now: Date, waits: Bool = true
     ) -> String {
+        if !localizer.clock.isDefault {
+            return convertedHoursClause(choice, tif: tif, schedule: schedule, now: now, waits: waits)
+        }
         let clause = waits
             ? HoursSentences.reviewHoursClause(choice: choice, tif: tif, workingFrom: now, schedule: schedule)
             : HoursSentences.reviewHoursClause(choice: choice, tif: tif, tradeDate: schedule.tradeDate(at: now), schedule: schedule)
@@ -857,22 +940,68 @@ public struct TradingPhrases: Sendable, Hashable {
 
     // MARK: - The Domain's Explanations
 
-    /// An explanation of the domain in the user's language. Sentence by sentence: what has no key stays as it is.
-    public func text(_ english: String) -> String {
-        guard !isEnglish, !english.isEmpty else { return english }
-        let cacheKey = "\(localizer.language.rawValue)|\(today.yyyymmdd)|\(english)"
-        if let cached = Self.textCache.withLock({ $0[cacheKey] }) { return cached }
-        let translated = translatedText(english)
-        Self.textCache.withLock { cache in
-            if cache.count >= Self.textCacheLimit { cache.removeAll(keepingCapacity: true) }
-            cache[cacheKey] = translated
+    /// Fast zero-allocation filter: in English with a non-default clock, any string containing none of these clock/relative markers
+    /// cannot contain a time to convert, avoiding cache-key allocation and template scanning on live quote/distance strings.
+    private static func mayNeedClockConversion(_ english: String) -> Bool {
+        let utf8 = english.utf8
+        if utf8.contains(UInt8(ascii: ":")) { return true }
+        var prev: UInt8 = 0
+        for byte in utf8 {
+            if byte == UInt8(ascii: "M"), prev == UInt8(ascii: "A") || prev == UInt8(ascii: "P") { return true }
+            if byte == UInt8(ascii: "T"), prev == UInt8(ascii: "E") { return true }
+            prev = byte
         }
-        return translated
+        return english.contains("today") || english.contains("Today") || english.contains("tomorrow") || english.contains("evening")
     }
 
-    /// The panels ask for the same explanations at every change of a price; each is looked up once.
-    private static let textCache = Mutex<[String: String]>([:])
-    private static let textCacheLimit = 4_000
+    private struct PhraseCacheKey: Hashable, Sendable {
+        let language: SupportedLanguage
+        let clockId: UInt64
+        let todayDay: TradeDate
+        let localTodayDay: Int
+        let kind: UInt8
+        let source: String
+    }
+
+    /// Phrases whose resolved date depends on the exact minute of `effectiveNow` (`TypedTime.moment`) skip the day-level cache.
+    private static func isMinuteSensitive(_ english: String) -> Bool {
+        english.contains("Good after") || english.contains("good after")
+            || english.contains("ends before") || english.contains("Waits until")
+            || english.contains("starts at")
+    }
+
+    private func cachedLookup(kind: UInt8, _ english: String, compute: () -> String) -> String {
+        if referenceInstant != nil, !localizer.clock.isDefault, Self.isMinuteSensitive(english) {
+            return compute()
+        }
+        let localDay = localizer.clock.isDefault ? 0 : localizer.clock.localEpochDay(of: effectiveNow)
+        let key = PhraseCacheKey(
+            language: localizer.language,
+            clockId: localizer.clock.identity,
+            todayDay: today,
+            localTodayDay: localDay,
+            kind: kind,
+            source: english
+        )
+        if let cached = Self.phraseCache.withLock({ $0[key] }) { return cached }
+        let result = compute()
+        Self.phraseCache.withLock { cache in
+            if cache.count >= Self.phraseCacheLimit { cache.removeAll(keepingCapacity: true) }
+            cache[key] = result
+        }
+        return result
+    }
+
+    /// An explanation of the domain in the user's language. Sentence by sentence: what has no key stays as it is.
+    public func text(_ english: String) -> String {
+        guard needsConversion, !english.isEmpty else { return english }
+        if isEnglish, !Self.mayNeedClockConversion(english) { return english }
+        return cachedLookup(kind: 0, english) { translatedText(english) }
+    }
+
+    /// The panels ask for the same explanations at every change of a price; each is looked up once without allocating a string key.
+    private static let phraseCache = Mutex<[PhraseCacheKey: String]>([:])
+    private static let phraseCacheLimit = 6_000
 
     private func translatedText(_ english: String) -> String {
         // A sentence that is bound against line breaks has spaces of another kind; the catalog has plain ones.
@@ -901,28 +1030,38 @@ public struct TradingPhrases: Sendable, Hashable {
     /// Why an order was refused or ended. A sentence of Keel's own is known as a whole; anything else is IBKR's and stays letter for letter:
     /// no text with gaps is tried on it.
     public func reason(_ english: String) -> String {
-        guard !isEnglish else { return english }
-        if let key = Self.book.exact[english] { return localizer.string(key) }
-        guard english.hasSuffix("."), let key = Self.book.exact[String(english.dropLast())] else { return english }
-        return t("notifications.order.sentence", localizer.string(key))
+        guard needsConversion, !english.isEmpty else { return english }
+        if isEnglish, !Self.mayNeedClockConversion(english) { return english }
+        return cachedLookup(kind: 3, english) {
+            if let key = Self.book.exact[english] {
+                if !localizer.clock.isDefault, let custom = convertedExact(key: key) { return custom }
+                return localizer.string(key)
+            }
+            guard english.hasSuffix("."), let key = Self.book.exact[String(english.dropLast())] else { return english }
+            let body = (!localizer.clock.isDefault ? convertedExact(key: key) : nil) ?? localizer.string(key)
+            return t("notifications.order.sentence", body)
+        }
     }
 
     /// A line that joins short parts with middle dots, each part explained on its own: `"9:35 AM · Rejected"`.
     public func line(_ english: String) -> String {
-        guard !isEnglish, english.contains(where: \.isLetter) else { return english }
-        let separator = " \u{00B7} "
-        let parts = english.components(separatedBy: separator)
-        let shown = parts.map { part in
-            // The sentence of an order is a list of clauses and ends with its hours; the full stop belongs to none of them.
-            // "Waits for the closing auction (4:00 PM ET)." is a sentence of its own.
-            let isOrder = part.hasSuffix(" ET).") && !part.hasPrefix("Waits for ")
-            let clauses = isOrder ? String(part.dropLast()) : part
-            let explained = text(clauses)
-            let shown = explained == clauses ? term(clauses) : explained
-            guard isOrder else { return shown }
-            return shown == clauses ? part : shown + (localizer.language == .simplifiedChinese ? "\u{3002}" : ".")
+        guard needsConversion, english.contains(where: \.isLetter) else { return english }
+        if isEnglish, !Self.mayNeedClockConversion(english) { return english }
+        return cachedLookup(kind: 1, english) {
+            let separator = " \u{00B7} "
+            let parts = english.components(separatedBy: separator)
+            let shown = parts.map { part in
+                // The sentence of an order is a list of clauses and ends with its hours; the full stop belongs to none of them.
+                // "Waits for the closing auction (4:00 PM ET)." is a sentence of its own.
+                let isOrder = part.hasSuffix(" ET).") && !part.hasPrefix("Waits for ")
+                let clauses = isOrder ? String(part.dropLast()) : part
+                let explained = text(clauses)
+                let shown = explained == clauses ? term(clauses) : explained
+                guard isOrder else { return shown }
+                return shown == clauses ? part : shown + (localizer.language == .simplifiedChinese ? "\u{3002}" : ".")
+            }
+            return parts.count > 1 && shown == parts ? text(english) : shown.joined(separator: separator)
         }
-        return parts.count > 1 && shown == parts ? text(english) : shown.joined(separator: separator)
     }
 
     /// Writes the day and right of every contract in `text` in the user's language: `"TSLA Dec 18 340 P"`, `"NVDA Jan 15 192.5 Call"`.
@@ -935,7 +1074,9 @@ public struct TradingPhrases: Sendable, Hashable {
 
     /// A single word or name of the domain, such as a market holiday.
     public func term(_ english: String) -> String {
-        isEnglish ? english : word(english, depth: 0)
+        guard needsConversion, !english.isEmpty else { return english }
+        if isEnglish, !Self.mayNeedClockConversion(english) { return english }
+        return cachedLookup(kind: 2, english) { word(english, depth: 0) }
     }
 
     /// The sentences of `english` that no key covers. Tests use it to keep the catalog complete.
@@ -946,7 +1087,10 @@ public struct TradingPhrases: Sendable, Hashable {
     }
 
     private func translation(of english: String, depth: Int = 0) -> String? {
-        if let key = Self.book.exact[english] { return localizer.string(key) }
+        if let key = Self.book.exact[english] {
+            if !localizer.clock.isDefault, let custom = convertedExact(key: key) { return custom }
+            return localizer.string(key)
+        }
         guard depth < 5 else { return nil }
         for template in Self.book.templates {
             guard let captures = template.captures(in: english) else { continue }
@@ -954,12 +1098,15 @@ public struct TradingPhrases: Sendable, Hashable {
             if captures.count == 2, Self.book.exact["\(captures[0]) to \(captures[1])"] != nil { continue }
             // Inside a value a list is read item by item: `"Dec 3, trading day"` is no number of days.
             if depth > 0, template.pieces[0].isEmpty, captures[0].contains(", ") { continue }
+            if !localizer.clock.isDefault, let custom = convertedTemplate(key: template.key, captures: captures, depth: depth) {
+                return custom
+            }
             let quoted = Self.gapsOfIBKR[template.key]
             let values = captures.enumerated().map { place, value in
                 place == quoted ? reason(String(value)) : word(String(value), depth: depth + 1)
             }
             // A short template around words nobody translated is an accident: IB's own sentences stay as IB wrote them.
-            if template.literalLength < 12, zip(captures, values).contains(where: { $0 == $1 && Self.isProse($0) }) { continue }
+            if !isEnglish, template.literalLength < 12, zip(captures, values).contains(where: { $0 == $1 && Self.isProse($0) }) { continue }
             // `Sell stop 172.00` names an order, `Sell NVDA` a stock: in Chinese the first is one word, without a space.
             let isOrderType = values.first?.first.map { $0.isLetter && !$0.isASCII } == true
             if isOrderType, template.pieces == ["Buy ", ""] { return t("ticket.title.buyType", values[0]) }
@@ -970,8 +1117,9 @@ public struct TradingPhrases: Sendable, Hashable {
     }
 
     /// A value inside an explanation: a figure stays, a word, a day, a time or an order type is written anew.
-    private func word(_ english: String, depth: Int) -> String {
-        guard english.contains(where: \.isLowercase) || english.contains("ET") else { return english }
+    func word(_ english: String, depth: Int) -> String {
+        guard english.contains(where: \.isLowercase) || english.contains("ET")
+            || (!localizer.clock.isDefault && (english.contains("AM") || english.contains("PM"))) else { return english }
         if english.wholeMatch(of: #/\u{201C}[^\u{201D}]*\u{201D}/#) != nil { return english }
         if let key = Self.book.terms[english] { return localizer.string(key) }
         if let type = Self.book.types[english] { return typeLabel(type) }
@@ -979,6 +1127,7 @@ public struct TradingPhrases: Sendable, Hashable {
         if let range = WorkspaceDayNames(language: localizer.language).translatedChartRange(english) { return range }
         if parsedDay(english) != nil { return dayText(english) }
         if english.wholeMatch(of: #/[A-Z][a-z]+day/#) != nil { return weekdayName(english) }
+        if !localizer.clock.isDefault, let converted = convertedClockWord(english) { return converted }
         let named = edge(english)
         if named != english { return named }
         if let match = english.wholeMatch(of: #/([A-Z][a-z]{2} \d{1,2}:\d{2} [AP]M) to ([A-Z][a-z]{2} \d{1,2}:\d{2} [AP]M)/#) {
@@ -1016,9 +1165,17 @@ public struct TradingPhrases: Sendable, Hashable {
     }
 
     /// `"3:45\u{2013}4:00 PM ET"` (the span of a candle), `"at 9:30 AM ET tomorrow"`, `"Monday 9:30 AM ET"`, `"Mon 4:00 AM ET"`, `"Dec 18 9:31 AM ET"`, `"1:40:00 PM ET"`.
-    private func clock(_ english: String) -> String? {
+    func clock(_ english: String) -> String? {
         guard let match = english.wholeMatch(of: #/(at )?([A-Z][a-z]+day |[A-Z][a-z]{2} (?:\d{1,2} )?)?((?:\d{1,2}:\d{2}(?: [AP]M)?\u{2013})?\d{1,2}:\d{2}(?::\d{2})? [AP]M) ET( tomorrow)?/#) else {
             return nil
+        }
+        if !localizer.clock.isDefault {
+            return convertedClockExpression(
+                hasAt: match.1 != nil,
+                dayPrefix: match.2.map { String($0).trimmingCharacters(in: .whitespaces) },
+                timeToken: String(match.3),
+                isTomorrow: match.4 != nil
+            )
         }
         let time = String(match.3)
         let moment: String

@@ -111,6 +111,8 @@ public enum PalettePlaceIndex {
     public static let extraWordKeysForRows: [String: String] = [
         "theme": "palette.extra.theme",
         "language": "palette.extra.language",
+        "timeZone": "palette.extra.timeZone",
+        "timeFormat": "palette.extra.timeFormat",
         "candles": "palette.extra.candles",
         "riseFall": "palette.extra.riseFall",
         "strip.symbols": "palette.extra.strip.symbols",

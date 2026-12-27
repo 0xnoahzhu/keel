@@ -23,8 +23,11 @@ public struct HistoryWords: Sendable {
     }
 
     func dayAndTime(_ date: Date) -> String {
-        let wall = EasternWallTime(date: date)
-        return localizer.slotted("history.dayAndTime", ["day": days.date(wall.calendarDate), "time": KeelFormat.timeOfDay(minute: wall.minuteOfDay)])
+        let wall = localizer.clock.wallTime(of: date)
+        return localizer.slotted("history.dayAndTime", [
+            "day": days.date(wall.date),
+            "time": localizer.clock.time(minute: wall.minuteOfDay)
+        ])
     }
 
     /// `"NVDA"`, `"NVDA Nov 20 200 C"`; with the year when the option ran into another one.
@@ -65,15 +68,26 @@ public struct HistoryWords: Sendable {
     /// `today`: the day in New York of the moment that is.
     func row(_ trade: RecordedTrade, stock: String, on day: TradeDate, today: TradeDate) -> HistoryViewModel.Row {
         let isEnd = trade.optionEnd != nil, none = KeelFormat.emDash
-        let whole = dayAndTime(trade.time), time = KeelFormat.timeOfDay(minute: EasternWallTime(date: trade.time).minuteOfDay)
-        let date = day == today
+        let wall = localizer.clock.wallTime(of: trade.time)
+        let whole = dayAndTime(trade.time)
+        let time = localizer.clock.time(minute: wall.minuteOfDay)
+        let shownDay = wall.date
+        let date = shownDay == today
             ? localizer.slotted("history.dayAndTime", ["day": localizer.string("history.today"), "time": time])
-            : day.year == today.year ? whole : period(day...day)
+            : shownDay.year == today.year ? whole : period(shownDay...shownDay)
+        let wholeTime: String?
+        if shownDay.year == today.year {
+            wholeTime = nil
+        } else if localizer.clock.isDefault {
+            wholeTime = localizer.format("portfolio.dayAndTimeET", period(shownDay...shownDay), time)
+        } else {
+            wholeTime = localizer.formattedDateAndTime(of: trade.time, includeWeekday: false, includeZone: true, relativeToYear: today.year)
+        }
         return HistoryViewModel.Row(
             id: trade.id,
             stock: stock,
             time: date,
-            wholeTime: day.year == today.year ? nil : localizer.format("portfolio.dayAndTimeET", period(day...day), time),
+            wholeTime: wholeTime,
             instrument: instrument(trade),
             shortInstrument: instrument(trade, namesYear: false),
             side: side(trade),
@@ -106,12 +120,21 @@ public struct HistoryWords: Sendable {
     }
 
     func statement(_ statement: ImportedStatement) -> HistoryViewModel.Statement {
-        HistoryViewModel.Statement(
+        let helpEntries: [(String, Date)] = [
+            statement.generatedAt.map { (localizer.clock.isDefault ? "history.made" : "time.history.made", $0) },
+            (localizer.clock.isDefault ? "history.imported" : "time.history.imported", statement.importedAt)
+        ].compactMap(\.self)
+        let help = helpEntries.map { key, date in
+            let stamp = localizer.clock.isDefault
+                ? dayAndTime(date)
+                : localizer.formattedDateAndTime(of: date, includeWeekday: false, includeZone: true)
+            return localizer.format(key, stamp)
+        }.joined(separator: "\n")
+        return HistoryViewModel.Statement(
             id: statement.id,
             period: period(statement.period),
             countText: count(statement.tradeCount),
-            help: [statement.generatedAt.map { ("history.made", $0) }, ("history.imported", statement.importedAt)]
-                .compactMap(\.self).map { localizer.format($0.0, dayAndTime($0.1)) }.joined(separator: "\n"),
+            help: help,
             statement: statement
         )
     }

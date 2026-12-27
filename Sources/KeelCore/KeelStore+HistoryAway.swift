@@ -64,8 +64,10 @@ extension Localizer {
 
     /// A moment of today by its time, one of another day with the day before it.
     func moment(_ date: Date, now: Date) -> String {
-        let time = EasternWallTime(date: date), text = format("ticket.when.time", time.timeLabel)
-        guard time.calendarDate != TradeDate(easternCalendarDateOf: now) else { return text }
-        return "\(WorkspaceDayNames(language: language).translated(time.calendarDate.label)), \(text)"
+        let localThen = clock.wallTime(of: date)
+        let localNow = clock.wallTime(of: now)
+        let text = formattedTimeWithZone(of: date)
+        guard localThen.date != localNow.date else { return text }
+        return "\(WorkspaceDayNames(language: language).weekdayAndDate(localThen.date)), \(text)"
     }
 }

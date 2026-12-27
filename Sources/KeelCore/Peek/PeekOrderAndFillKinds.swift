@@ -208,7 +208,8 @@ public enum PeekOrderAndFillKinds: Sendable {
             markers: markers,
             statusText: series.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: dp
+            decimals: dp,
+            clock: context.clock.shownClock
         )
 
         // Overview 6 facts
@@ -688,7 +689,8 @@ public enum PeekOrderAndFillKinds: Sendable {
             isPastTradeDate: (range == .oneDay && isPastTradeDate),
             statusText: rawSeries.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: dp
+            decimals: dp,
+            clock: context.clock.shownClock
         )
 
         // Overview 6 facts
@@ -884,7 +886,20 @@ public enum PeekOrderAndFillKinds: Sendable {
             : "."
         let footText = "This \(isSold ? "sale" : "buy") left \(KeelFormat.quantity(heldAfter)) \(fillName) held\(avgSuffix)"
 
-        let wordTime = isFillToday ? whenText : "\(fillWall.calendarDate.shortLabel) \(whenText)"
+        let wordTime: String
+        if context.localizer.clock.isDefault {
+            wordTime = isFillToday ? whenText : "\(fillWall.calendarDate.shortLabel) \(whenText)"
+        } else if isFillToday {
+            wordTime = context.localizer.formattedTime(of: execution.timestamp, relativeTo: context.clock.tradeDate)
+        } else {
+            let localNowYear = context.localizer.clock.wallTime(of: context.clock.timestamp).date.year
+            wordTime = context.localizer.formattedDateAndTime(
+                of: execution.timestamp,
+                includeWeekday: false,
+                includeZone: false,
+                relativeToYear: localNowYear
+            )
+        }
         let sayPrefix = execution.realizedPnL.map { "Realized \(KeelFormat.signed($0, decimals: 2)) \u{00B7} " } ?? ""
         // Kind 5 explicitly omits any pill so the answer line stays within the 368 pt width budget (`PANEL.md` §W.5 & §3.2 row 5).
         let head = context.makeHead(
@@ -1075,7 +1090,8 @@ public enum PeekOrderAndFillKinds: Sendable {
             cancelledStartNoteTime: orderPx != nil && !isRejected && !isOptionOrCombo ? tdStartTimeText : nil,
             statusText: rawSeries.statusText,
             currentTradeDate: context.clock.tradeDate,
-            decimals: dp
+            decimals: dp,
+            clock: context.clock.shownClock
         )
 
         let beforeVal = extremePrice(nearBefore)
@@ -1338,9 +1354,23 @@ public enum PeekOrderAndFillKinds: Sendable {
         let curvePath = curveCoords.isEmpty ? "" : ("M" + curveCoords.joined(separator: "L"))
 
         let sepXs = day.sessions.dropFirst().map { x(at: $0.startTimestamp) }
-        let xLabels = day.sessions.dropFirst(2).map {
-            PeekStageXAxisLabel(x: x(at: $0.startTimestamp), label: KeelFormat.timeOfDay(minute: $0.startMinuteET))
-        }
+        let shownClock = context.clock.shownClock
+        let xLabels: [PeekStageXAxisLabel] = {
+            let shownSessions = Array(day.sessions.dropFirst(2))
+            var prevLocalDay = day.sessions.first.map { shownClock.localEpochDay(of: $0.startTimestamp) }
+            return shownSessions.map { session in
+                let label: String
+                if shownClock.isDefault {
+                    label = KeelFormat.timeOfDay(minute: session.startMinuteET)
+                } else {
+                    let localDay = shownClock.localEpochDay(of: session.startTimestamp)
+                    let showWeekday = !shownClock.isNewYork && prevLocalDay != nil && localDay != prevLocalDay
+                    prevLocalDay = localDay
+                    label = shownClock.tick(of: session.startTimestamp, showWeekday: showWeekday)
+                }
+                return PeekStageXAxisLabel(x: x(at: session.startTimestamp), label: label)
+            }
+        }()
 
         let dayFills = context.executions
             .filter { context.clock.schedule.tradeDate(at: $0.timestamp) == tradeDate }
@@ -1408,7 +1438,8 @@ public enum PeekOrderAndFillKinds: Sendable {
             levels: levels,
             markers: markers,
             customPaths: day.points.isEmpty ? [] : [PeekStageCustomPath(id: "day-curve", path: curvePath, style: .line1)],
-            statusText: day.statusText
+            statusText: day.statusText,
+            hasClockFormattedXLabels: !shownClock.isDefault
         )
 
         let sourceNote = context.localizer.string("portfolio.filledTip")

@@ -21,7 +21,7 @@ extension Sequence where Element == String {
 extension EngineText {
     /// `"Mon 4:00 AM ET"`, the moment at which the hours of an alert begin.
     func momentOfHours(_ english: String) -> String {
-        localizer.language == .english ? english : whenText(english)
+        (localizer.language == .english && localizer.clock.isDefault) ? english : whenText(english)
     }
 }
 

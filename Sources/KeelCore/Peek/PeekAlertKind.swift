@@ -1012,7 +1012,7 @@ internal enum PeekAlertKind {
             return providers.isEmpty ? KeelFormat.emDash : providers
 
         case .reminderAtTime:
-            return EasternWallTime(date: now).timeLabel
+            return loc.formattedTime(of: now)
 
         case .risesAbove, .fallsBelow, .bidRisesAbove, .askFallsBelow, .entersRange,
              .breaksTodayHigh, .breaksTodayLow, .crossesPreviousClose,
@@ -1029,16 +1029,17 @@ internal enum PeekAlertKind {
         engine: EngineText,
         loc: Localizer
     ) -> String {
-        let day = EasternWallTime(date: sound.timestamp).calendarDate
-        let today = EasternWallTime(date: now).calendarDate
+        let local = loc.clock.wallTime(of: sound.timestamp)
+        let localToday = loc.clock.wallTime(of: now).date
+        let shownTime = loc.clock.time(minute: local.minuteOfDay)
         let time: String
-        if day == today {
-            time = sound.timeLabelET
+        if local.date == localToday {
+            time = shownTime
         } else {
             let days = WorkspaceDayNames(language: loc.language)
-            let isThisWeek = (1...6).contains(today.calendarDays(from: day))
-            let dayText = isThisWeek ? days.weekday(day) : days.date(day)
-            time = "\(dayText) \(sound.timeLabelET)"
+            let isThisWeek = (1...6).contains(localToday.calendarDays(from: local.date))
+            let dayText = isThisWeek ? days.weekday(local.date) : days.date(local.date)
+            time = "\(dayText) \(shownTime)"
         }
         let isEvent = kind == .newHeadline || kind == .haltedOrResumed || kind == .reminderAtTime
         guard !sound.formattedValue.isEmpty, kind != .reminderAtTime else {

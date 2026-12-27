@@ -334,7 +334,7 @@ extension KeelStore {
     /// The line above the pages when a connection to a real Gateway has ended for good: the broker does not look for it any more.
     var endedConnectionBanner: ConnectionBannerState? {
         guard isOnGateway, connectionState == .disconnected, !isAwaitingFirstConnection, !isAwaitingConnectionAfterReset else { return nil }
-        let since = lastDisconnectedAt.map(PhraseBook.easternClockLabel(for:))
+        let since = lastDisconnectedAt.map { localizer.formattedTime(of: $0, seconds: true) }
         return .lost(
             sinceTimeText: since ?? "",
             attempt: 1,

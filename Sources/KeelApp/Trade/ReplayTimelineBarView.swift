@@ -243,6 +243,7 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
     // MARK: - Store
 
     private var lastSyncedLanguage: SupportedLanguage?
+    private var lastSyncedClock: ShownClock?
 
     public func syncFromStore() {
         let isShown = store.navigation.page == .trade
@@ -262,13 +263,17 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         let prevTimeW = timeLabel.measuredWidth
         let prevPnlW = pnlLabel.measuredWidth
         let lang = store.localizer.language
+        let clock = store.localizer.clock
         let languageChanged = lastSyncedLanguage != lang
+        let clockChanged = lastSyncedClock != clock
         lastSyncedLanguage = lang
+        lastSyncedClock = clock
         rebuildViewModel()
         if popoverId == Self.calendarPopoverId {
             syncCalendarModel()
         }
         let layoutChanged = languageChanged
+            || clockChanged
             || viewModel.isCollapsed != prevVM.isCollapsed
             || viewModel.moment.isLive != prevVM.moment.isLive
             || viewModel.dateLabel != prevVM.dateLabel
@@ -511,9 +516,27 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
     /// The widest room that the profit had on the shown trade date: a replay of the same day may know none, and the track stays as it is.
     private var pnlRoomSeen: (day: String, figure: CGFloat) = ("", 0)
 
+    /// Extra width of the chosen zone's widest 12-hour time label beyond New York's (`CHART-BAR.md` §5, A162).
+    /// Zero in New York so New York thresholds stay unchanged to the point.
+    private var extraTimeWidth: CGFloat {
+        let loc = store.localizer
+        guard !loc.clock.isNewYork else { return 0 }
+        let zoneMax = ceil(viewModel.longestTimeLabels.map(timeLabel.width).max() ?? 0)
+        let nyClock = ShownClock(zone: .newYork, format: .hour12)
+        let nyPrefixes = viewModel.axis.weekendEndMinute == nil
+            ? [""]
+            : [TradeDate.Weekday.friday, .saturday, .sunday].map { "\(loc.shortWeekday($0)) " }
+        let nySamples = nyPrefixes.flatMap { prefix in
+            ["12:00 AM", "12:00 PM"].map { nyClock.withZone(prefix + $0, isChinese: loc.isChinese) }
+        }
+        let nyMax = ceil(nySamples.map(timeLabel.width).max() ?? 0)
+        return max(0, zoneMax - nyMax)
+    }
+
     private func rowForm() -> RowForm {
-        var form = RowForm(foldsSpeeds: bounds.width < 720)
-        form.showsPnLName = bounds.width >= 800
+        let extra = extraTimeWidth
+        var form = RowForm(foldsSpeeds: bounds.width < 720 + extra)
+        form.showsPnLName = bounds.width >= 800 + extra
         let steps: [(inout RowForm) -> Void] = [
             { $0.showsPnLName = false },
             { $0.foldsSpeeds = true },
@@ -724,7 +747,7 @@ public final class ReplayTrackView: KeelFlippedView, KeelThemeable {
 
     public var localizer: Localizer {
         didSet {
-            guard localizer.language != oldValue.language else { return }
+            guard localizer != oldValue else { return }
             let tip = localizer.string("replayBar.trackTip")
             cachedDayPnLTitle = localizer.string("account.dayPnL")
             setAccessibilityLabel(tip)

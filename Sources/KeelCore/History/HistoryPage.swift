@@ -53,10 +53,11 @@ struct HistoryViewModelKey: Sendable, Hashable {
     let query: String
     let state: HistoryPageState
     let today: TradeDate
+    let localToday: TradeDate
     let holdings: HistoryHoldings
     /// What a share of the picked stock costs after all its trades. `nil` without one, and while none is held.
     let cost: DilutedCost?
-    let language: SupportedLanguage
+    let localizer: Localizer
 }
 
 struct HistoryTradesKey: Sendable, Hashable {
@@ -427,7 +428,12 @@ public struct HistoryViewModel: Sendable {
 
     public func row(_ row: Int) -> Row {
         let place = places[row]
-        return words.row(trades.sums.trades[place], stock: trades.sums.stocks[place], on: trades.sums.days[place], today: key.today)
+        return words.row(
+            trades.sums.trades[place],
+            stock: trades.sums.stocks[place],
+            on: trades.sums.days[place],
+            today: key.localToday
+        )
     }
 
     // MARK: The Curve
@@ -449,7 +455,8 @@ public struct HistoryViewModel: Sendable {
         let day = day(at: x), isOneDay = days.lowerBound == days.upperBound
         let last = isOneDay ? steps.lastIndex { $0.x <= x } : stepDays.lastIndex { $0 <= day }
         let total = last.map { totals[$0] } ?? 0
-        let when = isOneDay ? KeelFormat.timeOfDay(minute: min(1_439, max(0, Int(x * 1_440))))
+        let when = isOneDay
+            ? localizer.formattedTime(easternCalendarDate: day, minuteET: min(1_439, max(0, Int(x * 1_440))), relativeTo: day)
             : day.year == key.today.year ? words.days.date(day) : words.period(day...day)
         return (localizer.slotted("history.curve.at", ["day": when, "sum": KeelFormat.money(total, signed: true)]), words.tone(total), day)
     }

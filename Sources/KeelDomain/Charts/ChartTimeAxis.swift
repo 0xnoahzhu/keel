@@ -391,6 +391,11 @@ internal struct CandleDays: Sendable {
         futureCandles(count).map(\.wall)
     }
 
+    /// Exact instants and Eastern wall times of the next `count` candles behind the newest one (`A162`).
+    func futureStarts(_ count: Int) -> [(start: Date, wall: EasternWallTime)] {
+        futureCandles(count).map { ($0.start, $0.wall) }
+    }
+
     /// Start and end of the future candle `offset` steps behind `bars.last` (`offset == 0` is the first candle to come).
     func futureCandle(at offset: Int) -> (start: Date, wall: EasternWallTime, end: Date)? {
         guard offset >= 0 else { return nil }
@@ -659,26 +664,39 @@ extension ChartGeometry {
         at index: Int,
         interval: BarInterval? = nil,
         extendedHours: Bool? = nil,
-        schedule: SessionSchedule = .usEquities
+        schedule: SessionSchedule = .usEquities,
+        clock: ShownClock = .default
     ) -> String {
         guard !bars.isEmpty, index >= 0 else { return "" }
         let resolvedInterval = interval ?? bars[min(index, bars.count - 1)].interval
         let days = CandleDays.of(bars, interval: resolvedInterval, extendedHours: extendedHours, schedule: schedule)
+        let startDate: Date
         let startWall: EasternWallTime
         let endDate: Date
         if index < bars.count {
+            startDate = days.times[index]
             startWall = days.walls[index]
             endDate = days.ends.indices.contains(index) ? days.ends[index] : days.times[index]
         } else if let future = days.futureCandle(at: index - bars.count) {
+            startDate = future.start
             startWall = future.wall
             endDate = future.end
         } else {
             return ""
         }
-        guard let seconds = resolvedInterval.durationSeconds, seconds > 60, resolvedInterval.isIntraday else {
-            return clockLabel(startWall, interval: resolvedInterval)
+        if clock.isDefault {
+            guard let seconds = resolvedInterval.durationSeconds, seconds > 60, resolvedInterval.isIntraday else {
+                return clockLabel(startWall, interval: resolvedInterval)
+            }
+            return formatSpan(from: startWall, to: EasternWallTime(date: endDate))
         }
-        return formatSpan(from: startWall, to: EasternWallTime(date: endDate))
+        guard let seconds = resolvedInterval.durationSeconds, seconds > 60, resolvedInterval.isIntraday else {
+            let showSeconds = (resolvedInterval.durationSeconds ?? 60) < 60
+            return clock.time(of: startDate, seconds: showSeconds)
+        }
+        let sLocal = clock.localDayAndTime(of: startDate)
+        let eLocal = clock.localDayAndTime(of: endDate)
+        return clock.span(fromMinute: sLocal.minuteOfDay, toMinute: eLocal.minuteOfDay)
     }
 
     /// `"3:45–4:00 PM"`, and with both halves of the day `"11:30 AM–12:30 PM"`: from when to when a single candle runs,
@@ -687,11 +705,22 @@ extension ChartGeometry {
         _ start: EasternWallTime,
         interval: BarInterval,
         extendedHours: Bool = true,
-        schedule: SessionSchedule = .usEquities
+        schedule: SessionSchedule = .usEquities,
+        clock: ShownClock = .default
     ) -> String {
-        guard let seconds = interval.durationSeconds, seconds > 60, interval.isIntraday else { return clockLabel(start, interval: interval) }
-        let end = candleEnd(of: start, barSeconds: seconds, extendedHours: extendedHours, schedule: schedule)
-        return formatSpan(from: start, to: end)
+        if clock.isDefault {
+            guard let seconds = interval.durationSeconds, seconds > 60, interval.isIntraday else { return clockLabel(start, interval: interval) }
+            let end = candleEnd(of: start, barSeconds: seconds, extendedHours: extendedHours, schedule: schedule)
+            return formatSpan(from: start, to: end)
+        }
+        let startDate = start.toDate()
+        guard let seconds = interval.durationSeconds, seconds > 60, interval.isIntraday else {
+            return clock.time(of: startDate, seconds: (interval.durationSeconds ?? 60) < 60)
+        }
+        let endDate = candleEnd(of: start, barSeconds: seconds, extendedHours: extendedHours, schedule: schedule).toDate()
+        let sLocal = clock.localDayAndTime(of: startDate)
+        let eLocal = clock.localDayAndTime(of: endDate)
+        return clock.span(fromMinute: sLocal.minuteOfDay, toMinute: eLocal.minuteOfDay)
     }
 
     /// When candle `index` begins; behind the newest one, when it will. `nil` before the oldest.
@@ -717,8 +746,11 @@ extension ChartGeometry {
     ) -> TimeAxis {
         let interval = options.interval ?? bars[from].interval
         let days = CandleDays.of(bars, interval: interval, extendedHours: options.extendedHours, schedule: options.schedule)
-        let toCome = options.namesTimesToCome ? days.startsToCome(max(0, min(20_000, Int(ceil(part.right)) - bars.count))) : []
-        let drawing = AxisDrawing(bars: bars, days: days, toCome: toCome, part: part, from: from, to: to, step: step, plot: plot, interval: interval, options: options)
+        let futurePairs = options.namesTimesToCome ? days.futureStarts(max(0, min(20_000, Int(ceil(part.right)) - bars.count))) : []
+        let drawing = AxisDrawing(
+            bars: bars, days: days, toCome: futurePairs.map(\.wall), toComeDates: futurePairs.map(\.start),
+            part: part, from: from, to: to, step: step, plot: plot, interval: interval, options: options
+        )
         return interval.isIntraday ? drawing.ofTheDay() : drawing.ofLongerCandles()
     }
 
@@ -726,6 +758,7 @@ extension ChartGeometry {
         let bars: [Bar]
         let days: CandleDays
         let toCome: [EasternWallTime]
+        let toComeDates: [Date]
         let part: ChartPart
         let from: Int
         let to: Int
@@ -746,6 +779,10 @@ extension ChartGeometry {
         /// The left edge of candle `index`.
         private func edge(_ index: Int) -> Double { plot.x + (Double(index) - part.left) * step }
         private func wall(_ index: Int) -> EasternWallTime { index < bars.count ? days.walls[index] : toCome[index - bars.count] }
+        private func timestamp(_ index: Int) -> Date { index < bars.count ? days.times[index] : toComeDates[index - bars.count] }
+        private func localDayAndTime(_ index: Int) -> (epochDay: Int, minuteOfDay: Int, second: Int) {
+            options.clock.localDayAndTime(of: timestamp(index))
+        }
         private func day(_ index: Int) -> TradeDate {
             if index < bars.count { return days.days[index] }
             return interval.isIntraday ? options.schedule.tradeDate(wallTime: toCome[index - bars.count]) : toCome[index - bars.count].calendarDate
@@ -912,11 +949,18 @@ extension ChartGeometry {
             let every = ChartGeometry.intradayTickStridesSeconds.first {
                 $0 >= days.barSeconds && Double($0) * step / Double(days.barSeconds) >= ($0 < 60 ? ChartGeometry.minSecondsTickGap : gap)
             } ?? 0
-            func clock(_ wall: EasternWallTime) -> String {
-                every < 60 ? KeelFormat.timeOfDay(minute: wall.minuteOfDay, second: wall.second) : ChartGeometry.shortClockLabel(minuteOfDay: wall.minuteOfDay)
+            let shownClock = options.clock
+            let isDefaultClock = shownClock.isDefault
+            func clockLabelAt(_ index: Int) -> String {
+                if isDefaultClock {
+                    let w = wall(index)
+                    return every < 60 ? KeelFormat.timeOfDay(minute: w.minuteOfDay, second: w.second) : ChartGeometry.shortClockLabel(minuteOfDay: w.minuteOfDay)
+                }
+                let local = localDayAndTime(index)
+                return every < 60 ? shownClock.time(minute: local.minuteOfDay, second: local.second) : shownClock.tick(minute: local.minuteOfDay)
             }
-            func slot(_ wall: EasternWallTime) -> Int {
-                Int(floor(Double(wall.minuteOfDay * 60 + wall.second) / Double(every))) * every
+            func slotOf(minuteOfDay: Int, second: Int) -> Int {
+                Int(floor(Double(minuteOfDay * 60 + second) / Double(every))) * every
             }
 
             // Past candles from the right to the left: the names of the days first, the times where they have room.
@@ -938,18 +982,34 @@ extension ChartGeometry {
                     nextIsWide = days.blocks[index].isWeekend && !shortTurns.contains(index)
                     nextNamed -= 1
                 } else if every > 0 {
-                    let wall = days.walls[index]
-                    let here = slot(wall)
                     let isTime: Bool
-                    if index > 0 {
-                        // At a weekend a trade date has more than one day: the same hour of another day is another tick.
-                        isTime = (here != slot(days.walls[index - 1])
-                            || wall.calendarDate != days.walls[index - 1].calendarDate) && days.blocks[index] == days.blocks[index - 1]
+                    if isDefaultClock {
+                        let w = days.walls[index]
+                        let here = slotOf(minuteOfDay: w.minuteOfDay, second: w.second)
+                        if index > 0 {
+                            let prev = days.walls[index - 1]
+                            isTime = !shownClock.isRepeatedFallBackHour(at: days.times[index])
+                                && (here != slotOf(minuteOfDay: prev.minuteOfDay, second: prev.second)
+                                    || w.calendarDate != prev.calendarDate)
+                                && days.blocks[index] == days.blocks[index - 1]
+                        } else {
+                            isTime = here == w.minuteOfDay * 60 + w.second
+                        }
                     } else {
-                        isTime = here == wall.minuteOfDay * 60 + wall.second
+                        let local = localDayAndTime(index)
+                        let here = slotOf(minuteOfDay: local.minuteOfDay, second: local.second)
+                        if index > 0 {
+                            let prev = localDayAndTime(index - 1)
+                            isTime = !shownClock.isRepeatedFallBackHour(at: days.times[index])
+                                && (here != slotOf(minuteOfDay: prev.minuteOfDay, second: prev.second)
+                                    || local.epochDay != prev.epochDay)
+                                && days.blocks[index] == days.blocks[index - 1]
+                        } else {
+                            isTime = here == local.minuteOfDay * 60 + local.second
+                        }
                     }
                     if isTime {
-                        let clk = clock(wall)
+                        let clk = clockLabelAt(index)
                         let rightNeed = (anyWeekend && nextIsWide && nextX.isFinite) ? requiredGap(between: clk, and: nextLabel, measure: true) : gap
                         let leftNeed: Double
                         if anyWeekend && nextNamed >= 0 && days.blocks[named[nextNamed]].isWeekend && !shortTurns.contains(named[nextNamed]) {
@@ -971,13 +1031,27 @@ extension ChartGeometry {
 
             // The times to come from the left to the right; a day or weekend that begins goes before a time.
             for index in bars.count..<(bars.count + toCome.count) where index >= from {
-                let (wall, before, x) = (wall(index), wall(index - 1), edge(index))
+                let x = edge(index)
                 let blk = block(index)
                 let isTurn = blk != block(index - 1)
-                guard isTurn || (every > 0 && (slot(wall) != slot(before) || wall.calendarDate != before.calendarDate)) else {
-                    continue
+                let isFutureTime: Bool
+                if isTurn {
+                    isFutureTime = true
+                } else if every > 0, !shownClock.isRepeatedFallBackHour(at: timestamp(index)) {
+                    if isDefaultClock {
+                        let (w, b) = (wall(index), wall(index - 1))
+                        isFutureTime = slotOf(minuteOfDay: w.minuteOfDay, second: w.second) != slotOf(minuteOfDay: b.minuteOfDay, second: b.second)
+                            || w.calendarDate != b.calendarDate
+                    } else {
+                        let (l, b) = (localDayAndTime(index), localDayAndTime(index - 1))
+                        isFutureTime = slotOf(minuteOfDay: l.minuteOfDay, second: l.second) != slotOf(minuteOfDay: b.minuteOfDay, second: b.second)
+                            || l.epochDay != b.epochDay
+                    }
+                } else {
+                    isFutureTime = false
                 }
-                var label = isTurn ? blockText(blk) : clock(wall)
+                guard isFutureTime else { continue }
+                var label = isTurn ? blockText(blk) : clockLabelAt(index)
                 if isTurn {
                     while let last = ticks.last, last.index >= bars.count, !last.isMajor,
                           x - last.x < requiredGap(between: last.label, and: label, measure: anyWeekend) {
@@ -1018,6 +1092,7 @@ extension ChartGeometry {
                     return nil
                 }
                 sayHalves(in: &ticks, every: every)
+                markMidnightCrossings(in: &ticks)
                 // Whoever has gone back reads the day, or the year, at the left end (`A102`), and so does whoever sees another day than today.
                 if let first = ticks.first {
                     let today = options.today ?? days.days[bars.count - 1]
@@ -1051,6 +1126,7 @@ extension ChartGeometry {
             } else {
                 ticks = ticks.filter(fits)
                 sayHalves(in: &ticks, every: every)
+                markMidnightCrossings(in: &ticks)
                 // Whoever has gone back reads the day, or the year, at the left end (`A102`), and so does whoever sees another day than today.
                 if let first = ticks.first {
                     let today = options.today ?? days.days[bars.count - 1]
@@ -1080,16 +1156,95 @@ extension ChartGeometry {
         }
 
         /// The words for morning and evening stand on full hours. Where a session starts at another minute, no tick may fall on one: then
-        /// the first time names its half of the day, and each one where another half begins.
+        /// the first time names its half of the day, and each one where another half begins. With 24-hour format, nothing is added (`A162`).
         private func sayHalves(in ticks: inout [Tick], every: Int) {
-            guard every >= 60 else { return }
+            guard every >= 60, !options.clock.is24Hour else { return }
             let times = ticks.indices.filter { !ticks[$0].isMajor }
-            guard !times.contains(where: { wall(ticks[$0].index).minuteOfDay.isMultiple(of: 60) }) else { return }
+            let isDefaultClock = options.clock.isDefault
+            func minuteOf(_ barIndex: Int) -> Int {
+                isDefaultClock ? wall(barIndex).minuteOfDay : localDayAndTime(barIndex).minuteOfDay
+            }
+            guard !times.contains(where: { minuteOf(ticks[$0].index).isMultiple(of: 60) }) else { return }
             var half: Bool?
             for index in times {
-                let isMorning = wall(ticks[index].index).minuteOfDay < 720
+                let isMorning = minuteOf(ticks[index].index) < 720
                 if half != isMorning { ticks[index].label += isMorning ? " AM" : " PM" }
                 half = isMorning
+            }
+        }
+
+        /// In non-New-York zones, when local midnight falls inside a trade-date block, prepends the local weekday once on the first
+        /// time tick of the new local day (`"Sat 12 AM"`, `"Sat 1 AM"`, `"Sat 00:00"`, `TIME.md` §4, `A162`).
+        /// Never pushes away a major day label: if the prefixed tick would crowd a major day label or plot edge, the time tick drops.
+        private func markMidnightCrossings(in ticks: inout [Tick]) {
+            let clock = options.clock
+            guard !clock.isNewYork, !ticks.isEmpty else { return }
+
+            func blockStartIndex(for barIndex: Int) -> Int {
+                if barIndex < bars.count {
+                    // Binary search `days.turns` for the largest turn <= barIndex.
+                    var low = 0
+                    var high = days.turns.count
+                    while low < high {
+                        let mid = (low + high) / 2
+                        if days.turns[mid] <= barIndex { low = mid + 1 } else { high = mid }
+                    }
+                    return low > 0 ? days.turns[low - 1] : 0
+                }
+                let targetBlock = block(barIndex)
+                var cursor = barIndex
+                while cursor > bars.count, block(cursor - 1) == targetBlock {
+                    cursor -= 1
+                }
+                if cursor == bars.count, block(bars.count - 1) == targetBlock {
+                    return blockStartIndex(for: bars.count - 1)
+                }
+                return cursor
+            }
+
+            var markedDays: Set<Int> = []
+            var dropIndices: Set<Int> = []
+
+            for i in ticks.indices where !ticks[i].isMajor {
+                let barIdx = ticks[i].index
+                let localDay = clock.localEpochDay(of: timestamp(barIdx))
+                let startIdx = blockStartIndex(for: barIdx)
+                let blockStartLocalDay = clock.localEpochDay(of: timestamp(startIdx))
+                guard localDay > blockStartLocalDay, !markedDays.contains(localDay) else { continue }
+
+                let prefixed = "\(ShownClock.shortWeekdayEN(forEpochDay: localDay)) \(ticks[i].label)"
+                var candidate = ticks[i]
+                candidate.label = prefixed
+                let leftMajorConflict: Bool = (i > 0 && ticks[i - 1].isMajor)
+                    ? (candidate.x - ticks[i - 1].x < requiredGap(between: ticks[i - 1].label, and: prefixed, measure: true, allowTight: true))
+                    : false
+                let rightMajorConflict: Bool = (i + 1 < ticks.count && ticks[i + 1].isMajor)
+                    ? (ticks[i + 1].x - candidate.x < requiredGap(between: prefixed, and: ticks[i + 1].label, measure: true, allowTight: true))
+                    : false
+                let leftMinorConflict: Bool = (i > 0 && !ticks[i - 1].isMajor && !dropIndices.contains(i - 1))
+                    ? (candidate.x - ticks[i - 1].x < requiredGap(between: ticks[i - 1].label, and: prefixed, measure: true, allowTight: true))
+                    : false
+                let rightMinorConflict: Bool = (i + 1 < ticks.count && !ticks[i + 1].isMajor)
+                    ? (ticks[i + 1].x - candidate.x < requiredGap(between: prefixed, and: ticks[i + 1].label, measure: true, allowTight: true))
+                    : false
+
+                if fits(candidate) && !leftMajorConflict && !rightMajorConflict && !leftMinorConflict && !rightMinorConflict {
+                    ticks[i].label = prefixed
+                    markedDays.insert(localDay)
+                } else if leftMajorConflict || rightMajorConflict || !fits(candidate) {
+                    // Never push away a major day label or clip the plot edge; drop this time tick instead.
+                    dropIndices.insert(i)
+                } else {
+                    // Minor neighbor is closer than usual; keep the midnight weekday tick and drop the minor neighbor on the crowded side.
+                    ticks[i].label = prefixed
+                    markedDays.insert(localDay)
+                    if rightMinorConflict { dropIndices.insert(i + 1) }
+                    if leftMinorConflict { dropIndices.insert(i - 1) }
+                }
+            }
+
+            if !dropIndices.isEmpty {
+                ticks = ticks.enumerated().compactMap { dropIndices.contains($0.offset) ? nil : $0.element }
             }
         }
 

@@ -285,7 +285,7 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
             )
         }
 
-        drawNowClockPill(atX: CGFloat(chart.now.position), topY: plot.maxY + 2, date: nowDate, plotMaxX: plot.maxX)
+        drawNowClockPill(atX: CGFloat(chart.now.position), topY: plot.maxY + 2, date: nowDate, clock: chart.clock, plotMaxX: plot.maxX)
     }
 
     private static var priceAxisFont: NSFont { KeelTypography.figures(ofSize: 11, weight: .regular) }
@@ -304,8 +304,8 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
         return CGRect(x: tag.minX, y: isAtFoot ? tag.minY - 15 : tag.maxY + 1, width: gutterWidth - 1, height: 14)
     }
 
-    private func drawNowClockPill(atX centerX: CGFloat, topY: CGFloat, date: Date, plotMaxX: CGFloat) {
-        let clock = LockClockDisplay.format(date: date)
+    private func drawNowClockPill(atX centerX: CGFloat, topY: CGFloat, date: Date, clock shownClock: ShownClock, plotMaxX: CGFloat) {
+        let clock = LockClockDisplay.format(date: date, clock: shownClock)
         let mainTime = "\(clock.twoDigitHour):\(clock.twoDigitMinute)"
         let mainFont = KeelTypography.figures(ofSize: 18, weight: .bold)
         let periodFont = KeelTypography.systemFont(ofSize: 11, weight: .semibold, tabularDigits: false)

@@ -228,7 +228,7 @@ public final class PeekHeaderAndTabsView: KeelFlippedView, KeelThemeable, KeelAc
 
     public var localizer: Localizer {
         didSet {
-            guard localizer.language != oldValue.language else { return }
+            guard localizer != oldValue else { return }
             closeButton.spokenTitle = localizer.string("panel.close")
             recomputeHitRects()
             syncGlassControls(openChanged: true, tabsChanged: true, rangeChanged: true)

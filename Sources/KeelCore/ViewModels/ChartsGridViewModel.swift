@@ -1807,14 +1807,24 @@ extension KeelStore {
         let replayBanner: String?
         if replayEngine.isReplaying {
             let m = replayEngine.moment
-            let dayShort = WorkspaceDayNames(language: localizer.language).translated(
-                m.calendarDate.shortLabel
-            )
-            replayBanner = localizer.format(
-                "charts.replayingBanner",
-                dayShort,
-                KeelFormat.timeOfDay(minute: m.calendarMinuteET)
-            )
+            if localizer.clock.isDefault {
+                let dayShort = WorkspaceDayNames(language: localizer.language).translated(
+                    m.calendarDate.shortLabel
+                )
+                replayBanner = localizer.format(
+                    "charts.replayingBanner",
+                    dayShort,
+                    KeelFormat.timeOfDay(minute: m.calendarMinuteET)
+                )
+            } else {
+                let localWall = localizer.clock.wallTime(of: m.timestamp)
+                let dayShort = WorkspaceDayNames(language: localizer.language).date(localWall.date)
+                replayBanner = localizer.format(
+                    "time.charts.replayingBanner",
+                    dayShort,
+                    localizer.formattedTimeWithZone(of: m.timestamp)
+                )
+            }
         } else {
             replayBanner = nil
         }
@@ -1994,6 +2004,7 @@ extension KeelStore {
             opts.extendedHours = tileExtended
             opts.part = part
             opts.today = chartToday(schedule)
+            opts.clock = localizer.clock
             frame = ChartGeometry.frame(
                 bars: bars,
                 box: ChartBox(x: 0.0, y: 0.0, width: fw, height: fh),
@@ -2003,7 +2014,7 @@ extension KeelStore {
                 ? nil
                 : ChartGeometry.readout(
                     bars: bars, at: bars.count - 1, closeBefore: series.closeBefore, decimals: dp,
-                    extendedHours: tileExtended, schedule: schedule
+                    extendedHours: tileExtended, schedule: schedule, clock: localizer.clock
                 )
 
             if replayEngine.isReplaying || (isFrozen && !tileFrozen) {

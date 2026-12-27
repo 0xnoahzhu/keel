@@ -388,25 +388,33 @@ public enum MissedAlertScanner: Sendable {
         return end.met
     }
 
-    /// The last time in the gap that a reminder was due and could not sound (`PLAN.md` A37, 6).
+    /// The last time in the gap that a reminder was due and could not sound (`PLAN.md` A37, 6; A162 trade-date resolution).
     private static func missedReminder(_ rule: AlertRule, from start: Date, to end: Date, schedule: SessionSchedule) -> MissedAlertCrossing? {
-        guard let timing = AlertReminderTiming(rawValue: rule.condition.parameters.choice(for: .value) ?? "") else { return nil }
+        let spec = AlertReminderSpec.parse(rule.condition.parameters.choice(for: .value))
+        guard !spec.isUnknown else { return nil }
         let grace = Double(AlertReminderTiming.graceMinutes * 60)
-        var day = EasternWallTime(date: end).calendarDate
-        let first = EasternWallTime(date: start).calendarDate
-        while day >= first {
-            if let minute = timing.targetMinuteET(on: day, schedule: schedule), rule.lastFiredReminderTradeDate != day,
-               !rule.isQuietForToday(on: day) {
-                let due = day.easternDate(minuteOfDay: minute)
-                if due > start, due > rule.createdAt, due.addingTimeInterval(grace) <= end {
-                    let name = rule.subject.underlyingSymbol ?? rule.subject.title
-                    return MissedAlertCrossing(
-                        alertId: rule.id, symbol: name, timestamp: due, tradeDate: day, minuteOfDayET: minute, crossingPrice: 0,
-                        descriptionClause: "the \(name) reminder of \(KeelFormat.timeOfDay(minute: minute)) was due"
-                    )
-                }
+        var td = schedule.tradeDate(at: end)
+        let stopBefore = schedule.previousTradingDay(before: schedule.tradeDate(at: start))
+        while td >= stopBefore {
+            if let due = spec.dueDate(on: td, schedule: schedule),
+               rule.lastFiredReminderTradeDate != td,
+               !rule.isQuietForToday(on: td),
+               due > start,
+               due > rule.createdAt,
+               due.addingTimeInterval(grace) <= end {
+                let dueWall = EasternWallTime(date: due)
+                let name = rule.subject.underlyingSymbol ?? rule.subject.title
+                return MissedAlertCrossing(
+                    alertId: rule.id,
+                    symbol: name,
+                    timestamp: due,
+                    tradeDate: td,
+                    minuteOfDayET: dueWall.minuteOfDay,
+                    crossingPrice: 0,
+                    descriptionClause: "the \(name) reminder of \(KeelFormat.timeOfDay(minute: dueWall.minuteOfDay)) was due"
+                )
             }
-            day = day.addingCalendarDays(-1)
+            td = schedule.previousTradingDay(before: td)
         }
         return nil
     }

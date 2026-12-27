@@ -538,7 +538,7 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
         )
         model.today = store.chartToday(schedule)
         model.extendedHours = spec.barInterval.isIntraday
-        chartCanvasView.model = model.withDates(inLocale: loc.language.localeIdentifier)
+        chartCanvasView.model = model.withDates(inLocale: loc.language.localeIdentifier, clock: loc.clock)
 
         refreshReadout()
     }
@@ -583,7 +583,8 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
             closeBefore: closeBeforeFirstBar,
             decimals: currentDecimals,
             extendedHours: currentInterval.isIntraday,
-            schedule: chartCanvasView.model.schedule
+            schedule: chartCanvasView.model.schedule,
+            clock: localizer.clock
         )
         let wall = EasternWallTime(date: bar.timestamp)
         let timeStr: String
@@ -593,7 +594,8 @@ public final class PeekAlertPreviewView: KeelFlippedView, KeelThemeable, KeelAcc
                 at: idx,
                 interval: currentInterval,
                 extendedHours: currentInterval.isIntraday,
-                schedule: chartCanvasView.model.schedule
+                schedule: chartCanvasView.model.schedule,
+                clock: localizer.clock
             )
         } else {
             let days = WorkspaceDayNames(language: localizer.language)

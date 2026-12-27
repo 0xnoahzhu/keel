@@ -12,7 +12,7 @@ extension SessionSchedule {
     }
 
     /// Where a day order with `choice` begins on `day`: 9:30 AM, and 7:30 AM for some options. `nil` where it begins on the evening before.
-    func openingMinute(of choice: TradingHoursChoice, on day: TradeDate) -> Int? {
+    public func openingMinute(of choice: TradingHoursChoice, on day: TradeDate) -> Int? {
         let regular = regularOpenMinute(on: day) ?? defaultRegularOpenMinute
         if choice == .regular || profile == .regularHoursOnly { return regular }
         return profile == .extendedOptions ? preMarketOpenMinute(on: day) ?? regular : nil

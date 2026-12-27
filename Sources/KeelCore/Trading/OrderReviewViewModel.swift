@@ -1416,9 +1416,37 @@ extension OrderReviewViewModel {
         let isTrailing = draft.orderType.hasPrefix("TRAIL")
         let live = liveQuote.map(rows) ?? []
         func follows(_ label: String) -> Bool { label == "Now" || !isTrailing && ["Stop", "Limit", "Trigger"].contains(label) }
-        return rows(quoteAtReview).map { row in follows(row.label) ? live.first { $0.label == row.label } ?? row : row }.enumerated().map { index, row in
+        var result = rows(quoteAtReview).map { row in follows(row.label) ? live.first { $0.label == row.label } ?? row : row }.enumerated().map { index, row in
             OrderReviewRow(id: "detail-\(index)", label: phrases.text(row.label), value: phrases.text(row.value))
         }
+        // Good after & time conditions show the order's own clock, and add a New York reference row when not in New York time (`TIME.md` §5, A161).
+        let loc = environment.localizer
+        if let gat = draft.goodAfterTime, !gat.isEmpty, let instant = TypedTime.moment(of: gat, now: environment.now) {
+            let shown = loc.clock.isDefault ? t("ticket.when.time", phrases.timeWithDay(gat)) : phrases.convertedGoodAfter(gat)
+            result.append(OrderReviewRow(id: "detail-goodAfter", label: t("ticket.field.goodAfterTime"), value: shown))
+            if !loc.clock.isNewYork {
+                result.append(OrderReviewRow(id: "detail-goodAfter-ny", label: t("review.newYorkTime"), value: loc.formattedNewYorkReference(for: instant)))
+            }
+        }
+        if !loc.clock.isNewYork {
+            let todayET = EasternWallTime(date: environment.now).calendarDate
+            let (conditions, isCancel) = draft.allConditions
+            for (idx, cond) in conditions.enumerated() where cond.kind == .time {
+                guard let watched = cond.watchedTime else { continue }
+                let instant = (watched.day ?? todayET).easternDate(minuteOfDay: watched.minute)
+                result.append(OrderReviewRow(
+                    id: "detail-timeCond-\(idx)",
+                    label: t("ticket.condition.what.time"),
+                    value: phrases.condition(cond, isCancel: isCancel)
+                ))
+                result.append(OrderReviewRow(
+                    id: "detail-timeCond-ny-\(idx)",
+                    label: t("review.newYorkTime"),
+                    value: loc.formattedNewYorkReference(for: instant)
+                ))
+            }
+        }
+        return result
     }
 
     /// The lines of the order on the chart. A mark at the market follows the quote; the lines of the order stand where it was written.

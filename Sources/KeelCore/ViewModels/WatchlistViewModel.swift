@@ -1582,10 +1582,14 @@ extension KeelStore {
         let replayText: String?
         if replayEngine.isReplaying {
             let m = replayEngine.moment
-            let dayShort = WorkspaceDayNames(language: localizer.language).translated(
-                m.calendarDate.shortLabel
-            )
-            replayText = localizer.format("watchlist.replayAsOf", dayShort, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
+            if localizer.clock.isDefault {
+                let dayShort = WorkspaceDayNames(language: localizer.language).translated(m.calendarDate.shortLabel)
+                replayText = localizer.format("watchlist.replayAsOf", dayShort, KeelFormat.timeOfDay(minute: m.calendarMinuteET))
+            } else {
+                let localWall = localizer.clock.wallTime(of: m.timestamp)
+                let dayShort = WorkspaceDayNames(language: localizer.language).date(localWall.date)
+                replayText = localizer.format("time.watchlist.replayAsOf", dayShort, localizer.formattedTimeWithZone(of: m.timestamp))
+            }
         } else {
             replayText = nil
         }

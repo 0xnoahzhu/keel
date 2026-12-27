@@ -150,7 +150,12 @@ public struct PhraseBook: Sendable, Hashable {
     }
 
     public func asOf(minuteET: Int) -> String {
-        asOf(KeelFormat.timeOfDay(minute: minuteET))
+        asOf(localizer.clock.time(minute: minuteET))
+    }
+
+    /// Formats `"as of <time>"` for a known instant relative to `tradeDate`, prepending the local weekday when the date differs (`TIME.md` §4).
+    public func asOf(date: Date, relativeTo tradeDate: TradeDate) -> String {
+        asOf(localizer.formattedTime(of: date, relativeTo: tradeDate))
     }
 
     public func lostConnection(since timeText: String) -> String {
@@ -205,7 +210,7 @@ public struct PhraseBook: Sendable, Hashable {
     ) -> ConnectionBannerState? {
         switch connectionState {
         case .reconnecting(let lostAt, let attempt):
-            let timeText = Self.easternClockLabel(for: lostAt)
+            let timeText = localizer.formattedTime(of: lostAt, seconds: true)
             return .lost(
                 sinceTimeText: timeText,
                 attempt: max(1, attempt),
@@ -217,7 +222,7 @@ public struct PhraseBook: Sendable, Hashable {
             )
         case .disconnected:
             // Without a time none is said; after Reset Keel nothing was lost.
-            let timeText = (isAfterReset ? nil : fallbackLostTime).map(Self.easternClockLabel(for:))
+            let timeText = (isAfterReset ? nil : fallbackLostTime).map { localizer.formattedTime(of: $0, seconds: true) }
             return .lost(
                 sinceTimeText: timeText ?? "",
                 attempt: 1,
@@ -229,7 +234,7 @@ public struct PhraseBook: Sendable, Hashable {
             )
         case .connected(_, _, _, let readOnly, _):
             if let recovery = lastRecovery {
-                let restoredTime = Self.easternClockLabel(for: recovery.restoredAt)
+                let restoredTime = localizer.formattedTime(of: recovery.restoredAt, seconds: true)
                 return .restored(
                     restoredAtTimeText: restoredTime,
                     summary: recovery,
@@ -269,6 +274,7 @@ public struct PhraseBook: Sendable, Hashable {
         replayDayOffset: Int,
         replayDayLabel: String,
         replayCalendarMinuteET: Int,
+        replayTimestamp: Date? = nil,
         isConnected: Bool,
         areServersAway: Bool = false,
         isReadOnly: Bool,
@@ -301,11 +307,20 @@ public struct PhraseBook: Sendable, Hashable {
                     )
                 )
             }
-            let hm = KeelFormat.timeOfDay(minute: replayCalendarMinuteET)
+            if localizer.clock.isDefault {
+                let hm = KeelFormat.timeOfDay(minute: replayCalendarMinuteET)
+                return TradeActionGate(
+                    isAllowed: false,
+                    blockReason: .replayingToday(minuteET: replayCalendarMinuteET),
+                    reason: localizer.format("phrase.gateReplayingTodayAt", hm)
+                )
+            }
+            let shownTime = replayTimestamp.map { localizer.formattedTimeWithZone(of: $0) }
+                ?? localizer.clock.withZone(localizer.clock.time(minute: replayCalendarMinuteET), isChinese: localizer.isChinese)
             return TradeActionGate(
                 isAllowed: false,
                 blockReason: .replayingToday(minuteET: replayCalendarMinuteET),
-                reason: localizer.format("phrase.gateReplayingTodayAt", hm)
+                reason: localizer.format("time.phrase.gateReplayingTodayAt", shownTime)
             )
         }
         if !isConnected {
@@ -355,24 +370,40 @@ public struct PhraseBook: Sendable, Hashable {
         return "\(WorkspaceDayNames(language: localizer.language).translated(String(match.1)))\(match.2)"
     }
 
-    /// Localized start and end labels of a session span; when `start` and `end` lie more than a day apart, both carry their weekday (`A198`).
+    /// Localized start and end labels of a session span; when `start` and `end` lie more than a day apart, both carry their weekday in the chosen zone (`A198`/`A162`).
     public func sessionEdges(from start: EasternWallTime, to end: EasternWallTime) -> (start: String, end: String) {
         let namesDay = SessionSegment.spansMoreThanADay(from: start, to: end)
-        return (
-            sessionEdge(SessionSegment.edgeLabel(of: start, namesDay: namesDay)),
-            sessionEdge(SessionSegment.edgeLabel(of: end, namesDay: namesDay))
-        )
+        if localizer.clock.isDefault {
+            return (
+                sessionEdge(SessionSegment.edgeLabel(of: start, namesDay: namesDay)),
+                sessionEdge(SessionSegment.edgeLabel(of: end, namesDay: namesDay))
+            )
+        }
+        let sLocal = localizer.clock.wallTime(of: start.toDate())
+        let eLocal = localizer.clock.wallTime(of: end.toDate())
+        let sTime = localizer.clock.time(minute: sLocal.minuteOfDay)
+        let eTime = localizer.clock.time(minute: eLocal.minuteOfDay)
+        if namesDay {
+            return (
+                "\(localizer.shortWeekday(sLocal.date.weekday)) \(sTime)",
+                "\(localizer.shortWeekday(eLocal.date.weekday)) \(eTime)"
+            )
+        }
+        return (sTime, eTime)
     }
 
-    /// Localized start and end labels of `segment` (`A198`).
+    /// Localized start and end labels of `segment` (`A198`/`A162`).
     public func sessionEdges(_ segment: SessionSegment) -> (start: String, end: String) {
         sessionEdges(from: segment.start, to: segment.end)
     }
 
-    /// Localized trading-hours row span (`"Fri 8:00 PM to Sun 9:00 PM ET"` / `"9:30 AM to 4:00 PM ET"`) using `tradeDetail.fact.hoursSpanET` (`A198`).
+    /// Localized trading-hours row span (`"Fri 8:00 PM to Sun 9:00 PM ET"` / `"Sat 9:00 AM to Mon 10:00 AM HKT"`) (`A198`/`A162`).
     public func sessionSpanET(_ segment: SessionSegment) -> String {
         let (start, end) = sessionEdges(segment)
-        return localizer.format("tradeDetail.fact.hoursSpanET", start, end)
+        if localizer.clock.isDefault {
+            return localizer.format("tradeDetail.fact.hoursSpanET", start, end)
+        }
+        return localizer.format("time.range.toZone", start, end, localizer.clockZoneName)
     }
 
     public func sessionName(_ session: SessionKind) -> String {
@@ -430,41 +461,70 @@ public struct PhraseBook: Sendable, Hashable {
     ) -> String {
         let info = schedule.sessionInfo(at: date)
         let td = schedule.tradeDate(at: date)
+        if localizer.clock.isDefault {
+            switch info.kind {
+            case .regular:
+                let closeMin = schedule.regularCloseMinute(on: td) ?? info.closesAtMinute
+                return localizer.format("session.toolbar.regularCloses", KeelFormat.timeOfDay(minute: closeMin))
+            case .after:
+                let afterCloseMin = schedule.afterHoursCloseMinute(on: td) ?? info.closesAtMinute
+                return localizer.format("session.toolbar.afterUntil", KeelFormat.timeOfDay(minute: afterCloseMin))
+            case .weekend:
+                let end = KeelFormat.timeOfDay(minute: info.closesAtMinute)
+                guard let last = info.closesAt?.calendarDate, last != EasternWallTime(date: date).calendarDate else {
+                    return localizer.format("session.toolbar.weekendUntil", end)
+                }
+                let day = WorkspaceDayNames(language: localizer.language).longWeekday(last)
+                return localizer.format("session.weekendUntilDay", day, end)
+            case .early:
+                return localizer.format("session.toolbar.earlyUntil", KeelFormat.timeOfDay(minute: info.closesAtMinute))
+            case .overnight:
+                return localizer.format("session.toolbar.overnightUntilPre", KeelFormat.timeOfDay(minute: info.closesAtMinute))
+            case .pre:
+                let regOpen = schedule.regularOpenMinute(on: td) ?? info.closesAtMinute
+                return localizer.format("session.toolbar.preOpens", KeelFormat.timeOfDay(minute: regOpen))
+            case .closed:
+                if localizer.language == .english {
+                    return "\(info.toolbarText) ET"
+                }
+                let nextPhrase = sessionName(info.nextKind) + TradingPhrases(localizer: localizer, now: date).term("\(info.closesAtLabel) ET")
+                return localizer.format("session.toolbar.closedNext", nextPhrase)
+            }
+        }
+        let transitionDate = info.closesAt?.toDate() ?? date
+        func boundary(_ target: Date, longWeekday: Bool) -> String {
+            localizer.formattedBoundary(
+                target,
+                relativeToNow: date,
+                includeZone: true,
+                useLongWeekday: longWeekday,
+                allowTomorrowInNewYork: false
+            )
+        }
         switch info.kind {
         case .regular:
-            let closeMin = schedule.regularCloseMinute(on: td) ?? info.closesAtMinute
-            return localizer.format("session.toolbar.regularCloses", KeelFormat.timeOfDay(minute: closeMin))
+            let target = schedule.regularCloseMinute(on: td).map { td.easternDate(minuteOfDay: $0) } ?? transitionDate
+            return localizer.format("time.session.toolbar.regularCloses", boundary(target, longWeekday: false))
         case .after:
-            let afterCloseMin = schedule.afterHoursCloseMinute(on: td) ?? info.closesAtMinute
-            return localizer.format("session.toolbar.afterUntil", KeelFormat.timeOfDay(minute: afterCloseMin))
+            let target = schedule.afterHoursCloseMinute(on: td).map { td.easternDate(minuteOfDay: $0) } ?? transitionDate
+            return localizer.format("time.session.toolbar.afterUntil", boundary(target, longWeekday: false))
         case .weekend:
-            let end = KeelFormat.timeOfDay(minute: info.closesAtMinute)
-            guard let last = info.closesAt?.calendarDate, last != EasternWallTime(date: date).calendarDate else {
-                return localizer.format("session.toolbar.weekendUntil", end)
-            }
-            let day = WorkspaceDayNames(language: localizer.language).longWeekday(last)
-            return localizer.format("session.weekendUntilDay", day, end)
+            return localizer.format("time.session.toolbar.weekendUntil", boundary(transitionDate, longWeekday: true))
         case .early:
-            return localizer.format("session.toolbar.earlyUntil", KeelFormat.timeOfDay(minute: info.closesAtMinute))
+            return localizer.format("time.session.toolbar.earlyUntil", boundary(transitionDate, longWeekday: false))
         case .overnight:
-            return localizer.format("session.toolbar.overnightUntilPre", KeelFormat.timeOfDay(minute: info.closesAtMinute))
+            return localizer.format("time.session.toolbar.overnightUntilPre", boundary(transitionDate, longWeekday: false))
         case .pre:
-            let regOpen = schedule.regularOpenMinute(on: td) ?? info.closesAtMinute
-            return localizer.format("session.toolbar.preOpens", KeelFormat.timeOfDay(minute: regOpen))
+            let target = schedule.regularOpenMinute(on: td).map { td.easternDate(minuteOfDay: $0) } ?? transitionDate
+            return localizer.format("time.session.toolbar.preOpens", boundary(target, longWeekday: false))
         case .closed:
-            if localizer.language == .english {
-                return "\(info.toolbarText) ET"
-            }
-            let nextPhrase = sessionName(info.nextKind) + TradingPhrases(localizer: localizer, now: date).term("\(info.closesAtLabel) ET")
-            return localizer.format("session.toolbar.closedNext", nextPhrase)
+            let opens = localizer.format("time.session.opensAt", sessionName(info.nextKind), boundary(transitionDate, longWeekday: true))
+            return localizer.format("session.toolbar.closedNext", opens)
         }
     }
 
     internal static func easternClockLabel(for date: Date) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TradeDate.easternTimeZone
-        let comps = calendar.dateComponents([.hour, .minute, .second], from: date)
-        let minute = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
-        return KeelFormat.timeOfDay(minute: minute, second: comps.second ?? 0)
+        let wall = EasternWallTime(date: date)
+        return KeelFormat.timeOfDay(minute: wall.minuteOfDay, second: wall.second)
     }
 }

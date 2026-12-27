@@ -137,7 +137,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
     private struct ToolbarRenderKey: Equatable {
         let status: ToolbarStatusSnapshot
         let showSidebar: Bool
-        let language: SupportedLanguage
+        let localizer: Localizer
         let bell: NotificationBell?
         let isBellOpen: Bool
         let isAccountOpen: Bool
@@ -328,7 +328,7 @@ public final class ToolbarBarView: KeelFlippedView, KeelThemeable {
         let renderKey = ToolbarRenderKey(
             status: status,
             showSidebar: store.isSidebarVisible,
-            language: store.localizer.language,
+            localizer: store.localizer,
             bell: notifications?.bell,
             isBellOpen: store.overlays.popover?.id == "notifications.bell",
             isAccountOpen: store.overlays.popover?.id == KeelStore.accountMenuId,
