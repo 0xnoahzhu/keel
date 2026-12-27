@@ -358,8 +358,8 @@ struct RangeAndIntervalA157CoreTests {
         #expect(store.tradeChartState.instance().rangeId == .fiveDays)
         #expect(store.tradeChartState.instance().intervalId == "30m")
 
-        // Charts grid toolbar still uses exact pre-A157 button names (`1m 5m 15m 1h 1D` EN, single-character day in ZH).
-        #expect(ChartsGridInterval.allCases.map { $0.localizedLabel(using: .english) } == ["1m", "5m", "15m", "1h", "1D"])
+        // Charts bar toolbar intervals use `D 1m 5m 15m 1h` (single catalog, `A186`), while legacy short label stays available.
+        #expect(ChartsGridInterval.toolbarIntervals.map { $0.localizedLabel(using: .english) } == ["D", "1m", "5m", "15m", "1h"])
         #expect(ChartsGridInterval.day1.localizedLabel(using: Localizer(language: .simplifiedChinese)) == "\u{65E5}")
         #expect(ChartIntervalCatalog.spec(for: "D").legacyShortLabel(using: .english) == "1D")
         #expect(ChartIntervalCatalog.spec(for: "D").legacyShortLabel(using: Localizer(language: .simplifiedChinese)) == "\u{65E5}")
@@ -371,9 +371,11 @@ struct RangeAndIntervalA157CoreTests {
 
         // Charts page & tiles do not inherit Trade's `5D` range.
         let gridVM = await store.chartsGridViewModel()
+        #expect(gridVM.activeToolbarRange == nil)
         #expect(gridVM.activeToolbarInterval == .minute5)
         for tile in gridVM.tiles {
             #expect(tile.interval == .minute5)
+            #expect(tile.rangeId == nil)
         }
         await store.shutdown()
     }

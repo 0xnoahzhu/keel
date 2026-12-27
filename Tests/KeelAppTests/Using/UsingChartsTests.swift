@@ -403,7 +403,7 @@ struct UsingChartsTests {
                 let page = user.controller.chartsPageViewController
                 let grid = page.gridView.frame
                 let tools = page.gridView.superview?.subviews.filter { !$0.isHidden && $0 !== page.gridView && $0.frame.height < 40 && $0.frame.width > 0 } ?? []
-                #expect(tools.count > 5)
+                #expect(tools.count == 5)
                 for (index, tool) in tools.enumerated() {
                     #expect(tool.frame.minX >= 0 && tool.frame.maxX <= grid.maxX, "\(type(of: tool)) \(tool.frame)")
                     #expect(tool.frame.maxY <= grid.minY + 9, "\(type(of: tool)) \(tool.frame) \(grid)")
@@ -485,7 +485,16 @@ struct UsingChartsTests {
     func olderCandlesInATile() async throws {
         try await AppUser.opensKeel { user in
             await user.press("3", .command)
-            try await user.click(.named("Index ETFs", in: ChartsSetTabsView.self))
+            let tabs = user.controller.chartsPageViewController.setTabs
+            @MainActor func pickSet(_ name: String) async throws {
+                if tabs.overflowLabel != nil, !tabs.tabs.contains(where: { $0.name == name }) {
+                    try await user.click(.named(tabs.overflowToolTip, in: ChartsSetTabsView.self))
+                    try await user.click(.named(name, in: KeelMenuView.self))
+                } else {
+                    try await user.click(.named(name, in: ChartsSetTabsView.self))
+                }
+            }
+            try await pickSet("Index ETFs")
             #expect(await user.waits { user.tile(0)?.content.tile.bars.isEmpty == false })
             let before = try #require(user.tile(0)?.content.tile.bars)
             for _ in 0..<8 where user.tile(0)?.content.tile.bars.count == before.count {
@@ -498,8 +507,8 @@ struct UsingChartsTests {
             // Still at the old candles, not back at the newest one.
             #expect(try #require(tile.canvas?.shownBars).upperBound < tile.content.tile.bars.count - 1)
             // Another set and back: the newest candles again.
-            try await user.click(.named("Semis", in: ChartsSetTabsView.self))
-            try await user.click(.named("Index ETFs", in: ChartsSetTabsView.self))
+            try await pickSet("Semis")
+            try await pickSet("Index ETFs")
             #expect(user.store.chartsGridState.olderBars.isEmpty)
         }
     }

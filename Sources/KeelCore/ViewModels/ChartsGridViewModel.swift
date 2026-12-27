@@ -4,33 +4,66 @@ import KeelStorage
 
 // MARK: - Charts Grid Intervals, Sync Moment, Set-Tab Drag, & Pop-Out State
 
-/// The 5 rapid-switch bar intervals on the `Charts` multi-chart grid (`grid.js` `IVS`).
-public enum ChartsGridInterval: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
-    case minute1 = "1m"
-    case minute5 = "5m"
-    case minute15 = "15m"
-    case hour1 = "1h"
-    case day1 = "1D"
+/// Candle interval used by the `Charts` multi-chart grid and its tiles, backed directly by `ChartIntervalCatalog` (`A186`).
+/// Legacy serialized names (`"1D"`, `"1W"`, `"1M"`) remain readable and normalize to the catalog's canonical id (`"D"`, `"W"`, `"M"`).
+public struct ChartsGridInterval: RawRepresentable, Sendable, Hashable, Codable, Identifiable, CaseIterable {
+    public let rawValue: String
 
     public var id: String { rawValue }
 
-    public var label: String { rawValue }
+    public static let day1 = ChartsGridInterval(catalogId: "D")
+    public static let week1 = ChartsGridInterval(catalogId: "W")
+    public static let month1 = ChartsGridInterval(catalogId: "M")
+    public static let quarter1 = ChartsGridInterval(catalogId: "Q")
+    public static let year1 = ChartsGridInterval(catalogId: "Y")
+    public static let minute1 = ChartsGridInterval(catalogId: "1m")
+    public static let minute5 = ChartsGridInterval(catalogId: "5m")
+    public static let minute15 = ChartsGridInterval(catalogId: "15m")
+    public static let minute30 = ChartsGridInterval(catalogId: "30m")
+    public static let hour1 = ChartsGridInterval(catalogId: "1h")
+    public static let hour4 = ChartsGridInterval(catalogId: "4h")
 
-    public var barInterval: BarInterval {
-        switch self {
-        case .minute1: return .minute1
-        case .minute5: return .minute5
-        case .minute15: return .minute15
-        case .hour1: return .hour1
-        case .day1: return .day1
+    /// The 5 rapid-switch intervals shown in the `Charts` bar (`CHART-BAR.md` §4): `D 1m 5m 15m 1h`.
+    public static let toolbarIntervals: [ChartsGridInterval] = [.day1, .minute1, .minute5, .minute15, .hour1]
+
+    /// The 11 candle intervals offered in the single-button menu of a tile, popped-out window, or order chart (`A186`):
+    /// `D W M Q Y 1m 5m 15m 30m 1h 4h`.
+    public static let tileMenuIntervals: [ChartsGridInterval] = [
+        .day1, .week1, .month1, .quarter1, .year1,
+        .minute1, .minute5, .minute15, .minute30, .hour1, .hour4
+    ]
+
+    /// Every candle interval from `ChartIntervalCatalog` (no second list).
+    public static var allCases: [ChartsGridInterval] {
+        ChartIntervalCatalog.all.map { ChartsGridInterval(catalogId: $0.id) }
+    }
+
+    private init(catalogId: String) {
+        self.rawValue = catalogId
+    }
+
+    public init?(rawValue: String) {
+        guard let canonical = ChartIntervalCatalog.canonicalIntervalId(for: rawValue) else { return nil }
+        self.rawValue = canonical
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let value = Self(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown chart interval '\(raw)'")
         }
+        self = value
     }
 
-    public var next: ChartsGridInterval {
-        let all = Self.allCases
-        guard let idx = all.firstIndex(of: self) else { return .minute5 }
-        return all[(idx + 1) % all.count]
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
+
+    public var spec: ChartIntervalSpec { ChartIntervalCatalog.spec(for: rawValue) }
+    public var label: String { spec.shortLabel }
+    public var barInterval: BarInterval { spec.barInterval }
 }
 
 /// Shared Eastern timestamp `(date, minuteOfDayET)` linking crosshairs across tiles of equal or differing intervals (`1m`, `15m`, `1D`; `grid.js` `cross`).
@@ -98,6 +131,7 @@ public struct ChartsSetTabDragSession: Sendable, Hashable, Codable {
 }
 
 /// Auxiliary popped-out multi-chart window state (`640 × 460` default frame, so that four cells have room for candles; `Keep on Top`, `Back to Main Window`; `grid.js` `outs`).
+/// Holds its own interval and range state (plus optional per-symbol overrides when Sync > Interval is off) so its ranges never leak to or from Charts or Trade (`A186`).
 public struct ChartPopOutWindowState: Sendable, Hashable, Codable, Identifiable {
     public static let defaultWidth: Double = 640.0
     public static let defaultHeight: Double = 460.0
@@ -109,6 +143,19 @@ public struct ChartPopOutWindowState: Sendable, Hashable, Codable, Identifiable 
     public var width: Double
     public var height: Double
     public var keepOnTop: Bool
+    /// Window-own default interval (optional for backward-compatible layout files; defaults to `5m`).
+    public var interval: ChartsGridInterval?
+    /// Window-own active range (`5D..Max`), independent of Charts and Trade (`A186`).
+    public var rangeId: ChartRangeId?
+    /// Per-tile interval overrides within this window when `Sync > Interval` is off (`A186`).
+    public var perSymbolIntervals: [String: ChartsGridInterval]?
+    /// Per-tile active range overrides within this window when `Sync > Interval` is off (`A186`).
+    public var perSymbolRanges: [String: ChartRangeId]?
+
+    private enum CodingKeys: String, CodingKey {
+        case setId, x, y, width, height, keepOnTop
+        case interval, rangeId, perSymbolIntervals, perSymbolRanges
+    }
 
     public init(
         setId: String,
@@ -116,7 +163,11 @@ public struct ChartPopOutWindowState: Sendable, Hashable, Codable, Identifiable 
         y: Double,
         width: Double = ChartPopOutWindowState.defaultWidth,
         height: Double = ChartPopOutWindowState.defaultHeight,
-        keepOnTop: Bool = false
+        keepOnTop: Bool = false,
+        interval: ChartsGridInterval? = nil,
+        rangeId: ChartRangeId? = nil,
+        perSymbolIntervals: [String: ChartsGridInterval]? = nil,
+        perSymbolRanges: [String: ChartRangeId]? = nil
     ) {
         self.setId = setId
         self.x = x
@@ -124,6 +175,70 @@ public struct ChartPopOutWindowState: Sendable, Hashable, Codable, Identifiable 
         self.width = max(320.0, width)
         self.height = max(240.0, height)
         self.keepOnTop = keepOnTop
+        self.interval = interval
+        self.rangeId = rangeId
+        self.perSymbolIntervals = perSymbolIntervals
+        self.perSymbolRanges = perSymbolRanges
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.setId = try c.decode(String.self, forKey: .setId)
+        self.x = try c.decode(Double.self, forKey: .x)
+        self.y = try c.decode(Double.self, forKey: .y)
+        self.width = max(320.0, try c.decode(Double.self, forKey: .width))
+        self.height = max(240.0, try c.decode(Double.self, forKey: .height))
+        self.keepOnTop = try c.decode(Bool.self, forKey: .keepOnTop)
+
+        let rawIv = try c.decodeIfPresent(String.self, forKey: .interval)
+        let rawRange = try c.decodeIfPresent(String.self, forKey: .rangeId)
+        if rawIv != nil || rawRange != nil {
+            let norm = ChartIntervalCatalog.normalizedChartSelection(interval: rawIv, range: rawRange)
+            self.interval = ChartsGridInterval(rawValue: norm.intervalId) ?? .minute5
+            self.rangeId = norm.rangeId
+        } else {
+            self.interval = nil
+            self.rangeId = nil
+        }
+
+        let rawSymIvs = try c.decodeIfPresent([String: String].self, forKey: .perSymbolIntervals)
+        let rawSymRanges = try c.decodeIfPresent([String: String].self, forKey: .perSymbolRanges)
+        if rawSymIvs != nil || rawSymRanges != nil {
+            var normIvs: [String: ChartsGridInterval] = [:]
+            var normRanges: [String: ChartRangeId] = [:]
+            let allKeys = Set(rawSymIvs?.keys.map { $0 } ?? []).union(rawSymRanges?.keys.map { $0 } ?? [])
+            for sym in allKeys {
+                let norm = ChartIntervalCatalog.normalizedChartSelection(
+                    interval: rawSymIvs?[sym],
+                    range: rawSymRanges?[sym]
+                )
+                normIvs[sym] = ChartsGridInterval(rawValue: norm.intervalId) ?? .minute5
+                if let r = norm.rangeId { normRanges[sym] = r }
+            }
+            self.perSymbolIntervals = normIvs.isEmpty ? nil : normIvs
+            self.perSymbolRanges = normRanges.isEmpty ? nil : normRanges
+        } else {
+            self.perSymbolIntervals = nil
+            self.perSymbolRanges = nil
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(setId, forKey: .setId)
+        try c.encode(x, forKey: .x)
+        try c.encode(y, forKey: .y)
+        try c.encode(width, forKey: .width)
+        try c.encode(height, forKey: .height)
+        try c.encode(keepOnTop, forKey: .keepOnTop)
+        try c.encodeIfPresent(interval, forKey: .interval)
+        try c.encodeIfPresent(rangeId, forKey: .rangeId)
+        if let perSymbolIntervals, !perSymbolIntervals.isEmpty {
+            try c.encode(perSymbolIntervals, forKey: .perSymbolIntervals)
+        }
+        if let perSymbolRanges, !perSymbolRanges.isEmpty {
+            try c.encode(perSymbolRanges, forKey: .perSymbolRanges)
+        }
     }
 
     public var frameRect: OverlayAnchorRect {
@@ -151,7 +266,11 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
     public var isSetChosen = false
     public var selectedTileSymbol: String?
     public var toolbarInterval: ChartsGridInterval
+    /// Active lookback range on the `Charts` bar (`5D..Max`), or `nil` when showing an interval by itself (`A186`).
+    public var toolbarRange: ChartRangeId? = nil
     public var perSymbolIntervals: [String: ChartsGridInterval]
+    /// Per-tile active lookback ranges on the `Charts` page when `Sync > Interval` is off (`A186`).
+    public var perSymbolRanges: [String: ChartRangeId] = [:]
     public var isIntervalSynced: Bool
     public var isCrosshairSynced: Bool
     public var isLensEnabled: Bool
@@ -172,6 +291,8 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
     public var popOutScreenFrames: [String: OverlayAnchorRect] = [:]
     /// The candles that joined on the left of a tile because the user scrolled there, by tile and interval, as long as it can be seen.
     var olderBars: [ChartsTileSeriesId: ChartsTileOlderBars] = [:]
+    /// Where the user dragged or zoomed a candle tile, by `(hostId, symbol, interval)`, so putting a range out never jumps (`A186`).
+    var tileViewedParts: [ChartsTileSeriesId: ChartViewedPart] = [:]
     /// The windows that went with their set: Undo brings the set back, and its window with it.
     private var windowsOfDeletedSets: [ChartPopOutWindowState] = []
 
@@ -191,7 +312,9 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
         activeSetId: String = WatchlistSet.defaultSelectedId,
         selectedTileSymbol: String? = nil,
         toolbarInterval: ChartsGridInterval = .minute5,
+        toolbarRange: ChartRangeId? = nil,
         perSymbolIntervals: [String: ChartsGridInterval] = [:],
+        perSymbolRanges: [String: ChartRangeId] = [:],
         isIntervalSynced: Bool = true,
         isCrosshairSynced: Bool = true,
         isLensEnabled: Bool = false,
@@ -210,7 +333,9 @@ public struct ChartsGridWorkspaceState: Sendable, Hashable, Codable {
         self.activeSetId = activeSetId
         self.selectedTileSymbol = selectedTileSymbol
         self.toolbarInterval = toolbarInterval
+        self.toolbarRange = toolbarRange
         self.perSymbolIntervals = perSymbolIntervals
+        self.perSymbolRanges = perSymbolRanges
         self.isIntervalSynced = isIntervalSynced
         self.isCrosshairSynced = isCrosshairSynced
         self.isLensEnabled = isLensEnabled
@@ -352,6 +477,14 @@ public struct ChartsGridTileViewModel: Sendable, Hashable, Codable, Identifiable
     public var haltedTooltip: String?
     /// The colour of the line: the change of the quote, or of the candles while no quote says one (A122).
     public var lineTone: SemanticValueTone = .neutral
+    /// Active lookback range for this tile (`5D..Max`), or `nil` when showing an interval by itself (`A186`).
+    public var rangeId: ChartRangeId? = nil
+    /// Compact label for the tile's single button or fixed text (`"5m"`, or `"1M · D"` when a range is active, `A186`).
+    public var intervalButtonLabel: String = ""
+    /// Preserved manual viewport (`ChartPart`) for candle tiles after pan/zoom or clearing a range without a jump (`A186`).
+    public var viewedPart: ChartPart? = nil
+    /// Default candle count for double-clicking the time axis (`A186`).
+    public var automaticBarCount: Double = 0.0
 }
 
 /// Search candidate row in the `+ Add symbol` popover (`grid.js` `addVals`).
@@ -406,6 +539,8 @@ public struct FittedChartsSetTabs: Sendable, Hashable, Codable {
 /// Complete immutable, `Sendable` presentation model for the `Charts` 1–16 multi-chart grid and its popped-out set windows (`PLAN.md` §2 T16).
 public struct ChartsGridViewModel: Sendable, Hashable, Codable {
     public static let maxTiles = GridLayout.maxTilesPerSet // 16
+    public static let mainHostId = "main"
+    public static let rangePopoverId = "grid.range"
     /// The room a tile of a set in its own window needs to show candles (`DECISIONS-X1`).
     static let leastCandleCellInWindow: (width: Double, height: Double) = (300.0, 190.0)
 
@@ -418,6 +553,11 @@ public struct ChartsGridViewModel: Sendable, Hashable, Codable {
     public let overflowButtonLabel: String?
     public let toolbarIntervals: [ChartsIntervalSegmentViewModel]
     public let activeToolbarInterval: ChartsGridInterval
+    /// Active lookback range on the `Charts` bar (`5D..Max`), or `nil` when no range is lit (`A186`).
+    public let activeToolbarRange: ChartRangeId?
+    /// Label of the `Range ▾` capsule on the `Charts` bar (`"Range"` or active range short label, `A186`).
+    public let rangeButtonLabel: String
+    public let rangeButtonTooltip: String
     public let isIntervalSynced: Bool
     public let isCrosshairSynced: Bool
     public let isLensEnabled: Bool
@@ -487,9 +627,9 @@ public struct ChartsGridViewModel: Sendable, Hashable, Codable {
 }
 
 extension ChartsGridInterval {
-    /// `5m`, `1D`: kept as before on Charts until `A186`.
+    /// Localized short label directly from `ChartIntervalCatalog` (`D`, `1m`, `5m`, `15m`, `1h`, …; `A186`).
     public func localizedLabel(using localizer: Localizer) -> String {
-        self == .day1 ? localizer.string("charts.intervalShort.D") : label
+        spec.localizedShortLabel(using: localizer)
     }
 }
 
@@ -713,12 +853,37 @@ extension KeelStore {
         return true
     }
 
-    // MARK: - Interval, Sync (`Interval` & `Crosshair`), `Lens`, `Arrange`, & Tile Navigation
+    // MARK: - Range, Interval, Sync (`Interval` & `Crosshair`), `Lens`, `Arrange`, & Tile Navigation
+
+    /// Chooses a lookback range (`5D..Max`) on the `Charts` bar (`A186`): holds for all tiles on the Charts page,
+    /// sets its paired interval, clears per-symbol overrides on the page, and never leaks into Trade or pop-out windows.
+    public func selectChartsToolbarRange(_ rangeId: ChartRangeId) {
+        let act = LoggedAct(log, "select-charts-toolbar-range", ["rangeId": rangeId.rawValue]); defer { act.end() }
+        let rangeSpec = ChartRangeCatalog.spec(for: rangeId)
+        let paired = ChartsGridInterval(rawValue: rangeSpec.intervalId) ?? .day1
+        chartsGridState.toolbarRange = rangeSpec.id
+        chartsGridState.toolbarInterval = paired
+        chartsGridState.perSymbolIntervals.removeAll()
+        chartsGridState.perSymbolRanges.removeAll()
+        clearTileViewports(forHost: Self.chartsPageHostId)
+        closeT16PopoverIfMatching(ChartsGridViewModel.rangePopoverId)
+        notifyT16StateChanged()
+    }
 
     public func setChartsToolbarInterval(_ interval: ChartsGridInterval) {
-        let act = LoggedAct(log, "set-charts-toolbar-interval", ["interval": String(describing: interval)]); defer { act.end() }
-        chartsGridState.toolbarInterval = interval
-        chartsGridState.perSymbolIntervals.removeAll()
+        let act = LoggedAct(log, "set-charts-toolbar-interval", ["interval": interval.rawValue]); defer { act.end() }
+        let clearingActiveRangeSameInterval = (chartsGridState.toolbarInterval == interval && chartsGridState.toolbarRange != nil && chartsGridState.perSymbolIntervals.isEmpty)
+        if clearingActiveRangeSameInterval {
+            snapshotHostRangeViewports(hostId: Self.chartsPageHostId)
+            chartsGridState.toolbarRange = nil
+        } else {
+            chartsGridState.toolbarInterval = interval
+            chartsGridState.toolbarRange = nil
+            chartsGridState.perSymbolIntervals.removeAll()
+            chartsGridState.perSymbolRanges.removeAll()
+            clearTileViewports(forHost: Self.chartsPageHostId)
+        }
+        closeT16PopoverIfMatching(ChartsGridViewModel.rangePopoverId)
         notifyT16StateChanged()
     }
 
@@ -728,6 +893,11 @@ extension KeelStore {
         chartsGridState.isIntervalSynced = synced
         if synced {
             chartsGridState.perSymbolIntervals.removeAll()
+            chartsGridState.perSymbolRanges.removeAll()
+            for idx in chartsGridState.poppedOutWindows.indices {
+                chartsGridState.poppedOutWindows[idx].perSymbolIntervals = nil
+                chartsGridState.poppedOutWindows[idx].perSymbolRanges = nil
+            }
         }
         notifyT16StateChanged()
     }
@@ -742,32 +912,215 @@ extension KeelStore {
         notifyT16StateChanged()
     }
 
-    /// Steps a single tile's interval when `Interval` sync is turned off (`grid.js` `stepIv`).
-    @discardableResult
-    public func stepChartsTileInterval(symbol rawSymbol: String) -> Bool {
-        let act = LoggedAct(log, "step-charts-tile-interval", ["symbol": rawSymbol]); defer { act.end() }
-        guard !chartsGridState.isIntervalSynced,
-              let sym = try? Contract.normalizeUSSymbol(rawSymbol) else {
-            return act.no("!chartsGridState.isIntervalSynced, let sym = try? Contract.normalizeUSSymbol(rawSymbol)")
+    /// Sets a lookback range on a tile (or on its host when `Sync > Interval` is on), scoped strictly to `hostId` (`"main"` or a pop-out window's `setId`, `A186`).
+    public func selectChartsTileRange(
+        symbol rawSymbol: String,
+        rangeId: ChartRangeId,
+        hostId: String = ChartsGridViewModel.mainHostId
+    ) {
+        let act = LoggedAct(log, "select-charts-tile-range", ["symbol": rawSymbol, "rangeId": rangeId.rawValue, "hostId": hostId]); defer { act.end() }
+        guard let sym = try? Contract.normalizeUSSymbol(rawSymbol) else { act.no("normalize symbol"); return }
+        let rangeSpec = ChartRangeCatalog.spec(for: rangeId)
+        let contract = chartContract(forSymbol: sym)
+        if chartRangeRefusal(rangeSpec, for: contract) != nil {
+            act.no("chartRangeRefusal for \(rangeId.rawValue)")
+            return
         }
-        let current = chartsGridState.perSymbolIntervals[sym] ?? chartsGridState.toolbarInterval
-        chartsGridState.perSymbolIntervals[sym] = current.next
+        let paired = ChartsGridInterval(rawValue: rangeSpec.intervalId) ?? .day1
+        if hostId == Self.chartsPageHostId {
+            if chartsGridState.isIntervalSynced {
+                chartsGridState.toolbarRange = rangeSpec.id
+                chartsGridState.toolbarInterval = paired
+                chartsGridState.perSymbolIntervals.removeAll()
+                chartsGridState.perSymbolRanges.removeAll()
+                clearTileViewports(forHost: hostId)
+            } else {
+                chartsGridState.perSymbolIntervals[sym] = paired
+                chartsGridState.perSymbolRanges[sym] = rangeSpec.id
+                clearTileViewports(forHost: hostId, symbol: sym)
+            }
+        } else if let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == hostId }) {
+            if chartsGridState.isIntervalSynced {
+                chartsGridState.poppedOutWindows[idx].rangeId = rangeSpec.id
+                chartsGridState.poppedOutWindows[idx].interval = paired
+                chartsGridState.poppedOutWindows[idx].perSymbolIntervals = nil
+                chartsGridState.poppedOutWindows[idx].perSymbolRanges = nil
+                clearTileViewports(forHost: hostId)
+            } else {
+                var ivs = chartsGridState.poppedOutWindows[idx].perSymbolIntervals ?? [:]
+                var ranges = chartsGridState.poppedOutWindows[idx].perSymbolRanges ?? [:]
+                ivs[sym] = paired
+                ranges[sym] = rangeSpec.id
+                chartsGridState.poppedOutWindows[idx].perSymbolIntervals = ivs
+                chartsGridState.poppedOutWindows[idx].perSymbolRanges = ranges
+                clearTileViewports(forHost: hostId, symbol: sym)
+            }
+        }
         notifyT16StateChanged()
-        return true
     }
 
-    public func setChartsTileInterval(symbol rawSymbol: String, interval: ChartsGridInterval) {
+    /// Sets an interval on a tile (or on its host when `Sync > Interval` is on), scoped strictly to `hostId` (`A186`).
+    /// Choosing the already-lit interval while a range is lit puts the range out without jumping the visible candles.
+    public func setChartsTileInterval(
+        symbol rawSymbol: String,
+        interval: ChartsGridInterval,
+        hostId: String = ChartsGridViewModel.mainHostId
+    ) {
         let act = LoggedAct(log, "set-charts-tile-interval",
-            ["symbol": rawSymbol, "interval": String(describing: interval)]
+            ["symbol": rawSymbol, "interval": interval.rawValue, "hostId": hostId]
         ); defer { act.end() }
         guard let sym = try? Contract.normalizeUSSymbol(rawSymbol) else { act.no("let sym = try? Contract.normalizeUSSymbol(rawSymbol)"); return }
-        if chartsGridState.isIntervalSynced {
-            chartsGridState.toolbarInterval = interval
-            chartsGridState.perSymbolIntervals.removeAll()
-        } else {
-            chartsGridState.perSymbolIntervals[sym] = interval
+        let current = chartsTileSelection(hostId: hostId, symbol: sym)
+        let sameIntervalClearingRange = (current.interval == interval && current.rangeId != nil)
+        if hostId == Self.chartsPageHostId {
+            if chartsGridState.isIntervalSynced {
+                if sameIntervalClearingRange {
+                    snapshotHostRangeViewports(hostId: hostId)
+                } else {
+                    clearTileViewports(forHost: hostId)
+                }
+                chartsGridState.toolbarInterval = interval
+                chartsGridState.toolbarRange = nil
+                chartsGridState.perSymbolIntervals.removeAll()
+                chartsGridState.perSymbolRanges.removeAll()
+            } else {
+                if sameIntervalClearingRange {
+                    snapshotTileRangeViewport(hostId: hostId, symbol: sym, interval: interval, rangeId: current.rangeId!)
+                } else {
+                    clearTileViewports(forHost: hostId, symbol: sym)
+                }
+                chartsGridState.perSymbolIntervals[sym] = interval
+                chartsGridState.perSymbolRanges.removeValue(forKey: sym)
+            }
+        } else if let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == hostId }) {
+            if chartsGridState.isIntervalSynced {
+                if sameIntervalClearingRange {
+                    snapshotHostRangeViewports(hostId: hostId)
+                } else {
+                    clearTileViewports(forHost: hostId)
+                }
+                chartsGridState.poppedOutWindows[idx].interval = interval
+                chartsGridState.poppedOutWindows[idx].rangeId = nil
+                chartsGridState.poppedOutWindows[idx].perSymbolIntervals = nil
+                chartsGridState.poppedOutWindows[idx].perSymbolRanges = nil
+            } else {
+                if sameIntervalClearingRange {
+                    snapshotTileRangeViewport(hostId: hostId, symbol: sym, interval: interval, rangeId: current.rangeId!)
+                } else {
+                    clearTileViewports(forHost: hostId, symbol: sym)
+                }
+                var ivs = chartsGridState.poppedOutWindows[idx].perSymbolIntervals ?? [:]
+                var ranges = chartsGridState.poppedOutWindows[idx].perSymbolRanges ?? [:]
+                ivs[sym] = interval
+                ranges.removeValue(forKey: sym)
+                chartsGridState.poppedOutWindows[idx].perSymbolIntervals = ivs
+                chartsGridState.poppedOutWindows[idx].perSymbolRanges = ranges.isEmpty ? nil : ranges
+            }
         }
         notifyT16StateChanged()
+    }
+
+    /// Records a manual pan/zoom gesture on a candle tile (`hostId` = `"main"` or pop-out `setId`), putting any active range
+    /// out without a jump (`A186`).
+    public func viewChartsTile(
+        _ part: ChartPart,
+        of bars: [Bar],
+        tile: ChartsGridTileViewModel,
+        isAtRest: Bool = true,
+        needsOlder: Bool = false,
+        clearsRange: Bool = true
+    ) {
+        guard !bars.isEmpty else { return }
+        let sym = tile.symbol
+        let hostId = tile.hostId
+        let seriesId = ChartsTileSeriesId(hostId: hostId, symbol: sym, interval: tile.interval)
+        let selection = chartsTileSelection(hostId: hostId, symbol: sym)
+        let clearedRange = clearsRange && selection.rangeId != nil
+
+        if clearedRange {
+            if hostId == Self.chartsPageHostId {
+                if chartsGridState.isIntervalSynced {
+                    snapshotHostRangeViewports(hostId: hostId, excludingSymbol: sym)
+                    chartsGridState.toolbarRange = nil
+                } else {
+                    chartsGridState.perSymbolIntervals[sym] = selection.interval
+                    chartsGridState.perSymbolRanges.removeValue(forKey: sym)
+                }
+            } else if let idx = chartsGridState.poppedOutWindows.firstIndex(where: { $0.setId == hostId }) {
+                if chartsGridState.isIntervalSynced {
+                    snapshotHostRangeViewports(hostId: hostId, excludingSymbol: sym)
+                    chartsGridState.poppedOutWindows[idx].rangeId = nil
+                } else {
+                    var ivs = chartsGridState.poppedOutWindows[idx].perSymbolIntervals ?? [:]
+                    var ranges = chartsGridState.poppedOutWindows[idx].perSymbolRanges ?? [:]
+                    ivs[sym] = selection.interval
+                    ranges.removeValue(forKey: sym)
+                    chartsGridState.poppedOutWindows[idx].perSymbolIntervals = ivs
+                    chartsGridState.poppedOutWindows[idx].perSymbolRanges = ranges.isEmpty ? nil : ranges
+                }
+            }
+        }
+
+        let viewed = ChartViewedPart(
+            subject: chartsTileSubject(symbol: sym, interval: tile.interval),
+            part: part,
+            of: bars
+        )
+        let isNew = chartsGridState.tileViewedParts[seriesId] != viewed || clearedRange
+        chartsGridState.tileViewedParts[seriesId] = viewed
+        if needsOlder { showOlderChartsTileBars(for: tile) }
+        if clearedRange || (isNew && isAtRest) { notifyT16StateChanged() }
+    }
+
+    private func clearTileViewports(forHost hostId: String, symbol: String? = nil) {
+        for key in chartsGridState.tileViewedParts.keys where key.hostId == hostId && (symbol == nil || key.symbol == symbol) {
+            chartsGridState.tileViewedParts.removeValue(forKey: key)
+        }
+        for key in chartsGridState.olderBars.keys where key.hostId == hostId && (symbol == nil || key.symbol == symbol) {
+            chartsGridState.olderBars.removeValue(forKey: key)
+        }
+    }
+
+    private func snapshotTileRangeViewport(hostId: String, symbol: String, interval: ChartsGridInterval, rangeId: ChartRangeId) {
+        guard let contract = chartContract(forSymbol: symbol) else { return }
+        let seriesId = ChartsTileSeriesId(hostId: hostId, symbol: symbol, interval: interval)
+        if chartsTileViewedPart(for: seriesId) != nil { return }
+        let request = chartsTileRequest(
+            contract,
+            interval: interval,
+            rangeId: rangeId,
+            viewedPart: nil,
+            renderMode: .detailedCandles,
+            cellWidth: 400.0
+        )
+        let bars = chartSeries(request, quote: chartQuote(forSymbol: symbol)).bars
+        guard !bars.isEmpty else { return }
+        let schedule = chartSchedule(forSymbol: symbol)
+        let startIdx = ChartRangeCatalog.spec(for: rangeId).firstBarIndex(in: bars, schedule: schedule)
+        let part = ChartPart(left: Double(startIdx), count: Double(bars.count - startIdx) + ChartViewedPart.room)
+        chartsGridState.tileViewedParts[seriesId] = ChartViewedPart(
+            subject: chartsTileSubject(symbol: symbol, interval: interval),
+            part: part,
+            of: bars
+        )
+    }
+
+    private func snapshotHostRangeViewports(hostId: String, excludingSymbol: String? = nil) {
+        let resolvedSets = resolveResolvedSets(from: WatchlistWorkspaceSnapshot(lists: watchlists, selectedListId: selectedWatchlistId))
+        let targetSet: WatchlistSet?
+        if hostId == Self.chartsPageHostId {
+            let visible = resolvedSets.filter { !$0.isHidden }
+            targetSet = chartsSet(among: visible) ?? visible.first(where: { $0.id == selectedWatchlistId }) ?? visible.first
+        } else {
+            targetSet = resolvedSets.first(where: { $0.id == hostId })
+        }
+        let symbols = Array(arrangeGridSymbols(targetSet?.symbols ?? []).prefix(ChartsGridViewModel.maxTiles))
+        for sym in symbols where sym != excludingSymbol {
+            let sel = chartsTileSelection(hostId: hostId, symbol: sym)
+            if let rangeId = sel.rangeId {
+                snapshotTileRangeViewport(hostId: hostId, symbol: sym, interval: sel.interval, rangeId: rangeId)
+            }
+        }
     }
 
     /// Toggles `Lens` magnification (`factor = 2.2`, requires `>= 2` tiles; `grid.js` `lens`).
@@ -1039,6 +1392,7 @@ extension KeelStore {
             return true
         }
 
+        let initialInterval: ChartsGridInterval = chartsGridState.toolbarRange == nil ? chartsGridState.toolbarInterval : .minute5
         let windowState: ChartPopOutWindowState
         if let remembered = chartsGridState.rememberedPopOutFramesBySetId[setId] {
             windowState = ChartPopOutWindowState(
@@ -1047,7 +1401,9 @@ extension KeelStore {
                 y: remembered.y,
                 width: remembered.width,
                 height: remembered.height,
-                keepOnTop: false
+                keepOnTop: false,
+                interval: initialInterval,
+                rangeId: nil
             )
         } else {
             let stagger = Double(chartsGridState.poppedOutWindows.count % 5) * 28.0
@@ -1057,7 +1413,9 @@ extension KeelStore {
                 y: 140.0 + stagger,
                 width: ChartPopOutWindowState.defaultWidth,
                 height: ChartPopOutWindowState.defaultHeight,
-                keepOnTop: false
+                keepOnTop: false,
+                interval: initialInterval,
+                rangeId: nil
             )
         }
         chartsGridState.poppedOutWindows.append(windowState)
@@ -1244,6 +1602,13 @@ extension KeelStore {
                 overflowButtonLabel: nil,
                 toolbarIntervals: [],
                 activeToolbarInterval: chartsGridState.toolbarInterval,
+                activeToolbarRange: chartsGridState.toolbarRange,
+                rangeButtonLabel: chartsGridState.toolbarRange
+                    .map { ChartRangeCatalog.spec(for: $0).localizedShortLabel(using: localizer) }
+                    ?? localizer.string("trade.rangeLabel"),
+                rangeButtonTooltip: chartsGridState.toolbarRange
+                    .map { ChartRangeCatalog.spec(for: $0).localizedLongLabel(using: localizer) }
+                    ?? localizer.string("trade.rangeTip"),
                 isIntervalSynced: chartsGridState.isIntervalSynced,
                 isCrosshairSynced: chartsGridState.isCrosshairSynced,
                 isLensEnabled: chartsGridState.isLensEnabled,
@@ -1348,7 +1713,7 @@ extension KeelStore {
         let areaW = max(80.0, cleanW - 2.0 * GridLayout.defaultGap)
         let areaH = max(
             80.0,
-            cleanH - 44.0 - GridLayout.defaultGap
+            cleanH - 46.0 - GridLayout.defaultGap
         )
         let areaBox = ChartBox(x: 0.0, y: 0.0, width: areaW, height: areaH)
 
@@ -1386,8 +1751,8 @@ extension KeelStore {
             )
         }
 
-        // Toolbar interval segments
-        let intervalSegments: [ChartsIntervalSegmentViewModel] = ChartsGridInterval.allCases.map { iv in
+        // Toolbar interval segments (`D 1m 5m 15m 1h`, `CHART-BAR.md` §4)
+        let intervalSegments: [ChartsIntervalSegmentViewModel] = ChartsGridInterval.toolbarIntervals.map { iv in
             let label = iv.localizedLabel(using: localizer)
             return ChartsIntervalSegmentViewModel(
                 interval: iv,
@@ -1466,6 +1831,13 @@ extension KeelStore {
             overflowButtonLabel: overflowVMs.isEmpty ? nil : "+\(overflowVMs.count)",
             toolbarIntervals: intervalSegments,
             activeToolbarInterval: chartsGridState.toolbarInterval,
+            activeToolbarRange: chartsGridState.toolbarRange,
+            rangeButtonLabel: chartsGridState.toolbarRange
+                .map { ChartRangeCatalog.spec(for: $0).localizedShortLabel(using: localizer) }
+                ?? localizer.string("trade.rangeLabel"),
+            rangeButtonTooltip: chartsGridState.toolbarRange
+                .map { ChartRangeCatalog.spec(for: $0).localizedLongLabel(using: localizer) }
+                ?? localizer.string("trade.rangeTip"),
             isIntervalSynced: chartsGridState.isIntervalSynced,
             isCrosshairSynced: chartsGridState.isCrosshairSynced,
             isLensEnabled: chartsGridState.isLensEnabled,
@@ -1537,22 +1909,36 @@ extension KeelStore {
         let dp = chartPriceDecimals(forSymbol: symbol)
         let quote = chartQuote(forSymbol: symbol)
 
-        let effectiveIv = chartsTileInterval(symbol: symbol)
+        let selection = chartsTileSelection(hostId: hostId, symbol: symbol)
+        let effectiveIv = selection.interval
+        let effectiveRangeId = selection.rangeId
+        let activeRange = effectiveRangeId.map(ChartRangeCatalog.spec(for:))
         let isFocused = (lensFocusIndex == tileIndex)
         let hasRoomForCandles = cell.width >= leastCandleCell.width && cell.height >= leastCandleCell.height
         let renderMode: ChartsGridTileRenderMode = (hasRoomForCandles && cell.usesDetailedTile(totalCount: totalCount))
             ? .detailedCandles
             : .miniSparkline
 
+        let seriesId = ChartsTileSeriesId(hostId: hostId, symbol: symbol, interval: effectiveIv)
+        let storedViewed = renderMode == .detailedCandles ? chartsTileViewedPart(for: seriesId) : nil
         let series = contract
             .map { contract in
-                var request = chartsTileRequest(contract, interval: effectiveIv, renderMode: renderMode, cellWidth: cell.width)
-                let series = ChartsTileSeriesId(hostId: hostId, symbol: symbol, interval: effectiveIv)
-                if renderMode == .detailedCandles { request.olderCount = chartsGridState.olderBars[series]?.count ?? 0 }
+                var request = chartsTileRequest(
+                    contract,
+                    interval: effectiveIv,
+                    rangeId: effectiveRangeId,
+                    viewedPart: storedViewed,
+                    renderMode: renderMode,
+                    cellWidth: cell.width
+                )
+                if renderMode == .detailedCandles { request.olderCount = chartsGridState.olderBars[seriesId]?.count ?? 0 }
                 return request
             }
             .map { chartSeries($0, quote: quote) } ?? .waiting
-        let bars = series.bars
+        let rawBars = series.bars
+        let bars: [Bar] = (renderMode == .miniSparkline && activeRange != nil && !rawBars.isEmpty)
+            ? Array(rawBars[activeRange!.firstBarIndex(in: rawBars, schedule: schedule)...])
+            : rawBars
         // A tile that has neither a price nor candles has nothing that could stand still.
         let tileFrozen = (isFrozen || quote?.feedKind.isFrozen == true) && (quote?.hasPrice == true || !bars.isEmpty)
 
@@ -1561,6 +1947,8 @@ extension KeelStore {
         let countdownText: String?
         let tileLevels: [ChartsTileHorizontalLevelViewModel]
         let plotHeightForCrosshair: Double
+        var resolvedViewedPart: ChartPart? = nil
+        var automaticBarCount: Double = 0.0
 
         if renderMode == .detailedCandles {
             let smallTile = cell.height < 260.0
@@ -1571,11 +1959,28 @@ extension KeelStore {
             plotHeightForCrosshair = fh
 
             let want = Self.fittingBarCount(plotWidth: fw, interval: effectiveIv.barInterval, zoomLevel: 0)
-            let fromIdx = max(0, bars.count - want)
+            automaticBarCount = (activeRange?.span == .allHistory)
+                ? .greatestFiniteMagnitude
+                : Double(want) + ChartViewedPart.room
+            let part = storedViewed?.part(in: bars)
+            resolvedViewedPart = part
+            let fromIdx: Int
+            let toIdx: Int?
+            if let part, !bars.isEmpty {
+                fromIdx = min(max(0, Int(floor(part.left + 1e-6))), bars.count - 1)
+                toIdx = min(max(fromIdx, Int(ceil(part.right - 1e-6)) - 1), bars.count - 1)
+            } else if let activeRange, !bars.isEmpty {
+                fromIdx = activeRange.firstBarIndex(in: bars, schedule: schedule)
+                toIdx = nil
+            } else {
+                fromIdx = max(0, bars.count - want)
+                toIdx = nil
+            }
             var opts = ChartFrameOptions(
                 showVolume: showsChartVolume(forSymbol: symbol),
                 movingAverages: settings.showMovingAverages ? tradeChartState.enabledMovingAverages : [],
                 fromIndex: fromIdx,
+                toIndex: toIdx,
                 gapRight: 3.0,
                 decimals: dp,
                 mode: .candles,
@@ -1586,6 +1991,8 @@ extension KeelStore {
             )
             opts.writesPaths = false
             opts.extendedHours = tradeChartState.showExtendedHours
+            opts.part = part
+            opts.today = chartToday(schedule)
             frame = ChartGeometry.frame(
                 bars: bars,
                 box: ChartBox(x: 0.0, y: 0.0, width: fw, height: fh),
@@ -1734,9 +2141,9 @@ extension KeelStore {
             isLensPinned: isFocused && chartsGridState.pinnedLensIndex == tileIndex,
             interval: effectiveIv,
             isIntervalFixedBySync: chartsGridState.isIntervalSynced,
-            intervalTooltip: chartsGridState.isIntervalSynced
+            intervalTooltip: (chartsGridState.isIntervalSynced && renderMode == .miniSparkline)
                 ? localizer.string("charts.intervalSyncedTip")
-                : localizer.string("charts.nextIntervalTip"),
+                : localizer.string("charts.tileRangeIntervalTip"),
             lastText: KeelFormat.price(quote?.shownPrice, upTo: dp),
             changePercentText: localizer.closeInPlaceOfChange(quote) ?? KeelFormat.percent(quote?.changePercent, decimals: 2, signed: true),
             tone: tone,
@@ -1758,7 +2165,15 @@ extension KeelStore {
             lineTone: quote?.change != nil ? tone : GalleryDay(
                 of: bars, closeBefore: series.closeBefore, lacksEnd: false, today: chartSchedule(forSymbol: symbol).tradeDate(at: clock.now),
                 message: nil, schedule: chartSchedule(forSymbol: symbol)
-            ).tone(previousClose: quote?.previousClose, symbol: symbol)
+            ).tone(previousClose: quote?.previousClose, symbol: symbol),
+            rangeId: effectiveRangeId,
+            intervalButtonLabel: ChartIntervalCatalog.compactButtonLabel(
+                intervalId: effectiveIv.rawValue,
+                rangeId: effectiveRangeId,
+                using: localizer
+            ),
+            viewedPart: resolvedViewedPart,
+            automaticBarCount: automaticBarCount
         )
     }
 
@@ -1955,35 +2370,65 @@ extension KeelStore {
     // MARK: - What the Visible Tiles Need (`PLAN.md` A17)
 
     /// The host of the tiles on the page itself; a window's is the id of its set.
-    private static let chartsPageHostId = "main"
+    static let chartsPageHostId = ChartsGridViewModel.mainHostId
 
-    private func chartsTileInterval(symbol: String) -> ChartsGridInterval {
-        chartsGridState.isIntervalSynced
-            ? chartsGridState.toolbarInterval
-            : (chartsGridState.perSymbolIntervals[symbol] ?? chartsGridState.toolbarInterval)
+    private func chartsTileSubject(symbol: String, interval: ChartsGridInterval) -> ChartViewedPart.Subject {
+        ChartViewedPart.Subject(
+            symbol: symbol,
+            intervalId: interval.rawValue,
+            showsExtendedHours: tradeChartState.showExtendedHours,
+            replayedDay: replayEngine.isReplaying ? replayEngine.moment.tradeDate : nil
+        )
+    }
+
+    private func chartsTileViewedPart(for id: ChartsTileSeriesId) -> ChartViewedPart? {
+        guard let part = chartsGridState.tileViewedParts[id],
+              part.subject == chartsTileSubject(symbol: id.symbol, interval: id.interval) else {
+            return nil
+        }
+        return part
+    }
+
+    private func chartsTileSelection(hostId: String, symbol: String) -> (interval: ChartsGridInterval, rangeId: ChartRangeId?) {
+        if hostId == Self.chartsPageHostId {
+            if !chartsGridState.isIntervalSynced, let ownIv = chartsGridState.perSymbolIntervals[symbol] {
+                return (ownIv, chartsGridState.perSymbolRanges[symbol])
+            }
+            return (chartsGridState.toolbarInterval, chartsGridState.toolbarRange)
+        }
+        if let win = chartsGridState.poppedOutWindows.first(where: { $0.setId == hostId }) {
+            if !chartsGridState.isIntervalSynced, let ownIv = win.perSymbolIntervals?[symbol] {
+                return (ownIv, win.perSymbolRanges?[symbol])
+            }
+            return (win.interval ?? .minute5, win.rangeId)
+        }
+        return (.minute5, nil)
     }
 
     private func chartsTileRequest(
         _ contract: Contract,
         interval: ChartsGridInterval,
+        rangeId: ChartRangeId? = nil,
+        viewedPart: ChartViewedPart? = nil,
         renderMode: ChartsGridTileRenderMode,
         cellWidth: Double
     ) -> ChartSeriesRequest {
         let width = renderMode == .detailedCandles ? max(60.0, cellWidth - 46.0) : max(40.0, cellWidth - 2.0)
         var request = ChartSeriesRequest(
             contract: contract,
-            interval: interval.barInterval,
+            spec: interval.spec,
+            range: rangeId.map(ChartRangeCatalog.spec(for:)),
             extendedHours: tradeChartState.showExtendedHours,
             visibleCount: Self.fittingBarCount(plotWidth: width, interval: interval.barInterval, zoomLevel: 0)
         )
-        if !interval.barInterval.isIntraday {
-            request.fixedCount = ChartSeriesRequest.dailyCount
-        } else if interval == .hour1 {
-            request.fixedCount = 60
+        if let viewedPart {
+            request.visibleCount = max(request.visibleCount, viewedPart.barCount)
+            request.isZoomedOut = true
+            request.firstBar = viewedPart.followsNewest ? nil : viewedPart.firstBar
         }
         request.warmUpCount = settings.showMovingAverages ? (tradeChartState.enabledMovingAverages.max() ?? 0) : 0
-        // The small line shows the whole day.
-        request.needsWholeDay = renderMode == .miniSparkline
+        // The small line shows the whole day when no range is active and the interval is intraday.
+        request.needsWholeDay = renderMode == .miniSparkline && rangeId == nil && interval.barInterval.isIntraday
         return request
     }
 
@@ -1991,7 +2436,14 @@ extension KeelStore {
     public func showOlderChartsTileBars(for tile: ChartsGridTileViewModel) {
         guard tile.renderMode == .detailedCandles, let contract = chartContract(forSymbol: tile.symbol) else { return }
         let id = ChartsTileSeriesId(hostId: tile.hostId, symbol: tile.symbol, interval: tile.interval)
-        var request = chartsTileRequest(contract, interval: tile.interval, renderMode: tile.renderMode, cellWidth: tile.cell.width)
+        var request = chartsTileRequest(
+            contract,
+            interval: tile.interval,
+            rangeId: tile.rangeId,
+            viewedPart: chartsTileViewedPart(for: id),
+            renderMode: tile.renderMode,
+            cellWidth: tile.cell.width
+        )
         request.olderCount = chartsGridState.olderBars[id]?.count ?? 0
         // Those asked for last time are on their way, or there are no older ones.
         let shown = chartSeries(request, quote: nil).bars.count
@@ -2007,9 +2459,10 @@ extension KeelStore {
     /// A tile that is not seen any more, or shows another interval, begins with its newest candles again.
     private func forgetOlderBars(of hostId: String, except tiles: [ChartsGridTileViewModel]) {
         let shown = Set(tiles.map { ChartsTileSeriesId(hostId: $0.hostId, symbol: $0.symbol, interval: $0.interval) })
-        let gone = chartsGridState.olderBars.keys.filter { $0.hostId == hostId && !shown.contains($0) }
-        guard !gone.isEmpty else { return }
-        gone.forEach { chartsGridState.olderBars[$0] = nil }
+        let goneOlder = chartsGridState.olderBars.keys.filter { $0.hostId == hostId && !shown.contains($0) }
+        goneOlder.forEach { chartsGridState.olderBars[$0] = nil }
+        let goneViewed = chartsGridState.tileViewedParts.keys.filter { $0.hostId == hostId && !shown.contains($0) }
+        goneViewed.forEach { chartsGridState.tileViewedParts[$0] = nil }
     }
 
     /// The window of the set `setId` was closed or hidden.
@@ -2037,12 +2490,19 @@ extension KeelStore {
             // The hours of its contract shade its candles.
             needs.insert(.facts(contract.symbol))
             if contract.kind != .index { needs.insert(.pastSessions(contract)) }
-            needs.formUnion(chartSeriesNeeds(chartsTileRequest(
+            let seriesId = ChartsTileSeriesId(hostId: tile.hostId, symbol: tile.symbol, interval: tile.interval)
+            var request = chartsTileRequest(
                 contract,
                 interval: tile.interval,
+                rangeId: tile.rangeId,
+                viewedPart: tile.renderMode == .detailedCandles ? chartsTileViewedPart(for: seriesId) : nil,
                 renderMode: tile.renderMode,
                 cellWidth: tile.cell.width
-            )))
+            )
+            if tile.renderMode == .detailedCandles {
+                request.olderCount = chartsGridState.olderBars[seriesId]?.count ?? 0
+            }
+            needs.formUnion(chartSeriesNeeds(request))
         }
         if !tiles.isEmpty { refreshReplayNeeds() }
         // A tile keeps its line before a symbol that is read for the order alone.

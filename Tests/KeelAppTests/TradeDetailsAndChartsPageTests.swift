@@ -653,6 +653,8 @@ struct ChartsPageTests {
         page.refresh()
         let grid = charts.gridView
         grid.tileViews[1].intervalButton.onAction?()
+        page.refresh()
+        charts.runMenuItem("interval:15m")
         await page.settle()
         #expect(grid.tileViews[0].content.tile.interval == .minute5)
         #expect(grid.tileViews[1].content.tile.interval == .minute15)
@@ -707,8 +709,8 @@ struct ChartsPageTests {
         await page.openCharts("semis")
         let charts = page.charts
         let views: [NSView] = [
-            charts.setTabs, charts.replayTag, charts.intervalSegments, charts.syncButton, charts.lensSwitch,
-            charts.unpinButton, charts.arrangeButton, charts.addButton, charts.popOutButton
+            charts.setTabs, charts.rangeButton, charts.intervalSegments, charts.toolsGroupView,
+            charts.endGroupView, charts.replayTag
         ]
         func check(_ state: String) {
             for (width, sidebar) in [(1100, 264), (960, 264), (960, 340)] as [(CGFloat, CGFloat)] {
@@ -720,8 +722,8 @@ struct ChartsPageTests {
         for language in AppLanguageChoice.supportedBundleLanguages {
             try await page.store.setLanguage(language)
             check("\(language) live")
-            // What does not fit gets shorter, or it moves to a second row, where there is room for the words.
-            func hasSecondRow() -> Bool { charts.addButton.frame.midY > charts.intervalSegments.frame.midY + 10 }
+            // What does not fit gets shorter, or moves as whole groups to a second row (`A186`).
+            func hasSecondRow() -> Bool { charts.endGroupView.frame.midY > charts.intervalSegments.frame.midY + 10 }
             #expect(charts.addButton.isCompact || hasSecondRow())
 
             page.store.enterReplay(dayOffset: -1, relativeMinuteET: 850)

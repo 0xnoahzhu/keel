@@ -274,8 +274,6 @@ public enum ChartIntervalCatalog: Sendable {
     public static let fixedBarIds: [String] = ["D", "W", "M", "Q", "Y"]
     /// Default pinned intraday intervals on a new Keel (`A157`).
     public static let defaultPinnedIds: [String] = ["1m", "5m", "15m", "1h"]
-    /// 5-step interval cycle retained by Charts, Order Window, and Peek Alert Preview until `A186`.
-    public static let tileCycleIds: [String] = ["1m", "5m", "15m", "1h", "D"]
     public static let availableMovingAverages: [Int] = [5, 10, 20, 50, 200]
 
     public static let all: [ChartIntervalSpec] = [
@@ -333,20 +331,34 @@ public enum ChartIntervalCatalog: Sendable {
         return kept
     }
 
+    /// Returns the canonical catalog interval id for `rawId` (accepting legacy `"1D"`, `"1W"`, `"1M"`), or `nil` if unknown (`A186`).
+    public static func canonicalIntervalId(for rawId: String) -> String? {
+        if byId[rawId] != nil { return rawId }
+        switch rawId {
+        case "1D": return "D"
+        case "1W": return "W"
+        case "1M": return "M"
+        default: return nil
+        }
+    }
+
+    /// Label shown on the single compact chart button (tile, pop-out window, order window): `"5m"`, or `"1M · D"` when a range is active (`A186`).
+    public static func compactButtonLabel(
+        intervalId: String,
+        rangeId: ChartRangeId?,
+        using localizer: Localizer
+    ) -> String {
+        let ivLabel = spec(for: intervalId).localizedShortLabel(using: localizer)
+        guard let rangeId else { return ivLabel }
+        let rangeLabel = ChartRangeCatalog.spec(for: rangeId).localizedShortLabel(using: localizer)
+        return "\(rangeLabel) \u{00B7} \(ivLabel)"
+    }
+
     /// One rule in one place: maps any interval or range (current or legacy) to its candle interval.
     /// Places that cannot show a range call this so a range chosen on Trade never leaks there.
     public static func spec(for rawId: String) -> ChartIntervalSpec {
-        if let direct = byId[rawId] {
-            return direct
-        }
-        if rawId == "1D", let daySpec = byId["D"] {
-            return daySpec
-        }
-        if rawId == "1W", let weekSpec = byId["W"] {
-            return weekSpec
-        }
-        if rawId == "1M", let monthSpec = byId["M"] {
-            return monthSpec
+        if let canonical = canonicalIntervalId(for: rawId), let found = byId[canonical] {
+            return found
         }
         if let rangeSpec = ChartRangeCatalog.spec(forRawOrLegacyId: rawId),
            let paired = byId[rangeSpec.intervalId] {
@@ -373,14 +385,6 @@ public enum ChartIntervalCatalog: Sendable {
             return (spec(for: rawInterval).id, nil)
         }
         return (ChartInstanceState().intervalId, nil)
-    }
-
-    public static func nextTileIntervalId(after currentId: String) -> String {
-        let normalized = spec(for: currentId).id
-        if let idx = tileCycleIds.firstIndex(of: normalized) {
-            return tileCycleIds[(idx + 1) % tileCycleIds.count]
-        }
-        return "5m"
     }
 }
 
@@ -1250,19 +1254,6 @@ extension KeelStore {
         refreshTradeChartNeeds()
         closeT16PopoverIfMatching(TradeChartToolbarViewModel.intervalPopoverId)
         closeT16PopoverIfMatching(TradeChartToolbarViewModel.rangePopoverId)
-        notifyT16StateChanged()
-    }
-
-    public func stepTradeChartInterval(instanceId: String = ChartInstanceState.mainInstanceId) {
-        let act = LoggedAct(log, "step-trade-chart-interval", ["instanceId": instanceId]); defer { act.end() }
-        var inst = tradeChartState.instance(for: instanceId)
-        inst.intervalId = ChartIntervalCatalog.nextTileIntervalId(after: inst.intervalId)
-        inst.rangeId = nil
-        inst.zoomLevel = 0
-        inst.olderBarCount = 0
-        inst.viewedPart = nil
-        tradeChartState.instancesById[instanceId] = inst
-        refreshTradeChartNeeds()
         notifyT16StateChanged()
     }
 

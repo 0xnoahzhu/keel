@@ -44,6 +44,12 @@ public struct ChartDateWords: Sendable, Hashable {
     }
 
     private func written(_ label: String, locale: Locale) -> String {
+        if let qMatch = label.wholeMatch(of: #/Q([1-4]) (\d{4})/#),
+           let quarter = Int(qMatch.1),
+           let year = Int(qMatch.2) {
+            let day = TradeDate(year: year, month: (quarter - 1) * 3 + 1, day: 15)
+            return CandleDateWords.text(for: day, interval: .quarter1, yearOfNow: year, localeIdentifier: locale.identifier) ?? label
+        }
         guard let match = label.wholeMatch(of: #/([A-Z][a-z]{2}) (\d{1,2}|\d{4})(?:, (\d{4}))?( \x{00B7} .+)?/#),
               let month = Self.months.firstIndex(of: String(match.1)),
               let number = Int(match.2) else {

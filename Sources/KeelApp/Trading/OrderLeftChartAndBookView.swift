@@ -35,8 +35,14 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     }
 
     public let chartCanvasView: ChartCanvasView
+    public let intervalButton: KeelButton
     public private(set) var selectedIntervalId: String = "5m"
+    public private(set) var selectedRangeId: ChartRangeId?
     public private(set) var isShowingOptionQuote: Bool = false
+    /// Count of left-column layout passes (a live price tick must keep this at zero, `A186`).
+    public private(set) var layoutPassCount = 0
+    /// Count of Range/Interval menu builds (a live price tick must keep this at zero, `A186`).
+    public internal(set) var menuBuildCount = 0
 
     public var theme: KeelTheme {
         didSet {
@@ -50,6 +56,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         }
     }
 
+    /// Fired when the single Range/Interval button is clicked (`anchor` in this view's coordinates, `A186`).
+    public var onOpenIntervalMenu: ((_ anchorInSelf: CGRect) -> Void)?
     /// Fired when a draggable draft line on `chartCanvasView` is dragged (`(lineId, price)`).
     public var onDragDraftLine: ((TicketChartLineId, Double) -> Void)?
     /// The x on the line of a changed order was clicked.
@@ -58,7 +66,6 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     public var onPickBookPrice: ((Double, Bool) -> Void)?
 
     private let chartHeaderView: OrderChartHeaderReadoutView
-    private let intervalButton: KeelButton
     private let orderBookView: OrderBookTwoColumnView
     private let optionQuoteView: OptionQuoteListView
 
@@ -143,13 +150,25 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         documentView.addSubview(optionQuoteView)
 
         intervalButton.onAction = { [weak self] in
-            self?.cycleChartInterval()
+            guard let self else { return }
+            let rect = self.convert(self.intervalButton.frame, from: self.documentView)
+            self.onOpenIntervalMenu?(rect)
         }
 
-        chartCanvasView.keepsUserViewport = true
+        chartCanvasView.keepsUserViewport = false
         chartCanvasView.onViewportChange = { [weak self] viewport in
-            guard let self, viewport.needsOlder, let store = self.lastStoreRef, let contract = self.shownContract else { return }
-            store.showOlderOrderChartBars(of: contract)
+            guard let self, let store = self.lastStoreRef, let contract = self.shownContract else { return }
+            store.viewOrderChart(
+                viewport.part,
+                of: self.currentBars,
+                for: contract,
+                isAtRest: viewport.isAtRest,
+                needsOlder: viewport.needsOlder,
+                clearsRange: viewport.changedTime
+            )
+        }
+        chartCanvasView.onBackToNewest = { [weak self] in
+            self?.lastStoreRef?.showNewestOrderChartBars()
         }
         chartCanvasView.onHover = { [weak self] event in
             guard let self else { return }
@@ -248,13 +267,22 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
 
         let localizer = store.localizer
         let underlyingSymbol = contract.symbol
+        selectedIntervalId = store.trading.orderChartIntervalId
+        selectedRangeId = store.trading.orderChartRangeId
         let spec = ChartIntervalCatalog.spec(for: selectedIntervalId)
         self.currentInterval = spec.barInterval
-        intervalButton.title = spec.legacyShortLabel(using: store.localizer)
-        intervalButton.customToolTip = localizer.format(
-            "ticket.tip.interval",
-            ChartIntervalCatalog.spec(for: ChartIntervalCatalog.nextTileIntervalId(after: selectedIntervalId)).localizedLongLabel(using: localizer)
+        let buttonLabel = ChartIntervalCatalog.compactButtonLabel(
+            intervalId: selectedIntervalId,
+            rangeId: selectedRangeId,
+            using: localizer
         )
+        if intervalButton.title != buttonLabel {
+            intervalButton.title = buttonLabel
+        }
+        let buttonTip = localizer.string("ticket.tip.rangeInterval")
+        if intervalButton.customToolTip != buttonTip {
+            intervalButton.customToolTip = buttonTip
+        }
 
         let stockContract = store.market.facts(underlyingSymbol).value?.contract
             ?? store.equityOrIndexContract(forSymbol: underlyingSymbol)
@@ -265,32 +293,18 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         self.currentDecimals = dp
 
 
-        // 1. The bars that IB has sent so far; the frame stands and says so while there are none.
+        // 1. Bars, MA warm-up, and viewport from the single `ChartSeriesRequest` pipeline (`A186`).
         let isReplaying = store.replayEngine.isReplaying
         let moment = store.replayEngine.moment
-        let series = store.orderChartBars(of: stockContract)
-        var bars = series.value ?? []
-        var seriesNote: String?
-        switch series {
-        case .ready: seriesNote = store.orderChartEndNote(of: stockContract)
-        case .waiting: seriesNote = store.orderChartEndNote(of: stockContract) ?? store.waitingForCandlesText
-        case .refused(let error): seriesNote = store.refusalText(for: error)
-        }
-
-        // The price of now goes only into the candle whose time holds it (`A91`).
-        lacksEnd = series.isReady && seriesNote != nil
-        endsNow = !lacksEnd
-        if !isReplaying, !lacksEnd, !bars.isEmpty {
-            let moved = store.followingPrice(
-                bars, quote: stockQuote, interval: spec.barInterval, extendedHours: spec.barInterval.isIntraday, of: stockContract
-            )
-            (bars, lacksEnd, endsNow) = moved
-            if lacksEnd { seriesNote = store.historyEndNote(lastBar: bars.last, of: stockContract) }
-        }
-        // The last candles, as many as fit at the width that Trade gives them; whoever moves the chart comes to the ones before them.
+        let snapshot = store.orderChartSnapshot(of: stockContract, quote: stockQuote, plotWidth: chartPlotWidth)
+        let bars = snapshot.bars
+        let seriesNote = snapshot.seriesNote
+        lacksEnd = snapshot.lacksEnd
+        endsNow = snapshot.endsNow
         shownBarCount = store.orderChartBarCount(plotWidth: chartPlotWidth)
         let averages = (store.settings.showMovingAverages ? [20, 50] : []).map { period in
-            ChartAverageSpec(id: "ma-\(period)", period: period, customValues: KeptIndicators.ma(bars, period: period))
+            let full = KeptIndicators.ma(snapshot.barsBefore + bars, period: period)
+            return ChartAverageSpec(id: "ma-\(period)", period: period, customValues: Array(full.suffix(bars.count)))
         }
         // A pinned candle stays the same one while older ones join on its left, and so does the one under the pointer.
         if currentBars.first?.timestamp != bars.first?.timestamp {
@@ -303,7 +317,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             hoveredBarIndex = same(hoveredBarIndex)
         }
         self.currentBars = bars
-        self.closeBeforeFirstBar = store.orderChartCloseBefore(bars, of: stockContract)
+        self.closeBeforeFirstBar = snapshot.closeBefore
         if let pin = pinnedBarIndex, !bars.indices.contains(pin) {
             pinnedBarIndex = nil
         }
@@ -478,11 +492,14 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             lines: taggedLines,
             shadedZones: shadedZones,
             pinnedBar: pinnedBarIndex.map { ChartPinnedBar(barIndex: $0) },
-            visibleRange: bars.isEmpty ? nil : max(0, bars.count - shownBarCount)...(bars.count - 1),
+            visibleRange: snapshot.visibleRange,
             includePrices: includePrices,
             cornerNote: seriesNote ?? ticketChart?.cornerNote ?? fallbackCornerNote,
-            accessibilitySummary: ([underlyingSymbol] + spokenLines).filter { !$0.isEmpty }.spokenList()
+            accessibilitySummary: ([underlyingSymbol, buttonLabel] + spokenLines).filter { !$0.isEmpty }.spokenList()
         )
+        model.barsBefore = snapshot.barsBefore
+        model.part = snapshot.part
+        model.automaticCount = snapshot.automaticCount
         model.today = store.chartToday(schedule)
         model.extendedHours = spec.barInterval.isIntraday
         model.fitPricesTitle = localizer.string("chart.fitPrices")
@@ -601,15 +618,14 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
     /// How many candles were asked for at the width of the last picture.
     private var shownBarCount = 0
     /// The room for candles: the chart less the prices at its right edge (`ChartStyle.order`).
-    private var chartPlotWidth: Double { Double(max(0, bounds.width - 16)) - 54 }
+    var chartPlotWidth: Double { Double(max(0, bounds.width - 16)) - 54 }
 
-    // MARK: - Interval Cycling, Drag Forwarding, & Readout
-
-    private func cycleChartInterval() {
-        selectedIntervalId = ChartIntervalCatalog.nextTileIntervalId(after: selectedIntervalId)
-        lastStoreRef?.setOrderChartInterval(selectedIntervalId)
-        showAgain()
+    /// Current anchor rect of the Range/Interval button in this view's coordinates.
+    var intervalButtonAnchorInSelf: CGRect {
+        convert(intervalButton.frame, from: documentView)
     }
+
+    // MARK: - Drag Forwarding & Readout
 
     /// What was shown last, for another interval or another width.
     private func showAgain() {
@@ -674,13 +690,25 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
             extendedHours: currentInterval.isIntraday,
             schedule: chartCanvasView.model.schedule
         )
-        let wall = EasternWallTime(date: bar.timestamp)
-        let timeStr = currentInterval.isIntraday
-            ? ChartGeometry.spanLabel(
+        let timeStr: String
+        if currentInterval.isIntraday {
+            timeStr = ChartGeometry.spanLabel(
                 of: currentBars, at: idx, interval: currentInterval,
                 extendedHours: currentInterval.isIntraday, schedule: chartCanvasView.model.schedule
             )
-            : wall.calendarDate.shortLabel
+        } else {
+            let todayYear = chartCanvasView.model.today?.year ?? EasternWallTime(date: store.clock.now).calendarDate.year
+            let day = EasternWallTime(date: bar.timestamp).calendarDate
+            let raw: String
+            if bar.interval == .day1 || bar.interval == .week1 {
+                raw = day.year == todayYear ? day.shortLabel : "\(day.shortLabel), \(day.year)"
+            } else {
+                raw = ro.time
+            }
+            timeStr = localizer.language == .english
+                ? raw
+                : ChartDateWords(localeIdentifier: localizer.language.localeIdentifier).shown(raw)
+        }
         let chgStr = (ro.open == KeelFormat.emDash) ? "" : ro.changeSummary
         let tone: TradingTone = ro.direction > 0 ? .up : (ro.direction < 0 ? .down : .neutral)
 
@@ -698,17 +726,19 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
 
     // MARK: - Layout & Dividers
 
-    /// The order window closed: the next one begins with the latest candle, for the same stock too (A111).
+    /// The order window closed: the next one begins with the latest candle, for the same stock too (A111), while keeping chosen range/interval (`A186`).
     func forgetPinnedCandle() {
         pinnedBarIndex = nil
         // Nobody says that the pointer left a window that closed under it.
         chartCanvasView.simulateHoverExit()
         chartCanvasView.resetViewport()
+        lastStoreRef?.clearOrderChartManualViewport()
         orderBookView.resetColumnWidths()
     }
 
     override public func layout() {
         super.layout()
+        layoutPassCount += 1
         let w = bounds.width
         let h = bounds.height
         scrollView.frame = CGRect(x: 0, y: 0, width: max(0, w - 0.5), height: h)

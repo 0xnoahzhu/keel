@@ -368,14 +368,13 @@ struct UsingCandleEndsA156Tests {
             let orderLeft = user.controller.orderWindowSheetController.leftColumnView
             let orderCanvas = orderLeft.chartCanvasView
             let sym = user.store.navigation.activeSymbol
-            // Cycle the order window chart's own interval button: 5m -> 15m -> 1h.
+            // Open the order window chart's shared Range + Interval menu and pick 1h (`A186`).
             user.window.contentView?.layoutSubtreeIfNeeded()
-            let ivButton = try #require(user.sight.views(of: KeelButton.self, in: orderLeft).first as? KeelButton)
-            let btnPt = ivButton.convert(CGPoint(x: ivButton.bounds.midX, y: ivButton.bounds.midY), to: nil)
-            let winH = user.window.contentView?.bounds.height ?? user.window.frame.height
-            let btnSpot = Spot.at(btnPt.x, winH - btnPt.y)
-            try await user.click(btnSpot)
-            try await user.click(btnSpot)
+            let ivButton = orderLeft.intervalButton
+            try await user.click(.view(ivButton))
+            #expect(await user.waits { user.controller.orderWindowSheetController.isChartIntervalMenuOpen })
+            let hourTitle = ChartsGridInterval.hour1.localizedLabel(using: user.store.localizer)
+            try await user.click(.named(hourTitle, in: KeelMenuView.self))
             #expect(await user.waits { orderCanvas.model.interval == .hour1 && !orderCanvas.model.bars.isEmpty })
             await user.store.market.settled()
             let bars = Self.hand1hExtended(for: Self.thu) + Self.hand1hExtended(for: Self.fri, throughHour: 13)

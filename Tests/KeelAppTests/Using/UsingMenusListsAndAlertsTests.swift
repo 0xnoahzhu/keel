@@ -205,7 +205,7 @@ struct UsingMenusListsAndAlertsTests {
                 if case .item(let item) = row, item.id == "interval-sub" { item.submenuRows ?? [] } else { [] }
             }.compactMap { row -> String? in if case .item(let item) = row { item.title } else { nil } }
             let localizer = user.store.localizer
-            #expect(intervals == ChartsGridInterval.allCases.map { $0.localizedLabel(using: localizer) } && !intervals.contains("1D"))
+            #expect(intervals == ChartsGridInterval.tileMenuIntervals.map { $0.localizedLabel(using: localizer) } && !intervals.contains("1D"))
 
             let list = try await user.store.watchlistStore.createList(name: "Index", symbols: ["SPX"])
             await user.store.refreshT16UndoAndWatchlists()

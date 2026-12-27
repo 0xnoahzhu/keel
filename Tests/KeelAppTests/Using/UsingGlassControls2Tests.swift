@@ -223,10 +223,13 @@ struct UsingGlassControls2Tests {
             let page = user.controller.chartsPageViewController
             #expect(await user.waits { !page.gridView.tileViews.isEmpty })
 
-            // Set tabs bar + lens, Add Symbol and Pop Out buttons all use live glass.
+            // Five isolated 30 pt glass groups (`CHART-BAR.md` §4, `A186`): Sets, Range, Intervals, Tools compound, End compound.
             #expect(!page.setTabs.bar.isPlain && !page.setTabs.lens.isPlain)
-            #expect(glassBodies(in: page.addButton).first?.isPlain == false)
-            #expect(glassBodies(in: page.popOutButton).first?.isPlain == false)
+            #expect(page.rangeButton.usesOwnGlass && glassBodies(in: page.rangeButton).first?.isPlain == false)
+            #expect(!page.toolsGroupView.glassBody.isPlain)
+            #expect(!page.endGroupView.glassBody.isPlain)
+            #expect(!page.addButton.usesOwnGlass && page.addButton.theme.isOnGlass)
+            #expect(!page.popOutButton.usesOwnGlass && page.popOutButton.theme.isOnGlass)
 
             // Interval segments use `.content` neutral grey glass lens (A152) matching KeelTabBar; > 32 pt cancels.
             #expect(page.intervalSegments.visualStyle == .content)
@@ -248,10 +251,10 @@ struct UsingGlassControls2Tests {
             await user.letGo()
             #expect(page.intervalSegments.selectedId == chosenNow)
 
-            // Sync, Arrange, and Unpin all use regular glass (A142).
-            #expect(page.syncButton.glass == .regular && glassBodies(in: page.syncButton).first?.isPlain == false)
-            #expect(page.arrangeButton.glass == .regular && glassBodies(in: page.arrangeButton).first?.isPlain == false)
-            #expect(page.unpinButton.glass == .regular && glassBodies(in: page.unpinButton).first?.isPlain == false)
+            // Sync, Arrange, and Unpin sit plain on-glass inside the shared `toolsGroupView` glass capsule (`A186`).
+            #expect(page.syncButton.glass == .none && page.syncButton.theme.isOnGlass)
+            #expect(page.arrangeButton.glass == .none && page.arrangeButton.theme.isOnGlass)
+            #expect(page.unpinButton.glass == .none && page.unpinButton.theme.isOnGlass)
 
             // Dragging Lens switch across midpoint toggles Lens mode.
             let wasLens = user.store.chartsGridState.isLensEnabled

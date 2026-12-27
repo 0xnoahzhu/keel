@@ -217,3 +217,4 @@ A189	fix(app): give the picture of a card no border	app
 A179	test: find the button itself, and say when it is missing	logic
 A188	fix(app): send only the review that the window shows, and show it as soon as it is opened	ui
 A163	feat(app): let the search go to pages and settings	ui
+A186	feat(app): tell range from interval on Charts and in the order window	ui

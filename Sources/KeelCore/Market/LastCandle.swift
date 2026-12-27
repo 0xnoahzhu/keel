@@ -77,7 +77,7 @@ extension KeelStore {
 
     /// Why the candles end in the past (`silentHistoryNote`), for the order window.
     public func historyEndNote(lastBar: Bar?, of underlying: Contract) -> String? {
-        silentHistoryNote(lastBar: lastBar, of: orderChartSeries(of: underlying).key)
+        silentHistoryNote(lastBar: lastBar, of: orderChartSeriesKey(of: underlying))
     }
 
     /// The decimals of the prices in every chart of `symbol`.

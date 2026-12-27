@@ -714,28 +714,29 @@ struct ChartBarA157Tests {
             await user.settle()
             #expect(user.store.tradeChartState.instance().rangeId == .fiveDays)
 
-            // 1. Charts page keeps `1m 5m 15m 1h 1D` button names and 5m interval (no Trade range leak).
+            // 1. Charts page uses `D 1m 5m 15m 1h` (`A186`) and keeps its own 5m interval (no Trade range leak).
             try await user.chooses("View", "Charts")
             await user.store.market.settled()
             await user.settle()
             let chartsVC = user.controller.chartsPageViewController
-            #expect(chartsVC.intervalSegments.segments.map(\.title) == ["1m", "5m", "15m", "1h", "1D"])
+            #expect(chartsVC.intervalSegments.segments.map(\.title) == ["D", "1m", "5m", "15m", "1h"])
             #expect(chartsVC.intervalSegments.selectedId == "5m")
+            #expect(chartsVC.viewModel.activeToolbarRange == nil)
             #expect(!chartsVC.gridView.tileViews.isEmpty)
-            // Pop-out window of a set keeps exact same controls.
+            // Pop-out window of a set keeps exact same controls and never inherits Trade's range.
             #expect(await user.store.popOutChartsSet(id: "semis"))
             await user.settle()
             let popPane = try #require(chartsVC.popOutPanes["semis"])
             #expect(!popPane.gridView.tileViews.isEmpty)
 
-            // 2. Order Window keeps its own pre-A157 chart interval button (`1D`/`5m`, never Trade's `5D` range).
+            // 2. Order Window keeps its own chart interval (`5m`, never Trade's `5D` range).
             try await user.chooses("View", "Trade")
             await user.settle()
             try await user.click(.named("Buy", in: TradeQuoteHeaderView.self))
             #expect(await user.nowSees(.kind(OrderLeftChartAndBookView.self)))
             let orderChart = try #require(user.sight.views(of: OrderLeftChartAndBookView.self).first as? OrderLeftChartAndBookView)
             let orderIvTitle = user.sight.views(of: KeelButton.self, in: orderChart).compactMap { ($0 as? KeelButton)?.title }
-            #expect(orderIvTitle.contains("5m") || orderIvTitle.contains("1D"), "Expected pre-A157 Order chart button, got \(orderIvTitle)")
+            #expect(orderIvTitle.contains("5m") || orderIvTitle.contains("D"), "Expected Order chart button without Trade's range, got \(orderIvTitle)")
             await user.press(.escape)
             #expect(await user.nowMisses(.kind(OrderLeftChartAndBookView.self)))
 

@@ -1436,7 +1436,11 @@ public enum ChartGeometry: Sendable {
         } else {
             let calDate = wallTime.calendarDate
             let rollStart = TradeDate.rollMinuteET
-            guard schedule.isTradingDay(calDate), wallTime.minuteOfDay < rollStart else {
+            let allowCalendarBar = wallTime.minuteOfDay == 0 && (
+                ((interval == .month1 || interval == .quarter1 || interval == .year1) && calDate.day == 1)
+                || (interval == .week1 && calDate.weekday != .saturday && calDate.weekday != .sunday)
+            )
+            guard (schedule.isTradingDay(calDate) || allowCalendarBar), wallTime.minuteOfDay < rollStart else {
                 return nil
             }
             targetDate = calDate
@@ -1462,7 +1466,7 @@ public enum ChartGeometry: Sendable {
             return nil
 
         case .week1:
-            guard schedule.isTradingDay(targetDate) else { return nil }
+            guard schedule.isTradingDay(targetDate) || (wallTime.minuteOfDay == 0 && targetDate.weekday != .saturday && targetDate.weekday != .sunday) else { return nil }
             let targetWeekKey = mondayEpochDay(of: targetDate)
             var lo = 0
             var hi = bars.count - 1
@@ -1481,7 +1485,6 @@ public enum ChartGeometry: Sendable {
             return nil
 
         case .month1, .quarter1, .year1:
-            guard schedule.isTradingDay(targetDate) else { return nil }
             let months = interval.composition?.count ?? 1
             let targetMonthKey = (targetDate.year * 12 + (targetDate.month - 1)) / months
             var lo = 0

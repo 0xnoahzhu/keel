@@ -256,7 +256,9 @@ struct MacCommandsTests {
         }),
         Opening(id: "grid.set", page: .charts, argument: { $0.store.chartsGridState.activeSetId }),
         Opening(id: "grid.tile", page: .charts, argument: { _ in "NVDA" }),
+        Opening(id: "grid.tileInterval", page: .charts, argument: { _ in "NVDA" }),
         Opening(id: "grid.chart", page: .charts, argument: { _ in "NVDA" }),
+        Opening(id: "grid.range", page: .charts),
         Opening(id: "grid.add", page: .charts),
         // Only a login with several accounts has a menu.
         Opening(id: "account", page: .portfolio, prepare: { f in

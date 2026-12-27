@@ -48,7 +48,10 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
     /// A bar was pinned or let go.
     var onPinChange: (() -> Void)?
     var onRemove: ((ChartsGridTileViewModel) -> Void)?
-    var onStepInterval: ((ChartsGridTileViewModel) -> Void)?
+    /// The tile's single range/interval button was clicked, with its button rect in the grid's coordinates (`A186`).
+    var onOpenIntervalMenu: ((_ tile: ChartsGridTileViewModel, _ rect: CGRect) -> Void)?
+    /// The candles of a tile were moved or zoomed (`A186`).
+    var onViewportChange: ((_ tile: ChartsGridTileViewModel, _ viewport: ChartViewportEvent) -> Void)?
     /// The bar under the pointer in one tile, nil when the pointer leaves it.
     var onHoverBar: ((_ tile: ChartsGridTileViewModel, _ bar: Bar?) -> Void)?
     /// The candles of a tile were scrolled to their left end.
@@ -214,7 +217,11 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
         }
         view.onPinChange = { [weak self] in self?.onPinChange?() }
         view.onRemove = { [weak self] tile in self?.onRemove?(tile) }
-        view.onStepInterval = { [weak self] tile in self?.onStepInterval?(tile) }
+        view.onOpenIntervalMenu = { [weak self, weak view] tile, rect in
+            guard let self, let view else { return }
+            self.onOpenIntervalMenu?(tile, self.convert(rect, from: view))
+        }
+        view.onViewportChange = { [weak self] tile, viewport in self?.onViewportChange?(tile, viewport) }
         view.onHoverBar = { [weak self] tile, bar in self?.onHoverBar?(tile, bar) }
         view.onReachOldest = { [weak self] tile in self?.onReachOldest?(tile) }
     }
@@ -293,7 +300,21 @@ public final class MultiChartGridView: KeelFlippedView, KeelThemeable, KeelKeySt
             if let selected { onOpen?(selected) }
         case 51:
             if let selected, selected.canRemoveFromSet { onRemove?(selected) }
-        default: super.keyDown(with: event)
+        default:
+            let mods = event.modifierFlags.intersection([.command, .control, .option])
+            if mods.isEmpty, let tileView = tileViews.first(where: { $0.content.tile.isSelected }), tileView.showsCandles {
+                switch event.charactersIgnoringModifiers {
+                case "+", "=":
+                    tileView.zoom(isIn: true)
+                    return
+                case "-":
+                    tileView.zoom(isIn: false)
+                    return
+                default:
+                    break
+                }
+            }
+            super.keyDown(with: event)
         }
     }
 }
@@ -408,7 +429,8 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     var onChartMenu: ((_ tile: ChartsGridTileViewModel, _ alertPrice: Double, _ rect: CGRect) -> Void)?
     var onPinChange: (() -> Void)?
     var onRemove: ((ChartsGridTileViewModel) -> Void)?
-    var onStepInterval: ((ChartsGridTileViewModel) -> Void)?
+    var onOpenIntervalMenu: ((_ tile: ChartsGridTileViewModel, _ rect: CGRect) -> Void)?
+    var onViewportChange: ((_ tile: ChartsGridTileViewModel, _ viewport: ChartViewportEvent) -> Void)?
     var onHoverBar: ((_ tile: ChartsGridTileViewModel, _ bar: Bar?) -> Void)?
     var onReachOldest: ((ChartsGridTileViewModel) -> Void)?
 
@@ -442,7 +464,10 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             glass: .none
         )
         self.removeButton = Self.makeRemoveButton(content.tile, theme: buttonTheme)
-        self.intervalButton = KeelButton(title: content.tile.interval.localizedLabel(using: localizer), size: .mini, theme: theme)
+        let startButtonLabel = content.tile.intervalButtonLabel.isEmpty
+            ? content.tile.interval.localizedLabel(using: localizer)
+            : content.tile.intervalButtonLabel
+        self.intervalButton = KeelButton(title: startButtonLabel, size: .mini, theme: theme)
         self.outlineView = ChartTileOutlineView(theme: theme)
         super.init(frame: .zero)
         setAccessibilityElement(true)
@@ -487,7 +512,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         for control in [openButton, removeButton, intervalButton] as [NSView] { addSubview(control) }
         openButton.onAction = { [weak self] in self.map { $0.onOpen?($0.content.tile) } }
         removeButton.onAction = { [weak self] in self?.remove() }
-        intervalButton.onAction = { [weak self] in self.map { $0.onStepInterval?($0.content.tile) } }
+        intervalButton.onAction = { [weak self] in self.map { $0.onOpenIntervalMenu?($0.content.tile, $0.intervalButton.frame) } }
         applyContent()
         applyTexts(force: true)
     }
@@ -500,6 +525,9 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     // MARK: - Content
 
     private var tile: ChartsGridTileViewModel { content.tile }
+    private var resolvedIntervalButtonLabel: String {
+        tile.intervalButtonLabel.isEmpty ? tile.interval.localizedLabel(using: localizer) : tile.intervalButtonLabel
+    }
     var showsCandles: Bool { tile.renderMode == .detailedCandles }
     private var isCompact: Bool { CGFloat(tile.cell.height) < Self.compactHeight }
     var showsReadoutRow: Bool { showsCandles && !isCompact }
@@ -531,10 +559,14 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             if canvas == nil {
                 let view = ChartCanvasView(model: canvasModel(), style: .tile, theme: theme)
                 view.onHover = { [weak self] event in self?.hoveredBar = event?.barIndex }
-                view.keepsUserViewport = true
+                view.keepsUserViewport = false
                 view.onViewportChange = { [weak self] viewport in
-                    guard let self, viewport.needsOlder else { return }
-                    self.onReachOldest?(self.content.tile)
+                    guard let self else { return }
+                    if let onViewportChange = self.onViewportChange {
+                        onViewportChange(self.content.tile, viewport)
+                    } else if viewport.needsOlder {
+                        self.onReachOldest?(self.content.tile)
+                    }
                 }
                 canvas = view
                 addSubview(view, positioned: .below, relativeTo: outlineView)
@@ -558,8 +590,13 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         }
         openButton.theme = buttonTheme
         removeButton.isBordered = false
-        intervalButton.title = tile.interval.localizedLabel(using: localizer)
-        intervalButton.customToolTip = tile.intervalTooltip
+        let nextIntervalLabel = resolvedIntervalButtonLabel
+        if intervalButton.title != nextIntervalLabel {
+            intervalButton.title = nextIntervalLabel
+        }
+        if intervalButton.customToolTip != tile.intervalTooltip {
+            intervalButton.customToolTip = tile.intervalTooltip
+        }
         removeButton.isEnabled = tile.canRemoveFromSet
         applyTexts(force: false)
         let prevTile = previous?.tile
@@ -575,6 +612,8 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             || prevTile?.cell.height != tile.cell.height
             || prevTile?.symbol != tile.symbol
             || prevTile?.interval != tile.interval
+            || prevTile?.rangeId != tile.rangeId
+            || prevTile?.intervalButtonLabel != tile.intervalButtonLabel
             || prevTile?.isIntervalFixedBySync != tile.isIntervalFixedBySync
             || prevTile?.isSelected != tile.isSelected
             || prevTile?.canRemoveFromSet != tile.canRemoveFromSet
@@ -642,7 +681,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     }
 
     private func applyTexts(force: Bool = false) {
-        let intervalWord = tile.interval.localizedLabel(using: localizer)
+        let intervalWord = resolvedIntervalButtonLabel
         let markWords = markTexts.map(\.0)
         let lineWords = showsCandles ? content.context.lines.map(\.label).filter { !$0.isEmpty } : []
         let frozenWord = (tile.isFrozen && !showsCandles && hasFrozenInHead) ? frozenTag.text : ""
@@ -668,12 +707,24 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         openButton.isHidden = showsCandles || !isActive
         removeButton.isHidden = !isActive || (showsCandles && !tile.canRemoveFromSet)
         actionGlassPlate.isHidden = showsCandles || (openButton.isHidden && removeButton.isHidden)
-        // A small tile whose interval follows the tools row shows it as plain text (`grid.css` `gr-iv.fixed`).
-        intervalButton.isHidden = !showsCandles && (tile.isIntervalFixedBySync || !isOnPage)
+        // A small line tile whose interval follows Sync shows it as plain text (`grid.css` `gr-iv.fixed`, `CHART-BAR.md` §4).
+        intervalButton.isHidden = !showsCandles && tile.isIntervalFixedBySync
     }
 
-    /// The time of the bar under the pointer; a daily bar shows its day in the user's language.
+    /// The time of the bar under the pointer; calendar bars (`D`, `W`, `M`, `Q`, `Y`) include the year when not current year and localize cleanly (`A186`).
     private func shownTime(_ readout: BarReadout) -> String {
+        let idx = hoveredBar ?? pinnedBar ?? (tile.bars.isEmpty ? nil : tile.bars.count - 1)
+        if let idx, tile.bars.indices.contains(idx) {
+            let bar = tile.bars[idx]
+            if bar.interval == .day1 || bar.interval == .week1 {
+                let day = EasternWallTime(date: bar.timestamp).calendarDate
+                if let todayYear = content.context.today?.year, day.year != todayYear {
+                    let english = "\(day.shortLabel), \(day.year)"
+                    guard localizer.language != .english else { return english }
+                    return ChartDateWords(localeIdentifier: localizer.language.localeIdentifier).shown(english)
+                }
+            }
+        }
         guard localizer.language != .english else { return readout.time }
         return ChartDateWords(localeIdentifier: localizer.language.localeIdentifier).shown(readout.time)
     }
@@ -711,9 +762,11 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
             visibleRange: tile.bars.isEmpty ? nil : range,
             cornerNote: tile.bars.isEmpty ? nil : tile.messageText,
             emptyState: tile.messageText.map { ChartEmptyStateSpec(message: $0) },
-            accessibilitySummary: "\(tile.symbol) \(tile.interval.localizedLabel(using: localizer))"
+            accessibilitySummary: "\(tile.symbol) \(resolvedIntervalButtonLabel)"
         )
         model.barsBefore = tile.barsBefore
+        model.part = tile.viewedPart
+        model.automaticCount = tile.automaticBarCount
         model.extendedHours = content.extendedHours
         model.today = content.context.today
         model.fitPricesTitle = localizer.string("chart.fitPrices")
@@ -837,7 +890,14 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
 
     private var lineHead: HeadTexts {
         // The gap behind the last of the texts needs no room.
-        let taken = intervalButton.isHidden ? 0 : intervalButton.frame.width + HeadTexts.gap
+        let taken: CGFloat
+        if !intervalButton.isHidden {
+            taken = intervalWidth + HeadTexts.gap
+        } else if tile.cell.width >= 260 {
+            taken = ceil(KeelTypography.measureSingleLine(resolvedIntervalButtonLabel, font: KeelTypography.systemFont(ofSize: 11)).width) + 5 + HeadTexts.gap
+        } else {
+            taken = 0
+        }
         return HeadTexts(tile: tile, isOverCandles: false, room: lineHeadBox.width - taken + HeadTexts.gap)
     }
 
@@ -846,9 +906,14 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
     /// In a chart window `Frozen` stands in the head of a small tile when there is room for it, else below, as on the page.
     var hasFrozenInHead: Bool {
         guard !isOnPage else { return false }
-        let interval = tile.cell.width >= 260
-            ? KeelTypography.measureSingleLine(tile.interval.localizedLabel(using: localizer), font: KeelTypography.systemFont(ofSize: 11)).width + 13
-            : 0
+        let interval: CGFloat
+        if !intervalButton.isHidden {
+            interval = intervalWidth + 6
+        } else if tile.cell.width >= 260 {
+            interval = ceil(KeelTypography.measureSingleLine(resolvedIntervalButtonLabel, font: KeelTypography.systemFont(ofSize: 11)).width) + 13
+        } else {
+            interval = 0
+        }
         return lineHead.width + KeelTagView.measuredSize(for: frozenTag).width + interval <= lineHeadBox.width
     }
 
@@ -1204,7 +1269,7 @@ final class ChartTileView: KeelGroundView, KeelThemeable {
         if !intervalButton.isHidden {
             row.skipTrailing(intervalButton.frame.width + 6)
         } else if tile.cell.width >= 260 {
-            row.trailing(tile.interval.localizedLabel(using: localizer), font: KeelTypography.systemFont(ofSize: 11), color: theme.muted, inset: 5)
+            row.trailing(resolvedIntervalButtonLabel, font: KeelTypography.systemFont(ofSize: 11), color: theme.muted, inset: 5)
         }
         row.leading(tile.symbol, font: head.symbolFont, color: theme.text)
         row.leading(

@@ -1039,9 +1039,9 @@ public protocol KeelThemeable: AnyObject {
     var theme: KeelTheme { get set }
 }
 
-/// A popover or an alert: the words on it are white in dark, brighter than those of a page.
+/// A popover, alert, or compound glass capsule: the words on it are white in dark, brighter than those of a page.
 @MainActor
-protocol KeelGlassGround: NSView {}
+public protocol KeelGlassGround: NSView {}
 
 /// A sheet, window card, Settings group, or preview panel where one-of-several choice capsules use `KeelTheme.choiceGround`.
 @MainActor

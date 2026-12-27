@@ -2429,7 +2429,6 @@
 "charts.popOutTip" = "在独立窗口中打开“%@”";
 "charts.removeFromSetTip" = "将 %@ 从“%@”移除";
 "charts.intervalSyncedTip" = "周期跟随工具栏（“联动 › 周期”已开启）";
-"charts.nextIntervalTip" = "切换到下一个周期";
 "charts.theSet" = "当前图表组";
 "portfolio.orderNotWorking" = "此订单已不再有效。";
 "portfolio.comboNotModifiable" = "组合订单不能修改：请撤单后重新下单。";
@@ -4319,7 +4318,6 @@
 "portfolio.whatif.betaMany" = "有 %@ 个持仓的日线暂缺，按 Beta 1 计算。";
 "portfolio.whatif.betaAssumed" = "日线暂缺，按 Beta 1 计算。";
 "portfolio.whatif.noPrice" = "缺少价格，无法推算该持仓。期权需要自身和正股的价格。";
-"ticket.tip.interval" = "切换到下一个周期（%@）";
 "ticket.optionQuote.tip.bid" = "该合约的最优买价";
 "ticket.optionQuote.tip.ask" = "该合约的最优卖价";
 "ticket.optionQuote.tip.mid" = "买价与卖价的中点";
@@ -5846,3 +5844,7 @@
 "shortcuts.group.search" = "搜索";
 "shortcuts.search.move" = "在结果中移动";
 "shortcuts.search.open" = "打开所选股票、页面或设置";
+
+/* A186 */
+"charts.tileRangeIntervalTip" = "选择区间或周期";
+"ticket.tip.rangeInterval" = "选择区间或周期";

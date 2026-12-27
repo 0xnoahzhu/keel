@@ -122,7 +122,13 @@ struct UsingTheMovingChartTests {
         try await AppUser.opensKeel { user in
             user.marketMoves = false
             await user.press("3", .command)
-            try await user.click(.named("Index ETFs", in: ChartsSetTabsView.self))
+            let tabs = user.controller.chartsPageViewController.setTabs
+            if tabs.overflowLabel != nil, !tabs.tabs.contains(where: { $0.name == "Index ETFs" }) {
+                try await user.click(.named(tabs.overflowToolTip, in: ChartsSetTabsView.self))
+                try await user.click(.named("Index ETFs", in: KeelMenuView.self))
+            } else {
+                try await user.click(.named("Index ETFs", in: ChartsSetTabsView.self))
+            }
             let tiles = user.controller.chartsPageViewController.gridView
             #expect(await user.waits { tiles.tileViews.first?.content.tile.bars.isEmpty == false })
             await user.settle()

@@ -512,9 +512,14 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         grip = Grip(pressedIndex: idx, startX: pt.x, offset: offset, moved: false, isFar: false, liveCenterX: cells[idx].midX)
         KeelPointer.cancelDrag = { [weak self] in self?.cancelGrip() ?? false }
 
+        lens.isHidden = false
         if !lens.isPlain {
             let target = KeelDropWay.Place(middle: cells[idx].midX, width: cells[idx].width + swell.width, height: swell.height)
-            if onCurrent {
+            if onCurrent || selectedIndex == nil {
+                if selectedIndex == nil {
+                    lastRowMetrics = (cells[idx].minY, cells[idx].height)
+                    lens.put(KeelDropWay.Place(middle: cells[idx].midX, width: cells[idx].width), y: cells[idx].minY, height: cells[idx].height)
+                }
                 lens.hold(at: target)
             } else {
                 lens.glide(to: target, low: cells[0].minX, high: cells.last!.maxX)
@@ -538,8 +543,11 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
             if let selIdx = selectedIndex, cells.indices.contains(selIdx) {
                 g.liveCenterX = cells[selIdx].midX
                 lens.hold(at: KeelDropWay.Place(middle: cells[selIdx].midX, width: cells[selIdx].width, height: 1))
+            } else {
+                lens.isHidden = true
             }
         } else {
+            lens.isHidden = false
             let targetX = pt.x + g.offset
             g.liveCenterX = targetX
             lens.hold(at: interpolatedPlace(at: targetX, cells: cells))
@@ -590,6 +598,7 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
             grip = g // suppress duplicate glide inside selectedId.didSet
             selectedId = newId
             grip = nil
+            lens.isHidden = false
             lens.glide(to: restPlace, low: cells[0].minX, high: cells.last!.maxX)
             hasPlacedLens = true
             redrawContent()
@@ -599,7 +608,10 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
         } else {
             if let selIdx = selectedIndex, cells.indices.contains(selIdx) {
                 let target = cells[selIdx]
+                lens.isHidden = false
                 lens.glide(to: KeelDropWay.Place(middle: target.midX, width: target.width), low: cells[0].minX, high: cells.last!.maxX)
+            } else {
+                lens.isHidden = true
             }
             redrawContent()
         }
@@ -618,12 +630,22 @@ public final class KeelSegmentedControl: NSView, KeelThemeable {
             super.keyDown(with: event)
             return
         }
-        let cur = segments.firstIndex(where: { $0.id == selectedId }) ?? 0
-        for step in 1...segments.count {
-            let candidate = (cur + dir * step + segments.count * 2) % segments.count
-            if segments[candidate].isEnabled {
-                _ = selectSegment(id: segments[candidate].id)
-                return
+        if let cur = segments.firstIndex(where: { $0.id == selectedId }) {
+            for step in 1...segments.count {
+                let candidate = (cur + dir * step + segments.count * 2) % segments.count
+                if segments[candidate].isEnabled {
+                    _ = selectSegment(id: segments[candidate].id)
+                    return
+                }
+            }
+        } else {
+            let start = dir > 0 ? 0 : segments.count - 1
+            for offset in 0..<segments.count {
+                let candidate = (start + dir * offset + segments.count * 2) % segments.count
+                if segments[candidate].isEnabled {
+                    _ = selectSegment(id: segments[candidate].id)
+                    return
+                }
             }
         }
     }
@@ -1850,7 +1872,10 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
     }
 
     private var padding: (left: CGFloat, right: CGFloat) {
-        guard style == .bordered else { return style == .plain ? (9, 25) : (10, 22) }
+        guard style == .bordered else {
+            if style == .plain, isTight { return (10, 22) }
+            return style == .plain ? (9, 25) : (10, 22)
+        }
         let usual = controlSize.menuPadding
         return isTight ? (usual.left + 1, usual.right - 3) : (usual.left + 1, usual.right)
     }
@@ -2046,23 +2071,28 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         guard glass == .none else { return }
         let rect = style == .prominentHeader ? bounds : controlSize.face(in: bounds)
         guard rect.width > 0, rect.height > 0 else { return }
-        let radius = controlSize.cornerRadius
+        let inCompoundGlass = (style == .plain && theme.isOnGlass)
+        let pillRect = inCompoundGlass ? rect.insetBy(dx: 2, dy: 2) : rect
+        let radius = inCompoundGlass ? pillRect.height * 0.5 : controlSize.cornerRadius
 
         let strength: CGFloat = isEnabled ? 1 : 0.4
         if style == .bordered {
             KeelDrawing.fillRoundedRect(rect, radius: radius, color: theme.controlFill.faded(by: strength))
         }
-        if isEnabled, isPressed || isHovered {
-            KeelDrawing.fillRoundedRect(rect, radius: radius, color: isPressed ? theme.pressOverlay : theme.hoverOverlay)
+        if isEnabled, !theme.isWindowInactive, isPressed || isHovered {
+            let color = inCompoundGlass
+                ? (isPressed ? theme.glassPress : theme.glassHover)
+                : (isPressed ? theme.pressOverlay : theme.hoverOverlay)
+            KeelDrawing.fillRoundedRect(pillRect, radius: radius, color: color)
         }
-        if let edge = style != .bordered && theme.increaseContrast ? nil : theme.controlEdge {
+        if let edge = (style != .bordered && (theme.increaseContrast || inCompoundGlass)) ? nil : theme.controlEdge {
             KeelDrawing.strokeRoundedRect(rect, radius: radius, color: edge.faded(by: strength))
         }
         if window?.firstResponder === self && isEnabled {
-            KeelDrawing.drawFocusRing(rect, radius: radius, color: theme.focusRing)
+            KeelDrawing.drawFocusRing(inCompoundGlass ? pillRect : rect, radius: radius, color: theme.focusRing)
         }
 
-        let fg = (style == .prominentHeader ? theme.glassInk : theme.text).faded(by: strength)
+        let fg = (style == .prominentHeader || inCompoundGlass ? theme.glassInk : theme.text).faded(by: strength)
         drawTitleAndChevron(in: rect, foreground: fg)
     }
 
@@ -2071,7 +2101,7 @@ public final class KeelPullDownButton: NSView, KeelThemeable {
         let textRect = CGRect(x: rect.minX + left, y: rect.minY, width: max(0, rect.width - left - right), height: rect.height)
         KeelTypography.drawSingleLine(title, in: textRect, font: titleFont, color: fg, alignment: .left)
 
-        if style == .bordered {
+        if style == .bordered || (style == .plain && isTight) {
             KeelDrawing.drawChevron(direction: .down, in: controlSize.chevronBox(in: rect), lineWidth: controlSize.chevronWidth, color: fg.faded(by: 0.7))
         } else {
             let box = CGRect(x: rect.maxX - (style == .plain ? 20 : 17.5), y: rect.midY - 6.5, width: 13, height: 13)

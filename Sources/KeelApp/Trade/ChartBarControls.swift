@@ -374,6 +374,15 @@ public final class TradeAlertCountHeaderButton: ChartBarControl {
 /// it sits under the same neutral grey glass lens as a chosen segment with ordinary ink of weight 600 (`A152`, `A153`).
 @MainActor
 public final class CompactToolbarPullDownButton: ChartBarControl {
+    public var capsuleHeight: CGFloat = ChartButtonLook.height {
+        didSet {
+            guard capsuleHeight != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+            syncGlassBody()
+        }
+    }
+
     public var isTintedActive: Bool = false {
         didSet {
             guard isTintedActive != oldValue else { return }
@@ -397,7 +406,7 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
         self.init(title: title, role: .popUpButton, theme: theme)
     }
 
-    private var lensInset: CGFloat { 2 }
+    private var lensInset: CGFloat { capsuleHeight > ChartButtonLook.height ? 3 : 2 }
 
     private var stripLensRect: CGRect {
         let inset = lensInset
@@ -405,13 +414,21 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
         return rect.isNull ? .zero : rect
     }
 
-    public static func measuredWidth(for title: String) -> CGFloat {
-        let h = ChartButtonLook.height
-        return max(KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: h), selectedWidth(of: title) + 30)
+    private static func buttonFont(forHeight height: CGFloat, isSelected: Bool) -> NSFont {
+        if height > ChartButtonLook.height {
+            return KeelTypography.systemFont(ofSize: KeelControlSize.largeCapsule.fontSize, weight: isSelected ? .semibold : .regular)
+        }
+        return isSelected ? Self.selectedFont : Self.font
+    }
+
+    public static func measuredWidth(for title: String, height: CGFloat = ChartButtonLook.height) -> CGFloat {
+        let titleW = ceil(KeelTypography.measureSingleLine(title, font: buttonFont(forHeight: height, isSelected: true)).width)
+        let extra: CGFloat = height > ChartButtonLook.height ? 34 : 30
+        return max(KeelMetrics.segmentMinPieceWidth(forCapsuleHeight: height), titleW + extra)
     }
 
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: Self.measuredWidth(for: title), height: ChartButtonLook.height)
+        NSSize(width: Self.measuredWidth(for: title, height: capsuleHeight), height: capsuleHeight)
     }
 
     override public func setFrameSize(_ newSize: NSSize) {
@@ -487,11 +504,20 @@ public final class CompactToolbarPullDownButton: ChartBarControl {
 
     override fileprivate func drawFace(in rect: CGRect) {
         let color = ink(theme.glassInk)
-        KeelTypography.drawSingleLine(title, in: CGRect(x: 8, y: 0, width: max(0, rect.width - 28), height: rect.height), font: isTintedActive ? Self.selectedFont : Self.font, color: color)
+        let isLarge = capsuleHeight > ChartButtonLook.height
+        let leadInset: CGFloat = isLarge ? 10 : 8
+        let chevronTrail: CGFloat = isLarge ? 18 : 16
+        KeelTypography.drawSingleLine(
+            title,
+            in: CGRect(x: leadInset, y: 0, width: max(0, rect.width - leadInset - chevronTrail - 4), height: rect.height),
+            font: Self.buttonFont(forHeight: capsuleHeight, isSelected: isTintedActive),
+            color: color
+        )
         let chevron = NSBezierPath()
-        chevron.move(to: CGPoint(x: rect.maxX - 16, y: rect.midY - 2))
-        chevron.line(to: CGPoint(x: rect.maxX - 12, y: rect.midY + 2))
-        chevron.line(to: CGPoint(x: rect.maxX - 8, y: rect.midY - 2))
+        let cx = rect.maxX - (isLarge ? 13 : 12)
+        chevron.move(to: CGPoint(x: cx - 4, y: rect.midY - 2))
+        chevron.line(to: CGPoint(x: cx, y: rect.midY + 2))
+        chevron.line(to: CGPoint(x: cx + 4, y: rect.midY - 2))
         chevron.lineWidth = 1.6
         chevron.lineCapStyle = .round
         chevron.lineJoinStyle = .round

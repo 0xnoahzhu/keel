@@ -260,10 +260,11 @@ struct UsingTheWholeOrderTests {
             // The line of the draft lies on the scale, also far from the candles.
             #expect(chart.chartCanvasView.model.includePrices.contains { $0 == user.draft?.limitPrice })
             #expect(chart.chartCanvasView.model.averages.allSatisfy { $0.customValues?.count == all.count })
-            // In every interval that the chart goes through, also those of which Trade keeps few.
+            // In every interval chosen from the shared Range + Interval menu (`A186`), also those of which Trade keeps few.
             for interval in ["15m", "1h", "D", "1m"] {
-                let button = try #require(user.sight.views(of: KeelButton.self, in: chart).first { !$0.isHidden })
-                try await user.click(.view(button))
+                try await user.click(.view(chart.intervalButton))
+                #expect(await user.waits { user.controller.orderWindowSheetController.isChartIntervalMenuOpen })
+                try await user.click(.named(interval, in: KeelMenuView.self))
                 #expect(chart.selectedIntervalId == interval)
                 let width = interval == "D" ? 5.5 : interval == "1m" ? 3.5 : 4.2
                 #expect(await user.waits { chart.chartCanvasView.shownBars?.count == Int((plot / width).rounded()) },

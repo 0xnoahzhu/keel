@@ -43,7 +43,9 @@ struct ChartSeriesRequest: Sendable, Hashable {
         self.init(contract: contract, interval: spec.barInterval, extendedHours: extendedHours, visibleCount: visibleCount)
         self.range = range
         if let range {
-            fixedCount = range.wantedBarCount(barsPerTradeDate: barsPerTradeDate)
+            let rangeWanted = range.wantedBarCount(barsPerTradeDate: barsPerTradeDate)
+            // Share one 1-year daily fetch across 1M / 3M / YTD / 1Y / D so switching daily ranges on 9 tiles reuses cached bars (`A186`).
+            fixedCount = spec.barInterval == .day1 ? max(260, rangeWanted) : rangeWanted
         } else {
             switch spec.barInterval {
             case .day1: fixedCount = Self.dailyCount

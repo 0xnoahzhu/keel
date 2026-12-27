@@ -1,5 +1,6 @@
 import AppKit
 import KeelCore
+import KeelDomain
 import KeelUI
 
 /// Draws above glass and passes every click through.
@@ -595,13 +596,21 @@ final class ChartsSetTabsView: KeelFlippedView, KeelThemeable, KeelKeyStopping, 
 }
 
 /// `+ Add Symbol 4/16`: a glass capsule button whose count is a quieter second text (`grid.html` `gr-add`).
+/// When seated inside `ChartsCompoundGlassGroupView` (`usesOwnGlass = false`), draws a plain 2 pt-inset hover/press pill over the parent glass body (`CHART-BAR.md` §4).
 @MainActor
 class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
+    var usesOwnGlass: Bool = true {
+        didSet {
+            guard usesOwnGlass != oldValue else { return }
+            syncOwnGlass()
+        }
+    }
+
     var title: String {
         didSet {
             guard title != oldValue else { return }
             setAccessibilityLabel(title)
-            glassBody.needsDisplay = true
+            redrawContent()
         }
     }
 
@@ -609,7 +618,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         didSet {
             guard countText != oldValue else { return }
             setAccessibilityValue(countText)
-            glassBody.needsDisplay = true
+            redrawContent()
         }
     }
 
@@ -619,8 +628,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
             if !isEnabled { cancelPointerState(clearHover: true) }
             setAccessibilityEnabled(isEnabled)
             glassBody.isUsable = isEnabled
-            glassBody.needsDisplay = true
-            focusOverlay.needsDisplay = true
+            redrawContent()
         }
     }
 
@@ -628,8 +636,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         didSet {
             guard theme != oldValue else { return }
             glassBody.theme = theme
-            glassBody.needsDisplay = true
-            focusOverlay.needsDisplay = true
+            redrawContent()
         }
     }
 
@@ -644,9 +651,10 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     private var isTrackingPress = false
     private var trackingAreaRef: NSTrackingArea?
 
-    init(title: String, countText: String = "", theme: KeelTheme) {
+    init(title: String, countText: String = "", usesOwnGlass: Bool = true, theme: KeelTheme) {
         self.title = title
         self.countText = countText
+        self.usesOwnGlass = usesOwnGlass
         self.theme = theme
         self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
@@ -659,7 +667,22 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         focusOverlay.onDraw = { [weak self] rect in self?.drawGlassFocus(in: rect) }
         addSubview(glassBody)
         addSubview(focusOverlay)
+        syncOwnGlass()
         KeelPressEnd.watch(self) { [weak self] clearHover in self?.cancelPointerState(clearHover: clearHover) }
+    }
+
+    private func syncOwnGlass() {
+        glassBody.isHidden = !usesOwnGlass
+        redrawContent()
+    }
+
+    private func redrawContent() {
+        if usesOwnGlass {
+            glassBody.needsDisplay = true
+        } else {
+            needsDisplay = true
+        }
+        focusOverlay.needsDisplay = true
     }
 
     @available(*, unavailable)
@@ -697,7 +720,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     /// Only `+ 4/16`, for a narrow window; the help tag and VoiceOver keep the words.
     var isCompact = false {
         didSet {
-            if isCompact != oldValue { glassBody.needsDisplay = true }
+            if isCompact != oldValue { redrawContent() }
         }
     }
 
@@ -732,19 +755,19 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         isTrackingPress = false
         isPressed = false
         if clearHover { isHovered = false }
-        if had { glassBody.needsDisplay = true }
+        if had { redrawContent() }
     }
 
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
         if isTrackingPress { isPressed = true }
-        glassBody.needsDisplay = true
+        redrawContent()
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
         if isTrackingPress { isPressed = false }
-        glassBody.needsDisplay = true
+        redrawContent()
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -752,7 +775,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         isTrackingPress = true
         isHovered = true
         isPressed = true
-        glassBody.needsDisplay = true
+        redrawContent()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -761,7 +784,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         if isPressed != inside || isHovered != inside {
             isHovered = inside
             isPressed = inside
-            glassBody.needsDisplay = true
+            redrawContent()
         }
     }
 
@@ -771,7 +794,7 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
         isPressed = false
         let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         isHovered = inside
-        glassBody.needsDisplay = true
+        redrawContent()
         if isEnabled, !isHiddenOrHasHiddenAncestor, inside { trigger() }
     }
 
@@ -793,7 +816,13 @@ class ChartsAddSymbolButton: KeelFlippedView, KeelThemeable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // Content draws on `glassBody`.
+        guard !usesOwnGlass, bounds.width > 0, bounds.height > 0 else { return }
+        let pillRect = bounds.insetBy(dx: 2, dy: 2)
+        if isEnabled, !theme.isWindowInactive, isPressed || isHovered, pillRect.width > 0, pillRect.height > 0 {
+            let color = isPressed ? theme.glassPress : theme.glassHover
+            KeelDrawing.fillRoundedRect(pillRect, radius: pillRect.height * 0.5, color: color)
+        }
+        drawContent(ink: isEnabled ? theme.glassInk : theme.disabledInk)
     }
 
     private func drawOnGlass(in rect: CGRect) {
@@ -850,6 +879,123 @@ final class ChartsPopOutButton: ChartsAddSymbolButton {
     override func drawContent(ink: NSColor) {
         let side = KeelDrawing.capsuleIconBox(forHeight: bounds.height)
         KeelDrawing.drawWindowsSign(in: CGRect(x: bounds.midX - side * 0.5, y: bounds.midY - side * 0.5, width: side, height: side), color: ink)
+    }
+}
+
+/// One 30 pt Liquid Glass capsule body holding multiple plain controls side-by-side (`.gr-tools`, `.gr-end`, `CHART-BAR.md` §4).
+@MainActor
+public final class ChartsCompoundGlassGroupView: KeelFlippedView, KeelThemeable, KeelGlassGround {
+    public let glassBody: KeelGlassBody
+
+    public var theme: KeelTheme {
+        didSet {
+            guard theme != oldValue else { return }
+            glassBody.theme = theme
+            needsDisplay = true
+        }
+    }
+
+    public init(accessibilityLabel: String, theme: KeelTheme = .default) {
+        self.theme = theme
+        self.glassBody = KeelGlassBody(cornerRadius: nil, isInteractive: false, theme: theme)
+        super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(accessibilityLabel)
+        addSubview(glassBody)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Programmatic AppKit only")
+    }
+
+    override public func setFrameSize(_ newSize: NSSize) {
+        guard newSize != frame.size else { return }
+        super.setFrameSize(newSize)
+        glassBody.frame = bounds
+    }
+
+    override public func layout() {
+        super.layout()
+        glassBody.frame = bounds
+    }
+
+    override public func accessibilityChildren() -> [Any]? {
+        subviews.filter { $0 !== glassBody && !$0.isHidden }
+    }
+}
+
+/// Shared two-part Range + Interval menu builder used by Charts tiles, pop-out windows, and the Order Window (`A186`).
+/// Uses `ChartRangeCatalog` and `ChartsGridInterval.tileMenuIntervals` (`D W M Q Y 1m 5m 15m 30m 1h 4h`) directly with no second catalog.
+@MainActor
+enum ChartRangeAndIntervalMenu {
+    enum Action: Sendable, Hashable {
+        case range(ChartRangeId)
+        case interval(ChartsGridInterval)
+    }
+
+    static func rangeRows(
+        activeRangeId: ChartRangeId?,
+        contract: Contract?,
+        store: KeelStore
+    ) -> [KeelMenuView.Row] {
+        let loc = store.localizer
+        return ChartRangeCatalog.all.map { spec in
+            let refusal = store.chartRangeRefusal(spec, for: contract)
+            return .item(.init(
+                id: "range:\(spec.id.rawValue)",
+                title: spec.localizedShortLabel(using: loc),
+                isChecked: activeRangeId == spec.id,
+                isEnabled: refusal == nil,
+                disabledReason: refusal
+            ))
+        }
+    }
+
+    static func intervalRows(
+        activeInterval: ChartsGridInterval,
+        contract: Contract?,
+        store: KeelStore
+    ) -> [KeelMenuView.Row] {
+        let loc = store.localizer
+        return ChartsGridInterval.tileMenuIntervals.map { iv in
+            let refusal = store.chartIntervalRefusal(iv.barInterval, for: contract)
+            return .item(.init(
+                id: "interval:\(iv.rawValue)",
+                title: iv.localizedLabel(using: loc),
+                isChecked: activeInterval == iv,
+                isEnabled: refusal == nil,
+                disabledReason: refusal
+            ))
+        }
+    }
+
+    static func combinedRows(
+        activeInterval: ChartsGridInterval,
+        activeRangeId: ChartRangeId?,
+        contract: Contract?,
+        store: KeelStore
+    ) -> [KeelMenuView.Row] {
+        let loc = store.localizer
+        return [.header(loc.string("trade.rangeLabel"))]
+            + rangeRows(activeRangeId: activeRangeId, contract: contract, store: store)
+            + [.separator, .header(loc.string("charts.syncInterval"))]
+            + intervalRows(activeInterval: activeInterval, contract: contract, store: store)
+    }
+
+    static func parseAction(_ itemId: String) -> Action? {
+        if itemId.hasPrefix("range:"),
+           let rangeId = ChartRangeId(rawValue: String(itemId.dropFirst(6))) {
+            return .range(rangeId)
+        }
+        if itemId.hasPrefix("interval:"),
+           let iv = ChartsGridInterval(rawValue: String(itemId.dropFirst(9))) {
+            return .interval(iv)
+        }
+        return nil
     }
 }
 

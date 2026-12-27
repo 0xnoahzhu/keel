@@ -29,6 +29,7 @@ public final class OrderWindowSheetController: NSViewController {
             typeMenuView.theme = theme
             conditionsPopover.theme = theme
             goodTillDatePopover.theme = theme
+            chartIntervalMenuOverlay.theme = theme
         }
     }
 
@@ -38,9 +39,11 @@ public final class OrderWindowSheetController: NSViewController {
     public let typeMenuView: OrderTypeMenuView
     public let conditionsPopover: OrderConditionsPopover
     public let goodTillDatePopover: OrderGoodTillDatePopover
+    let chartIntervalMenuOverlay: PageMenuOverlayView
 
     public private(set) var isTypeMenuOpen: Bool = false
     public private(set) var isGoodTillDatePopoverOpen: Bool = false
+    public private(set) var isChartIntervalMenuOpen: Bool = false
 
     private let overlayRootView: OrderWindowRootOverlayView
     /// How often the whole window was drawn while the order window stood over it (for tests).
@@ -65,6 +68,7 @@ public final class OrderWindowSheetController: NSViewController {
         self.typeMenuView = OrderTypeMenuView(theme: theme)
         self.conditionsPopover = OrderConditionsPopover(localizer: store.localizer, theme: theme)
         self.goodTillDatePopover = OrderGoodTillDatePopover(theme: theme)
+        self.chartIntervalMenuOverlay = PageMenuOverlayView(theme: theme)
         self.overlayRootView = OrderWindowRootOverlayView(
             cardSize: Self.preferredSheetSize,
             leftColumnView: leftColumnView,
@@ -123,6 +127,7 @@ public final class OrderWindowSheetController: NSViewController {
     public func openOrderTypeMenu(highlightedType: OrderMenuEntryId? = nil) {
         guard let ticket = activeTicket, !ticket.isModifying else { return }
         overlayRootView.layoutSubtreeIfNeeded()
+        closeChartIntervalMenu()
         isTypeMenuOpen = true
         isGoodTillDatePopoverOpen = false
         typeMenuView.resetTypeSelect()
@@ -144,6 +149,48 @@ public final class OrderWindowSheetController: NSViewController {
         typeMenuView.isHidden = true
         // Chosen or left: the arrows and letters go on in the pop-up button.
         if hadKeyboard, !formView.focusOrderType() { overlayRootView.takeKeyboard() }
+    }
+
+    /// Opens the shared two-part Range + Interval menu anchored to the chart's single button (`A186`).
+    public func openChartIntervalMenu(at anchorInLeft: CGRect? = nil) {
+        overlayRootView.layoutSubtreeIfNeeded()
+        closeOrderTypeMenu()
+        isGoodTillDatePopoverOpen = false
+        goodTillDatePopover.isHidden = true
+        leftColumnView.menuBuildCount += 1
+        let activeIv = ChartsGridInterval(rawValue: store.trading.orderChartIntervalId) ?? .minute5
+        let activeRange = store.trading.orderChartRangeId
+        let contract = currentOrderChartUnderlying()
+        let rows = ChartRangeAndIntervalMenu.combinedRows(
+            activeInterval: activeIv,
+            activeRangeId: activeRange,
+            contract: contract,
+            store: store
+        )
+        guard !rows.isEmpty else { return }
+        isChartIntervalMenuOpen = true
+        let rectInLeft = anchorInLeft ?? leftColumnView.intervalButtonAnchorInSelf
+        let anchor = overlayRootView.convert(rectInLeft, from: leftColumnView)
+        chartIntervalMenuOverlay.show(rows: rows, at: anchor, in: overlayRootView)
+    }
+
+    public func closeChartIntervalMenu() {
+        guard isChartIntervalMenuOpen else { return }
+        isChartIntervalMenuOpen = false
+        let hadKeyboard = (overlayRootView.window?.firstResponder as? NSView)?.isDescendant(of: chartIntervalMenuOverlay) == true
+        chartIntervalMenuOverlay.hide()
+        if hadKeyboard {
+            leftColumnView.intervalButton.takeKeyboard()
+        }
+    }
+
+    private func currentOrderChartUnderlying() -> Contract? {
+        let sym = activeTicket?.draft.contract.symbol ?? currentReviewSession?.review.environment.contract.symbol
+        guard let sym else { return nil }
+        return store.market.facts(sym).value?.contract
+            ?? store.equityOrIndexContract(forSymbol: sym)
+            ?? activeTicket?.draft.contract
+            ?? currentReviewSession?.review.environment.contract
     }
 
     /// Opens the `OrderConditionsPopover` on the current ticket.
@@ -205,6 +252,14 @@ public final class OrderWindowSheetController: NSViewController {
     /// Routes a `KeyInputEvent` through the active overlay (`OrderTypeMenuView`, `OrderReviewSession`, or `OrderTicketViewModel`).
     @discardableResult
     public func handleOrderWindowKey(_ event: KeyInputEvent) async -> Bool {
+        if isChartIntervalMenuOpen {
+            if event.key == .escape {
+                closeChartIntervalMenu()
+                return true
+            }
+            return false
+        }
+
         if isTypeMenuOpen {
             switch event.key {
             case .escape:
@@ -266,6 +321,14 @@ public final class OrderWindowSheetController: NSViewController {
         let outcome = ticket.handleKey(event)
         switch outcome {
         case .ignored:
+            let isTypingInField = (overlayRootView.window?.firstResponder is NSTextView)
+            if !isTypingInField,
+               event.modifiers.subtracting([.shift]).isEmpty,
+               case .character(let chars) = event.key,
+               ["+", "=", "-"].contains(chars) {
+                leftColumnView.chartCanvasView.zoomStep(isIn: chars != "-")
+                return true
+            }
             return false
         case .handled:
             commitTicketMutation(ticket)
@@ -330,6 +393,7 @@ public final class OrderWindowSheetController: NSViewController {
             leftColumnView.forgetPinnedCandle()
             store.setUnreadDraftFields(of: nil)
             closeOrderTypeMenu()
+            closeChartIntervalMenu()
             isGoodTillDatePopoverOpen = false
             conditionsPopover.isHidden = true
             goodTillDatePopover.isHidden = true
@@ -344,6 +408,8 @@ public final class OrderWindowSheetController: NSViewController {
         if let reviewSession, observedReviewSession !== reviewSession {
             observedReviewSession?.onChange = nil
             overlayRootView.forgetSpokenReview()
+            // Only a review that opens closes the menu of the chart: this runs with every price too (`A186`).
+            closeChartIntervalMenu()
             observedReviewSession = reviewSession
             reviewSession.onChange = { [weak self] in
                 self?.reloadFromStore()
@@ -352,6 +418,7 @@ public final class OrderWindowSheetController: NSViewController {
             observed.setVisibility(false)
             observed.onChange = nil
             observedReviewSession = nil
+            closeChartIntervalMenu()
         }
 
         let localizer = store.localizer
@@ -529,7 +596,32 @@ public final class OrderWindowSheetController: NSViewController {
     // MARK: - Child View Callbacks
 
     private func wireCallbacks() {
-        // Left column: chart line drag & order book row click
+        // Left column: Range/Interval menu, chart line drag & order book row click
+        leftColumnView.onOpenIntervalMenu = { [weak self] rect in
+            guard let self else { return }
+            if self.isChartIntervalMenuOpen {
+                self.closeChartIntervalMenu()
+            } else {
+                self.openChartIntervalMenu(at: rect)
+            }
+        }
+        chartIntervalMenuOverlay.onDismiss = { [weak self] in
+            self?.closeChartIntervalMenu()
+        }
+        chartIntervalMenuOverlay.onSelect = { [weak self] itemId in
+            guard let self else { return }
+            self.closeChartIntervalMenu()
+            guard let action = ChartRangeAndIntervalMenu.parseAction(itemId) else { return }
+            let underlying = self.currentOrderChartUnderlying()
+            switch action {
+            case .range(let rangeId):
+                self.store.setOrderChartRange(rangeId)
+            case .interval(let iv):
+                self.store.setOrderChartInterval(iv.rawValue, for: underlying, plotWidth: self.leftColumnView.chartPlotWidth)
+            }
+            self.reloadFromStore()
+        }
+
         leftColumnView.onDragDraftLine = { [weak self] lineId, price in
             self?.mutateTicket { vm in
                 _ = vm.drag(lineId, to: price)
@@ -831,6 +923,10 @@ public final class OrderWindowSheetController: NSViewController {
         if isGoodTillDatePopoverOpen && !goodTillDatePopover.isHidden {
             let anchor = formView.goodTillDateAnchor(in: overlayRootView)
             goodTillDatePopover.place(at: anchor, within: overlayRootView.bounds)
+        }
+        if isChartIntervalMenuOpen && chartIntervalMenuOverlay.superview != nil {
+            let anchor = overlayRootView.convert(leftColumnView.intervalButtonAnchorInSelf, from: leftColumnView)
+            chartIntervalMenuOverlay.reposition(at: anchor, in: overlayRootView)
         }
     }
 

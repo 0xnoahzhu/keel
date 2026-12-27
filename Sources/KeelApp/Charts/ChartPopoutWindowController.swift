@@ -124,17 +124,25 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
     public let keepOnTopButton: KeelButton
     public let backButton: KeelButton
     public let gridView: MultiChartGridView
+    /// Count of header/chrome layout passes (a live price tick must keep this at zero, `A186`).
+    public private(set) var headerLayoutCount = 0
+    /// Count of menu builds (a live price tick must keep this at zero, `A186`).
+    public private(set) var menuBuildCount = 0
     let titleLabel = PageLabelView(font: KeelTypography.font(.title2, tabularDigits: false), alignment: .center)
     let menuOverlay: PageMenuOverlayView
     /// The set has its own window, so the menu is not one of the main window's popovers.
     var menuRows: ((ChartsGridTileViewModel) -> [KeelMenuView.Row])?
     var onMenuItem: ((_ id: String, _ tile: ChartsGridTileViewModel) -> Void)?
+    /// The shared Range + Interval menu opened by a tile's single button (`A186`).
+    var intervalMenuRows: ((ChartsGridTileViewModel) -> [KeelMenuView.Row])?
+    var onIntervalMenuItem: ((_ id: String, _ tile: ChartsGridTileViewModel) -> Void)?
     /// The menu of the candles, for the price under the pointer.
     var chartMenuRows: ((_ tile: ChartsGridTileViewModel, _ alertPrice: Double) -> [KeelMenuView.Row])?
     var onChartMenuItem: ((_ id: String, _ tile: ChartsGridTileViewModel, _ alertPrice: Double) -> Void)?
     /// Set while the menu that is open is the one of the candles.
     private var menuPrice: Double?
     private var menuTile: ChartsGridTileViewModel?
+    private var isIntervalMenu = false
 
     init(localizer: Localizer, theme: KeelTheme) {
         self.localizer = localizer
@@ -147,17 +155,26 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
         titleLabel.color = theme.text
         for sub in [titleLabel, keepOnTopButton, backButton, gridView] as [NSView] { addSubview(sub) }
         applyTexts()
-        menuOverlay.onDismiss = { [weak self] in self?.menuOverlay.hide() }
+        menuOverlay.onDismiss = { [weak self] in
+            self?.isIntervalMenu = false
+            self?.menuOverlay.hide()
+        }
         menuOverlay.onSelect = { [weak self] id in
             guard let self, let tile = self.menuTile else { return }
+            let wasInterval = self.isIntervalMenu
+            let price = self.menuPrice
+            self.isIntervalMenu = false
             self.menuOverlay.hide()
-            if let price = self.menuPrice {
+            if wasInterval {
+                self.onIntervalMenuItem?(id, tile)
+            } else if let price {
                 self.onChartMenuItem?(id, tile, price)
             } else {
                 self.onMenuItem?(id, tile)
             }
         }
         gridView.onMenu = { [weak self] tile, rect in self?.openMenu(of: tile, at: rect) }
+        gridView.onOpenIntervalMenu = { [weak self] tile, rect in self?.openIntervalMenu(of: tile, at: rect) }
         gridView.onChartMenu = { [weak self] tile, price, rect in self?.openMenu(of: tile, alertPrice: price, at: rect) }
     }
 
@@ -195,9 +212,21 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
     }
 
     private func openMenu(of tile: ChartsGridTileViewModel, alertPrice: Double? = nil, at rect: CGRect) {
+        menuBuildCount += 1
         guard let rows = alertPrice.map({ chartMenuRows?(tile, $0) }) ?? menuRows?(tile), !rows.isEmpty else { return }
         menuTile = tile
         menuPrice = alertPrice
+        isIntervalMenu = false
+        let root = PageOverlaySupport.rootView(of: self)
+        menuOverlay.show(rows: rows, at: root.convert(rect, from: gridView), in: root)
+    }
+
+    private func openIntervalMenu(of tile: ChartsGridTileViewModel, at rect: CGRect) {
+        menuBuildCount += 1
+        guard let rows = intervalMenuRows?(tile), !rows.isEmpty else { return }
+        menuTile = tile
+        menuPrice = nil
+        isIntervalMenu = true
         let root = PageOverlaySupport.rootView(of: self)
         menuOverlay.show(rows: rows, at: root.convert(rect, from: gridView), in: root)
     }
@@ -210,6 +239,7 @@ public final class ChartPopoutContentView: KeelGroundView, KeelThemeable {
 
     override public func layout() {
         super.layout()
+        headerLayoutCount += 1
         let place = PageLeadingLayout(width: bounds.width)
         let backSize = backButton.intrinsicContentSize
         let topSize = keepOnTopButton.intrinsicContentSize

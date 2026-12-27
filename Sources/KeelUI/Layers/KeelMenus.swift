@@ -291,6 +291,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
     public var rows: [Row] {
         didSet {
             spokenRows = nil
+            scrollOffset = 0
             closeSubmenu()
             invalidateIntrinsicContentSize()
             needsDisplay = true
@@ -298,7 +299,10 @@ public final class KeelMenuView: NSView, KeelThemeable {
     }
 
     public var highlightedRowIndex: Int? {
-        didSet { needsDisplay = true }
+        didSet {
+            ensureHighlightedRowVisible()
+            needsDisplay = true
+        }
     }
 
     public var theme: KeelTheme {
@@ -323,6 +327,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
     private var lastTypeSelectTimestamp: TimeInterval = 0
     private var isSubmenuChild = false
     private var isSubmenuKeyboardActive = false
+    private var scrollOffset: CGFloat = 0
     /// The rows as VoiceOver reads them. They stay the same elements while the rows do, or it would lose its place.
     private var spokenRows: [(row: Int, element: KeelChoiceElement)]?
 
@@ -432,8 +437,25 @@ public final class KeelMenuView: NSView, KeelThemeable {
         }
     }
 
+    private var maxScrollOffset: CGFloat {
+        max(0, intrinsicContentSize.height - bounds.height)
+    }
+
+    private func ensureHighlightedRowVisible() {
+        guard let idx = highlightedRowIndex, maxScrollOffset > 0 else { return }
+        let rects = rowRects()
+        guard rects.indices.contains(idx) else { return }
+        let r = rects[idx]
+        let pad = KeelMetrics.menuPadding
+        if r.minY < pad {
+            scrollOffset = max(0, scrollOffset - (pad - r.minY))
+        } else if r.maxY > bounds.height - pad {
+            scrollOffset = min(maxScrollOffset, scrollOffset + (r.maxY - (bounds.height - pad)))
+        }
+    }
+
     private func rowRects() -> [CGRect] {
-        var y = KeelMetrics.menuPadding
+        var y = KeelMetrics.menuPadding - scrollOffset
         var rects: [CGRect] = []
         for row in rows {
             let h: CGFloat
@@ -479,9 +501,24 @@ public final class KeelMenuView: NSView, KeelThemeable {
 
     override public func layout() {
         super.layout()
+        scrollOffset = min(scrollOffset, maxScrollOffset)
         surface.place(in: bounds, card: bounds, radius: KeelMetrics.menuCornerRadius, theme: theme)
         entries.frame = bounds
         positionSubmenuView()
+    }
+
+    override public func scrollWheel(with event: NSEvent) {
+        let maxOff = maxScrollOffset
+        guard maxOff > 0 else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 14
+        let next = min(max(0, scrollOffset - delta), maxOff)
+        if abs(next - scrollOffset) > 0.25 {
+            scrollOffset = next
+            entries.needsDisplay = true
+        }
     }
 
     override public var needsDisplay: Bool {
@@ -815,6 +852,15 @@ public final class KeelMenuView: NSView, KeelThemeable {
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
 
+        let clipScroll = maxScrollOffset > 0
+        if clipScroll {
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: rect.insetBy(dx: 0, dy: KeelMetrics.menuPadding)).addClip()
+        }
+        defer {
+            if clipScroll { NSGraphicsContext.restoreGraphicsState() }
+        }
+
         let hasCheck = reservesCheckColumn
         let leadX: CGFloat = hasCheck ? 31 : 17
         let rects = rowRects()
@@ -823,6 +869,7 @@ public final class KeelMenuView: NSView, KeelThemeable {
 
         for (idx, row) in rows.enumerated() where idx < rects.count {
             let r = rects[idx]
+            if clipScroll, r.maxY < 0 || r.minY > rect.height { continue }
             switch row {
             case .separator:
                 let sep = NSBezierPath()

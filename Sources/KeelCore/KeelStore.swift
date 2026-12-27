@@ -6062,13 +6062,17 @@ public final class KeelStore {
         var enabledMovingAverages: [Int]
         var showVolume: Bool
         var chartMode: ChartMode
-        var chartsToolbarInterval: ChartsGridInterval
+        var chartsToolbarInterval: String
+        // A186: lookback range chosen on Charts; optional so older Keel opens with `chartsToolbarInterval`.
+        var chartsToolbarRange: String?
         var chartsIsIntervalSynced: Bool
         var chartsIsCrosshairSynced: Bool
         var chartsArrangeMode: GridArrangeMode
         // A30: a file from before has none of these.
         var chartsActiveSetId: String?
-        var chartsIntervalsBySymbol: [String: ChartsGridInterval]?
+        var chartsIntervalsBySymbol: [String: String]?
+        // A186: per-symbol lookback ranges on Charts; optional for older Keel.
+        var chartsRangesBySymbol: [String: String]?
         var chartWindows: [ChartPopOutWindowState]?
         var chartWindowFrames: [String: OverlayAnchorRect]?
         var mainWindowFrame: OverlayAnchorRect?
@@ -6078,6 +6082,9 @@ public final class KeelStore {
         var tradeInterval: String?
         // A157: lookback range chosen on Trade; optional so older Keel opens with `tradeInterval`.
         var tradeRange: String?
+        // A186: interval and lookback range chosen on the Order Window chart; optional for older Keel.
+        var orderChartInterval: String?
+        var orderChartRange: String?
         var chainColumns: [String]?
         // A151: lower half height of Trade; an older file without it keeps the standard height.
         var tradeDetailHeight: Int?
@@ -6086,17 +6093,24 @@ public final class KeelStore {
 
         /// What of it goes along to another Mac (A50): not the places of windows, nor which set is on show.
         var personSettings: [PersonSetting: SettingValue] {
-            [
+            let normCharts = ChartIntervalCatalog.normalizedChartSelection(interval: chartsToolbarInterval, range: chartsToolbarRange)
+            let normOrder = ChartIntervalCatalog.normalizedChartSelection(interval: orderChartInterval, range: orderChartRange)
+            return [
                 .sidebarWidth: .number(Double(sidebarWidth)), .portfolioView: .text(portfolioDisplayMode.rawValue),
                 .tradeView: .text(tradeDisplayMode.rawValue), .pinnedIntervals: .texts(ChartIntervalCatalog.normalizedPinnedIds(pinnedIntervals)),
                 .showsExtendedHours: .flag(showExtendedHours), .movingAverages: .numbers(enabledMovingAverages.map(Double.init)),
-                .showsVolume: .flag(showVolume), .chartMode: .text(chartMode.rawValue), .chartsInterval: .text(chartsToolbarInterval.rawValue),
+                .showsVolume: .flag(showVolume), .chartMode: .text(chartMode.rawValue),
+                .chartsInterval: .text(normCharts.intervalId),
+                .chartsRange: .text(normCharts.rangeId?.rawValue ?? ""),
                 .chartsSyncIntervals: .flag(chartsIsIntervalSynced), .chartsSyncCrosshair: .flag(chartsIsCrosshairSynced),
                 .chartsArrangement: .text(chartsArrangeMode.rawValue),
-                .chartsIntervalBySymbol: .table((chartsIntervalsBySymbol ?? [:]).mapValues { .text($0.rawValue) }),
+                .chartsIntervalBySymbol: .table((chartsIntervalsBySymbol ?? [:]).mapValues { .text($0) }),
+                .chartsRangeBySymbol: .table((chartsRangesBySymbol ?? [:]).mapValues { .text($0) }),
                 .quickLookHintClosed: .flag(isQuickLookHintClosed ?? false),
                 .chartInterval: .text(tradeInterval ?? ChartInstanceState().intervalId),
                 .chartRange: .text(tradeRange ?? ""),
+                .orderChartInterval: .text(normOrder.intervalId),
+                .orderChartRange: .text(normOrder.rangeId?.rawValue ?? ""),
                 .chainColumns: .texts(chainColumns ?? OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue)),
                 .tradeDetailHeight: .number(Double(KeelStore.clampTradeDetailHeight(tradeDetailHeight ?? KeelStore.defaultTradeDetailHeight)))
             ]
@@ -6124,14 +6138,39 @@ public final class KeelStore {
             }
             flag(.showsVolume, \.showVolume)
             choice(.chartMode, \.chartMode)
-            choice(.chartsInterval, \.chartsToolbarInterval)
+            if case .text(let range)? = values[.chartsRange] {
+                let rawIv: String? = if case .text(let iv)? = values[.chartsInterval] { iv } else { chartsToolbarInterval }
+                let norm = ChartIntervalCatalog.normalizedChartSelection(interval: rawIv, range: range.isEmpty ? "" : range)
+                chartsToolbarInterval = norm.intervalId
+                chartsToolbarRange = norm.rangeId?.rawValue
+            } else if case .text(let iv)? = values[.chartsInterval] {
+                let norm = ChartIntervalCatalog.normalizedChartSelection(interval: iv, range: nil)
+                chartsToolbarInterval = norm.intervalId
+                chartsToolbarRange = norm.rangeId?.rawValue
+            }
             flag(.chartsSyncIntervals, \.chartsIsIntervalSynced)
             flag(.chartsSyncCrosshair, \.chartsIsCrosshairSynced)
             choice(.chartsArrangement, \.chartsArrangeMode)
-            if case .table(let table)? = values[.chartsIntervalBySymbol] {
-                chartsIntervalsBySymbol = table.compactMapValues { value in
-                    if case .text(let name) = value { ChartsGridInterval(rawValue: name) } else { nil }
+            let incomingSymIvs: [String: String]? = if case .table(let table)? = values[.chartsIntervalBySymbol] {
+                table.compactMapValues { if case .text(let name) = $0 { name } else { nil } }
+            } else { nil }
+            let incomingSymRanges: [String: String]? = if case .table(let table)? = values[.chartsRangeBySymbol] {
+                table.compactMapValues { if case .text(let name) = $0 { name } else { nil } }
+            } else { nil }
+            if incomingSymIvs != nil || incomingSymRanges != nil {
+                let rawIvs = incomingSymIvs ?? (chartsIntervalsBySymbol ?? [:])
+                let rawRanges = incomingSymRanges ?? (incomingSymIvs != nil ? [:] : (chartsRangesBySymbol ?? [:]))
+                var normIvs: [String: String] = [:]
+                var normRanges: [String: String] = [:]
+                let allSymbols = Set(rawIvs.keys).union(rawRanges.keys)
+                for sym in allSymbols {
+                    let rawR = incomingSymRanges != nil ? (rawRanges[sym] ?? "") : rawRanges[sym]
+                    let norm = ChartIntervalCatalog.normalizedChartSelection(interval: rawIvs[sym], range: rawR)
+                    normIvs[sym] = norm.intervalId
+                    if let r = norm.rangeId { normRanges[sym] = r.rawValue }
                 }
+                chartsIntervalsBySymbol = normIvs
+                chartsRangesBySymbol = normRanges.isEmpty ? nil : normRanges
             }
             if case .flag(let isClosed)? = values[.quickLookHintClosed] { isQuickLookHintClosed = isClosed ? true : nil }
             if case .text(let range)? = values[.chartRange] {
@@ -6141,6 +6180,16 @@ public final class KeelStore {
                 tradeInterval = interval
             }
             if case .text(let interval)? = values[.chartInterval] { tradeInterval = interval }
+            if case .text(let range)? = values[.orderChartRange] {
+                let rawIv: String? = if case .text(let iv)? = values[.orderChartInterval] { iv } else { orderChartInterval }
+                let norm = ChartIntervalCatalog.normalizedChartSelection(interval: rawIv, range: range.isEmpty ? "" : range)
+                orderChartInterval = norm.intervalId
+                orderChartRange = norm.rangeId?.rawValue
+            } else if case .text(let iv)? = values[.orderChartInterval] {
+                let norm = ChartIntervalCatalog.normalizedChartSelection(interval: iv, range: nil)
+                orderChartInterval = norm.intervalId
+                orderChartRange = norm.rangeId?.rawValue
+            }
             if let columns = values[.chainColumns]?.texts { chainColumns = columns }
             if let detailH = values[.tradeDetailHeight]?.wholeNumber { tradeDetailHeight = KeelStore.clampTradeDetailHeight(detailH) }
         }
@@ -6204,18 +6253,22 @@ public final class KeelStore {
             enabledMovingAverages: tradeChartState.enabledMovingAverages,
             showVolume: tradeChartState.showVolume,
             chartMode: tradeChartState.chartMode,
-            chartsToolbarInterval: chartsGridState.toolbarInterval,
+            chartsToolbarInterval: chartsGridState.toolbarInterval.rawValue,
+            chartsToolbarRange: chartsGridState.toolbarRange?.rawValue,
             chartsIsIntervalSynced: chartsGridState.isIntervalSynced,
             chartsIsCrosshairSynced: chartsGridState.isCrosshairSynced,
             chartsArrangeMode: chartsGridState.arrangeMode,
             chartsActiveSetId: chartsGridState.activeSetId,
-            chartsIntervalsBySymbol: chartsGridState.perSymbolIntervals,
+            chartsIntervalsBySymbol: chartsGridState.perSymbolIntervals.mapValues(\.rawValue),
+            chartsRangesBySymbol: chartsGridState.perSymbolRanges.isEmpty ? nil : chartsGridState.perSymbolRanges.mapValues(\.rawValue),
             chartWindows: chartsGridState.poppedOutWindows,
             chartWindowFrames: chartsGridState.popOutScreenFrames,
             mainWindowFrame: mainWindowFrame,
             isQuickLookHintClosed: isQuickLookHintClosed ? true : nil,
             tradeInterval: tradeChartState.instance().intervalId,
             tradeRange: tradeChartState.instance().rangeId?.rawValue,
+            orderChartInterval: trading.orderChartIntervalId,
+            orderChartRange: trading.orderChartRangeId?.rawValue,
             chainColumns: optionChainColumns.map(\.rawValue),
             tradeDetailHeight: Self.clampTradeDetailHeight(tradeDetailHeight),
             sidebarWidthMigrated: true
@@ -6242,13 +6295,31 @@ public final class KeelStore {
         tradeChartState.enabledMovingAverages = loaded.enabledMovingAverages.sorted()
         tradeChartState.showVolume = loaded.showVolume
         tradeChartState.chartMode = loaded.chartMode
-        chartsGridState.toolbarInterval = loaded.chartsToolbarInterval
+        let chartsSelection = ChartIntervalCatalog.normalizedChartSelection(
+            interval: loaded.chartsToolbarInterval,
+            range: loaded.chartsToolbarRange
+        )
+        chartsGridState.toolbarInterval = ChartsGridInterval(rawValue: chartsSelection.intervalId) ?? .minute5
+        chartsGridState.toolbarRange = chartsSelection.rangeId
         chartsGridState.isIntervalSynced = loaded.chartsIsIntervalSynced
         chartsGridState.isCrosshairSynced = loaded.chartsIsCrosshairSynced
         chartsGridState.arrangeMode = loaded.chartsArrangeMode
         let fresh = ChartsGridWorkspaceState()
         chartsGridState.activeSetId = loaded.chartsActiveSetId ?? fresh.activeSetId
-        chartsGridState.perSymbolIntervals = loaded.chartsIntervalsBySymbol ?? [:]
+        var loadedSymIvs: [String: ChartsGridInterval] = [:]
+        var loadedSymRanges: [String: ChartRangeId] = [:]
+        let rawSymIvs = loaded.chartsIntervalsBySymbol ?? [:]
+        let rawSymRanges = loaded.chartsRangesBySymbol ?? [:]
+        for sym in Set(rawSymIvs.keys).union(rawSymRanges.keys) {
+            let norm = ChartIntervalCatalog.normalizedChartSelection(
+                interval: rawSymIvs[sym],
+                range: rawSymRanges[sym]
+            )
+            loadedSymIvs[sym] = ChartsGridInterval(rawValue: norm.intervalId) ?? .minute5
+            if let r = norm.rangeId { loadedSymRanges[sym] = r }
+        }
+        chartsGridState.perSymbolIntervals = loadedSymIvs
+        chartsGridState.perSymbolRanges = loadedSymRanges
         chartsGridState.poppedOutWindows = loaded.chartWindows ?? []
         chartsGridState.popOutScreenFrames = loaded.chartWindowFrames ?? [:]
         chartsGridState.rememberedPopOutFramesBySetId = Dictionary(
@@ -6264,6 +6335,12 @@ public final class KeelStore {
         mainChart.intervalId = selection.intervalId
         mainChart.rangeId = selection.rangeId
         tradeChartState.instancesById[ChartInstanceState.mainInstanceId] = mainChart
+        let orderSelection = ChartIntervalCatalog.normalizedChartSelection(
+            interval: loaded.orderChartInterval,
+            range: loaded.orderChartRange
+        )
+        trading.orderChartIntervalId = orderSelection.intervalId
+        trading.orderChartRangeId = orderSelection.rangeId
         optionChainColumns = OptionChainViewModel.ordered(
             loaded.chainColumns?.compactMap(OptionChainColumn.init(rawValue:)) ?? OptionChainColumn.defaultColumns
         )
@@ -6313,16 +6390,20 @@ public final class KeelStore {
         enabledMovingAverages: TradeChartWorkspaceState().enabledMovingAverages,
         showVolume: TradeChartWorkspaceState().showVolume,
         chartMode: TradeChartWorkspaceState().chartMode,
-        chartsToolbarInterval: ChartsGridWorkspaceState().toolbarInterval,
+        chartsToolbarInterval: ChartsGridWorkspaceState().toolbarInterval.rawValue,
+        chartsToolbarRange: nil,
         chartsIsIntervalSynced: ChartsGridWorkspaceState().isIntervalSynced,
         chartsIsCrosshairSynced: ChartsGridWorkspaceState().isCrosshairSynced,
         chartsArrangeMode: ChartsGridWorkspaceState().arrangeMode,
         chartsActiveSetId: ChartsGridWorkspaceState().activeSetId,
         chartsIntervalsBySymbol: [:],
+        chartsRangesBySymbol: nil,
         chartWindows: [],
         chartWindowFrames: [:],
         tradeInterval: ChartInstanceState().intervalId,
         tradeRange: ChartInstanceState().rangeId?.rawValue,
+        orderChartInterval: "5m",
+        orderChartRange: nil,
         chainColumns: OptionChainViewModel.ordered(OptionChainColumn.defaultColumns).map(\.rawValue),
         tradeDetailHeight: defaultTradeDetailHeight,
         sidebarWidthMigrated: true

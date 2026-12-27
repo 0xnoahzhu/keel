@@ -432,42 +432,129 @@ extension KeelStore {
         for leg in trading.review?.review.combo?.draft.comboLegs ?? [] {
             if let option = leg.contract { needs.insert(.quote(option)) }
         }
-        let bars = orderChartSeries(of: underlying)
-        needs.insert(.bars(bars.key, count: bars.count))
-        if replayEngine.isReplaying {
-            needs.insert(.bars(replayMinutesKey(underlying), count: 1_560))
-            if !bars.key.interval.isIntraday { needs.insert(.bars(replayDailyKey(underlying), count: 300)) }
-        }
+        let request = orderChartRequest(of: underlying, plotWidth: 370)
+        needs.formUnion(chartSeriesNeeds(request))
         // What the order is written on comes first, then its stock, then what its conditions watch.
         market.setNeeds([.quote(contract), .quote(underlying)] + needs, for: .orderWindow)
     }
 
-    func orderChartSeries(of underlying: Contract) -> (key: MarketBarSeriesKey, count: Int) {
+    private func orderChartSubject(of underlying: Contract) -> ChartViewedPart.Subject {
         let spec = ChartIntervalCatalog.spec(for: trading.orderChartIntervalId)
-        let isIntraday = spec.barInterval.isIntraday
-        let moment = replayEngine.moment
-        let isReplaying = replayEngine.isReplaying
-        // More than fit into the small chart, in every interval: the averages need some before the first candle on show.
-        let day = 86_400 / max(60, spec.barInterval.durationSeconds ?? 300)
-        return (
-            MarketBarSeriesKey(
-                contract: underlying,
-                interval: spec.barInterval,
-                extendedHours: isIntraday,
-                isLive: !isReplaying,
-                tradeDate: isReplaying ? moment.tradeDate : nil
-            ),
-            isIntraday ? max(288, day) : 252
+        return ChartViewedPart.Subject(
+            symbol: underlying.symbol,
+            intervalId: spec.id,
+            showsExtendedHours: spec.barInterval.isIntraday,
+            replayedDay: replayEngine.isReplaying ? replayEngine.moment.tradeDate : nil
         )
     }
 
-    /// The candles of the small chart, for the last price that Keel knows (A114).
-    func orderChartSeriesKey(of underlying: Contract) -> MarketBarSeriesKey { orderChartSeries(of: underlying).key }
+    func orderChartViewedPart(of underlying: Contract) -> ChartViewedPart? {
+        guard let part = trading.orderChartViewedPart,
+              part.subject == orderChartSubject(of: underlying) else { return nil }
+        return part
+    }
 
-    public func setOrderChartInterval(_ id: String) {
-        guard trading.orderChartIntervalId != id else { return }
-        trading.orderChartIntervalId = id
+    func orderChartRequest(of underlying: Contract, plotWidth: Double = 370) -> ChartSeriesRequest {
+        let spec = ChartIntervalCatalog.spec(for: trading.orderChartIntervalId)
+        let activeRange = trading.orderChartRangeId.map(ChartRangeCatalog.spec(for:))
+        let visible = max(1, Self.fittingBarCount(plotWidth: max(0, plotWidth), interval: spec.barInterval, zoomLevel: 0))
+        var request = ChartSeriesRequest(
+            contract: underlying,
+            spec: spec,
+            range: activeRange,
+            extendedHours: spec.barInterval.isIntraday,
+            visibleCount: visible
+        )
+        if activeRange == nil, spec.barInterval.isIntraday {
+            let day = 86_400 / max(60, spec.barInterval.durationSeconds ?? 300)
+            request.fixedCount = max(request.fixedCount ?? 0, max(288, day))
+        }
+        if let viewed = orderChartViewedPart(of: underlying) {
+            request.visibleCount = max(request.visibleCount, viewed.barCount)
+            request.isZoomedOut = true
+            request.firstBar = viewed.followsNewest ? nil : viewed.firstBar
+        }
+        request.warmUpCount = settings.showMovingAverages ? 50 : 0
+        request.olderCount = olderOrderChartCount(chartSeriesKey(request))
+        return request
+    }
+
+    /// The candles of the small chart, for the last price that Keel knows (A114).
+    func orderChartSeriesKey(of underlying: Contract) -> MarketBarSeriesKey {
+        chartSeriesKey(orderChartRequest(of: underlying))
+    }
+
+    /// Chooses a lookback range on the Order Window chart (`A186`), setting its paired interval and resetting manual pan/zoom.
+    public func setOrderChartRange(_ rangeId: ChartRangeId) {
+        let act = LoggedAct(log, "set-order-chart-range", ["rangeId": rangeId.rawValue]); defer { act.end() }
+        let rangeSpec = ChartRangeCatalog.spec(for: rangeId)
+        trading.orderChartRangeId = rangeSpec.id
+        trading.orderChartIntervalId = rangeSpec.intervalId
+        trading.orderChartViewedPart = nil
+        trading.orderChartOlder = nil
         syncOrderWindowNeeds()
+        scheduleWorkspaceLayoutSave()
+        notifyT16StateChanged()
+    }
+
+    /// Chooses an interval on the Order Window chart (`A186`). Choosing the already-lit interval while a range is active
+    /// puts the range out without jumping the visible candles.
+    public func setOrderChartInterval(_ id: String, for underlying: Contract? = nil, plotWidth: Double = 370) {
+        let act = LoggedAct(log, "set-order-chart-interval", ["intervalId": id]); defer { act.end() }
+        let spec = ChartIntervalCatalog.spec(for: id)
+        if trading.orderChartIntervalId == spec.id, let activeRangeId = trading.orderChartRangeId {
+            if let underlying {
+                let series = orderChartSeriesResult(of: underlying, quote: quote(for: underlying), plotWidth: plotWidth)
+                if !series.bars.isEmpty {
+                    let schedule = chartSchedule(for: underlying)
+                    let startIdx = ChartRangeCatalog.spec(for: activeRangeId).firstBarIndex(in: series.bars, schedule: schedule)
+                    let part = ChartPart(left: Double(startIdx), count: Double(series.bars.count - startIdx) + ChartViewedPart.room)
+                    trading.orderChartViewedPart = ChartViewedPart(subject: orderChartSubject(of: underlying), part: part, of: series.bars)
+                }
+            }
+            trading.orderChartRangeId = nil
+        } else {
+            trading.orderChartIntervalId = spec.id
+            trading.orderChartRangeId = nil
+            trading.orderChartViewedPart = nil
+            trading.orderChartOlder = nil
+        }
+        syncOrderWindowNeeds()
+        scheduleWorkspaceLayoutSave()
+        notifyT16StateChanged()
+    }
+
+    /// Records manual pan/zoom on the Order Window chart, putting any active range out without a jump (`A186`).
+    public func viewOrderChart(
+        _ part: ChartPart,
+        of bars: [Bar],
+        for underlying: Contract,
+        isAtRest: Bool = true,
+        needsOlder: Bool = false,
+        clearsRange: Bool = true
+    ) {
+        guard !bars.isEmpty else { return }
+        let clearedRange = clearsRange && trading.orderChartRangeId != nil
+        if clearsRange { trading.orderChartRangeId = nil }
+        let viewed = ChartViewedPart(subject: orderChartSubject(of: underlying), part: part, of: bars)
+        let isNew = trading.orderChartViewedPart != viewed || clearedRange
+        trading.orderChartViewedPart = viewed
+        if clearedRange { scheduleWorkspaceLayoutSave() }
+        if needsOlder { showOlderOrderChartBars(of: underlying) }
+        if isNew && isAtRest { notifyT16StateChanged() } else if clearedRange { notifyT16StateChanged() }
+    }
+
+    public func showNewestOrderChartBars() {
+        trading.orderChartViewedPart = nil
+        trading.orderChartOlder = nil
+        syncOrderWindowNeeds()
+        notifyT16StateChanged()
+    }
+
+    /// Resets manual pan/zoom offset when the Order Window closes while preserving the chosen range & interval (`A186`).
+    public func clearOrderChartManualViewport() {
+        trading.orderChartViewedPart = nil
+        trading.orderChartOlder = nil
     }
 
     /// How many candles the small chart shows on `plotWidth` points: a candle is as wide as on Trade.
@@ -476,35 +563,101 @@ extension KeelStore {
         return Self.fittingBarCount(plotWidth: max(0, plotWidth), interval: interval, zoomLevel: 0)
     }
 
+    public func automaticOrderChartCount(plotWidth: Double) -> Double {
+        if let rangeId = trading.orderChartRangeId, ChartRangeCatalog.spec(for: rangeId).span == .allHistory {
+            return .greatestFiniteMagnitude
+        }
+        return Double(orderChartBarCount(plotWidth: plotWidth)) + ChartViewedPart.room
+    }
+
+    /// Resolves `(part, visibleRange)` for `bars` in the Order Window chart (`viewedPart` -> active range -> newest fitting bars).
+    public func orderChartViewport(
+        for underlying: Contract,
+        bars: [Bar],
+        plotWidth: Double
+    ) -> (part: ChartPart?, visibleRange: ClosedRange<Int>?) {
+        guard !bars.isEmpty else { return (nil, nil) }
+        if let viewed = orderChartViewedPart(of: underlying), let part = viewed.part(in: bars) {
+            let from = min(max(0, Int(floor(part.left + 1e-6))), bars.count - 1)
+            let to = min(max(from, Int(ceil(part.right - 1e-6)) - 1), bars.count - 1)
+            return (part, from...to)
+        }
+        if let rangeId = trading.orderChartRangeId {
+            let schedule = chartSchedule(for: underlying)
+            let startIdx = ChartRangeCatalog.spec(for: rangeId).firstBarIndex(in: bars, schedule: schedule)
+            return (nil, startIdx...(bars.count - 1))
+        }
+        let want = orderChartBarCount(plotWidth: plotWidth)
+        return (nil, max(0, bars.count - want)...(bars.count - 1))
+    }
+
+    /// Complete series & viewport snapshot for the Order Window chart (`A186`).
+    public struct OrderChartSeriesSnapshot: Sendable {
+        public let bars: [Bar]
+        public let barsBefore: [Bar]
+        public let closeBefore: Double?
+        public let seriesNote: String?
+        public let lacksEnd: Bool
+        public let endsNow: Bool
+        public let part: ChartPart?
+        public let visibleRange: ClosedRange<Int>?
+        public let automaticCount: Double
+    }
+
+    /// Full `ChartSeries` for the Order Window chart using the single `ChartSeriesRequest` pipeline (`A186`).
+    func orderChartSeriesResult(of underlying: Contract, quote: Quote?, plotWidth: Double = 370) -> ChartSeries {
+        chartSeries(orderChartRequest(of: underlying, plotWidth: plotWidth), quote: quote)
+    }
+
+    /// Public snapshot of bars, MA warm-up bars, status note, and viewport for `OrderLeftChartAndBookView` (`A186`).
+    public func orderChartSnapshot(
+        of underlying: Contract,
+        quote: Quote?,
+        plotWidth: Double
+    ) -> OrderChartSeriesSnapshot {
+        let series = orderChartSeriesResult(of: underlying, quote: quote, plotWidth: plotWidth)
+        let note: String?
+        switch series.status {
+        case .ready:
+            note = series.lacksEnd ? (series.keelWaits ?? silentHistoryNote(lastBar: series.bars.last, of: series.key)) : nil
+        case .waiting:
+            note = series.keelWaits ?? waitingForCandlesText
+        case .refused(let error):
+            note = refusalText(for: error)
+        case .unavailable(let reason):
+            note = reason
+        }
+        let vp = orderChartViewport(for: underlying, bars: series.bars, plotWidth: plotWidth)
+        return OrderChartSeriesSnapshot(
+            bars: series.bars,
+            barsBefore: series.barsBefore,
+            closeBefore: series.closeBefore,
+            seriesNote: note,
+            lacksEnd: series.lacksEnd,
+            endsNow: series.endsNow,
+            part: vp.part,
+            visibleRange: vp.visibleRange,
+            automaticCount: automaticOrderChartCount(plotWidth: plotWidth)
+        )
+    }
+
     /// Why the small chart ends in the past: the newest candles are on their way (`A82`). `nil` when it has them.
     public func orderChartEndNote(of underlying: Contract) -> String? {
-        let key = orderChartSeries(of: underlying).key
+        let key = orderChartSeriesKey(of: underlying)
         guard market.bars(key).isWaiting, !replayEngine.isReplaying else { return nil }
         return keelWaitsNote(key, lastBar: market.keptBars(key).last) ?? silentHistoryNote(lastBar: market.keptBars(key).last, of: key)
     }
 
-    /// The bars that are known for the small chart, up to the moment that is replayed. It shows the last of them.
+    /// The bars that are known for the small chart, up to the moment that is replayed.
     public func orderChartBars(of underlying: Contract) -> MarketReading<[Bar]> {
-        let series = orderChartSeries(of: underlying)
-        var reading = market.bars(series.key)
-        // A small chart of more than today can stand there before the end of it has come.
-        if case .waiting = reading, !replayEngine.isReplaying, let last = market.keptBars(series.key).last {
-            reading = .ready(market.keptBars(series.key), asOf: last.timestamp)
+        let request = orderChartRequest(of: underlying)
+        let series = chartSeries(request, quote: nil)
+        switch series.status {
+        case .ready: return .ready(series.bars, asOf: series.bars.last?.timestamp ?? clock.now)
+        case .waiting: return .waiting
+        case .refused(let error): return .refused(error)
+        case .unavailable: return .ready([], asOf: clock.now)
         }
-        guard case .ready(var bars, let asOf) = reading else { return reading }
-        if replayEngine.isReplaying {
-            let minutes = market.bars(replayMinutesKey(underlying))
-            guard case .ready(let minutes, _) = minutes else { return minutes }
-            bars = ReplayBars.cut(
-                bars,
-                at: replayEngine.moment.timestamp,
-                minutes: minutes,
-                dailyBars: market.bars(replayDailyKey(underlying)).value ?? [],
-                regularHoursOnly: !series.key.extendedHours && series.key.interval.isIntraday,
-                schedule: market.facts(underlying).value?.schedule ?? .usEquities
-            )
-        }
-        return .ready(Array(bars.suffix(series.count + olderOrderChartCount(series.key))), asOf: asOf)
     }
 
     private func olderOrderChartCount(_ key: MarketBarSeriesKey) -> Int {
@@ -513,21 +666,23 @@ extension KeelStore {
 
     /// Somebody moves the small chart to its oldest candles: older ones join there, as on Trade (`A119`).
     public func showOlderOrderChartBars(of underlying: Contract) {
-        let series = orderChartSeries(of: underlying)
-        let older = olderOrderChartCount(series.key)
-        let available = market.bars(series.key).value?.count ?? 0
+        var request = orderChartRequest(of: underlying)
+        let key = chartSeriesKey(request)
+        let older = olderOrderChartCount(key)
+        let available = market.bars(key).value?.count ?? 0
         // Those asked for last time are on their way, or there are no older ones.
-        guard available > 0, available >= series.count + older || market.mayHaveOlderBars(series.key) else { return }
-        trading.orderChartOlder = (series.key, older + series.count)
-        let missing = 2 * series.count + older - available
-        if missing > 0 { market.loadOlder(series.key, count: missing) }
+        guard available > 0, available >= request.askedCount(request.wantedCount + older) || market.mayHaveOlderBars(key) else { return }
+        let step = max(request.visibleCount, 60)
+        trading.orderChartOlder = (key, older + step)
+        request.olderCount = older + step
+        loadOlderBars(for: request)
         notifyT16StateChanged()
     }
 
     /// The close of the bar before the first one the small chart shows, when it is known.
     public func orderChartCloseBefore(_ shown: [Bar], of underlying: Contract) -> Double? {
         guard let first = shown.first else { return nil }
-        return market.bars(orderChartSeries(of: underlying).key).value?.last { $0.timestamp < first.timestamp }?.close
+        return market.bars(orderChartSeriesKey(of: underlying)).value?.last { $0.timestamp < first.timestamp }?.close
     }
 }
 

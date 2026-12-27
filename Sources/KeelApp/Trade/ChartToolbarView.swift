@@ -2328,13 +2328,20 @@ public final class ChartRangePopover: KeelFlippedView, KeelThemeable {
 
     private let surface = KeelLayerSurfaceView(kind: .popover, theme: .default)
     private let cardView: ChartRangePopoverCardView
+    private let itemsProvider: ((KeelStore) -> [ChartRangeChipDisplayItem])?
     private var anchorInWindow: CGRect = .zero
     private var hasOpened = false
 
-    public init(store: KeelStore, theme: KeelTheme = .default) {
+    public init(
+        store: KeelStore,
+        itemsProvider: ((KeelStore) -> [ChartRangeChipDisplayItem])? = nil,
+        theme: KeelTheme = .default,
+        onSelectRange: ((ChartRangeId) -> Void)? = nil
+    ) {
         self.store = store
+        self.itemsProvider = itemsProvider
         self.theme = theme
-        let built = Self.buildItems(from: store)
+        let built = itemsProvider?(store) ?? Self.buildItems(from: store)
         self.items = built
         self.cardView = ChartRangePopoverCardView(items: built, theme: theme)
         super.init(frame: .zero)
@@ -2345,7 +2352,11 @@ public final class ChartRangePopover: KeelFlippedView, KeelThemeable {
         setAccessibilityRole(.popover)
 
         cardView.onSelectRange = { [weak self] rangeId in
-            self?.store.selectTradeChartRange(rangeId)
+            if let onSelectRange {
+                onSelectRange(rangeId)
+            } else {
+                self?.store.selectTradeChartRange(rangeId)
+            }
         }
     }
 
@@ -2376,7 +2387,7 @@ public final class ChartRangePopover: KeelFlippedView, KeelThemeable {
     }
 
     public func reloadFromStore() {
-        self.items = Self.buildItems(from: store)
+        self.items = itemsProvider?(store) ?? Self.buildItems(from: store)
     }
 
     public var preferredCardSize: CGSize {

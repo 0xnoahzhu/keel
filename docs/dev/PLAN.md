@@ -2540,3 +2540,13 @@ Closing the order window told of a draft that "shows under Pending", which no pa
 4. **Wire-number verification & Rule 13 socket prohibition:** Public IB pages omit numeric message IDs, `MIN_SERVER_VER_*`, and `.proto` field tags; `T09`–`T10` must verify every constant against read-only `reference/` (Rule 3). Because Rule 13 forbids `Network`/`NWConnection`/socket APIs anywhere in `Sources`, the final IB block terminates cleanly at `IBTransport`; a ~60-line live TCP `IBTransport` adapter is added only when the owner lifts Rule 13 for real Gateway testing.
 5. **Shared IB pacing and 100-line ceiling (`T11`, `T20`):** A 16-chart grid, live option chain, and 33-kind alert watcher can easily exceed 100 market-data lines or 60 historical requests / 10 min; ref-counted `conId` sharing and shedding alert-only lines first on error `101` are essential.
 6. **Core Graphics redraw density:** Simultaneous 16-tile charts, Bezier rail de-collision (`PANEL.md`), and 5-day 1h indicator backtests (`ALERTS2.md`) must precompute geometry in `KeelDomain`/`KeelCore` value structs and draw via lightweight `CALayer`/CGPath batches without main-thread frame drops.
+
+### A186 Range and Interval on Charts and in the Order Window (`ui`, after `A163`)
+
+The second half of `A157`: the other charts tell a range from an interval too.
+
+- **The bar of Charts:** five groups of glass with 16 points between them. In a narrow page whole groups go to a second or third row, and none is cut off.
+- **One button elsewhere:** a tile, a window of its own and the order window open one menu with two parts, Range and Interval. With Sync › Interval on, a small tile shows only the words.
+- **Kept apart:** Charts, each window, each tile and the order window keep their own range, in the layout file and in the file for another Mac. An earlier Keel that reads such a layout takes its usual interval where it does not know the name.
+- **Without a jump:** the interval that is lit already puts only the range out, and the candles stay where they are. A tile that is a small line cannot be moved, so it goes back to the usual length of its interval.
+- **Over a review:** a price drew the review anew and closed the menu each time. Now only a review that opens or closes does that (found when the step was joined).

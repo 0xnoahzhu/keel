@@ -159,7 +159,14 @@ struct UsingDrawingsOnTheChartTests {
             try await checks(chart(user))
 
             try await user.chooses("View", "Charts")
-            try await user.click(.named("Index ETFs", in: ChartsSetTabsView.self))
+            // At this width the set can stand in the menu behind the tabs (`A186`).
+            let tabs = user.controller.chartsPageViewController.setTabs
+            if tabs.overflowLabel != nil, !tabs.tabs.contains(where: { $0.name == "Index ETFs" }) {
+                try await user.click(.named(tabs.overflowToolTip, in: ChartsSetTabsView.self))
+                try await user.click(.named("Index ETFs", in: KeelMenuView.self))
+            } else {
+                try await user.click(.named("Index ETFs", in: ChartsSetTabsView.self))
+            }
             await user.store.market.settled()
             await user.settle()
             let tile = try #require(canvases(in: user.window.contentView).first)

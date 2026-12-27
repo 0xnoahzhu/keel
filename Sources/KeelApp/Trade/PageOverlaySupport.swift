@@ -163,13 +163,44 @@ final class PageMenuOverlayView: KeelFlippedView, KeelThemeable {
             menuView.rows = rows
         }
         PageOverlaySupport.attach(self, to: root)
+        let availableBounds = root.bounds.insetBy(dx: 8, dy: 8)
+        let rawSize = menuView.intrinsicContentSize
+        let fittedSize = CGSize(
+            width: min(rawSize.width, max(96, availableBounds.width)),
+            height: min(rawSize.height, max(80, availableBounds.height))
+        )
         let placed = KeelPlacement.place(
             anchor: anchor,
-            size: menuView.intrinsicContentSize,
+            size: fittedSize,
             preferredSide: .bottom,
             alignment: alignment,
             gap: 3,
-            bounds: root.bounds.insetBy(dx: 8, dy: 8)
+            bounds: availableBounds
+        )
+        menuView.frame = placed.frame
+    }
+
+    /// Moves an already-open menu when its host view resizes or lays out again (`A186`).
+    func reposition(
+        at anchor: CGRect,
+        alignment: KeelPopoverAlignment = .start,
+        in root: NSView
+    ) {
+        guard superview === root else { return }
+        frame = root.bounds
+        let availableBounds = root.bounds.insetBy(dx: 8, dy: 8)
+        let rawSize = menuView.intrinsicContentSize
+        let fittedSize = CGSize(
+            width: min(rawSize.width, max(96, availableBounds.width)),
+            height: min(rawSize.height, max(80, availableBounds.height))
+        )
+        let placed = KeelPlacement.place(
+            anchor: anchor,
+            size: fittedSize,
+            preferredSide: .bottom,
+            alignment: alignment,
+            gap: 3,
+            bounds: availableBounds
         )
         menuView.frame = placed.frame
     }

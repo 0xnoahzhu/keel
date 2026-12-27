@@ -2429,7 +2429,6 @@
 "charts.popOutTip" = "Open %@ in its own window";
 "charts.removeFromSetTip" = "Remove %@ from %@";
 "charts.intervalSyncedTip" = "Interval follows the tools row (Sync › Interval is on)";
-"charts.nextIntervalTip" = "Step to the next interval";
 "charts.theSet" = "the set";
 "portfolio.orderNotWorking" = "This order is no longer working.";
 "portfolio.comboNotModifiable" = "Cancel it and place a new one to change it.";
@@ -4319,7 +4318,6 @@
 "portfolio.whatif.betaMany" = "%@ positions are reckoned with a beta of 1, because their daily bars are not there yet.";
 "portfolio.whatif.betaAssumed" = "Reckoned with a beta of 1, because the daily bars are not there yet.";
 "portfolio.whatif.noPrice" = "A price is missing, so this position cannot be moved. An option needs its own and that of its stock.";
-"ticket.tip.interval" = "Show the next interval (%@)";
 "ticket.optionQuote.tip.bid" = "The best bid for this contract";
 "ticket.optionQuote.tip.ask" = "The best ask for this contract";
 "ticket.optionQuote.tip.mid" = "Halfway between bid and ask";
@@ -5846,3 +5844,7 @@
 "shortcuts.group.search" = "Search";
 "shortcuts.search.move" = "Move through results";
 "shortcuts.search.open" = "Open the chosen symbol, page or setting";
+
+/* A186 */
+"charts.tileRangeIntervalTip" = "Choose range or interval";
+"ticket.tip.rangeInterval" = "Choose range or interval";
