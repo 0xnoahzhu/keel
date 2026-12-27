@@ -1224,10 +1224,10 @@ struct PaletteAndOptionsStoreTests {
             #expect(store.overlays.popover == nil)
             #expect(store.navigation.page == .trade && store.navigation.activeSymbol == "SPY" && store.navigation.tradeSubView == .chart)
             for symbol in ["AAPL", "TSLA", "NVDA", "MSFT", "AMD", "TSLA"] { await store.selectSymbol(symbol, page: .trade) }
-            #expect(store.trading.recentSymbols == ["TSLA", "AMD", "MSFT", "NVDA", "AAPL"])
+            #expect(store.trading.recentSymbols == ["TSLA", "AMD", "MSFT", "NVDA"], "The last four (`A163`).")
             await store.selectSymbol("META", page: .portfolio)
             #expect(store.trading.recentSymbols.first == "TSLA", "Selecting a row of Portfolio opens nothing.")
-            #expect(store.commandPalette()?.rows.map(\.symbol) == ["TSLA", "AMD", "MSFT", "NVDA", "AAPL"])
+            #expect(store.commandPalette()?.rows.map(\.symbol).filter { !$0.isEmpty } == ["TSLA", "AMD", "MSFT", "NVDA"], "Pages stand below them.")
         }
     }
 

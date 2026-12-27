@@ -30,7 +30,7 @@ struct StringCoverageAuditTests {
     /// What the user types into a price field or into the palette; it is understood in English only.
     private static let typedWords: Set<String> = [
         "bid", "ask", "mid", "last", "buy", "sell", "stop", "nvda", "aapl", "lit", "loc", "loo", "mit", "rel", "risk", "stp",
-        "trail", "offset", "gtd", "fri", "dec", "lmt", "cap", "midprice", "spy", "ext"
+        "trail", "offset", "gtd", "fri", "dec", "lmt", "cap", "midprice", "spy", "ext", "gtc"
     ]
 
     private static func hasChinese(_ text: String) -> Bool {
@@ -66,6 +66,22 @@ struct StringCoverageAuditTests {
             Localizer.english.string($0).contains("macOS") || Self.chinese.string($0).contains("macOS")
         }
         #expect(named.isEmpty, "\(named.sorted())")
+    }
+
+    /// These texts are found by their English words, and no code names their keys: a search for the key says that nobody uses them (`A163`).
+    @Test("Holidays and the labels of an order are read in Chinese though no code names their keys", arguments: [
+        "New Year\u{2019}s Day", "Martin Luther King Jr. Day", "Presidents\u{2019} Day", "Good Friday", "Memorial Day", "Juneteenth",
+        "Independence Day", "Labor Day", "Thanksgiving", "Christmas", "Market Holiday"
+    ])
+    func holidaysAreRead(_ holiday: String) {
+        #expect(Self.hasChinese(Self.phrases.term(holiday)), "\(holiday): \(Self.phrases.term(holiday))")
+    }
+
+    @Test("The labels of an order are read in Chinese though no code names their keys", arguments: [
+        "Time in force", "Trading hours", "Amount", "Order", "Unknown symbol XYZ."
+    ])
+    func orderLabelsAreRead(_ label: String) {
+        #expect(Self.hasChinese(Self.phrases.text(label)), "\(label): \(Self.phrases.text(label))")
     }
 
     @Test("No Chinese text is a copy of the English one or keeps English words in it")

@@ -5777,6 +5777,25 @@
 "a11y.group.range" = "Range";
 "a11y.group.tools" = "Tools";
 
+/* Looked up by their English text (TradingPhrases.book), so no code names these keys */
+"palette.fact.label.order" = "Order";
+"palette.fact.label.tif" = "Time in force";
+"palette.fact.label.hours" = "Trading hours";
+"palette.fact.label.amount" = "Amount";
+"palette.term.newYear" = "New Year’s Day";
+"palette.term.king" = "Martin Luther King Jr. Day";
+"palette.term.presidents" = "Presidents’ Day";
+"palette.term.goodFriday" = "Good Friday";
+"palette.term.memorial" = "Memorial Day";
+"palette.term.juneteenth" = "Juneteenth";
+"palette.term.independence" = "Independence Day";
+"palette.term.labor" = "Labor Day";
+"palette.term.thanksgiving" = "Thanksgiving";
+"palette.term.christmas" = "Christmas";
+"palette.term.holiday" = "Market Holiday";
+"palette.fact.unknownSymbol" = "Unknown symbol %@.";
+"palette.fact.value.day" = "Day";
+
 /* A163 */
 "palette.group.goTo" = "Go To";
 "palette.group.symbols" = "Symbols";

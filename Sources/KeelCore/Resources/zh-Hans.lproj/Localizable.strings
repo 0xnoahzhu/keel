@@ -5777,6 +5777,25 @@
 "a11y.group.range" = "区间";
 "a11y.group.tools" = "工具";
 
+/* Looked up by their English text (TradingPhrases.book), so no code names these keys */
+"palette.fact.label.order" = "订单";
+"palette.fact.label.tif" = "有效期";
+"palette.fact.label.hours" = "交易时段";
+"palette.fact.label.amount" = "金额";
+"palette.term.newYear" = "元旦";
+"palette.term.king" = "马丁·路德·金纪念日";
+"palette.term.presidents" = "总统日";
+"palette.term.goodFriday" = "耶稣受难日";
+"palette.term.memorial" = "阵亡将士纪念日";
+"palette.term.juneteenth" = "六月节";
+"palette.term.independence" = "美国独立日";
+"palette.term.labor" = "美国劳动节";
+"palette.term.thanksgiving" = "感恩节";
+"palette.term.christmas" = "圣诞节";
+"palette.term.holiday" = "休市日";
+"palette.fact.unknownSymbol" = "未知代码 %@。";
+"palette.fact.value.day" = "当日有效";
+
 /* A163 */
 "palette.group.goTo" = "前往";
 "palette.group.symbols" = "股票";
