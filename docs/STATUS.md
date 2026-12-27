@@ -1,6 +1,6 @@
 # Keel: where the work stands
 
-**As of 6:35 PM on 2026-12-25 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 11:42 PM on 2026-12-26 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
 
@@ -51,6 +51,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **A button does what it was pressed on:** in the bell, the order book and the option chain a click counts when it is let go over the thing it was pressed on. The book fills in the price that stood there at the press, even when it has moved since. Rows that have just moved under the pointer take no click for 0.6 seconds; prices never cause that wait (`A182`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
 - **At the weekend no place says that today is Monday:** the date button under the chart, Filled, Activity, the preview of an alert and Trading hours show the weekend's own dates and name both weekdays of a multi-day session, in both languages, while the trade date behind them stays Monday's (`A198`).
+- **A wide window keeps the buttons in the row:** Orders, Filled and Cancelled show Modify, Cancel and Replay beside the row under the pointer, and TIF and Hours stay beside a long type of order (`A199`).
 
 Being built: `A146`, `A171`, `A175` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours.
 

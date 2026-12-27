@@ -2596,3 +2596,17 @@ Finishes what `A196` left open: every remaining surface beside the chart now ask
 - **Multi-day sessions:** every session spanning more than a day names both weekdays from `start` and `end` (`Fri 8:00 PM to Sun 9:00 PM ET`, or Monday on a holiday) in Facts, coverage bar tooltips/VoiceOver, Peek, order hints, and Portfolio's `Trading hours` column (sorted chronologically by start).
 - **Wrapping and widths:** `Localizer.nonBreakingClock` keeps times, weekdays, zone, and span connectors intact so narrow rows break before `to` / the Chinese equivalent and never split a clock; `SymbolActivityView` caches its time-column width per list change; and Portfolio's `Trading hours` column fits without cutting under `A195`.
 - **Live clock and parity:** `beginNewDayAtMidnight()` also wakes at weekend boundaries without adding a timer; weekday runs stay byte for byte the same except the four `facts_sun9pm_*` texts where the weekend row now names both weekdays.
+
+### A199 A Wide Window Keeps the Buttons in the Row (`ui`, after `A195`)
+
+`A165` moved the buttons of Orders to a second line in a wide window as well when an option or a mark made a column wide, and a long type of order pushed out TIF and Hours.
+
+- **Without a docked preview** the columns give way in the order of before `A165`: distance first, then a long name of an order takes two lines, then TIF and Hours. The buttons stay in the row. The second line is for windows where even that does not fit.
+- **Cancelled and Filled** follow the same rule. A reason that is cut stands whole in the help tag.
+- **Orders that are done today:** the button to replay no longer covers the time.
+
+### A197 The Result Cards Are Plain Rectangles (`ui`, after `A189`)
+
+All 30 styles have square corners and fill the picture, in the preview, in the list of styles and in the file. Copy and Save give the same opaque picture of 960 x 1360 pixels.
+
+- **Still open, from the prototype:** at a result of zero some styles keep words of a gain (5, 6, 14); five digits touch a line (8); a long name of a company touches the umbrella on a short sale with a loss (2); the row of the amount stands low (27).

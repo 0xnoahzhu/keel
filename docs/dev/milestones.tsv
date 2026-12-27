@@ -222,3 +222,6 @@ A196	fix(chart): name the weekend on the chart by its own days	ui
 A165	feat(app): give the chosen row of Portfolio a second line in a narrow window	ui
 A182	fix(app): let a button of the bell, the book and the chain act only on what it was pressed on	ui
 A195	fix(app): keep the order and the sent exercise of an option in sight on its row	ui
+A198	fix(app): write a weekend's own days wherever today is named	ui
+A199	fix(app): keep the buttons and the columns of Orders in the row in a wide window	ui
+A197	feat(app): make the result cards plain rectangles with square corners	ui
