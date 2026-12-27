@@ -96,6 +96,10 @@ struct CardPageTests {
         try #require(try await page.web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page) as? T)
     }
 
+    /// The finished pictures inside the pages (A203) are long rows of letters and digits in which "NaN" or "1998" stands by chance: they are
+    /// left out where the text of a page is searched. `build.py` makes no picture of anything that differs from card to card.
+    private static let withoutPictures = ".replace(/data:image\\/png;base64,[A-Za-z0-9+\\/=]+/g, 'data:')"
+
     @Test(
         "Every style, in both languages, with every kind of number: no text is cut", .timeLimit(.minutes(4)),
         arguments: [SupportedLanguage.english, .simplifiedChinese], [1...10, 11...20, 21...30]
@@ -116,7 +120,7 @@ struct CardPageTests {
                     }
                     let cut: [String] = try await say(page, "return keel.cut()")
                     faults += cut.map { "\(style.number) \(language) \(sample): \($0)" }
-                    let whole: String = try await say(page, "return document.getElementById('stage').outerHTML")
+                    let whole: String = try await say(page, "return document.getElementById('stage').outerHTML\(Self.withoutPictures)")
                     if whole.contains("undefined") || whole.contains("NaN") || text.contains("cards.") { faults.append("\(style.number) \(language) \(sample): a hole in the page") }
                 }
             }
@@ -231,7 +235,7 @@ struct CardPageTests {
             for style in CardStyle.all {
                 page.show(try SampleCard.gain.page(style, .english, choices: CardChoices(style: style, showsAmount: false, showsQuantity: false), isPaper: true))
                 try await page.whenDrawn()
-                let text: String = try await say(page, "return document.documentElement.outerHTML.replace(/<script[\\s\\S]*?<\\/script>/g, '')")
+                let text: String = try await say(page, "return document.documentElement.outerHTML.replace(/<script[\\s\\S]*?<\\/script>/g, '')\(Self.withoutPictures)")
                 for hidden in ["1,998", "1998", "100 shares"] where text.contains(hidden) { faults.append("\(style.number): \(hidden)") }
                 let seen: String = try await say(page, "return keel.text()")
                 if !seen.uppercased().contains("PAPER") { faults.append("\(style.number): does not say PAPER") }
@@ -1189,7 +1193,7 @@ struct CardPageTests {
                         }
                     }
                     let text: String = try await say(page, "return keel.text()")
-                    let htmlText: String = try await say(page, "return document.getElementById('stage').outerHTML")
+                    let htmlText: String = try await say(page, "return document.getElementById('stage').outerHTML\(Self.withoutPictures)")
                     if htmlText.contains("undefined") || htmlText.contains("NaN") || text.contains("cards.") {
                         caseFaults.append("hole in page")
                     }

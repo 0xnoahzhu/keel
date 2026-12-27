@@ -213,6 +213,59 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         bounds.fill()
     }
 
+    // MARK: - Seen (A203)
+
+    /// Whether somebody can see the card: in a window on the screen, not minimized, not fully covered, and not hidden.
+    var isSeen: Bool {
+        guard let window, !isHiddenOrHasHiddenAncestor else { return false }
+        return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+    }
+
+    /// What the page was told last: while nobody looks it draws no frame.
+    private var isAsleep = false
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        guard let window else { return }
+        for name in Self.seenNotifications { NotificationCenter.default.removeObserver(self, name: name, object: window) }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            for name in Self.seenNotifications {
+                NotificationCenter.default.addObserver(self, selector: #selector(seenMayHaveChanged(_:)), name: name, object: window)
+            }
+        }
+        syncSleep()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        syncSleep()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        syncSleep()
+    }
+
+    private static let seenNotifications: [NSNotification.Name] = [
+        NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+        NSWindow.willCloseNotification
+    ]
+
+    @objc private func seenMayHaveChanged(_ notification: Notification) {
+        syncSleep(closing: notification.name == NSWindow.willCloseNotification)
+    }
+
+    private func syncSleep(closing: Bool = false) {
+        let asleep = closing || !isSeen
+        guard asleep != isAsleep, !isGone else { return }
+        isAsleep = asleep
+        web.evaluateJavaScript("window.keel ? keel.sleep(\(asleep)) : false", completionHandler: nil)
+    }
+
     // MARK: - Drawing
 
     /// Draws this card; when several are asked for at once, the last one stays.
@@ -284,8 +337,8 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         let options = String(decoding: try encoder.encode(page.options), as: UTF8.self)
         let look = ["ground": css(ground), "calm": standsStill] as [String: Any]
         _ = try await web.callAsyncJavaScript(
-            "return await keel.show(JSON.parse(card), {...JSON.parse(options), ...look})",
-            arguments: ["card": card, "options": options, "look": look], in: nil, contentWorld: .page
+            "const drawn = await keel.show(JSON.parse(card), {...JSON.parse(options), ...look}); keel.sleep(asleep); return drawn",
+            arguments: ["card": card, "options": options, "look": look, "asleep": isAsleep], in: nil, contentWorld: .page
         )
     }
 

@@ -87,12 +87,17 @@ const HOLD = (() => {
     if (ex > 0 && ey < 0) return p([0, 0], [ex, ey], [W + ex, ey], [W + ex, H + ey], [W, H], [W - d, H - d], [W - d, d], [d, d]);
     return p([W, 0], [W + ex, ey], [ex, ey], [ex, H + ey], [0, H], [d, H - d], [d, d], [W - d, d]);
   };
+  // A203: the four numbers go to the outer box and to the pieces that move with them, never to the card itself: every write to the card
+  // drew the whole card anew, with every filter in it. The card declares them as 0, so nothing inherits them from the outer box.
+  const MOVING = ['.hold-g', '.hold-s', '.hold-f', '.h-near', ...(JSON.parse(document.getElementById('style').textContent).tilt || [])].join(',');
+  const pieces = new WeakMap();
+  const movingOf = (el) => { let p = pieces.get(el); if (!p) pieces.set(el, p = [...el.querySelectorAll(MOVING)].filter((x) => x !== el)); return p; };
   const set = (el, s) => {
-    const wrap = el.classList.contains('hold-sq') ? el.parentElement : null;
+    const wrap = el.classList.contains('hold-sq') ? el.parentElement : null, moving = movingOf(el);
     K.forEach((k) => {
       const v = s[k].toFixed(4);
-      el.style.setProperty('--h' + k, v);
       if (wrap) wrap.style.setProperty('--h' + k, v);
+      moving.forEach((m) => m.style.setProperty('--h' + k, v));
     });
     if (wrap) {
       const poly = wrap.querySelector('.hold-edge polygon');
@@ -101,7 +106,7 @@ const HOLD = (() => {
   };
   const of = (el) => { let s = S.get(el); if (!s) S.set(el, s = { x: 0, y: 0, u: 0, d: 0, v: { x: 0, y: 0, u: 0, d: 0 }, to: { x: 0, y: 0, u: 0, d: 0 }, on: false, at: 0, box: null }); return s; };
   function step(el, s, now) {
-    if (!s.on || document.body.classList.contains('still')) { s.on = false; s.at = 0; return; }
+    if (!s.on || document.body.classList.contains('still') || document.body.classList.contains('asleep')) { s.on = false; s.at = 0; return; }
     const dt = Math.min(0.03, s.at ? (now - s.at) / 1000 : 0.016), back = !s.to.u; s.at = now;
     const k = back ? 95 : 190, c = back ? 10.5 : 25; let far = 0;                // on the way back it swings out a little, like something that has weight
     K.forEach((a) => { s.v[a] += (k * (s.to[a] - s[a]) - c * s.v[a]) * dt; s[a] += s.v[a] * dt; far += Math.abs(s.to[a] - s[a]) + Math.abs(s.v[a]) * 0.05; });
@@ -122,7 +127,7 @@ const HOLD = (() => {
       const s = of(el), wrap = el.classList.contains('hold-sq') ? el.parentElement : null;
       K.forEach((a) => { s[a] = 0; s.v[a] = 0; s.to[a] = 0; });
       s.on = false; s.at = 0; s.box = null;
-      K.forEach((k) => { el.style.removeProperty('--h' + k); if (wrap) wrap.style.removeProperty('--h' + k); });
+      K.forEach((k) => { if (wrap) wrap.style.removeProperty('--h' + k); movingOf(el).forEach((m) => m.style.removeProperty('--h' + k)); });
       const poly = wrap && wrap.querySelector('.hold-edge polygon');
       if (poly) poly.setAttribute('points', '');
     },
@@ -316,6 +321,8 @@ stillSheet.textContent = [
   '.keel.still *{animation:none!important;transition:none!important;will-change:auto!important}',
   '.keel.still .hold-g,.keel.still .hold-s,.keel.still .hold-f{opacity:0!important}',
   '.keel.still .hold-edge{display:none!important}',
+  // A203: nobody looks (the sheet is closed, hidden, minimized or covered): the small animations stand where they are
+  '.keel.asleep *{animation-play-state:paused!important}',
   '.keel .cd-box .cd-r.hold-wrap{--hx:0;--hy:0;--hu:0;--hd:0;transform:perspective(1150px) translateY(calc(var(--hu)*-5px)) rotateX(calc(var(--hy)*10deg)) rotateY(calc(var(--hx)*-13deg)) scale(calc(1 + var(--hu)*.028 - var(--hd)*.02));box-shadow:calc(var(--hx)*-4px) calc(2px + var(--hu)*9px - var(--hy)*3px) calc(4px + var(--hu)*9px) rgba(10,14,28,calc(.14 + var(--hu)*.12)),calc(var(--hx)*-24px) calc(12px + var(--hu)*28px - var(--hy)*14px) calc(28px + var(--hu)*36px) rgba(10,14,28,calc(.15 + var(--hu)*.18))}',
   '.keel .cd-box .cd-r.hold-wrap>.hold-edge{position:absolute;left:0;top:0;width:480px;height:680px;overflow:visible;pointer-events:none;z-index:0}',
   '.keel .cd-box .hold.hold-sq{transform:none!important;box-shadow:var(--in,none)!important;z-index:1}',
@@ -326,7 +333,7 @@ document.head.append(stillSheet);
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 let shown = null, held = true, ground = '';
 const settled = () => new Promise(done => {let n = 0; const go = () => {if (n++) return; done();}; requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, document.hidden ? 40 : 400);});  // a page that nobody sees gets no frames
-const hands = el => {[['mouseenter', 'in'], ['mousemove', 'move'], ['mouseleave', 'out'], ['mousedown', 'down'], ['mouseup', 'up']].forEach(([a, b]) => el.addEventListener(a, e => {if (held && !calm.matches && !document.body.classList.contains('still')) HOLD[b](e);}));};
+const hands = el => {[['mouseenter', 'in'], ['mousemove', 'move'], ['mouseleave', 'out'], ['mousedown', 'down'], ['mouseup', 'up']].forEach(([a, b]) => el.addEventListener(a, e => {if (held && !calm.matches && !document.body.classList.contains('still') && !document.body.classList.contains('asleep')) HOLD[b](e);}));};
 const wireSquareHold = () => {
   const svgNS = 'http://www.w3.org/2000/svg';
   stage.querySelectorAll('.hold').forEach(el => {
@@ -355,11 +362,15 @@ const show = async (c, o) => {
   fill(card, frame, {cards: {...d, c: {win: d.win, loss: !d.win}, zh: o.zh, en: !o.zh, zhW: o.zh && !d.flat, enW: !o.zh && !d.flat, zhF: o.zh && d.flat, enF: !o.zh && d.flat, lang: o.zh ? 'zh-Hans' : 'en', live: c.live}});
   const before = stage.querySelector('.hold');
   held = !o.calm; ground = o.ground || ''; document.body.classList.toggle('calm', !!o.calm); document.body.style.background = document.body.classList.contains('still') ? '' : ground;
+  // A203: the finished pictures inside a drawing stand as data: in the page, but they too are read a moment later
+  const pictures = [...frame.querySelectorAll('image')].map(i => {let done; const read = new Promise(ok => {done = ok;}); ['load', 'error'].forEach(n => i.addEventListener(n, done, {once: true})); setTimeout(done, 1500); return {i, read, done};});
+  const masks = [...frame.querySelectorAll('svg.a203-layer')].map(e => {const m = /^url\("?(data:[^")]+)/.exec(e.style.webkitMaskImage || ''); if (!m) return null; const i = new Image(); i.src = m[1]; return i.decode().catch(() => {});});
   stage.replaceChildren(...frame.childNodes); stage.setAttribute('aria-label', o.alt); shown = S.n;
+  pictures.forEach(p => {if (getComputedStyle(p.i).display === 'none') p.done();});  // the one of the two that does not belong to this card is not read
   wireSquareHold();
   const after = stage.querySelector('.hold'); if (before && after && !o.calm) HOLD.take(before, after);
   stage.querySelectorAll('.hold').forEach(hands);
-  await document.fonts.ready; await Promise.all([...stage.querySelectorAll('img')].map(i => i.decode().catch(() => {}))); await settled();
+  await document.fonts.ready; await Promise.all([...stage.querySelectorAll('img')].map(i => i.decode().catch(() => {})).concat(pictures.map(p => p.read), masks)); await settled();
   return S.n;
 };
 // the picture is exactly the card, from the front, without a shadow, tilt, glare or ground
@@ -395,5 +406,16 @@ const cut = () => {
   }
   return out;
 };
-window.keel = {show, still, tilt, text, cut, style: () => shown};
+// one place on the way round of a moving picture, f from 0 to 1
+const pose = (f, m = 1) => {
+  if (!held || calm.matches || document.body.classList.contains('still')) return false;
+  stage.querySelectorAll('.hold').forEach(el => HOLD.pose(el, f, m));
+  return true;
+};
+// A203: while nobody looks no frame is drawn; Keel says when the card is seen again
+const sleep = on => {
+  document.body.classList.toggle('asleep', !!on);
+  return !!on;
+};
+window.keel = {show, still, tilt, pose, sleep, text, cut, style: () => shown};
 })();
