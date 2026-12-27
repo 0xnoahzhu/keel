@@ -26,6 +26,12 @@ extension TradingPhrases {
         return nil
     }
 
+    /// `Regular hours (until 4:00 PM ET)`. Chinese has a space there only before Latin letters and figures, not before a city or a day.
+    private func until(_ moment: String, after words: String) -> String {
+        let gap = localizer.isChinese && moment.first?.isASCII == true ? " " : ""
+        return t("time.sentence.until", words, gap + moment)
+    }
+
     /// Resolves a segment or tick fallback instant when `CoverageBar` was built without explicit `Date` stamps.
     func segmentInstant(_ tradeDate: TradeDate, minute: Int, label: String) -> Date {
         if let match = label.wholeMatch(of: #/(Sun|Mon|Tue|Wed|Thu|Fri|Sat) .*/#),
@@ -187,7 +193,7 @@ extension TradingPhrases {
                 useLongWeekday: false,
                 allowTomorrowInNewYork: true
             )
-            return t("time.sentence.until", words, boundary)
+            return until(boundary, after: words)
         }
 
         if let openMinute = schedule.openingMinute(of: choice, on: day) {
@@ -215,7 +221,7 @@ extension TradingPhrases {
             useLongWeekday: true,
             allowTomorrowInNewYork: true
         )
-        return t("time.sentence.until", words, boundary)
+        return until(boundary, after: words)
     }
 
     // MARK: - Exact String Conversion
@@ -441,12 +447,12 @@ extension TradingPhrases {
         case "ticket.fact.clause.regularUntil", "ticket.fact.clause.extendedUntil":
             let label = t(key == "ticket.fact.clause.regularUntil" ? "ticket.sentence.hours.regular" : "ticket.sentence.hours.extended")
             let converted = clock("\(args[0]) ET") ?? args[0]
-            return t("time.sentence.until", label, converted)
+            return until(converted, after: label)
 
         case "ticket.fact.clause.extendedUntilTomorrow":
             let label = t("ticket.sentence.hours.extended")
             let converted = clock("\(args[0]) ET tomorrow") ?? args[0]
-            return t("time.sentence.until", label, converted)
+            return until(converted, after: label)
 
         case "ticket.fact.clause.regularSpan", "ticket.fact.clause.extendedSpan":
             guard let sMin = Self.parseEasternClock(args[0])?.minute,

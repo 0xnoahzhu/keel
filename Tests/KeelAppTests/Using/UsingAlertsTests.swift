@@ -456,7 +456,7 @@ struct UsingAlertsTests {
             try await user.click("Open the Option Chain")
             let chain = user.controller.tradePageViewController.optionChainViewController
             #expect(await user.waits { chain.viewModel.expiryId == "20261218" })
-            #expect(chain.viewModel.contractUnderCursor?.displayLabel == "TSLA Dec 18 340 P")
+            #expect(await user.waits { chain.viewModel.contractUnderCursor?.displayLabel == "TSLA Dec 18 340 P" })
             #expect(await user.nowSees(.named("Add to the strategy: buy one TSLA Dec 18 340 Put")))
         }
     }

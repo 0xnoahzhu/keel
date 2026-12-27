@@ -73,6 +73,8 @@ struct AlertSaveRollbackA178CoreTests {
         )
         try await store.start()
         await store.market.settled()
+        // The tip of the start comes whenever its own task is ready, also between two counts of these tests.
+        store.noticeDesk.hasTipped = true
         return (store, broker, clock)
     }
 

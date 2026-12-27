@@ -5901,7 +5901,7 @@
 "time.sentence.spanEvening" = "%1$@（%4$@前一晚 %2$@ 至 %3$@）";
 "time.sentence.spanSameDay" = "%1$@（%4$@ %2$@ 至 %3$@）";
 "time.sentence.spanOn" = "%1$@（%2$@%5$@ %3$@ 至 %4$@）";
-"time.sentence.until" = "%1$@（至 %2$@）";
+"time.sentence.until" = "%1$@（至%2$@）";
 "time.hint.regularSameDay" = "仅常规时段，%3$@ %1$@ 至 %2$@。";
 "time.hint.regularNextDay" = "仅常规时段，%3$@ %1$@ 至次日 %2$@。";
 "time.hint.extendedWeek" = "也包括常规时段以外：%3$@ %1$@ 至 %2$@，每天 %4$@ 暂停。";

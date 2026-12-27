@@ -399,7 +399,7 @@ struct UsingBellSpaceA170Tests {
             await user.press(.space)
             #expect(user.sees(.kind(BellPopoverBodyView.self)))
             #expect(!user.store.overlays.isPeekOpen)
-            #expect(user.store.alertEngineState.rules.first { $0.id == ruleId }?.isEnabled == !enabledBefore)
+            #expect(await user.waits { user.store.alertEngineState.rules.first { $0.id == ruleId }?.isEnabled == !enabledBefore })
             // Restore enabled state
             try await user.store.setAlertEnabled(id: ruleId, enabledBefore)
             await user.settle()

@@ -272,7 +272,7 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
         let buttonRect: CGRect
         if sideBySideTextW >= 120 {
             let textW = sideBySideTextW
-            let verH = max(17, PanelLook.height(of: model.versionLineText, attributes: verAttrs, width: textW))
+            let verH = max(17, PanelLook.height(of: Self.withWholeDays(model.versionLineText), attributes: verAttrs, width: textW))
             let textBlockH = titleH + 2 + verH
             let topH = max(84, 14 + textBlockH + 14)
             topBox = CGRect(x: 0, y: y, width: w, height: topH)
@@ -289,7 +289,7 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
         } else {
             // Narrow card: let the version/status wrap across the full width and place the button cleanly underneath.
             let textW = max(80, w - textX - 14)
-            let verH = max(17, PanelLook.height(of: model.versionLineText, attributes: verAttrs, width: textW))
+            let verH = max(17, PanelLook.height(of: Self.withWholeDays(model.versionLineText), attributes: verAttrs, width: textW))
             let textBlockH = titleH + 2 + verH
             let upperRowH = max(56, textBlockH)
             let upperTop = y + 14
@@ -405,6 +405,11 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
 
     // MARK: - Drawing
 
+    /// `Dec 3` never stands on two lines.
+    static func withWholeDays(_ text: String) -> String {
+        text.replacing(#/\b([A-Z][a-z]{2}) (\d)/#) { "\($0.1)\u{00A0}\($0.2)" }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         drawCount += 1
         guard bounds.width > 0, bounds.height > 0 else { return }
@@ -421,14 +426,14 @@ final class SettingsAboutView: KeelFlippedView, KeelThemeable, KeelChoiceSurface
             alignment: .left
         )
         let verAttrs = versionAttributes()
-        let verNeeded = PanelLook.height(of: model.versionLineText, attributes: verAttrs, width: m.versionRect.width)
+        let verNeeded = PanelLook.height(of: Self.withWholeDays(model.versionLineText), attributes: verAttrs, width: m.versionRect.width)
         DrawnTextRecorder.note(DrawnText(
             text: model.versionLineText,
             availableSize: m.versionRect.size,
             neededSize: CGSize(width: m.versionRect.width, height: verNeeded),
             isWrapped: true
         ))
-        (model.versionLineText as NSString).draw(with: m.versionRect, options: .usesLineFragmentOrigin, attributes: verAttrs)
+        (Self.withWholeDays(model.versionLineText) as NSString).draw(with: m.versionRect, options: .usesLineFragmentOrigin, attributes: verAttrs)
 
         // 2. Optional lost-orders warning box
         if let warning = model.lostOrdersWarning,

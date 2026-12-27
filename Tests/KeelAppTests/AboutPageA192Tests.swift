@@ -362,4 +362,10 @@ struct AboutPageA192Tests {
             await store.shutdown()
         }
     }
+
+    @Test("A206: a day does not break in two at the end of a line")
+    func daysStayWhole() {
+        #expect(SettingsAboutView.withWholeDays("Version 0.0.1 \u{00B7} Checked Dec 3, 1:20 PM") == "Version 0.0.1 \u{00B7} Checked Dec\u{00A0}3, 1:20 PM")
+        #expect(SettingsAboutView.withWholeDays("0.0.2 is available, 12 MB") == "0.0.2 is available, 12 MB")
+    }
 }
