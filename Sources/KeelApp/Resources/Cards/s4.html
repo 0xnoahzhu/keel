@@ -5,18 +5,14 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:default}
 .keel .cd-box.cd-box{left:28px;top:57px}
-.keel.still{background:#E9E9EC!important}
-.keel.still .cd-box.cd-box{left:9px;top:9px}
 .keel.still .cd-box .hold.hold{transform:none!important;box-shadow:var(--in,none)!important;filter:none!important}
 .keel.still .hold .h-near{translate:none!important}
-.keel.still .qc3-shadow{display:none}
-.keel .cd-box{position:absolute;left:28px;top:57px;width:480px;height:680px;transform:scale(.92);transform-origin:0 0;border-radius:28px;font-size:16px;line-height:normal;font-weight:400;letter-spacing:normal;color:#000;-webkit-user-select:none;user-select:none}
+.keel .cd-box{position:absolute;left:28px;top:57px;width:480px;height:680px;transform:scale(.92);transform-origin:0 0;font-size:16px;line-height:normal;font-weight:400;letter-spacing:normal;color:#000;-webkit-user-select:none;user-select:none}
 
 /* style 4: Sea chart */
 .qc4-root{position:relative;width:1040px;height:760px;background:#15171B;overflow:hidden;font-family:-apple-system,"PingFang SC",system-ui;-webkit-font-smoothing:antialiased}
 .qc4-defs{position:absolute}
-.qc4-card{position:absolute;top:40px;width:480px;height:680px;border-radius:28px;overflow:hidden;color:#fff}
-.qc4-card::after{content:"";position:absolute;inset:0;border-radius:28px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);pointer-events:none}
+.qc4-card{position:absolute;top:40px;width:480px;height:680px;overflow:hidden;color:#fff}
 .qc4-win{background:linear-gradient(#13234A,#1B3365 34%,#335A9C 72%)}
 .qc4-loss{background:linear-gradient(#1A2130,#232D40 34%,#33425C 66%)}
 .qc4-scene{position:absolute;inset:0;display:block}
@@ -26,17 +22,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .qc4-co{font-size:15px;color:#C3D0E6}
 .qc4-pct{font-size:127px;font-weight:800;letter-spacing:-.045em;line-height:1}
 .qc4-amt{font-size:23px;font-weight:600}
-.qc4-amt span{font-size:14px;font-weight:600;margin-left:6px}
+.qc4-amt span{font-size:14px;font-weight:600}.qc4-amt .cd-in{word-spacing:7px}
 .qc4-big{font-size:135px}
 .qc4-pct i{font-style:normal;font-size:.74em;vertical-align:.13em;margin-right:.05em}
 .qc4-up{color:#4CC38A}.qc4-dn{color:#F0716A}
 .qc4-say{font-size:34px;font-weight:700;line-height:1.28;letter-spacing:.02em}
 .qc4-lab{font-size:12.5px;font-weight:500;color:#fff}
 .qc4-val{font-size:20px;font-weight:700}
-.qc4-held{left:150px;width:180px;top:589px;text-align:center;font-size:13px;font-weight:500}
+.qc4-held{left:150px;width:180px;top:579px;text-align:center;font-size:13px;font-weight:500}
 .qc4-held i{display:inline-block;width:3px;height:3px;border-radius:2px;background:#fff;opacity:.6;margin:0 7px;vertical-align:middle}
 .qc4-date{font-size:12px;color:#D5E1F5}
-.qc4-foot{position:absolute;left:32px;right:32px;top:642px;height:18px;display:flex;align-items:center;gap:7px;font-size:12px;color:#C3D0E6}
+.qc4-foot{position:absolute;left:32px;right:32px;top:630px;height:18px;display:flex;align-items:center;gap:7px;font-size:12px;color:#C3D0E6}
 .qc4-foot b{font-size:15px;font-weight:700;color:#fff}.qc4-foot span{margin-left:auto}
 @keyframes qc4-bobw{from{transform:translateY(1.500px) rotate(1.200deg)}to{transform:translateY(-2.500px) rotate(-1.800deg)}}
 @keyframes qc4-bobl{from{transform:translateY(2px) rotate(-3deg)}to{transform:translateY(-2px) rotate(3deg)}}
@@ -81,24 +77,24 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .keel .cd-box .cd-r{position:absolute;left:0;top:0;width:480px;height:680px;background:none;overflow:visible}
 .keel .cd-box .cd-c{position:absolute;left:0;top:0}
 /* the sign beside the symbol: SHORT, CALL, SHORT PUT …; the mark of a paper account */
-.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:10px;font:700 12px/16px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
+.keel .cd-box .cd-tag{display:inline-block;vertical-align:middle;margin:-3px 0 0 9px;padding:0 8px;border:1.5px solid currentColor;border-radius:3px;font:700 12px/16px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;color:inherit}
 .keel .cd-box .qc4-sym .cd-tag,.keel .cd-box .qc1-sym .cd-tag{margin-top:-4px}
 .keel .cd-box .cd-x{white-space:nowrap;line-height:0}
 .keel .cd-box .cd-x>i{display:inline-block;width:0;height:90px}
-.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:5px;font:600 11px/15px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
+.keel .cd-box .cd-pp{padding:0 6px;border:1px solid currentColor;border-radius:2px;font:600 11px/15px "Arial Rounded MT Bold",ui-rounded,"PingFang SC",system-ui;letter-spacing:0;white-space:nowrap;opacity:.82}
 /* a short sale: the figure sails the other way */
 .keel .cd-box .cd-fig{position:absolute;left:0;top:0;width:480px;height:680px}
 .keel .cd-box .is-short .cd-fig,.keel .cd-box .is-short .qc4-scene{transform:scaleX(-1)}
 .keel .cd-box .qc4-win.is-short .qc4-lab.cd-a{top:423px!important}
 .keel .cd-box .qc4-win.is-short .qc4-val.cd-a{top:440px!important}
-.keel .cd-box .qc4-win.is-short .qc4-lab.cd-b{top:537px!important}
-.keel .cd-box .qc4-win.is-short .qc4-val.cd-b{top:554px!important}
+.keel .cd-box .qc4-win.is-short .qc4-lab.cd-b{top:531px!important}
+.keel .cd-box .qc4-win.is-short .qc4-val.cd-b{top:548px!important}
 .keel .cd-box .qc4-win.is-short .qc4-say{left:auto!important;right:32px}
 .keel .cd-box .qc4-loss.is-short .qc4-lab.cd-a{top:494px!important}
 .keel .cd-box .qc4-loss.is-short .qc4-val.cd-a{top:511px!important}
 .keel .cd-box .qc4-loss.is-short .qc4-lab.cd-b{top:362px!important}
 .keel .cd-box .qc4-loss.is-short .qc4-val.cd-b{top:379px!important}
-.keel .cd-box .qc4-loss.is-short .qc4-say{left:auto!important;right:58px}
+.keel .cd-box .qc4-loss.is-short .qc4-say{left:auto!important;right:62px}
 /* style 1: the sign grows and shrinks with the number; the words may take two lines */
 .keel .cd-box .cd-in{font:inherit;color:inherit;margin:0}
 /* style 2: the words stand in the middle of the bubble, one line or three */
@@ -107,6 +103,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 .keel .cd-box .cd-row4 .qc4-t{position:static}
 /* style 5 */
 /* style 11 */
+/* flat result (no sign on the large figure): neutral ink, no gain/loss color or badges, calm scene */
+.qc1-pct i:empty,.qc4-pct i:empty{display:none}
+.qc4-card.is-flat .qc4-pct,.qc4-card.is-flat .qc4-amt{color:#FFFFFF}
 
 </style></head>
 <body class="keel"><div class="cd-box cd-4" id="stage" role="img"></div>
@@ -153,11 +152,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 <clipPath id="qc4-cw"><path d="M-6,512.4 C4.9,514.6 9.1,516.1 20,517.6 C31.8,519.3 36.2,520 48,520 C59.8,520 64.2,502 76,502 C86.1,502 89.9,514.3 100,514.3 C111.8,514.3 116.2,488.8 128,488.8 C138.1,488.8 141.9,503 152,503 C162.9,503 167.1,477.4 178,477.4 C187.2,477.4 190.8,485 200,485 C210.9,485 215.1,464.6 226,455.6 C241.1,443.2 246.9,441 262,433.9 C278,426.3 284,425.3 300,420.6 C317.6,415.4 324.4,410.2 342,410.2 C363,410.2 371,416.8 392,416.8 C410.5,416.8 417.5,414 436,414 C457,414 465,423.1 486,429.6 L486,690 L-6,690 Z"/></clipPath>
 <clipPath id="qc4-sw"><path d="M-6,512.4 C4.9,514.6 9.1,516.1 20,517.6 C31.8,519.3 36.2,520 48,520 C59.8,520 64.2,502 76,502 C86.1,502 89.9,514.3 100,514.3 C111.8,514.3 116.2,488.8 128,488.8 C138.1,488.8 141.9,503 152,503 C162.9,503 167.1,477.4 178,477.4 C187.2,477.4 190.8,485 200,485 C210.9,485 215.1,464.6 226,455.6 C241.1,443.2 246.9,441 262,433.9 C278,426.3 284,425.3 300,420.6 C317.6,415.4 324.4,410.2 342,410.2 C363,410.2 371,416.8 392,416.8 C410.5,416.8 417.5,414 436,414 C457,414 465,423.1 486,429.6 L486,-10 L-6,-10 Z"/></clipPath>
 <linearGradient id="qc4-sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD27C"/><stop offset="1" stop-color="#F3985A"/></linearGradient></defs>
+<g stroke="#B8D4FA" fill="none" stroke-width="1"><path d="M48,0V680M144,0V680M240,0V680M336,0V680M432,0V680M0,48H480M0,144H480M0,240H480M0,336H480M0,432H480M0,528H480M0,624H480" stroke-opacity=".07"/><path d="M45,48h6m-3,-3v6M141,48h6m-3,-3v6M237,48h6m-3,-3v6M333,48h6m-3,-3v6M429,48h6m-3,-3v6M45,144h6m-3,-3v6M429,144h6m-3,-3v6M45,240h6m-3,-3v6M429,240h6m-3,-3v6M45,336h6m-3,-3v6M429,336h6m-3,-3v6M45,432h6m-3,-3v6M429,432h6m-3,-3v6M45,528h6m-3,-3v6M429,528h6m-3,-3v6M45,624h6m-3,-3v6M429,624h6m-3,-3v6" stroke-opacity=".14"/><path d="M330,342L-12,-4M330,342L492,162M330,342L-12,674" stroke-opacity=".045"/></g>
 <circle cx="330" cy="342" r="160" fill="#F6B66C" opacity=".08"/><circle cx="330" cy="342" r="128" fill="url(#qc4-sun)"/>
  <path d="M-6,500 C60,470 110,496 170,470 C230,444 270,420 330,410 C390,400 440,384 486,394 V690 H-6Z" fill="#2C4F92"/>
  <g fill="none" stroke="#DCE8FB" stroke-width="2.6" stroke-linecap="round" opacity=".75"><path d="M150,404q7,-8 13,0q7,-8 14,-1"/><path d="M122,424q5,-6 10,0q5,-6 10,-1"/></g>
 <path d="M-6,512.4 C4.9,514.6 9.1,516.1 20,517.6 C31.8,519.3 36.2,520 48,520 C59.8,520 64.2,502 76,502 C86.1,502 89.9,514.3 100,514.3 C111.8,514.3 116.2,488.8 128,488.8 C138.1,488.8 141.9,503 152,503 C162.9,503 167.1,477.4 178,477.4 C187.2,477.4 190.8,485 200,485 C210.9,485 215.1,464.6 226,455.6 C241.1,443.2 246.9,441 262,433.9 C278,426.3 284,425.3 300,420.6 C317.6,415.4 324.4,410.2 342,410.2 C363,410.2 371,416.8 392,416.8 C410.5,416.8 417.5,414 436,414 C457,414 465,423.1 486,429.6 L486,690 L-6,690 Z" fill="url(#qc4-ww)"/>
 <g clip-path="url(#qc4-cw)">
+ <path d="M48,380V680M144,380V680M240,380V680M336,380V680M432,380V680M0,432H480M0,528H480M0,624H480" fill="none" stroke="#D2E4FF" stroke-opacity=".075" stroke-width="1"/>
+ <path d="M45,528h6m-3,-3v6M141,528h6m-3,-3v6M237,528h6m-3,-3v6M333,528h6m-3,-3v6M429,528h6m-3,-3v6M45,624h6m-3,-3v6M141,624h6m-3,-3v6M237,624h6m-3,-3v6M333,624h6m-3,-3v6M429,624h6m-3,-3v6" fill="none" stroke="#D2E4FF" stroke-opacity=".14" stroke-width="1"/>
  <g fill="none" stroke="#fff" stroke-width="2"><path d="M-6,512.4 C4.9,514.6 9.1,516.1 20,517.6 C31.8,519.3 36.2,520 48,520 C59.8,520 64.2,502 76,502 C86.1,502 89.9,514.3 100,514.3 C111.8,514.3 116.2,488.8 128,488.8 C138.1,488.8 141.9,503 152,503 C162.9,503 167.1,477.4 178,477.4 C187.2,477.4 190.8,485 200,485 C210.9,485 215.1,464.6 226,455.6 C241.1,443.2 246.9,441 262,433.9 C278,426.3 284,425.3 300,420.6 C317.6,415.4 324.4,410.2 342,410.2 C363,410.2 371,416.8 392,416.8 C410.5,416.8 417.5,414 436,414 C457,414 465,423.1 486,429.6" transform="translate(0 15)" opacity=".16"/><path d="M-6,512.4 C4.9,514.6 9.1,516.1 20,517.6 C31.8,519.3 36.2,520 48,520 C59.8,520 64.2,502 76,502 C86.1,502 89.9,514.3 100,514.3 C111.8,514.3 116.2,488.8 128,488.8 C138.1,488.8 141.9,503 152,503 C162.9,503 167.1,477.4 178,477.4 C187.2,477.4 190.8,485 200,485 C210.9,485 215.1,464.6 226,455.6 C241.1,443.2 246.9,441 262,433.9 C278,426.3 284,425.3 300,420.6 C317.6,415.4 324.4,410.2 342,410.2 C363,410.2 371,416.8 392,416.8 C410.5,416.8 417.5,414 436,414 C457,414 465,423.1 486,429.6" transform="translate(0 33)" opacity=".08"/><path d="M-6,512.4 C4.9,514.6 9.1,516.1 20,517.6 C31.8,519.3 36.2,520 48,520 C59.8,520 64.2,502 76,502 C86.1,502 89.9,514.3 100,514.3 C111.8,514.3 116.2,488.8 128,488.8 C138.1,488.8 141.9,503 152,503 C162.9,503 167.1,477.4 178,477.4 C187.2,477.4 190.8,485 200,485 C210.9,485 215.1,464.6 226,455.6 C241.1,443.2 246.9,441 262,433.9 C278,426.3 284,425.3 300,420.6 C317.6,415.4 324.4,410.2 342,410.2 C363,410.2 371,416.8 392,416.8 C410.5,416.8 417.5,414 436,414 C457,414 465,423.1 486,429.6" transform="translate(0 55)" opacity=".06"/></g>
  <g fill="#8DB4EE"><g class="qc4-swim"><use href="#qc4-fish" x="212" y="520" opacity=".75"/><circle cx="220" cy="518" r="1.7" fill="#16306A"/></g><g class="qc4-swim qc4-late"><g transform="translate(262 548) scale(.68)"><use href="#qc4-fish" opacity=".55"/><circle cx="8" cy="-2" r="1.9" fill="#16306A"/></g></g></g>
 </g>
@@ -179,22 +181,22 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 </g>
 <use href="#qc4-front"/></g></g>
 <g transform="translate(48 520) rotate(-5)"><use href="#qc4-buoy"/></g>
-<g transform="translate(436 414) rotate(6)"><use href="#qc4-buoy"/></g>
+<g transform="translate(432 414) rotate(6)"><use href="#qc4-buoy"/></g>
 <path d="M-6,512.4 C4.9,514.6 9.1,516.1 20,517.6 C31.8,519.3 36.2,520 48,520 C59.8,520 64.2,502 76,502 C86.1,502 89.9,514.3 100,514.3 C111.8,514.3 116.2,488.8 128,488.8 C138.1,488.8 141.9,503 152,503 C162.9,503 167.1,477.4 178,477.4 C187.2,477.4 190.8,485 200,485 C210.9,485 215.1,464.6 226,455.6 C241.1,443.2 246.9,441 262,433.9 C278,426.3 284,425.3 300,420.6 C317.6,415.4 324.4,410.2 342,410.2 C363,410.2 371,416.8 392,416.8 C410.5,416.8 417.5,414 436,414 C457,414 465,423.1 486,429.6 L486,690 L-6,690 Z" fill="url(#qc4-vw)"/>
 <path d="M-6,512.4 C4.9,514.6 9.1,516.1 20,517.6 C31.8,519.3 36.2,520 48,520 C59.8,520 64.2,502 76,502 C86.1,502 89.9,514.3 100,514.3 C111.8,514.3 116.2,488.8 128,488.8 C138.1,488.8 141.9,503 152,503 C162.9,503 167.1,477.4 178,477.4 C187.2,477.4 190.8,485 200,485 C210.9,485 215.1,464.6 226,455.6 C241.1,443.2 246.9,441 262,433.9 C278,426.3 284,425.3 300,420.6 C317.6,415.4 324.4,410.2 342,410.2 C363,410.2 371,416.8 392,416.8 C410.5,416.8 417.5,414 436,414 C457,414 465,423.1 486,429.6" fill="none" stroke="#F4F9FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 <g fill="#F4F9FF"><path d="M392,416 C398,404 410,402 414,408 C408,408 406,412 408,418 Z"/><circle cx="412" cy="398" r="3"/><circle cx="403" cy="393" r="2"/><circle cx="421" cy="405" r="1.8"/></g>
-<g stroke="#fff" stroke-width="1.6" stroke-dasharray="1 6" stroke-linecap="round" opacity=".7"><path d="M48,536V592"/><path d="M436,430V592"/></g>
-<path d="M48,598H150 M330,598H436" stroke="#fff" stroke-width="1.6" opacity=".4"/>
-<circle cx="48" cy="598" r="4.5" fill="#fff"/><circle cx="436" cy="598" r="4.5" fill="#fff"/>
+<g stroke="#fff" stroke-width="1.6" stroke-dasharray="1 6" stroke-linecap="round" opacity=".7"><path d="M48,536V582"/><path d="M432,430V582"/></g>
+<path d="M48,588H150 M330,588H432" stroke="#fff" stroke-width="1.6" opacity=".4"/>
+<circle cx="48" cy="588" r="4.5" fill="#fff"/><circle cx="432" cy="588" r="4.5" fill="#fff"/>
 </svg>
 <div class="cd-row4" style="left:32px;top:28px"><div class="qc4-t qc4-sym" style="{{cards.z.title}}">{{cards.f.title}}<sc-if value="{{cards.h.tag}}"><span class="cd-tag">{{cards.f.tag}}</span></sc-if></div><div class="qc4-t qc4-co" style="{{cards.z.sub}}">{{cards.f.sub}}</div></div>
-<div class="qc4-t qc4-pct qc4-up" style="left:30px;top:62px;{{cards.z.pct}}"><i>{{cards.f.sg}}</i>{{cards.f.num}}</div>
-<sc-if value="{{cards.h.amt}}"><div class="qc4-t qc4-amt qc4-up" style="left:32px;top:194px"><span class="cd-in" style="{{cards.z.amt}}">{{cards.f.amt}}</span><span style="{{cards.z.unit}}">{{cards.f.unit}}</span></div></sc-if>
+<div class="qc4-t qc4-pct qc4-up" style="left:28px;top:62px;{{cards.z.pct}}"><i>{{cards.f.sg}}</i>{{cards.f.num}}</div>
+<sc-if value="{{cards.h.amt}}"><div class="qc4-t qc4-amt qc4-up" style="left:32px;top:185px"><span class="cd-in" style="{{cards.z.amt}}">{{cards.f.amt}} </span><span style="{{cards.z.unit}}">{{cards.f.unit}}</span></div></sc-if>
 <div class="qc4-t qc4-say" style="left:32px;top:270px;{{cards.z.words}}">{{cards.f.words}}</div>
-<div class="qc4-t qc4-lab cd-a" style="left:62px;top:537px;{{cards.z.l1}}">{{cards.f.l1}}</div><div class="qc4-t qc4-val cd-a" style="left:62px;top:554px;{{cards.z.v1}}">{{cards.f.v1}}</div>
-<div class="qc4-t qc4-lab cd-b" style="right:58px;top:440px;{{cards.z.l2}}">{{cards.f.l2}}</div><div class="qc4-t qc4-val cd-b" style="right:58px;top:457px;{{cards.z.v2}}">{{cards.f.v2}}</div>
+<div class="qc4-t qc4-lab cd-a" style="left:62px;top:531px;{{cards.z.l1}}">{{cards.f.l1}}</div><div class="qc4-t qc4-val cd-a" style="left:62px;top:548px;{{cards.z.v1}}">{{cards.f.v1}}</div>
+<div class="qc4-t qc4-lab cd-b" style="right:62px;top:440px;{{cards.z.l2}}">{{cards.f.l2}}</div><div class="qc4-t qc4-val cd-b" style="right:62px;top:457px;{{cards.z.v2}}">{{cards.f.v2}}</div>
 <div class="qc4-t qc4-held" style="{{cards.z.h3}}">{{cards.f.h3}}<sc-if value="{{cards.h.qty}}"><span><i></i>{{cards.f.qty}}</span></sc-if></div>
-<div class="qc4-t qc4-date" style="left:43px;top:608px;{{cards.z.from}}">{{cards.f.from}}</div><div class="qc4-t qc4-date" style="right:39px;top:608px;{{cards.z.to}}">{{cards.f.to}}</div>
+<div class="qc4-t qc4-date" style="left:32px;top:599px;{{cards.z.from}}">{{cards.f.from}}</div><div class="qc4-t qc4-date" style="right:32px;top:599px;{{cards.z.to}}">{{cards.f.to}}</div>
 <div class="qc4-foot"><svg width="19" height="18" aria-hidden="true"><use href="#qc4-mark"/></svg><b>Keel</b><sc-if value="{{cards.h.paper}}"><span class="cd-pp">{{cards.f.paper}}</span></sc-if><span style="{{cards.z.date}}">{{cards.f.date}}</span></div>
 <i class="hold-g"></i><i class="hold-s"></i><i class="hold-f"></i></section></sc-if><sc-if value="{{cards.c.loss}}"><section class="cd-c qc4-card qc4-loss hold h-gloss {{cards.sh}}">
 <svg class="qc4-scene" viewBox="0 0 480 680" width="480" height="680" aria-hidden="true">
@@ -204,11 +206,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 <clipPath id="qc4-cl"><path d="M-6,347.2 C4.9,344.6 9.1,343.7 20,341 C31.8,338.2 36.2,338.4 48,334 C58.9,329.9 63.1,320.8 74,320.8 C84.9,320.8 89.1,349.8 100,349.8 C110.1,349.8 113.9,339.3 124,339.3 C135.8,339.3 140.2,380.1 152,380.1 C162.1,380.1 165.9,370.9 176,370.9 C184.8,370.9 188.2,419.7 197,419.7 C205,419.7 208,414.8 216,414.8 C228.6,414.8 233.4,451.1 246,460.5 C267,476.3 275,471.1 296,475 C312.8,478.1 319.2,477.2 336,477.2 C352.8,477.2 359.2,476.7 376,472.8 C389.4,469.7 394.6,460.5 408,460.5 C419.8,460.5 424.2,468 436,468 C446.9,468 451.1,464.5 462,459.2 C472.1,454.3 475.9,450.3 486,443.8 L486,690 L-6,690 Z"/></clipPath>
 <clipPath id="qc4-sl"><path d="M-6,347.2 C4.9,344.6 9.1,343.7 20,341 C31.8,338.2 36.2,338.4 48,334 C58.9,329.9 63.1,320.8 74,320.8 C84.9,320.8 89.1,349.8 100,349.8 C110.1,349.8 113.9,339.3 124,339.3 C135.8,339.3 140.2,380.1 152,380.1 C162.1,380.1 165.9,370.9 176,370.9 C184.8,370.9 188.2,419.7 197,419.7 C205,419.7 208,414.8 216,414.8 C228.6,414.8 233.4,451.1 246,460.5 C267,476.3 275,471.1 296,475 C312.8,478.1 319.2,477.2 336,477.2 C352.8,477.2 359.2,476.7 376,472.8 C389.4,469.7 394.6,460.5 408,460.5 C419.8,460.5 424.2,468 436,468 C446.9,468 451.1,464.5 462,459.2 C472.1,454.3 475.9,450.3 486,443.8 L486,-10 L-6,-10 Z"/></clipPath>
 <linearGradient id="qc4-fg" gradientUnits="userSpaceOnUse" x1="0" y1="222" x2="0" y2="275"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="qc4-fade" maskUnits="userSpaceOnUse" x="0" y="200" width="480" height="400"><rect y="200" width="480" height="400" fill="url(#qc4-fg)"/><path d="M296,338 L452,322 L486,480 L262,480 Z" fill="#000"/></mask></defs>
+<g stroke="#B4C6E6" fill="none" stroke-width="1"><path d="M48,0V680M144,0V680M240,0V680M336,0V680M432,0V680M0,48H480M0,144H480M0,240H480M0,336H480M0,432H480M0,528H480M0,624H480" stroke-opacity=".065"/><path d="M45,48h6m-3,-3v6M141,48h6m-3,-3v6M237,48h6m-3,-3v6M333,48h6m-3,-3v6M429,48h6m-3,-3v6M45,144h6m-3,-3v6M429,144h6m-3,-3v6M45,240h6m-3,-3v6M429,240h6m-3,-3v6M45,336h6m-3,-3v6M429,336h6m-3,-3v6M45,432h6m-3,-3v6M429,432h6m-3,-3v6M45,528h6m-3,-3v6M429,528h6m-3,-3v6M45,624h6m-3,-3v6M429,624h6m-3,-3v6" stroke-opacity=".13"/><path d="M315,380L-12,48M315,380L492,202M315,380L-12,684" stroke-opacity=".04"/></g>
 <path d="M250,262 C232,262 226,240 246,234 C246,212 276,206 288,220 C300,196 346,198 352,224 C372,210 398,222 396,240 C416,240 420,262 402,262 Z" fill="#45556F"/><path d="M420,300 C404,300 402,282 418,278 C420,260 446,258 454,270 C466,260 480,262 492,268 V300 Z" fill="#37455D"/>
  <g clip-path="url(#qc4-sl)"><g mask="url(#qc4-fade)"><path class="qc4-rain" d="M-64,-80l6,21M2,-102l6,21M66,-58l6,21M130,-90l6,21M196,-50l6,21M254,-96l6,21M318,-66l6,21M382,-84l6,21M-32,-14l6,21M98,-130l6,21M166,-90l6,21M288,-38l6,21M-52,30l6,21M332,-26l6,21M34,18l6,21M98,-6l6,21M164,30l6,21M228,2l6,21M288,26l6,21M352,-2l6,21M-22,70l6,21M44,48l6,21M108,92l6,21M172,60l6,21M238,100l6,21M296,54l6,21M360,84l6,21M424,66l6,21M10,136l6,21M140,20l6,21M208,60l6,21M330,112l6,21M-10,180l6,21M374,124l6,21M76,168l6,21M140,144l6,21M206,180l6,21M270,152l6,21M330,176l6,21M394,148l6,21M20,220l6,21M86,198l6,21M150,242l6,21M214,210l6,21M280,250l6,21M338,204l6,21M402,234l6,21M466,216l6,21M52,286l6,21M182,170l6,21M250,210l6,21M372,262l6,21M32,330l6,21M416,274l6,21M118,318l6,21M182,294l6,21M248,330l6,21M312,302l6,21M372,326l6,21M436,298l6,21M62,370l6,21M128,348l6,21M192,392l6,21M256,360l6,21M322,400l6,21M380,354l6,21M444,384l6,21M508,366l6,21M94,436l6,21M224,320l6,21M292,360l6,21M414,412l6,21M74,480l6,21M458,424l6,21M160,468l6,21M224,444l6,21M290,480l6,21M354,452l6,21M414,476l6,21M478,448l6,21M104,520l6,21M170,498l6,21M234,542l6,21M298,510l6,21M364,550l6,21M422,504l6,21M486,534l6,21M550,516l6,21M136,586l6,21M266,470l6,21M334,510l6,21M456,562l6,21M116,630l6,21M500,574l6,21M202,618l6,21M266,594l6,21M332,630l6,21M396,602l6,21M456,626l6,21M520,598l6,21M146,670l6,21M212,648l6,21M276,692l6,21M340,660l6,21M406,700l6,21M464,654l6,21M528,684l6,21M592,666l6,21M178,736l6,21M308,620l6,21M376,660l6,21M498,712l6,21M158,780l6,21M542,724l6,21M244,768l6,21M308,744l6,21M374,780l6,21M438,752l6,21M498,776l6,21M562,748l6,21" fill="none" stroke="#A9C1E6" stroke-width="2.2" stroke-linecap="round" opacity=".5"/></g></g>
  <path d="M-6,310 C40,330 80,322 130,352 C190,390 210,430 270,436 C340,440 400,430 486,398 V690 H-6Z" fill="#30435F"/>
 <path d="M-6,347.2 C4.9,344.6 9.1,343.7 20,341 C31.8,338.2 36.2,338.4 48,334 C58.9,329.9 63.1,320.8 74,320.8 C84.9,320.8 89.1,349.8 100,349.8 C110.1,349.8 113.9,339.3 124,339.3 C135.8,339.3 140.2,380.1 152,380.1 C162.1,380.1 165.9,370.9 176,370.9 C184.8,370.9 188.2,419.7 197,419.7 C205,419.7 208,414.8 216,414.8 C228.6,414.8 233.4,451.1 246,460.5 C267,476.3 275,471.1 296,475 C312.8,478.1 319.2,477.2 336,477.2 C352.8,477.2 359.2,476.7 376,472.8 C389.4,469.7 394.6,460.5 408,460.5 C419.8,460.5 424.2,468 436,468 C446.9,468 451.1,464.5 462,459.2 C472.1,454.3 475.9,450.3 486,443.8 L486,690 L-6,690 Z" fill="url(#qc4-wl)"/>
 <g clip-path="url(#qc4-cl)">
+ <path d="M48,310V680M144,310V680M240,310V680M336,310V680M432,310V680M0,336H480M0,432H480M0,528H480M0,624H480" fill="none" stroke="#C8DAFA" stroke-opacity=".07" stroke-width="1"/>
+ <path d="M45,432h6m-3,-3v6M141,432h6m-3,-3v6M237,432h6m-3,-3v6M333,432h6m-3,-3v6M429,432h6m-3,-3v6M45,528h6m-3,-3v6M141,528h6m-3,-3v6M237,528h6m-3,-3v6M333,528h6m-3,-3v6M429,528h6m-3,-3v6M45,624h6m-3,-3v6M141,624h6m-3,-3v6M237,624h6m-3,-3v6M333,624h6m-3,-3v6M429,624h6m-3,-3v6" fill="none" stroke="#C8DAFA" stroke-opacity=".13" stroke-width="1"/>
  <g fill="none" stroke="#fff" stroke-width="2"><path d="M-6,347.2 C4.9,344.6 9.1,343.7 20,341 C31.8,338.2 36.2,338.4 48,334 C58.9,329.9 63.1,320.8 74,320.8 C84.9,320.8 89.1,349.8 100,349.8 C110.1,349.8 113.9,339.3 124,339.3 C135.8,339.3 140.2,380.1 152,380.1 C162.1,380.1 165.9,370.9 176,370.9 C184.8,370.9 188.2,419.7 197,419.7 C205,419.7 208,414.8 216,414.8 C228.6,414.8 233.4,451.1 246,460.5 C267,476.3 275,471.1 296,475 C312.8,478.1 319.2,477.2 336,477.2 C352.8,477.2 359.2,476.7 376,472.8 C389.4,469.7 394.6,460.5 408,460.5 C419.8,460.5 424.2,468 436,468 C446.9,468 451.1,464.5 462,459.2 C472.1,454.3 475.9,450.3 486,443.8" transform="translate(0 15)" opacity=".16"/><path d="M-6,347.2 C4.9,344.6 9.1,343.7 20,341 C31.8,338.2 36.2,338.4 48,334 C58.9,329.9 63.1,320.8 74,320.8 C84.9,320.8 89.1,349.8 100,349.8 C110.1,349.8 113.9,339.3 124,339.3 C135.8,339.3 140.2,380.1 152,380.1 C162.1,380.1 165.9,370.9 176,370.9 C184.8,370.9 188.2,419.7 197,419.7 C205,419.7 208,414.8 216,414.8 C228.6,414.8 233.4,451.1 246,460.5 C267,476.3 275,471.1 296,475 C312.8,478.1 319.2,477.2 336,477.2 C352.8,477.2 359.2,476.7 376,472.8 C389.4,469.7 394.6,460.5 408,460.5 C419.8,460.5 424.2,468 436,468 C446.9,468 451.1,464.5 462,459.2 C472.1,454.3 475.9,450.3 486,443.8" transform="translate(0 33)" opacity=".08"/><path d="M-6,347.2 C4.9,344.6 9.1,343.7 20,341 C31.8,338.2 36.2,338.4 48,334 C58.9,329.9 63.1,320.8 74,320.8 C84.9,320.8 89.1,349.8 100,349.8 C110.1,349.8 113.9,339.3 124,339.3 C135.8,339.3 140.2,380.1 152,380.1 C162.1,380.1 165.9,370.9 176,370.9 C184.8,370.9 188.2,419.7 197,419.7 C205,419.7 208,414.8 216,414.8 C228.6,414.8 233.4,451.1 246,460.5 C267,476.3 275,471.1 296,475 C312.8,478.1 319.2,477.2 336,477.2 C352.8,477.2 359.2,476.7 376,472.8 C389.4,469.7 394.6,460.5 408,460.5 C419.8,460.5 424.2,468 436,468 C446.9,468 451.1,464.5 462,459.2 C472.1,454.3 475.9,450.3 486,443.8" transform="translate(0 55)" opacity=".06"/></g>
  <g fill="#8FB0DE"><g class="qc4-swim"><use href="#qc4-fish" x="226" y="552" opacity=".55"/><circle cx="234" cy="550" r="1.7" fill="#16243F"/></g></g>
 </g>
@@ -242,22 +247,22 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:def
 </g>
 <use href="#qc4-front"/></g></g>
 <g transform="translate(48 334) rotate(-5)"><use href="#qc4-buoy"/></g>
-<g transform="translate(436 468) rotate(6)"><use href="#qc4-buoy"/></g>
+<g transform="translate(432 468) rotate(6)"><use href="#qc4-buoy"/></g>
 <path d="M-6,347.2 C4.9,344.6 9.1,343.7 20,341 C31.8,338.2 36.2,338.4 48,334 C58.9,329.9 63.1,320.8 74,320.8 C84.9,320.8 89.1,349.8 100,349.8 C110.1,349.8 113.9,339.3 124,339.3 C135.8,339.3 140.2,380.1 152,380.1 C162.1,380.1 165.9,370.9 176,370.9 C184.8,370.9 188.2,419.7 197,419.7 C205,419.7 208,414.8 216,414.8 C228.6,414.8 233.4,451.1 246,460.5 C267,476.3 275,471.1 296,475 C312.8,478.1 319.2,477.2 336,477.2 C352.8,477.2 359.2,476.7 376,472.8 C389.4,469.7 394.6,460.5 408,460.5 C419.8,460.5 424.2,468 436,468 C446.9,468 451.1,464.5 462,459.2 C472.1,454.3 475.9,450.3 486,443.8 L486,690 L-6,690 Z" fill="url(#qc4-vl)"/>
 <path d="M-6,347.2 C4.9,344.6 9.1,343.7 20,341 C31.8,338.2 36.2,338.4 48,334 C58.9,329.9 63.1,320.8 74,320.8 C84.9,320.8 89.1,349.8 100,349.8 C110.1,349.8 113.9,339.3 124,339.3 C135.8,339.3 140.2,380.1 152,380.1 C162.1,380.1 165.9,370.9 176,370.9 C184.8,370.9 188.2,419.7 197,419.7 C205,419.7 208,414.8 216,414.8 C228.6,414.8 233.4,451.1 246,460.5 C267,476.3 275,471.1 296,475 C312.8,478.1 319.2,477.2 336,477.2 C352.8,477.2 359.2,476.7 376,472.8 C389.4,469.7 394.6,460.5 408,460.5 C419.8,460.5 424.2,468 436,468 C446.9,468 451.1,464.5 462,459.2 C472.1,454.3 475.9,450.3 486,443.8" fill="none" stroke="#F4F9FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 <g fill="#F4F9FF"><circle cx="215" cy="407" r="2.8"/><circle cx="224" cy="398" r="1.9"/><circle cx="205" cy="401" r="1.6"/></g>
-<g stroke="#fff" stroke-width="1.6" stroke-dasharray="1 6" stroke-linecap="round" opacity=".7"><path d="M48,350V592"/><path d="M436,484V592"/></g>
-<path d="M48,598H150 M330,598H436" stroke="#fff" stroke-width="1.6" opacity=".4"/>
-<circle cx="48" cy="598" r="4.5" fill="#fff"/><circle cx="436" cy="598" r="4.5" fill="#fff"/>
+<g stroke="#fff" stroke-width="1.6" stroke-dasharray="1 6" stroke-linecap="round" opacity=".7"><path d="M48,350V582"/><path d="M432,484V582"/></g>
+<path d="M48,588H150 M330,588H432" stroke="#fff" stroke-width="1.6" opacity=".4"/>
+<circle cx="48" cy="588" r="4.5" fill="#fff"/><circle cx="432" cy="588" r="4.5" fill="#fff"/>
 </svg>
 <div class="cd-row4" style="left:32px;top:28px"><div class="qc4-t qc4-sym" style="{{cards.z.title}}">{{cards.f.title}}<sc-if value="{{cards.h.tag}}"><span class="cd-tag">{{cards.f.tag}}</span></sc-if></div><div class="qc4-t qc4-co" style="{{cards.z.sub}}">{{cards.f.sub}}</div></div>
-<div class="qc4-t qc4-pct qc4-dn qc4-big" style="left:31px;top:58px;{{cards.z.pct}}"><i>{{cards.f.sg}}</i>{{cards.f.num}}</div>
-<sc-if value="{{cards.h.amt}}"><div class="qc4-t qc4-amt qc4-dn" style="left:32px;top:194px"><span class="cd-in" style="{{cards.z.amt}}">{{cards.f.amt}}</span><span style="{{cards.z.unit}}">{{cards.f.unit}}</span></div></sc-if>
-<div class="qc4-t qc4-say" style="left:62px;top:446px;{{cards.z.words}}">{{cards.f.words}}</div>
+<div class="qc4-t qc4-pct qc4-dn qc4-big" style="left:29px;top:58px;{{cards.z.pct}}"><i>{{cards.f.sg}}</i>{{cards.f.num}}</div>
+<sc-if value="{{cards.h.amt}}"><div class="qc4-t qc4-amt qc4-dn" style="left:32px;top:185px"><span class="cd-in" style="{{cards.z.amt}}">{{cards.f.amt}} </span><span style="{{cards.z.unit}}">{{cards.f.unit}}</span></div></sc-if>
+<div class="qc4-t qc4-say" style="left:62px;top:442px;{{cards.z.words}}">{{cards.f.words}}</div>
 <div class="qc4-t qc4-lab cd-a" style="left:62px;top:362px;{{cards.z.l1}}">{{cards.f.l1}}</div><div class="qc4-t qc4-val cd-a" style="left:62px;top:379px;{{cards.z.v1}}">{{cards.f.v1}}</div>
-<div class="qc4-t qc4-lab cd-b" style="right:58px;top:494px;{{cards.z.l2}}">{{cards.f.l2}}</div><div class="qc4-t qc4-val cd-b" style="right:58px;top:511px;{{cards.z.v2}}">{{cards.f.v2}}</div>
+<div class="qc4-t qc4-lab cd-b" style="right:62px;top:494px;{{cards.z.l2}}">{{cards.f.l2}}</div><div class="qc4-t qc4-val cd-b" style="right:62px;top:511px;{{cards.z.v2}}">{{cards.f.v2}}</div>
 <div class="qc4-t qc4-held" style="{{cards.z.h3}}">{{cards.f.h3}}<sc-if value="{{cards.h.qty}}"><span><i></i>{{cards.f.qty}}</span></sc-if></div>
-<div class="qc4-t qc4-date" style="left:43px;top:608px;{{cards.z.from}}">{{cards.f.from}}</div><div class="qc4-t qc4-date" style="right:39px;top:608px;{{cards.z.to}}">{{cards.f.to}}</div>
+<div class="qc4-t qc4-date" style="left:32px;top:599px;{{cards.z.from}}">{{cards.f.from}}</div><div class="qc4-t qc4-date" style="right:32px;top:599px;{{cards.z.to}}">{{cards.f.to}}</div>
 <div class="qc4-foot"><svg width="19" height="18" aria-hidden="true"><use href="#qc4-mark"/></svg><b>Keel</b><sc-if value="{{cards.h.paper}}"><span class="cd-pp">{{cards.f.paper}}</span></sc-if><span style="{{cards.z.date}}">{{cards.f.date}}</span></div>
 <i class="hold-g"></i><i class="hold-s"></i><i class="hold-f"></i></section></sc-if></div></template>
 <script type="application/json" id="style">{"n": 4, "calm": false, "x": {}, "m": {}}</script>

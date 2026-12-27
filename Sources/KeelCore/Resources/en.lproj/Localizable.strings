@@ -4110,7 +4110,8 @@
 "cards.words.3.loss" = "Big waves, still afloat.";
 "cards.drawn.3.t0" = "Ship’s log";
 "cards.drawn.3.t1" = "FULL HOLD";
-"cards.drawn.3.t2" = "SAFE HARBOR";
+"cards.drawn.3.t2" = "CALM SEA";
+"cards.drawn.3.t3" = "SAFE HARBOR";
 "cards.words.4.gain" = "Fair wind, full sails!";
 "cards.words.4.loss" = "Big waves, still afloat.";
 "cards.words.5.gain" = "Fair wind, full sails!";

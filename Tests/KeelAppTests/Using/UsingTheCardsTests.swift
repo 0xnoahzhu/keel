@@ -249,8 +249,8 @@ struct UsingTheCardsTests {
         }
     }
 
-    @Test("A189: Copy writes a transparent card PNG to the pasteboard, and Save writes one to disk", .timeLimit(.minutes(3)))
-    func copyAndSaveWriteTransparentCardPng() async throws {
+    @Test("A197: Copy and Save produce the exact same opaque 960x1360 PNG bytes without an alpha channel and keep the file name", .timeLimit(.minutes(3)))
+    func copyAndSaveGiveSameOpaqueBytes() async throws {
         let board = NSPasteboard.withUniqueName()
         let previousBoard = MakeCardSheet.pasteboard
         MakeCardSheet.pasteboard = { board }
@@ -258,33 +258,39 @@ struct UsingTheCardsTests {
             MakeCardSheet.pasteboard = previousBoard
             board.releaseGlobally()
         }
-        try await withFolder(answers: { $0.appendingPathComponent($1) }) { folder in
+        try await withFolder(answers: { $0.appendingPathComponent($1) }) { saveFolder in
             try await AppUser.opensKeel { user in
-                await user.press("k", [.command, .shift])
+                // Open Make Card on a settled closed sale so live price ticks do not alter the card between Copy and Save.
+                let sale = try #require(user.store.liveExecutions.first { ($0.realizedPnL ?? 0) != 0 })
+                user.store.cards.openForFill(sale.id)
                 let sheet = try await sheet(user), body = sheet.body
-                await user.press(.down)
-                #expect(await user.waits { body.copyButton.isEnabled && body.saveButton.isEnabled })
+                // Load the square test page for style 15 (Chart) cleanly by switching away first, setting testPages, then switching back.
+                await user.store.cards.choose(try #require(CardStyle(16)))
+                #expect(await user.waits { body.page.drawn?.style.number == 16 })
+                body.page.files.testPages["s15.html"] = Data(CardPageTests.squareTestPageHTML.utf8)
+                await user.store.cards.choose(.chart)
+                #expect(await user.waits { body.copyButton.isEnabled && body.saveButton.isEnabled && body.page.drawn?.style == .chart })
+                let expectedName = MakeCardSheet.fileName(try #require(body.model?.page)) + ".png"
 
+                // 1. Copy to isolated pasteboard.
                 try await user.click(.view(body.copyButton))
                 #expect(await user.waits { body.said == user.store.localizer.string("cards.copied") })
                 let copiedData = try #require(board.data(forType: .png))
-                let copiedRep = try #require(NSBitmapImageRep(data: copiedData))
-                #expect(copiedRep.hasAlpha)
-                #expect(copiedRep.pixelsWide >= 960 && copiedRep.pixelsWide * 680 == copiedRep.pixelsHigh * 480)
-                for (cx, cy) in [(0, 0), (copiedRep.pixelsWide - 1, 0), (0, copiedRep.pixelsHigh - 1), (copiedRep.pixelsWide - 1, copiedRep.pixelsHigh - 1)] {
-                    #expect((copiedRep.colorAt(x: cx, y: cy)?.alphaComponent ?? 1) < 0.005, "pasteboard corner (\(cx),\(cy)) not transparent")
-                }
 
+                // 2. Save to isolated folder.
                 try await user.click(.view(body.saveButton))
-                #expect(await user.waits { body.said == "Saved in \u{201C}\(folder.lastPathComponent)\u{201D}." })
-                let savedFiles = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-                let fileURL = try #require(savedFiles.first { $0.pathExtension == "png" })
-                let savedRep = try #require(NSBitmapImageRep(data: try Data(contentsOf: fileURL)))
-                #expect(savedRep.hasAlpha)
-                #expect(savedRep.pixelsWide >= 960 && savedRep.pixelsWide * 680 == savedRep.pixelsHigh * 480)
-                for (cx, cy) in [(0, 0), (savedRep.pixelsWide - 1, 0), (0, savedRep.pixelsHigh - 1), (savedRep.pixelsWide - 1, savedRep.pixelsHigh - 1)] {
-                    #expect((savedRep.colorAt(x: cx, y: cy)?.alphaComponent ?? 1) < 0.005, "saved file corner (\(cx),\(cy)) not transparent")
-                }
+                #expect(await user.waits { body.said == "Saved in \u{201C}\(saveFolder.lastPathComponent)\u{201D}." })
+                let savedFiles = try FileManager.default.contentsOfDirectory(at: saveFolder, includingPropertiesForKeys: nil)
+                let savedURL = try #require(savedFiles.first { $0.pathExtension == "png" })
+                #expect(savedURL.lastPathComponent == expectedName)
+                let savedData = try Data(contentsOf: savedURL)
+
+                // Exact same bytes across Copy and Save; opaque 960x1360 RGB PNG with no alpha channel.
+                #expect(savedData == copiedData, "Save bytes differed from Copy bytes")
+                #expect(copiedData.count >= 26 && copiedData[25] == 2, "PNG must be RGB without alpha channel (color type 2)")
+                let rep = try #require(NSBitmapImageRep(data: copiedData))
+                #expect(!rep.hasAlpha && rep.samplesPerPixel == 3)
+                #expect(rep.pixelsWide == 960 && rep.pixelsHigh == 1360)
             }
         }
     }

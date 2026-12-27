@@ -1,7 +1,9 @@
 import AppKit
+import ImageIO
 import KeelCore
 import KeelDomain
 import KeelUI
+import UniformTypeIdentifiers
 import WebKit
 
 /// Gives the pages of the cards out of the app's own files. Nothing else can be asked for.
@@ -11,6 +13,8 @@ final class CardFiles: NSObject, WKURLSchemeHandler {
 
     /// What a page asked for and did not get.
     private(set) var refused: [String] = []
+    /// Test-only pages served under `keel-card://cards/<name>` without touching the shared cache.
+    var testPages: [String: Data] = [:]
     private var activeTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private static var cachedCardFiles: [String: Data] = [:]
 
@@ -29,13 +33,24 @@ final class CardFiles: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let address = task.request.url, name = address?.lastPathComponent ?? ""
-        guard let address, address.host() == "cards", name == "card.js" || CardStyle.all.contains(where: { name == "s\($0.number).html" }),
-              let folder = Self.folder,
+        guard let address, address.host() == "cards",
+              name == "card.js" || testPages[name] != nil || CardStyle.all.contains(where: { name == "s\($0.number).html" }),
               let answer = HTTPURLResponse(url: address, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
                   "Content-Type": name == "card.js" ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8", "Cache-Control": "no-store"
               ])
         else {
             refused.append(address?.absoluteString ?? "")
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        if let custom = testPages[name] {
+            task.didReceive(answer)
+            task.didReceive(custom)
+            task.didFinish()
+            return
+        }
+        guard let folder = Self.folder else {
+            refused.append(address.absoluteString)
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
@@ -86,10 +101,23 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
     static let cardSize = CGSize(width: 480, height: 680)
     /// What the note below the card needs in a low window.
     static let footRoom: CGFloat = 34
-    /// Minimum integer pixel scale for a saved or copied card (`960 x 1360` at 2x).
-    static let minimumPictureScale: CGFloat = 2
+    /// Output pixel scale for a copied or saved card (`960 x 1360`).
+    static let pictureScale: CGFloat = 2
+    /// Output pixel dimensions of an exported card (`960 x 1360`).
+    static let picturePixels = CGSize(width: cardSize.width * pictureScale, height: cardSize.height * pictureScale)
 
     enum PictureError: Error { case notDrawn, notWritten }
+
+    struct OpenPixel: Sendable, Equatable {
+        let x: Int
+        let y: Int
+        let alpha: UInt8
+    }
+
+    struct CapturedPicture: Sendable {
+        let data: Data
+        let openPixel: OpenPixel?
+    }
 
     let web: WKWebView
     let files = CardFiles()
@@ -337,17 +365,48 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         return try await web.takeSnapshot(configuration: configuration)
     }
 
-    /// The card from the front, cut at its outline with transparent corners, as a PNG with alpha.
+    /// The card from the front as an opaque `960 x 1360` PNG without an alpha channel.
     func picture() async throws -> Data {
+        let captured = try await capturePicture()
+        if let open = captured.openPixel {
+            log.write(.app, "card-open-pixel", ["style": drawn?.style.number ?? 0, "x": open.x, "y": open.y, "alpha": Int(open.alpha)])
+        }
+        return captured.data
+    }
+
+    func capturePicture() async throws -> CapturedPicture {
         try await whenDrawn()
         isTaken = true
-        let scale = max(Self.minimumPictureScale, (window?.backingScaleFactor ?? Self.minimumPictureScale).rounded(.up))
+        let windowBacking = max(1, window?.backingScaleFactor ?? Self.pictureScale)
         let previousUnderPage = web.underPageBackgroundColor
+        let home = web.superview
+        var zoomWindow: NSWindow?
         await coverUp()
-        takeFullSize()
+        if windowBacking < Self.pictureScale {
+            let offscreenSize = CGSize(
+                width: Self.cardSize.width * (Self.pictureScale / windowBacking),
+                height: Self.cardSize.height * (Self.pictureScale / windowBacking)
+            )
+            let offscreen = Self.hiddenWindow(offscreenSize)
+            offscreen.contentView?.addSubview(web)
+            zoomWindow = offscreen
+        }
+        let actualBacking = max(1, web.window?.backingScaleFactor ?? windowBacking)
+        let zoom = Self.pictureScale / actualBacking
+        let captureSize = CGSize(width: Self.cardSize.width * zoom, height: Self.cardSize.height * zoom)
+        if zoomWindow != nil || zoom > 1.001 {
+            web.frame = CGRect(origin: .zero, size: captureSize)
+            web.pageZoom = zoom
+        } else {
+            takeFullSize()
+        }
         web.underPageBackgroundColor = .clear
         defer {
             web.underPageBackgroundColor = previousUnderPage
+            if let zoomWindow {
+                home?.addSubview(web, positioned: .below, relativeTo: cover)
+                zoomWindow.close()
+            }
             cover.isHidden = true
             isTaken = false
             needsLayout = true
@@ -355,25 +414,90 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
         }
         _ = try await web.callAsyncJavaScript("return await keel.still(true)", arguments: [:], in: nil, contentWorld: .page)
         let taken: Result<NSImage, any Error>
-        do { taken = .success(try await snapshot(CGRect(origin: .zero, size: Self.cardSize), scale: scale)) } catch { taken = .failure(error) }
+        do {
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = CGRect(origin: .zero, size: captureSize)
+            configuration.afterScreenUpdates = true
+            configuration.snapshotWidth = NSNumber(value: Double(Self.picturePixels.width / actualBacking))
+            taken = .success(try await web.takeSnapshot(configuration: configuration))
+        } catch {
+            taken = .failure(error)
+        }
         _ = try? await web.callAsyncJavaScript("return await keel.still(false)", arguments: [:], in: nil, contentWorld: .page)
-        return try Self.png(taken.get(), size: CGSize(width: Self.cardSize.width * scale, height: Self.cardSize.height * scale))
+        return try Self.encodeOpaquePNG(taken.get(), size: Self.picturePixels)
     }
 
-    private static func png(_ image: NSImage, size: CGSize) throws -> Data {
+    private static func encodeOpaquePNG(_ image: NSImage, size: CGSize) throws -> CapturedPicture {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
-        guard let drawn = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              let space = drawn.colorSpace.flatMap({ $0.model == .rgb ? $0 : nil }) ?? CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(
-                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        guard width > 0, height > 0,
+              let drawn = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let srgb = CGColorSpace(name: CGColorSpace.sRGB)
+        else { throw PictureError.notWritten }
+
+        // Normalize WebKit's snapshot to canonical sRGB so dark/light and 1x/2x outputs agree across screens.
+        // If WebKit tagged CSS sRGB bytes with genericRGB or nil, retag them as sRGB instead of applying a gamma-1.8 shift.
+        let sourceImage: CGImage
+        if let srcSpace = drawn.colorSpace, (srcSpace.name as String?) == "kCGColorSpaceGenericRGB" || srcSpace.name == nil {
+            sourceImage = drawn.copy(colorSpace: srgb) ?? drawn
+        } else {
+            sourceImage = drawn
+        }
+
+        let rgbaBytesPerRow = width * 4
+        var rgba = [UInt8](repeating: 0, count: rgbaBytesPerRow * height)
+        let didDraw = rgba.withUnsafeMutableBytes { raw -> Bool in
+            guard let base = raw.baseAddress,
+                  let context = CGContext(
+                      data: base, width: width, height: height, bitsPerComponent: 8, bytesPerRow: rgbaBytesPerRow, space: srgb,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                  )
+            else { return false }
+            context.interpolationQuality = .high
+            context.draw(sourceImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard didDraw else { throw PictureError.notWritten }
+
+        var openPixel: OpenPixel?
+        let rgbBytesPerRow = width * 3
+        var rgb = Data(count: rgbBytesPerRow * height)
+        rgb.withUnsafeMutableBytes { dstRaw in
+            rgba.withUnsafeBytes { srcRaw in
+                let dst = dstRaw.bindMemory(to: UInt8.self)
+                let src = srcRaw.bindMemory(to: UInt8.self)
+                var si = 0, di = 0
+                for y in 0..<height {
+                    for x in 0..<width {
+                        let a = src[si + 3]
+                        // WebKit GPU box-shadow compositing over a solid card can round alpha by 1 LSB (254/255); flag any truly open pixel (<= 253).
+                        if openPixel == nil, a < 254 {
+                            openPixel = OpenPixel(x: x, y: y, alpha: a)
+                        }
+                        dst[di] = src[si]
+                        dst[di + 1] = src[si + 1]
+                        dst[di + 2] = src[si + 2]
+                        si += 4
+                        di += 3
+                    }
+                }
+            }
+        }
+
+        guard let provider = CGDataProvider(data: rgb as CFData),
+              let opaqueImage = CGImage(
+                  width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: rgbBytesPerRow,
+                  space: srgb, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
               )
         else { throw PictureError.notWritten }
-        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
-        context.interpolationQuality = .high
-        context.draw(drawn, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let whole = context.makeImage(), let data = NSBitmapImageRep(cgImage: whole).representation(using: .png, properties: [:]) else { throw PictureError.notWritten }
-        return data
+
+        let out = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else {
+            throw PictureError.notWritten
+        }
+        CGImageDestinationAddImage(destination, opaqueImage, nil)
+        guard CGImageDestinationFinalize(destination) else { throw PictureError.notWritten }
+        return CapturedPicture(data: out as Data, openPixel: openPixel)
     }
 
     // MARK: - Loading

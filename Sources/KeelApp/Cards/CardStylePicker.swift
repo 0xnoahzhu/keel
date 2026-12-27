@@ -135,9 +135,9 @@ final class CardStyleCell: KeelFlippedView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let place = CGRect(x: 4, y: 4, width: 84, height: 119), shape = NSBezierPath(roundedRect: place, xRadius: 6, yRadius: 6)
+        let place = CGRect(x: 4, y: 4, width: 84, height: 119), shape = NSBezierPath(rect: place)
         if isChosen || isUnderPointer {
-            let ring = NSBezierPath(roundedRect: place.insetBy(dx: -3, dy: -3), xRadius: 9, yRadius: 9)
+            let ring = NSBezierPath(rect: place.insetBy(dx: -2.75, dy: -2.75))
             ring.lineWidth = isChosen ? 2.5 : 2
             (isChosen ? theme.accent : theme.line).setStroke()
             ring.stroke()

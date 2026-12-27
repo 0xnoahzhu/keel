@@ -129,13 +129,18 @@ final class MakeCardSheet: KeelFlippedView, KeelThemeable {
 
     // MARK: - Copy and Save
 
+    /// The one function that produces the PNG bytes for Copy and Save.
+    func pictureBytes() async throws -> Data {
+        try await body.page.picture()
+    }
+
     private func work(_ task: @escaping @MainActor (Data) async -> String, failing: String) {
         guard !body.isWorking else { return }
         body.isWorking = true
         body.say("")
-        Task { @MainActor [store, body] in
+        Task { @MainActor [self, store, body] in
             do {
-                let picture = try await body.page.picture()
+                let picture = try await self.pictureBytes()
                 body.say(store.localizer.string(await task(picture)))
             } catch {
                 store.log.failed("make the picture of a card", error)
@@ -163,7 +168,7 @@ final class MakeCardSheet: KeelFlippedView, KeelThemeable {
         body.say("")
         let name = Self.fileName(page) + ".png"
         let localizer = store.localizer, log = store.log
-        let drawing = Task { @MainActor [body] in try await body.page.picture() }
+        let drawing = Task { @MainActor [self] in try await self.pictureBytes() }
         Task { @MainActor [body] in
             defer { body.isWorking = false }
             guard let place = await Self.askForPlace(window, name) else {

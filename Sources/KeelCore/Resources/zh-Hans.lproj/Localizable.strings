@@ -4110,7 +4110,8 @@
 "cards.words.3.loss" = "浪很大，船没翻。";
 "cards.drawn.3.t0" = "航海日志";
 "cards.drawn.3.t1" = "满载而归";
-"cards.drawn.3.t2" = "平安靠岸";
+"cards.drawn.3.t2" = "风平浪静";
+"cards.drawn.3.t3" = "平安靠岸";
 "cards.words.4.gain" = "顺风，满帆！";
 "cards.words.4.loss" = "浪很大，船没翻。";
 "cards.words.5.gain" = "顺风，满帆！";
