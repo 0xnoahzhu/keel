@@ -417,7 +417,10 @@ struct UsingAlertPreviewA164Tests {
             // Feed a small live price tick on NVDA within the forming candle's price range
             let nvda = try #require(user.store.market.knownContract("NVDA"))
             let prevQuote = try #require(user.store.quote(for: nvda))
-            let nextLast = (prevQuote.last ?? 184.0) + 0.03
+            // A new high or low could change the scale of the prices, and then all of the chart is drawn again.
+            let candle = try #require(modelBefore.bars.last), last = prevQuote.last ?? 184.0
+            let nextLast = last + 0.03 <= candle.high ? last + 0.03 : last - 0.03
+            #expect(nextLast >= candle.low)
             let ticked = Quote(
                 symbol: prevQuote.symbol,
                 last: nextLast,

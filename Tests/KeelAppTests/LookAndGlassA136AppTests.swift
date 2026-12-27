@@ -107,9 +107,9 @@ struct LookAndGlassA136AppTests {
         }
     }
 
-    // MARK: - K4: SettingsPopoverWindow real glass (symbol search) & Settings pop-up menu in dark and light
+    // MARK: - K4: SettingsPopoverWindow real glass (symbol search) in dark and light, and the menu of a pop-up button
 
-    @Test("K4: Real SettingsPopoverWindow (symbol search) and Settings pop-up menu render clean unclipped glass in dark and light",
+    @Test("K4: Real SettingsPopoverWindow (symbol search) renders clean unclipped glass in dark and light, and a pop-up button opens the menu of macOS",
           arguments: [true, false])
     func settingsPopoverWindowAndMenuRealGlass(dark: Bool) async throws {
         let mode = dark ? "dark" : "light"
@@ -151,20 +151,15 @@ struct LookAndGlassA136AppTests {
             await user.press(.escape)
             #expect(await user.waits { swc.searchPopoverWindow == nil })
 
-            // 2. Open Settings pop-up menu ("Lock automatically") and photograph in dark & light.
+            // 2. The menu of a pop-up button in Settings is the one of macOS (A161), which draws its own glass: it opens at the button.
             await user.turns(to: hostWindow)
             let popupButton = try #require(user.sight.views(of: KeelPopUpButton.self, in: hostWindow.contentView).first as? KeelPopUpButton)
             try await user.click(.view(popupButton))
-            #expect(await user.nowSees(.kind(KeelMenuView.self)))
-            try GlassStage.withActiveStage {
-                let root = try #require(hostWindow.contentView)
-                root.wantsLayer = true
-                GlassStage.pass(0.2)
-                if let shot = GlassCamera.photo(root, scale: 2) {
-                    try saveIfDirExists(shot, name: "settings-menu-\(mode).png")
-                }
-            }
+            #expect(await user.waits { user.nativeMenu != nil })
+            #expect(user.nativeMenuPresentation?.anchorView === popupButton)
+            #expect(user.nativeMenu?.items.filter { $0.state == .on }.count == 1)
             await user.press(.escape)
+            #expect(user.nativeMenu == nil)
         }
     }
 
