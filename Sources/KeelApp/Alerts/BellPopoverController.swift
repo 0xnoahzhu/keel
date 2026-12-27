@@ -194,10 +194,12 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
         markAllButton = KeelButton(title: "", role: .standard, size: .small, theme: theme)
         markAllButton.titleSize = 12
         note = AlertsNoteStripView(insets: NSEdgeInsets(top: 2, left: 10, bottom: 6, right: 10), theme: theme)
-        list = NotificationListView(metrics: .popover, theme: theme)
+        list = NotificationListView(metrics: .popover, clock: coordinator.store.clock, theme: theme)
         listScroll = AlertsScrollColumn(documentView: list)
+        list.attachScrollView(listScroll)
         alertsTab = AlertsTabView(coordinator: coordinator, theme: theme)
         alertsScroll = AlertsScrollColumn(documentView: alertsTab)
+        alertsTab.attachScrollView(alertsScroll)
         super.init(theme: theme)
         keyboard = coordinator.menus.keyboard
         [tabs, settingsButton, seeAllButton, filterBar, markAllButton, note, listScroll, alertsScroll, alertsTab.note, alertsTab.quietBar].forEach(addSubview)
@@ -244,6 +246,10 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
             self?.menuTargetId = id
             self?.coordinator.openMenu(for: id, at: point, in: view)
         }
+        list.onMenuTargetGone = { [weak self] in
+            self?.menuTargetId = nil
+            self?.coordinator.store.presentContextMenu(nil)
+        }
     }
 
     private func run(_ action: @escaping @MainActor (AlertsCoordinator) async -> Void) {
@@ -253,8 +259,12 @@ final class BellPopoverBodyView: AlertsSurfaceView, KeelKeyboardFirst {
     }
 
     func scrollToTop() {
-        listScroll.documentView?.scroll(.zero)
-        alertsScroll.documentView?.scroll(.zero)
+        list.withProgrammaticScroll {
+            listScroll.documentView?.scroll(.zero)
+        }
+        alertsTab.withProgrammaticScroll {
+            alertsScroll.documentView?.scroll(.zero)
+        }
     }
 
     // MARK: Contents

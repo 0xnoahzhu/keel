@@ -26,6 +26,19 @@ public enum KeelPointer {
         clicked = nil
     }
 
+    private static var userScrollDepth = 0
+
+    /// True while the window is delivering a real user scroll-wheel or scroller event (`PLAN.md` A182).
+    public static var isDeliveringUserScroll: Bool { userScrollDepth > 0 }
+
+    /// Marks window scroll-wheel or scroller delivery as user-initiated so any `KeelPointerGuard` surface
+    /// can distinguish the person's own scrolling from a programmatic scroll or content shift (`PLAN.md` A182).
+    public static func withUserScroll(_ run: () -> Void) {
+        userScrollDepth += 1
+        defer { userScrollDepth = max(0, userScrollDepth - 1) }
+        run()
+    }
+
     /// True when `view` is visible and no sheet, popover, menu, or lock cover lies above it at `windowPoint`.
     public static func isExposedAt(_ windowPoint: NSPoint, in view: NSView) -> Bool {
         guard !view.isHiddenOrHasHiddenAncestor else { return false }

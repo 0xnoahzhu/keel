@@ -2192,6 +2192,13 @@ public final class KeelSwitch: NSView, KeelThemeable {
     }
 
     public var onToggle: ((Bool) -> Void)?
+    /// Optional pointer-guard gate from a containing `KeelPointerGuard` surface (`PLAN.md` A182).
+    public var pointerGate: KeelPointerControlGate?
+
+    /// Cancels any active pointer drag/press visually when the containing row moves or disappears (`PLAN.md` A182).
+    public func cancelActivePointerInteraction() {
+        _ = cancelDrag()
+    }
 
     private static let knobRestSize = CGSize(width: 21, height: 13)
     private static let knobInset = (KeelMetrics.switchSize.height - knobRestSize.height) * 0.5
@@ -2419,6 +2426,7 @@ public final class KeelSwitch: NSView, KeelThemeable {
 
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        if let pointerGate, !pointerGate.beginPress(event.locationInWindow) { return }
         let pt = convert(event.locationInWindow, from: nil)
         dragState = DragState(startX: pt.x, startPlace: isOn ? 1 : 0, moved: false)
         KeelPointer.cancelDrag = { [weak self] in self?.cancelDrag() ?? false }
@@ -2430,9 +2438,13 @@ public final class KeelSwitch: NSView, KeelThemeable {
         let pt = convert(event.locationInWindow, from: nil)
         let dx = pt.x - drag.startX
         if !drag.moved, abs(dx) >= 3 { drag.moved = true }
-        guard drag.moved else { return }
-        dragState = drag
-        knobPlace = min(1, max(0, drag.startPlace + dx / max(1, Self.knobTravel)))
+        if drag.moved {
+            dragState = drag
+            knobPlace = min(1, max(0, drag.startPlace + dx / max(1, Self.knobTravel)))
+            pointerGate?.dragPress((knobPlace >= 0.5) != isOn)
+        } else {
+            pointerGate?.dragPress(bounds.insetBy(dx: -8, dy: -8).contains(pt))
+        }
     }
 
     override public func mouseUp(with event: NSEvent) {
@@ -2453,12 +2465,21 @@ public final class KeelSwitch: NSView, KeelThemeable {
         } else {
             nextOn = isOn
         }
+        let exposed = KeelPointer.isExposedAt(event.locationInWindow, in: self)
+        let wantsToggle = nextOn != isOn
+        let mayToggle: Bool
+        if let pointerGate {
+            mayToggle = pointerGate.endPress(event.locationInWindow, wantsToggle, exposed)
+        } else {
+            mayToggle = wantsToggle && exposed
+        }
+        let finalOn = mayToggle ? nextOn : isOn
         let shouldShrink = wasHeldWithLens && window?.isVisible == true && !theme.reduceMotion && !OffscreenRenderer.isRenderingOffscreen && !theme.isGlassPlain
         if shouldShrink {
-            shrinkKnobLens(fromPlace: releasePlace, to: nextOn ? 1 : 0)
+            shrinkKnobLens(fromPlace: releasePlace, to: finalOn ? 1 : 0)
         }
         isPressed = false
-        if nextOn != isOn {
+        if mayToggle {
             isOn = nextOn
             onToggle?(isOn)
         } else {

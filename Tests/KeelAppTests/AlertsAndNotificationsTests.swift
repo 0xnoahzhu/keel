@@ -584,24 +584,26 @@ struct AlertsAndNotificationsTests {
             app.openBell(.alerts)
             #expect(await app.wait { app.keyboard.owner === app.popover })
 
-            // The row stands for the next alert as soon as its own is deleted: its trash must not keep the keyboard.
+            // Deleting an alert removes its row view instead of reusing it by index (`A182`); its trash must not keep the keyboard.
             let row = try #require(app.popover.alertsTab.alertRows.first)
             let next = try #require(app.popover.alertsTab.alertRows.dropFirst().first?.row?.id)
             app.keyboard.give(to: row.deleteButton)
             row.deleteButton.onAction?()
             #expect(app.keyboard.owner === app.popover)
-            #expect(await app.wait { row.row?.id == next })
+            #expect(await app.wait { app.popover.alertsTab.alertRows.first?.row?.id == next })
+            let nextRow = try #require(app.popover.alertsTab.alertRows.first)
+            #expect(nextRow !== row)
 
             app.model.beginMovingLevel(of: next)
             app.show()
-            #expect(app.keyboard.owner?.isDescendant(of: row.levelField) == true)
+            #expect(app.keyboard.owner?.isDescendant(of: nextRow.levelField) == true)
             try await app.press(.escape)
             #expect(app.keyboard.owner === app.popover)
 
             #expect(await app.wait { app.store.undoSnapshot.canUndo })
             #expect(await app.store.performUndo())
             #expect(app.keyboard.owner === app.popover)
-            #expect(await app.wait { row.row?.id != next })
+            #expect(await app.wait { app.popover.alertsTab.alertRows.first?.row?.id != next })
 
             app.store.closePopover()
             app.show()

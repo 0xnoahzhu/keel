@@ -365,6 +365,7 @@ public final class TradeDetailViewController: NSViewController {
             bookAndTapeView.bookPane.localizer = loc
             bookAndTapeView.tapePane.localizer = loc
             bookAndTapeView.isSideBySide = viewModel.isSideBySideLayout
+            bookAndTapeView.bookPane.symbol = viewModel.underlyingSymbol
             bookAndTapeView.bookPane.viewModel = viewModel.book
             bookAndTapeView.tapePane.viewModel = viewModel.tape
         case .news:

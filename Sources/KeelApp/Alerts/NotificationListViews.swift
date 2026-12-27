@@ -18,15 +18,28 @@ final class AlertsLinkView: AlertsSurfaceView {
     }
 
     var onPress: (() -> Void)?
+    /// Optional pointer-guard gate from a containing `KeelPointerGuard` surface (`PLAN.md` A182).
+    var pointerGate: KeelPointerControlGate?
     private let size: CGFloat
     private var font: NSFont { KeelTypography.systemFont(ofSize: size, weight: .regular, tabularDigits: true) }
-    private var isHovered = false { didSet { needsDisplay = true } }
+    private var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
+    private var isPressed = false { didSet { if isPressed != oldValue { needsDisplay = true } } }
+    private var isTrackingPress = false
 
     init(size: CGFloat, theme: KeelTheme) {
         self.size = size
         super.init(theme: theme)
         setAccessibilityElement(true)
         setAccessibilityRole(.link)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            self?.cancelActivePointerInteraction(clearHover: clearHover)
+        }
+    }
+
+    func cancelActivePointerInteraction(clearHover: Bool = false) {
+        isTrackingPress = false
+        isPressed = false
+        if clearHover { isHovered = false }
     }
 
     override var intrinsicContentSize: NSSize {
@@ -52,9 +65,50 @@ final class AlertsLinkView: AlertsSurfaceView {
         addCursorRect(bounds, cursor: .pointingHand)
     }
 
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
-    override func mouseDown(with event: NSEvent) { onPress?() }
+    override func mouseEntered(with event: NSEvent) {
+        if let pointerGate, !pointerGate.allowsHover(event.locationInWindow) { return }
+        isHovered = true
+        if isTrackingPress { isPressed = true }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        if isTrackingPress { isPressed = false }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard !event.modifierFlags.contains(.control), !isHiddenOrHasHiddenAncestor else { return }
+        if let pointerGate, !pointerGate.beginPress(event.locationInWindow) { return }
+        isTrackingPress = true
+        isHovered = true
+        isPressed = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        pointerGate?.dragPress(inside)
+        isHovered = inside
+        isPressed = inside
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        isTrackingPress = false
+        isPressed = false
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        let exposed = KeelPointer.isExposedAt(event.locationInWindow, in: self)
+        let mayAct: Bool
+        if let pointerGate {
+            mayAct = pointerGate.endPress(event.locationInWindow, inside, exposed)
+        } else {
+            mayAct = inside && exposed
+        }
+        isHovered = inside && (pointerGate?.allowsHover(event.locationInWindow) ?? true)
+        if mayAct {
+            onPress?()
+        }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         KeelTypography.drawSingleLine(
@@ -184,10 +238,15 @@ final class NotificationRowView: AlertsSurfaceView {
     var onOpenMenu: ((CGPoint) -> Void)?
     var onReplay: (() -> Void)?
     var onDismiss: (() -> Void)?
+    var onBeginBodyPress: ((NSEvent) -> Bool)?
+    var onDragBodyPress: ((NSEvent) -> Void)?
+    var onEndBodyPress: ((NSEvent) -> Void)?
 
     let timeLink: AlertsLinkView
     let dismissButton: KeelIconButton
-    private var isHovered = false { didSet { if isHovered != oldValue { updateTrailing() } } }
+    var isHovered = false { didSet { if isHovered != oldValue { updateTrailing() } } }
+    var isBodyPressed = false { didSet { if isBodyPressed != oldValue { needsDisplay = true } } }
+    private var isTrackingBodyPress = false
 
     init(row: NotificationRow, isOnGlass: Bool, theme: KeelTheme) {
         self.row = row
@@ -226,29 +285,41 @@ final class NotificationRowView: AlertsSurfaceView {
         needsDisplay = true
     }
 
-    // MARK: Mouse
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self
-        ))
+    func cancelChildPointerInteractions(clearHover: Bool = false) {
+        isTrackingBodyPress = false
+        isBodyPressed = false
+        if clearHover { isHovered = false }
+        timeLink.cancelActivePointerInteraction(clearHover: clearHover)
+        dismissButton.cancelActivePointerInteraction(clearHover: clearHover)
     }
 
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
+    // MARK: Mouse
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) {
             rightMouseDown(with: event)
-        } else if event.clickCount == 2 {
+            return
+        }
+        if let onBeginBodyPress {
+            isTrackingBodyPress = onBeginBodyPress(event)
+            return
+        }
+        if event.clickCount == 2 {
             onOpen?()
         } else if event.clickCount == 1 {
             onPick?()
         }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingBodyPress else { return }
+        onDragBodyPress?(event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isTrackingBodyPress else { return }
+        isTrackingBodyPress = false
+        onEndBodyPress?(event)
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -387,16 +458,52 @@ final class NotificationListView: AlertsSurfaceView {
     var onReplay: ((String) -> Void)?
     var onDismiss: ((String) -> Void)?
     var onShowAll: (() -> Void)?
+    var onMenuTargetGone: (() -> Void)?
+
+    private enum RowControl: Equatable {
+        case body
+        case timeLink
+        case dismiss
+    }
+
+    private struct RowPlace: Equatable {
+        let topInWindow: CGFloat
+        let height: CGFloat
+    }
+
+    private enum ListAction: Equatable {
+        case pick(String)
+        case open(String)
+        case replay(String)
+        case dismiss(String)
+    }
+
+    private typealias PointerGuard = KeelPointerGuard<String, RowControl, RowPlace, ListAction>
 
     private let metrics: Metrics
+    private let pointerGuard: PointerGuard
+    private var scrollTracker: KeelPointerScrollTracker?
+    private var trackingAreaRef: NSTrackingArea?
+    private var hoveredRowId: String?
+    private var lastRowIds: [String] = []
+    private var lastSpotRowIds: [String] = []
+    private var lastRowFrames: [String: CGRect] = [:]
+    private var pendingStructureReconcile = false
+    private var lastMenuTargetId: String?
+    private var lastWords = NotificationRowView.Words()
+    private var lastEmptyText = ""
+    private var lastShowAllTitle: String?
+    private var hasShownOnce = false
+
     private(set) var groups: [NotificationRowGroup] = []
     private var titles: [AlertsTextView] = []
     private var rows: [String: NotificationRowView] = [:]
     let emptyLabel: AlertsTextView
     let showAllButton: KeelButton
 
-    init(metrics: Metrics, theme: KeelTheme) {
+    init(metrics: Metrics, clock: any KeelClock = SystemClock(), theme: KeelTheme) {
         self.metrics = metrics
+        self.pointerGuard = PointerGuard(clock: clock)
         emptyLabel = AlertsTextView(
             size: metrics.isOnGlass ? 12 : 13,
             lineHeight: 16,
@@ -412,6 +519,324 @@ final class NotificationListView: AlertsSurfaceView {
         showAllButton.onAction = { [weak self] in self?.onShowAll?() }
         setAccessibilityElement(true)
         setAccessibilityRole(.list)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            self?.cancelPointerState(clearHover: clearHover)
+        }
+    }
+
+    func attachScrollView(_ scrollView: NSScrollView) {
+        scrollTracker = KeelPointerScrollTracker(
+            scrollView: scrollView,
+            onScroll: { [weak self] isUserMechanism in
+                self?.handleScroll(isUserMechanism: isUserMechanism)
+            },
+            onLiveScrollEnded: { [weak self] in
+                self?.handleLiveScrollEnded()
+            }
+        )
+    }
+
+    func withProgrammaticScroll(_ run: () -> Void) {
+        if let scrollTracker {
+            scrollTracker.withProgrammaticScroll(run)
+        } else {
+            run()
+        }
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        pointerGuard.noteSurfaceRevealed()
+        pendingStructureReconcile = true
+        needsLayout = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    private func cancelPointerState(clearHover: Bool) {
+        pointerGuard.noteSurfaceLostPointer()
+        for view in rows.values {
+            view.cancelChildPointerInteractions(clearHover: clearHover)
+        }
+        if clearHover {
+            setHoveredRow(nil)
+        }
+    }
+
+    private func setHoveredRow(_ id: String?) {
+        guard hoveredRowId != id else { return }
+        if let prev = hoveredRowId { rows[prev]?.isHovered = false }
+        hoveredRowId = id
+        if let id { rows[id]?.isHovered = true }
+    }
+
+    private func rowPlace(for view: NotificationRowView) -> RowPlace {
+        let winRect = window != nil ? view.convert(view.bounds, to: nil) : view.frame
+        let topY = (winRect.maxY * 2).rounded() / 2
+        let h = (winRect.height * 2).rounded() / 2
+        return RowPlace(topInWindow: topY, height: h)
+    }
+
+    private func spot(atWindowPoint winPt: CGPoint) -> PointerGuard.Spot {
+        guard !isHiddenOrHasHiddenAncestor, bounds.width > 0, bounds.height > 0 else {
+            return PointerGuard.Spot(windowPoint: winPt, isInside: false)
+        }
+        let localPt = convert(winPt, from: nil)
+        let visible = visibleRect.intersection(bounds)
+        guard visible.contains(localPt), KeelPointer.isExposedAt(winPt, in: self) else {
+            return PointerGuard.Spot(windowPoint: winPt, isInside: false)
+        }
+        for id in lastRowIds {
+            guard let view = rows[id], view.frame.contains(localPt) else { continue }
+            let rowPt = view.convert(winPt, from: nil)
+            let control: RowControl
+            if !view.dismissButton.isHidden && view.dismissButton.frame.contains(rowPt) {
+                control = .dismiss
+            } else if !view.timeLink.isHidden && view.timeLink.frame.contains(rowPt) {
+                control = .timeLink
+            } else {
+                control = .body
+            }
+            return PointerGuard.Spot(
+                windowPoint: winPt,
+                isInside: true,
+                thing: id,
+                control: control,
+                place: rowPlace(for: view)
+            )
+        }
+        return PointerGuard.Spot(windowPoint: winPt, isInside: true, thing: nil, control: nil, place: nil)
+    }
+
+    private func currentSpot(fallbackToWindowPointer: Bool) -> PointerGuard.Spot? {
+        guard let winPt = pointerGuard.effectivePointerWindowPoint(
+            in: self,
+            usingWindowLocationFallback: fallbackToWindowPointer
+        ) else {
+            return nil
+        }
+        return spot(atWindowPoint: winPt)
+    }
+
+    private func validateActivePress() {
+        guard pointerGuard.hasActivePress else { return }
+        let invalidated = pointerGuard.validatePress { press in
+            guard !isHiddenOrHasHiddenAncestor, let view = rows[press.thing] else { return false }
+            guard rowPlace(for: view) == press.initialPlace else { return false }
+            let rowPt = view.convert(press.pressPointInWindow, from: nil)
+            switch press.control {
+            case .body:
+                return view.bounds.contains(rowPt)
+            case .timeLink:
+                return !view.timeLink.isHidden && view.timeLink.frame.contains(rowPt)
+            case .dismiss:
+                return !view.dismissButton.isHidden && view.dismissButton.frame.contains(rowPt)
+            }
+        }
+        if invalidated, let press = pointerGuard.activePress {
+            rows[press.thing]?.cancelChildPointerInteractions(clearHover: false)
+        }
+    }
+
+    private func reconcileAfterStructureChange(fromLayout: Bool) {
+        if pointerGuard.hasActivePress {
+            validateActivePress()
+        }
+        let outcome = pointerGuard.reconcileAfterContentChange(
+            armWhenSpotWasNil: true,
+            fromLayout: fromLayout,
+            isLayoutPending: isHiddenOrHasHiddenAncestor || bounds.width <= 0 || (!fromLayout && needsLayout)
+        ) { [weak self] fallback in
+            self?.currentSpot(fallbackToWindowPointer: fallback)
+        }
+        if outcome == .armedGuard || outcome == .clearHover {
+            setHoveredRow(nil)
+            for view in rows.values {
+                view.cancelChildPointerInteractions(clearHover: true)
+            }
+        }
+        if pointerGuard.lastSpot != nil {
+            lastSpotRowIds = lastRowIds
+        }
+    }
+
+    private func handleScroll(isUserMechanism: Bool) {
+        let isUser = isUserMechanism && (lastSpotRowIds == lastRowIds)
+        let outcome = pointerGuard.noteScroll(isUserInitiated: isUser) { [weak self] fallback in
+            self?.currentSpot(fallbackToWindowPointer: fallback)
+        }
+        if isUser {
+            lastSpotRowIds = lastRowIds
+            if let spot = pointerGuard.lastSpot, spot.isInside {
+                setHoveredRow(spot.thing)
+            } else {
+                setHoveredRow(nil)
+            }
+        } else if outcome == .armedGuard || outcome == .clearHover {
+            setHoveredRow(nil)
+            for view in rows.values {
+                view.cancelChildPointerInteractions(clearHover: true)
+            }
+        }
+    }
+
+    private func handleLiveScrollEnded() {
+        let sameStructure = (lastSpotRowIds == lastRowIds)
+        if sameStructure {
+            handleScroll(isUserMechanism: true)
+        } else {
+            reconcileAfterStructureChange(fromLayout: false)
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let nextSpot = spot(atWindowPoint: event.locationInWindow)
+        lastSpotRowIds = lastRowIds
+        guard pointerGuard.notePointerMoved(to: nextSpot) else { return }
+        setHoveredRow(nextSpot.isInside ? nextSpot.thing : nil)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if pointerGuard.hasActivePress {
+            _ = pointerGuard.dragPress(isOverPressedControl: false)
+            setHoveredRow(nil)
+            return
+        }
+        pointerGuard.notePointerExited()
+        setHoveredRow(nil)
+    }
+
+    private func makeControlGate(for id: String, control: RowControl, action: ListAction) -> KeelPointerControlGate {
+        KeelPointerControlGate(
+            allowsHover: { [weak self] _ in
+                guard let self else { return true }
+                return !self.pointerGuard.isHoverSuppressed
+            },
+            beginPress: { [weak self] winPt in
+                guard let self else { return false }
+                let current = self.spot(atWindowPoint: winPt)
+                let prep = self.pointerGuard.prepareForPress(at: current)
+                if prep == .armedGuard {
+                    self.setHoveredRow(nil)
+                }
+                self.lastSpotRowIds = self.lastRowIds
+                guard current.thing == id, current.control == control else {
+                    self.pointerGuard.swallowPress()
+                    return false
+                }
+                return self.pointerGuard.beginPress(at: current, action: action)
+            },
+            dragPress: { [weak self] isInside in
+                _ = self?.pointerGuard.dragPress(isOverPressedControl: isInside)
+            },
+            endPress: { [weak self] winPt, isInside, isExposed in
+                guard let self else { return false }
+                self.validateActivePress()
+                let releaseSpot = self.spot(atWindowPoint: winPt)
+                let resolved = self.pointerGuard.endPress(at: releaseSpot, isExposed: isExposed) { press in
+                    isInside
+                        && press.thing == id
+                        && press.control == control
+                        && releaseSpot.isInside
+                        && releaseSpot.thing == id
+                        && releaseSpot.control == control
+                }
+                if releaseSpot.isInside, isExposed {
+                    self.setHoveredRow(self.pointerGuard.isHoverSuppressed ? nil : releaseSpot.thing)
+                    _ = self.pointerGuard.notePointerMoved(to: releaseSpot)
+                    self.lastSpotRowIds = self.lastRowIds
+                } else {
+                    self.setHoveredRow(nil)
+                    self.pointerGuard.notePointerExited()
+                }
+                return resolved == action
+            }
+        )
+    }
+
+    private func beginBodyPress(for id: String, event: NSEvent) -> Bool {
+        let winPt = event.locationInWindow
+        let current = spot(atWindowPoint: winPt)
+        let prep = pointerGuard.prepareForPress(at: current)
+        if prep == .armedGuard {
+            setHoveredRow(nil)
+        }
+        lastSpotRowIds = lastRowIds
+        guard !pointerGuard.isGuarded(at: current), current.isInside, current.thing == id, current.control == .body else {
+            pointerGuard.swallowPress()
+            return false
+        }
+        let clicks = pointerGuard.effectiveClickCount(event.clickCount, on: id)
+        let action: ListAction = (clicks >= 2 && onOpen != nil) ? .open(id) : .pick(id)
+        let ok = pointerGuard.beginPress(at: current, action: action, resetsClickChain: false)
+        if ok { rows[id]?.isBodyPressed = true }
+        return ok
+    }
+
+    private func dragBodyPress(for id: String, event: NSEvent) {
+        guard let view = rows[id] else { return }
+        validateActivePress()
+        guard let press = pointerGuard.activePress, !press.isInvalidated else {
+            view.isBodyPressed = false
+            return
+        }
+        let rowPt = view.convert(event.locationInWindow, from: nil)
+        let inside = view.bounds.contains(rowPt) && visibleRect.intersection(bounds).contains(convert(event.locationInWindow, from: nil))
+        if pointerGuard.dragPress(isOverPressedControl: inside) {
+            view.isBodyPressed = inside
+        }
+    }
+
+    private func endBodyPress(for id: String, event: NSEvent) {
+        rows[id]?.isBodyPressed = false
+        if pointerGuard.isSwallowingPress {
+            _ = pointerGuard.endPress(isExposed: false) { _ in false }
+            return
+        }
+        validateActivePress()
+        let winPt = event.locationInWindow
+        let isExposed = KeelPointer.isExposedAt(winPt, in: self)
+        let releaseSpot = spot(atWindowPoint: winPt)
+        let resolved = pointerGuard.endPress(at: releaseSpot, isExposed: isExposed) { press in
+            press.thing == id
+                && press.control == .body
+                && releaseSpot.isInside
+                && releaseSpot.thing == id
+                && releaseSpot.control == .body
+        }
+        if releaseSpot.isInside, isExposed {
+            setHoveredRow(pointerGuard.isHoverSuppressed ? nil : releaseSpot.thing)
+            _ = pointerGuard.notePointerMoved(to: releaseSpot)
+            lastSpotRowIds = lastRowIds
+        } else {
+            setHoveredRow(nil)
+            pointerGuard.notePointerExited()
+        }
+        guard let resolved else {
+            pointerGuard.resetClickChain()
+            return
+        }
+        switch resolved {
+        case .pick(let targetId):
+            onPick?(targetId)
+        case .open(let targetId):
+            onOpen?(targetId)
+        case .replay(let targetId):
+            onReplay?(targetId)
+        case .dismiss(let targetId):
+            onDismiss?(targetId)
+        }
     }
 
     func show(
@@ -421,9 +846,30 @@ final class NotificationListView: AlertsSurfaceView {
         emptyText: String,
         showAllTitle: String? = nil
     ) {
+        if hasShownOnce,
+           next == groups,
+           words == lastWords,
+           menuTargetId == lastMenuTargetId,
+           emptyText == lastEmptyText,
+           showAllTitle == lastShowAllTitle {
+            return
+        }
+        hasShownOnce = true
+        lastWords = words
+        lastEmptyText = emptyText
+        lastShowAllTitle = showAllTitle
+
+        let nextIds = next.flatMap { $0.rows.map(\.id) }
+        let idsChanged = nextIds != lastRowIds
+        if let prevMenu = lastMenuTargetId, menuTargetId != nil, !nextIds.contains(prevMenu) {
+            onMenuTargetGone?()
+        }
+        lastMenuTargetId = menuTargetId
+
         groups = next
-        let ids = Set(next.flatMap { $0.rows.map(\.id) })
+        let ids = Set(nextIds)
         for (id, view) in rows where !ids.contains(id) {
+            view.cancelChildPointerInteractions(clearHover: true)
             view.removeFromSuperview()
             rows[id] = nil
         }
@@ -452,7 +898,15 @@ final class NotificationListView: AlertsSurfaceView {
         emptyLabel.text = next.isEmpty ? emptyText : ""
         showAllButton.title = showAllTitle ?? ""
         showAllButton.isHidden = !next.isEmpty || showAllTitle == nil
-        layoutIfChanged([next, emptyText, showAllTitle])
+        lastRowIds = nextIds
+        let changedLayout = layoutIfChanged([next, emptyText, showAllTitle])
+        if idsChanged {
+            pendingStructureReconcile = true
+            if pointerGuard.hasActivePress { validateActivePress() }
+            if !changedLayout {
+                reconcileAfterStructureChange(fromLayout: false)
+            }
+        }
     }
 
     func rowView(_ id: String) -> NotificationRowView? { rows[id] }
@@ -469,6 +923,11 @@ final class NotificationListView: AlertsSurfaceView {
             guard let self, let view else { return }
             self.onOpenMenu?(id, point, view)
         }
+        view.onBeginBodyPress = { [weak self] event in self?.beginBodyPress(for: id, event: event) ?? false }
+        view.onDragBodyPress = { [weak self] event in self?.dragBodyPress(for: id, event: event) }
+        view.onEndBodyPress = { [weak self] event in self?.endBodyPress(for: id, event: event) }
+        view.timeLink.pointerGate = makeControlGate(for: id, control: .timeLink, action: .replay(id))
+        view.dismissButton.pointerGate = makeControlGate(for: id, control: .dismiss, action: .dismiss(id))
         rows[id] = view
         addSubview(view)
         return view
@@ -482,8 +941,21 @@ final class NotificationListView: AlertsSurfaceView {
 
     override func layout() {
         super.layout()
+        var nextFrames: [String: CGRect] = [:]
+        nextFrames.reserveCapacity(rows.count)
         _ = arrange(width: bounds.width) { view, frame in
             view.frame = frame
+            if let rowView = view as? NotificationRowView {
+                nextFrames[rowView.row.id] = frame
+            }
+        }
+        let framesChanged = nextFrames != lastRowFrames
+        lastRowFrames = nextFrames
+        if pendingStructureReconcile || (framesChanged && (pointerGuard.isTrackingPointer || pointerGuard.hasActivePress)) {
+            pendingStructureReconcile = false
+            reconcileAfterStructureChange(fromLayout: true)
+        } else if pointerGuard.needsPostChangeCheck {
+            reconcileAfterStructureChange(fromLayout: true)
         }
     }
 
@@ -521,7 +993,9 @@ final class NotificationListView: AlertsSurfaceView {
     /// Keeps the selected row in sight while the arrow keys walk the list.
     func revealSelection() {
         guard let id = groups.flatMap(\.rows).first(where: \.isSelected)?.id, let view = rows[id] else { return }
-        view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -4))
+        withProgrammaticScroll {
+            view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -4))
+        }
     }
 }
 

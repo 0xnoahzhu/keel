@@ -326,7 +326,19 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
     public static let sideInset: CGFloat = 10
 
     /// Identifies the shown symbol and expiry so the sticky figure high-water mark resets when switching chains (`A159` R2).
-    public var chainIdentity: String = ""
+    public var chainIdentity: String = "" {
+        didSet {
+            documentView.chainIdentity = chainIdentity
+        }
+    }
+
+    /// Clock backing `KeelPointerGuard` (no timer is ever started; `PLAN.md` A182).
+    public var clock: any KeelClock {
+        get { documentView.clock }
+        set { documentView.clock = newValue }
+    }
+
+    internal var isPointerGuardedForTests: Bool { documentView.isPointerGuarded }
 
     /// Short localized words (`Buy` / `Sell`) used on the spot row when `"Buy 100 sh"` / `"Sell 100 sh"` do not fit (`A159` R2).
     public var shortBuyTitle: String = Localizer.english.string("trade.buy") {
@@ -361,21 +373,75 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
 
     public var columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) {
         didSet {
+            let columnsChanged = columnHeads.calls != oldValue.calls || columnHeads.puts != oldValue.puts
+            guard columnsChanged || columnHeads.strike != oldValue.strike else { return }
             headerView.columnHeads = columnHeads
             documentView.columnHeads = columnHeads
+            if columnsChanged {
+                documentView.reconcilePointerAfterContentChange(
+                    containerFrameChanged: isInWindowResize,
+                    armWhenSpotWasNil: !isInWindowResize
+                )
+            }
             needsLayout = true
             needsDisplay = true
         }
     }
 
+    private var lastRowsChainIdentity: String = ""
+    private var lastLaidOutColumnsWidth: CGFloat = -1
+    private var lastLaidOutFrame: CGRect = .zero
+    private var lastLaidOutScrollWindowFrame: CGRect?
+    private var windowResizeDepth = 0
+    private var isInWindowResize: Bool { windowResizeDepth > 0 }
+
+    /// Runs `work` marking any geometry or width-responsive column update as caused by a window resize
+    /// (clears hover without arming the 0.6 s guard, matching `A166`/`A172`).
+    func withWindowResize(_ isResize: Bool, _ work: () -> Void) {
+        if isResize { windowResizeDepth += 1 }
+        defer { if isResize { windowResizeDepth = max(0, windowResizeDepth - 1) } }
+        work()
+    }
+
     public var rows: OptionChainRows {
         didSet {
+            let structureChanged = rows.strikes != oldValue.strikes
+                || rows.spotIndex != oldValue.spotIndex
+                || rows.count != oldValue.count
+                || chainIdentity != lastRowsChainIdentity
+            lastRowsChainIdentity = chainIdentity
             // Strikes that this expiry does not have go while the others are being read (`A113`): what is looked at stays where it is.
             let anchor = rows.strikes == oldValue.strikes && rows.spotIndex == oldValue.spotIndex ? nil : anchor(in: oldValue)
+            let oldFigures = figureTexts
             updateFigureTexts()
+            let geometryChanged: Bool
+            if figureTexts != oldFigures, scrollView.contentSize.width > 0 {
+                let width = scrollView.contentSize.width
+                let beforeGeom = OptionChainColumnGeometry.resolveLayout(heads: columnHeads, tableWidth: width, figures: oldFigures).geometry
+                let afterGeom = OptionChainColumnGeometry.resolveLayout(heads: columnHeads, tableWidth: width, figures: figureTexts).geometry
+                geometryChanged = (beforeGeom != afterGeom)
+            } else {
+                geometryChanged = false
+            }
+
             documentView.rows = rows
-            updateDocumentFrame()
-            if let anchor { hold(anchor) }
+            if structureChanged || geometryChanged {
+                let apply: () -> Void = {
+                    self.updateDocumentFrame()
+                    if let anchor { self.hold(anchor) }
+                }
+                if let scrollTracker {
+                    scrollTracker.withProgrammaticScroll(notifyAfter: false, apply)
+                } else {
+                    apply()
+                }
+                documentView.reconcilePointerAfterContentChange(
+                    containerFrameChanged: isInWindowResize && !structureChanged,
+                    armWhenSpotWasNil: structureChanged
+                )
+            } else {
+                updateDocumentFrame()
+            }
             needsDisplay = true
         }
     }
@@ -485,6 +551,7 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
     private let headerView: OptionChainHeaderRowView
     private let scrollView = KeelScrollView()
     private let documentView: OptionChainRowsDocumentView
+    private var scrollTracker: KeelPointerScrollTracker?
     private var lastAutoScrolledKey: String = ""
     /// What the page was opened at: 2 the price, 1 the last close, 0 the middle of the strikes; and where that was.
     private var openedAt: (rank: Int, y: CGFloat) = (0, 0)
@@ -492,13 +559,14 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
     public init(
         columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) = ([], Localizer.english.string("options.column.strike"), []),
         rows: OptionChainRows = OptionChainRows(),
+        clock: any KeelClock = SystemClock(),
         theme: KeelTheme = .default
     ) {
         self.columnHeads = columnHeads
         self.rows = rows
         self.theme = theme
         self.headerView = OptionChainHeaderRowView(columnHeads: columnHeads, theme: theme)
-        self.documentView = OptionChainRowsDocumentView(columnHeads: columnHeads, rows: rows, theme: theme)
+        self.documentView = OptionChainRowsDocumentView(columnHeads: columnHeads, rows: rows, clock: clock, theme: theme)
         super.init(frame: .zero)
 
         scrollView.drawsBackground = false
@@ -507,6 +575,15 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
         scrollView.documentView = documentView
+        scrollTracker = KeelPointerScrollTracker(
+            scrollView: scrollView,
+            onScroll: { [weak self] isUserMechanism in
+                self?.documentView.handleScroll(isUserMechanism: isUserMechanism)
+            },
+            onLiveScrollEnded: { [weak self] in
+                self?.documentView.handleLiveScrollEnded()
+            }
+        )
 
         addSubview(headerView)
         addSubview(scrollView)
@@ -611,28 +688,41 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
     }
 
     private func scrollToMiddle(rowAt targetIdx: Int) {
-        isJumping = true
-        defer { isJumping = false }
-        let viewportH = scrollView.contentView.bounds.height
-        let totalH = documentView.frame.height
-        guard totalH > viewportH else {
-            scrollView.contentView.scroll(to: .zero)
-            scrollView.reflectScrolledClipView(scrollView.contentView)
-            return
+        let perform: () -> Void = {
+            self.isJumping = true
+            defer { self.isJumping = false }
+            let viewportH = self.scrollView.contentView.bounds.height
+            let totalH = self.documentView.frame.height
+            guard totalH > viewportH else {
+                self.scrollView.contentView.scroll(to: .zero)
+                self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
+                return
+            }
+            let targetY = min(
+                max(0, CGFloat(targetIdx) * Self.rowHeight + Self.rowHeight * 0.5 - viewportH * 0.5),
+                max(0, totalH - viewportH)
+            )
+            self.scrollView.contentView.scroll(to: CGPoint(x: 0, y: targetY))
+            self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
         }
-        let targetY = min(
-            max(0, CGFloat(targetIdx) * Self.rowHeight + Self.rowHeight * 0.5 - viewportH * 0.5),
-            max(0, totalH - viewportH)
-        )
-        scrollView.contentView.scroll(to: CGPoint(x: 0, y: targetY))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        if let scrollTracker {
+            scrollTracker.withProgrammaticScroll(perform)
+        } else {
+            perform()
+        }
     }
 
     /// Ensures the row for `strike` is scrolled into the visible clip view after `↑`/`↓` cursor movement.
     public func scrollStrikeIntoView(_ strike: Double) {
         guard let idx = rows.index(ofStrike: strike) else { return }
         let rowRect = documentView.rowFrame(at: idx)
-        documentView.scrollToVisible(rowRect)
+        if let scrollTracker {
+            scrollTracker.withProgrammaticScroll {
+                self.documentView.scrollToVisible(rowRect)
+            }
+        } else {
+            documentView.scrollToVisible(rowRect)
+        }
     }
 
     // MARK: - Deterministic Cell & Spot Geometry Accessors (in `OptionChainTableView` Coordinates)
@@ -665,10 +755,50 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
         return convert(docRect, from: documentView)
     }
 
+    override public func setFrameOrigin(_ newOrigin: NSPoint) {
+        let changed = abs(newOrigin.x - frame.origin.x) > 0.5 || abs(newOrigin.y - frame.origin.y) > 0.5
+        super.setFrameOrigin(newOrigin)
+        if changed, !needsLayout {
+            reconcileScrollWindowFrameChange()
+        }
+    }
+
+    private func reconcileScrollWindowFrameChange() {
+        let nextWidth = scrollView.contentSize.width
+        let widthChanged = lastLaidOutColumnsWidth > 0 && abs(nextWidth - lastLaidOutColumnsWidth) > 0.5
+        lastLaidOutColumnsWidth = nextWidth
+        let nextWindowFrame: CGRect? = window != nil ? convert(scrollView.frame, to: nil) : nil
+        let frameChanged: Bool
+        if let prev = lastLaidOutScrollWindowFrame, let next = nextWindowFrame {
+            frameChanged = abs(prev.minX - next.minX) > 0.5
+                || abs(prev.minY - next.minY) > 0.5
+                || abs(prev.width - next.width) > 0.5
+                || abs(prev.height - next.height) > 0.5
+        } else {
+            frameChanged = false
+        }
+        if nextWindowFrame != nil {
+            lastLaidOutScrollWindowFrame = nextWindowFrame
+        }
+        if widthChanged || frameChanged {
+            documentView.reconcilePointerAfterContentChange(
+                containerFrameChanged: isInWindowResize,
+                armWhenSpotWasNil: false
+            )
+        }
+    }
+
     override public func layout() {
         super.layout()
         let rect = bounds
         guard rect.width > 0, rect.height > 0 else { return }
+
+        let nextFrame = frame
+        let frameGeometryChanged = abs(nextFrame.minX - lastLaidOutFrame.minX) > 0.5
+            || abs(nextFrame.minY - lastLaidOutFrame.minY) > 0.5
+            || abs(nextFrame.width - lastLaidOutFrame.width) > 0.5
+            || abs(nextFrame.height - lastLaidOutFrame.height) > 0.5
+        lastLaidOutFrame = nextFrame
 
         headerView.frame = CGRect(x: 0, y: 0, width: rect.width, height: Self.headerHeight)
         scrollView.frame = CGRect(
@@ -678,6 +808,10 @@ public final class OptionChainTableView: KeelGroundView, KeelThemeable {
             height: max(0, rect.height - Self.headerHeight)
         )
         updateDocumentFrame()
+        let nextWidth = scrollView.contentSize.width
+        if frameGeometryChanged || lastLaidOutScrollWindowFrame == nil || abs(nextWidth - lastLaidOutColumnsWidth) > 0.5 {
+            reconcileScrollWindowFrameChange()
+        }
     }
 
     private func updateDocumentFrame() {
@@ -835,10 +969,44 @@ private final class OptionChainHeaderRowView: KeelFlippedView, KeelThemeable {
 @MainActor
 final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAccessibilityHitContainer {
     enum HoverTarget: Equatable {
-        case optionCell(rowIndex: Int, right: OptionRight, colIndex: Int)
+        case optionCell(strike: Double, right: OptionRight, column: OptionChainColumn)
         case spotBuy
         case spotSell
     }
+
+    private enum ChainThing: Equatable {
+        case strike(chainIdentity: String, strike: Double)
+        case spot(chainIdentity: String)
+    }
+
+    private enum ChainControl: Equatable {
+        case optionCell(right: OptionRight, column: OptionChainColumn, side: OrderSide)
+        case spotBuy
+        case spotSell
+    }
+
+    private struct CellPlace: Equatable {
+        let x: CGFloat
+        let y: CGFloat
+        let width: CGFloat
+        let height: CGFloat
+    }
+
+    private enum ChainAction: Equatable {
+        case optionLeg(chainIdentity: String, strike: Double, right: OptionRight, side: OrderSide)
+        case stockLeg(chainIdentity: String, side: OrderSide)
+    }
+
+    private struct StructureSnapshot: Equatable {
+        let chainIdentity: String
+        let strikes: [Double]
+        let spotIndex: Int?
+        let callColumns: [OptionChainColumn]
+        let putColumns: [OptionChainColumn]
+        let width: CGFloat
+    }
+
+    private typealias PointerGuard = KeelPointerGuard<ChainThing, ChainControl, CellPlace, ChainAction>
 
     private struct SpotButtonsState: Equatable {
         let isVisible: Bool
@@ -852,6 +1020,15 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         let isSellPressed: Bool
         let theme: KeelTheme
     }
+
+    var chainIdentity: String = ""
+
+    var clock: any KeelClock {
+        get { pointerGuard.clock }
+        set { pointerGuard.clock = newValue }
+    }
+
+    var isPointerGuarded: Bool { pointerGuard.isGuarded }
 
     var columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]) {
         didSet {
@@ -947,9 +1124,10 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
 
     let spotBuyBody: KeelGlassBody
     let spotSellBody: KeelGlassBody
+    private let pointerGuard: PointerGuard
     private var spotState: SpotButtonsState?
     private var hoverTarget: HoverTarget?
-    private var pressedSpotTarget: HoverTarget?
+    private var lastSpotStructure: StructureSnapshot?
     private var trackingAreaRef: NSTrackingArea?
     /// Where the pointer stands in the table that is seen, whatever is scrolled below it.
     var pointer: CGPoint?
@@ -964,11 +1142,13 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
     init(
         columnHeads: (calls: [OptionColumnHead], strike: String, puts: [OptionColumnHead]),
         rows: OptionChainRows,
+        clock: any KeelClock = SystemClock(),
         theme: KeelTheme
     ) {
         self.columnHeads = columnHeads
         self.rows = rows
         self.theme = theme
+        self.pointerGuard = PointerGuard(clock: clock)
         self.spotBuyBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         self.spotSellBody = KeelGlassBody(cornerRadius: nil, isInteractive: true, theme: theme)
         super.init(frame: .zero)
@@ -979,14 +1159,153 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         addSubview(spotBuyBody)
         addSubview(spotSellBody)
         KeelPressEnd.watch(self) { [weak self] clearHover in
-            guard let self else { return }
-            let changed = self.pressedSpotTarget != nil || (clearHover && (self.hoverTarget == .spotBuy || self.hoverTarget == .spotSell))
-            self.pressedSpotTarget = nil
-            if clearHover, self.hoverTarget == .spotBuy || self.hoverTarget == .spotSell {
-                self.hoverTarget = nil
-                self.toolTip = nil
+            self?.cancelPointerState(clearHover: clearHover)
+        }
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        pointerGuard.noteSurfaceRevealed()
+    }
+
+    private func cancelPointerState(clearHover: Bool) {
+        let had = pointerGuard.hasActivePress || pointerGuard.isSwallowingPress || (clearHover && hoverTarget != nil)
+        pointerGuard.noteSurfaceLostPointer()
+        if clearHover {
+            hoverTarget = nil
+            toolTip = nil
+            pointer = nil
+        }
+        if had {
+            syncSpotButtons()
+            needsDisplay = true
+        }
+    }
+
+    private func currentStructureSnapshot() -> StructureSnapshot {
+        StructureSnapshot(
+            chainIdentity: chainIdentity,
+            strikes: rows.strikes,
+            spotIndex: rows.spotIndex,
+            callColumns: columnHeads.calls.map(\.id),
+            putColumns: columnHeads.puts.map(\.id),
+            width: (bounds.width * 2).rounded() / 2
+        )
+    }
+
+    private func cellPlace(for docRect: CGRect) -> CellPlace {
+        let winRect = window != nil ? convert(docRect, to: nil) : docRect
+        return CellPlace(
+            x: (winRect.minX * 2).rounded() / 2,
+            y: (winRect.maxY * 2).rounded() / 2,
+            width: (winRect.width * 2).rounded() / 2,
+            height: (winRect.height * 2).rounded() / 2
+        )
+    }
+
+    private func spot(atWindowPoint winPt: CGPoint) -> (spot: PointerGuard.Spot, hit: HitResult) {
+        guard !isHiddenOrHasHiddenAncestor, bounds.width > 0, bounds.height > 0 else {
+            return (PointerGuard.Spot(windowPoint: winPt, isInside: false), .empty)
+        }
+        let localPt = convert(winPt, from: nil)
+        let visible = visibleRect.intersection(bounds)
+        guard visible.contains(localPt), KeelPointer.isExposedAt(winPt, in: self) else {
+            return (PointerGuard.Spot(windowPoint: winPt, isInside: false), .empty)
+        }
+        let hit = hitTestPoint(localPt)
+        let sp = PointerGuard.Spot(
+            windowPoint: winPt,
+            isInside: true,
+            thing: hit.thing,
+            control: hit.control,
+            place: hit.cellRect.map(cellPlace(for:))
+        )
+        return (sp, hit)
+    }
+
+    private func currentSpot(fallbackToWindowPointer: Bool) -> PointerGuard.Spot? {
+        guard let winPt = pointerGuard.effectivePointerWindowPoint(
+            in: self,
+            usingWindowLocationFallback: fallbackToWindowPointer
+        ) else {
+            return nil
+        }
+        return spot(atWindowPoint: winPt).spot
+    }
+
+    private func validateActivePress() {
+        guard pointerGuard.hasActivePress else { return }
+        let invalidated = pointerGuard.validatePress { press in
+            guard !isHiddenOrHasHiddenAncestor else { return false }
+            let now = spot(atWindowPoint: press.pressPointInWindow).spot
+            return now.isInside
+                && now.thing == press.thing
+                && now.control == press.control
+                && now.place == press.initialPlace
+        }
+        if invalidated {
+            syncSpotButtons()
+            needsDisplay = true
+        }
+    }
+
+    func reconcilePointerAfterContentChange(containerFrameChanged: Bool = false, armWhenSpotWasNil: Bool) {
+        if pointerGuard.hasActivePress {
+            validateActivePress()
+        }
+        let outcome = pointerGuard.reconcileAfterContentChange(
+            containerFrameChanged: containerFrameChanged,
+            armWhenSpotWasNil: armWhenSpotWasNil,
+            fromLayout: false,
+            isLayoutPending: isHiddenOrHasHiddenAncestor || bounds.width <= 0
+        ) { [weak self] fallback in
+            self?.currentSpot(fallbackToWindowPointer: fallback)
+        }
+        if outcome == .armedGuard || outcome == .clearHover {
+            if hoverTarget != nil || toolTip != nil {
+                hoverTarget = nil
+                toolTip = nil
+                syncSpotButtons()
+                needsDisplay = true
             }
-            if changed { self.syncSpotButtons() }
+        }
+        if pointerGuard.lastSpot != nil {
+            lastSpotStructure = currentStructureSnapshot()
+        }
+    }
+
+    func handleScroll(isUserMechanism: Bool) {
+        let isUser = isUserMechanism && (lastSpotStructure == currentStructureSnapshot())
+        let outcome = pointerGuard.noteScroll(isUserInitiated: isUser) { [weak self] fallback in
+            self?.currentSpot(fallbackToWindowPointer: fallback)
+        }
+        if isUser {
+            lastSpotStructure = currentStructureSnapshot()
+            if let winPt = pointerGuard.lastPointerWindowPoint {
+                let (sp, hit) = spot(atWindowPoint: winPt)
+                let nextHover = sp.isInside ? hit.hover : nil
+                toolTip = sp.isInside ? hit.tip : nil
+                if nextHover != hoverTarget {
+                    hoverTarget = nextHover
+                    syncSpotButtons()
+                    needsDisplay = true
+                }
+            }
+        } else if outcome == .armedGuard || outcome == .clearHover {
+            if hoverTarget != nil || toolTip != nil {
+                hoverTarget = nil
+                toolTip = nil
+                syncSpotButtons()
+                needsDisplay = true
+            }
+        }
+    }
+
+    func handleLiveScrollEnded() {
+        if lastSpotStructure == currentStructureSnapshot() {
+            handleScroll(isUserMechanism: true)
+        } else {
+            reconcilePointerAfterContentChange(armWhenSpotWasNil: true)
         }
     }
 
@@ -1185,15 +1504,24 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         return nil
     }
 
-    private func hitTestPoint(_ pt: CGPoint) -> (
-        hover: HoverTarget?,
-        tip: String?,
-        rightClickContract: (Double, OptionRight)?,
-        clickAction: (() -> Void)?
-    ) {
-        guard pt.y >= 2 else { return (nil, nil, nil, nil) }
+    private struct HitResult {
+        let hover: HoverTarget?
+        let thing: ChainThing?
+        let control: ChainControl?
+        let cellRect: CGRect?
+        let tip: String?
+        let rightClickContract: (Double, OptionRight)?
+        let action: ChainAction?
+
+        static let empty = HitResult(
+            hover: nil, thing: nil, control: nil, cellRect: nil, tip: nil, rightClickContract: nil, action: nil
+        )
+    }
+
+    private func hitTestPoint(_ pt: CGPoint) -> HitResult {
+        guard pt.y >= 2 else { return .empty }
         let rowIdx = Int(floor((pt.y - 2) / OptionChainTableView.rowHeight))
-        guard rows.indices.contains(rowIdx) else { return (nil, nil, nil, nil) }
+        guard rows.indices.contains(rowIdx) else { return .empty }
 
         let geom = resolvedLayout(forTableWidth: bounds.width).geometry
         let rowR = rowFrame(at: rowIdx)
@@ -1201,59 +1529,106 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         switch rows[rowIdx] {
         case .spot(let spot):
             let layout = spotLayout(in: rowR, strikeRect: geom.strikeRect, spot: spot)
+            let thing = ChainThing.spot(chainIdentity: chainIdentity)
             if layout.buyButton.contains(pt) {
-                return (.spotBuy, addBuySharesHelpText, nil, { [weak self] in self?.onAddStockLeg?(.buy) })
+                return HitResult(
+                    hover: .spotBuy,
+                    thing: thing,
+                    control: .spotBuy,
+                    cellRect: layout.buyButton,
+                    tip: addBuySharesHelpText,
+                    rightClickContract: nil,
+                    action: .stockLeg(chainIdentity: chainIdentity, side: .buy)
+                )
             }
             if layout.sellButton.contains(pt) {
-                return (.spotSell, addSellSharesHelpText, nil, { [weak self] in self?.onAddStockLeg?(.sell) })
+                return HitResult(
+                    hover: .spotSell,
+                    thing: thing,
+                    control: .spotSell,
+                    cellRect: layout.sellButton,
+                    tip: addSellSharesHelpText,
+                    rightClickContract: nil,
+                    action: .stockLeg(chainIdentity: chainIdentity, side: .sell)
+                )
             }
             if layout.pillRect.contains(pt) {
-                return (nil, [spotHelpText, spot.standingHelp].compactMap(\.self).joined(separator: "\n"), nil, nil)
+                return HitResult(
+                    hover: nil,
+                    thing: thing,
+                    control: nil,
+                    cellRect: layout.pillRect,
+                    tip: [spotHelpText, spot.standingHelp].compactMap(\.self).joined(separator: "\n"),
+                    rightClickContract: nil,
+                    action: nil
+                )
             }
-            return (nil, nil, nil, nil)
+            return HitResult(hover: nil, thing: thing, control: nil, cellRect: rowR, tip: nil, rightClickContract: nil, action: nil)
 
         case .strike(let strikeRow):
+            let thing = ChainThing.strike(chainIdentity: chainIdentity, strike: strikeRow.id)
             if geom.strikeRect.minX <= pt.x && pt.x <= geom.strikeRect.maxX {
                 let tagTips = strikeRow.tags.map(\.help).filter { !$0.isEmpty }
                 let combinedTip = ([strikeRow.help].compactMap(\.self) + tagTips).joined(separator: " \u{00B7} ")
-                return (nil, combinedTip.isEmpty ? nil : combinedTip, nil, nil)
+                let strikeR = CGRect(x: geom.strikeRect.minX, y: rowR.minY, width: geom.strikeRect.width, height: rowR.height)
+                return HitResult(
+                    hover: nil,
+                    thing: thing,
+                    control: nil,
+                    cellRect: strikeR,
+                    tip: combinedTip.isEmpty ? nil : combinedTip,
+                    rightClickContract: nil,
+                    action: nil
+                )
             }
-            for (cIdx, colR) in geom.callRects.enumerated() where cIdx < strikeRow.calls.count {
+            for (cIdx, colR) in geom.callRects.enumerated() where cIdx < strikeRow.calls.count && cIdx < columnHeads.calls.count {
                 if pt.x >= colR.minX && pt.x <= colR.maxX {
                     let cell = strikeRow.calls[cIdx]
+                    let colId = columnHeads.calls[cIdx].id
+                    let cellR = CGRect(x: colR.minX, y: rowR.minY, width: colR.width, height: rowR.height)
                     let hv: HoverTarget? = cell.legSide != nil
-                        ? .optionCell(rowIndex: rowIdx, right: .call, colIndex: cIdx)
+                        ? .optionCell(strike: strikeRow.id, right: .call, column: colId)
                         : nil
-                    let action: (() -> Void)? = cell.legSide.map { side in
-                        { [weak self] in self?.onClickOptionCell?(strikeRow.id, .call, side) }
-                    }
-                    return (hv, cell.help, (strikeRow.id, .call), action)
+                    let ctrl: ChainControl? = cell.legSide.map { .optionCell(right: .call, column: colId, side: $0) }
+                    let act: ChainAction? = cell.legSide.map { .optionLeg(chainIdentity: chainIdentity, strike: strikeRow.id, right: .call, side: $0) }
+                    return HitResult(
+                        hover: hv, thing: thing, control: ctrl, cellRect: cellR,
+                        tip: cell.help, rightClickContract: (strikeRow.id, .call), action: act
+                    )
                 }
             }
-            for (cIdx, colR) in geom.putRects.enumerated() where cIdx < strikeRow.puts.count {
+            for (cIdx, colR) in geom.putRects.enumerated() where cIdx < strikeRow.puts.count && cIdx < columnHeads.puts.count {
                 if pt.x >= colR.minX && pt.x <= colR.maxX {
                     let cell = strikeRow.puts[cIdx]
+                    let colId = columnHeads.puts[cIdx].id
+                    let cellR = CGRect(x: colR.minX, y: rowR.minY, width: colR.width, height: rowR.height)
                     let hv: HoverTarget? = cell.legSide != nil
-                        ? .optionCell(rowIndex: rowIdx, right: .put, colIndex: cIdx)
+                        ? .optionCell(strike: strikeRow.id, right: .put, column: colId)
                         : nil
-                    let action: (() -> Void)? = cell.legSide.map { side in
-                        { [weak self] in self?.onClickOptionCell?(strikeRow.id, .put, side) }
-                    }
-                    return (hv, cell.help, (strikeRow.id, .put), action)
+                    let ctrl: ChainControl? = cell.legSide.map { .optionCell(right: .put, column: colId, side: $0) }
+                    let act: ChainAction? = cell.legSide.map { .optionLeg(chainIdentity: chainIdentity, strike: strikeRow.id, right: .put, side: $0) }
+                    return HitResult(
+                        hover: hv, thing: thing, control: ctrl, cellRect: cellR,
+                        tip: cell.help, rightClickContract: (strikeRow.id, .put), action: act
+                    )
                 }
             }
-            return (nil, nil, nil, nil)
+            return HitResult(hover: nil, thing: thing, control: nil, cellRect: rowR, tip: nil, rightClickContract: nil, action: nil)
         }
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
+        let winPt = event.locationInWindow
+        let pt = convert(winPt, from: nil)
         pointer = CGPoint(x: pt.x, y: pt.y - (enclosingScrollView?.contentView.bounds.minY ?? 0))
-        let hit = hitTestPoint(pt)
-        toolTip = hit.tip
-        if hit.hover != hoverTarget {
+        let (nextSpot, hit) = spot(atWindowPoint: winPt)
+        lastSpotStructure = currentStructureSnapshot()
+        guard pointerGuard.notePointerMoved(to: nextSpot) else { return }
+        toolTip = nextSpot.isInside ? hit.tip : nil
+        let nextHover = nextSpot.isInside ? hit.hover : nil
+        if nextHover != hoverTarget {
             let oldSpot = hoverTarget == .spotBuy || hoverTarget == .spotSell
-            hoverTarget = hit.hover
+            hoverTarget = nextHover
             let newSpot = hoverTarget == .spotBuy || hoverTarget == .spotSell
             if oldSpot || newSpot { syncSpotButtons() }
             if !oldSpot || !newSpot { needsDisplay = true }
@@ -1261,6 +1636,18 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
     }
 
     override func mouseExited(with event: NSEvent) {
+        if pointerGuard.hasActivePress {
+            let changed = pointerGuard.dragPress(isOverPressedControl: false)
+            let hadHover = hoverTarget != nil
+            hoverTarget = nil
+            toolTip = nil
+            if changed || hadHover {
+                syncSpotButtons()
+                needsDisplay = true
+            }
+            return
+        }
+        pointerGuard.notePointerExited()
         toolTip = nil
         pointer = nil
         if hoverTarget != nil {
@@ -1274,47 +1661,97 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
     override func mouseDown(with event: NSEvent) {
         takeKeyboard()
         onFocusChanged?(true)
-        let pt = convert(event.locationInWindow, from: nil)
-        let hit = hitTestPoint(pt)
+        let winPt = event.locationInWindow
+        let pt = convert(winPt, from: nil)
+        pointer = CGPoint(x: pt.x, y: pt.y - (enclosingScrollView?.contentView.bounds.minY ?? 0))
+        let (currentSpot, hit) = spot(atWindowPoint: winPt)
         if event.modifierFlags.contains(.control) {
-            if let (strike, right) = hit.rightClickContract {
+            if currentSpot.isInside, let (strike, right) = hit.rightClickContract {
                 onRightClickOptionCell?(strike, right, pt)
             }
             return
         }
-        if hit.hover == .spotBuy || hit.hover == .spotSell {
-            pressedSpotTarget = hit.hover
-            hoverTarget = hit.hover
+        let prep = pointerGuard.prepareForPress(at: currentSpot)
+        if prep == .armedGuard {
+            hoverTarget = nil
+            toolTip = nil
             syncSpotButtons()
+            needsDisplay = true
+        }
+        lastSpotStructure = currentStructureSnapshot()
+        guard let action = hit.action, currentSpot.control != nil else {
+            pointerGuard.cancelPress()
             return
         }
-        hit.clickAction?()
+        if pointerGuard.isGuarded(at: currentSpot) {
+            pointerGuard.swallowPress()
+            return
+        }
+        if pointerGuard.beginPress(at: currentSpot, action: action) {
+            hoverTarget = hit.hover
+            syncSpotButtons()
+            needsDisplay = true
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let pressed = pressedSpotTarget else { return }
-        let pt = convert(event.locationInWindow, from: nil)
-        let hit = hitTestPoint(pt)
-        let nextHover: HoverTarget? = (hit.hover == pressed) ? pressed : nil
-        if nextHover != hoverTarget {
+        if pointerGuard.isSwallowingPress { return }
+        guard pointerGuard.hasActivePress else { return }
+        validateActivePress()
+        guard let press = pointerGuard.activePress, !press.isInvalidated else { return }
+        let winPt = event.locationInWindow
+        let (nowSpot, hit) = spot(atWindowPoint: winPt)
+        let isStillOver = nowSpot.isInside
+            && nowSpot.thing == press.thing
+            && nowSpot.control == press.control
+        let pressChanged = pointerGuard.dragPress(isOverPressedControl: isStillOver)
+        let nextHover: HoverTarget? = isStillOver ? hit.hover : nil
+        if pressChanged || nextHover != hoverTarget {
             hoverTarget = nextHover
             syncSpotButtons()
+            needsDisplay = true
         }
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let pressed = pressedSpotTarget else { return }
-        pressedSpotTarget = nil
-        let pt = convert(event.locationInWindow, from: nil)
-        let hit = hitTestPoint(pt)
-        hoverTarget = hit.hover
+        if pointerGuard.isSwallowingPress {
+            _ = pointerGuard.endPress(isExposed: false) { _ in false }
+            return
+        }
+        guard pointerGuard.hasActivePress else { return }
+        validateActivePress()
+        let winPt = event.locationInWindow
+        let isExposed = KeelPointer.isExposedAt(winPt, in: self)
+        let (releaseSpot, hit) = spot(atWindowPoint: winPt)
+        let resolved = pointerGuard.endPress(at: releaseSpot, isExposed: isExposed) { press in
+            releaseSpot.isInside
+                && releaseSpot.thing == press.thing
+                && releaseSpot.control == press.control
+        }
+        if releaseSpot.isInside, isExposed {
+            hoverTarget = pointerGuard.isHoverSuppressed ? nil : hit.hover
+            toolTip = hoverTarget == nil ? nil : hit.tip
+            _ = pointerGuard.notePointerMoved(to: releaseSpot)
+            lastSpotStructure = currentStructureSnapshot()
+        } else {
+            hoverTarget = nil
+            toolTip = nil
+            pointerGuard.notePointerExited()
+        }
         syncSpotButtons()
-        if hit.hover == pressed, !isHiddenOrHasHiddenAncestor {
-            hit.clickAction?()
+        needsDisplay = true
+
+        guard let resolved else { return }
+        switch resolved {
+        case .optionLeg(_, let strike, let right, let side):
+            onClickOptionCell?(strike, right, side)
+        case .stockLeg(_, let side):
+            onAddStockLeg?(side)
         }
     }
 
     private func syncSpotButtons() {
+        let pressedControl = pointerGuard.visuallyPressedControl?.control
         let next: SpotButtonsState
         if bounds.width > 0, let idx = rows.spotIndex, rows.indices.contains(idx), case .spot(let spot) = rows[idx] {
             let geom = resolvedLayout(forTableWidth: bounds.width).geometry
@@ -1327,8 +1764,8 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
                 sellTitle: layout.sellTitle,
                 isBuyHovered: hoverTarget == .spotBuy,
                 isSellHovered: hoverTarget == .spotSell,
-                isBuyPressed: pressedSpotTarget == .spotBuy && hoverTarget == .spotBuy,
-                isSellPressed: pressedSpotTarget == .spotSell && hoverTarget == .spotSell,
+                isBuyPressed: pressedControl == .spotBuy,
+                isSellPressed: pressedControl == .spotSell,
                 theme: theme
             )
         } else {
@@ -1480,13 +1917,24 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
                 }
 
                 // 1. Call cells
-                for (cIdx, cell) in strikeRow.calls.enumerated() where cIdx < geom.callRects.count {
+                let pressedVis = pointerGuard.visuallyPressedControl
+                for (cIdx, cell) in strikeRow.calls.enumerated() where cIdx < geom.callRects.count && cIdx < columnHeads.calls.count {
                     let colR = geom.callRects[cIdx]
+                    let colId = columnHeads.calls[cIdx].id
                     let cellR = CGRect(x: colR.minX, y: rowR.minY, width: colR.width, height: rowR.height)
+                    let isPressedCell: Bool
+                    if let pv = pressedVis,
+                       pv.thing == .strike(chainIdentity: chainIdentity, strike: strikeRow.id),
+                       case .optionCell(.call, colId, _) = pv.control {
+                        isPressedCell = true
+                    } else {
+                        isPressedCell = false
+                    }
                     drawOptionCell(
                         cell,
                         in: cellR,
-                        isHovered: hoverTarget == .optionCell(rowIndex: rowIdx, right: .call, colIndex: cIdx),
+                        isHovered: hoverTarget == .optionCell(strike: strikeRow.id, right: .call, column: colId),
+                        isPressed: isPressedCell,
                         cellFont: cellFont,
                         badgeFont: badgeFont,
                         leftPad: resolved.cellLeftPad,
@@ -1513,13 +1961,23 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
                 drawStrikeContent(strikeRow, in: strikeR, strikeFont: strikeFont)
 
                 // 3. Put cells
-                for (cIdx, cell) in strikeRow.puts.enumerated() where cIdx < geom.putRects.count {
+                for (cIdx, cell) in strikeRow.puts.enumerated() where cIdx < geom.putRects.count && cIdx < columnHeads.puts.count {
                     let colR = geom.putRects[cIdx]
+                    let colId = columnHeads.puts[cIdx].id
                     let cellR = CGRect(x: colR.minX, y: rowR.minY, width: colR.width, height: rowR.height)
+                    let isPressedCell: Bool
+                    if let pv = pressedVis,
+                       pv.thing == .strike(chainIdentity: chainIdentity, strike: strikeRow.id),
+                       case .optionCell(.put, colId, _) = pv.control {
+                        isPressedCell = true
+                    } else {
+                        isPressedCell = false
+                    }
                     drawOptionCell(
                         cell,
                         in: cellR,
-                        isHovered: hoverTarget == .optionCell(rowIndex: rowIdx, right: .put, colIndex: cIdx),
+                        isHovered: hoverTarget == .optionCell(strike: strikeRow.id, right: .put, column: colId),
+                        isPressed: isPressedCell,
                         cellFont: cellFont,
                         badgeFont: badgeFont,
                         leftPad: resolved.cellLeftPad,
@@ -1547,6 +2005,7 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
         _ cell: OptionCell,
         in cellR: CGRect,
         isHovered: Bool,
+        isPressed: Bool = false,
         cellFont: NSFont,
         badgeFont: NSFont,
         leftPad: CGFloat,
@@ -1557,8 +2016,8 @@ final class OptionChainRowsDocumentView: KeelFlippedView, KeelThemeable, KeelAcc
             cellR.fill()
         }
 
-        if isHovered && cell.legSide != nil {
-            KeelDrawing.fillRoundedRect(cellR, radius: 5, color: theme.hoverOverlay)
+        if (isHovered || isPressed) && cell.legSide != nil {
+            KeelDrawing.fillRoundedRect(cellR, radius: 5, color: isPressed ? theme.selectedRowOverlay : theme.hoverOverlay)
             KeelDrawing.strokeRoundedRect(cellR, radius: 5, lineWidth: 1.0, color: theme.tint)
         }
 

@@ -125,9 +125,10 @@ final class NotificationsPageView: AlertsSurfaceView {
         markAllIconButton.symbolPointSize = 11.5
         markAllIconButton.isHidden = true
         replayBox = NotificationQuoteView(style: .guidance, theme: theme)
-        list = NotificationListView(metrics: .page, theme: theme)
+        list = NotificationListView(metrics: .page, clock: coordinator.store.clock, theme: theme)
         listScroll = AlertsScrollColumn(documentView: list)
-        reader = NotificationReaderView(theme: theme)
+        list.attachScrollView(listScroll)
+        reader = NotificationReaderView(clock: coordinator.store.clock, theme: theme)
         readerScroll = AlertsScrollColumn(documentView: reader)
         super.init(theme: theme)
         keyboard = coordinator.menus.keyboard
@@ -173,12 +174,16 @@ final class NotificationsPageView: AlertsSurfaceView {
             self?.menuTargetId = id
             self?.coordinator.openMenu(for: id, at: point, in: view)
         }
+        list.onMenuTargetGone = { [weak self] in
+            self?.menuTargetId = nil
+            self?.coordinator.store.presentContextMenu(nil)
+        }
         list.onShowAll = { [weak self] in
             self?.model.chooseCategory(.all)
             self?.reclaimKeys()
         }
-        reader.onCommand = { [weak self] command in
-            guard let self, let id = self.reader.reader?.id else { return }
+        reader.onCommand = { [weak self] command, id in
+            guard let self else { return }
             self.run { await $0.perform(command, on: id) }
             self.reclaimKeys()
         }

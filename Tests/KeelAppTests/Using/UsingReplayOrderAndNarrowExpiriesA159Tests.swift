@@ -722,6 +722,8 @@ struct UsingReplayOrderAndNarrowExpiriesA159Tests {
                 let sidebarW = KeelMetrics.sidebarDefaultWidth // 296
 
                 for scenario in scenarios {
+                    // Move pointer off the table before replacing the synthetic chain for the next scenario (`A182`).
+                    try await user.hover(over: .at(4, 4))
                     let snapshot = makeSyntheticChain(
                         symbol: "NVDA",
                         expiryId: expId,

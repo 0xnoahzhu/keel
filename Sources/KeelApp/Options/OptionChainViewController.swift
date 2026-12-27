@@ -66,6 +66,7 @@ public final class OptionChainViewController: NSViewController {
 
     private var laidOutChainWidth: CGFloat = 0
     private var laidOutExpiryChipWidths: (full: Double, compact: Double) = (0, 0)
+    private var lastLaidOutWindowSize: CGSize?
     /// The contract that the chain and the preview panel both stand on.
     private var sharedContractId: String?
     private var comboPreviewTask: Task<Void, Never>?
@@ -74,7 +75,7 @@ public final class OptionChainViewController: NSViewController {
     /// A template was chosen and nothing was asked for it yet: its legs still wait for a price.
     private var isPreviewDueAtOnce = false
     private static let secondsClicksRest: TimeInterval = 0.3
-    private var activeContractMenuState: (strike: Double, right: OptionRight, items: [OptionContractMenuItem])?
+    private var activeContractMenuState: (chainIdentity: String, strike: Double, right: OptionRight, items: [OptionContractMenuItem])?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -118,6 +119,7 @@ public final class OptionChainViewController: NSViewController {
         self.chainTableView = OptionChainTableView(
             columnHeads: initialVM.columnHeads(width: 835),
             rows: initialVM.rows(width: 835),
+            clock: store.clock,
             theme: theme
         )
         self.columnChooserPopover = OptionColumnChooserPopover(
@@ -550,7 +552,8 @@ public final class OptionChainViewController: NSViewController {
         let items = viewModel.menu(strike: strike, right: right)
         guard !items.isEmpty else { return false }
 
-        activeContractMenuState = (strike: strike, right: right, items: items)
+        let currentIdentity = "\(viewModel.environment.underlying.symbol):\(viewModel.expiryId ?? "")"
+        activeContractMenuState = (chainIdentity: currentIdentity, strike: strike, right: right, items: items)
         let host = resolveOverlayHostView()
         let resolvedPoint: CGPoint
         if let explicitRootPoint {
@@ -598,11 +601,15 @@ public final class OptionChainViewController: NSViewController {
     /// Executes an item from the most recently presented contract context menu (`"buy"`, `"sell"`, `"addLong"`, `"addShort"`, `"remove"`, `"alert"`, `"exercise"`).
     @discardableResult
     public func invokeContractMenuItem(id: String) async -> Bool {
+        let currentIdentity = "\(viewModel.environment.underlying.symbol):\(viewModel.expiryId ?? "")"
         guard let state = activeContractMenuState,
+              state.chainIdentity == currentIdentity,
+              viewModel.contract(strike: state.strike, right: state.right) != nil,
               let item = state.items.first(where: { $0.id == id }),
               item.isEnabled else {
             return false
         }
+        activeContractMenuState = nil
         store.presentContextMenu(nil)
         if let action = viewModel.choose(item, strike: state.strike, right: state.right) {
             await performChainAction(action)
@@ -970,6 +977,19 @@ public final class OptionChainViewController: NSViewController {
         let sym = viewModel.environment.underlying.symbol
         let chainW = Double(currentChainColumnWidth)
         let phase = viewModel.phase
+        let currentIdentity = "\(sym):\(viewModel.expiryId ?? "")"
+        if let state = activeContractMenuState {
+            let stillValid = !store.isLocked
+                && phase == .chain
+                && state.chainIdentity == currentIdentity
+                && viewModel.contract(strike: state.strike, right: state.right) != nil
+            if !stillValid {
+                activeContractMenuState = nil
+                if store.overlays.contextMenu != nil {
+                    store.presentContextMenu(nil)
+                }
+            }
+        }
 
         headerView.isWaitingForStrikes = viewModel.isWaitingForStrikes
         headerView.figuresToCome = viewModel.figuresToCome
@@ -1105,6 +1125,17 @@ public final class OptionChainViewController: NSViewController {
         let bounds = surfaceView.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
 
+        let currentWindowSize = view.window?.frame.size
+        let isWindowResize: Bool
+        if let prev = lastLaidOutWindowSize, let next = currentWindowSize {
+            isWindowResize = abs(prev.width - next.width) > 0.5 || abs(prev.height - next.height) > 0.5
+        } else {
+            isWindowResize = false
+        }
+        if let currentWindowSize {
+            lastLaidOutWindowSize = currentWindowSize
+        }
+
         let split = isSplitVisible
         let sideW: CGFloat = split ? strategyPaneWidth(forTotalWidth: bounds.width) : 0
         let mainW = currentChainColumnWidth
@@ -1141,20 +1172,22 @@ public final class OptionChainViewController: NSViewController {
             y += OptionGroupBarView.barHeight
 
             let tableH = max(0, bounds.height - y)
-            placeRows {
-                chainTableView.frame = CGRect(x: mainX, y: y, width: mainW, height: tableH)
-                chainTableView.layoutSubtreeIfNeeded()
-                scrollChain()
-            }
+            chainTableView.withWindowResize(isWindowResize) {
+                placeRows {
+                    chainTableView.frame = CGRect(x: mainX, y: y, width: mainW, height: tableH)
+                    chainTableView.layoutSubtreeIfNeeded()
+                    scrollChain()
+                }
 
-            // Re-sync width-responsive columns and chips if `mainW` changed
-            let heads = viewModel.columnHeads(width: Double(mainW))
-            if heads.calls != chainTableView.columnHeads.calls || heads.puts != chainTableView.columnHeads.puts {
-                let chipW = currentExpiryChipWidths
-                expiryStripView.strip = viewModel.expiryStrip(width: Double(mainW), chipWidth: chipW.full, compactChipWidth: chipW.compact)
-                chainTableView.columnHeads = heads
-                chainTableView.rows = viewModel.rows(width: Double(mainW))
-                columnChooserPopover.droppedColumnsText = viewModel.droppedColumnsText(width: Double(mainW))
+                // Re-sync width-responsive columns and chips if `mainW` changed
+                let heads = viewModel.columnHeads(width: Double(mainW))
+                if heads.calls != chainTableView.columnHeads.calls || heads.puts != chainTableView.columnHeads.puts {
+                    let chipW = currentExpiryChipWidths
+                    expiryStripView.strip = viewModel.expiryStrip(width: Double(mainW), chipWidth: chipW.full, compactChipWidth: chipW.compact)
+                    chainTableView.columnHeads = heads
+                    chainTableView.rows = viewModel.rows(width: Double(mainW))
+                    columnChooserPopover.droppedColumnsText = viewModel.droppedColumnsText(width: Double(mainW))
+                }
             }
 
         case .index:

@@ -28,11 +28,67 @@ final class AlertsTabView: AlertsSurfaceView {
     private let footerLabel: AlertsTextView
     private(set) var alertRows: [AlertListRowView] = []
     private(set) var riskRows: [PositionRiskRowView] = []
+    private var alertRowsById: [String: AlertListRowView] = [:]
+    private var riskRowsById: [String: PositionRiskRowView] = [:]
     /// The row whose context menu is open.
     private var menuTargetId: String?
 
+    private enum RowThing: Equatable {
+        case alert(String)
+        case risk(String)
+    }
+
+    private enum RowControl: Equatable {
+        case body
+        case edit
+        case toggle
+        case delete
+        case afterSound(AlertPostFireAction)
+        case freeLine
+        case saveLevel
+        case cancelLevel
+    }
+
+    private struct RowPlace: Equatable {
+        let topInWindow: CGFloat
+        let height: CGFloat
+    }
+
+    private enum RowAction: Equatable {
+        case pickAlert(String)
+        case openAlert(String)
+        case alertCommand(String, AlertRowCommand)
+        case saveLevel(String)
+        case cancelLevel(String)
+        case pickRisk(String)
+        case openRisk(String)
+    }
+
+    private struct StructureSnapshot: Equatable {
+        struct AlertEntry: Equatable {
+            let id: String
+            let afterSound: [AlertRowCommand]
+            let hasFreeLine: Bool
+            let isMovingLevel: Bool
+        }
+        let alerts: [AlertEntry]
+        let risks: [String]
+    }
+
+    private typealias PointerGuard = KeelPointerGuard<RowThing, RowControl, RowPlace, RowAction>
+
+    private let pointerGuard: PointerGuard
+    private var scrollTracker: KeelPointerScrollTracker?
+    private var trackingAreaRef: NSTrackingArea?
+    private var hoveredThing: RowThing?
+    private var lastStructure = StructureSnapshot(alerts: [], risks: [])
+    private var lastSpotStructure = StructureSnapshot(alerts: [], risks: [])
+    private var lastRowFrames: [String: CGRect] = [:]
+    private var pendingStructureReconcile = false
+
     init(coordinator: AlertsCoordinator, theme: KeelTheme) {
         self.coordinator = coordinator
+        self.pointerGuard = PointerGuard(clock: coordinator.store.clock)
         note = AlertsNoteStripView(insets: NSEdgeInsets(top: 2, left: 10, bottom: 6, right: 10), theme: theme)
         quietBar = AlertsQuietBarView(theme: theme)
         statusLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .mutedOnGlass, wraps: true, theme: theme)
@@ -65,6 +121,360 @@ final class AlertsTabView: AlertsSurfaceView {
         quietButton.onPress = { [weak self] _ in self?.openQuietMenu() }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            self?.cancelPointerState(clearHover: clearHover)
+        }
+    }
+
+    func attachScrollView(_ scrollView: NSScrollView) {
+        scrollTracker = KeelPointerScrollTracker(
+            scrollView: scrollView,
+            onScroll: { [weak self] isUserMechanism in
+                self?.handleScroll(isUserMechanism: isUserMechanism)
+            },
+            onLiveScrollEnded: { [weak self] in
+                self?.handleLiveScrollEnded()
+            }
+        )
+    }
+
+    func withProgrammaticScroll(_ run: () -> Void) {
+        if let scrollTracker {
+            scrollTracker.withProgrammaticScroll(run)
+        } else {
+            run()
+        }
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        pointerGuard.noteSurfaceRevealed()
+        pendingStructureReconcile = true
+        needsLayout = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    private func cancelPointerState(clearHover: Bool) {
+        pointerGuard.noteSurfaceLostPointer()
+        for row in alertRows { row.cancelChildPointerInteractions(clearHover: clearHover) }
+        for row in riskRows { row.cancelChildPointerInteractions(clearHover: clearHover) }
+        if clearHover { setHoveredThing(nil) }
+    }
+
+    private func setHoveredThing(_ next: RowThing?) {
+        guard hoveredThing != next else { return }
+        if let prev = hoveredThing {
+            switch prev {
+            case .alert(let id): alertRowsById[id]?.isHovered = false
+            case .risk(let id): riskRowsById[id]?.isHovered = false
+            }
+        }
+        hoveredThing = next
+        if let next {
+            switch next {
+            case .alert(let id): alertRowsById[id]?.isHovered = true
+            case .risk(let id): riskRowsById[id]?.isHovered = true
+            }
+        }
+    }
+
+    private func rowPlace(for view: NSView) -> RowPlace {
+        let winRect = window != nil ? view.convert(view.bounds, to: nil) : view.frame
+        return RowPlace(
+            topInWindow: (winRect.maxY * 2).rounded() / 2,
+            height: (winRect.height * 2).rounded() / 2
+        )
+    }
+
+    private func spot(atWindowPoint winPt: CGPoint) -> PointerGuard.Spot {
+        guard !isHiddenOrHasHiddenAncestor, bounds.width > 0, bounds.height > 0 else {
+            return PointerGuard.Spot(windowPoint: winPt, isInside: false)
+        }
+        let localPt = convert(winPt, from: nil)
+        let visible = visibleRect.intersection(bounds)
+        guard visible.contains(localPt), KeelPointer.isExposedAt(winPt, in: self) else {
+            return PointerGuard.Spot(windowPoint: winPt, isInside: false)
+        }
+        for rowView in alertRows where rowView.frame.contains(localPt) {
+            guard let id = rowView.row?.id else { continue }
+            let rowPt = rowView.convert(winPt, from: nil)
+            let control = alertControl(in: rowView, at: rowPt)
+            return PointerGuard.Spot(
+                windowPoint: winPt,
+                isInside: true,
+                thing: .alert(id),
+                control: control,
+                place: rowPlace(for: rowView)
+            )
+        }
+        for riskView in riskRows where riskView.frame.contains(localPt) {
+            guard let id = riskView.row?.id else { continue }
+            return PointerGuard.Spot(
+                windowPoint: winPt,
+                isInside: true,
+                thing: .risk(id),
+                control: .body,
+                place: rowPlace(for: riskView)
+            )
+        }
+        return PointerGuard.Spot(windowPoint: winPt, isInside: true, thing: nil, control: nil, place: nil)
+    }
+
+    private func alertControl(in rowView: AlertListRowView, at rowPt: CGPoint) -> RowControl {
+        if !rowView.deleteButton.isHidden && rowView.deleteButton.frame.contains(rowPt) { return .delete }
+        if !rowView.onSwitch.isHidden && rowView.onSwitch.frame.contains(rowPt) { return .toggle }
+        if !rowView.editButton.isHidden && rowView.editButton.frame.contains(rowPt) { return .edit }
+        if !rowView.saveLevelButton.isHidden && rowView.saveLevelButton.frame.contains(rowPt) { return .saveLevel }
+        if !rowView.cancelLevelButton.isHidden && rowView.cancelLevelButton.frame.contains(rowPt) { return .cancelLevel }
+        for (command, button) in rowView.afterSoundButtonsByCommand where !button.isHidden && button.frame.contains(rowPt) {
+            switch command {
+            case .freeLine: return .freeLine
+            case .afterSound(let action): return .afterSound(action)
+            default: break
+            }
+        }
+        return .body
+    }
+
+    private func currentSpot(fallbackToWindowPointer: Bool) -> PointerGuard.Spot? {
+        guard let winPt = pointerGuard.effectivePointerWindowPoint(
+            in: self,
+            usingWindowLocationFallback: fallbackToWindowPointer
+        ) else {
+            return nil
+        }
+        return spot(atWindowPoint: winPt)
+    }
+
+    private func validateActivePress() {
+        guard pointerGuard.hasActivePress else { return }
+        let invalidated = pointerGuard.validatePress { press in
+            guard !isHiddenOrHasHiddenAncestor else { return false }
+            switch press.thing {
+            case .alert(let id):
+                guard let view = alertRowsById[id], rowPlace(for: view) == press.initialPlace else { return false }
+                let rowPt = view.convert(press.pressPointInWindow, from: nil)
+                guard view.bounds.contains(rowPt) else { return false }
+                return alertControl(in: view, at: rowPt) == press.control
+            case .risk(let id):
+                guard let view = riskRowsById[id], rowPlace(for: view) == press.initialPlace else { return false }
+                return view.bounds.contains(view.convert(press.pressPointInWindow, from: nil))
+            }
+        }
+        if invalidated, let press = pointerGuard.activePress {
+            switch press.thing {
+            case .alert(let id): alertRowsById[id]?.cancelChildPointerInteractions(clearHover: false)
+            case .risk(let id): riskRowsById[id]?.cancelChildPointerInteractions(clearHover: false)
+            }
+        }
+    }
+
+    private func reconcileAfterStructureChange(fromLayout: Bool) {
+        if pointerGuard.hasActivePress {
+            validateActivePress()
+        }
+        let outcome = pointerGuard.reconcileAfterContentChange(
+            armWhenSpotWasNil: true,
+            fromLayout: fromLayout,
+            isLayoutPending: isHiddenOrHasHiddenAncestor || bounds.width <= 0 || (!fromLayout && needsLayout)
+        ) { [weak self] fallback in
+            self?.currentSpot(fallbackToWindowPointer: fallback)
+        }
+        if outcome == .armedGuard || outcome == .clearHover {
+            setHoveredThing(nil)
+            for row in alertRows { row.cancelChildPointerInteractions(clearHover: true) }
+            for row in riskRows { row.cancelChildPointerInteractions(clearHover: true) }
+        }
+        if pointerGuard.lastSpot != nil {
+            lastSpotStructure = lastStructure
+        }
+    }
+
+    private func handleScroll(isUserMechanism: Bool) {
+        let isUser = isUserMechanism && (lastSpotStructure == lastStructure)
+        let outcome = pointerGuard.noteScroll(isUserInitiated: isUser) { [weak self] fallback in
+            self?.currentSpot(fallbackToWindowPointer: fallback)
+        }
+        if isUser {
+            lastSpotStructure = lastStructure
+            if let spot = pointerGuard.lastSpot, spot.isInside {
+                setHoveredThing(spot.thing)
+            } else {
+                setHoveredThing(nil)
+            }
+        } else if outcome == .armedGuard || outcome == .clearHover {
+            setHoveredThing(nil)
+            for row in alertRows { row.cancelChildPointerInteractions(clearHover: true) }
+            for row in riskRows { row.cancelChildPointerInteractions(clearHover: true) }
+        }
+    }
+
+    private func handleLiveScrollEnded() {
+        if lastSpotStructure == lastStructure {
+            handleScroll(isUserMechanism: true)
+        } else {
+            reconcileAfterStructureChange(fromLayout: false)
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let nextSpot = spot(atWindowPoint: event.locationInWindow)
+        lastSpotStructure = lastStructure
+        guard pointerGuard.notePointerMoved(to: nextSpot) else { return }
+        setHoveredThing(nextSpot.isInside ? nextSpot.thing : nil)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if pointerGuard.hasActivePress {
+            _ = pointerGuard.dragPress(isOverPressedControl: false)
+            setHoveredThing(nil)
+            return
+        }
+        pointerGuard.notePointerExited()
+        setHoveredThing(nil)
+    }
+
+    private func makeAlertControlGate(
+        alertId id: String,
+        control: RowControl,
+        action: RowAction
+    ) -> KeelPointerControlGate {
+        KeelPointerControlGate(
+            allowsHover: { [weak self] _ in
+                guard let self else { return true }
+                return !self.pointerGuard.isHoverSuppressed
+            },
+            beginPress: { [weak self] winPt in
+                guard let self else { return false }
+                let current = self.spot(atWindowPoint: winPt)
+                let prep = self.pointerGuard.prepareForPress(at: current)
+                if prep == .armedGuard { self.setHoveredThing(nil) }
+                self.lastSpotStructure = self.lastStructure
+                guard current.thing == .alert(id), current.control == control else {
+                    self.pointerGuard.swallowPress()
+                    return false
+                }
+                return self.pointerGuard.beginPress(at: current, action: action)
+            },
+            dragPress: { [weak self] isInside in
+                _ = self?.pointerGuard.dragPress(isOverPressedControl: isInside)
+            },
+            endPress: { [weak self] winPt, isInside, isExposed in
+                guard let self else { return false }
+                self.validateActivePress()
+                let releaseSpot = self.spot(atWindowPoint: winPt)
+                let resolved = self.pointerGuard.endPress(at: releaseSpot, isExposed: isExposed) { press in
+                    guard isInside, press.thing == .alert(id), press.control == control else { return false }
+                    if control == .toggle {
+                        // A switch knob may be dragged horizontally beyond its resting frame while staying on the same row.
+                        return self.alertRowsById[id] != nil
+                    }
+                    return releaseSpot.isInside && releaseSpot.thing == .alert(id) && releaseSpot.control == control
+                }
+                if releaseSpot.isInside, isExposed {
+                    self.setHoveredThing(self.pointerGuard.isHoverSuppressed ? nil : releaseSpot.thing)
+                    _ = self.pointerGuard.notePointerMoved(to: releaseSpot)
+                    self.lastSpotStructure = self.lastStructure
+                } else {
+                    self.setHoveredThing(nil)
+                    self.pointerGuard.notePointerExited()
+                }
+                return resolved == action
+            }
+        )
+    }
+
+    private func beginRowBodyPress(thing: RowThing, event: NSEvent) -> Bool {
+        let winPt = event.locationInWindow
+        let current = spot(atWindowPoint: winPt)
+        let prep = pointerGuard.prepareForPress(at: current)
+        if prep == .armedGuard { setHoveredThing(nil) }
+        lastSpotStructure = lastStructure
+        guard !pointerGuard.isGuarded(at: current), current.isInside, current.thing == thing, current.control == .body else {
+            pointerGuard.swallowPress()
+            return false
+        }
+        let clicks = pointerGuard.effectiveClickCount(event.clickCount, on: thing)
+        let action: RowAction
+        switch thing {
+        case .alert(let id): action = clicks >= 2 ? .openAlert(id) : .pickAlert(id)
+        case .risk(let id): action = clicks >= 2 ? .openRisk(id) : .pickRisk(id)
+        }
+        return pointerGuard.beginPress(at: current, action: action, resetsClickChain: false)
+    }
+
+    private func dragRowBodyPress(thing: RowThing, event: NSEvent) {
+        validateActivePress()
+        guard let press = pointerGuard.activePress, !press.isInvalidated else { return }
+        let rowView: NSView? = switch thing {
+        case .alert(let id): alertRowsById[id]
+        case .risk(let id): riskRowsById[id]
+        }
+        guard let rowView else { return }
+        let rowPt = rowView.convert(event.locationInWindow, from: nil)
+        let inside = rowView.bounds.contains(rowPt)
+            && visibleRect.intersection(bounds).contains(convert(event.locationInWindow, from: nil))
+        _ = pointerGuard.dragPress(isOverPressedControl: inside)
+    }
+
+    private func endRowBodyPress(thing: RowThing, event: NSEvent) {
+        if pointerGuard.isSwallowingPress {
+            _ = pointerGuard.endPress(isExposed: false) { _ in false }
+            return
+        }
+        validateActivePress()
+        let winPt = event.locationInWindow
+        let isExposed = KeelPointer.isExposedAt(winPt, in: self)
+        let releaseSpot = spot(atWindowPoint: winPt)
+        let resolved = pointerGuard.endPress(at: releaseSpot, isExposed: isExposed) { press in
+            press.thing == thing
+                && press.control == .body
+                && releaseSpot.isInside
+                && releaseSpot.thing == thing
+                && releaseSpot.control == .body
+        }
+        if releaseSpot.isInside, isExposed {
+            setHoveredThing(pointerGuard.isHoverSuppressed ? nil : releaseSpot.thing)
+            _ = pointerGuard.notePointerMoved(to: releaseSpot)
+            lastSpotStructure = lastStructure
+        } else {
+            setHoveredThing(nil)
+            pointerGuard.notePointerExited()
+        }
+        guard let resolved else {
+            pointerGuard.resetClickChain()
+            return
+        }
+        switch resolved {
+        case .pickAlert(let id):
+            model.selectAlert(id)
+            reclaimKeys()
+        case .openAlert(let id):
+            perform(.showChart, onAlert: id)
+        case .pickRisk(let id):
+            model.selectRisk(id)
+            reclaimKeys()
+        case .openRisk(let id):
+            openRisk(id)
+        case .alertCommand(let id, let command):
+            perform(command, onAlert: id)
+        case .saveLevel:
+            Task { @MainActor [weak self] in await self?.model.commitLevel() }
+        case .cancelLevel:
+            model.cancelMovingLevel()
+        }
     }
 
     /// Brings the open field of `Move Level…` into sight and gives it the keyboard. `false` when there is none.
@@ -88,18 +498,62 @@ final class AlertsTabView: AlertsSurfaceView {
         setAccessibilityLabel(model.tabTitle(.alerts))
 
         let rows = model.alertRows
-        reuse(&alertRows, count: rows.count) { AlertListRowView(theme: self.theme) }
-        for (view, row) in zip(alertRows, rows) {
-            connect(view, to: row)
-            view.show(
-                row,
-                editTitle: model.editAlertTitle,
-                deleteTitle: model.deleteAlertTitle,
-                levelEditor: model.levelEditor.flatMap { $0.ruleId == row.id ? $0 : nil },
-                saveTitle: coordinator.store.localizer.string("alertwin.save"),
-                cancelTitle: coordinator.store.localizer.string("alertwin.cancel")
-            )
-            view.isMenuTarget = coordinator.menus.isOpen && menuTargetId == row.id
+        let sameAlertOrder = rows.count == alertRows.count && zip(rows, alertRows).allSatisfy { $0.id == $1.row?.id }
+        let saveTitle = coordinator.store.localizer.string("alertwin.save")
+        let cancelTitle = coordinator.store.localizer.string("alertwin.cancel")
+        let menuIsOpen = coordinator.menus.isOpen
+        if sameAlertOrder {
+            for (row, view) in zip(rows, alertRows) {
+                view.show(
+                    row,
+                    editTitle: model.editAlertTitle,
+                    deleteTitle: model.deleteAlertTitle,
+                    levelEditor: model.levelEditor.flatMap { $0.ruleId == row.id ? $0 : nil },
+                    saveTitle: saveTitle,
+                    cancelTitle: cancelTitle,
+                    afterSoundGate: { [weak self] command in
+                        guard let self else { return nil }
+                        let ctrl: RowControl
+                        switch command {
+                        case .freeLine: ctrl = .freeLine
+                        case .afterSound(let action): ctrl = .afterSound(action)
+                        default: return nil
+                        }
+                        return self.makeAlertControlGate(alertId: row.id, control: ctrl, action: .alertCommand(row.id, command))
+                    }
+                )
+                view.isMenuTarget = menuIsOpen && menuTargetId == row.id
+            }
+        } else {
+            let wantedAlertIds = Set(rows.map(\.id))
+            for (id, view) in alertRowsById where !wantedAlertIds.contains(id) {
+                view.cancelChildPointerInteractions(clearHover: true)
+                view.removeFromSuperview()
+                alertRowsById[id] = nil
+            }
+            alertRows = rows.map { row in
+                let view = alertRowView(for: row)
+                view.show(
+                    row,
+                    editTitle: model.editAlertTitle,
+                    deleteTitle: model.deleteAlertTitle,
+                    levelEditor: model.levelEditor.flatMap { $0.ruleId == row.id ? $0 : nil },
+                    saveTitle: saveTitle,
+                    cancelTitle: cancelTitle,
+                    afterSoundGate: { [weak self] command in
+                        guard let self else { return nil }
+                        let ctrl: RowControl
+                        switch command {
+                        case .freeLine: ctrl = .freeLine
+                        case .afterSound(let action): ctrl = .afterSound(action)
+                        default: return nil
+                        }
+                        return self.makeAlertControlGate(alertId: row.id, control: ctrl, action: .alertCommand(row.id, command))
+                    }
+                )
+                view.isMenuTarget = menuIsOpen && menuTargetId == row.id
+                return view
+            }
         }
         alertsEmptyLabel.text = rows.isEmpty ? model.alertsEmptyText : ""
 
@@ -107,35 +561,98 @@ final class AlertsTabView: AlertsSurfaceView {
         risksTitle.text = model.risksTitle
         risksBadge.isHidden = model.riskCountText == nil
         risksBadge.style = .neutralCount(model.riskCountText ?? "")
-        reuse(&riskRows, count: risks.count) { PositionRiskRowView(theme: self.theme) }
-        for (view, risk) in zip(riskRows, risks) {
-            connect(view, to: risk)
-            view.show(risk)
-            view.isMenuTarget = coordinator.menus.isOpen && menuTargetId == risk.id
+        let sameRiskOrder = risks.count == riskRows.count && zip(risks, riskRows).allSatisfy { $0.id == $1.row?.id }
+        if sameRiskOrder {
+            for (risk, view) in zip(risks, riskRows) {
+                view.show(risk)
+                view.isMenuTarget = menuIsOpen && menuTargetId == risk.id
+            }
+        } else {
+            let wantedRiskIds = Set(risks.map(\.id))
+            for (id, view) in riskRowsById where !wantedRiskIds.contains(id) {
+                view.cancelChildPointerInteractions(clearHover: true)
+                view.removeFromSuperview()
+                riskRowsById[id] = nil
+            }
+            riskRows = risks.map { risk in
+                let view = riskRowView(for: risk)
+                view.show(risk)
+                view.isMenuTarget = menuIsOpen && menuTargetId == risk.id
+                return view
+            }
         }
         risksEmptyLabel.text = risks.isEmpty ? model.risksEmptyText : ""
+
+        if menuIsOpen, let targetId = menuTargetId,
+           alertRowsById[targetId] == nil && riskRowsById[targetId] == nil {
+            menuTargetId = nil
+            coordinator.store.presentContextMenu(nil)
+        }
+
+        let sameStructure: Bool
+        if sameAlertOrder && sameRiskOrder && lastStructure.alerts.count == rows.count && lastStructure.risks.count == risks.count {
+            let editorId = model.levelEditor?.ruleId
+            sameStructure = zip(rows, lastStructure.alerts).allSatisfy { row, prev in
+                row.id == prev.id
+                    && (row.freeLine != nil) == prev.hasFreeLine
+                    && (editorId == row.id) == prev.isMovingLevel
+                    && row.afterSound.count == prev.afterSound.count
+                    && zip(row.afterSound, prev.afterSound).allSatisfy { $0.command == $1 }
+            }
+        } else {
+            sameStructure = false
+        }
+        let structureChanged = !sameStructure
+        if structureChanged {
+            lastStructure = StructureSnapshot(
+                alerts: rows.map { row in
+                    StructureSnapshot.AlertEntry(
+                        id: row.id,
+                        afterSound: row.afterSound.map(\.command),
+                        hasFreeLine: row.freeLine != nil,
+                        isMovingLevel: model.levelEditor?.ruleId == row.id
+                    )
+                },
+                risks: risks.map(\.id)
+            )
+        }
 
         quietBar.title.text = model.quietTitle
         quietBar.button.title = model.quietText ?? model.quietOffTitle
         quietBar.button.setAccessibilityLabel("\(model.quietTitle): \(quietBar.button.title)")
         quietBar.needsLayout = true
         footerLabel.text = model.alertsFooter
-        return layoutIfChanged([
+        let needsNewLayout = layoutIfChanged([
             rows, risks, model.levelEditor, model.riskCountText, statusLabel.text, alertsTitle.text, model.alertCountText,
             model.alertSymbolChip, addButton.title, alertsEmptyLabel.text, risksTitle.text, risksEmptyLabel.text,
             quietBar.title.text, quietBar.button.title, footerLabel.text
         ])
+        if structureChanged {
+            pendingStructureReconcile = true
+            if pointerGuard.hasActivePress { validateActivePress() }
+            if !needsNewLayout {
+                reconcileAfterStructureChange(fromLayout: false)
+            }
+        }
+        return needsNewLayout
     }
 
-    private func reuse<Row: NSView>(_ rows: inout [Row], count: Int, make: () -> Row) {
-        while rows.count > count {
-            rows.removeLast().removeFromSuperview()
-        }
-        while rows.count < count {
-            let row = make()
-            addSubview(row)
-            rows.append(row)
-        }
+    private func alertRowView(for row: AlertListRow) -> AlertListRowView {
+        if let known = alertRowsById[row.id] { return known }
+        let view = AlertListRowView(theme: theme)
+        connect(view, to: row)
+        alertRowsById[row.id] = view
+        addSubview(view)
+        return view
+    }
+
+    private func riskRowView(for risk: PositionRiskRow) -> PositionRiskRowView {
+        if let known = riskRowsById[risk.id] { return known }
+        let view = PositionRiskRowView(theme: theme)
+        connect(view, to: risk)
+        riskRowsById[risk.id] = view
+        addSubview(view)
+        return view
     }
 
     // MARK: Actions
@@ -159,6 +676,14 @@ final class AlertsTabView: AlertsSurfaceView {
             }
         }
         view.onCancelLevel = { [weak self] in self?.model.cancelMovingLevel() }
+        view.onBeginBodyPress = { [weak self] event in self?.beginRowBodyPress(thing: .alert(id), event: event) ?? false }
+        view.onDragBodyPress = { [weak self] event in self?.dragRowBodyPress(thing: .alert(id), event: event) }
+        view.onEndBodyPress = { [weak self] event in self?.endRowBodyPress(thing: .alert(id), event: event) }
+        view.editButton.pointerGate = makeAlertControlGate(alertId: id, control: .edit, action: .alertCommand(id, .edit))
+        view.onSwitch.pointerGate = makeAlertControlGate(alertId: id, control: .toggle, action: .alertCommand(id, .setOn(true)))
+        view.deleteButton.pointerGate = makeAlertControlGate(alertId: id, control: .delete, action: .alertCommand(id, .delete))
+        view.saveLevelButton.pointerGate = makeAlertControlGate(alertId: id, control: .saveLevel, action: .saveLevel(id))
+        view.cancelLevelButton.pointerGate = makeAlertControlGate(alertId: id, control: .cancelLevel, action: .cancelLevel(id))
     }
 
     private func perform(_ command: AlertRowCommand, onAlert id: String) {
@@ -189,6 +714,9 @@ final class AlertsTabView: AlertsSurfaceView {
             self?.reclaimKeys()
         }
         view.onOpen = { [weak self] in self?.openRisk(id) }
+        view.onBeginBodyPress = { [weak self] event in self?.beginRowBodyPress(thing: .risk(id), event: event) ?? false }
+        view.onDragBodyPress = { [weak self] event in self?.dragRowBodyPress(thing: .risk(id), event: event) }
+        view.onEndBodyPress = { [weak self] event in self?.endRowBodyPress(thing: .risk(id), event: event) }
         view.onOpenMenu = { [weak self, weak view] point in
             guard let self, let view else { return }
             self.menuTargetId = id
@@ -227,8 +755,23 @@ final class AlertsTabView: AlertsSurfaceView {
 
     override func layout() {
         super.layout()
+        var nextFrames: [String: CGRect] = [:]
+        nextFrames.reserveCapacity(alertRows.count + riskRows.count)
         _ = arrange(width: bounds.width) { view, frame in
             view.frame = frame
+            if let alertRow = view as? AlertListRowView, let id = alertRow.row?.id {
+                nextFrames["a:\(id)"] = frame
+            } else if let riskRow = view as? PositionRiskRowView, let id = riskRow.row?.id {
+                nextFrames["r:\(id)"] = frame
+            }
+        }
+        let framesChanged = nextFrames != lastRowFrames
+        lastRowFrames = nextFrames
+        if pendingStructureReconcile || (framesChanged && (pointerGuard.isTrackingPointer || pointerGuard.hasActivePress)) {
+            pendingStructureReconcile = false
+            reconcileAfterStructureChange(fromLayout: true)
+        } else if pointerGuard.needsPostChangeCheck {
+            reconcileAfterStructureChange(fromLayout: true)
         }
     }
 
@@ -285,9 +828,13 @@ final class AlertsTabView: AlertsSurfaceView {
     /// Keeps the selected alert or risk row in sight while the arrow keys walk the list (`A170`).
     func revealSelection() {
         if let view = alertRows.first(where: \.isSelected) {
-            view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -4))
+            withProgrammaticScroll {
+                view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -4))
+            }
         } else if let view = riskRows.first(where: \.isSelected) {
-            view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -4))
+            withProgrammaticScroll {
+                view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -4))
+            }
         }
     }
 }
@@ -349,7 +896,11 @@ class AlertsTabRowView: AlertsSurfaceView {
     var isMenuTarget = false { didSet { if isMenuTarget != oldValue { needsDisplay = true } } }
     var onPick: (() -> Void)?
     var onOpenMenu: ((CGPoint) -> Void)?
-    private var isHovered = false { didSet { needsDisplay = true } }
+    var onBeginBodyPress: ((NSEvent) -> Bool)?
+    var onDragBodyPress: ((NSEvent) -> Void)?
+    var onEndBodyPress: ((NSEvent) -> Void)?
+    var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
+    private var isTrackingBodyPress = false
 
     override init(theme: KeelTheme) {
         super.init(theme: theme)
@@ -360,27 +911,36 @@ class AlertsTabRowView: AlertsSurfaceView {
     /// A double click.
     func open() {}
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(KeelTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self
-        ))
+    func cancelChildPointerInteractions(clearHover: Bool = false) {
+        isTrackingBodyPress = false
+        if clearHover { isHovered = false }
     }
-
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) {
             rightMouseDown(with: event)
-        } else if event.clickCount == 2 {
+            return
+        }
+        if let onBeginBodyPress {
+            isTrackingBodyPress = onBeginBodyPress(event)
+            return
+        }
+        if event.clickCount == 2 {
             open()
         } else if event.clickCount == 1 {
             onPick?()
         }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingBodyPress else { return }
+        onDragBodyPress?(event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isTrackingBodyPress else { return }
+        isTrackingBodyPress = false
+        onEndBodyPress?(event)
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -434,10 +994,23 @@ final class AlertListRowView: AlertsTabRowView {
     let deleteButton: KeelIconButton
     /// `Free a Line…` when it has none; `Not Again Today` and `Move Level…`, once it has sounded today.
     private(set) var afterSoundButtons: [KeelButton] = []
+    private(set) var afterSoundButtonsByCommand: [AlertRowCommand: KeelButton] = [:]
     let levelField: KeelTextField
     let saveLevelButton: KeelButton
     let cancelLevelButton: KeelButton
     fileprivate var isMovingLevel = false
+
+    override func cancelChildPointerInteractions(clearHover: Bool = false) {
+        super.cancelChildPointerInteractions(clearHover: clearHover)
+        editButton.cancelActivePointerInteraction(clearHover: clearHover)
+        onSwitch.cancelActivePointerInteraction()
+        deleteButton.cancelActivePointerInteraction(clearHover: clearHover)
+        saveLevelButton.cancelActivePointerInteraction(clearHover: clearHover)
+        cancelLevelButton.cancelActivePointerInteraction(clearHover: clearHover)
+        for button in afterSoundButtons {
+            button.cancelActivePointerInteraction(clearHover: clearHover)
+        }
+    }
 
     override init(theme: KeelTheme) {
         sentenceLabel = AlertsTextView(size: 13, lineHeight: 16, ink: .onGlass, wraps: true, theme: theme)
@@ -471,7 +1044,8 @@ final class AlertListRowView: AlertsTabRowView {
         deleteTitle: String,
         levelEditor: AlertLevelEditor?,
         saveTitle: String,
-        cancelTitle: String
+        cancelTitle: String,
+        afterSoundGate: ((AlertRowCommand) -> KeelPointerControlGate?)? = nil
     ) {
         row = next
         isSelected = next.isSelected
@@ -492,17 +1066,27 @@ final class AlertListRowView: AlertsTabRowView {
         setAccessibilitySelected(next.isSelected)
 
         let offers = [next.freeLine].compactMap(\.self) + next.afterSound
-        while afterSoundButtons.count > offers.count {
-            afterSoundButtons.removeLast().removeFromSuperview()
+        let wantedCommands = Set(offers.map(\.command))
+        for (command, button) in afterSoundButtonsByCommand where !wantedCommands.contains(command) {
+            button.cancelActivePointerInteraction(clearHover: true)
+            button.removeFromSuperview()
+            afterSoundButtonsByCommand[command] = nil
         }
-        while afterSoundButtons.count < offers.count {
-            let button = KeelButton(title: "", size: .mini, theme: theme)
-            addSubview(button)
-            afterSoundButtons.append(button)
-        }
-        for (button, item) in zip(afterSoundButtons, offers) {
+        afterSoundButtons = offers.map { item in
+            let button: KeelButton
+            if let existing = afterSoundButtonsByCommand[item.command] {
+                button = existing
+            } else {
+                let created = KeelButton(title: "", size: .mini, theme: theme)
+                let command = item.command
+                created.onAction = { [weak self] in self?.onCommand?(command) }
+                created.pointerGate = afterSoundGate?(command)
+                addSubview(created)
+                afterSoundButtonsByCommand[command] = created
+                button = created
+            }
             button.title = item.title
-            button.onAction = { [weak self] in self?.onCommand?(item.command) }
+            return button
         }
 
         let wasMovingLevel = isMovingLevel

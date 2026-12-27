@@ -11,12 +11,45 @@ final class NotificationReaderView: AlertsSurfaceView {
     private static let gap: CGFloat = 10
     private static let titleFactGap: CGFloat = 6
 
-    var onCommand: ((NotificationCommand) -> Void)?
+    var onCommand: ((NotificationCommand, String) -> Void)?
     var onTypeLevel: ((String) -> Void)?
     var onSaveLevel: (() -> Void)?
     var onCancelLevel: (() -> Void)?
 
     private(set) var reader: NotificationReader?
+
+    private enum ReaderControl: Equatable {
+        case whenLink
+        case action(NotificationCommand)
+        case toggleRead
+        case delete
+        case saveLevel
+        case cancelLevel
+    }
+
+    private struct ReaderAction: Equatable {
+        let notificationId: String
+        let command: NotificationCommand?
+        let isSaveLevel: Bool
+        let isCancelLevel: Bool
+    }
+
+    private struct ReaderStructure: Equatable {
+        struct ActionEntry: Equatable {
+            let command: NotificationCommand
+            let isEnabled: Bool
+        }
+        let id: String?
+        let actions: [ActionEntry]
+        let isMovingLevel: Bool
+    }
+
+    private typealias PointerGuard = KeelPointerGuard<String, ReaderControl, KeelPointerNoPlace, ReaderAction>
+
+    private let pointerGuard: PointerGuard
+    private var trackingAreaRef: NSTrackingArea?
+    private var lastStructure = ReaderStructure(id: nil, actions: [], isMovingLevel: false)
+    private var pendingStructureReconcile = false
 
     let glyph: NotificationGlyphView
     let kindLabel: AlertsTextView
@@ -28,6 +61,7 @@ final class NotificationReaderView: AlertsSurfaceView {
     let guidance: NotificationQuoteView
     /// Fix, second, after the sound and handled, from the leading edge.
     private(set) var actionButtons: [KeelButton] = []
+    private var actionButtonsByCommand: [NotificationCommand: KeelButton] = [:]
     let readButton: KeelButton
     let deleteButton: KeelIconButton
     let levelField: KeelTextField
@@ -42,7 +76,8 @@ final class NotificationReaderView: AlertsSurfaceView {
     private let footerLabel: AlertsTextView
     let emptyLabel: AlertsTextView
 
-    override init(theme: KeelTheme) {
+    init(clock: any KeelClock = SystemClock(), theme: KeelTheme) {
+        self.pointerGuard = PointerGuard(clock: clock)
         glyph = NotificationGlyphView(theme: theme)
         kindLabel = AlertsTextView(size: 12, lineHeight: 16, ink: .muted, theme: theme)
         actionTag = KeelTagView(text: "", tone: .danger, theme: theme)
@@ -69,14 +104,197 @@ final class NotificationReaderView: AlertsSurfaceView {
         [glyph, kindLabel, actionTag, whenLink, titleLabel, textLabel, quote, guidance, readButton, deleteButton, levelField,
          saveLevelButton, cancelLevelButton, sparkline, detailsTitle, facts, timelineTitle, timeline, footerLabel,
          emptyLabel].forEach(addSubview)
-        whenLink.onPress = { [weak self] in self?.onCommand?(.replayMoment) }
-        readButton.onAction = { [weak self] in self?.onCommand?(.toggleRead) }
-        deleteButton.onAction = { [weak self] in self?.onCommand?(.delete) }
+        whenLink.onPress = { [weak self] in self?.fireCommand(.replayMoment) }
+        readButton.onAction = { [weak self] in self?.fireCommand(.toggleRead) }
+        deleteButton.onAction = { [weak self] in self?.fireCommand(.delete) }
+        whenLink.pointerGate = makeControlGate(control: .whenLink, command: .replayMoment)
+        readButton.pointerGate = makeControlGate(control: .toggleRead, command: .toggleRead)
+        deleteButton.pointerGate = makeControlGate(control: .delete, command: .delete)
+        saveLevelButton.pointerGate = makeControlGate(control: .saveLevel, isSaveLevel: true)
+        cancelLevelButton.pointerGate = makeControlGate(control: .cancelLevel, isCancelLevel: true)
         levelField.onTextChanged = { [weak self] in self?.onTypeLevel?($0) }
         saveLevelButton.onAction = { [weak self] in self?.onSaveLevel?() }
         cancelLevelButton.onAction = { [weak self] in self?.onCancelLevel?() }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            self?.cancelPointerState(clearHover: clearHover)
+        }
+    }
+
+    private var pendingConfirmedId: String?
+
+    private func fireCommand(_ command: NotificationCommand) {
+        let targetId = pendingConfirmedId ?? reader?.id
+        pendingConfirmedId = nil
+        guard let targetId else { return }
+        onCommand?(command, targetId)
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        pointerGuard.noteSurfaceRevealed()
+        pendingStructureReconcile = true
+        needsLayout = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = KeelTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    private func cancelChildControls(clearHover: Bool) {
+        whenLink.cancelActivePointerInteraction(clearHover: clearHover)
+        readButton.cancelActivePointerInteraction(clearHover: clearHover)
+        deleteButton.cancelActivePointerInteraction(clearHover: clearHover)
+        saveLevelButton.cancelActivePointerInteraction(clearHover: clearHover)
+        cancelLevelButton.cancelActivePointerInteraction(clearHover: clearHover)
+        for button in actionButtons {
+            button.cancelActivePointerInteraction(clearHover: clearHover)
+        }
+    }
+
+    private func cancelPointerState(clearHover: Bool) {
+        pointerGuard.noteSurfaceLostPointer()
+        cancelChildControls(clearHover: clearHover)
+    }
+
+    private func controlAt(_ localPt: CGPoint) -> ReaderControl? {
+        if !whenLink.isHidden && whenLink.frame.contains(localPt) { return .whenLink }
+        if !deleteButton.isHidden && deleteButton.frame.contains(localPt) { return .delete }
+        if !readButton.isHidden && readButton.frame.contains(localPt) { return .toggleRead }
+        if !saveLevelButton.isHidden && saveLevelButton.isEnabled && saveLevelButton.frame.contains(localPt) { return .saveLevel }
+        if !cancelLevelButton.isHidden && cancelLevelButton.frame.contains(localPt) { return .cancelLevel }
+        for (command, button) in actionButtonsByCommand where !button.isHidden && button.isEnabled && button.frame.contains(localPt) {
+            return .action(command)
+        }
+        return nil
+    }
+
+    private func spot(atWindowPoint winPt: CGPoint) -> PointerGuard.Spot {
+        guard !isHiddenOrHasHiddenAncestor, bounds.width > 0, bounds.height > 0, let id = reader?.id else {
+            return PointerGuard.Spot(windowPoint: winPt, isInside: false)
+        }
+        let localPt = convert(winPt, from: nil)
+        let visible = visibleRect.intersection(bounds)
+        guard visible.contains(localPt), KeelPointer.isExposedAt(winPt, in: self) else {
+            return PointerGuard.Spot(windowPoint: winPt, isInside: false)
+        }
+        return PointerGuard.Spot(
+            windowPoint: winPt,
+            isInside: true,
+            thing: id,
+            control: controlAt(localPt),
+            place: .init()
+        )
+    }
+
+    private func currentSpot(fallbackToWindowPointer: Bool) -> PointerGuard.Spot? {
+        guard let winPt = pointerGuard.effectivePointerWindowPoint(
+            in: self,
+            usingWindowLocationFallback: fallbackToWindowPointer
+        ) else {
+            return nil
+        }
+        return spot(atWindowPoint: winPt)
+    }
+
+    private func validateActivePress() {
+        guard pointerGuard.hasActivePress else { return }
+        let invalidated = pointerGuard.validatePress { press in
+            guard !isHiddenOrHasHiddenAncestor, let id = reader?.id, press.thing == id else { return false }
+            let localPt = convert(press.pressPointInWindow, from: nil)
+            return controlAt(localPt) == press.control
+        }
+        if invalidated {
+            cancelChildControls(clearHover: false)
+        }
+    }
+
+    private func reconcileAfterStructureChange(fromLayout: Bool) {
+        if pointerGuard.hasActivePress {
+            validateActivePress()
+        }
+        let outcome = pointerGuard.reconcileAfterContentChange(
+            armWhenSpotWasNil: true,
+            fromLayout: fromLayout,
+            isLayoutPending: isHiddenOrHasHiddenAncestor || bounds.width <= 0 || (!fromLayout && needsLayout)
+        ) { [weak self] fallback in
+            self?.currentSpot(fallbackToWindowPointer: fallback)
+        }
+        if outcome == .armedGuard || outcome == .clearHover {
+            cancelChildControls(clearHover: true)
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let nextSpot = spot(atWindowPoint: event.locationInWindow)
+        _ = pointerGuard.notePointerMoved(to: nextSpot)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if pointerGuard.hasActivePress {
+            _ = pointerGuard.dragPress(isOverPressedControl: false)
+            return
+        }
+        pointerGuard.notePointerExited()
+    }
+
+    private func makeControlGate(
+        control: ReaderControl,
+        command: NotificationCommand? = nil,
+        isSaveLevel: Bool = false,
+        isCancelLevel: Bool = false
+    ) -> KeelPointerControlGate {
+        KeelPointerControlGate(
+            allowsHover: { [weak self] _ in
+                guard let self else { return true }
+                return !self.pointerGuard.isHoverSuppressed
+            },
+            beginPress: { [weak self] winPt in
+                guard let self, let id = self.reader?.id else { return false }
+                let current = self.spot(atWindowPoint: winPt)
+                _ = self.pointerGuard.prepareForPress(at: current)
+                guard current.thing == id, current.control == control else {
+                    self.pointerGuard.swallowPress()
+                    return false
+                }
+                let action = ReaderAction(notificationId: id, command: command, isSaveLevel: isSaveLevel, isCancelLevel: isCancelLevel)
+                return self.pointerGuard.beginPress(at: current, action: action)
+            },
+            dragPress: { [weak self] isInside in
+                _ = self?.pointerGuard.dragPress(isOverPressedControl: isInside)
+            },
+            endPress: { [weak self] winPt, isInside, isExposed in
+                guard let self else { return false }
+                self.validateActivePress()
+                let releaseSpot = self.spot(atWindowPoint: winPt)
+                let resolved = self.pointerGuard.endPress(at: releaseSpot, isExposed: isExposed) { press in
+                    isInside
+                        && self.reader?.id == press.thing
+                        && press.control == control
+                        && releaseSpot.isInside
+                        && releaseSpot.thing == press.thing
+                        && releaseSpot.control == control
+                }
+                if releaseSpot.isInside, isExposed {
+                    _ = self.pointerGuard.notePointerMoved(to: releaseSpot)
+                } else {
+                    self.pointerGuard.notePointerExited()
+                }
+                guard let resolved else { return false }
+                self.pendingConfirmedId = resolved.notificationId
+                return true
+            }
+        )
     }
 
     static func contentWidth(forWidth width: CGFloat) -> CGFloat {
@@ -91,8 +309,16 @@ final class NotificationReaderView: AlertsSurfaceView {
         emptyLabel.text = model.emptyReaderText
         guard let next else {
             showButtons([])
+            let nextStructure = ReaderStructure(id: nil, actions: [], isMovingLevel: false)
+            let structureChanged = nextStructure != lastStructure
+            lastStructure = nextStructure
             setAccessibilityLabel(model.emptyReaderText)
-            layoutIfChanged([model.emptyReaderText])
+            let changedLayout = layoutIfChanged([model.emptyReaderText])
+            if structureChanged {
+                pendingStructureReconcile = true
+                if pointerGuard.hasActivePress { validateActivePress() }
+                if !changedLayout { reconcileAfterStructureChange(fromLayout: false) }
+            }
             return
         }
         let localizer = model.store.localizer
@@ -108,7 +334,8 @@ final class NotificationReaderView: AlertsSurfaceView {
         quote.isHidden = next.quote == nil
         guidance.text = next.guidance ?? ""
         guidance.isHidden = next.guidance == nil
-        showButtons([next.primary, next.second].compactMap(\.self) + next.afterSound + [next.handled].compactMap(\.self))
+        let items = [next.primary, next.second].compactMap(\.self) + next.afterSound + [next.handled].compactMap(\.self)
+        showButtons(items)
         readButton.title = next.toggleRead.title
         deleteButton.toolTip = next.delete.tooltip
         deleteButton.setAccessibilityLabel(next.delete.title)
@@ -127,27 +354,49 @@ final class NotificationReaderView: AlertsSurfaceView {
         timeline.steps = next.timeline
         footerLabel.text = model.readerFooter
         setAccessibilityLabel(next.title)
-        layoutIfChanged([next, levelEditor, model.detailsTitle, model.needsActionTag, model.readerFooter])
+        let nextStructure = ReaderStructure(
+            id: next.id,
+            actions: items.map { ReaderStructure.ActionEntry(command: $0.command, isEnabled: $0.offReason == nil) },
+            isMovingLevel: levelEditor != nil
+        )
+        let structureChanged = nextStructure != lastStructure
+        lastStructure = nextStructure
+        let changedLayout = layoutIfChanged([next, levelEditor, model.detailsTitle, model.needsActionTag, model.readerFooter])
+        if structureChanged {
+            pendingStructureReconcile = true
+            if pointerGuard.hasActivePress { validateActivePress() }
+            if !changedLayout {
+                reconcileAfterStructureChange(fromLayout: false)
+            }
+        }
     }
 
     private func showButtons(_ items: [NotificationButton]) {
-        while actionButtons.count > items.count {
-            actionButtons.removeLast().removeFromSuperview()
+        let wanted = Set(items.map(\.command))
+        for (command, button) in actionButtonsByCommand where !wanted.contains(command) {
+            button.cancelActivePointerInteraction(clearHover: true)
+            button.removeFromSuperview()
+            actionButtonsByCommand[command] = nil
         }
-        for (index, item) in items.enumerated() {
-            let isPrimary = item.command == .primary
-            if index == actionButtons.count {
-                let button = KeelButton(title: "", theme: theme)
-                addSubview(button)
-                actionButtons.append(button)
+        actionButtons = items.map { item in
+            let button: KeelButton
+            if let existing = actionButtonsByCommand[item.command] {
+                button = existing
+            } else {
+                let created = KeelButton(title: "", theme: theme)
+                let command = item.command
+                created.onAction = { [weak self] in self?.fireCommand(command) }
+                created.pointerGate = makeControlGate(control: .action(command), command: command)
+                addSubview(created)
+                actionButtonsByCommand[command] = created
+                button = created
             }
-            let button = actionButtons[index]
             button.title = item.title
-            button.role = isPrimary ? .primary : .standard
+            button.role = item.command == .primary ? .primary : .standard
             button.isEnabled = item.offReason == nil
             button.disabledReason = item.offReason
             button.customToolTip = item.offReason ?? item.tooltip
-            button.onAction = { [weak self] in self?.onCommand?(item.command) }
+            return button
         }
     }
 
@@ -183,6 +432,10 @@ final class NotificationReaderView: AlertsSurfaceView {
         super.layout()
         _ = arrange(width: bounds.width) { view, frame in
             view.frame = frame
+        }
+        if pendingStructureReconcile || pointerGuard.needsPostChangeCheck {
+            pendingStructureReconcile = false
+            reconcileAfterStructureChange(fromLayout: true)
         }
     }
 

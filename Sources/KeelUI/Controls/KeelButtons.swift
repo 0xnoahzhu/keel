@@ -162,6 +162,13 @@ public final class KeelButton: NSView, KeelThemeable {
     var onHoverOrPressChanged: ((Bool, Bool) -> Void)?
     var onFocusChanged: (() -> Void)?
     var spokenFrameProvider: (() -> NSRect?)?
+    /// Optional pointer-guard gate from a containing `KeelPointerGuard` surface (`PLAN.md` A182).
+    public var pointerGate: KeelPointerControlGate?
+
+    /// Cancels any active pointer press (and optionally hover) visually when the containing row moves (`PLAN.md` A182).
+    public func cancelActivePointerInteraction(clearHover: Bool = false) {
+        cancelPointerState(clearHover: clearHover)
+    }
 
     private var isHovered = false
     private var isPressed = false
@@ -460,6 +467,7 @@ public final class KeelButton: NSView, KeelThemeable {
     }
 
     override public func mouseEntered(with event: NSEvent) {
+        if let pointerGate, !pointerGate.allowsHover(event.locationInWindow) { return }
         isHovered = true
         if isTrackingPress { isPressed = true }
         onHoverOrPressChanged?(isHovered, isPressed)
@@ -473,17 +481,9 @@ public final class KeelButton: NSView, KeelThemeable {
         needsDisplay = true
     }
 
-    private func isExposedAt(_ windowPoint: NSPoint) -> Bool {
-        guard !isHiddenOrHasHiddenAncestor else { return false }
-        guard let window, let contentView = window.contentView else { return true }
-        let hitPoint = contentView.superview.map { $0.convert(windowPoint, from: nil) }
-            ?? contentView.convert(windowPoint, from: nil)
-        guard let hit = contentView.hitTest(hitPoint) else { return false }
-        return hit === self || hit.isDescendant(of: self)
-    }
-
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled, !isHiddenOrHasHiddenAncestor else { return }
+        if let pointerGate, !pointerGate.beginPress(event.locationInWindow) { return }
         isTrackingPress = true
         isHovered = true
         isPressed = true
@@ -494,6 +494,7 @@ public final class KeelButton: NSView, KeelThemeable {
     override public func mouseDragged(with event: NSEvent) {
         guard isTrackingPress else { return }
         let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        pointerGate?.dragPress(inside)
         if isPressed != inside || isHovered != inside {
             isHovered = inside
             isPressed = inside
@@ -508,10 +509,17 @@ public final class KeelButton: NSView, KeelThemeable {
         isPressed = false
         let local = convert(event.locationInWindow, from: nil)
         let inside = bounds.contains(local)
-        isHovered = inside
+        let exposed = KeelPointer.isExposedAt(event.locationInWindow, in: self)
+        let mayAct: Bool
+        if let pointerGate {
+            mayAct = pointerGate.endPress(event.locationInWindow, isEnabled && inside, exposed)
+        } else {
+            mayAct = isEnabled && inside && exposed
+        }
+        isHovered = inside && (pointerGate?.allowsHover(event.locationInWindow) ?? true)
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
-        if isEnabled, inside, isExposedAt(event.locationInWindow) {
+        if mayAct {
             onAction?()
         }
     }
@@ -915,6 +923,13 @@ public final class KeelIconButton: NSView, KeelThemeable {
     var onHoverOrPressChanged: ((Bool, Bool) -> Void)?
     var onFocusChanged: (() -> Void)?
     var spokenFrameProvider: (() -> NSRect?)?
+    /// Optional pointer-guard gate from a containing `KeelPointerGuard` surface (`PLAN.md` A182).
+    public var pointerGate: KeelPointerControlGate?
+
+    /// Cancels any active pointer press (and optionally hover) visually when the containing row moves (`PLAN.md` A182).
+    public func cancelActivePointerInteraction(clearHover: Bool = false) {
+        cancelPointerState(clearHover: clearHover)
+    }
 
     /// Exposed for tests verifying that swinging the bell turns only its icon layer.
     public var iconGlyphLayer: CALayer? { iconGlyphView.layer }
@@ -1179,6 +1194,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
     }
 
     override public func mouseEntered(with event: NSEvent) {
+        if let pointerGate, !pointerGate.allowsHover(event.locationInWindow) { return }
         isHovered = true
         if isTrackingPress { isPressed = true }
         if isDestructive { updateGlassBody() }
@@ -1197,17 +1213,9 @@ public final class KeelIconButton: NSView, KeelThemeable {
     /// Clicks that were made before this moment (uptime of the Mac) belong to something else and do nothing (A60).
     public var refusesClicksBefore: TimeInterval = 0
 
-    private func isExposedAt(_ windowPoint: NSPoint) -> Bool {
-        guard !isHiddenOrHasHiddenAncestor else { return false }
-        guard let window, let contentView = window.contentView else { return true }
-        let hitPoint = contentView.superview.map { $0.convert(windowPoint, from: nil) }
-            ?? contentView.convert(windowPoint, from: nil)
-        guard let hit = contentView.hitTest(hitPoint) else { return false }
-        return hit === self || hit.isDescendant(of: self)
-    }
-
     override public func mouseDown(with event: NSEvent) {
         guard isEnabled, !isHiddenOrHasHiddenAncestor, event.timestamp >= refusesClicksBefore else { return }
+        if let pointerGate, !pointerGate.beginPress(event.locationInWindow) { return }
         isTrackingPress = true
         isHovered = true
         isPressed = true
@@ -1219,6 +1227,7 @@ public final class KeelIconButton: NSView, KeelThemeable {
     override public func mouseDragged(with event: NSEvent) {
         guard isTrackingPress else { return }
         let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        pointerGate?.dragPress(inside)
         if isPressed != inside || isHovered != inside {
             isHovered = inside
             isPressed = inside
@@ -1234,11 +1243,18 @@ public final class KeelIconButton: NSView, KeelThemeable {
         isPressed = false
         let local = convert(event.locationInWindow, from: nil)
         let inside = bounds.contains(local)
-        isHovered = inside
+        let exposed = KeelPointer.isExposedAt(event.locationInWindow, in: self)
+        let mayAct: Bool
+        if let pointerGate {
+            mayAct = pointerGate.endPress(event.locationInWindow, isEnabled && inside, exposed)
+        } else {
+            mayAct = isEnabled && inside && exposed
+        }
+        isHovered = inside && (pointerGate?.allowsHover(event.locationInWindow) ?? true)
         if isDestructive { updateGlassBody() }
         onHoverOrPressChanged?(isHovered, isPressed)
         needsDisplay = true
-        if isEnabled, inside, isExposedAt(event.locationInWindow) {
+        if mayAct {
             onAction?()
         }
     }

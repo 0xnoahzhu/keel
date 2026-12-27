@@ -133,7 +133,7 @@ public final class KeelPointerGuard<
     public func isGuarded(at spot: Spot) -> Bool {
         guard isGuarded else { return false }
         guard let guarded = guardedSpot else { return true }
-        if let guardedControl = guarded.control, spot.control == guardedControl {
+        if let guardedControl = guarded.control, spot.thing == guarded.thing, spot.control == guardedControl {
             return true
         }
         return hypot(spot.windowPoint.x - guarded.windowPoint.x,
@@ -388,10 +388,12 @@ public final class KeelPointerGuard<
     /// Attempts to start a tracked press on an enabled control at `spot`.
     /// Returns `false` (and marks the press swallowed) if guarded or if `spot` names no enabled control.
     @discardableResult
-    public func beginPress(at spot: Spot, action: Action) -> Bool {
+    public func beginPress(at spot: Spot, action: Action, resetsClickChain: Bool = true) -> Bool {
         activePress = nil
         swallowedPress = false
-        lastBodyClickThing = nil
+        if resetsClickChain {
+            lastBodyClickThing = nil
+        }
 
         guard !isGuarded(at: spot),
               spot.isInside,
@@ -494,5 +496,121 @@ public final class KeelPointerGuard<
     /// Resets any pending multi-click chain (for example after clicking a control or losing focus).
     public func resetClickChain() {
         lastBodyClickThing = nil
+    }
+}
+
+/// Optional pointer-guard gate attached to a child AppKit control (`KeelButton`, `KeelIconButton`, `KeelSwitch`, or link)
+/// hosted inside a `KeelPointerGuard`-managed surface (`PLAN.md` A182).
+///
+/// Only pointer interaction (`mouseEntered`, `mouseDown`, `mouseDragged`, `mouseUp`) consults the gate;
+/// keyboard activation and VoiceOver (`accessibilityPerformPress`) bypass it unchanged.
+@MainActor
+public struct KeelPointerControlGate {
+    /// Returns `true` when hover visuals are allowed at `windowPoint`.
+    public var allowsHover: @MainActor (_ windowPoint: CGPoint) -> Bool
+    /// Called on `mouseDown` at `windowPoint`; returns `true` to track the press, `false` to swallow it.
+    public var beginPress: @MainActor (_ windowPoint: CGPoint) -> Bool
+    /// Called on `mouseDragged` with whether the pointer is still over the control.
+    public var dragPress: @MainActor (_ isInside: Bool) -> Void
+    /// Called on `mouseUp` at `windowPoint` with whether release is inside and exposed; returns `true` if the action may run.
+    public var endPress: @MainActor (_ windowPoint: CGPoint, _ isInside: Bool, _ isExposed: Bool) -> Bool
+
+    public init(
+        allowsHover: @escaping @MainActor (_ windowPoint: CGPoint) -> Bool = { _ in true },
+        beginPress: @escaping @MainActor (_ windowPoint: CGPoint) -> Bool,
+        dragPress: @escaping @MainActor (_ isInside: Bool) -> Void = { _ in },
+        endPress: @escaping @MainActor (_ windowPoint: CGPoint, _ isInside: Bool, _ isExposed: Bool) -> Bool
+    ) {
+        self.allowsHover = allowsHover
+        self.beginPress = beginPress
+        self.dragPress = dragPress
+        self.endPress = endPress
+    }
+}
+
+/// Observes a scroll view to distinguish the person's own scrolling (scroll wheel, scroller drag, trackpad live scroll)
+/// from programmatic scrolls or content-driven clip pull-back (`PLAN.md` A182).
+///
+/// Surfaces pass `isUserScrollMechanism && structureMatchesLastSpot` into `KeelPointerGuard.noteScroll(isUserInitiated:resolveSpot:)`.
+@MainActor
+public final class KeelPointerScrollTracker {
+    private var programmaticDepth = 0
+    private var programmaticClipDidChange = false
+    private var isLiveUserScrolling = false
+    private var observers: [NSObjectProtocol] = []
+
+    /// Called when clip bounds change outside `withProgrammaticScroll`.
+    public var onScroll: ((_ isUserScrollMechanism: Bool) -> Void)?
+    /// Called when a trackpad live scroll finishes so the surface can re-sync hover or reconcile mid-scroll changes.
+    public var onLiveScrollEnded: (() -> Void)?
+
+    public init(
+        scrollView: NSScrollView,
+        onScroll: ((_ isUserScrollMechanism: Bool) -> Void)? = nil,
+        onLiveScrollEnded: (() -> Void)? = nil
+    ) {
+        self.onScroll = onScroll
+        self.onLiveScrollEnded = onLiveScrollEnded
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView,
+            queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleClipBoundsDidChange() }
+        })
+        observers.append(nc.addObserver(
+            forName: NSScrollView.willStartLiveScrollNotification,
+            object: scrollView,
+            queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.isLiveUserScrolling = true }
+        })
+        observers.append(nc.addObserver(
+            forName: NSScrollView.didEndLiveScrollNotification,
+            object: scrollView,
+            queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.isLiveUserScrolling = false
+                self?.onLiveScrollEnded?()
+            }
+        })
+    }
+
+    isolated deinit {
+        for token in observers {
+            NotificationCenter.default.removeObserver(token)
+        }
+    }
+
+    /// True while a real user scroll wheel, scroller drag, or trackpad live scroll is active and no programmatic scroll is running.
+    public var isUserScrollMechanismActive: Bool {
+        programmaticDepth == 0 && (KeelPointer.isDeliveringUserScroll || isLiveUserScrolling)
+    }
+
+    /// Runs a programmatic scroll without firing intermediate clip-change callbacks; if clip bounds moved,
+    /// invokes `onScroll(false)` once when the outermost programmatic block finishes (unless `notifyAfter` is `false`).
+    public func withProgrammaticScroll(notifyAfter: Bool = true, _ run: () -> Void) {
+        let isOutermost = (programmaticDepth == 0)
+        if isOutermost { programmaticClipDidChange = false }
+        programmaticDepth += 1
+        run()
+        programmaticDepth = max(0, programmaticDepth - 1)
+        if isOutermost && programmaticClipDidChange {
+            programmaticClipDidChange = false
+            if notifyAfter {
+                onScroll?(false)
+            }
+        }
+    }
+
+    private func handleClipBoundsDidChange() {
+        if programmaticDepth > 0 {
+            programmaticClipDidChange = true
+            return
+        }
+        onScroll?(isUserScrollMechanismActive)
     }
 }

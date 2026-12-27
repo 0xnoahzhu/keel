@@ -157,10 +157,23 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         public let frame: CGRect
     }
 
+    /// Underlying symbol currently shown in this book, used to cancel a mid-press pick if the symbol changes (`PLAN.md` A182).
+    public var symbol: String = "" {
+        didSet {
+            guard symbol != oldValue else { return }
+            if pointerGuard.hasActivePress {
+                validateActivePress()
+            }
+        }
+    }
+
     public var viewModel: TradeOrderBookViewModel? {
         didSet {
             guard oldValue != viewModel else { return }
             invalidateMetricsCache()
+            if pointerGuard.hasActivePress {
+                validateActivePress()
+            }
             startFlashIfNeeded()
             needsDisplay = true
         }
@@ -183,6 +196,13 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
     public var onPickLevel: ((TradeOrderBookRowViewModel) -> Void)?
     public var onFlashEnded: (() -> Void)?
 
+    private struct BookPressAction: Equatable {
+        let symbol: String
+        let row: TradeOrderBookRowViewModel
+    }
+
+    /// No 0.6 s post-move wait here (`A182`): remembers the rung at `mouseDown` and fills the ticket on `mouseUp` inside the book.
+    private let pointerGuard = KeelPointerGuard<String, String, KeelPointerNoPlace, BookPressAction>(guardInterval: 0)
     private var hoveredRowId: String?
     private var flashingRowId: String?
     private var flashAmount: CGFloat = 0
@@ -207,6 +227,29 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
         super.init(frame: .zero)
         setAccessibilityElement(false)
         setAccessibilityRole(.group)
+        KeelPressEnd.watch(self) { [weak self] clearHover in
+            self?.cancelPointerState(clearHover: clearHover)
+        }
+    }
+
+    private func cancelPointerState(clearHover: Bool) {
+        let had = pointerGuard.hasActivePress || pointerGuard.isSwallowingPress || (clearHover && hoveredRowId != nil)
+        pointerGuard.noteSurfaceLostPointer()
+        if clearHover {
+            hoveredRowId = nil
+            toolTip = nil
+        }
+        if had { needsDisplay = true }
+    }
+
+    private func validateActivePress() {
+        let currentSymbol = symbol
+        let isAvailable = viewModel?.isUnavailable == false
+        if pointerGuard.validatePress(isStillValid: { press in
+            isAvailable && press.thing == currentSymbol
+        }) {
+            needsDisplay = true
+        }
     }
 
     @available(*, unavailable)
@@ -373,7 +416,53 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
     }
 
     override public func mouseDown(with event: NSEvent) {
-        press(at: convert(event.locationInWindow, from: nil))
+        guard !event.modifierFlags.contains(.control) else { return }
+        let winPt = event.locationInWindow
+        guard KeelPointer.isExposedAt(winPt, in: self) else { return }
+        let pt = convert(winPt, from: nil)
+        guard let hit = placement(at: pt), hit.row.isInteractive else {
+            pointerGuard.cancelPress()
+            return
+        }
+        let currentSymbol = symbol
+        let spot = KeelPointerGuard<String, String, KeelPointerNoPlace, BookPressAction>.Spot(
+            windowPoint: winPt,
+            isInside: true,
+            thing: currentSymbol,
+            control: hit.row.id,
+            place: .init()
+        )
+        if pointerGuard.beginPress(at: spot, action: BookPressAction(symbol: currentSymbol, row: hit.row)) {
+            hoveredRowId = hit.row.id
+            needsDisplay = true
+        }
+    }
+
+    override public func mouseDragged(with event: NSEvent) {
+        guard pointerGuard.hasActivePress else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let inside = visibleRect.intersection(bounds).contains(pt)
+        if pointerGuard.dragPress(isOverPressedControl: inside) {
+            needsDisplay = true
+        }
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        guard pointerGuard.hasActivePress || pointerGuard.isSwallowingPress else { return }
+        let winPt = event.locationInWindow
+        let pt = convert(winPt, from: nil)
+        let isExposed = KeelPointer.isExposedAt(winPt, in: self)
+        let inside = visibleRect.intersection(bounds).contains(pt)
+        let currentSymbol = symbol
+        let isAvailable = viewModel?.isUnavailable == false
+        let picked = pointerGuard.endPress(isExposed: isExposed) { press in
+            inside && isAvailable && press.thing == currentSymbol
+        }
+        hover(at: (inside && isExposed) ? pt : nil)
+        needsDisplay = true
+        if let picked {
+            onPickLevel?(picked.row)
+        }
     }
 
     /// Puts the price of the rung under `point` into the order ticket.
@@ -597,6 +686,11 @@ public final class OrderBookPaneView: KeelFlippedView, KeelThemeable {
                 theme.tint.withAlphaComponent(flashAmount).setFill()
                 frame.fill(using: .sourceOver)
             }
+        } else if pointerGuard.visuallyPressedControl != nil,
+                  let active = pointerGuard.activePress?.action.row,
+                  active.side == row.side, active.priceText == row.priceText {
+            theme.selectedRowOverlay.setFill()
+            frame.fill(using: .sourceOver)
         } else if row.id == hoveredRowId {
             theme.hoverOverlay.setFill()
             frame.fill(using: .sourceOver)
