@@ -897,26 +897,73 @@ internal enum ChartOverlays {
         if !layout.isCompactSparkTile && layout.timeAxisRect.height >= 14.0 {
             let combinedXTicks = frame.xTicks + layout.projectedLockTicks
             let dates = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier)
-            for (idx, tick) in combinedXTicks.enumerated() where tick.x.isFinite && !tick.label.isEmpty {
-                let text = dates.shown(tick.label)
-                let xFont = tick.isMajor ? word11Bold : word11
-                let tw = KeelTypography.measureSingleLine(text, font: xFont).width + 6.0
-                let left = ChartMath.clamp(
-                    ChartMath.cg(tick.x) - tw * 0.5,
-                    layout.timeAxisRect.minX + 2.0,
-                    max(layout.timeAxisRect.minX + 2.0, layout.timeAxisRect.maxX - tw - 2.0)
-                )
+            if !showsWeekendBlock(frame: frame) {
+                for (idx, tick) in combinedXTicks.enumerated() where tick.x.isFinite && !tick.label.isEmpty {
+                    let text = dates.shown(tick.label)
+                    let xFont = tick.isMajor ? word11Bold : word11
+                    let tw = KeelTypography.measureSingleLine(text, font: xFont).width + 6.0
+                    let left = ChartMath.clamp(
+                        ChartMath.cg(tick.x) - tw * 0.5,
+                        layout.timeAxisRect.minX + 2.0,
+                        max(layout.timeAxisRect.minX + 2.0, layout.timeAxisRect.maxX - tw - 2.0)
+                    )
+                    let topOffset: CGFloat = layout.style == .lock ? 9.0 : 3.0
+                    let rect = CGRect(
+                        x: left,
+                        y: layout.timeAxisRect.minY + topOffset,
+                        width: tw,
+                        height: 14.0
+                    )
+                    if !intersectsAny(rect.insetBy(dx: -4, dy: -1), in: allTags) {
+                        let id = "xtick-\(idx)"
+                        timeAxisTicks.append(ResolvedAxisTick(id: id, text: text, rect: rect, isMajor: tick.isMajor, alignment: .center))
+                        allTags.append(ChartPlacedTag(id: id, category: .timeAxisTick, text: text, frame: rect))
+                    }
+                }
+            } else {
+                let maxLabelW = max(0.0, layout.timeAxisRect.width - 4.0)
                 let topOffset: CGFloat = layout.style == .lock ? 9.0 : 3.0
-                let rect = CGRect(
-                    x: left,
-                    y: layout.timeAxisRect.minY + topOffset,
-                    width: tw,
-                    height: 14.0
-                )
-                if !intersectsAny(rect.insetBy(dx: -4, dy: -1), in: allTags) {
-                    let id = "xtick-\(idx)"
-                    timeAxisTicks.append(ResolvedAxisTick(id: id, text: text, rect: rect, isMajor: tick.isMajor, alignment: .center))
-                    allTags.append(ChartPlacedTag(id: id, category: .timeAxisTick, text: text, frame: rect))
+                var placedTicks: [(tick: ResolvedAxisTick, tag: ChartPlacedTag)] = []
+                // Place from newest back so the newest block keeps its label and wide weekend ranges fall back to short form cleanly (`A196`).
+                for (idx, tick) in combinedXTicks.enumerated().reversed() where tick.x.isFinite && !tick.label.isEmpty {
+                    let xFont = tick.isMajor ? word11Bold : word11
+                    let full = dates.shown(tick.label)
+                    let candidates: [String]
+                    if let short = dates.shortShown(tick.label), short != full {
+                        candidates = [full, short]
+                    } else {
+                        candidates = [full]
+                    }
+                    for text in candidates {
+                        let tw = KeelTypography.measureSingleLine(text, font: xFont).width + 6.0
+                        guard tw <= maxLabelW else { continue }
+                        let left = ChartMath.clamp(
+                            ChartMath.cg(tick.x) - tw * 0.5,
+                            layout.timeAxisRect.minX + 2.0,
+                            max(layout.timeAxisRect.minX + 2.0, layout.timeAxisRect.maxX - tw - 2.0)
+                        )
+                        let rect = CGRect(
+                            x: left,
+                            y: layout.timeAxisRect.minY + topOffset,
+                            width: tw,
+                            height: 14.0
+                        )
+                        let padded = rect.insetBy(dx: -4, dy: -1)
+                        let hitsExisting = intersectsAny(padded, in: allTags)
+                            || placedTicks.contains { $0.tag.frame.intersects(padded) }
+                        if !hitsExisting {
+                            let id = "xtick-\(idx)"
+                            placedTicks.append((
+                                ResolvedAxisTick(id: id, text: text, rect: rect, isMajor: tick.isMajor, alignment: .center),
+                                ChartPlacedTag(id: id, category: .timeAxisTick, text: text, frame: rect)
+                            ))
+                            break
+                        }
+                    }
+                }
+                for item in placedTicks.reversed() {
+                    timeAxisTicks.append(item.tick)
+                    allTags.append(item.tag)
                 }
             }
         }
@@ -1233,14 +1280,53 @@ internal enum ChartOverlays {
             sourceXTicks = frame.xTicks.map { ($0.x, dates.shown($0.label)) }
         }
 
-        for (idx, tick) in sourceXTicks.enumerated() where tick.x.isFinite && !tick.label.isEmpty {
-            let tw = KeelTypography.measureSingleLine(tick.label, font: xFont).width + 4.0
-            let cx = ChartMath.clamp(ChartMath.cg(tick.x), plotRect.minX + 18.0, plotRect.maxX - 18.0)
-            let rect = CGRect(x: cx - tw * 0.5, y: plotRect.maxY + 6.0, width: tw, height: 14.0)
-            if !intersectsAny(rect.insetBy(dx: -4, dy: -1), in: allTags) {
-                let id = "stage-xtick-\(idx)"
-                timeAxisTicks.append(ResolvedAxisTick(id: id, text: tick.label, rect: rect, isMajor: false, alignment: .center))
-                allTags.append(ChartPlacedTag(id: id, category: .timeAxisTick, text: tick.label, frame: rect))
+        let hasWeekendStage = showsWeekendBlock(frame: frame)
+            || (model.customPayoff != nil && sourceXTicks.contains {
+                ChartDayBlock.parseWeekendRange($0.label) != nil
+                    || ($0.label.contains("\u{2013}") && $0.label.contains { !$0.isASCII })
+            })
+        if !hasWeekendStage {
+            for (idx, tick) in sourceXTicks.enumerated() where tick.x.isFinite && !tick.label.isEmpty {
+                let tw = KeelTypography.measureSingleLine(tick.label, font: xFont).width + 4.0
+                let cx = ChartMath.clamp(ChartMath.cg(tick.x), plotRect.minX + 18.0, plotRect.maxX - 18.0)
+                let rect = CGRect(x: cx - tw * 0.5, y: plotRect.maxY + 6.0, width: tw, height: 14.0)
+                if !intersectsAny(rect.insetBy(dx: -4, dy: -1), in: allTags) {
+                    let id = "stage-xtick-\(idx)"
+                    timeAxisTicks.append(ResolvedAxisTick(id: id, text: tick.label, rect: rect, isMajor: false, alignment: .center))
+                    allTags.append(ChartPlacedTag(id: id, category: .timeAxisTick, text: tick.label, frame: rect))
+                }
+            }
+        } else {
+            var placedStageTicks: [(tick: ResolvedAxisTick, tag: ChartPlacedTag)] = []
+            let datesForStage = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier)
+            for (idx, tick) in sourceXTicks.enumerated().reversed() where tick.x.isFinite && !tick.label.isEmpty {
+                let candidates: [String]
+                if let short = datesForStage.shortShown(tick.label), short != tick.label {
+                    candidates = [tick.label, short]
+                } else {
+                    candidates = [tick.label]
+                }
+                for text in candidates {
+                    let tw = KeelTypography.measureSingleLine(text, font: xFont).width + 4.0
+                    let half = max(18.0, tw * 0.5)
+                    let cx = ChartMath.clamp(ChartMath.cg(tick.x), plotRect.minX + half, max(plotRect.minX + half, plotRect.maxX - half))
+                    let rect = CGRect(x: cx - tw * 0.5, y: plotRect.maxY + 6.0, width: tw, height: 14.0)
+                    let padded = rect.insetBy(dx: -4, dy: -1)
+                    let hitsExisting = intersectsAny(padded, in: allTags)
+                        || placedStageTicks.contains { $0.tag.frame.intersects(padded) }
+                    if !hitsExisting {
+                        let id = "stage-xtick-\(idx)"
+                        placedStageTicks.append((
+                            ResolvedAxisTick(id: id, text: text, rect: rect, isMajor: false, alignment: .center),
+                            ChartPlacedTag(id: id, category: .timeAxisTick, text: text, frame: rect)
+                        ))
+                        break
+                    }
+                }
+            }
+            for item in placedStageTicks.reversed() {
+                timeAxisTicks.append(item.tick)
+                allTags.append(item.tag)
             }
         }
 

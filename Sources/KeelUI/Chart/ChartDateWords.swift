@@ -1,9 +1,10 @@
 import Foundation
+import KeelCore
 import KeelDomain
 import Synchronization
 
-/// Writes the dates that the chart geometry labels in English (`"Dec 4"`, `"Dec 2026"`, `"Dec 4 · 3:25 AM"`) in the
-/// user's language. Times stay as they are: every clock in Keel shows `3:25 AM`.
+/// Writes the dates that the chart geometry labels in English (`"Dec 4"`, `"Dec 26\u{2013}27"`, `"Oct 31\u{2013}Nov 1"`,
+/// `"Dec 2026"`, `"Dec 4 \u{00B7} 3:25 AM"`) in the user's language. Times stay as they are: every clock in Keel shows `3:25 AM`.
 public struct ChartDateWords: Sendable, Hashable {
     /// `nil` keeps the labels of the geometry.
     public let localeIdentifier: String?
@@ -15,6 +16,10 @@ public struct ChartDateWords: Sendable, Hashable {
         self.localeIdentifier = localeIdentifier
     }
 
+    private var supportedLanguage: SupportedLanguage {
+        localeIdentifier.flatMap(SupportedLanguage.matchLanguageIdentifier) ?? .english
+    }
+
     public func shown(_ label: String) -> String {
         guard let localeIdentifier, let first = label.first, first.isUppercase else { return label }
         let key = "\(localeIdentifier)|\(label)"
@@ -22,6 +27,23 @@ public struct ChartDateWords: Sendable, Hashable {
         let text = written(label, locale: Locale(identifier: localeIdentifier))
         keep(text, for: key)
         return text
+    }
+
+    /// Short weekend form (`"Dec 26"` / `"12\u{6708}26\u{65E5}"`) for a weekend range label when only the short form fits (`A196`).
+    /// Returns `nil` when `label` is not a weekend range.
+    public func shortShown(_ label: String) -> String? {
+        guard label.contains("\u{2013}") else { return nil }
+        let lang = supportedLanguage
+        let cacheKey = "short|\(lang.rawValue)|\(label)"
+        if let known = Self.cache.withLock({ $0[cacheKey] }) { return known.isEmpty ? nil : known }
+        let resolved: String?
+        if let translated = WorkspaceDayNames(language: lang).translatedChartRange(label, short: true) {
+            resolved = translated
+        } else {
+            resolved = ChartDayBlock.shortenedRange(label)
+        }
+        keep(resolved ?? "", for: cacheKey)
+        return resolved
     }
 
     /// A day with its weekday, `Fri, Dec 4`, as the values line above the chart writes it.
@@ -49,6 +71,9 @@ public struct ChartDateWords: Sendable, Hashable {
            let year = Int(qMatch.2) {
             let day = TradeDate(year: year, month: (quarter - 1) * 3 + 1, day: 15)
             return CandleDateWords.text(for: day, interval: .quarter1, yearOfNow: year, localeIdentifier: locale.identifier) ?? label
+        }
+        if let weekend = WorkspaceDayNames(language: supportedLanguage).translatedChartRange(label) {
+            return weekend
         }
         guard let match = label.wholeMatch(of: #/([A-Z][a-z]{2}) (\d{1,2}|\d{4})(?:, (\d{4}))?( \x{00B7} .+)?/#),
               let month = Self.months.firstIndex(of: String(match.1)),

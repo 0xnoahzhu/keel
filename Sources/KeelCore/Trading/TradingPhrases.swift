@@ -89,8 +89,9 @@ public struct TradingPhrases: Sendable, Hashable {
         isEnglish ? "\(date.shortLabel) \(date.year)" : formatted(date, "MMMdyyyy")
     }
 
-    /// A day the domain wrote in English, in the user's words.
+    /// A day (or weekend range) the domain wrote in English, in the user's words.
     public func dayText(_ label: String) -> String {
+        if let range = WorkspaceDayNames(language: localizer.language).translatedChartRange(label) { return range }
         // The day of an order, `20261204`.
         if let date = TradeDate(yyyymmdd: label) { return day(date) }
         guard !isEnglish, let date = parsedDay(label) else { return label }
@@ -941,6 +942,7 @@ public struct TradingPhrases: Sendable, Hashable {
         if let key = Self.book.terms[english] { return localizer.string(key) }
         if let type = Self.book.types[english] { return typeLabel(type) }
         if let choice = TradingHoursChoice.allCases.first(where: { $0.label == english }) { return hoursLabel(choice) }
+        if let range = WorkspaceDayNames(language: localizer.language).translatedChartRange(english) { return range }
         if parsedDay(english) != nil { return dayText(english) }
         if english.wholeMatch(of: #/[A-Z][a-z]+day/#) != nil { return weekdayName(english) }
         let named = edge(english)

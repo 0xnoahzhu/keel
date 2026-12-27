@@ -45,12 +45,31 @@ public struct LockChart: Sendable, Hashable {
     public var standingHelp: String?
     /// The line at now and its tag on the time axis: the only clock of the screen.
     public let now: Mark
+    /// True only when the displayed span includes a weekend block (`A196`).
+    public let hasWeekendBlock: Bool
 
     /// `lastPrice` closes the last candle while that candle runs, so the chart shows the price that the rest of the app shows; a price of a
     /// later time has only its line and its tag (`A91`, `A101`).
     public init(
         bars: [Bar], lastPrice: Double?, closesLastCandle: Bool = true, now date: Date, width: Double, height: Double,
         dayName: (TradeDate) -> String = { $0.shortLabel }
+    ) {
+        self.init(
+            bars: bars, lastPrice: lastPrice, closesLastCandle: closesLastCandle, now: date, width: width, height: height,
+            schedule: .usEquities,
+            blockName: { block, short in
+                switch block {
+                case .tradeDate(let day): return dayName(day)
+                case .weekend: return short ? block.shortLabel : block.label
+                }
+            }
+        )
+    }
+
+    public init(
+        bars: [Bar], lastPrice: Double?, closesLastCandle: Bool = true, now date: Date, width: Double, height: Double,
+        schedule: SessionSchedule,
+        blockName: (ChartDayBlock, Bool) -> String
     ) {
         let lastX = max(width - min(Self.futureWidth, width * 0.2), Self.bodyWidth)
         let visible = bars.suffix(Int((lastX - Self.barSpacing / 2) / Self.barSpacing) + 1)
@@ -60,7 +79,12 @@ public struct LockChart: Sendable, Hashable {
         // Long after the last candle the tag waits at the right edge.
         let nowX = min(lastX + slotsSince * Self.barSpacing, max(lastX, width - Self.priceInset))
         now = Mark(position: nowX, text: LockClockDisplay.format(date: date).accessibilityLabel)
-        hours = Self.hourMarks(visible: Array(visible), newest: newest, lastX: lastX, nowX: nowX, width: width, dayName: dayName)
+        let resolvedHours = Self.hourMarks(
+            visible: Array(visible), newest: newest, lastX: lastX, nowX: nowX, width: width,
+            schedule: schedule, blockName: blockName
+        )
+        hours = resolvedHours.marks
+        hasWeekendBlock = resolvedHours.hasWeekend
 
         guard let newestBar = visible.last else {
             candles = []
@@ -111,25 +135,93 @@ public struct LockChart: Sendable, Hashable {
         (date.timeIntervalSince1970 / barSeconds).rounded(.down) * barSeconds
     }
 
-    /// Every second hour, on the left edge of its candle, and with the name of its day where a trade date begins. The label nearest to now
-    /// gives way to the time there.
-    private static func hourMarks(visible: [Bar], newest: Double, lastX: Double, nowX: Double, width: Double, dayName: (TradeDate) -> String) -> [Mark] {
+    /// Every second hour, on the left edge of its candle, and with the name of its day or weekend where a block begins (`A196`).
+    /// Without a weekend block the original rules run verbatim; with one, crowded labels keep the newest block and use the short form when needed.
+    private static func hourMarks(
+        visible: [Bar], newest: Double, lastX: Double, nowX: Double, width: Double,
+        schedule: SessionSchedule, blockName: (ChartDayBlock, Bool) -> String
+    ) -> (marks: [Mark], hasWeekend: Bool) {
         let past = visible.isEmpty
             ? (0...Int(lastX / barSpacing)).map { newest - Double($0) * barSeconds }.reversed()
             : visible.map { slot(of: $0.timestamp) }
         let future = (0..<Int((width - lastX) / barSpacing) + 1).map { newest + Double($0 + 1) * barSeconds }
-        let schedule = SessionSchedule.usEquities
-        var before: TradeDate?
-        return (past + future).enumerated().compactMap { index, seconds in
-            let wall = EasternWallTime(date: Date(timeIntervalSince1970: seconds))
-            let (minute, day) = (wall.minuteOfDay, schedule.tradeDate(wallTime: wall))
-            defer { before = day }
-            let isNewDay = before != nil && before != day
-            let x = lastX + Double(index - past.count + 1) * barSpacing - barSpacing / 2
-            guard minute % 120 == 0 || isNewDay, (0...width).contains(x) else { return nil }
-            let text = isNewDay ? dayName(day) : KeelFormat.timeOfDay(minute: minute).replacingOccurrences(of: ":00", with: "")
-            return Mark(position: x, text: abs(x - nowX) < 64 ? "" : text)
+        let slots = past + future
+        var hasWeekend = false
+        if schedule.profile == .usEquities && schedule.hasEarlySession {
+            for seconds in slots {
+                if ChartDayBlock.of(wallTime: EasternWallTime(date: Date(timeIntervalSince1970: seconds)), schedule: schedule).isWeekend {
+                    hasWeekend = true
+                    break
+                }
+            }
         }
+        if !hasWeekend {
+            var before: TradeDate?
+            let marks = slots.enumerated().compactMap { index, seconds -> Mark? in
+                let wall = EasternWallTime(date: Date(timeIntervalSince1970: seconds))
+                let (minute, day) = (wall.minuteOfDay, schedule.tradeDate(wallTime: wall))
+                defer { before = day }
+                let isNewDay = before != nil && before != day
+                let x = lastX + Double(index - past.count + 1) * barSpacing - barSpacing / 2
+                guard minute % 120 == 0 || isNewDay, (0...width).contains(x) else { return nil }
+                let text = isNewDay ? blockName(.tradeDate(day), false) : KeelFormat.timeOfDay(minute: minute).replacingOccurrences(of: ":00", with: "")
+                return Mark(position: x, text: abs(x - nowX) < 64 ? "" : text)
+            }
+            return (marks, false)
+        }
+        var before: ChartDayBlock?
+        struct Candidate {
+            let x: Double
+            let text: String
+            let shortText: String?
+            let isMajor: Bool
+        }
+        var candidates: [Candidate] = []
+        for (index, seconds) in slots.enumerated() {
+            let wall = EasternWallTime(date: Date(timeIntervalSince1970: seconds))
+            let (minute, block) = (wall.minuteOfDay, ChartDayBlock.of(wallTime: wall, schedule: schedule))
+            defer { before = block }
+            let isNewBlock = before != nil && before != block
+            let x = lastX + Double(index - past.count + 1) * barSpacing - barSpacing / 2
+            guard minute % 120 == 0 || isNewBlock, (0...width).contains(x) else { continue }
+            let text = isNewBlock ? blockName(block, false) : KeelFormat.timeOfDay(minute: minute).replacingOccurrences(of: ":00", with: "")
+            let shortText: String? = isNewBlock && block.isWeekend ? blockName(block, true) : nil
+            let clearNow = max(64.0, HorizontalAxisTag.estimatedWidth(for: text, horizontalPadding: 6.0) * 0.5 + 36.0)
+            let shown: String
+            if abs(x - nowX) >= clearNow {
+                shown = text
+            } else if let shortText, abs(x - nowX) >= max(64.0, HorizontalAxisTag.estimatedWidth(for: shortText, horizontalPadding: 6.0) * 0.5 + 36.0) {
+                shown = shortText
+            } else {
+                shown = ""
+            }
+            candidates.append(Candidate(x: x, text: shown, shortText: shortText, isMajor: isNewBlock))
+        }
+        // De-collide from newest back so the newest block keeps its label and a wider weekend range never overlaps a neighbor.
+        var placed: [(x: Double, halfW: Double)] = []
+        var result: [Mark] = Array(repeating: Mark(position: 0, text: ""), count: candidates.count)
+        for idx in candidates.indices.reversed() {
+            let c = candidates[idx]
+            guard !c.text.isEmpty else {
+                result[idx] = Mark(position: c.x, text: "")
+                continue
+            }
+            func fits(_ label: String) -> Double? {
+                let hw = HorizontalAxisTag.estimatedWidth(for: label, horizontalPadding: 6.0) * 0.5
+                guard placed.allSatisfy({ abs($0.x - c.x) >= $0.halfW + hw + 6.0 }) else { return nil }
+                return hw
+            }
+            if let hw = fits(c.text) {
+                placed.append((c.x, hw))
+                result[idx] = Mark(position: c.x, text: c.text)
+            } else if let short = c.shortText, short != c.text, let hw = fits(short) {
+                placed.append((c.x, hw))
+                result[idx] = Mark(position: c.x, text: short)
+            } else {
+                result[idx] = Mark(position: c.x, text: "")
+            }
+        }
+        return (result, true)
     }
 }
 
@@ -580,6 +672,10 @@ public final class LockScreenViewModel {
 
     public func chart(width: Double, height: Double) -> LockChart {
         let live = series?.contract.flatMap { store.liveQuote(for: $0) }
+        let schedule = series?.contract.map { store.chartSchedule(for: $0) } ?? store.marketSchedule
+        let phrases = TradingPhrases(localizer: store.localizer, now: store.clock.now)
+        let days = WorkspaceDayNames(language: store.localizer.language)
+        let today = EasternWallTime(date: store.clock.now).calendarDate
         var chart = LockChart(
             bars: bars,
             lastPrice: live?.last.flatMap { $0 > 0 ? $0 : nil },
@@ -587,7 +683,13 @@ public final class LockScreenViewModel {
             now: store.clock.now,
             width: width,
             height: height,
-            dayName: TradingPhrases(localizer: store.localizer, now: store.clock.now).shortDay
+            schedule: schedule,
+            blockName: { block, short in
+                switch block {
+                case .tradeDate(let day): return phrases.shortDay(day)
+                case .weekend: return days.chartBlock(block, short: short, referenceYear: today.year)
+                }
+            }
         )
         // Without a quote the tag names the close of the last candle.
         chart.isStanding = live?.hasPrice != true || live?.feedKind.isFrozen == true

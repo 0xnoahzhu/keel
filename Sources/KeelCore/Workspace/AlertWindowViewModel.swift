@@ -552,7 +552,7 @@ public final class AlertWindowViewModel {
         }
         historyRefusal = answers[1].error
         isHistoryOffline = isOffline
-        let schedule = SessionSchedule.usEquities
+        let schedule = store.chartSchedule(forSymbol: symbol)
         let fiveMinute = answers[1].value ?? []
         var dates: [TradeDate] = []
         var first = fiveMinute.endIndex
@@ -623,7 +623,8 @@ public final class AlertWindowViewModel {
                 OptionExpiryTime.daysLeft(until: $0, at: store.clock.now)
             },
             newsProviders: newsProviderNames,
-            currentTradeDate: SessionSchedule.usEquities.tradeDate(at: store.clock.now)
+            currentTradeDate: (symbol.map(store.chartSchedule(forSymbol:)) ?? store.marketSchedule).tradeDate(at: store.clock.now),
+            schedule: symbol.map(store.chartSchedule(forSymbol:)) ?? store.marketSchedule
         )
     }
 
@@ -1292,10 +1293,16 @@ public final class AlertWindowViewModel {
         var pane: AlertPreviewPane?
     }
 
-    /// `Dec 4` in the words of the language, for each day of `bars`.
+    /// `Dec 4` (or `Dec 26–27` for a weekend block) in the words of the language, for each day block of `bars` (`A196`).
     private static func dayLabels(of bars: [Bar], schedule: SessionSchedule, days: WorkspaceDayNames) -> [(Int, String)] {
         bars.map { bar in
-            (ChartGeometry.dayLabelKey(of: bar, schedule: schedule), days.date(BarStatistics.barTradeDate(of: bar, schedule: schedule)))
+            let block = ChartDayBlock.of(bar, schedule: schedule)
+            switch block {
+            case .tradeDate(let day):
+                return (block.labelKey, days.date(day))
+            case .weekend:
+                return (block.labelKey, days.chartBlock(block))
+            }
         }
     }
 
@@ -1337,7 +1344,7 @@ public final class AlertWindowViewModel {
         let dots = result.events.compactMap { event -> AlertPreviewDot? in
             guard bars.indices.contains(event.displayedOneHourBarIndex) else { return nil }
             let height = event.price.map(y) ?? max(frame.plot.minY + 4, y(bars[event.displayedOneHourBarIndex].high) - 8)
-            let moment = "\(days.date(event.tradeDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"
+            let moment = "\(days.date(event.calendarDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"
             return AlertPreviewDot(
                 x: frame.x(forBarAt: event.displayedOneHourBarIndex),
                 y: height,
@@ -1496,7 +1503,7 @@ extension AlertWindowViewModel {
                     isFilled: event.soundsUnderSelectedRule,
                     tooltip: localizer.slotted(
                         event.soundsUnderSelectedRule ? "alertwin.dot.sounds" : "alertwin.dot.quiet",
-                        ["t": "\(days.date(event.tradeDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"]
+                        ["t": "\(days.date(event.calendarDate)) \(KeelFormat.timeOfDay(minute: event.minuteOfDayET))"]
                     )
                 )
             },

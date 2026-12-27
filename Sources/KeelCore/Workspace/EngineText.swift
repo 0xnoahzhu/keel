@@ -118,6 +118,70 @@ public struct WorkspaceDayNames: Sendable, Hashable {
         return day.easternDate(hour: 12, minute: 0).formatted(baseStyle.month(.abbreviated).day())
     }
 
+    /// `"Dec 26"` / `"12\u{6708}26\u{65E5}"` via localized templates with zero `Calendar` or `DateFormatter` work (`A196`).
+    public func shortChartDate(_ day: TradeDate) -> String {
+        guard language != .english else { return day.shortLabel }
+        return Localizer(language: language).format("chart.day.short", String(day.month), String(day.day))
+    }
+
+    /// Weekend range on an intraday chart (`A196`): `"Dec 26\u{2013}27"`, `"Oct 31\u{2013}Nov 1"`,
+    /// or short form `"Dec 26"`, localized via `Localizable.strings` without `DateFormatter`.
+    public func weekendRange(saturday: TradeDate, sunday: TradeDate, year: Int? = nil, short: Bool = false) -> String {
+        let loc = Localizer(language: language)
+        if short {
+            if let year {
+                if language == .english { return "\(saturday.shortLabel), \(year)" }
+                return "\(year)\(Self.localizedYearUnit(using: loc))\(shortChartDate(saturday))"
+            }
+            return shortChartDate(saturday)
+        }
+        if saturday.month == sunday.month {
+            let monthArg = language == .english ? Self.englishMonths[saturday.month - 1] : String(saturday.month)
+            if let year {
+                return loc.format("chart.weekend.sameMonthYear", monthArg, String(saturday.day), String(sunday.day), String(year))
+            }
+            return loc.format("chart.weekend.sameMonth", monthArg, String(saturday.day), String(sunday.day))
+        }
+        let satText = shortChartDate(saturday)
+        let sunText = shortChartDate(sunday)
+        if let year {
+            return loc.format("chart.weekend.crossMonthYear", satText, sunText, String(year))
+        }
+        return loc.format("chart.weekend.crossMonth", satText, sunText)
+    }
+
+    /// Single localized chart block formatter used across Trade, Charts, Peek, Alert preview, and Lock screen (`A196`).
+    public func chartBlock(_ block: ChartDayBlock, short: Bool = false, referenceYear: Int? = nil) -> String {
+        switch block {
+        case .tradeDate(let day):
+            if let referenceYear, day.year != referenceYear {
+                if language == .english { return "\(day.shortLabel) \(day.year)" }
+                return day.easternDate(hour: 12, minute: 0).formatted(baseStyle.year().month(.abbreviated).day())
+            }
+            return shortChartDate(day)
+        case .weekend(let saturday, let sunday, _):
+            let year: Int? = referenceYear.flatMap { saturday.year != $0 ? saturday.year : nil }
+            return weekendRange(saturday: saturday, sunday: sunday, year: year, short: short)
+        }
+    }
+
+    /// Translates an English weekend range string from `ChartDayBlock` (e.g. `"Dec 26\u{2013}27"`, `"Oct 31\u{2013}Nov 1"`)
+    /// into the user's language (`A196`). Returns `nil` when `english` is not a weekend range.
+    public func translatedChartRange(_ english: String, short: Bool = false) -> String? {
+        guard let parsed = ChartDayBlock.parseWeekendRange(english) else { return nil }
+        return weekendRange(saturday: parsed.saturday, sunday: parsed.sunday, year: parsed.year, short: short)
+    }
+
+    private static func localizedYearUnit(using localizer: Localizer) -> String {
+        // Extract the localized year suffix from `chart.weekend.sameMonthYear` (`"%4$@<unit>%1$@..."`) with zero hardcoded CJK.
+        let template = localizer.string("chart.weekend.sameMonthYear")
+        guard let range = template.range(of: "%4$@"),
+              let next = template.range(of: "%1$@", range: range.upperBound..<template.endIndex) else {
+            return " "
+        }
+        return String(template[range.upperBound..<next.lowerBound])
+    }
+
     /// `"Fri"`.
     public func weekday(_ day: TradeDate) -> String {
         guard language != .english else { return day.weekday.shortName }

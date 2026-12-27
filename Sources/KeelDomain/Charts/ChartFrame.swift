@@ -1383,10 +1383,10 @@ public enum ChartGeometry: Sendable {
         return indexAtTime(bars: bars, wallTime: EasternWallTime(date: timestamp), extendedHours: extendedHours, schedule: schedule)
     }
 
-    /// The key of the trade date of `bar` in `ChartFrameOptions.customDayLabels`. It comes from the time of the bar: `tradeDayOffset`
-    /// counts from the day on which the broker answered, which can be another one for each bar (`A74`).
+    /// The key of the chart day block of `bar` in `ChartFrameOptions.customDayLabels`. It comes from the time of the bar
+    /// (`A74`, `A196`): a weekend session carries a distinct key from its Monday trade date.
     public static func dayLabelKey(of bar: Bar, schedule: SessionSchedule = .usEquities) -> Int {
-        BarStatistics.barTradeDate(of: bar, schedule: schedule).epochDay
+        ChartDayBlock.of(bar, schedule: schedule).labelKey
     }
 
     private static func intradayIndexAtTime(

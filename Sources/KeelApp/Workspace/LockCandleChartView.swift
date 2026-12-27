@@ -264,8 +264,11 @@ public final class LockCandleChartView: KeelFlippedView, KeelThemeable {
         // 6. Time-only X-axis labels (system font 11) & `Now` clock pill (Menlo 18 bold + system font 11 semibold, 32 pt high)
         for mark in chart.hours where !mark.text.isEmpty {
             let labelW = max(64, ceil(KeelTypography.measureSingleLine(mark.text, font: wordFont).width) + 4)
+            let labelX = chart.hasWeekendBlock
+                ? min(max(2, CGFloat(mark.position) - labelW * 0.5), max(2, plot.maxX - labelW - 2))
+                : CGFloat(mark.position) - labelW * 0.5
             let labelRect = CGRect(
-                x: CGFloat(mark.position) - labelW * 0.5,
+                x: labelX,
                 y: plot.maxY + 11,
                 width: labelW,
                 height: 14

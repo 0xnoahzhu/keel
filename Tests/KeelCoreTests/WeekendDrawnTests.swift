@@ -118,7 +118,7 @@ struct WeekendDrawnTests {
         #expect(curve.fraction(at: moment(7, 20)) == 1)
     }
 
-    @Test("In a chart the weekend is one band that begins at the line of Monday, and time without trades takes no room")
+    @Test("In a chart the weekend is one band with its own dates Dec 5-6, Monday Dec 7 begins after it, and time without trades takes no room")
     func chartOfAWeekend() throws {
         func bar(_ time: Date) -> Bar {
             Bar(timestamp: time, open: 184, high: 184.2, low: 183.8, close: 184.1, volume: 100, interval: .minute5)
@@ -130,7 +130,7 @@ struct WeekendDrawnTests {
         options.schedule = Self.schedule
         let frame = ChartGeometry.frame(bars: bars, box: ChartBox(x: 0, y: 0, width: 1_450, height: 400), options: options)
         #expect(frame.bands.map(\.session) == [.after, .weekend, .overnight])
-        #expect(frame.separators.count == 1)
+        #expect(frame.separators.map(\.label) == ["Dec 5\u{2013}6", "Dec 7"])
         let weekend = try #require(frame.bands.first { $0.session == .weekend })
         #expect(abs(weekend.x - (frame.separators.first?.x ?? 0)) < 0.2)
         let sunday = 49

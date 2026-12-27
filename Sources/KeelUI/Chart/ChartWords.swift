@@ -25,23 +25,57 @@ extension ChartOverlays {
         }
     }
 
+    /// True only when `frame` carries a weekend block (`A196`); charts without one run the original placement verbatim.
+    static func showsWeekendBlock(frame: ChartFrame) -> Bool {
+        frame.bands.contains(where: { $0.session == .weekend })
+            || frame.separators.contains(where: { $0.label.contains("\u{2013}") })
+            || frame.xTicks.contains(where: { $0.label.contains("\u{2013}") })
+    }
+
     /// The days beside the lines between them. One that does not fit whole at the right end stands on the other side of its line, and
-    /// where another day stands there it is left out: the axis below has it.
+    /// where another day stands there it is left out: the axis below has it. When a weekend block is present (`A196`), placement runs
+    /// newest-first with short-form fallback before dropping.
     static func dayWords(model: ChartCanvasModel, layout: ChartResolvedLayout) -> [ChartWord] {
         guard !layout.isCompactSparkTile, [.full, .tile, .order].contains(layout.style) else { return [] }
         let font = dayWordFont
         let dates = ChartDateWords(localeIdentifier: model.dateLocaleIdentifier)
         let plot = layout.frame.plot
-        var words: [ChartWord] = []
-        for separator in layout.frame.separators where !separator.label.isEmpty && separator.x.isFinite {
-            let text = dates.shown(separator.label)
-            let width = KeelTypography.measureSingleLine(text, font: font).width + 4
-            var rect = CGRect(x: ChartMath.cg(separator.x) + 4, y: ChartMath.cg(plot.minY) + 16, width: width, height: 14)
-            if rect.maxX > ChartMath.cg(plot.maxX) - 2 { rect.origin.x = ChartMath.cg(separator.x) - 4 - width }
-            guard rect.minX >= ChartMath.cg(plot.minX), !words.contains(where: { $0.rect.insetBy(dx: -4, dy: 0).intersects(rect) }) else { continue }
-            words.append(ChartWord(text: text, rect: rect))
+        guard showsWeekendBlock(frame: layout.frame) else {
+            var words: [ChartWord] = []
+            for separator in layout.frame.separators where !separator.label.isEmpty && separator.x.isFinite {
+                let text = dates.shown(separator.label)
+                let width = KeelTypography.measureSingleLine(text, font: font).width + 4
+                var rect = CGRect(x: ChartMath.cg(separator.x) + 4, y: ChartMath.cg(plot.minY) + 16, width: width, height: 14)
+                if rect.maxX > ChartMath.cg(plot.maxX) - 2 { rect.origin.x = ChartMath.cg(separator.x) - 4 - width }
+                guard rect.minX >= ChartMath.cg(plot.minX), !words.contains(where: { $0.rect.insetBy(dx: -4, dy: 0).intersects(rect) }) else { continue }
+                words.append(ChartWord(text: text, rect: rect))
+            }
+            return words
         }
-        return words
+        let minX = ChartMath.cg(plot.minX)
+        let maxX = ChartMath.cg(plot.maxX) - 2
+        let y = ChartMath.cg(plot.minY) + 16
+        var words: [ChartWord] = []
+        func place(_ text: String, at sepX: CGFloat) -> CGRect? {
+            let width = KeelTypography.measureSingleLine(text, font: font).width + 4
+            var rect = CGRect(x: sepX + 4, y: y, width: width, height: 14)
+            if rect.maxX > maxX { rect.origin.x = sepX - 4 - width }
+            guard rect.minX >= minX, rect.maxX <= maxX,
+                  !words.contains(where: { $0.rect.insetBy(dx: -4, dy: 0).intersects(rect) }) else {
+                return nil
+            }
+            return rect
+        }
+        for separator in layout.frame.separators.reversed() where !separator.label.isEmpty && separator.x.isFinite {
+            let sepX = ChartMath.cg(separator.x)
+            let full = dates.shown(separator.label)
+            if let rect = place(full, at: sepX) {
+                words.append(ChartWord(text: full, rect: rect))
+            } else if let short = dates.shortShown(separator.label), short != full, let rect = place(short, at: sepX) {
+                words.append(ChartWord(text: short, rect: rect))
+            }
+        }
+        return words.reversed()
     }
 
     /// `Volume profile: last 5 days (IB)`, at the right end of the first row that is free.

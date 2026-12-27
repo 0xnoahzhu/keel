@@ -1563,33 +1563,69 @@ public enum PeekStageBuilder: Sendable {
             }
         }
 
-        // X labels (`5D` groups by trade date; `1D`, `1M`, `1Y` use `frame.xTicks`)
+        // X labels (`5D` groups by chart day block so weekends get their own dates; `1D`, `1M`, `1Y` use `frame.xTicks`)
         var xLabels: [PeekStageXAxisLabel] = []
         if range == .fiveDays {
             if !bars.isEmpty {
-                var dayGroups: [(start: Int, end: Int, td: TradeDate)] = []
+                var dayGroups: [(start: Int, end: Int, block: ChartDayBlock)] = []
                 var groupStart = 0
-                var currentTD = tradeDate(of: bars[0], schedule: schedule)
+                var currentBlock = ChartDayBlock.of(bars[0], schedule: schedule)
                 for idx in 1..<bars.count {
-                    let barTD = tradeDate(of: bars[idx], schedule: schedule)
-                    if barTD != currentTD {
-                        dayGroups.append((start: groupStart, end: idx - 1, td: currentTD))
+                    let barBlock = ChartDayBlock.of(bars[idx], schedule: schedule)
+                    if barBlock != currentBlock {
+                        dayGroups.append((start: groupStart, end: idx - 1, block: currentBlock))
                         groupStart = idx
-                        currentTD = barTD
+                        currentBlock = barBlock
                         let sepX = round1(frame.x(forBarAt: idx) - halfStep)
                         separatorPaths.append("M\(PeekStageBuilder.svgNumber(sepX)) 0V\(PeekStageBuilder.svgNumber(plotBottom))")
                     }
                 }
-                dayGroups.append((start: groupStart, end: bars.count - 1, td: currentTD))
-                for grp in dayGroups {
-                    let midX = ((frame.x(forBarAt: grp.start) + frame.x(forBarAt: grp.end)) / 2.0).rounded()
-                    let label = grp.td == currentTradeDate ? "Today" : grp.td.weekdayWord
-                    xLabels.append(PeekStageXAxisLabel(x: midX, label: label))
+                dayGroups.append((start: groupStart, end: bars.count - 1, block: currentBlock))
+                let hasWeekend = dayGroups.contains { $0.block.isWeekend }
+                if hasWeekend {
+                    var placed: [(x: Double, halfW: Double, label: String)] = []
+                    for grp in dayGroups.reversed() {
+                        let rawMidX = ((frame.x(forBarAt: grp.start) + frame.x(forBarAt: grp.end)) / 2.0).rounded()
+                        let grpWidth = max(0.0, frame.x(forBarAt: grp.end) - frame.x(forBarAt: grp.start) + frame.step)
+                        let candidates: [String]
+                        switch grp.block {
+                        case .weekend:
+                            let fullW = HorizontalAxisTag.estimatedWidth(for: grp.block.label, horizontalPadding: 4.0)
+                            candidates = fullW <= grpWidth ? [grp.block.label, grp.block.shortLabel] : [grp.block.shortLabel]
+                        case .tradeDate(let td):
+                            candidates = [td == currentTradeDate ? "Today" : td.weekdayWord]
+                        }
+                        for candidate in candidates {
+                            let halfW = HorizontalAxisTag.estimatedWidth(for: candidate, horizontalPadding: 4.0) * 0.5
+                            let clampedX = min(plotRight - max(4.0, halfW), max(plot.minX + max(4.0, halfW), rawMidX)).rounded()
+                            let overlaps = placed.contains { abs($0.x - clampedX) < ($0.halfW + halfW + 4.0) }
+                            if !overlaps {
+                                placed.append((clampedX, halfW, candidate))
+                                break
+                            }
+                        }
+                    }
+                    xLabels = placed.reversed().map { PeekStageXAxisLabel(x: $0.x, label: $0.label) }
+                } else {
+                    for grp in dayGroups {
+                        let midX = ((frame.x(forBarAt: grp.start) + frame.x(forBarAt: grp.end)) / 2.0).rounded()
+                        let label = grp.block.tradeDate == currentTradeDate ? "Today" : grp.block.tradeDate.weekdayWord
+                        xLabels.append(PeekStageXAxisLabel(x: midX, label: label))
+                    }
                 }
             }
         } else {
+            let hasWeekend = range == .oneDay
+                && (bars.contains { ChartDayBlock.of($0, schedule: schedule).isWeekend }
+                    || frame.xTicks.contains { $0.label.contains("\u{2013}") })
             for tick in frame.xTicks {
-                let clamped = min(plotRight - 20.0, max(20.0, tick.x)).rounded()
+                let clamped: Double
+                if hasWeekend {
+                    let half = max(20.0, HorizontalAxisTag.estimatedWidth(for: tick.label, horizontalPadding: 4.0) * 0.5)
+                    clamped = min(plotRight - half, max(half, tick.x)).rounded()
+                } else {
+                    clamped = min(plotRight - 20.0, max(20.0, tick.x)).rounded()
+                }
                 xLabels.append(PeekStageXAxisLabel(x: clamped, label: tick.label))
             }
         }

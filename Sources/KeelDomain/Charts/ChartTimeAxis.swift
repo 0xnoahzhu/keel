@@ -21,10 +21,17 @@ internal struct CandleDays: Sendable {
     let ends: [Date]
     /// The trade date of each candle; for days and longer the calendar day it carries.
     let days: [TradeDate]
+    /// The chart day block of each candle (`A196`: separates weekend sessions from Monday while keeping `days` as trade date).
+    let blocks: [ChartDayBlock]
+    let hasWeekend: Bool
     let sessions: [SessionKind]
-    /// The first candles of another trade date, and for days and longer of another month or year.
+    /// Trade-date turns used to measure trading-day / week / month average widths without sparse-weekend distortion.
+    let tradeDayTurns: [Int]
+    let tradeWeekTurns: [Int]
+    let tradeMonthTurns: [Int]
+    /// The first candles of another chart day block, and for days and longer of another month or year.
     let turns: [Int]
-    /// Of these the first of a week, and the first of a month.
+    /// Of these the first of a week (and the first post-weekend block of a week), and the first of a month.
     let weekTurns: [Int]
     let monthTurns: [Int]
     /// The sessions the chart shows.
@@ -51,10 +58,15 @@ internal struct CandleDays: Sendable {
         let days = isIntraday ? walls.map { schedule.tradeDate(wallTime: $0) } : walls.map(\.calendarDate)
         self.days = days
         guard isIntraday else {
+            self.blocks = days.map(ChartDayBlock.tradeDate)
+            self.hasWeekend = false
             self.inferredExtended = false
             self.extendedHours = extendedHours ?? false
             sessions = []
             ends = []
+            tradeDayTurns = []
+            tradeWeekTurns = []
+            tradeMonthTurns = []
             weekTurns = []
             monthTurns = []
             kinds = []
@@ -135,9 +147,63 @@ internal struct CandleDays: Sendable {
         ends = computedEnds
         precedents = learned
         nonUTCGridOffsets = nonUTC
-        turns = days.indices.dropFirst().filter { days[$0] != days[$0 - 1] }
-        weekTurns = turns.filter { ChartGeometry.mondayEpochDay(of: days[$0]) != ChartGeometry.mondayEpochDay(of: days[$0 - 1]) }
-        monthTurns = turns.filter { days[$0].month != days[$0 - 1].month || days[$0].year != days[$0 - 1].year }
+
+        // Compute chart day blocks once in O(n), caching `schedule.weekend(before:)` per trade date.
+        var computedBlocks: [ChartDayBlock] = []
+        computedBlocks.reserveCapacity(times.count)
+        var foundWeekend = false
+        if resolvedExtended && schedule.profile == .usEquities && schedule.hasEarlySession {
+            var weekendsByTD: [TradeDate: HoursInterval?] = [:]
+            for index in times.indices {
+                let td = days[index]
+                let wall = walls[index]
+                if wall.calendarDate < td {
+                    let weekend: HoursInterval?
+                    if let cached = weekendsByTD[td] {
+                        weekend = cached
+                    } else {
+                        let resolved = schedule.weekend(before: td)
+                        weekendsByTD[td] = resolved
+                        weekend = resolved
+                    }
+                    let blk = ChartDayBlock.of(wallTime: wall, tradeDate: td, weekend: weekend)
+                    if blk.isWeekend { foundWeekend = true }
+                    computedBlocks.append(blk)
+                } else {
+                    computedBlocks.append(.tradeDate(td))
+                }
+            }
+        } else {
+            for index in times.indices {
+                computedBlocks.append(.tradeDate(days[index]))
+            }
+        }
+        blocks = computedBlocks
+        hasWeekend = foundWeekend
+
+        let tdTurns = days.indices.dropFirst().filter { days[$0] != days[$0 - 1] }
+        let tdWeekTurns = tdTurns.filter { ChartGeometry.mondayEpochDay(of: days[$0]) != ChartGeometry.mondayEpochDay(of: days[$0 - 1]) }
+        let tdMonthTurns = tdTurns.filter { days[$0].month != days[$0 - 1].month || days[$0].year != days[$0 - 1].year }
+        tradeDayTurns = tdTurns
+        tradeWeekTurns = tdWeekTurns
+        tradeMonthTurns = tdMonthTurns
+
+        if foundWeekend {
+            let blockTurns = computedBlocks.indices.dropFirst().filter { computedBlocks[$0] != computedBlocks[$0 - 1] }
+            turns = blockTurns
+            weekTurns = blockTurns.filter { index in
+                ChartGeometry.mondayEpochDay(of: days[index]) != ChartGeometry.mondayEpochDay(of: days[index - 1])
+                    || (computedBlocks[index - 1].isWeekend && !computedBlocks[index].isWeekend)
+            }
+            monthTurns = blockTurns.filter { index in
+                computedBlocks[index].anchorDate.month != computedBlocks[index - 1].anchorDate.month
+                    || computedBlocks[index].anchorDate.year != computedBlocks[index - 1].anchorDate.year
+            }
+        } else {
+            turns = tdTurns
+            weekTurns = tdWeekTurns
+            monthTurns = tdMonthTurns
+        }
     }
 
     static func defaultKinds(extendedHours: Bool, schedule: SessionSchedule) -> Set<SessionKind> {
@@ -687,6 +753,32 @@ extension ChartGeometry {
 
         private func dayText(_ day: TradeDate) -> String { options.customDayLabels[day.epochDay] ?? day.shortLabel }
 
+        private func block(_ index: Int) -> ChartDayBlock {
+            if index < bars.count { return days.blocks[index] }
+            return interval.isIntraday
+                ? ChartDayBlock.of(wallTime: toCome[index - bars.count], schedule: options.schedule)
+                : .tradeDate(toCome[index - bars.count].calendarDate)
+        }
+
+        private func blockText(_ block: ChartDayBlock, short: Bool = false) -> String {
+            if let custom = options.customDayLabels[block.labelKey] {
+                if short, block.isWeekend {
+                    return ChartDayBlock.shortenedRange(custom) ?? custom
+                }
+                return custom
+            }
+            return short ? block.shortLabel : block.label
+        }
+
+        private func requiredGap(between leftLabel: String, and rightLabel: String, measure: Bool, allowTight: Bool = false) -> Double {
+            guard measure else { return gap }
+            if !allowTight && leftLabel.count < 8 && rightLabel.count < 8 { return gap }
+            let leftHalf = HorizontalAxisTag.estimatedWidth(for: leftLabel, horizontalPadding: 6.0) * 0.5
+            let rightHalf = HorizontalAxisTag.estimatedWidth(for: rightLabel, horizontalPadding: 6.0) * 0.5
+            let tight = leftHalf + rightHalf + 8.0
+            return allowTight ? tight : max(gap, tight)
+        }
+
         private func fits(_ tick: Tick) -> Bool {
             let inset = max(ChartGeometry.minTimeEdgeInset, HorizontalAxisTag.estimatedWidth(for: tick.label, horizontalPadding: 6.0) * 0.5)
             return tick.x >= plot.minX + inset && tick.x <= plot.maxX - inset
@@ -713,6 +805,70 @@ extension ChartGeometry {
             return all.reversed()
         }
 
+        /// Weekend-aware variant of `labelled`: measures wide weekend labels, keeps the newest block when crowded,
+        /// and tries the weekend's short form (`Dec 26`) before dropping it. Weekday-to-weekday checks stay pure Double math.
+        private func labelledWithBlocks(_ turns: [Int], first: [Int], x: (Int) -> Double) -> (indices: [Int], shortSet: Set<Int>) {
+            let hasCustom = !options.customDayLabels.isEmpty
+            func fitTurn(_ turn: Int, before right: (index: Int, short: Bool)?, after left: (index: Int, short: Bool)?) -> (fitted: Bool, short: Bool) {
+                let blk = days.blocks[turn]
+                let needsMeasure = hasCustom || blk.isWeekend
+                    || (right.map { days.blocks[$0.index].isWeekend } ?? false)
+                    || (left.map { days.blocks[$0.index].isWeekend } ?? false)
+                if !needsMeasure {
+                    let okRight = right.map { x($0.index) - x(turn) >= gap } ?? true
+                    let okLeft = left.map { x(turn) - x($0.index) >= gap } ?? true
+                    return (okRight && okLeft, false)
+                }
+                let full = blockText(blk, short: false)
+                let rightLabel = right.map { blockText(days.blocks[$0.index], short: $0.short) }
+                let leftLabel = left.map { blockText(days.blocks[$0.index], short: $0.short) }
+                func fitsSpace(_ candidate: String, allowTight: Bool) -> Bool {
+                    let okRight = right.map { x($0.index) - x(turn) >= requiredGap(between: candidate, and: rightLabel ?? "", measure: true, allowTight: allowTight) } ?? true
+                    let okLeft = left.map { x(turn) - x($0.index) >= requiredGap(between: leftLabel ?? "", and: candidate, measure: true, allowTight: allowTight) } ?? true
+                    return okRight && okLeft
+                }
+                if fitsSpace(full, allowTight: false) { return (true, false) }
+                if blk.isWeekend {
+                    let short = blockText(blk, short: true)
+                    if short != full, fitsSpace(short, allowTight: true) { return (true, true) }
+                }
+                return (false, false)
+            }
+
+            var kept: [(index: Int, short: Bool)] = []
+            for turn in first.reversed() {
+                let res = fitTurn(turn, before: kept.last, after: nil)
+                if res.fitted { kept.append((turn, res.short)) }
+            }
+            let anchors = Array(kept.reversed())
+            let finalPairs: [(index: Int, short: Bool)]
+            if anchors.count < turns.count {
+                var all: [(index: Int, short: Bool)] = []
+                var next = anchors.count - 1
+                for turn in turns.reversed() {
+                    if next >= 0, turn == anchors[next].index {
+                        all.append(anchors[next])
+                        next -= 1
+                    } else {
+                        let res = fitTurn(turn, before: all.last, after: next >= 0 ? anchors[next] : nil)
+                        if res.fitted { all.append((turn, res.short)) }
+                    }
+                    if x(turn) < plot.minX - 400 { break }
+                }
+                finalPairs = all.reversed()
+            } else {
+                finalPairs = anchors
+            }
+            var indices: [Int] = []
+            indices.reserveCapacity(finalPairs.count)
+            var shortSet: Set<Int> = []
+            for pair in finalPairs {
+                indices.append(pair.index)
+                if pair.short { shortSet.insert(pair.index) }
+            }
+            return (indices, shortSet)
+        }
+
         private func finished(_ ticks: [Tick]) -> [TimeTick] {
             ticks.map { TimeTick(x: ChartGeometry.round1($0.x), label: $0.label, isMajor: $0.isMajor, barIndex: $0.index) }
         }
@@ -725,17 +881,33 @@ extension ChartGeometry {
                 guard turns.count > 1, let first = turns.first, let last = turns.last else { return otherwise }
                 return Double(last - first) / Double(turns.count - 1) * step
             }
-            let ofDay = width(days.turns, otherwise: .infinity)
+            let ofDay = width(days.tradeDayTurns, otherwise: .infinity)
             if ofDay >= ChartGeometry.narrowestDayWithLine { return days.turns }
-            if width(days.weekTurns, otherwise: ofDay * 5) >= ChartGeometry.narrowestDayWithLine { return days.weekTurns }
-            return width(days.monthTurns, otherwise: ofDay * 21) >= ChartGeometry.narrowestDayWithLine ? days.monthTurns : []
+            if width(days.tradeWeekTurns, otherwise: ofDay * 5) >= ChartGeometry.narrowestDayWithLine { return days.weekTurns }
+            return width(days.tradeMonthTurns, otherwise: ofDay * 21) >= ChartGeometry.narrowestDayWithLine ? days.monthTurns : []
         }
 
         func ofTheDay() -> TimeAxis {
             var axis = TimeAxis()
             let lines = turnsWithLine()
-            let named = labelled(days.turns, first: lines, x: edge)
+            let futureHasWeekend = days.extendedHours && options.namesTimesToCome && options.schedule.profile == .usEquities && options.schedule.hasEarlySession
+                && toCome.contains { ChartDayBlock.of(wallTime: $0, schedule: options.schedule).isWeekend }
+            let anyWeekend = days.hasWeekend || futureHasWeekend
+
+            let named: [Int]
+            let shortTurns: Set<Int>
+            if anyWeekend {
+                let result = labelledWithBlocks(days.turns, first: lines, x: edge)
+                named = result.indices
+                shortTurns = result.shortSet
+            } else {
+                named = labelled(days.turns, first: lines, x: edge)
+                shortTurns = []
+            }
             let namedOnes = Set(named)
+            func namedLabel(_ barIdx: Int) -> String {
+                blockText(days.blocks[barIdx], short: shortTurns.contains(barIdx))
+            }
 
             let every = ChartGeometry.intradayTickStridesSeconds.first {
                 $0 >= days.barSeconds && Double($0) * step / Double(days.barSeconds) >= ($0 < 60 ? ChartGeometry.minSecondsTickGap : gap)
@@ -751,13 +923,19 @@ extension ChartGeometry {
             var ticks: [Tick] = []
             let end = min(bars.count - 1, to + Int(ceil(200 / step)))
             var nextNamed = named.last { $0 <= end }.flatMap { named.firstIndex(of: $0) } ?? -1
-            var nextX = named.first { $0 > end }.map(edge) ?? .infinity
+            let firstAfterEnd = named.first { $0 > end }
+            var nextX = firstAfterEnd.map(edge) ?? .infinity
+            var nextLabel = firstAfterEnd.map(namedLabel) ?? ""
+            var nextIsWide = firstAfterEnd.map { days.blocks[$0].isWeekend && !shortTurns.contains($0) } ?? false
             var index = end
             while index >= from {
                 let x = edge(index)
                 if nextNamed >= 0, index == named[nextNamed] {
-                    ticks.append(Tick(index: index, x: x, label: dayText(days.days[index]), isMajor: true))
+                    let lbl = namedLabel(index)
+                    ticks.append(Tick(index: index, x: x, label: lbl, isMajor: true))
                     nextX = x
+                    nextLabel = lbl
+                    nextIsWide = days.blocks[index].isWeekend && !shortTurns.contains(index)
                     nextNamed -= 1
                 } else if every > 0 {
                     let wall = days.walls[index]
@@ -766,48 +944,135 @@ extension ChartGeometry {
                     if index > 0 {
                         // At a weekend a trade date has more than one day: the same hour of another day is another tick.
                         isTime = (here != slot(days.walls[index - 1])
-                            || wall.calendarDate != days.walls[index - 1].calendarDate) && days.days[index] == days.days[index - 1]
+                            || wall.calendarDate != days.walls[index - 1].calendarDate) && days.blocks[index] == days.blocks[index - 1]
                     } else {
                         isTime = here == wall.minuteOfDay * 60 + wall.second
                     }
-                    if isTime, nextX - x >= gap, nextNamed < 0 || x - edge(named[nextNamed]) >= gap {
-                        ticks.append(Tick(index: index, x: x, label: clock(wall), isMajor: false))
-                        nextX = x
+                    if isTime {
+                        let clk = clock(wall)
+                        let rightNeed = (anyWeekend && nextIsWide && nextX.isFinite) ? requiredGap(between: clk, and: nextLabel, measure: true) : gap
+                        let leftNeed: Double
+                        if anyWeekend && nextNamed >= 0 && days.blocks[named[nextNamed]].isWeekend && !shortTurns.contains(named[nextNamed]) {
+                            leftNeed = requiredGap(between: namedLabel(named[nextNamed]), and: clk, measure: true)
+                        } else {
+                            leftNeed = gap
+                        }
+                        if nextX - x >= rightNeed, nextNamed < 0 || x - edge(named[nextNamed]) >= leftNeed {
+                            ticks.append(Tick(index: index, x: x, label: clk, isMajor: false))
+                            nextX = x
+                            nextLabel = clk
+                            nextIsWide = false
+                        }
                     }
                 }
                 index -= 1
             }
             ticks.reverse()
 
-            // The times to come from the left to the right; a day that begins goes before a time.
+            // The times to come from the left to the right; a day or weekend that begins goes before a time.
             for index in bars.count..<(bars.count + toCome.count) where index >= from {
                 let (wall, before, x) = (wall(index), wall(index - 1), edge(index))
-                let isTurn = day(index) != day(index - 1)
+                let blk = block(index)
+                let isTurn = blk != block(index - 1)
                 guard isTurn || (every > 0 && (slot(wall) != slot(before) || wall.calendarDate != before.calendarDate)) else {
                     continue
                 }
-                if isTurn { while let last = ticks.last, last.index >= bars.count, !last.isMajor, x - last.x < gap { ticks.removeLast() } }
-                guard x - (ticks.last?.x ?? -.infinity) >= gap else { continue }
-                ticks.append(Tick(index: index, x: x, label: isTurn ? dayText(day(index)) : clock(wall), isMajor: isTurn))
+                var label = isTurn ? blockText(blk) : clock(wall)
+                if isTurn {
+                    while let last = ticks.last, last.index >= bars.count, !last.isMajor,
+                          x - last.x < requiredGap(between: last.label, and: label, measure: anyWeekend) {
+                        ticks.removeLast()
+                    }
+                }
+                if let last = ticks.last {
+                    let needed = requiredGap(between: last.label, and: label, measure: anyWeekend)
+                    if x - last.x < needed {
+                        if isTurn && blk.isWeekend {
+                            let short = blockText(blk, short: true)
+                            if short != label && x - last.x >= requiredGap(between: last.label, and: short, measure: true) {
+                                label = short
+                            } else {
+                                continue
+                            }
+                        } else {
+                            continue
+                        }
+                    }
+                }
+                ticks.append(Tick(index: index, x: x, label: label, isMajor: isTurn))
             }
-            ticks = ticks.filter(fits)
 
-            sayHalves(in: &ticks, every: every)
-            // Whoever has gone back reads the day, or the year, at the left end (`A102`), and so does whoever sees another day than today.
-            if let first = ticks.first {
-                let today = options.today ?? days.days[bars.count - 1]
-                let day = day(first.index)
-                if day != today, !first.isMajor || day.year != today.year {
-                    ticks[0].label = day.year == today.year ? dayText(day) : CandleDateWords.dateAndYear(day)
-                    ticks[0].isMajor = true
+            if anyWeekend {
+                ticks = ticks.compactMap { tick in
+                    if fits(tick) { return tick }
+                    if tick.isMajor {
+                        let blk = block(tick.index)
+                        if blk.isWeekend {
+                            let short = blockText(blk, short: true)
+                            if short != tick.label {
+                                let shortened = Tick(index: tick.index, x: tick.x, label: short, isMajor: true)
+                                if fits(shortened) { return shortened }
+                            }
+                        }
+                    }
+                    return nil
+                }
+                sayHalves(in: &ticks, every: every)
+                // Whoever has gone back reads the day, or the year, at the left end (`A102`), and so does whoever sees another day than today.
+                if let first = ticks.first {
+                    let today = options.today ?? days.days[bars.count - 1]
+                    let lastBlock = days.blocks[bars.count - 1]
+                    let firstBlock = block(first.index)
+                    let firstDay = firstBlock.anchorDate
+                    if firstBlock.isWeekend {
+                        let isCurrentWeekend = (firstBlock == lastBlock && options.today == nil)
+                            || (firstBlock == lastBlock && firstBlock.tradeDate == today)
+                        if (!isCurrentWeekend || firstDay.year != today.year) && (!first.isMajor || firstDay.year != today.year) {
+                            let full = firstDay.year == today.year ? blockText(firstBlock) : firstBlock.labelWithYear
+                            let short = firstDay.year == today.year ? blockText(firstBlock, short: true) : firstBlock.shortLabelWithYear
+                            let rightTick = ticks.count > 1 ? ticks[1] : nil
+                            let fullTick = Tick(index: first.index, x: first.x, label: full, isMajor: true)
+                            let fullFitsRight = rightTick.map { $0.x - first.x >= requiredGap(between: full, and: $0.label, measure: true) } ?? true
+                            if fits(fullTick), fullFitsRight {
+                                ticks[0] = fullTick
+                            } else {
+                                let shortTick = Tick(index: first.index, x: first.x, label: short, isMajor: true)
+                                let shortFitsRight = rightTick.map { $0.x - first.x >= requiredGap(between: short, and: $0.label, measure: true, allowTight: true) } ?? true
+                                if fits(shortTick), shortFitsRight {
+                                    ticks[0] = shortTick
+                                }
+                            }
+                        }
+                    } else if firstDay != today, !first.isMajor || firstDay.year != today.year {
+                        ticks[0].label = firstDay.year == today.year ? blockText(firstBlock) : CandleDateWords.dateAndYear(firstDay)
+                        ticks[0].isMajor = true
+                    }
+                }
+            } else {
+                ticks = ticks.filter(fits)
+                sayHalves(in: &ticks, every: every)
+                // Whoever has gone back reads the day, or the year, at the left end (`A102`), and so does whoever sees another day than today.
+                if let first = ticks.first {
+                    let today = options.today ?? days.days[bars.count - 1]
+                    let day = day(first.index)
+                    if day != today, !first.isMajor || day.year != today.year {
+                        ticks[0].label = day.year == today.year ? dayText(day) : CandleDateWords.dateAndYear(day)
+                        ticks[0].isMajor = true
+                    }
                 }
             }
             axis.ticks = finished(ticks)
 
             let labels = Dictionary(axis.ticks.map { ($0.barIndex, $0.label) }, uniquingKeysWith: { first, _ in first })
             axis.separators = lines.filter { $0 >= from && $0 <= to && edge($0) > plot.minX + 0.5 }.map {
-                ChartDaySeparator(
-                    x: ChartGeometry.round1(edge($0)), label: namedOnes.contains($0) ? labels[$0] ?? "" : "", tradeDate: days.days[$0]
+                let sepLabel: String
+                if namedOnes.contains($0) {
+                    sepLabel = labels[$0] ?? (anyWeekend ? namedLabel($0) : "")
+                } else {
+                    sepLabel = ""
+                }
+                return ChartDaySeparator(
+                    x: ChartGeometry.round1(edge($0)), label: sepLabel, tradeDate: days.days[$0]
                 )
             }
             axis.bands = bands()

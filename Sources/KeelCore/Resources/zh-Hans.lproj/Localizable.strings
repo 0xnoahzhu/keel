@@ -5848,3 +5848,10 @@
 /* A186 */
 "charts.tileRangeIntervalTip" = "选择区间或周期";
 "ticket.tip.rangeInterval" = "选择区间或周期";
+
+/* A196 */
+"chart.day.short" = "%1$@月%2$@日";
+"chart.weekend.sameMonth" = "%1$@月%2$@–%3$@日";
+"chart.weekend.crossMonth" = "%1$@–%2$@";
+"chart.weekend.sameMonthYear" = "%4$@年%1$@月%2$@–%3$@日";
+"chart.weekend.crossMonthYear" = "%3$@年%1$@–%2$@";

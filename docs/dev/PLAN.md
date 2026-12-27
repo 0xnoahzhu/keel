@@ -2550,3 +2550,13 @@ The second half of `A157`: the other charts tell a range from an interval too.
 - **Kept apart:** Charts, each window, each tile and the order window keep their own range, in the layout file and in the file for another Mac. An earlier Keel that reads such a layout takes its usual interval where it does not know the name.
 - **Without a jump:** the interval that is lit already puts only the range out, and the candles stay where they are. A tile that is a small line cannot be moved, so it goes back to the usual length of its interval.
 - **Over a review:** a price drew the review anew and closed the menu each time. Now only a review that opens or closes does that (found when the step was joined).
+
+### A196 A Weekend on the Chart Carries Its Own Dates (`ui`, after `A186`)
+
+IB trades a weekend as a part of Monday's trade date, so a chart wrote Monday's date over Saturday's candles. The time axis now asks the schedule which candles belong to a weekend and names them by their own days.
+
+- **The words:** `Dec 26–27`, `Oct 31–Nov 1`, and the first day alone where there is little room, in both languages.
+- **What stays:** the trade date of a candle, how candles are cut, sums and orders. A candle of four hours that reaches over Sunday 9 PM belongs to the weekend, and Monday begins with the next one.
+- **Without a weekend nothing changes:** 5,312 texts and pictures of charts are the same byte for byte as before the step.
+- **One change on other days too:** the tip of a dot in the preview of an alert names the day of its clock time, so Sunday 9 PM is `Dec 27`.
+- **Left:** the date button under the chart, Filled, Activity, the dates above the preview of an alert, and Trading hours today.
