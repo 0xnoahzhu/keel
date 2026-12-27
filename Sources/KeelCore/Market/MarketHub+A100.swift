@@ -43,6 +43,7 @@ extension MarketHub {
     /// Whether a series that is there and up to date lacks nothing but older candles (`REH-T19`).
     func growsBack(_ key: MarketBarSeriesKey) -> Bool {
         connectionState.isConnected && key.tradeDate == nil && historySilence == nil && !isBehind(key)
+            && seriesStore.olderRefusal(for: key) == nil
             && seriesStore.cachedBarCount(for: key) > 0 && (!key.isLive || barLeasesByKey[key]?.isLiveSubscribed == true)
     }
 
@@ -58,7 +59,7 @@ extension MarketHub {
             // Whoever waited for all of them looks again, also when no older ones came.
             defer { self?.notifyChanged() }
             guard let self, let lease = barLeasesByKey[key], lease.graceTask == nil, !isFetchingBars(key), connectionState.isConnected,
-                  !seriesStore.hasReachedEarliestHistory(for: key) else { return }
+                  !seriesStore.hasReachedEarliestHistory(for: key), seriesStore.olderRefusal(for: key) == nil else { return }
             let has = seriesStore.cachedBarCount(for: key)
             guard has < lease.requestedCount else { return }
             if has > had, growsBack(key) { return growBack(key, to: lease.requestedCount) }

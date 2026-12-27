@@ -2500,7 +2500,7 @@ public enum BarGenerator: Sendable {
            ) {
             return base.applying(
                 parsedHours: parsed,
-                allowExtendedUpgrade: contract.kind != .index
+                allowExtendedUpgrade: true
             )
         }
         return base

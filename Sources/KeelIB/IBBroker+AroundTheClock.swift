@@ -92,13 +92,15 @@ extension IBBroker {
     /// A weekend is two days and more before the Monday it belongs to: the question reaches back to the evening on which the first
     /// trade date of `plan` begins, in days of the calendar, because nobody knows how IB counts the days of this exchange.
     static func earlyVenuePlan(_ plan: HistoryPlan, schedule: SessionSchedule, now: Date) -> HistoryPlan {
+        if plan.duration.hasSuffix(" Y") { return plan }
         guard plan.duration.hasSuffix(" D"), let days = Int(plan.duration.dropLast(2)) else { return plan }
         let end = plan.end ?? now
         var first = plan.tradeDate ?? schedule.tradeDate(at: end.addingTimeInterval(-1))
         for _ in 1..<max(1, days) { first = schedule.previousTradingDay(before: first) }
         let evening = schedule.weekend(before: first)?.start.calendarDate ?? first.addingCalendarDays(-1)
         var plan = plan
-        plan.duration = "\(max(days, min(365, TradeDate(easternCalendarDateOf: end).calendarDays(from: evening)))) D"
+        let calendarSpan = max(days, TradeDate(easternCalendarDateOf: end).calendarDays(from: evening))
+        plan.duration = Self.daysDuration(calendarSpan, isCalendarDays: true)
         return plan
     }
 }

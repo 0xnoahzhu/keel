@@ -88,7 +88,7 @@ internal enum PeekBarSeries: Sendable, Hashable {
 
     /// - Parameter replayDate: the trade date that is replayed, `nil` while live.
     func request(for contract: Contract, replayDate: TradeDate?) -> (key: MarketBarSeriesKey, count: Int) {
-        let extended = contract.kind != .index
+        let extended = true
         let isLive = replayDate == nil
         switch self {
         case .today:

@@ -85,7 +85,7 @@ internal struct CandleDays: Sendable {
         let activeKinds: Set<SessionKind>
         if resolvedExtended && schedule.profile != .regularHoursOnly {
             let defaults: Set<SessionKind> = schedule.profile == .extendedOptions
-                ? [.pre, .regular, .after]
+                ? (schedule.defaultPreMarketOpenMinute < 240 ? [.overnight, .pre, .regular, .after] : [.pre, .regular, .after])
                 : [.overnight, .pre, .regular, .after]
             activeKinds = Set(sessions).union(defaults).subtracting([.closed])
         } else {

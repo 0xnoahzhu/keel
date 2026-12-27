@@ -437,6 +437,10 @@ extension MockGateway {
             return
         }
         let end = request.text("endDateTime")
+        if WireHistory.hasWrongZone(end, instrumentZone: instrument.hours.zone) {
+            refuse(id, reqId, WireHistory.wrongZoneRefusal.code, WireHistory.wrongZoneRefusal.text)
+            return
+        }
         if !end.isEmpty, WireTime.date(from: end) == nil {
             refuse(id, reqId, 2174, "Warning: You submitted request with date-time attributes without explicit time zone. "
                 + "Please switch to use yyyymmdd-hh:mm:ss in UTC or use instrument time zone, like US/Eastern.")
@@ -475,7 +479,8 @@ extension MockGateway {
             ]), to: id)
             if request.flag("keepUpToDate") {
                 sessions[id]?.bars[reqId] = BarLine(
-                    conId: instrument.id, size: size, formatDate: formatDate, show: show, running: bars.last, isRegularOnly: request.flag("useRTH")
+                    conId: instrument.id, size: size, formatDate: formatDate, show: show, running: bars.last,
+                    isRegularOnly: request.flag("useRTH"), venue: venue.isEmpty ? "SMART" : venue
                 )
             }
         }

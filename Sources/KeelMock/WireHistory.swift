@@ -46,7 +46,7 @@ struct WireHistory {
 
     func path(of instrument: WireInstrument) -> WirePath {
         let source = instrument.option.flatMap { market.instruments[$0.underlying] } ?? instrument
-        let hours: WireHours = instrument.hours == .index ? .index : .stock
+        let hours: WireHours = instrument.kind == .index ? instrument.hours : .stock
         // Nothing is traded after the last session: its last trade is the last price of the quote (A118).
         let lastTrade = market.calendar.lastTraded(hours, isTradedEarly: hours == .stock && source.isTradedEarly, at: market.moment)
         return WirePath(
@@ -142,6 +142,25 @@ struct WireHistory {
         return result.isEmpty ? .failure(.service("HMDS query returned no data")) : .success(result)
     }
 
+    /// True when `text` specifies an explicit time zone that disagrees with `instrumentZone` (IB refuses with `10314`).
+    /// Empty strings and UTC (`yyyyMMdd-HH:mm:ss`, `UTC`, `GMT`) are accepted for every instrument.
+    static func hasWrongZone(_ text: String, instrumentZone: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let words = trimmed.split(separator: " ").map(String.init)
+        guard words.count == 3 else { return false }
+        let upper = words[2].uppercased()
+        if upper == "UTC" || upper == "GMT" || upper == "ETC/UTC" || upper == "ETC/GMT" { return false }
+        guard let sent = TimeZone(identifier: words[2]), let expected = TimeZone(identifier: instrumentZone) else { return true }
+        return sent.identifier != expected.identifier
+    }
+
+    static let wrongZoneRefusal = Refusal(
+        10_314,
+        "End Date/Time: The date, time, or time-zone entered is invalid. The correct format is yyyymmdd hh:mm:ss xx/xxxx "
+            + "where yyyymmdd and xx/xxxx are optional. You can also provide yyyymmdd-hh:mm:ss time is in UTC."
+    )
+
     /// `endDateTime`: empty is now. A text without a zone is read as New York time; the caller warns with 2174.
     func end(of request: WireMessage) -> Date? {
         let text = request.text("endDateTime")
@@ -177,13 +196,21 @@ struct WireHistory {
         let oldest: TradeDate
         switch words[1] {
         case "S":
+            guard count <= 86_400 else { return nil }
             // Session time counted backwards, a day too many rather than one too few.
             return calendar.tradingDays(count / 21_600 + 2, upTo: newest)
         case "D":
+            guard count <= 365 else { return nil }
             return calendar.tradingDays(count, upTo: newest)
-        case "W": oldest = anchor.addingCalendarDays(-7 * count)
-        case "M": oldest = back(anchor, months: count)
-        case "Y": oldest = back(anchor, months: 12 * count)
+        case "W":
+            guard count <= 52 else { return nil }
+            oldest = anchor.addingCalendarDays(-7 * count)
+        case "M":
+            guard count <= 12 else { return nil }
+            oldest = back(anchor, months: count)
+        case "Y":
+            guard count <= 68 else { return nil }
+            oldest = back(anchor, months: 12 * count)
         default: return nil
         }
         return calendar.tradingDays(max(1, newest.mockDayOffset - oldest.mockDayOffset), upTo: newest).filter { $0 > oldest }
@@ -228,7 +255,7 @@ struct WireHistory {
         var result = bars
         for trade in prints(of: instrument) where trade.at < end {
             guard market.calendar.isOpen(instrument.hours, at: trade.at, venue: venue, regularOnly: isRegular) else { continue }
-            let start = Self.start(of: size, at: trade.at, in: market.calendar)
+            let start = Self.start(of: size, at: trade.at, in: market.calendar, hours: instrument.hours, venue: venue, isRegular: isRegular)
             let piece = WireBar(
                 start: start, price: trade.price, volume: NSDecimalNumber(decimal: trade.size).doubleValue, trades: 1
             )
@@ -256,9 +283,19 @@ struct WireHistory {
         return result
     }
 
-    static func start(of size: Size, at instant: Date, in calendar: WireCalendar) -> Date {
+    static func start(
+        of size: Size, at instant: Date, in calendar: WireCalendar,
+        hours: WireHours? = nil, venue: String = "SMART", isRegular: Bool = false
+    ) -> Date {
         guard case .seconds(let seconds) = size else { return calendar.tradeDate(at: instant).easternDate(minuteOfDay: 0) }
-        return Date(timeIntervalSince1970: floor(instant.timeIntervalSince1970 / Double(seconds)) * Double(seconds))
+        let grid = Date(timeIntervalSince1970: floor(instant.timeIntervalSince1970 / Double(seconds)) * Double(seconds))
+        guard let hours else { return grid }
+        let day = calendar.tradeDate(at: instant)
+        if let span = calendar.sessions(of: hours, on: day, venue: venue, regularOnly: isRegular)
+            .first(where: { $0.start <= instant && instant < $0.end }) {
+            return max(grid, span.start)
+        }
+        return grid
     }
 
     /// Turns trade bars into the bars of another kind of data. IB has no volume for those and writes -1.
@@ -330,7 +367,10 @@ struct WireHistory {
         guard let end = end(of: request) else { return .failure(.service("invalid end date and time")) }
         let isRegular = request.flag("useRTH")
         let venue = request.group("contract")?.text("exchange") ?? "SMART"
-        guard let dates = dates(request.text("duration"), end: end, instrument, venue: venue, isRegular: isRegular), !dates.isEmpty else {
+        guard let dates = dates(request.text("duration"), end: end, instrument, venue: venue, isRegular: isRegular) else {
+            return .failure(Refusal(321, "Error validating request.-'bP' : cause - Historical data query duration is invalid."))
+        }
+        guard !dates.isEmpty else {
             return .failure(.service("HMDS query returned no data"))
         }
         let zone = instrument.hours.zone
@@ -356,6 +396,9 @@ struct WireHistory {
     func ticks(for request: WireMessage, of instrument: WireInstrument) -> Result<WireMessage, Refusal> {
         let count = min(1_000, max(1, request.integer("numberOfTicks") ?? 1))
         let (from, to) = (request.text("startDateTime"), request.text("endDateTime"))
+        if Self.hasWrongZone(from, instrumentZone: instrument.hours.zone) || Self.hasWrongZone(to, instrumentZone: instrument.hours.zone) {
+            return .failure(Self.wrongZoneRefusal)
+        }
         guard from.isEmpty != to.isEmpty, let anchor = WireTime.date(from: from + to) else {
             return .failure(Refusal(321, "Error validating request.-'cd' : cause - Specify one of start or end date and time."))
         }

@@ -2113,10 +2113,11 @@ public actor IBClient {
         endDateTime: String = ""
     ) async throws -> IBHistoricalScheduleEvent {
         let reqId = allocateRequestId()
+        let normalizedEnd = endDateTime.isEmpty ? "" : (IBTimeText.moment(endDateTime).map(IBTimeText.utc) ?? endDateTime)
         let request = IBHistoricalDataRequest(
             reqId: reqId,
             contract: contract,
-            endDateTime: endDateTime,
+            endDateTime: normalizedEnd,
             barSizeSetting: "1 day",
             duration: duration,
             useRTH: useRTH,
@@ -2181,7 +2182,7 @@ public actor IBClient {
             workingSchedule = base.applying(
                 parsedHours: parsed,
                 hasEarlySession: (domainContract.kind == .stock || domainContract.kind == .etf) ? supportsEarly : false,
-                allowExtendedUpgrade: domainContract.kind != .index
+                allowExtendedUpgrade: true
             )
         } else {
             workingSchedule = base
@@ -2262,7 +2263,7 @@ public actor IBClient {
                 workingSchedule = base.applying(
                     parsedHours: upgradedParsed,
                     hasEarlySession: (domainContract.kind == .stock || domainContract.kind == .etf) ? supportsEarly : false,
-                    allowExtendedUpgrade: domainContract.kind != .index
+                    allowExtendedUpgrade: true
                 )
             }
 

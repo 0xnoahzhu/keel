@@ -193,7 +193,7 @@ public actor MockGateway {
     }
 
     struct TapeLine { let conId: Int; let kind: String; let ignoresSize: Bool; var isMute = false }
-    struct BarLine { let conId: Int; let size: WireHistory.Size; let formatDate: Int; let show: String; var running: WireBar?; var isRegularOnly = false }
+    struct BarLine { let conId: Int; let size: WireHistory.Size; let formatDate: Int; let show: String; var running: WireBar?; var isRegularOnly = false; var venue = "SMART" }
     struct FiveSecondLine { let conId: Int; let show: String }
     struct ScanLine { let subscription: WireMessage }
 

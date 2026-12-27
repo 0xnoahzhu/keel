@@ -301,6 +301,7 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
     public let activeTool: ActiveChartTool?
     public let toolBannerText: String?
     public let isExtendedHoursEnabled: Bool
+    public let isExtendedHoursAvailable: Bool
     public let extendedHoursTooltip: String
     public let isReplaying: Bool
     public let replayBadgeText: String?
@@ -319,6 +320,7 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
         activeTool: ActiveChartTool?,
         toolBannerText: String?,
         isExtendedHoursEnabled: Bool,
+        isExtendedHoursAvailable: Bool = true,
         extendedHoursTooltip: String,
         isReplaying: Bool,
         replayBadgeText: String?
@@ -336,6 +338,7 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
         self.activeTool = activeTool
         self.toolBannerText = toolBannerText
         self.isExtendedHoursEnabled = isExtendedHoursEnabled
+        self.isExtendedHoursAvailable = isExtendedHoursAvailable
         self.extendedHoursTooltip = extendedHoursTooltip
         self.isReplaying = isReplaying
         self.replayBadgeText = replayBadgeText
@@ -382,6 +385,7 @@ public struct ChartToolbarDisplayModel: Sendable, Hashable {
             activeTool: vm.activeTool,
             toolBannerText: vm.toolBannerText,
             isExtendedHoursEnabled: vm.isExtendedHoursEnabled,
+            isExtendedHoursAvailable: vm.isExtendedHoursAvailable,
             extendedHoursTooltip: vm.extendedHoursTooltip,
             isReplaying: vm.isReplaying,
             replayBadgeText: vm.replayBadgeText
@@ -1588,6 +1592,7 @@ public final class ChartToolbarView: KeelFlippedView, KeelThemeable {
         toolsGroupView.isMeasureActive = (vm.activeTool?.isMeasure == true)
         toolsGroupView.isPatternActive = (vm.activeTool?.isPattern == true)
         extendedHoursButton.isOn = vm.isExtendedHoursEnabled
+        extendedHoursButton.isEnabled = vm.isExtendedHoursAvailable
         extendedHoursButton.toolTip = vm.extendedHoursTooltip
         if vm.activeTool == nil {
             clearToolButton.isHidden = true

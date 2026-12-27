@@ -5,7 +5,23 @@ import KeelDomain
 extension MarketHub {
     /// The hours of `contract`: those of its contract details, with the real sessions of the past days IB named.
     func schedule(for contract: Contract) -> SessionSchedule {
-        let base = facts(contract).value?.schedule ?? contract.sessionSchedule()
+        var base = facts(contract).value?.schedule ?? contract.sessionSchedule()
+        if contract.kind == .index, base.profile == .regularHoursOnly {
+            let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
+            if case .hasExtended(let day, let preOpen, let extClose) = indexExtendedHoursByContractId[contract.id], day == today {
+                let regOpen = base.defaultRegularOpenMinute
+                let regClose = base.defaultRegularCloseMinute
+                base = SessionSchedule(
+                    profile: .extendedOptions,
+                    hasEarlySession: false,
+                    defaultPreMarketOpenMinute: preOpen.map { min($0, regOpen) } ?? regOpen,
+                    defaultPreMarketCloseMinute: regOpen,
+                    defaultRegularOpenMinute: regOpen,
+                    defaultRegularCloseMinute: regClose,
+                    defaultExtendedCloseMinute: extClose.map { max($0, regClose) } ?? regClose
+                )
+            }
+        }
         return base.applyingPastSessions(pastSessions(contract).value)
     }
 }

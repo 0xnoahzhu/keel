@@ -33,7 +33,7 @@ extension IBBroker {
         guard connection.isConnected, let known = try? await resolved(contract) else { return nil }
         let reqId = await client.allocateRequestId()
         let request = IBHistoricalTicksRequest(
-            reqId: reqId, contract: IBContractMapper.wire(known), startDateTime: "", endDateTime: IBTimeText.eastern(moment.addingTimeInterval(1)),
+            reqId: reqId, contract: IBContractMapper.wire(known), startDateTime: "", endDateTime: IBTimeText.utc(moment.addingTimeInterval(1)),
             numberOfTicks: 10, whatToShow: "BID_ASK", useRTH: false, ignoreSize: false
         )
         let answer = try? await ask(.reqHistoricalTicks(request), reqId: reqId) { event in

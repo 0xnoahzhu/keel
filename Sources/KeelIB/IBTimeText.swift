@@ -2,7 +2,7 @@ import Foundation
 import KeelDomain
 
 /// The time texts of IB: `"20261222 03:20:41 US/Eastern"`, `"20261222-08:20:41"` (UTC), `"20261216"` (a trade date), seconds since
-/// 1970. Everything Keel sends is in New York time and says so.
+/// 1970. History requests send UTC (`yyyyMMdd-HH:mm:ss`) so every listing zone is accepted; order time fields keep New York time.
 public enum IBTimeText {
     /// A moment. `nil` for a day without a time and for text that is not a time.
     public static func moment(_ raw: String) -> Date? {
@@ -30,6 +30,17 @@ public enum IBTimeText {
         let wall = EasternWallTime(date: date)
         return "\(wall.calendarDate.yyyymmdd) \(twoDigits(wall.minuteOfDay / 60)):\(twoDigits(wall.minuteOfDay % 60)):"
             + "\(twoDigits(wall.second)) US/Eastern"
+    }
+
+    /// `"20261222-08:20:41"` in UTC, independent of the Mac's local time zone.
+    public static func utc(_ date: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let year = c.year ?? 1970
+        let yearText = year < 1000 ? String(format: "%04d", year) : "\(year)"
+        return "\(yearText)\(twoDigits(c.month ?? 1))\(twoDigits(c.day ?? 1))-"
+            + "\(twoDigits(c.hour ?? 0)):\(twoDigits(c.minute ?? 0)):\(twoDigits(c.second ?? 0))"
     }
 
     /// The moment a person means with a time of day (`"9:35 AM"`, `"14:30"`), as `TypedTime` reads it for the order window too. A text

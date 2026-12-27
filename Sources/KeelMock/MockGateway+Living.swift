@@ -218,7 +218,7 @@ extension MockGateway {
     private func moveIndices() {
         for (symbol, fund) in [("SPX", "SPY"), ("NDX", "QQQ"), ("RUT", "IWM"), ("VIX", "SPY")] {
             guard let index = market.instrument(symbol), let leader = market.instrument(fund),
-                  market.calendar.isOpen(index.hours, at: clock.now, regularOnly: true) else { continue }
+                  market.calendar.isOpen(index.hours, at: clock.now, regularOnly: false) else { continue }
             let change = leader.quote.last / leader.openingLast - 1
             let price = WireNumber.rounded(index.openingLast * (symbol == "VIX" ? max(0.3, 1 - 6 * change) : 1 + change))
             if price != index.quote.last { trade(conId: index.id, price: price, size: 0, venue: index.listing) }

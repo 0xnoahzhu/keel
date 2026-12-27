@@ -5859,3 +5859,7 @@
 
 /* A198 */
 "dayHeading.weekend" = "Weekend, %@";
+
+/* A202 */
+"trade.extendedHours.indexRegularOnly" = "%@ is calculated in regular hours only.";
+"chart.note.noOlderCandles" = "No older candles came from IBKR.";

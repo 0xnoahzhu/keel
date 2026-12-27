@@ -52,7 +52,8 @@ extension MarketHub {
 
     /// The bars of `key`: those that are kept, joined with the answer for the missing end. `nil` when nobody waits any more.
     func askForBars(
-        _ key: MarketBarSeriesKey, count: Int, isTrial: Bool, line: LiveBarLine, isCurrent: @MainActor () -> Bool
+        _ key: MarketBarSeriesKey, count: Int, isTrial: Bool, line: LiveBarLine,
+        requestedDays: Int? = nil, isCurrent: @MainActor () -> Bool
     ) async throws -> AnsweredBars? {
         // Somebody may have asked for more in the same moment.
         let count = max(count, barLeasesByKey[key]?.requestedCount ?? 0)
@@ -80,34 +81,56 @@ extension MarketHub {
         let kept = await keptDays(of: series, endingWith: key.tradeDate, count: wanted, schedule: schedule)
         guard isCurrent() else { return nil }
         let keptBars = KeptCandles.bars(of: kept, now: clock.now, schedule: schedule)
+        let isExtendedIndex = key.contract.kind == .index && key.extendedHours && key.interval.isIntraday
+        let wholeTail = wholeSuffix(of: kept, key: key, series: series)
+        let wholeTailBars = wholeTail.count == kept.count
+            ? keptBars
+            : KeptCandles.bars(of: wholeTail, now: clock.now, schedule: schedule)
 
         if let day = key.tradeDate {
             let needsMultiDayIntraday = key.interval.isIntraday && count > candlesPerDay(key)
             // A finished day does not change, and of less than a day the broker gives this day only.
-            if keptBars.count >= count || (key.interval.isIntraday && !needsMultiDayIntraday && !keptBars.isEmpty) {
-                return AnsweredBars(bars: Array(keptBars.suffix(count)), answeredAt: clock.now)
+            let hasWholeDay = wholeTail.last?.tradeDate == day
+            if wholeTailBars.count >= count || (key.interval.isIntraday && !needsMultiDayIntraday && hasWholeDay && !wholeTailBars.isEmpty) {
+                return AnsweredBars(bars: Array(wholeTailBars.suffix(count)), answeredAt: clock.now)
             }
             if seriesStore.storeKept(keptBars, for: key) { notifyChanged() }
             if historySilence != nil, !isTrial { throw Self.silence }
             let query: BarQuery = needsMultiDayIntraday
-                ? BarQuery(tradeDate: day, maxCount: count, durationTradingDays: daysHolding(count, of: key, schedule: schedule))
+                ? BarQuery.ending(
+                    at: day.easternDate(minuteOfDay: TradeDate.rollMinuteET),
+                    durationTradingDays: daysHolding(count, of: key, schedule: schedule)
+                )
                 : .tradeDay(day, count: count)
             let answer = try await ask(key, on: line, query)
             let now = clock.now
-            keep(answer, answeredAt: now, startsWhole: answer.bars.count < count, of: series, schedule: schedule)
-            return AnsweredBars(bars: Array(KeptCandles.joined(keptBars, answer.bars).suffix(count)), answeredAt: now)
+            if isExtendedIndex, answer.bars.isEmpty, !keptBars.isEmpty {
+                return AnsweredBars(bars: Array(keptBars.suffix(count)), answeredAt: now)
+            }
+            let updatedSchedule = self.schedule(for: key.contract)
+            let startsWhole = needsMultiDayIntraday
+                ? indexStartsWhole(
+                    answer.bars, requestedDays: query.durationTradingDays, kept: kept,
+                    isExtendedIndex: isExtendedIndex, schedule: updatedSchedule
+                ) || answer.bars.count < count
+                : answer.bars.count < count
+            await keep(
+                answer, answeredAt: now, startsWhole: startsWhole, of: series,
+                key: key, schedule: updatedSchedule, wait: isExtendedIndex
+            )
+            return AnsweredBars(bars: Array(KeptCandles.joined(wholeTailBars, answer.bars).suffix(count)), answeredAt: now)
         }
 
         if seriesStore.storeKept(keptBars, for: key) { notifyChanged() }
         if historySilence != nil, !isTrial { throw Self.silence }
 
-        let days = daysHolding(wanted, of: key, schedule: schedule)
-        if let newest = kept.last?.tradeDate {
+        let days = requestedDays ?? daysHolding(wanted, of: key, schedule: schedule)
+        if let newest = wholeTail.last?.tradeDate {
             let reach = KeptCandles.reach(since: newest, interval: key.interval, now: clock.now, schedule: schedule)
             let isIntraday = key.interval.isIntraday
             let isLongEnough = isIntraday
-                ? keptBars.count >= wanted || kept.count + reach >= days
-                : keptBars.count + reach - KeptCandles.overlap > wanted
+                ? (requestedDays != nil ? wholeTail.count + reach >= days : (wholeTailBars.count >= wanted || wholeTail.count + reach >= days))
+                : wholeTailBars.count + reach - KeptCandles.overlap > wanted
             if isLongEnough, isIntraday ? reach < days : reach < wanted {
                 let answer = try await ask(
                     key, on: line, isIntraday ? BarQuery(durationTradingDays: reach) : .latest(count: reach), keepsUpToDate: !isRunning
@@ -115,16 +138,26 @@ extension MarketHub {
                 isRunning = true
                 // Whoever is gone keeps the answer all the same: it has cost a question.
                 let now = clock.now
-                switch KeptCandles.compare(kept, with: answer.bars) {
-                case .fits(let corrected):
-                    await replace(corrected, of: series, with: answer, answeredAt: now, kept: kept, schedule: schedule)
+                if isExtendedIndex, answer.bars.isEmpty, !keptBars.isEmpty {
                     guard isCurrent() else { return nil }
-                    return AnsweredBars(bars: Array(KeptCandles.joined(keptBars, answer.bars).suffix(wantedNow(wanted, key))), answeredAt: now)
+                    return AnsweredBars(bars: Array(keptBars.suffix(wantedNow(wanted, key))), answeredAt: now)
+                }
+                let updatedSchedule = self.schedule(for: key.contract)
+                switch KeptCandles.compare(wholeTail, with: answer.bars, schedule: updatedSchedule) {
+                case .fits(let corrected):
+                    await replace(
+                        corrected, of: series, key: key, with: answer, answeredAt: now,
+                        kept: wholeTail, schedule: updatedSchedule
+                    )
+                    guard isCurrent() else { return nil }
+                    return AnsweredBars(bars: Array(KeptCandles.joined(wholeTailBars, answer.bars).suffix(wantedNow(wanted, key))), answeredAt: now)
                 case .split:
                     await forgetEverything(of: key)
                 case .doesNotFit:
-                    keptDoNotFit(series, days: kept.count)
-                    await log.attempt("forget candles") { try await candles.forget(kept.map(\.tradeDate), of: series) }
+                    if !isExtendedIndex {
+                        keptDoNotFit(series, days: kept.count)
+                        await log.attempt("forget candles") { try await candles.forget(kept.map(\.tradeDate), of: series) }
+                    }
                 }
                 guard isCurrent() else { return nil }
             }
@@ -135,16 +168,39 @@ extension MarketHub {
             key, on: line, key.interval.isIntraday ? BarQuery(durationTradingDays: days) : .latest(count: wanted), keepsUpToDate: !isRunning
         )
         let now = clock.now
+        if isExtendedIndex, answer.bars.isEmpty, !keptBars.isEmpty {
+            guard isCurrent() else { return nil }
+            return AnsweredBars(bars: Array(keptBars.suffix(wantedNow(wanted, key))), answeredAt: now)
+        }
+        let updatedSchedule = self.schedule(for: key.contract)
+        let wholeStart = indexStartsWhole(
+            answer.bars, requestedDays: key.interval.isIntraday ? days : nil, kept: kept,
+            isExtendedIndex: isExtendedIndex, schedule: updatedSchedule
+        )
+        var didKeep = false
         if !kept.isEmpty, !isRunning {
-            switch KeptCandles.compare(kept, with: answer.bars) {
-            case .fits(let corrected): await replace(corrected, of: series, with: answer, answeredAt: now, kept: kept, schedule: schedule)
-            case .split: await forgetEverything(of: key)
+            switch KeptCandles.compare(kept, with: answer.bars, schedule: updatedSchedule) {
+            case .fits(let corrected):
+                await replace(
+                    corrected, of: series, key: key, with: answer, answeredAt: now,
+                    kept: kept, schedule: updatedSchedule, forceStartsWhole: wholeStart
+                )
+                didKeep = true
+            case .split:
+                await forgetEverything(of: key)
             case .doesNotFit:
-                keptDoNotFit(series, days: kept.count)
-                await log.attempt("forget candles") { try await candles.forget(kept.map(\.tradeDate), of: series) }
+                if !isExtendedIndex {
+                    keptDoNotFit(series, days: kept.count)
+                    await log.attempt("forget candles") { try await candles.forget(kept.map(\.tradeDate), of: series) }
+                }
             }
         }
-        keep(answer, answeredAt: now, startsWhole: false, of: series, schedule: schedule)
+        if !didKeep {
+            await keep(
+                answer, answeredAt: now, startsWhole: wholeStart, of: series,
+                key: key, schedule: updatedSchedule, wait: isExtendedIndex
+            )
+        }
         guard isCurrent() else { return nil }
         return AnsweredBars(bars: Array(answer.bars.suffix(wantedNow(wanted, key))), answeredAt: now)
     }
@@ -191,18 +247,147 @@ extension MarketHub {
         }
         if historySilence != nil { historyCameBack(asked: key) }
         noteLateCandles(of: key.contract, answer.isDelayed)
+        observeIndexExtendedHours(answer, key: key, query: query)
         return answer
+    }
+
+    /// True when `day` on disk counts as whole without asking the broker again.
+    /// Stocks, ETFs, options, non-intraday series, and regular-hours series are untouched.
+    /// An intraday extended-hours index day holding regular-only bars counts as not whole unless
+    /// the index is proven regular-hours-only today or the broker already answered for this trade date with extended hours in this session.
+    private func isKeptDayWhole(_ day: CandleDay, key: MarketBarSeriesKey, series: CandleSeriesID) -> Bool {
+        guard key.contract.kind == .index, key.extendedHours, key.interval.isIntraday else { return true }
+        if isProvenRegularHoursOnly(key.contract) { return true }
+        if verifiedIndexDaysBySeries[series]?.contains(day.tradeDate) == true { return true }
+        let regSchedule = SessionSchedule.usIndices
+        return day.bars.contains { regSchedule.session(at: $0.timestamp) != .regular }
+    }
+
+    /// Contiguous newest suffix of `days` (returned oldest first) whose kept days are all whole.
+    private func wholeSuffix(of days: [CandleDay], key: MarketBarSeriesKey, series: CandleSeriesID) -> [CandleDay] {
+        guard key.contract.kind == .index, key.extendedHours, key.interval.isIntraday else { return days }
+        var whole: [CandleDay] = []
+        for day in days.reversed() {
+            guard isKeptDayWhole(day, key: key, series: series) else { break }
+            whole.append(day)
+        }
+        return whole.reversed()
+    }
+
+    /// Records finished trade dates answered by the broker for an extended-hours intraday index series in this session.
+    private func markVerifiedIndexDays(_ days: [CandleDay], key: MarketBarSeriesKey, series: CandleSeriesID) {
+        guard key.contract.kind == .index, key.extendedHours, key.interval.isIntraday, !days.isEmpty else { return }
+        verifiedIndexDaysBySeries[series, default: []].formUnion(days.map(\.tradeDate))
+    }
+
+    /// True when the oldest trade date of an intraday extended-hours index answer is known to start whole
+    /// (either fewer trading days came back than requested, or its first bar starts at or before what was kept on disk).
+    private func indexStartsWhole(
+        _ bars: [Bar], requestedDays: Int?, kept: [CandleDay], isExtendedIndex: Bool, schedule: SessionSchedule
+    ) -> Bool {
+        guard isExtendedIndex, let first = bars.first else { return false }
+        if let requestedDays {
+            let returnedDays = Set(bars.map { BarStatistics.barTradeDate(of: $0, schedule: schedule) }).count
+            if returnedDays < requestedDays { return true }
+        }
+        let firstDay = BarStatistics.barTradeDate(of: first, schedule: schedule)
+        return kept.first { $0.tradeDate == firstDay }?.bars.first.map { first.timestamp <= $0.timestamp } ?? false
+    }
+
+    /// Observes a whole, non-empty, non-error, non-cancelled intraday extended-hours answer for an index contract.
+    /// Records `.hasExtended` as soon as any bar lies outside regular hours, or `.regularHoursOnly` only after a span
+    /// covering at least one finished normal (non-half-day) trading day returns zero bars outside regular hours.
+    private func observeIndexExtendedHours(_ answer: BarAnswer, key: MarketBarSeriesKey, query: BarQuery) {
+        guard key.contract.kind == .index,
+              key.extendedHours,
+              key.interval.isIntraday,
+              KeptCandles.keeps(key.interval),
+              !answer.misses,
+              !answer.bars.isEmpty,
+              query.since == nil else {
+            return
+        }
+        let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
+        let regSchedule = SessionSchedule.usIndices
+        let extendedBars = answer.bars.filter { regSchedule.session(at: $0.timestamp) != .regular }
+        if !extendedBars.isEmpty {
+            let minutes = extendedBars.map { EasternWallTime(date: $0.timestamp).minuteOfDay }
+            let earlyOpen = minutes.filter { $0 < regSchedule.defaultRegularOpenMinute }.min()
+            let lateClose = minutes.filter { $0 >= regSchedule.defaultRegularCloseMinute }
+                .map { min(TradeDate.rollMinuteET, $0 + max(1, (key.interval.durationSeconds ?? 60) / 60)) }
+                .max()
+            let existing = indexExtendedHoursByContractId[key.contract.id]
+            let mergedPre: Int?
+            let mergedExt: Int?
+            if case .hasExtended(let day, let oldPre, let oldExt) = existing, day == today {
+                mergedPre = [oldPre, earlyOpen].compactMap { $0 }.min()
+                mergedExt = [oldExt, lateClose].compactMap { $0 }.max()
+            } else {
+                mergedPre = earlyOpen
+                mergedExt = lateClose
+            }
+            let next = IndexExtendedHoursEvidence.hasExtended(tradeDate: today, preOpenMinute: mergedPre, extCloseMinute: mergedExt)
+            if existing != next {
+                indexExtendedHoursByContractId[key.contract.id] = next
+                notifyChanged()
+            }
+            return
+        }
+
+        // All bars in this answer are inside regular hours. Never overwrite `.hasExtended` for today or extended ContractDetails.
+        if case .hasExtended(let day, _, _) = indexExtendedHoursByContractId[key.contract.id], day == today {
+            return
+        }
+        if facts(key.contract).value?.schedule.hasExtendedSessions == true {
+            return
+        }
+
+        // Require at least one whole, finished, normal (non-half-day) trading day in the returned span.
+        let parts = KeptCandles.byTradeDate(answer.bars, schedule: regSchedule)
+        let normalWholeDayExists = parts.enumerated().contains { index, part in
+            let day = part.day
+            guard regSchedule.isTradingDay(day), !regSchedule.isHalfDay(day) else { return false }
+            let dayFinished = KeptCandles.isFinished(day, interval: key.interval, at: clock.now, schedule: SessionSchedule.usEquities)
+            guard dayFinished else { return false }
+            if let end = query.endTimestamp, end < day.easternDate(minuteOfDay: TradeDate.rollMinuteET) {
+                return false
+            }
+            if parts.count == 1, let maxCount = query.maxCount, answer.bars.count >= maxCount {
+                return false
+            }
+            return index > 0 || query.maxCount == nil || answer.bars.count < (query.maxCount ?? .max)
+        }
+        guard normalWholeDayExists else { return }
+        let next = IndexExtendedHoursEvidence.regularHoursOnly(tradeDate: today)
+        if indexExtendedHoursByContractId[key.contract.id] != next {
+            indexExtendedHoursByContractId[key.contract.id] = next
+            notifyChanged()
+        }
     }
 
     /// The candles of the last `days` trade dates for a reader that holds the series itself: the kept ones and the missing end (`G07`).
     func bars(ofDays days: Int, _ key: MarketBarSeriesKey) async throws -> [Bar]? {
         let isIntraday = key.interval.isIntraday
+        let isExtendedIndex = key.contract.kind == .index && key.extendedHours && isIntraday
         // One day more: a Monday begins on Sunday, two hours early, and after a short day as many candles reach farther back.
-        let count = isIntraday ? (days + 1) * candlesPerDay(key) : days
+        let perDay: Int
+        if isExtendedIndex {
+            let step = max(60, key.interval.durationSeconds ?? 82_800)
+            perDay = max(candlesPerDay(key) + 4, 82_800 / step + 4)
+        } else {
+            perDay = candlesPerDay(key)
+        }
+        let count = isIntraday ? (days + 1) * perDay : days
         // The reader ends the running series itself, so nobody has to remember here that it was asked for.
         let line = LiveBarLine()
         let answer: AnsweredBars?
-        do { answer = try await askForBars(key, count: count, isTrial: false, line: line, isCurrent: { true }) } catch {
+        do {
+            answer = try await askForBars(
+                key, count: count, isTrial: false, line: line,
+                requestedDays: isExtendedIndex ? days + 2 : nil,
+                isCurrent: { true }
+            )
+        } catch {
             await takeBackReader(of: line, key)
             throw error
         }
@@ -221,25 +406,34 @@ extension MarketHub {
     }
 
     private func candlesPerDay(_ key: MarketBarSeriesKey) -> Int {
-        let hasNight = key.extendedHours && (key.contract.kind == .stock || key.contract.kind == .etf)
-        return max(1, (hasNight ? 82_800 : 23_400) / max(60, key.interval.durationSeconds ?? 82_800))
+        let sched = schedule(for: key.contract)
+        let seconds = sched.normalDayTradingSeconds(extendedHours: key.extendedHours)
+        return max(1, seconds / max(60, key.interval.durationSeconds ?? seconds))
     }
 
     // MARK: - Keeping
 
-    private func keep(_ answer: BarAnswer, answeredAt: Date, startsWhole: Bool, of series: CandleSeriesID, schedule: SessionSchedule) {
+    private func keep(
+        _ answer: BarAnswer, answeredAt: Date, startsWhole: Bool, of series: CandleSeriesID,
+        key: MarketBarSeriesKey? = nil, schedule: SessionSchedule, wait: Bool = false
+    ) async {
         guard let candles, !answer.misses else { return }
         let days = KeptCandles.finishedDays(
             of: answer.bars, answeredAt: answeredAt, startsWhole: startsWhole, interval: series.interval, schedule: schedule
         )
         guard !days.isEmpty else { return }
-        track { [log] in await log.attempt("keep candles") { try await candles.keep(days, of: series) } }
+        if let key { markVerifiedIndexDays(days, key: key, series: series) }
+        if wait {
+            await log.attempt("keep candles") { try await candles.keep(days, of: series) }
+        } else {
+            track { [log] in await log.attempt("keep candles") { try await candles.keep(days, of: series) } }
+        }
     }
 
     /// Keeps what the answer has, and forgets a corrected trade date that it has only a part of.
     private func replace(
-        _ corrected: [TradeDate], of series: CandleSeriesID, with answer: BarAnswer, answeredAt: Date, kept: [CandleDay],
-        schedule: SessionSchedule
+        _ corrected: [TradeDate], of series: CandleSeriesID, key: MarketBarSeriesKey, with answer: BarAnswer, answeredAt: Date,
+        kept: [CandleDay], schedule: SessionSchedule, forceStartsWhole: Bool = false
     ) async {
         if !corrected.isEmpty {
             log.write(.data, "candles-corrected", [
@@ -247,12 +441,16 @@ extension MarketHub {
             ])
         }
         guard let first = answer.bars.first else { return }
+        let isExtendedIndex = key.contract.kind == .index && key.extendedHours && key.interval.isIntraday
         let day = BarStatistics.barTradeDate(of: first, schedule: schedule)
-        let startsWhole = kept.first { $0.tradeDate == day }?.bars.first.map { first.timestamp <= $0.timestamp } ?? false
-        if series.interval.isIntraday, corrected.contains(day), !startsWhole || answer.misses {
+        let startsWhole = forceStartsWhole || (kept.first { $0.tradeDate == day }?.bars.first.map { first.timestamp <= $0.timestamp } ?? false)
+        if !isExtendedIndex, series.interval.isIntraday, corrected.contains(day), !startsWhole || answer.misses {
             await log.attempt("forget candles") { try await candles?.forget([day], of: series) }
         }
-        keep(answer, answeredAt: answeredAt, startsWhole: startsWhole, of: series, schedule: schedule)
+        await keep(
+            answer, answeredAt: answeredAt, startsWhole: startsWhole, of: series,
+            key: key, schedule: schedule, wait: isExtendedIndex
+        )
     }
 
     private func keptDoNotFit(_ series: CandleSeriesID, days: Int) {
@@ -264,6 +462,7 @@ extension MarketHub {
     /// The shares of a contract were split: what is known of its earlier prices is wrong in every series.
     private func forgetEverything(of key: MarketBarSeriesKey) async {
         log.write(.data, "candles-thrown-away", LogFields(contract: key.contract).with(["interval": key.interval, "why": "split"]))
+        verifiedIndexDaysBySeries = verifiedIndexDaysBySeries.filter { $0.key.contractId != key.contract.id }
         await log.attempt("forget the candles of a contract") { try await candles?.forgetEverything(ofContract: key.contract.id) }
         for other in seriesStore.forgetBars(ofContract: key.contract.id, except: key) {
             guard let lease = barLeasesByKey[other] else { continue }
@@ -277,7 +476,37 @@ extension MarketHub {
 
     /// Whether a question for older bars of `key` would be asked now, and may have an answer.
     func mayHaveOlderBars(_ key: MarketBarSeriesKey) -> Bool {
-        !inFlightLoadOlderKeys.contains(key) && !seriesStore.hasReachedEarliestHistory(for: key) && historySilence == nil
+        !inFlightLoadOlderKeys.contains(key)
+            && !seriesStore.hasReachedEarliestHistory(for: key)
+            && seriesStore.olderRefusal(for: key) == nil
+            && historySilence == nil
+    }
+
+    /// True when `error` is IBKR's `162` "no data" reply (meaning history has ended before the first trading day).
+    static func isNoData162(_ error: BrokerError) -> Bool {
+        guard case .gatewayError(162, let message) = error else { return false }
+        return message.localizedCaseInsensitiveContains("no data")
+    }
+
+    /// True when repeating the same older-bar request cannot yield a different answer (e.g. `321` invalid duration, `10314` invalid zone/time).
+    static func isPermanentOlderBarRefusal(_ error: BrokerError) -> Bool {
+        switch error {
+        case .gatewayError(let code, let message):
+            switch code {
+            case 321, 322, 10_314, 200:
+                return true
+            case 420:
+                return !message.localizedCaseInsensitiveContains("pacing violation")
+            case 162:
+                return !isSilence(error) && !isRefusedForNow(error) && !isNoData162(error)
+            default:
+                return false
+            }
+        case .unknownSymbol, .scopeViolation:
+            return true
+        default:
+            return false
+        }
     }
 
     /// Whether the oldest bar there is has come.
@@ -289,35 +518,88 @@ extension MarketHub {
         let contract = symbolDirectory.knownContract(id: key.contract.id) ?? key.contract
         let series = CandleSeriesID(contract: contract, interval: key.interval, extendedHours: key.extendedHours)
         let isKept = candles != nil && KeptCandles.keeps(key.interval)
+        let isExtendedIndex = contract.kind == .index && key.extendedHours && key.interval.isIntraday
         var edge = earliest
         var missing = count
+        var keptDaysRead: [CandleDay] = []
+        var fallbackOlder: [Bar] = []
         if isKept {
             let day = BarStatistics.barTradeDate(of: earliest, schedule: schedule)
             let days = await keptDays(of: series, endingWith: day, count: count + candlesPerDay(key), schedule: schedule)
             guard isCurrent() else { return }
-            let older = KeptCandles.bars(of: days, now: clock.now, schedule: schedule).prefix { $0.timestamp < earliest.timestamp }.suffix(count)
+            keptDaysRead = days
+            let allOlder = KeptCandles.bars(of: days, now: clock.now, schedule: schedule).prefix { $0.timestamp < earliest.timestamp }
+            fallbackOlder = Array(allOlder.suffix(count))
+            let priorDays = days.filter { $0.bars.contains { $0.timestamp < earliest.timestamp } }
+            let wholeOlderDays = wholeSuffix(of: priorDays, key: key, series: series)
+            let older = KeptCandles.bars(of: wholeOlderDays, now: clock.now, schedule: schedule)
+                .prefix { $0.timestamp < earliest.timestamp }
+                .suffix(count)
             if let first = older.first {
                 if seriesStore.mergeOlderBars(Array(older), for: key, asOf: clock.now) { notifyChanged() }
                 edge = first
                 missing -= older.count
             }
         }
-        guard missing > 0, historySilence == nil else { return }
+        guard missing > 0 else { return }
+        let fallbackRemainder = Array(fallbackOlder.filter { $0.timestamp < edge.timestamp }.suffix(missing))
+        guard connectionState.isConnected, historySilence == nil else {
+            if isExtendedIndex, !fallbackRemainder.isEmpty {
+                if seriesStore.mergeOlderBars(fallbackRemainder, for: key, asOf: clock.now) { notifyChanged() }
+            }
+            return
+        }
 
         // One more than is missing: some brokers count the bar at the end, some do not, and the store drops what it has twice.
         let query = isKept && key.interval.isIntraday
             ? BarQuery.ending(at: edge.timestamp, durationTradingDays: daysHolding(missing, of: key, schedule: schedule))
             : BarQuery.ending(at: edge.timestamp, count: missing + 1)
         let older = MarketBarSeriesKey(contract: contract, interval: key.interval, extendedHours: key.extendedHours)
-        guard let answer = (await log.attempt("ask") { try await ask(older, on: LiveBarLine(), query) }), isCurrent() else { return }
+        let answer: BarAnswer
+        do {
+            answer = try await ask(older, on: LiveBarLine(), query)
+        } catch is CancellationError {
+            return
+        } catch {
+            log.failed("ask", error)
+            guard isCurrent() else { return }
+            let brokerError = Self.asBrokerError(error)
+            if isExtendedIndex, !fallbackRemainder.isEmpty {
+                _ = seriesStore.mergeOlderBars(fallbackRemainder, for: key, asOf: clock.now)
+                if Self.isPermanentOlderBarRefusal(brokerError) {
+                    seriesStore.recordOlderRefusal(brokerError, at: edge.timestamp, for: key)
+                }
+                notifyChanged()
+                return
+            }
+            if Self.isNoData162(brokerError) {
+                seriesStore.markReachedEarliestHistory(for: key)
+                notifyChanged()
+            } else if Self.isPermanentOlderBarRefusal(brokerError) {
+                seriesStore.recordOlderRefusal(brokerError, at: edge.timestamp, for: key)
+                notifyChanged()
+            }
+            return
+        }
+        guard isCurrent() else { return }
+        let updatedSchedule = self.schedule(for: key.contract)
         let before = answer.bars.filter { $0.timestamp < edge.timestamp }
+        if isExtendedIndex, before.isEmpty, !fallbackRemainder.isEmpty {
+            if seriesStore.mergeOlderBars(fallbackRemainder, for: key, asOf: clock.now) { notifyChanged() }
+            return
+        }
         if isKept, let answeredAt = seriesStore.answeredAt(for: key) {
             // The trade date that was cut off here is whole now.
-            let day = BarStatistics.barTradeDate(of: edge, schedule: schedule)
+            let day = BarStatistics.barTradeDate(of: edge, schedule: updatedSchedule)
             let rest = (seriesStore.reading(for: key).value ?? []).drop { $0.timestamp < edge.timestamp }
-                .prefix { BarStatistics.barTradeDate(of: $0, schedule: schedule) == day }
-            keep(
-                BarAnswer(bars: before + rest, misses: answer.misses), answeredAt: answeredAt, startsWhole: false, of: series, schedule: schedule
+                .prefix { BarStatistics.barTradeDate(of: $0, schedule: updatedSchedule) == day }
+            let startsWhole = indexStartsWhole(
+                before, requestedDays: query.durationTradingDays, kept: keptDaysRead,
+                isExtendedIndex: isExtendedIndex, schedule: updatedSchedule
+            )
+            await keep(
+                BarAnswer(bars: before + rest, misses: answer.misses), answeredAt: answeredAt, startsWhole: startsWhole,
+                of: series, key: key, schedule: updatedSchedule, wait: isExtendedIndex
             )
         }
         if seriesStore.mergeOlderBars(Array(before.suffix(missing)), for: key, asOf: clock.now) { notifyChanged() }
@@ -349,6 +631,10 @@ extension MarketHub {
                 // The broker has lost it again, and nobody has said so here yet (`A110`).
                 if connectionState.isConnected { asksAgainLater(key, count: count) }
                 return
+            } else if key.contract.kind == .index, key.extendedHours,
+                      !seriesStore.reading(for: key).isReady, !seriesStore.keptBars(for: key).isEmpty {
+                // Keep kept candles on show when an extended-hours index request is refused.
+                seriesStore.storeSilence(error, for: key)
             } else {
                 seriesStore.storeFailure(error, for: key, preserveExistingReadyOnDisconnect: !connectionState.isConnected)
             }

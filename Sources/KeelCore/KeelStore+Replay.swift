@@ -165,13 +165,19 @@ public final class ReplayHistorySource: ReplayDataSource {
     // MARK: - Hours
 
     private var scheduleContract: Contract? {
-        store.flatMap { $0.chartContract(forSymbol: $0.navigation.activeSymbol) }
+        guard let store else { return nil }
+        let candidates = [store.chartContract(forSymbol: store.navigation.activeSymbol)].compactMap { $0 }
+            + quotedContracts + accountContracts
+        return candidates.first { $0.kind == .stock || $0.kind == .etf }
     }
 
     public var replaySchedule: SessionSchedule {
-        guard let store, let reference = scheduleContract, reference.kind != .index else { return .usEquities }
-        let answered = store.market.pastSessions(reference)
+        guard let store else { return .usEquities }
         let weekends = store.marketSchedule.weekendTrading
+        guard let reference = scheduleContract, reference.kind == .stock || reference.kind == .etf else {
+            return SessionSchedule.usEquities.applying(weekendTrading: weekends)
+        }
+        let answered = store.market.pastSessions(reference)
         var hasher = Hasher()
         hasher.combine(reference.id)
         hasher.combine(weekends)
@@ -194,7 +200,8 @@ public final class ReplayHistorySource: ReplayDataSource {
         hasher.combine(bars.last)
         let stamp = hasher.finalize()
         if let cached = indexes[key], cached.stamp == stamp { return cached.index }
-        let index = BarPriceIndex(bars: bars, schedule: replaySchedule, regularHoursOf: key.extendedHours ? nil : key.contract)
+        let barSchedule = key.contract.kind == .index ? store.chartSchedule(for: key.contract) : replaySchedule
+        let index = BarPriceIndex(bars: bars, schedule: barSchedule, regularHoursOf: key.extendedHours ? nil : key.contract)
         if indexes.count > 200 { indexes.removeAll() }
         indexes[key] = (stamp, index)
         return index

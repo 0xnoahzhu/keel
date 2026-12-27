@@ -468,7 +468,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return base.applying(
             parsedHours: parsed,
             hasEarlySession: hasEarlySession,
-            allowExtendedUpgrade: contract.kind != .index
+            allowExtendedUpgrade: true
         )
     }
 
@@ -806,6 +806,23 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         return min(TradeDate.rollMinuteET, regClose + afterHoursDurationMinutes)
     }
 
+    /// Open trading seconds in a normal (non-half-day) trade date under this schedule.
+    public func normalDayTradingSeconds(extendedHours: Bool) -> Int {
+        guard extendedHours, profile != .regularHoursOnly else {
+            return max(60, (defaultRegularCloseMinute - defaultRegularOpenMinute) * 60)
+        }
+        switch profile {
+        case .usEquities:
+            return 82_800
+        case .extendedOptions:
+            let pre = max(0, min(defaultPreMarketCloseMinute, defaultRegularOpenMinute) - defaultPreMarketOpenMinute)
+            let main = max(0, max(defaultRegularCloseMinute, defaultExtendedCloseMinute) - defaultRegularOpenMinute)
+            return max(60, (pre + main) * 60)
+        case .regularHoursOnly:
+            return max(60, (defaultRegularCloseMinute - defaultRegularOpenMinute) * 60)
+        }
+    }
+
     /// Nearest trading day strictly before `date`.
     public func previousTradingDay(before date: TradeDate) -> TradeDate {
         var cursor = date.addingCalendarDays(-1)
@@ -867,6 +884,14 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
         }
 
         if profile == .extendedOptions {
+            let owningDate = tradeDate(wallTime: wallTime)
+            if d < owningDate {
+                if let parsed = parsedOverrides[owningDate], !parsed.isClosed,
+                   parsed.tradingIntervals.contains(where: { $0.contains(wallTime) }) {
+                    return .overnight
+                }
+                return .closed
+            }
             guard isTradingDay(d) else {
                 return .closed
             }
@@ -892,7 +917,7 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
                 }
             }
             if m < regOpen {
-                return .pre
+                return m < 240 ? .overnight : .pre
             }
             if m < regClose {
                 return .regular
@@ -965,14 +990,38 @@ public struct SessionSchedule: Sendable, Hashable, Codable {
             let extClose = afterHoursCloseMinute(on: tradeDate) ?? defaultExtendedCloseMinute
             var optSegments: [SessionSegment] = []
 
+            if let parsed = parsedOverrides[tradeDate], !parsed.isClosed {
+                for interval in parsed.tradingIntervals where interval.start.calendarDate < tradeDate {
+                    let eveningEnd = min(interval.end, EasternWallTime(calendarDate: tradeDate, minuteOfDay: min(240, regOpen)))
+                    if eveningEnd > interval.start {
+                        optSegments.append(SessionSegment(kind: .overnight, tradeDate: tradeDate, start: interval.start, end: eveningEnd))
+                    }
+                    let preLimit = EasternWallTime(calendarDate: tradeDate, minuteOfDay: regOpen)
+                    if interval.end > eveningEnd && eveningEnd < preLimit {
+                        optSegments.append(SessionSegment(kind: .pre, tradeDate: tradeDate, start: eveningEnd, end: min(interval.end, preLimit)))
+                    }
+                }
+            }
+
             if let preOpen = preMarketOpenMinute(on: tradeDate),
                let preClose = preMarketCloseMinute(on: tradeDate),
                preClose > preOpen,
                preOpen < regOpen {
-                let preStart = EasternWallTime(calendarDate: tradeDate, minuteOfDay: preOpen)
-                let preEnd = EasternWallTime(calendarDate: tradeDate, minuteOfDay: min(preClose, regOpen))
-                optSegments.append(SessionSegment(kind: .pre, tradeDate: tradeDate, start: preStart, end: preEnd))
-                if preEnd.minuteOfDay < regOpen {
+                let clampedClose = min(preClose, regOpen)
+                let preEnd = EasternWallTime(calendarDate: tradeDate, minuteOfDay: clampedClose)
+                if preOpen < 240 {
+                    let nightEndMin = min(clampedClose, 240)
+                    let nightStart = EasternWallTime(calendarDate: tradeDate, minuteOfDay: preOpen)
+                    let nightEnd = EasternWallTime(calendarDate: tradeDate, minuteOfDay: nightEndMin)
+                    optSegments.append(SessionSegment(kind: .overnight, tradeDate: tradeDate, start: nightStart, end: nightEnd))
+                    if clampedClose > 240 {
+                        optSegments.append(SessionSegment(kind: .pre, tradeDate: tradeDate, start: nightEnd, end: preEnd))
+                    }
+                } else {
+                    let preStart = EasternWallTime(calendarDate: tradeDate, minuteOfDay: preOpen)
+                    optSegments.append(SessionSegment(kind: .pre, tradeDate: tradeDate, start: preStart, end: preEnd))
+                }
+                if clampedClose < regOpen {
                     let regStart = EasternWallTime(calendarDate: tradeDate, minuteOfDay: regOpen)
                     optSegments.append(SessionSegment(kind: .closed, tradeDate: tradeDate, start: preEnd, end: regStart))
                 }

@@ -107,7 +107,7 @@ extension KeelStore {
 
     func chartToolPlace(of drawing: ChartToolDragState?, in bars: [Bar], symbol: String) -> ChartToolPlace? {
         drawing?.place(
-            in: bars, of: symbol, extendedHours: tradeChartState.showExtendedHours, schedule: chartSchedule(forSymbol: symbol),
+            in: bars, of: symbol, extendedHours: effectiveChartExtendedHours(forSymbol: symbol), schedule: chartSchedule(forSymbol: symbol),
             replayed: replayEngine.isReplaying ? replayEngine.moment.timestamp : nil
         )
     }

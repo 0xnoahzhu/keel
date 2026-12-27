@@ -533,11 +533,14 @@ extension MockGateway {
 
     /// Adds a trade to the running bar of a chart that is kept up to date, and sends that bar whole.
     func extend(_ reqId: Int, _ line: BarLine, with trade: WirePrint, on id: Int) {
-        // A series of regular hours has no trades of other hours.
-        if line.isRegularOnly, let hours = market.instrument(line.conId)?.hours {
-            guard market.calendar.isOpen(hours, at: trade.at, regularOnly: true) else { return }
+        let hours = market.instrument(line.conId)?.hours
+        // A series only takes trades inside its venue and hours (regular vs extended).
+        if let hours {
+            guard market.calendar.isOpen(hours, at: trade.at, venue: line.venue, regularOnly: line.isRegularOnly) else { return }
         }
-        var start = WireHistory.start(of: line.size, at: trade.at, in: market.calendar)
+        var start = WireHistory.start(
+            of: line.size, at: trade.at, in: market.calendar, hours: hours, venue: line.venue, isRegular: line.isRegularOnly
+        )
         // A candle of a week or a month goes on over its days.
         if let known = line.running, line.size == .week || line.size == .month, known.start < start {
             let days = [known.start, start].map { TradeDate(easternCalendarDateOf: $0) }

@@ -8,6 +8,7 @@ struct ChartSeriesRequest: Sendable, Hashable {
     let contract: Contract
     let interval: BarInterval
     var extendedHours: Bool
+    var schedule: SessionSchedule = .usEquities
     /// The candles that fit the width.
     var visibleCount: Int
     /// The number of bars an interval always shows (the last 48 half hours); `nil` for the bars of the trade date.
@@ -25,10 +26,11 @@ struct ChartSeriesRequest: Sendable, Hashable {
     /// A bar anywhere in the trade date is pinned.
     var needsWholeDay = false
 
-    init(contract: Contract, interval: BarInterval, extendedHours: Bool, visibleCount: Int, fixedCount: Int? = nil) {
+    init(contract: Contract, interval: BarInterval, extendedHours: Bool, visibleCount: Int, fixedCount: Int? = nil, schedule: SessionSchedule = .usEquities) {
         self.contract = contract
         self.interval = interval
         self.extendedHours = extendedHours
+        self.schedule = schedule
         self.visibleCount = visibleCount
         self.fixedCount = fixedCount
     }
@@ -38,9 +40,10 @@ struct ChartSeriesRequest: Sendable, Hashable {
         spec: ChartIntervalSpec,
         range: ChartRangeSpec? = nil,
         extendedHours: Bool,
-        visibleCount: Int
+        visibleCount: Int,
+        schedule: SessionSchedule = .usEquities
     ) {
-        self.init(contract: contract, interval: spec.barInterval, extendedHours: extendedHours, visibleCount: visibleCount)
+        self.init(contract: contract, interval: spec.barInterval, extendedHours: extendedHours, visibleCount: visibleCount, schedule: schedule)
         self.range = range
         if let range {
             let rangeWanted = range.wantedBarCount(barsPerTradeDate: barsPerTradeDate)
@@ -70,8 +73,12 @@ struct ChartSeriesRequest: Sendable, Hashable {
     /// Bars a full trade date has.
     var barsPerTradeDate: Int {
         guard interval.isIntraday else { return 1 }
-        let hasNight = extendedHours && contract.kind != .index
-        let seconds = (hasNight ? 1_440 : 390) * 60
+        let seconds: Int
+        if extendedHours, schedule.profile == .usEquities {
+            seconds = 1_440 * 60
+        } else {
+            seconds = schedule.normalDayTradingSeconds(extendedHours: extendedHours)
+        }
         return (seconds + interval.durationSecondsOrMinute - 1) / interval.durationSecondsOrMinute
     }
 
@@ -150,6 +157,8 @@ struct ChartSeries: Sendable, Hashable {
     var endsNow = true
     /// Keel itself waits, and says until when (`A100`).
     var keelWaits: String?
+    /// Short note when a non-repeatable refusal stopped paging older candles (`A202`).
+    var olderBarsNote: String? = nil
     /// The candles these are, or are built from: it knows when the last one came (`A110`).
     var key: MarketBarSeriesKey?
 
@@ -186,6 +195,30 @@ extension KeelStore {
 
     func replayDailyKey(_ contract: Contract) -> MarketBarSeriesKey {
         MarketBarSeriesKey(contract: contract, interval: .day1)
+    }
+
+    /// False only after a whole, non-empty, non-error normal-day answer has proven this index has regular hours only today.
+    public func isChartExtendedHoursAvailable(for contract: Contract?) -> Bool {
+        guard let contract else { return true }
+        return !market.isProvenRegularHoursOnly(contract)
+    }
+
+    /// Whether `contract` displays extended-hours shading and sessions (the user's preference stays unchanged for stocks).
+    public func effectiveChartExtendedHours(for contract: Contract?) -> Bool {
+        tradeChartState.showExtendedHours && isChartExtendedHoursAvailable(for: contract)
+    }
+
+    /// Whether `symbol` displays extended-hours shading and sessions.
+    public func effectiveChartExtendedHours(forSymbol symbol: String) -> Bool {
+        effectiveChartExtendedHours(for: chartContract(forSymbol: symbol))
+    }
+
+    /// Tooltip for the Extended Hours button or menu item on `contract`.
+    public func chartExtendedHoursTooltip(for contract: Contract?) -> String {
+        if let contract, !isChartExtendedHoursAvailable(for: contract) {
+            return localizer.format("trade.extendedHours.indexRegularOnly", contract.symbol)
+        }
+        return localizer.string(tradeChartState.showExtendedHours ? "trade.hideExtendedTip" : "trade.showExtendedTip")
     }
 
     /// Why IB has no bars of this length for `contract`; `nil` when it has them.
@@ -255,17 +288,25 @@ extension KeelStore {
         usable = BarFolding.fold(usable, into: request.interval)
         var shown = request.shownBars(of: usable) { BarStatistics.barTradeDate(of: $0, schedule: schedule) }
         var endsNow = !lacksEnd
+        let displayExtended = request.extendedHours && isChartExtendedHoursAvailable(for: request.contract)
         // While the end is missing, the price of now belongs to a candle that is not there yet.
         if !lacksEnd, !replayEngine.isReplaying {
             let moved = followingPrice(
-                shown, quote: quote, interval: request.interval, extendedHours: request.extendedHours, of: request.contract
+                shown, quote: quote, interval: request.interval, extendedHours: displayExtended, of: request.contract
             )
             (shown, lacksEnd, endsNow) = (moved.bars, moved.isBehind, moved.isLatest)
         }
         let before = shown.first.flatMap { first in usable.last { $0.timestamp < first.timestamp } }
-        let note = lacksEnd ? keelWaitsNote(chartSeriesKey(request), lastBar: shown.last) : nil
-        var series = ChartSeries(bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd, endsNow: endsNow, keelWaits: note)
-        series.key = chartSeriesKey(request)
+        let seriesKey = chartSeriesKey(request)
+        let note = lacksEnd ? keelWaitsNote(seriesKey, lastBar: shown.last) : nil
+        let olderNote: String? = (!replayEngine.isReplaying && market.olderBarRefusal(for: seriesKey) != nil)
+            ? localizer.string("chart.note.noOlderCandles")
+            : nil
+        var series = ChartSeries(
+            bars: shown, status: .ready, closeBefore: before?.close, lacksEnd: lacksEnd, endsNow: endsNow,
+            keelWaits: note, olderBarsNote: olderNote
+        )
+        series.key = seriesKey
         // Whatever lies before the first one shown: a price of now can have added a candle at the other end (`A110`).
         if let first = shown.first {
             series.barsBefore = Array(usable.prefix { $0.timestamp < first.timestamp }.suffix(ChartIntervalCatalog.availableMovingAverages.max() ?? 0))
@@ -306,7 +347,7 @@ extension KeelStore {
     /// The sentence of a chart without candles because they are on their way or IB refused them; `nil` when they came.
     func chartSeriesMessage(_ series: ChartSeries) -> String? {
         switch series.status {
-        case .ready: return series.lacksEnd ? series.keelWaits ?? silentHistoryNote(lastBar: series.bars.last, of: series.key) : nil
+        case .ready: return series.lacksEnd ? series.keelWaits ?? silentHistoryNote(lastBar: series.bars.last, of: series.key) : series.olderBarsNote
         case .waiting: return connectionState.isConnected ? (series.keelWaits ?? waitingForCandlesText) : noConnectionText
         case .refused(let error): return refusalText(for: error)
         case .unavailable(let reason): return reason

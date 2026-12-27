@@ -204,7 +204,7 @@ extension KeelStore {
         spec: ChartIntervalSpec,
         replayDate: TradeDate?
     ) -> (key: MarketBarSeriesKey, count: Int) {
-        let extended = contract.kind != .index
+        let extended = true
         let isLive = replayDate == nil
         if spec.barInterval == .minute5 {
             return PeekBarSeries.today.request(for: contract, replayDate: replayDate)

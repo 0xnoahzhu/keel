@@ -199,7 +199,7 @@ public enum WireScenarioBuilder {
         Row(id: 416_888, symbol: "RUT", name: "Russell 2000 Stock Index", last: 2_410.33, change: 0.88, volatility: 0.20, listing: "RUSSELL",
             volume: 0, industry: ("Indices", "Broad Range Equity Index", "*"), hours: .index),
         Row(id: 13_455_763, symbol: "VIX", name: "CBOE Volatility Index", last: 15.82, change: 3.10, volatility: 0.95, listing: "CBOE",
-            volume: 0, industry: ("Indices", "Volatility Index", "*"), hours: .index)
+            volume: 0, industry: ("Indices", "Volatility Index", "*"), hours: .indexExtended)
     ]
 
     // MARK: - Account
@@ -274,7 +274,7 @@ public enum WireScenarioBuilder {
 extension WireScenario {
     /// Adds a stock, an ETF or an index with a quote that fits its price path, and its option chain.
     mutating func add(_ row: WireScenarioBuilder.Row) {
-        let isIndex = row.hours == .index
+        let isIndex = row.hours == .index || row.hours == .indexExtended
         let close = WireNumber.rounded(row.last / (1 + row.change / 100))
         let quote = WireQuote(
             last: row.last, lastVenue: isIndex ? row.listing : "NASDAQ", lastAt: moment, bid: isIndex ? nil : WireNumber.rounded(row.last - 0.01),
@@ -283,7 +283,7 @@ extension WireScenario {
         )
         var instrument = WireInstrument(
             id: row.id, symbol: row.symbol, kind: isIndex ? .index : .stock, name: row.name, listing: row.listing,
-            tradingClass: row.listing == "NASDAQ" && !isIndex ? "NMS" : row.symbol, hours: isIndex ? .index : .stock,
+            tradingClass: row.listing == "NASDAQ" && !isIndex ? "NMS" : row.symbol, hours: isIndex ? row.hours : .stock,
             access: isIndex ? .delayed : .live, quote: quote
         )
         instrument.isFund = row.isFund

@@ -24,6 +24,8 @@ public final class SeriesStore {
         var answeredAt: Date?
         /// When the last candle came, or moved (`A110`).
         var cameAt: Date?
+        /// Permanent refusal received while asking for older bars (e.g. `321` / `10314`), held until key/session reset.
+        var olderRefusal: (earliest: Date, error: BrokerError)? = nil
 
         init(
             key: MarketBarSeriesKey,
@@ -180,6 +182,33 @@ public final class SeriesStore {
         seriesByKey[key]?.hasReachedEarliestHistory ?? false
     }
 
+    /// Permanent refusal received when trying to page older bars for `key` (nil when none or reset).
+    public func olderRefusal(for key: MarketBarSeriesKey) -> BrokerError? {
+        seriesByKey[key]?.olderRefusal?.error
+    }
+
+    /// Records a permanent refusal when asking for older bars before `earliest`, preventing scroll-triggered loops.
+    public func recordOlderRefusal(_ error: BrokerError, at earliest: Date, for key: MarketBarSeriesKey) {
+        guard var record = seriesByKey[key] else { return }
+        record.olderRefusal = (earliest, error)
+        seriesByKey[key] = record
+    }
+
+    /// Marks `key` as having reached the earliest available history (e.g. IB `162` no data).
+    public func markReachedEarliestHistory(for key: MarketBarSeriesKey) {
+        guard var record = seriesByKey[key] else { return }
+        record.hasReachedEarliestHistory = true
+        record.olderRefusal = nil
+        seriesByKey[key] = record
+    }
+
+    /// Clears recorded older-bar refusals across all cached series (e.g. on reconnect).
+    public func clearAllOlderRefusals() {
+        for key in seriesByKey.keys where seriesByKey[key]?.olderRefusal != nil {
+            seriesByKey[key]?.olderRefusal = nil
+        }
+    }
+
     /// Earliest bar currently cached for `key`, if `.ready` and non-empty.
     public func earliestBar(for key: MarketBarSeriesKey) -> Bar? {
         seriesByKey[key]?.reading.value?.first
@@ -200,8 +229,11 @@ public final class SeriesStore {
                 existing.key = needed
                 existing.isNeeded = true
                 existing.lastTouchedSequence = touchCounter
-                if isNewlyNeeded, case .refused = existing.reading {
-                    existing.reading = .waiting
+                if isNewlyNeeded {
+                    existing.olderRefusal = nil
+                    if case .refused = existing.reading {
+                        existing.reading = .waiting
+                    }
                 }
                 seriesByKey[needed] = existing
             } else {
@@ -297,6 +329,7 @@ public final class SeriesStore {
 
         let changed = (merged != existingBars)
         record.reading = .ready(merged, asOf: asOf)
+        record.olderRefusal = nil
         seriesByKey[key] = record
         return changed
     }
@@ -381,7 +414,8 @@ public final class SeriesStore {
     public func applyQuoteToNonLiveSeries(
         contractId: String,
         quote: Quote,
-        asOf: Date
+        asOf: Date,
+        schedule: (Contract) -> SessionSchedule = { $0.sessionSchedule() }
     ) -> Bool {
         let candidatePrice = quote.last ?? quote.markPrice
         guard let price = candidatePrice, price.isFinite, price > 0 else {
@@ -401,7 +435,8 @@ public final class SeriesStore {
             }
 
             let last = bars[lastIdx]
-            let tradeSession = SessionSchedule.usEquities.session(at: tradeTime)
+            let contractSchedule = schedule(key.contract)
+            let tradeSession = contractSchedule.session(at: tradeTime)
             // A trade outside regular hours says nothing about a series of regular hours, and neither about the candle of a day.
             if !key.extendedHours || !key.interval.isIntraday, tradeSession != .regular {
                 continue
@@ -411,7 +446,7 @@ public final class SeriesStore {
                 after: last,
                 interval: key.interval,
                 extendedHours: key.extendedHours,
-                schedule: key.contract.sessionSchedule(),
+                schedule: contractSchedule,
                 bars: bars
             )
             if case .former = place { continue }

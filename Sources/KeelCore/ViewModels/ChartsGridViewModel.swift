@@ -1989,8 +1989,9 @@ extension KeelStore {
                 interval: effectiveIv.barInterval,
                 schedule: schedule
             )
+            let tileExtended = effectiveChartExtendedHours(for: contract)
             opts.writesPaths = false
-            opts.extendedHours = tradeChartState.showExtendedHours
+            opts.extendedHours = tileExtended
             opts.part = part
             opts.today = chartToday(schedule)
             frame = ChartGeometry.frame(
@@ -2002,7 +2003,7 @@ extension KeelStore {
                 ? nil
                 : ChartGeometry.readout(
                     bars: bars, at: bars.count - 1, closeBefore: series.closeBefore, decimals: dp,
-                    extendedHours: tradeChartState.showExtendedHours, schedule: schedule
+                    extendedHours: tileExtended, schedule: schedule
                 )
 
             if replayEngine.isReplaying || (isFrozen && !tileFrozen) {
@@ -2013,7 +2014,7 @@ extension KeelStore {
                 countdownText = localizer.string("trade.halted")
             } else {
                 let cd = ChartGeometry.countdown(
-                    of: bars, interval: effectiveIv.barInterval, extendedHours: tradeChartState.showExtendedHours, at: clock.now, schedule: schedule
+                    of: bars, interval: effectiveIv.barInterval, extendedHours: tileExtended, at: clock.now, schedule: schedule
                 )
                 countdownText = cd.isEmpty ? nil : cd
             }
@@ -2091,7 +2092,7 @@ extension KeelStore {
            let matchedIdx = ChartGeometry.indexAtTime(
                bars: bars,
                wallTime: syncMoment.wallTime,
-               extendedHours: tradeChartState.showExtendedHours,
+               extendedHours: effectiveChartExtendedHours(for: contract),
                schedule: schedule
            ),
            matchedIdx >= frame.fromIndex && matchedIdx <= frame.toIndex,
@@ -2419,7 +2420,8 @@ extension KeelStore {
             spec: interval.spec,
             range: rangeId.map(ChartRangeCatalog.spec(for:)),
             extendedHours: tradeChartState.showExtendedHours,
-            visibleCount: Self.fittingBarCount(plotWidth: width, interval: interval.barInterval, zoomLevel: 0)
+            visibleCount: Self.fittingBarCount(plotWidth: width, interval: interval.barInterval, zoomLevel: 0),
+            schedule: chartSchedule(for: contract)
         )
         if let viewedPart {
             request.visibleCount = max(request.visibleCount, viewedPart.barCount)
@@ -2446,9 +2448,11 @@ extension KeelStore {
         )
         request.olderCount = chartsGridState.olderBars[id]?.count ?? 0
         // Those asked for last time are on their way, or there are no older ones.
+        let key = chartSeriesKey(request)
         let shown = chartSeries(request, quote: nil).bars.count
+        let available = market.bars(key).value?.count ?? 0
         var older = chartsGridState.olderBars[id] ?? ChartsTileOlderBars(shownBefore: shown)
-        guard shown > 0, shown >= older.shownBefore + older.count || market.mayHaveOlderBars(chartSeriesKey(request)) else { return }
+        guard shown > 0, (shown >= older.shownBefore + older.count && available > shown) || market.mayHaveOlderBars(key) else { return }
         older.count += request.visibleCount
         chartsGridState.olderBars[id] = older
         request.olderCount = older.count
@@ -2489,7 +2493,7 @@ extension KeelStore {
             needs.insert(.quote(contract))
             // The hours of its contract shade its candles.
             needs.insert(.facts(contract.symbol))
-            if contract.kind != .index { needs.insert(.pastSessions(contract)) }
+            needs.insert(.pastSessions(contract))
             let seriesId = ChartsTileSeriesId(hostId: tile.hostId, symbol: tile.symbol, interval: tile.interval)
             var request = chartsTileRequest(
                 contract,

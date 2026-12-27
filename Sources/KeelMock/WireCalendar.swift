@@ -14,10 +14,12 @@ public enum WireHours: String, Sendable, Hashable, CaseIterable {
     case optionFund
     /// 9:30 AM to 4:00 PM (all other options).
     case optionShort
-    /// An index of Cboe, in Chicago time.
+    /// An index of Cboe with regular hours only, in Chicago time.
     case index
+    /// An index of Cboe with overnight/pre-market and after-hours calculation (VIX: 2:15–8:15 AM & 8:30 AM–3:15 PM CT).
+    case indexExtended
 
-    var zone: String { self == .index ? "US/Central" : "US/Eastern" }
+    var zone: String { (self == .index || self == .indexExtended) ? "US/Central" : "US/Eastern" }
 
     /// Spans of one normal day in minutes of the day, New York time, without the evening before.
     var spans: [ClosedRange<Int>] {
@@ -26,6 +28,7 @@ public enum WireHours: String, Sendable, Hashable, CaseIterable {
         case .optionLong, .optionLongFund: [450...565, 570...975]
         case .optionFund: [570...975]
         case .optionShort, .index: [570...960]
+        case .indexExtended: [195...555, 570...975]
         }
     }
 

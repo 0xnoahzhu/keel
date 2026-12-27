@@ -491,6 +491,8 @@ public final class ChartsPageViewController: NSViewController {
         let gate = store.currentTradeGate(forSymbol: tile.symbol)
         let canCarryAlert = !isIndex || store.settings.alertConfiguration.allowIndexAlerts
         let tileView = grid.tileView(of: tile.symbol)
+        let extContract = store.chartContract(forSymbol: tile.symbol)
+        let extAvailable = store.isChartExtendedHoursAvailable(for: extContract)
         var rows: [KeelMenuView.Row] = []
         if !isIndex {
             for (id, title) in [("buy", "trade.buySymbolEllipsis"), ("sell", "trade.sellSymbolEllipsis")] {
@@ -526,7 +528,9 @@ public final class ChartsPageViewController: NSViewController {
             .item(.init(
                 id: "extendedHours",
                 title: loc.string("trade.extendedHours"),
-                isChecked: store.tradeChartState.showExtendedHours
+                isChecked: store.effectiveChartExtendedHours(for: extContract),
+                isEnabled: extAvailable,
+                disabledReason: extAvailable ? nil : store.chartExtendedHoursTooltip(for: extContract)
             )),
             .item(.init(id: "unpinBar", title: loc.string("trade.unpinBar"), isEnabled: tileView?.pinnedBar != nil))
         ]
@@ -916,7 +920,7 @@ public final class ChartsPageViewController: NSViewController {
             context: store.chartTileContext(for: tile),
             averages: store.settings.showMovingAverages ? store.tradeChartState.enabledMovingAverages : [],
             showsVolume: store.tradeChartState.showVolume,
-            extendedHours: store.tradeChartState.showExtendedHours,
+            extendedHours: store.effectiveChartExtendedHours(forSymbol: tile.symbol),
             isHollowRising: store.settings.candleStyle == .hollowRising,
             isReplaying: viewModel.isReplaying,
             sessionLabels: sessionLabelsForCurrentLanguage()

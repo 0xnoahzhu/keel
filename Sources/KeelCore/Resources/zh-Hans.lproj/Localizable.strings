@@ -5859,3 +5859,7 @@
 
 /* A198 */
 "dayHeading.weekend" = "周末，%@";
+
+/* A202 */
+"trade.extendedHours.indexRegularOnly" = "%@ 仅在常规交易时段计算。";
+"chart.note.noOlderCandles" = "IBKR 未返回更早的 K 线。";

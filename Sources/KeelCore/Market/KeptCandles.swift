@@ -138,9 +138,16 @@ enum KeptCandles {
     }
 
     /// Compares kept candles with an answer that reaches over their end.
-    static func compare(_ kept: [CandleDay], with answer: [Bar]) -> Comparison {
+    static func compare(_ kept: [CandleDay], with answer: [Bar], schedule: SessionSchedule? = nil) -> Comparison {
         guard let start = answer.first?.timestamp else { return .fits(corrected: []) }
         let found = Dictionary(answer.map { ($0.timestamp, $0) }) { _, last in last }
+        let answerTimestampsByDay: [TradeDate: Set<Date>] = schedule.map { sched in
+            var map: [TradeDate: Set<Date>] = [:]
+            for bar in answer {
+                map[BarStatistics.barTradeDate(of: bar, schedule: sched), default: []].insert(bar.timestamp)
+            }
+            return map
+        } ?? [:]
         var common = 0
         var different = 0
         var factors: [Double] = []
@@ -164,6 +171,12 @@ enum KeptCandles {
                 if bar.close > 0 {
                     factors.append(new.close / bar.close)
                     pairs.append((bar.close, new.close))
+                }
+            }
+            if !isCorrected, let answerTimes = answerTimestampsByDay[day.tradeDate] {
+                let keptTimes = Set(day.bars.map(\.timestamp))
+                if answerTimes.contains(where: { !keptTimes.contains($0) }) {
+                    isCorrected = true
                 }
             }
             common += matched

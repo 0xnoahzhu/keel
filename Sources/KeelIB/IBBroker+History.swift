@@ -61,6 +61,7 @@ extension IBBroker {
         var duration: String
         var tradeDate: TradeDate?
         var count: Int?
+        var maxTradingDays: Int? = nil
     }
 
     // MARK: - Bars
@@ -78,7 +79,7 @@ extension IBBroker {
     ) async throws -> BarAnswer {
         try requireConnected()
         let known = try await resolved(contract)
-        let hours = extendedHours && interval.isIntraday && known.kind != .index
+        let hours = extendedHours && interval.isIntraday
         let schedule = await self.schedule(for: known)
         let plan = Self.plan(query, interval: interval, extendedHours: hours, schedule: schedule, now: clock.now)
         if keepUpToDate, plan.end == nil, interval == .second1, known.kind == .stock || known.kind == .etf {
@@ -88,7 +89,13 @@ extension IBBroker {
         // On SMART the night begins at 9:00 PM; the hour before and the weekend are traded, and kept, on the exchange EARLY. Finished
         // trade dates are kept (`A43`), so each of them is asked for whole, also in a long answer.
         let isStock = known.kind == .stock || known.kind == .etf
-        let reachesEarlyVenue = hours && isStock && (plan.tradeDate != nil || plan.duration.hasSuffix(" D"))
+        let secondsSpan = Self.seconds(of: plan.duration)
+        let reachesEarlyVenue = hours && isStock && (
+            plan.tradeDate != nil
+                || plan.duration.hasSuffix(" D")
+                || plan.duration.hasSuffix(" Y")
+                || Self.secondsDurationReachesEarly(plan, schedule: schedule, now: clock.now)
+        )
         let running = keepUpToDate ? liveKey(contract, interval, hours) : nil
         let line = running.flatMap { barLines[$0]?.id }
         if let running { barLines[running]?.readers += 1 }
@@ -111,7 +118,7 @@ extension IBBroker {
             }
         }
         let early = await earlyAnswer
-        bars = Self.joined(early ?? [], bars)
+        bars = Self.joined(early ?? [], bars, secondsDuration: secondsSpan, interval: interval)
         let misses = early == nil
         return BarAnswer(
             bars: Self.keep(plan, of: bars, schedule: schedule, now: clock.now), misses: misses,
@@ -120,7 +127,7 @@ extension IBBroker {
     }
 
     public func stopLiveBars(contract: Contract, interval: BarInterval, extendedHours: Bool) async {
-        let hours = extendedHours && interval.isIntraday && contract.kind != .index
+        let hours = extendedHours && interval.isIntraday
         if interval == .second1 {
             await closeSeconds(SecondKey(contractId: contract.id, extendedHours: hours), of: contract)
             return
@@ -143,12 +150,42 @@ extension IBBroker {
     }
 
     /// The candles of `EARLY` and those of SMART in one row.
-    static func joined(_ early: [Bar], _ bars: [Bar]) -> [Bar] {
+    static func joined(_ early: [Bar], _ bars: [Bar], secondsDuration: Int? = nil, interval: BarInterval? = nil) -> [Bar] {
         guard !early.isEmpty else { return bars }
         let taken = Set(bars.map(\.timestamp))
+        if let secondsDuration {
+            let barStep = max(1, interval?.durationSeconds ?? bars.first?.interval.durationSeconds ?? 1)
+            let filteredEarly: [Bar]
+            if let firstSmart = bars.first {
+                let before = early.filter { $0.timestamp < firstSmart.timestamp && !taken.contains($0.timestamp) }
+                let after = early.filter { $0.timestamp >= firstSmart.timestamp && !taken.contains($0.timestamp) }
+                let touchesBefore = before.last.map { firstSmart.timestamp.timeIntervalSince($0.timestamp) <= Double(max(barStep, 60)) } ?? false
+                filteredEarly = (touchesBefore ? before : []) + after
+            } else {
+                filteredEarly = early
+            }
+            let combined = (filteredEarly + bars).sorted { $0.timestamp < $1.timestamp }
+            let maxBars = max(1, (secondsDuration + barStep - 1) / barStep)
+            return combined.count > maxBars ? Array(combined.suffix(maxBars)) : combined
+        }
         // The question reaches back over weekends, so it can bring trade dates from before the first one of this answer.
         let firstDay = bars.first?.tradeDayOffset ?? .min
         return (early.filter { !taken.contains($0.timestamp) && ($0.tradeDayOffset ?? 0) >= firstDay } + bars).sorted { $0.timestamp < $1.timestamp }
+    }
+
+    static func seconds(of duration: String) -> Int? {
+        duration.hasSuffix(" S") ? Int(duration.dropLast(2)) : nil
+    }
+
+    /// True when a seconds-based request crosses into the Early hour (`8:00–9:00 PM`) or a weekend on `EARLY`.
+    static func secondsDurationReachesEarly(_ plan: HistoryPlan, schedule: SessionSchedule, now: Date) -> Bool {
+        guard let secs = seconds(of: plan.duration) else { return false }
+        let end = plan.end ?? now
+        let session = schedule.session(at: end.addingTimeInterval(-1))
+        if session == .early || session == .weekend { return true }
+        let day = schedule.tradeDate(at: end.addingTimeInterval(-1))
+        let smartStart = day.addingCalendarDays(-1).easternDate(minuteOfDay: 1_260)
+        return end.timeIntervalSince(smartStart) < Double(secs) + 60
     }
 
     private func liveKey(_ contract: Contract, _ interval: BarInterval, _ extendedHours: Bool) -> IBLiveBarStreamKey? {
@@ -213,6 +250,8 @@ extension IBBroker {
         } else {
             secondLines[key]?.readers += 1
         }
+        let reachesEarly = extendedHours && (quoteVenue(for: known) != nil || Self.secondsDurationReachesEarly(plan, schedule: schedule, now: clock.now))
+        async let earlyAnswer = reachesEarly ? earlyVenueBars(of: known, interval: .second1, plan: plan, schedule: schedule) : []
         var bars: [Bar]
         do {
             bars = try await history(
@@ -222,6 +261,8 @@ extension IBBroker {
             await closeSeconds(key, of: contract)
             throw error
         }
+        let early = await earlyAnswer
+        bars = Self.joined(early ?? [], bars, secondsDuration: Self.seconds(of: plan.duration), interval: .second1)
         if let waiting = secondLines[key]?.waiting {
             secondLines[key]?.waiting = nil
             secondLines[key]?.bar = bars.last
@@ -535,7 +576,7 @@ extension IBBroker {
     ) async throws -> [IBHistoricalDataBar] {
         let reqId = await client.allocateRequestId()
         let request = IBHistoricalDataRequest(
-            reqId: reqId, contract: wire, endDateTime: end.map(IBTimeText.eastern) ?? "", barSizeSetting: size, duration: duration,
+            reqId: reqId, contract: wire, endDateTime: end.map(IBTimeText.utc) ?? "", barSizeSetting: size, duration: duration,
             useRTH: useRTH, whatToShow: show, formatDate: 1, keepUpToDate: false
         )
         let answer: [IBEvent]
@@ -570,7 +611,25 @@ extension IBBroker {
         if let date = TradeDate(yyyymmdd: raw.date) {
             (moment, day, session) = (date.easternDate(minuteOfDay: 570), date, .regular)
         } else if let start = IBTimeText.moment(raw.date) {
-            (moment, day, session) = (start, schedule.tradeDate(at: start), schedule.session(at: start))
+            let classified = schedule.session(at: start)
+            let resolvedSession: SessionKind
+            if classified != .closed {
+                resolvedSession = classified
+            } else {
+                let wall = EasternWallTime(date: start)
+                if wall.minuteOfDay < 240 || wall.minuteOfDay >= 1_260 {
+                    resolvedSession = .overnight
+                } else if wall.minuteOfDay < 570 {
+                    resolvedSession = .pre
+                } else if wall.minuteOfDay < 960 {
+                    resolvedSession = .regular
+                } else if wall.minuteOfDay < 1_200 {
+                    resolvedSession = .after
+                } else {
+                    resolvedSession = .early
+                }
+            }
+            (moment, day, session) = (start, schedule.tradeDate(at: start), resolvedSession)
         } else {
             return nil
         }
@@ -612,6 +671,14 @@ extension IBBroker {
         }
     }
 
+    /// Formats a day count for IBKR's `durationStr`: up to 365 days in `D`, above 365 in years (`Y`) rounded up.
+    static func daysDuration(_ days: Int, isCalendarDays: Bool = false) -> String {
+        let clamped = max(1, days)
+        guard clamped > 365 else { return "\(clamped) D" }
+        let perYear = isCalendarDays ? 365 : 252
+        return "\((clamped + perYear - 1) / perYear) Y"
+    }
+
     /// The duration that surely holds what a query wants. IB counts days as trading days here, and answers with whole ones.
     static func plan(
         _ query: BarQuery, interval: BarInterval, extendedHours: Bool, schedule: SessionSchedule, now: Date
@@ -630,21 +697,26 @@ extension IBBroker {
         }
         guard interval.isIntraday, let length = interval.durationSeconds else {
             let count = max(1, query.maxCount ?? query.durationTradingDays ?? 252)
+            if query.maxCount == nil, let days = query.durationTradingDays {
+                plan.maxTradingDays = max(1, days)
+            }
             switch interval {
             case .week1: plan.duration = count <= 52 ? "\(count) W" : "\((count + 51) / 52) Y"
             case .month1: plan.duration = count <= 12 ? "\(count) M" : "\((count + 11) / 12) Y"
-            default: plan.duration = count <= 365 ? "\(count) D" : "\((count + 251) / 252) Y"
+            default: plan.duration = Self.daysDuration(count)
             }
             return plan
         }
         if let days = query.durationTradingDays {
-            plan.duration = "\(max(1, days)) D"
+            plan.maxTradingDays = max(1, days)
+            plan.duration = Self.daysDuration(days)
         } else if query.tradeDate != nil {
             plan.tradeDate = query.tradeDate
         } else if let count = query.maxCount {
             // A day too many rather than one too few: half days are short, and the running day has only begun.
-            let perDay = extendedHours ? 82_800 : 23_400
-            plan.duration = "\((max(1, count) * length + perDay - 1) / perDay + 1) D"
+            let perDay = schedule.normalDayTradingSeconds(extendedHours: extendedHours)
+            let days = (max(1, count) * length + perDay - 1) / perDay + 1
+            plan.duration = Self.daysDuration(days)
         } else {
             plan.tradeDate = schedule.tradeDate(at: end ?? now)
         }
@@ -666,6 +738,13 @@ extension IBBroker {
             let offset = day.calendarDays(from: schedule.tradeDate(at: now))
             kept = kept.filter { $0.tradeDayOffset == offset }
         }
+        if let maxDays = plan.maxTradingDays, !kept.isEmpty {
+            let dates = kept.map { BarStatistics.barTradeDate(of: $0, schedule: schedule) }
+            let distinct = Set(dates).sorted()
+            if distinct.count > maxDays, let firstAllowed = distinct.suffix(maxDays).first {
+                kept = kept.enumerated().compactMap { dates[$0.offset] >= firstAllowed ? $0.element : nil }
+            }
+        }
         if let count = plan.count { kept = Array(kept.suffix(max(0, count))) }
         return kept
     }
@@ -679,7 +758,7 @@ extension IBBroker {
         // Options have no schedule of their own (`162`): they trade on the days of their underlying, at their own hours.
         let listing = known.kind == .option ? try await resolved(listing: known.symbol) : known
         let wire = IBContractMapper.wire(listing)
-        let duration = "\(lastDays) D"
+        let duration = Self.daysDuration(lastDays)
         // Another listing with the same hours may have been asked for them already (`sharedSchedule`).
         let details = book.details(of: listing)
         async let whole = pastDays(wire, duration: duration, useRTH: false, details: details)
@@ -755,7 +834,7 @@ extension IBBroker {
     /// One value for each of the last trading days, oldest first.
     func dailyPoints(_ wire: IBWireContract, show: String, days: Int) async throws -> [VolatilityPoint] {
         let raw = try await rawBars(
-            wire, end: nil, duration: days <= 365 ? "\(days) D" : "\((days + 251) / 252) Y", size: "1 day", show: show, useRTH: true
+            wire, end: nil, duration: Self.daysDuration(days), size: "1 day", show: show, useRTH: true
         )
         return raw.compactMap { bar in
             guard let day = TradeDate(yyyymmdd: String(bar.date.prefix(8))), bar.close > 0 else { return nil }

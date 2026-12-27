@@ -303,8 +303,8 @@ public enum IBErrorClassifier: Sendable {
             }
             return (.requestValidationError, .requestError)
 
-        case 322:
-            // "Error processing request": the same word for an exercise that no long position stands behind.
+        case 322, 10_314:
+            // "Error processing request" / invalid end date-time or time zone (`10314`).
             return (.requestValidationError, .requestError)
 
         case 326:

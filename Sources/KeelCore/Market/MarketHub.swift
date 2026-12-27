@@ -138,6 +138,21 @@ public final class MarketHub {
     /// The history of IBKR does not answer at the moment, and what waits for it.
     var historySilence: HistorySilence?
     var historyFarm: BrokerFarmConnectivity?
+    /// In-memory per-contract evidence observed from real broker answers for an index on the current trade date (never persisted).
+    enum IndexExtendedHoursEvidence: Equatable, Sendable {
+        case hasExtended(tradeDate: TradeDate, preOpenMinute: Int?, extCloseMinute: Int?)
+        case regularHoursOnly(tradeDate: TradeDate)
+
+        var tradeDate: TradeDate {
+            switch self {
+            case .hasExtended(let day, _, _), .regularHoursOnly(let day): day
+            }
+        }
+    }
+    var indexExtendedHoursByContractId: [String: IndexExtendedHoursEvidence] = [:]
+    /// Finished trade dates of an extended-hours intraday index series already answered by the broker in this running session.
+    var verifiedIndexDaysBySeries: [CandleSeriesID: Set<TradeDate>] = [:]
+
     /// The contracts whose newest candles come late, for want of a subscription: their ids with their symbols.
     var lateCandles: [String: String] = [:]
     /// The last report of a broken farm that was taken for true, and how often a series was refused for the moment (`MarketHub+A110.swift`).
@@ -441,6 +456,9 @@ public final class MarketHub {
         inFlightFactsKeys.removeAll()
         inFlightLoadOlderKeys.removeAll()
         growingBars.removeAll()
+        seriesStore.clearAllOlderRefusals()
+        indexExtendedHoursByContractId.removeAll()
+        verifiedIndexDaysBySeries.removeAll()
         inFlightArticleKeys.removeAll()
         inFlightOptionModelKeys.removeAll()
 
@@ -516,7 +534,8 @@ public final class MarketHub {
             _ = seriesStore.applyQuoteToNonLiveSeries(
                 contractId: contractId,
                 quote: mergedQuote,
-                asOf: now
+                asOf: now,
+                schedule: { self.schedule(for: $0) }
             )
             updateCachedChainWithOptionQuote(contractId: contractId, quote: mergedQuote, asOf: now)
             takeDividend(of: mergedQuote)
@@ -994,11 +1013,28 @@ public final class MarketHub {
 
     // MARK: - On-Demand Non-Blocking Questions (`loadOlder`, `search`, `article`, `optionModel`)
 
+    /// True only after a whole, non-empty, non-error broker answer covering at least one normal trading day on the current trade date
+    /// returned zero bars outside regular hours for this index contract.
+    public func isProvenRegularHoursOnly(_ contract: Contract) -> Bool {
+        guard contract.kind == .index else { return false }
+        let today = SessionSchedule.usEquities.tradeDate(at: clock.now)
+        if case .regularHoursOnly(let day) = indexExtendedHoursByContractId[contract.id], day == today {
+            return true
+        }
+        return false
+    }
+
+    /// Permanent refusal received while paging older bars for `key`, if any.
+    public func olderBarRefusal(for key: MarketBarSeriesKey) -> BrokerError? {
+        seriesStore.olderRefusal(for: key)
+    }
+
     /// Requests `count` historical bars older than the earliest currently loaded bar of `key` (`PLAN.md` T27).
     public func loadOlder(_ key: MarketBarSeriesKey, count: Int = 120) {
         guard isStarted,
               !inFlightLoadOlderKeys.contains(key),
               !seriesStore.hasReachedEarliestHistory(for: key),
+              seriesStore.olderRefusal(for: key) == nil,
               let earliest = seriesStore.earliestBar(for: key) else {
             return
         }
@@ -1321,6 +1357,8 @@ public final class MarketHub {
         inFlightFactsKeys.removeAll()
         inFlightLoadOlderKeys.removeAll()
         growingBars.removeAll()
+        seriesStore.clearAllOlderRefusals()
+        indexExtendedHoursByContractId.removeAll()
         inFlightArticleKeys.removeAll()
         inFlightOptionModelKeys.removeAll()
         inFlightSearchQueryKey = nil
@@ -1356,6 +1394,8 @@ public final class MarketHub {
     private func handleConnectionRestored() {
         endHistorySilence()
         refusedBars = [:]
+        seriesStore.clearAllOlderRefusals()
+        indexExtendedHoursByContractId.removeAll()
         _ = takesHistoryFarmOfNow()
         forgetSeriesThatDoNotRun()
         forgetBooksOfBefore()

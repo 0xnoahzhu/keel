@@ -705,11 +705,15 @@ public final class TradePageViewController: NSViewController {
         items.append(TradeMenuSpecCodec.separator(2))
         items.append(ContextMenuItemSpec(id: "ch-zoomIn", title: loc.string("trade.zoomIn"), isEnabled: store.canZoomTradeChart(by: 1)))
         items.append(ContextMenuItemSpec(id: "ch-zoomOut", title: loc.string("trade.zoomOut"), isEnabled: store.canZoomTradeChart(by: -1)))
+        let extContract = store.chartContract(forSymbol: sym)
+        let extAvailable = store.isChartExtendedHoursAvailable(for: extContract)
         items.append(
             TradeMenuSpecCodec.checkable(
                 actionId: "ch-ext",
                 title: loc.string("trade.extendedHours"),
-                isChecked: store.tradeChartState.showExtendedHours
+                isChecked: store.effectiveChartExtendedHours(for: extContract),
+                isEnabled: extAvailable,
+                disabledReason: extAvailable ? nil : store.chartExtendedHoursTooltip(for: extContract)
             )
         )
         items.append(

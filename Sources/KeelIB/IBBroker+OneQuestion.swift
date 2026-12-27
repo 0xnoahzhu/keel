@@ -65,7 +65,9 @@ extension IBBroker {
     static func isEarly(_ session: SessionKind) -> Bool { session == .early || session == .weekend }
 
     private static func days(of plan: HistoryPlan) -> Int? {
-        plan.duration.hasSuffix(" D") ? Int(plan.duration.dropLast(2)) : nil
+        if plan.duration.hasSuffix(" D") { return Int(plan.duration.dropLast(2)) }
+        if plan.duration.hasSuffix(" Y"), let years = Int(plan.duration.dropLast(2)) { return years * 365 }
+        return nil
     }
 
     // MARK: - The Candle That Runs on `EARLY`
@@ -166,7 +168,9 @@ extension IBBroker {
     static func gapDuration(since moment: Date, interval: BarInterval, schedule: SessionSchedule, now: Date) -> String {
         let first = schedule.tradeDate(at: moment)
         let last = schedule.tradeDate(at: now)
-        guard interval.isIntraday, let length = interval.durationSeconds else { return "\(max(2, last.calendarDays(from: first) + 2)) D" }
+        guard interval.isIntraday, let length = interval.durationSeconds else {
+            return Self.daysDuration(max(2, last.calendarDays(from: first) + 2), isCalendarDays: true)
+        }
         // Two bars more than the gap: IB cuts the first one where the seconds end.
         let seconds = Int(now.timeIntervalSince(moment).rounded(.up)) + 2 * length
         if first == last, length <= 1_800, seconds <= 28_800, isEarly(schedule.session(at: moment)) == isEarly(schedule.session(at: now)) {

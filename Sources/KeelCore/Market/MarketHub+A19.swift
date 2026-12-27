@@ -671,7 +671,7 @@ extension KeelStore {
         let older = olderOrderChartCount(key)
         let available = market.bars(key).value?.count ?? 0
         // Those asked for last time are on their way, or there are no older ones.
-        guard available > 0, available >= request.askedCount(request.wantedCount + older) || market.mayHaveOlderBars(key) else { return }
+        guard available > 0, (available > request.askedCount(request.wantedCount + older)) || market.mayHaveOlderBars(key) else { return }
         let step = max(request.visibleCount, 60)
         trading.orderChartOlder = (key, older + step)
         request.olderCount = older + step
