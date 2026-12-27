@@ -2570,3 +2570,20 @@ IB trades a weekend as a part of Monday's trade date, so a chart wrote Monday's 
 - **Without a weekend nothing changes:** 5,312 texts and pictures of charts are the same byte for byte as before the step.
 - **One change on other days too:** the tip of a dot in the preview of an alert names the day of its clock time, so Sunday 9 PM is `Dec 27`.
 - **Left:** the date button under the chart, Filled, Activity, the dates above the preview of an alert, and Trading hours today.
+
+### A182 The Same Safety Elsewhere, First Part (`ui`, after `A172`)
+
+What `A166` and `A172` did for the rows of Portfolio and the previews now holds for the bell, the order book and the option chain.
+
+- **Bell:** rows are kept by the identity of their alert or notice, no more by their number. Press and release must meet on the same button of the same row. A notice opens on the release.
+- **Order book:** the press keeps the price and the side, the release inside the book fills them in. There is no wait, because the book moves all the time.
+- **Option chain:** a leg is added on the release. After another expiration, symbol, set of columns or number of rows a click counts only after 0.6 seconds; quotes never cause that.
+- **Left for a later step:** Activity, the watchlists, Add Symbol and History.
+
+### A195 The Marks of an Option Stay in Sight (`ui`, after `A165`)
+
+`A165` alone hid the mark of an order or of a sent exercise on some rows. Every mark now stands whole on the first or the second line, in a wide and in a narrow window and beside the docked preview.
+
+- **Names:** where there is no room the contract is written shorter, never without symbol, strike and right. Two contracts that would read alike keep their dates, with the year where only that tells them apart.
+- **Prices:** a new price measures no text. Only when it has more characters than its column holds are the columns laid out again, and they grow only.
+- **Wide windows:** the same pixel for pixel as before `A165`.
