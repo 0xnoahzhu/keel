@@ -12,8 +12,10 @@ public struct CardClosing: Sendable, Hashable {
     public let quantity: Decimal
     /// What was paid for it with commission; for a short sale, what the sale brought in after commission.
     public let basis: Decimal
-    /// `nil` when the purchase stands in no statement that was imported.
+    /// `nil` when the purchase stands in no statement that was imported. Keeps the trade date (for candles).
     public let began: TradeDate?
+    /// The written day the round began (`A200`: calendar day for a weekend trade, else `tradeDate`).
+    public let beganWritten: TradeDate?
     /// What was still held afterwards, as far as the round is known.
     public let left: Decimal
 
@@ -39,6 +41,7 @@ public struct CardClosings: Sendable {
     private struct Holding {
         var quantity: Decimal = 0
         var began: TradeDate?
+        var beganWritten: TradeDate?
     }
 
     private struct Name: Hashable {
@@ -64,7 +67,7 @@ public struct CardClosings: Sendable {
     /// - Parameters:
     ///   - trades: of one account, in any order.
     ///   - turned: what was held before a trade of today that turned the holding, whether or not the history knows it.
-    public init(_ trades: [RecordedTrade], turned: [RecordedTrade.ID: Decimal] = [:]) {
+    public init(_ trades: [RecordedTrade], turned: [RecordedTrade.ID: Decimal] = [:], schedule: SessionSchedule = .usEquities) {
         var holdings: [Holding] = [], places: [Name: Int] = [:], found: [RecordedTrade.ID: CardClosing] = [:]
         // Of two in the same second the one that opens goes first.
         let ordered = trades.enumerated().sorted {
@@ -92,16 +95,25 @@ public struct CardClosings: Sendable {
                 let value = abs(trade.amount) * share, commission = trade.commission * share
                 // A sale: proceeds, less commission and cost, is the result. A purchase that closes a short sale is its mirror.
                 let basis = trade.side == .sell ? value + commission - realized : value - commission + realized
+                let hasKnownBegin = isAgainst && !isMoreThanKnown
                 found[trade.id] = CardClosing(
                     trade: trade, isLong: trade.side == .sell, quantity: quantity, basis: basis,
-                    began: isAgainst && !isMoreThanKnown ? holdings[place].began : nil, left: isAgainst && !turns ? abs(after) : 0
+                    began: hasKnownBegin ? holdings[place].began : nil,
+                    beganWritten: hasKnownBegin ? holdings[place].beganWritten : nil,
+                    left: isAgainst && !turns ? abs(after) : 0
                 )
             }
             if after == 0 {
                 holdings[place].began = nil
+                holdings[place].beganWritten = nil
             } else if before == 0 || turns {
                 // A sale that closes something nobody saw opened begins no round.
-                if trade.realizedProfit != nil, !turns { after = 0 } else { holdings[place].began = trade.tradeDate }
+                if trade.realizedProfit != nil, !turns {
+                    after = 0
+                } else {
+                    holdings[place].began = trade.tradeDate
+                    holdings[place].beganWritten = schedule.namedDay(of: trade)
+                }
             }
             holdings[place].quantity = after
         }
@@ -110,11 +122,22 @@ public struct CardClosings: Sendable {
 
     /// The day the holding that is there now began, as far as the trades say: `nil` when they do not add up to `quantity`.
     public static func beginning(of contract: RecordedContract, holding quantity: Decimal, in trades: [RecordedTrade]) -> TradeDate? {
-        var held: Decimal = 0, began: TradeDate?
+        beginningDays(of: contract, holding: quantity, in: trades)?.tradeDate
+    }
+
+    /// Both the trade date (for candles) and the written day (`A200`) when the current holding began.
+    public static func beginningDays(
+        of contract: RecordedContract, holding quantity: Decimal, in trades: [RecordedTrade], schedule: SessionSchedule = .usEquities
+    ) -> (tradeDate: TradeDate, written: TradeDate)? {
+        var held: Decimal = 0, began: (tradeDate: TradeDate, written: TradeDate)?
         for trade in trades.filter({ $0.contract.isSame(as: contract) }).sorted(by: { $0.time < $1.time }) {
             let before = held
             held += trade.signedQuantity
-            if held == 0 { began = nil } else if before == 0 || (before > 0) != (held > 0) { began = trade.tradeDate }
+            if held == 0 {
+                began = nil
+            } else if before == 0 || (before > 0) != (held > 0) {
+                began = (trade.tradeDate, schedule.namedDay(of: trade))
+            }
         }
         return held == quantity ? began : nil
     }

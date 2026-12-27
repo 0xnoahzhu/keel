@@ -56,6 +56,8 @@ public final class CardDesk {
     private var subject: CardSubject?
     /// What belongs to the place the window was opened from.
     private var context: [CardSubject] = []
+    /// When a History period's counted trade-date range differs from its written days (e.g. Last 3 Months or right-edge mark on a weekend).
+    private var contextCounted: [CardSubject: ClosedRange<TradeDate>] = [:]
     private var isAsking = false
 
     private struct BookKey: Hashable {
@@ -64,6 +66,8 @@ public final class CardDesk {
         let turned: [String: Decimal]
         let account: AccountNumber?
         let today: TradeDate
+        let namedDay: TradeDate
+        let schedule: SessionSchedule
     }
     private var kept: (key: BookKey, book: CardBook)?
     /// What does not change with the market: worked out once for a book, and not again at every price.
@@ -75,7 +79,15 @@ public final class CardDesk {
 
     // MARK: - The Facts
 
-    private var today: TradeDate { SessionSchedule.usEquities.tradeDate(at: store.clock.now) }
+    /// A replay does not change the page History (`A89`); on every other page the replay moment is "now" (`A200`).
+    private var isInReplay: Bool { store.replayEngine.isReplaying && store.navigation.page != .history }
+    private var now: Date { isInReplay ? store.replayEngine.moment.timestamp : store.clock.now }
+    private var schedule: SessionSchedule {
+        let s = store.marketSchedule
+        return s.hasEarlySession ? s : .usEquities
+    }
+    private var today: TradeDate { schedule.tradeDate(at: now) }
+    private var namedDay: TradeDate { schedule.namedDay(at: now) }
 
     /// On the page History the trades that it shows, which can be those of another account than the one of the login.
     private var history: TradeHistory.Content {
@@ -89,25 +101,26 @@ public final class CardDesk {
 
     /// The history with the fills of today, which are in no statement yet.
     var book: CardBook {
-        let history = history, isOther = isOfOtherAccount
-        // A replay does not change the page History (`A89`): a card made there counts what the page counts.
-        let isInReplay = store.replayEngine.isReplaying && store.navigation.page != .history
+        let history = history, isOther = isOfOtherAccount, schedule = schedule, today = today, namedDay = namedDay
         let fills = isInReplay || isOther ? [] : store.liveExecutions.filter { store.shownAccount == nil || $0.accountId == store.shownAccount }
         let turned = fills.isEmpty ? [:] : CardClosings.turning(fills: fills, positions: store.livePositions)
         let key = BookKey(
             revision: store.tradeHistory.revision, fills: fills.map { "\($0.id)|\($0.realizedPnL ?? 0)|\($0.commission ?? 0)" }, turned: turned,
-            account: isOther ? history.account : store.shownAccount, today: today
+            account: isOther ? history.account : store.shownAccount, today: today, namedDay: namedDay, schedule: schedule
         )
         if let kept, kept.key == key { return kept.book }
-        let days = Set(history.trades.map(\.tradeDate))
+        // Use the same statement+fill deduplication as History (`TradeSums.joined`), keeping closing codes for `CardClosings`.
+        let joined = TradeSums.joined(statements: history.trades, fills: fills, schedule: schedule)
+        let addedFillIDs = Set(joined.fills.values)
         var turnedTrades: [RecordedTrade.ID: Decimal] = [:]
         let new = fills.compactMap { fill -> RecordedTrade? in
-            let trade = RecordedTrade(fill, tradeDate: SessionSchedule.usEquities.tradeDate(at: fill.timestamp))
-            guard let trade, !days.contains(trade.tradeDate) else { return nil }
+            guard addedFillIDs.contains(fill.id) else { return nil }
+            let trade = RecordedTrade(fill, tradeDate: schedule.tradeDate(at: fill.timestamp))
+            guard let trade else { return nil }
             turnedTrades[trade.id] = turned[fill.id]
             return trade
         }
-        let book = CardBook(trades: history.trades + new, returns: history.returns, turned: turnedTrades, today: today)
+        let book = CardBook(trades: history.trades + new, returns: history.returns, turned: turnedTrades, today: today, namedDay: namedDay, schedule: schedule)
         kept = (key, book)
         settled = [:]
         return book
@@ -138,13 +151,17 @@ public final class CardDesk {
         default: break
         }
         if let known = settled[subject] { return known }
-        let facts = try? book.facts(subject).get()
+        let facts: CardFacts? = if case .days(let shown) = subject, let counted = contextCounted[subject] {
+            try? book.facts(days: shown, counted: counted).get()
+        } else {
+            try? book.facts(subject).get()
+        }
         settled[subject] = .some(facts)
         return facts
     }
 
     private var words: CardWords {
-        CardWords(localizer: store.localizer, today: today) { [store] symbol in store.companyName(forSymbol: symbol) }
+        CardWords(localizer: store.localizer, today: today, namedDay: namedDay, schedule: schedule) { [store] symbol in store.companyName(forSymbol: symbol) }
     }
 
     // MARK: - Opening
@@ -169,7 +186,7 @@ public final class CardDesk {
 
     private func trade(ofFill id: String) -> RecordedTrade.ID? {
         guard let fill = store.liveExecutions.first(where: { $0.id == id }),
-              let trade = RecordedTrade(fill, tradeDate: SessionSchedule.usEquities.tradeDate(at: fill.timestamp)) else { return nil }
+              let trade = RecordedTrade(fill, tradeDate: schedule.tradeDate(at: fill.timestamp)) else { return nil }
         if hasCard(trade.id) { return trade.id }
         // The statement of the day is there already. It writes one line for all fills of an order.
         return book.trades.filter {
@@ -207,17 +224,30 @@ public final class CardDesk {
             case .lastThreeMonths, .dates: .days(shown.days)
             }
         }
+        var countedMap: [CardSubject: ClosedRange<TradeDate>] = [:]
+        if case .days(let shownRange) = days, shown.countedDays != shownRange {
+            countedMap[days] = shown.countedDays
+        }
         let wanted = [trade.map(CardSubject.trade), page.stock.map(CardSubject.stock), days].compactMap(\.self)
+        contextCounted = countedMap
+        settled = [:]
         let account = account
-        open(about: wanted.first { facts($0, account) != nil }, symbol: page.stock, also: wanted)
+        open(about: wanted.first { facts($0, account) != nil }, symbol: page.stock, also: wanted, counted: countedMap)
     }
 
     public func openForFill(_ id: String) { open(about: trade(ofFill: id).map(CardSubject.trade), symbol: nil) }
 
     public func open(about wanted: CardSubject?) { open(about: wanted, symbol: nil) }
 
-    private func open(about wanted: CardSubject?, symbol: String?, also: [CardSubject] = []) {
+    private func open(
+        about wanted: CardSubject?, symbol: String?, also: [CardSubject] = [],
+        counted: [CardSubject: ClosedRange<TradeDate>] = [:]
+    ) {
         guard !store.isLocked else { return }
+        if contextCounted != counted {
+            contextCounted = counted
+            settled = [:]
+        }
         let account = account
         context = wanted.map { [$0] } ?? []
         var symbol = symbol
@@ -247,7 +277,7 @@ public final class CardDesk {
 
     /// The window is gone: nobody looks at its candles any more. Behind the lock it only waits, and comes back with the same card.
     public func closed() {
-        if store.overlays.sheet?.id != Self.sheetId { (subject, context, kept, settled) = (nil, [], nil, [:]) }
+        if store.overlays.sheet?.id != Self.sheetId { (subject, context, contextCounted, kept, settled) = (nil, [], [:], nil, [:]) }
         guard isAsking else { return }
         isAsking = false
         store.market.release(.cards)
@@ -306,7 +336,7 @@ public final class CardDesk {
         let style = instead == nil ? choices.style : CardStyle.all.first { !$0.drawsCandles } ?? choices.style
         let page = words.page(
             facts, style: style, choices: choices, isPaper: cardAccount?.mode == .paper, isDemo: store.isDemo && cardAccount == store.shownAccount,
-            now: store.clock.now, candles: bars, isWaiting: candles == .waiting
+            now: now, candles: bars, isWaiting: candles == .waiting
         )
         return CardWindowModel(
             subject: subject,
@@ -341,7 +371,7 @@ public final class CardDesk {
         guard let contract else { ask([]); return none("none") }
         if let expiry = contract.option.flatMap({ TradeDate(yyyymmdd: $0.expiry) }), expiry < today { ask([]); return none("expired") }
         // The candle of today is not finished.
-        let last = min(facts.lastDay, SessionSchedule.usEquities.previousTradingDay(before: today))
+        let last = min(facts.lastDay, schedule.previousTradingDay(before: today))
         guard last >= first else { ask([]); return none("tooNew") }
 
         var needs: Set<MarketNeed> = [.facts(contract.symbol)]

@@ -145,4 +145,24 @@ extension SessionSchedule {
 
     /// 9:00 PM: the exchanges open the trade date.
     static let overnightStartMinute = 1_260
+
+    /// The day a moment is named by on result cards and on History (`A200`):
+    /// the New York calendar day while a weekend session lasts (`ChartDayBlock.of`),
+    /// and the trade date at every other time (weekday evenings after 8:00 PM and Sunday from 9:00 PM on included).
+    public func namedDay(at moment: Date) -> TradeDate {
+        namedDay(wallTime: EasternWallTime(date: moment))
+    }
+
+    /// The named day of an Eastern wall time (`A200`).
+    public func namedDay(wallTime: EasternWallTime) -> TradeDate {
+        let block = ChartDayBlock.of(wallTime: wallTime, schedule: self)
+        return block.isWeekend ? wallTime.calendarDate : block.tradeDate
+    }
+
+    /// The written day of a trade on result cards (`A200`): the New York calendar day of its `time`
+    /// if made during a weekend session, else its `tradeDate`.
+    public func namedDay(of trade: RecordedTrade) -> TradeDate {
+        let wall = EasternWallTime(date: trade.time)
+        return ChartDayBlock.of(wallTime: wall, schedule: self).isWeekend ? wall.calendarDate : trade.tradeDate
+    }
 }

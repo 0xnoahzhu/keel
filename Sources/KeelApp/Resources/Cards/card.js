@@ -15,13 +15,13 @@ const FIT0 = {title: '700 30 R 230', sub: '500 14 P 230', pct: '800 104 R 400 -.
 // 5: the mast stands 124 to the right of the name.
 const FIT = {
 1: {row: 316, gap: 10, title: '700 22 R 205', sub: '400 14 P 316', pct: '700 84 R 322 -3px', l: '400 12 P 135', v: '600 19 R 135', words: {beside: ['span', '400 13 P', 416, 14], s: 24, min: 13, n: 2, lh: 1.25, f: 'R', wt: 700, ls: .5}},
-2: {chip: 'below', title: '800 31 R 144', sub: ['600 14 P 126', '600 14 P 124'], pct: '800 94 R 380 -1px', l: '500 12.5 P 122', v: '700 21 R 120', words: {w: 122, s: 25, min: 12, n: 3, lh: 1.44, f: 'R', wt: 700}},
+2: {chip: 'below', title: '800 31 R 144', sub: ['600 14 P 126', '600 14 P 124'], pct: '800 94 R 380 -1px', l: '500 12.5 P 122', v: '700 21 R 120', words: {w: 122, s: 25, min: 12, n: 3, lh: 1.44, tall: 80, f: 'R', wt: 700}},
 3: {chip: 'below', title: '800 32 R 158', sub: '500 14 P 150', pct: '800 78 R 256 -1.5px', l: '500 12.5 P 118', v: '700 29 R 106', d: '400 12.5 P 180', h3: '600 14 P 170', qk: '500 12.5 P 88', qty: '700 22 R 88', words: {w: 180, off: 112, s: 20, min: 11, n: 2, lh: 1.25, f: 'R', wt: 600}},
 4: {row: 416, gap: 9, title: '700 28 R 260 .01em', sub: '400 15 P 400', pct: ['800 127 R 412 -.045em', '800 135 R 412 -.045em'], lh: [127, 135], l: '500 12.5 P 110', v: '700 20 R 110', h3: '500 13 P 148', words: {w: [128, 165], s: 34, min: 14, n: 3, lh: 1.28, f: 'R', wt: 700, ls: .7}},
 5: {title: '800 32 R 256 .01em', sub: ['600 13 P 123', '600 13 P 230'], h3: '600 14 R 122', l: '400 12 P 122', v: '700 20 R 122', d: '500 12 R 122', words: {w: [120, 134], s: 17, min: 11, n: 2, lh: 1.25, f: 'P', wt: 600}},
 6: {title: '900 30 S 330', sub: '700 14 S 330', pct: '900 106 S 338 -.03em', l: '700 12 S 138', v: '900 20 S 138', words: {w: [150, 190], s: 22, min: 12, n: 2, lh: [24, 1.15], f: 'S', wt: 900, ls: .9}},
 7: {title: '800 30 R 210 .01em', sub: '600 14 R 124', pct: '800 106 R 404 -.035em', l: '500 12.5 R 130', v: '700 21 R 138', words: {w: [146, 184], s: 21, min: 12, n: 2, lh: [40, 1.25], f: 'P', wt: 700, ls: 1.7}},
-8: {row: 416, gap: 8, title: '900 19 C 280', sub: '700 13.5 S 416', pct: '900 116 C 412 -.03em', l: '700 12 S 88', v: '900 17 C 88', qty: '900 17 C 118', wide: 126, words: {beside: ['amt', '900 16.5 C', 370, 14], s: 21, min: 12, n: 1, lh: [26, 1.2], f: 'S', wt: 900}},
+8: {row: 416, gap: 8, title: '900 19 C 280', sub: '700 13.5 S 416', pct: '900 116 C 412 -.03em', l: '700 12 S 80', v: '900 17 C 80', qty: '900 17 C 118', wide: 126, words: {beside: ['amt', '900 16.5 C', 370, 14], s: 21, min: 12, n: 1, lh: [26, 1.2], f: 'S', wt: 900}},
 9: {title: '800 29 R 236', sub: '400 14 P 236', pct: '800 116 R 416 -.045em', l: '400 12 P 130', v: '700 20 R 132', words: {w: [152, 178], s: [23, 25], min: 13, n: [3, 2], lh: 1.3, f: 'R', wt: 800}},
 10: {title: '700 20 N 246', sub: '400 13 N 380', pct: '700 114 N 410 -.04em', l: '400 13.5 N 82', v: '400 16 N 112', words: {w: 372, s: 18, min: 13, n: 1, lh: [28, 1.3], f: 'N', wt: 600}},
 11: {title: '700 31 R 186', sub: '500 14 P 190', pct: '800 94 R 360 -.02em', l: '500 12.5 P 122', v: '700 20 R 122', mid: '700 24 R 110', words: {w: 112, s: 20, min: 12, n: 3, lh: 1.3, f: 'R', wt: 700}},
@@ -163,7 +163,7 @@ const words = (W, txt, i, off) => {
   // a break after a comma is worth a size a little smaller
   for (const soft of [1, 0]) for (let s = s0; !soft || s >= Math.max(W.min, s0 * .78); s -= s > 16 ? 1 : .5) {
     const fits = l => {const x = wide(p, l, s); return x <= w ? x / w : -1;};
-    for (let n = 1; n <= most; n++) {const L = s < W.min ? null : n === 1 ? (fits(txt) >= 0 ? [txt] : null) : lines(txt, n, fits, soft); if (L) return {s, L};}
+    for (let n = 1; n <= most; n++) {const L = s < W.min || (n > 1 && W.tall && n * s * W.lh > W.tall) ? null : n === 1 ? (fits(txt) >= 0 ? [txt] : null) : lines(txt, n, fits, soft); if (L) return {s, L};}
     if (!soft && s < W.min) return {s: Math.max(8, Math.floor(s0 * w / wide(p, txt, s0) * 10) / 10), L: [txt]};
   }
 };
@@ -226,6 +226,13 @@ const geo = (n, c, shy, free = 0) => { // free: rows that style 17 leaves out, i
 };
 // a stretch of time within one year names the year once: 2025/01/01 → 12/31, Apr 8 → Dec 4, 2026
 const brief = s => s.replace(/^(\d{4})\/(\S+) → \1\//, '$1/$2 → ').replace(/^(\w+ \d+), (\d{4}) → (.*, \2)$/, '$1 → $3');
+// neutral styles [zh, en] when the large figure has no sign (words come from Localizable.strings via o.x)
+const FLAT_X = {
+  5: {k0: ['', 'font-size:15px;letter-spacing:.06em']},
+  6: {k0: ['', 'font-size:11px;letter-spacing:.02em']},
+  8: {k0: ['white-space:pre', 'white-space:pre'], k2: ['', 'width:auto;font-size:11px'], k6: ['', 'font-size:11.5px']},
+  12: {k0: ['', '']},
+};
 // draw(style, c, o): the holes of one card. o = {amt, qty: shown or not, words, zh, paper}
 const draw = (S, c, o) => {
   const chip = c.tag ? Math.ceil(width(c.tag, 700, 'R') * 12 + 19) : 0, pl = S.n === 12 ? plate(c.title, c.num.join(''), chip) : '', E = {...(FIT[S.n] || FIT0), ...(FIT[S.n] || {})[pl]}, beside = chip && !E.chip ? chip + 9 : 0;
@@ -261,7 +268,7 @@ const draw = (S, c, o) => {
   }
   if (E.mid) {const p = spec(E.mid, i); px('v3', sizeFor(p, f.v3), p);}
   if (E.h3) {const p = spec(E.h3, i); px('h3', sizeFor(p, f.h3 + (S.n === 4 && h.qty ? '  .  ' + f.qty : '')), p);}
-  if (E.qk) {const p = spec(E.qk, i), q = spec(E.qty, i); px('qk', sizeFor(p, f.p3 + f.qk), p); px('qty', sizeFor(q, f.qty), q);} else if (E.qty) {const q = spec(E.qty, i); px('qty', sizeFor(q, f.qty), q);}
+  if (E.qk) {const p = spec(E.qk, i), q = spec(E.qty, i); px('qk', sizeFor(p, f.p3 + f.qk), p); px('qty', sizeFor(q, f.qty), q);} else if (E.qty) {const q = spec(E.qty, i); px('qty', Math.min(sizeFor(q, f.qty), S.n === 8 ? +(z.v1.match(/[\d.]+/) || [q.s])[0] : q.s), q);}
   // the symbol pressed into the cloth: of a contract only its first word
   if (S.n === 30) {f.big = c.prices && /\d/.test(c.title) ? c.title.split(' ')[0] : c.title; z.big = 'font-size:' + Math.max(40, Math.min(196, Math.floor(410 / width(f.big, 700, 'G')))) + 'px';}
   // the words
@@ -269,7 +276,7 @@ const draw = (S, c, o) => {
   const w = words(W, o.words, i, S.n === 3 && !h.qty ? W.off : 0), lh = Array.isArray(W.lh) ? (w.L.length === 1 && w.s === (Array.isArray(W.s) ? W.s[i] : W.s) ? W.lh[0] + 'px' : w.L.length === 1 && W.lh[0] >= 20 ? W.lh[0] + 'px' : (w.s * W.lh[1]).toFixed(1) + 'px') : (w.s * W.lh).toFixed(1) + 'px';
   f.words = w.L.join('\n'); z.words = 'white-space:pre;font-size:' + w.s + 'px;line-height:' + lh;
   f.w1 = w.L[0]; f.w2 = w.L[1] || ''; f.wy1 = w.L[1] ? 601 : 609; f.wt1 = f.wy1 - 90; f.wt2 = 601 + Math.round(w.s * 1.3) - 90; f.logAt = h.qty ? 'translate(0 0)' : 'translate(-112 0)';
-  const x = {}, y = {}; for (const k in S.x) {x[k] = o.x[k] || ''; y[k] = S.x[k][o.zh ? 0 : 1];}
+  const sx = flat && FLAT_X[S.n] ? {...S.x, ...FLAT_X[S.n]} : S.x, x = {}, y = {}; for (const k in sx) {x[k] = o.x[k] || ''; y[k] = sx[k][o.zh ? 0 : 1];}
   const m = {}; for (const k in S.m) m[k] = S.m[k][c.short ? 1 : 0];
   return {f, h, z, x, y, m, g: S.calm ? geo(S.n, c, !o.amt && !big && !c.prices, 2 - !!h.row - !!h.qty) : {}, q: 'qc' + S.n + (flat ? '-flat' : win ? '-win' : '-loss'), sh: KU.cx(c.short && 'is-short', flat && 'is-flat', pl), win: showWin, flat, px: S.n === 5 ? pixels(f.pct) : {hi: '', mid: '', low: '', at: ''}};
 };

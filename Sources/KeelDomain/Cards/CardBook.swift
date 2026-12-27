@@ -43,22 +43,40 @@ public struct CardBook: Sendable {
     /// In the order of time.
     public let trades: [RecordedTrade]
     public let returns: [CardReturn]
+    /// The running trade date (used for counting trades, candles, and IBKR's rates).
     public let today: TradeDate
+    /// The named day of now (`A200`: calendar day during a weekend session, else `today`).
+    public let namedDay: TradeDate
     public let closings: CardClosings
-    private let schedule: SessionSchedule
+    public let schedule: SessionSchedule
 
     /// - Parameters:
     ///   - trades: of one account. Trades of today that are in no statement yet stand among them.
     ///   - turned: what was held before a trade of today that turned the holding (`CardClosings.turning`).
-    public init(trades: [RecordedTrade], returns: [CardReturn] = [], turned: [RecordedTrade.ID: Decimal] = [:], today: TradeDate, schedule: SessionSchedule = .usEquities) {
+    public init(
+        trades: [RecordedTrade], returns: [CardReturn] = [], turned: [RecordedTrade.ID: Decimal] = [:],
+        today: TradeDate, namedDay: TradeDate? = nil, schedule: SessionSchedule = .usEquities
+    ) {
         self.trades = trades.sorted { $0.time < $1.time }
         self.returns = returns
         self.today = today
+        self.namedDay = namedDay ?? today
         self.schedule = schedule
-        closings = CardClosings(trades, turned: turned)
+        closings = CardClosings(self.trades, turned: turned, schedule: schedule)
     }
 
-    /// The years that have trades, the latest first.
+    /// Convenience resolving `today` and `namedDay` from `now` using `schedule`.
+    public init(
+        trades: [RecordedTrade], returns: [CardReturn] = [], turned: [RecordedTrade.ID: Decimal] = [:],
+        now: Date, schedule: SessionSchedule = .usEquities
+    ) {
+        self.init(
+            trades: trades, returns: returns, turned: turned,
+            today: schedule.tradeDate(at: now), namedDay: schedule.namedDay(at: now), schedule: schedule
+        )
+    }
+
+    /// The years that have trades (by trade date), the latest first.
     public var years: [Int] { Set(trades.map(\.tradeDate.year)).sorted(by: >) }
 
     public func facts(_ subject: CardSubject, account: CardAccount = CardAccount()) -> Result<CardFacts, CardRefusal> {
@@ -67,12 +85,31 @@ public struct CardBook: Sendable {
         case .position(let id): position(id, account)
         case .stock(let symbol): stock(symbol)
         case .today: day(account)
-        case .month:
-            period(TradeDate(year: today.year, month: today.month, day: 1)...today, title: .month(today), subtitle: .yearOfMonth(today.year))
+        case .month: month()
         case .year(let year): self.year(year)
         case .allTime: allTime()
-        case .days(let days): period(days, title: .days, subtitle: .span)
+        case .days(let days): period(TradePeriodDays(counted: days, shown: days), title: .days, subtitle: .span)
         }
+    }
+
+    /// Facts for any `TradePeriod` using the same canonical period rule as History (`A200`).
+    public func facts(period: TradePeriod, account: CardAccount = CardAccount()) -> Result<CardFacts, CardRefusal> {
+        switch period {
+        case .allTime: return allTime()
+        case .today: return day(account)
+        case .thisMonth: return month()
+        case .year(let year): return self.year(year)
+        case .lastThreeMonths:
+            let range = TradePeriod.lastThreeMonths.days(tradeDate: today, namedDay: namedDay, first: today, last: today, clampsToHistory: false)
+            return self.period(range, title: .days, subtitle: .span)
+        case .dates(let chosen):
+            return self.period(TradePeriodDays(counted: chosen, shown: chosen), title: .days, subtitle: .span)
+        }
+    }
+
+    /// Facts for a History period whose written days differ from its counted trade dates (such as Last 3 Months or a right-edge curve mark on a weekend).
+    public func facts(days shown: ClosedRange<TradeDate>, counted: ClosedRange<TradeDate>) -> Result<CardFacts, CardRefusal> {
+        period(TradePeriodDays(counted: counted, shown: shown), title: .days, subtitle: .span)
     }
 
     // MARK: - One Trade
@@ -87,8 +124,10 @@ public struct CardBook: Sendable {
             : option != nil ? .premiumReceived(closing.averageCost) : .shortedAt(closing.averageCost)
         let second: CardLine = expired ? .atExpiry(trade.price * 200 < 1 ? nil : trade.price)
             : closing.isLong ? .soldAt(trade.price) : option != nil ? .boughtBackAt(trade.price) : .coveredAt(trade.price)
+        let writtenLast = schedule.namedDay(of: trade)
+        let writtenFirst = closing.beganWritten.map { min($0, writtenLast) }
         let third: CardLine = closing.left > 0 ? (closing.isLong ? .stillHeld(closing.left) : .stillShort(closing.left))
-            : closing.began.map { .held(days: trade.tradeDate.calendarDays(from: $0)) } ?? .commission(-trade.commission)
+            : writtenFirst.map { .held(days: max(0, writtenLast.calendarDays(from: $0))) } ?? .commission(-trade.commission)
         let isGain = closing.realized > 0
         let mood: CardFacts.Mood? = CardFacts.isFlat(closing.realized) ? .flat
             : expired && closing.isLong && !isGain ? .expiredWorthless
@@ -100,7 +139,8 @@ public struct CardBook: Sendable {
             tag: Self.tag(isLong: closing.isLong, right: option?.right), isShort: !closing.isLong,
             percent: closing.percent, amount: closing.realized, amountKind: .realized, lines: [first, second, third],
             quantity: closing.quantity, unit: option == nil ? .shares : .contracts,
-            firstDay: closing.began, lastDay: trade.tradeDate, mood: mood,
+            firstDay: closing.began, lastDay: trade.tradeDate,
+            writtenFirstDay: writtenFirst, writtenLastDay: writtenLast, mood: mood,
             path: .prices(from: closing.averageCost, to: expired ? 0 : trade.price)
         ))
     }
@@ -121,7 +161,7 @@ public struct CardBook: Sendable {
         let option = position.contract.option, isLong = position.quantity > 0, symbol = position.contract.symbol
         let basis = abs(average * position.quantity * Decimal(option?.multiplier ?? 1))
         guard let result = position.unrealizedPnL.flatMap(Self.decimal) else { return .failure(.noPrice) }
-        let began = CardClosings.beginning(of: RecordedContract(position.contract), holding: position.quantity, in: trades)
+        let began = CardClosings.beginningDays(of: RecordedContract(position.contract), holding: position.quantity, in: trades, schedule: schedule)
         let change = account.previousClose(of: position).map { (last - $0) / $0 * 100 }
         let third: CardLine = account.dilutedCosts[id].map { .dilutedCost($0) } ?? option.flatMap { TradeDate(yyyymmdd: $0.expiry) }.map { .expires($0) } ?? .changeToday(change)
         return .success(CardFacts(
@@ -132,7 +172,8 @@ public struct CardBook: Sendable {
             percent: basis > 0 ? result / basis * 100 : nil, amount: result, amountKind: .unrealized,
             lines: [isLong ? .averageCost(average) : option != nil ? .premiumReceived(average) : .shortedAt(average), .lastPrice(last), third],
             quantity: abs(position.quantity), unit: option == nil ? .shares : .contracts,
-            firstDay: began, lastDay: today,
+            firstDay: began?.tradeDate, lastDay: today,
+            writtenFirstDay: began.map { min($0.written, namedDay) }, writtenLastDay: namedDay,
             mood: CardFacts.isFlat(result) ? .flat : isLong ? nil : result > 0 ? .shortGain : .shortLoss,
             path: .prices(from: average, to: last), isLive: true
         ))
@@ -170,24 +211,35 @@ public struct CardBook: Sendable {
 
     private func stock(_ symbol: String) -> Result<CardFacts, CardRefusal> {
         let own = trades.filter { $0.contract.symbol == symbol }, all = sum(own)
-        guard let first = own.first?.tradeDate, let last = own.last?.tradeDate, all.hasClosed else { return .failure(.noTrades) }
+        guard let first = own.map(\.tradeDate).min(), let last = own.map(\.tradeDate).max(), all.hasClosed else { return .failure(.noTrades) }
+        let writtenDays = own.map { schedule.namedDay(of: $0) }
+        let writtenFirst = writtenDays.min() ?? first, writtenLast = writtenDays.max() ?? last
         return .success(CardFacts(
             title: .symbol(symbol), subtitle: .allTrades(symbol),
             percent: all.basis > 0 ? all.realized / all.basis * 100 : nil, amount: all.realized, amountKind: .realized,
-            lines: [.trades(all.count), .commission(all.commission), .over(days: last.calendarDays(from: first))],
-            firstDay: first, lastDay: last, mood: CardFacts.isFlat(all.realized) ? .flat : nil, path: .results(all.path)
+            lines: [.trades(all.count), .commission(all.commission), .over(days: max(0, writtenLast.calendarDays(from: writtenFirst)))],
+            firstDay: first, lastDay: last, writtenFirstDay: writtenFirst, writtenLastDay: writtenLast,
+            mood: CardFacts.isFlat(all.realized) ? .flat : nil, path: .results(all.path)
         ))
     }
 
+    private func month() -> Result<CardFacts, CardRefusal> {
+        let range = TradePeriod.thisMonth.days(tradeDate: today, namedDay: namedDay, first: today, last: today, clampsToHistory: false)
+        return period(range, title: .month(namedDay), subtitle: .yearOfMonth(namedDay.year))
+    }
+
     private func year(_ year: Int) -> Result<CardFacts, CardRefusal> {
-        let last = TradeDate(year: year, month: 12, day: 31), days = TradeDate(year: year, month: 1, day: 1)...max(min(last, today), TradeDate(year: year, month: 1, day: 1))
-        guard last < today else { return period(days, title: .year(year), subtitle: .soFar) }
-        return period(days, title: .year(year), subtitle: .span, percent: percent(of: days))
+        let range = TradePeriod.year(year).days(tradeDate: today, namedDay: namedDay, first: today, last: today, clampsToHistory: false)
+        guard year < namedDay.year else { return period(range, title: .year(year), subtitle: .soFar) }
+        return period(range, title: .year(year), subtitle: .span, percent: percent(of: range.counted))
     }
 
     private func allTime() -> Result<CardFacts, CardRefusal> {
-        guard let first = trades.first?.tradeDate, let last = trades.last?.tradeDate else { return .failure(.noTrades) }
-        return period(first...max(today, last), title: .allTime, subtitle: .span, percent: percent(of: first...last))
+        guard let first = trades.map(\.tradeDate).min(), let last = trades.map(\.tradeDate).max() else { return .failure(.noTrades) }
+        let range = TradePeriod.allTime.days(tradeDate: today, namedDay: namedDay, first: first, last: last, clampsToHistory: false)
+        let firstWritten = min(trades.map { schedule.namedDay(of: $0) }.min() ?? range.shown.lowerBound, range.shown.upperBound)
+        let shown = firstWritten...range.shown.upperBound
+        return period(TradePeriodDays(counted: range.counted, shown: shown), title: .allTime, subtitle: .span, percent: percent(of: first...last))
     }
 
     /// IBKR's rate for these days: of a statement that is about them, or about more days of which none could be traded on.
@@ -210,16 +262,18 @@ public struct CardBook: Sendable {
     }
 
     private func period(
-        _ days: ClosedRange<TradeDate>, title: CardFacts.Title, subtitle: CardFacts.Subtitle, percent: Decimal? = nil
+        _ range: TradePeriodDays, title: CardFacts.Title, subtitle: CardFacts.Subtitle, percent: Decimal? = nil
     ) -> Result<CardFacts, CardRefusal> {
-        let all = sum(trades.filter { days.contains($0.tradeDate) })
+        let all = sum(trades.filter { range.counted.contains($0.tradeDate) })
         guard all.count > 0 else { return .failure(.noTrades) }
         let best = all.best.map { CardLine.bestTrade(symbol: $0.trade.contract.symbol, percent: $0.percent) }
         return .success(CardFacts(
             title: title, subtitle: percent == nil ? subtitle : .accountReturn, percent: percent,
             amount: all.realized, amountKind: .realizedOfPeriod,
             lines: [.trades(all.count), .stocks(all.stocks.count), best ?? .noBestTrade(anythingClosed: all.hasClosed)],
-            firstDay: days.lowerBound, lastDay: days.upperBound, mood: CardFacts.isFlat(all.realized) && percent == nil ? .flat : nil,
+            firstDay: range.counted.lowerBound, lastDay: range.counted.upperBound,
+            writtenFirstDay: range.shown.lowerBound, writtenLastDay: range.shown.upperBound,
+            mood: CardFacts.isFlat(all.realized) && percent == nil ? .flat : nil,
             path: .results(all.path)
         ))
     }
@@ -239,7 +293,8 @@ public struct CardBook: Sendable {
                 .trades(trades.count { $0.tradeDate == today }), .positions(account.positions.count { $0.quantity != 0 }),
                 best.map { .bestToday(symbol: $0.contract.symbol, percent: change) } ?? .noBestToday
             ],
-            firstDay: today, lastDay: today, mood: CardFacts.isFlat(result) ? .flat : nil, path: .results([0, result]), isLive: true
+            firstDay: today, lastDay: today, writtenFirstDay: namedDay, writtenLastDay: namedDay,
+            mood: CardFacts.isFlat(result) ? .flat : nil, path: .results([0, result]), isLive: true
         ))
     }
 

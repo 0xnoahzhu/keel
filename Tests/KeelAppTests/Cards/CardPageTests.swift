@@ -1908,4 +1908,454 @@ struct CardPageTests {
         }
         sheet.end()
     }
+
+    // MARK: - A200
+
+    @Test("A200: with a result of 0 none of the 30 cards holds a winning or losing word, English and Chinese", .timeLimit(.minutes(4)))
+    func a200ZeroResultHasNoWinOrLossWords() async throws {
+        // Win/loss-only drawn keys that belong strictly to gain or loss (not flat).
+        let sideOnlyDrawnKeys = [
+            "cards.drawn.3.t1", "cards.drawn.3.t3",
+            "cards.drawn.5.k0", "cards.drawn.5.k1",
+            "cards.drawn.6.k0", "cards.drawn.6.k1",
+            "cards.drawn.8.k0", "cards.drawn.8.k2", "cards.drawn.8.k6", "cards.drawn.8.k9", "cards.drawn.8.k10",
+            "cards.drawn.12.k0", "cards.drawn.12.k1",
+            "cards.drawn.25.k1",
+            "cards.drawn.26.k1",
+            "cards.drawn.27.k1", "cards.drawn.27.k2"
+        ]
+        let allEnglishKeys = Localizer.allKeys(for: .english)
+        let wordKeys = allEnglishKeys.filter { $0.hasPrefix("cards.words.") }
+        let moodKeys = allEnglishKeys.filter { $0.hasPrefix("cards.mood.") && $0 != "cards.mood.flat" }
+        let flatDrawnKeys = allEnglishKeys.filter { $0.hasPrefix("cards.drawn.flat.") }
+        let replacedDrawnKeys = Set(flatDrawnKeys.map { $0.replacingOccurrences(of: "cards.drawn.flat.", with: "cards.drawn.") })
+        let forbiddenKeys = wordKeys.union(moodKeys).union(sideOnlyDrawnKeys).union(replacedDrawnKeys).sorted()
+
+        try await withPage { page in
+            var faults: [String] = []
+            for language in [SupportedLanguage.english, .simplifiedChinese] {
+                let loc = Localizer(language: language)
+                let forbiddenPairs: [(key: String, text: String)] = forbiddenKeys.map { ($0, loc.string($0)) }.filter { !$0.text.isEmpty }
+                for style in CardStyle.all {
+                    page.show(try SampleCard.zero.page(style, language))
+                    try await page.whenDrawn()
+                    let visibleTexts: [String] = try await say(page, """
+                        const stage = document.getElementById('stage');
+                        const out = [], w = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+                        for (let n = w.nextNode(); n; n = w.nextNode()) {
+                          const t = n.data.trim();
+                          if (!t) continue;
+                          let hidden = false;
+                          for (let e = n.parentElement; e && e !== stage; e = e.parentElement) {
+                            const s = getComputedStyle(e);
+                            if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) < 0.01) { hidden = true; break; }
+                          }
+                          if (!hidden) out.push(t);
+                        }
+                        return out;
+                        """)
+                    let joined = visibleTexts.joined(separator: "\n")
+                    for (key, bad) in forbiddenPairs {
+                        let normBad = bad.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                        let hit = visibleTexts.contains { piece in
+                            let normPiece = piece.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                            if normBad.count <= 4 {
+                                return normPiece == normBad
+                            }
+                            return normPiece.contains(normBad)
+                        }
+                        if hit {
+                            faults.append("s\(style.number) \(language): holds \(key) (\(bad))")
+                        }
+                    }
+                    // Verify flat-drawn calm words from Localizable.strings appear on their styles, and style 14 keeps its own word.
+                    let flatPrefix = "cards.drawn.flat.\(style.number)."
+                    for key in flatDrawnKeys where key.hasPrefix(flatPrefix) {
+                        let want = loc.string(key)
+                        if !joined.contains(want) {
+                            faults.append("s\(style.number) \(language): missing flat word \(key) (\(want))")
+                        }
+                    }
+                    if style.number == 14 {
+                        let stitch = loc.string("cards.drawn.14.k0")
+                        if !joined.contains(stitch) {
+                            faults.append("s14 \(language): missing \(stitch)")
+                        }
+                    }
+                }
+            }
+            #expect(faults.isEmpty, "\(faults.count) faults:\n\(faults.joined(separator: "\n"))")
+        }
+    }
+
+    @Test("A200: style 5 stars are out with a result of 0 and lit with a gain", .timeLimit(.minutes(1)))
+    func a200Style5StarsOutAtZeroAndLitOnGain() async throws {
+        let s5 = try #require(CardStyle(5))
+        try await withPage { page in
+            for language in [SupportedLanguage.english, .simplifiedChinese] {
+                @MainActor func starRGBs(for sample: SampleCard) async throws -> [[Int]] {
+                    page.show(try sample.page(s5, language))
+                    try await page.whenDrawn()
+                    return try await say(page, """
+                        const g = document.querySelector('.qc5-stars');
+                        if (!g) return [];
+                        return [2, 3, 4].map(n => {
+                          const p = g.querySelector('path:nth-child(' + n + ')');
+                          if (!p) return [];
+                          return (getComputedStyle(p).fill.match(/[\\d.]+/g) || []).slice(0, 3).map(Number);
+                        });
+                        """)
+                }
+                let gainRGBs = try await starRGBs(for: .gain)
+                #expect(gainRGBs.count == 3 && gainRGBs.allSatisfy { $0.count == 3 }, "s5 \(language) gain missing .qc5-stars paths: \(gainRGBs)")
+                for (i, rgb) in gainRGBs.enumerated() where rgb.count == 3 {
+                    // Lit gold star: red well above blue.
+                    #expect(rgb[0] > 200 && rgb[0] - rgb[2] > 60, "s5 \(language) gain star path \(i + 2) not lit gold: \(rgb)")
+                }
+                let zeroRGBs = try await starRGBs(for: .zero)
+                #expect(zeroRGBs.count == 3 && zeroRGBs.allSatisfy { $0.count == 3 }, "s5 \(language) zero missing .qc5-stars paths: \(zeroRGBs)")
+                let expectedOff: [[Int]] = [[211, 233, 241], [234, 246, 250], [179, 210, 223]]
+                for (i, rgb) in zeroRGBs.enumerated() where rgb.count == 3 {
+                    #expect(rgb == expectedOff[i], "s5 \(language) zero star path \(i + 2) expected off \(expectedOff[i]), got \(rgb)")
+                }
+            }
+        }
+    }
+
+    @Test("A200: style 2 company name does not touch the umbrella on a short-sale loss, both languages", .timeLimit(.minutes(2)))
+    func a200Style2CompanyDoesNotTouchUmbrellaOnShortLoss() async throws {
+        let s2 = try #require(CardStyle(2))
+        let companies = ["Berkshire Hathaway", "Palantir Technologies", "Costco Wholesale Corp"]
+        let today = TradeDate(year: 2026, month: 12, day: 4)
+        let d1 = TradeDate(year: 2026, month: 9, day: 8), d2 = TradeDate(year: 2026, month: 9, day: 10)
+        func shortTrade(_ d: TradeDate, _ q: String, _ p: String, realized: String? = nil) -> RecordedTrade {
+            let qty = Decimal(string: q)!, price = Decimal(string: p)!
+            return RecordedTrade(
+                account: "DU0000000", contract: RecordedContract(symbol: "BRK B", option: nil), time: d.easternDate(minuteOfDay: 600), tradeDate: d,
+                signedQuantity: qty, price: price, amount: -qty * price, commission: -1,
+                realizedProfit: realized.flatMap { Decimal(string: $0) }, codes: [realized == nil ? "O" : "C"]
+            )
+        }
+        let trades = [shortTrade(d1, "-50", "200"), shortTrade(d2, "50", "210", realized: "-502")]
+        let facts = try CardBook(trades: trades, today: today).facts(.trade(try #require(trades.last).id)).get()
+
+        try await withPage { page in
+            var faults: [String] = []
+            for language in [SupportedLanguage.english, .simplifiedChinese] {
+                for company in companies {
+                    let card = CardWords(localizer: Localizer(language: language), today: today) { _ in company }
+                        .page(facts, style: s2, choices: CardChoices(style: s2), isPaper: false, now: today.easternDate(minuteOfDay: 700))
+                    page.show(card)
+                    try await page.whenDrawn()
+                    let report: String = try await say(page, """
+                        const card = document.querySelector('.qc2-loss'), cr = card.getBoundingClientRect(), scale = 480 / cr.width;
+                        const co = document.querySelector('.qc2-loss .qc2-co');
+                        const range = document.createRange(); range.selectNodeContents(co);
+                        const tb = range.getBoundingClientRect();
+                        // Measure the umbrella canopy outline path (stroke-width=10 navy outline) in card coordinates.
+                        const paths = [...document.querySelectorAll('.qc2-loss svg path[d^="M-90 66"]')];
+                        if (paths.length < 2) return JSON.stringify({err: 'missing umbrella outline path'});
+                        const p = paths[1];
+                        const pb = p.getBoundingClientRect();
+                        const sw = parseFloat(p.getAttribute('stroke-width') || '0') * 0.5;
+                        const m = p.getCTM(), root = document.querySelector('.qc2-loss svg').getCTM().inverse().multiply(m);
+                        const strokePad = Math.hypot(root.a, root.b) * sw;
+                        const textBox = {
+                          l: (tb.left - cr.left) * scale, r: (tb.right - cr.left) * scale,
+                          t: (tb.top - cr.top) * scale, b: (tb.bottom - cr.top) * scale
+                        };
+                        const umbBox = {
+                          l: (pb.left - cr.left) * scale - strokePad, r: (pb.right - cr.left) * scale + strokePad,
+                          t: (pb.top - cr.top) * scale - strokePad, b: (pb.bottom - cr.top) * scale + strokePad
+                        };
+                        const gap = umbBox.l - textBox.r;
+                        return JSON.stringify({text: co.textContent, textBox, umbBox, gap});
+                        """)
+                    struct UmbrellaCheck: Decodable {
+                        let err: String?
+                        let text: String?
+                        let gap: Double?
+                    }
+                    let res = try JSONDecoder().decode(UmbrellaCheck.self, from: Data(report.utf8))
+                    if let err = res.err {
+                        faults.append("s2 \(language) \(company): \(err)")
+                    } else if (res.gap ?? -999) <= 0 {
+                        faults.append("s2 \(language) \(company): company name touches umbrella (gap=\(String(format: "%.1f", res.gap ?? -999))pt, \(report))")
+                    }
+                }
+            }
+            #expect(faults.isEmpty, "\(faults.count) faults:\n\(faults.joined(separator: "\n"))")
+        }
+    }
+
+    @Test("A200: style 8 prices 13,548.95 keep at least 6 points to the right rule and quantity is no larger than prices", .timeLimit(.minutes(2)))
+    func a200Style8FiveDigitPricesClearRuleAndQuantityNotLarger() async throws {
+        let s8 = try #require(CardStyle(8))
+        let today = TradeDate(year: 2026, month: 12, day: 4)
+        let d1 = TradeDate(year: 2026, month: 9, day: 1), d2 = TradeDate(year: 2026, month: 11, day: 20)
+        func rec(_ d: TradeDate, _ q: String, _ p: String, realized: String? = nil) -> RecordedTrade {
+            let qty = Decimal(string: q)!, price = Decimal(string: p)!
+            return RecordedTrade(
+                account: "DU0000000", contract: RecordedContract(symbol: "NVDA", option: nil), time: d.easternDate(minuteOfDay: 600), tradeDate: d,
+                signedQuantity: qty, price: price, amount: -qty * price, commission: 0,
+                realizedProfit: realized.flatMap { Decimal(string: $0) }, codes: [realized == nil ? "O" : "C"]
+            )
+        }
+        let lossFiveDigitTrades = [rec(d1, "10", "13548.95"), rec(d2, "-10", "12100.00", realized: "-14489.50")]
+        let lossFiveDigitFacts = try CardBook(trades: lossFiveDigitTrades, today: today).facts(.trade(try #require(lossFiveDigitTrades.last).id)).get()
+
+        try await withPage { page in
+            var faults: [String] = []
+            for language in [SupportedLanguage.english, .simplifiedChinese] {
+                let words = CardWords(localizer: Localizer(language: language), today: today) { _ in "NVIDIA Corporation" }
+                let cards: [(String, CardPage)] = [
+                    ("gainV2", try SampleCard.fiveDigitBigGain.page(s8, language)),
+                    ("lossV1", words.page(lossFiveDigitFacts, style: s8, choices: CardChoices(style: s8), isPaper: false, now: today.easternDate(minuteOfDay: 700)))
+                ]
+                for (label, card) in cards {
+                    page.show(card)
+                    try await page.whenDrawn()
+                    let report: String = try await say(page, """
+                        const card = document.querySelector('.qc8-card'), cr = card.getBoundingClientRect(), scale = 480 / cr.width;
+                        const cols = [...document.querySelectorAll('.qc8-cols > div')];
+                        const cells = cols.map((div, idx) => {
+                          const b = div.querySelector('b');
+                          const r = document.createRange(); r.selectNodeContents(b);
+                          const tb = r.getBoundingClientRect();
+                          const ruleX = idx + 1 < cols.length ? cols[idx + 1].getBoundingClientRect().left : cr.right;
+                          return {
+                            idx, text: b.textContent.trim(),
+                            fontSize: parseFloat(getComputedStyle(b).fontSize),
+                            gapToRightRule: (ruleX - tb.right) * scale
+                          };
+                        });
+                        return JSON.stringify(cells);
+                        """)
+                    struct ColCell: Decodable {
+                        let idx: Int
+                        let text: String
+                        let fontSize: Double
+                        let gapToRightRule: Double
+                    }
+                    let cells = try JSONDecoder().decode([ColCell].self, from: Data(report.utf8))
+                    let priceCells = cells.filter { $0.text.contains("13,548.95") }
+                    if priceCells.isEmpty {
+                        faults.append("s8 \(language) \(label): missing 13,548.95 cell")
+                    }
+                    for cell in priceCells where cell.gapToRightRule < 6.0 {
+                        faults.append("s8 \(language) \(label) col \(cell.idx): gap \(String(format: "%.2f", cell.gapToRightRule))pt < 6pt")
+                    }
+                    if cells.count >= 4 {
+                        let priceSize = min(cells[0].fontSize, cells[1].fontSize)
+                        let qtySize = cells[3].fontSize
+                        if qtySize > priceSize + 0.01 {
+                            faults.append("s8 \(language) \(label): qty size \(qtySize)px > price size \(priceSize)px")
+                        }
+                    }
+                }
+            }
+            #expect(faults.isEmpty, "\(faults.count) faults:\n\(faults.joined(separator: "\n"))")
+        }
+    }
+
+    @Test("A200: style 27 amount line keeps at least 4 points to the boxes below and every box keeps at least 1.5 points inside its border", .timeLimit(.minutes(2)))
+    func a200Style27AmountLineClearsBoxesBelow() async throws {
+        let s27 = try #require(CardStyle(27))
+        try await withPage { page in
+            var faults: [String] = []
+            for language in [SupportedLanguage.english, .simplifiedChinese] {
+                let cases: [(String, CardPage)] = [
+                    ("gain", try SampleCard.gain.page(s27, language)),
+                    ("shortLoss", try SampleCard.shortLoss.page(s27, language)),
+                    ("zero", try SampleCard.zero.page(s27, language)),
+                    ("fiveDigitBigGain", try SampleCard.fiveDigitBigGain.page(s27, language)),
+                    ("noQuantity", try SampleCard.gain.page(s27, language, choices: CardChoices(style: s27, showsAmount: true, showsQuantity: false)))
+                ]
+                for (name, card) in cases {
+                    page.show(card)
+                    try await page.whenDrawn()
+                    _ = try await say(page, "return await keel.still(true)") as Bool
+                    let report: String = try await say(page, """
+                        const card = document.querySelector('.qc27-card'), cr = card.getBoundingClientRect(), scale = 480 / cr.width;
+                        const sum = document.querySelector('.qc27-sum'), strip = document.querySelector('.qc27-strip');
+                        const sumB = sum.getBoundingClientRect(), stripB = strip.getBoundingClientRect();
+                        const boxes = [...strip.querySelectorAll(':scope > div')].map((div, idx) => {
+                          const db = div.getBoundingClientRect(), cs = getComputedStyle(div);
+                          const bt = parseFloat(cs.borderTopWidth) || 0, bb = parseFloat(cs.borderBottomWidth) || 0;
+                          const innerTop = db.top + bt / scale, innerBottom = db.bottom - bb / scale;
+                          const spans = [...div.querySelectorAll(':scope > span')].filter(s => s.textContent.trim().length > 0);
+                          const first = spans[0].getBoundingClientRect(), last = spans[spans.length - 1].getBoundingClientRect();
+                          return {
+                            idx,
+                            boxHeight: db.height * scale,
+                            topGap: (first.top - innerTop) * scale,
+                            bottomGap: (innerBottom - last.bottom) * scale
+                          };
+                        });
+                        return JSON.stringify({
+                          sumToStrip: (stripB.top - sumB.bottom) * scale,
+                          boxes
+                        });
+                        """)
+                    _ = try await say(page, "return await keel.still(false)") as Bool
+                    struct BoxGap: Decodable {
+                        let idx: Int
+                        let boxHeight: Double
+                        let topGap: Double
+                        let bottomGap: Double
+                    }
+                    struct Style27Check: Decodable {
+                        let sumToStrip: Double
+                        let boxes: [BoxGap]
+                    }
+                    let res = try JSONDecoder().decode(Style27Check.self, from: Data(report.utf8))
+                    if res.sumToStrip < 4.0 {
+                        faults.append("s27 \(language) \(name): sumToStrip=\(String(format: "%.2f", res.sumToStrip))pt < 4pt")
+                    }
+                    if res.boxes.count != 3 {
+                        faults.append("s27 \(language) \(name): expected 3 boxes, got \(res.boxes.count)")
+                    }
+                    for box in res.boxes {
+                        if box.topGap < 1.5 || box.bottomGap < 1.5 {
+                            faults.append("s27 \(language) \(name) box \(box.idx): topGap=\(String(format: "%.2f", box.topGap))pt bottomGap=\(String(format: "%.2f", box.bottomGap))pt < 1.5pt (boxH=\(String(format: "%.1f", box.boxHeight))pt)")
+                        }
+                    }
+                }
+            }
+            #expect(faults.isEmpty, "\(faults.count) faults:\n\(faults.joined(separator: "\n"))")
+        }
+    }
+
+    @Test("A200: style 9 uses the calm picture of the loss side on a result of 0", .timeLimit(.minutes(1)))
+    func a200Style9ZeroUsesCalmLossPicture() async throws {
+        let s9 = try #require(CardStyle(9))
+        try await withPage { page in
+            for language in [SupportedLanguage.english, .simplifiedChinese] {
+                page.show(try SampleCard.zero.page(s9, language))
+                try await page.whenDrawn()
+                let info: String = try await say(page, """
+                    const hasLoss = !!document.querySelector('.qc9-loss');
+                    const hasWin = !!document.querySelector('.qc9-win');
+                    const hasFlat = !!document.querySelector('.qc9-card.is-flat');
+                    const pct = document.querySelector('.qc9-pct');
+                    const color = pct ? getComputedStyle(pct).color : '';
+                    return JSON.stringify({hasLoss, hasWin, hasFlat, color});
+                    """)
+                #expect(info.contains("\"hasLoss\":true") && info.contains("\"hasWin\":false") && info.contains("\"hasFlat\":true"), "s9 \(language) zero: \(info)")
+                #expect(info.contains("rgb(255, 255, 255)"), "s9 \(language) zero pct should be neutral white: \(info)")
+            }
+        }
+    }
+
+    @Test("A200 pictures: all 30 styles at zero (EN and ZH) and styles 2, 5, 8, 27 across gain, loss, zero, short loss, and five-digit prices (EN and ZH)", .timeLimit(.minutes(4)))
+    func a200Pictures() async throws {
+        let dir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent(".build/pictures-of-mine", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let tileW = 480, tileH = 680, gap = 20
+        let srgb = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let today = TradeDate(year: 2026, month: 12, day: 4)
+        let d1 = TradeDate(year: 2026, month: 9, day: 1), d2 = TradeDate(year: 2026, month: 9, day: 21)
+        func rec(_ d: TradeDate, _ q: String, _ p: String, realized: String? = nil) -> RecordedTrade {
+            let qty = Decimal(string: q)!, price = Decimal(string: p)!
+            return RecordedTrade(
+                account: "DU0000000", contract: RecordedContract(symbol: "NVDA", option: nil), time: d.easternDate(minuteOfDay: 600), tradeDate: d,
+                signedQuantity: qty, price: price, amount: -qty * price, commission: -1,
+                realizedProfit: realized.flatMap { Decimal(string: $0) }, codes: [realized == nil ? "O" : "C"]
+            )
+        }
+        let longLossTrades = [rec(d1, "100", "120"), rec(d2, "-100", "100", realized: "-2002")]
+        let longLossFacts = try CardBook(trades: longLossTrades, today: today).facts(.trade(try #require(longLossTrades.last).id)).get()
+
+        @MainActor func writeGrid(file: String, cols: Int, rows: Int, pages: [CardPage], page: CardPageView) async throws {
+            let sheetW = gap + cols * (tileW + gap), sheetH = gap + rows * (tileH + gap)
+            let ctx = try #require(CGContext(
+                data: nil, width: sheetW, height: sheetH, bitsPerComponent: 8, bytesPerRow: 0, space: srgb,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            ctx.setFillColor(red: 0.14, green: 0.15, blue: 0.17, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: sheetW, height: sheetH))
+            ctx.interpolationQuality = .high
+            for (idx, card) in pages.enumerated() {
+                page.show(card)
+                let captured = try await page.capturePicture()
+                let rep = try #require(NSBitmapImageRep(data: captured.data))
+                let cg = try #require(rep.cgImage)
+                let col = idx % cols, row = idx / cols
+                let dx = gap + col * (tileW + gap)
+                let dy = sheetH - gap - (row + 1) * tileH - row * gap
+                ctx.draw(cg, in: CGRect(x: dx, y: dy, width: tileW, height: tileH))
+            }
+            let image = try #require(ctx.makeImage())
+            let png = try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+            try png.write(to: dir.appendingPathComponent(file))
+        }
+
+        try await withPage { page in
+            for language in [SupportedLanguage.english, .simplifiedChinese] {
+                let code = language == .english ? "en" : "zh"
+                let zeroPages = try Self.all30Numbers.map { try SampleCard.zero.page(try #require(CardStyle($0)), language) }
+                try await writeGrid(file: "a200-zero-\(code).png", cols: 6, rows: 5, pages: zeroPages, page: page)
+
+                let words = CardWords(localizer: Localizer(language: language), today: today) { _ in "NVIDIA Corporation" }
+                var fourPages: [CardPage] = []
+                for number in [2, 5, 8, 27] {
+                    let style = try #require(CardStyle(number))
+                    let longLoss = words.page(longLossFacts, style: style, choices: CardChoices(style: style), isPaper: false, now: today.easternDate(minuteOfDay: 700))
+                    fourPages.append(try SampleCard.gain.page(style, language))
+                    fourPages.append(longLoss)
+                    fourPages.append(try SampleCard.zero.page(style, language))
+                    fourPages.append(try SampleCard.shortLoss.page(style, language))
+                    fourPages.append(try SampleCard.fiveDigitBigGain.page(style, language))
+                }
+                try await writeGrid(file: "a200-four-\(code).png", cols: 5, rows: 4, pages: fourPages, page: page)
+            }
+
+            // Large 2x picture of the lower half of style 27: old round (with REPAIRS[27] border-box) on left, new round (design 57pt boxes) on right, EN top and ZH bottom.
+            let s27 = try #require(CardStyle(27))
+            let s27URL = try #require(CardFiles.folder).appendingPathComponent("s27.html")
+            let newS27HTML = try String(contentsOf: s27URL, encoding: .utf8)
+            let oldS27HTML = newS27HTML.replacingOccurrences(of: "</style></head>", with: ".keel .cd-box .qc27-strip div{box-sizing:border-box}</style></head>")
+            let cropY = 980, cropW = 960, cropH = 380, pad = 24
+            let cmpW = pad + 2 * (cropW + pad), cmpH = pad + 2 * (cropH + pad)
+            let cmpCtx = try #require(CGContext(
+                data: nil, width: cmpW, height: cmpH, bitsPerComponent: 8, bytesPerRow: 0, space: srgb,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            cmpCtx.setFillColor(red: 0.14, green: 0.15, blue: 0.17, alpha: 1)
+            cmpCtx.fill(CGRect(x: 0, y: 0, width: cmpW, height: cmpH))
+            let s27Cases: [(row: Int, lang: SupportedLanguage)] = [(0, .english), (1, .simplifiedChinese)]
+            for item in s27Cases {
+                let card = try SampleCard.gain.page(s27, item.lang)
+                // Left: old round (with REPAIRS[27]); Right: new round (without REPAIRS[27]).
+                for (col, overrideHTML) in [(0, oldS27HTML as String?), (1, nil as String?)] {
+                    if let overrideHTML {
+                        page.files.testPages["s27.html"] = Data(overrideHTML.utf8)
+                    } else {
+                        page.files.testPages.removeValue(forKey: "s27.html")
+                    }
+                    // Force a fresh page load by hopping through another style first.
+                    page.show(try SampleCard.gain.page(.chart, item.lang))
+                    try await page.whenDrawn()
+                    page.show(card)
+                    let shot = try await page.capturePicture()
+                    let rep = try #require(NSBitmapImageRep(data: shot.data))
+                    let cg = try #require(rep.cgImage)
+                    let lower = try #require(cg.cropping(to: CGRect(x: 0, y: cropY, width: cropW, height: cropH)))
+                    let dx = pad + col * (cropW + pad)
+                    let dy = cmpH - pad - (item.row + 1) * cropH - item.row * pad
+                    cmpCtx.draw(lower, in: CGRect(x: dx, y: dy, width: cropW, height: cropH))
+                }
+            }
+            page.files.testPages.removeValue(forKey: "s27.html")
+            let cmpImg = try #require(cmpCtx.makeImage())
+            let cmpPNG = try #require(NSBitmapImageRep(cgImage: cmpImg).representation(using: .png, properties: [:]))
+            try cmpPNG.write(to: dir.appendingPathComponent("a200-s27-compare.png"))
+        }
+    }
 }

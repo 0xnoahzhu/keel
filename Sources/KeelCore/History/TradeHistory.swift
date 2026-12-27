@@ -245,10 +245,14 @@ public final class TradeHistory {
 
     /// The page for what is chosen and the language on show. Worked out once for each change, not with every price.
     public func viewModel(localizer: Localizer) -> HistoryViewModel {
+        let now = clock.now
+        let schedule = store?.marketSchedule.hasEarlySession == true ? (store?.marketSchedule ?? .usEquities) : .usEquities
         let key = HistoryViewModelKey(
-            trades: HistoryTradesKey(revision: revision, fills: todaysFills), query: query, state: page,
-            today: store?.newYorkDay ?? TradeDate(easternCalendarDateOf: clock.now),
-            localToday: localizer.clock.wallTime(of: clock.now).date,
+            trades: HistoryTradesKey(revision: revision, fills: todaysFills, schedule: schedule), query: query, state: page,
+            tradeDate: schedule.tradeDate(at: now),
+            today: schedule.namedDay(at: now),
+            localToday: localizer.clock.wallTime(of: now).date,
+            calendarDay: store?.newYorkDay ?? TradeDate(easternCalendarDateOf: now),
             holdings: holdings, cost: dilutedCost,
             localizer: localizer
         )

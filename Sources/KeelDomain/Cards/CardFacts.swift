@@ -123,9 +123,14 @@ public struct CardFacts: Sendable, Hashable {
     /// What was sold or is held; `nil` for a card about several trades.
     public var quantity: Decimal?
     public var unit = Unit.shares
-    /// `nil` when the purchase is in no imported statement.
+    /// Trade date the round or period began (`nil` when unknown). Keeps trade dates for candles and IBKR's rates.
     public var firstDay: TradeDate?
+    /// Trade date the round or period ended. Keeps trade dates for candles and IBKR's rates.
     public var lastDay: TradeDate
+    /// Written first day on the card (`A200`: calendar day for a weekend trade; `nil` when unknown).
+    public var writtenFirstDay: TradeDate?
+    /// Written last day on the card (`A200`: named day of now or of the closing trade).
+    public var writtenLastDay: TradeDate
     public var mood: Mood?
     public var path: Path
     /// Changes with the market until it is saved.

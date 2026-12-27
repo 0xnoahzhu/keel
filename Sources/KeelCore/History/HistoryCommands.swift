@@ -10,9 +10,10 @@ extension MarketSurface {
 extension KeelStore {
     /// A trade of the page: one of a statement, or a fill of today.
     func historyTrade(_ selection: WorkspaceSelection) -> RecordedTrade? {
-        switch selection {
+        let schedule = marketSchedule.hasEarlySession ? marketSchedule : .usEquities
+        return switch selection {
         case .trade(let id): tradeHistory.trade(id)
-        case .fill(let id): historyFills.first { $0.id == id }.map { RecordedTrade(fill: $0) }
+        case .fill(let id): historyFills.first { $0.id == id }.map { RecordedTrade(fill: $0, schedule: schedule) }
         default: nil
         }
     }

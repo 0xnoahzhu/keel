@@ -275,4 +275,31 @@ struct CardWordsTests {
         let flatPosCard = try Self.page([], .position("pos-3"), .english, account: CardAccount(positions: [flatChangePos]))
         #expect(flatPosCard.card.v3 == "0.00%", "flat changeToday: \(flatPosCard.card.v3)")
     }
+
+    @Test("A200: flat cards supply calm drawn words for styles 5, 6, 8 and 12 from Localizable.strings while keeping style 14 and non-flat cards unchanged")
+    func flatDrawnWords() throws {
+        let zeroTrades = [Self.trade("NVDA", Self.day(9, 1), "100", "100", commission: 0), Self.trade("NVDA", Self.day(9, 20), "-100", "100", realized: "0", commission: 0)]
+        let flatKeys: [(Int, [String])] = [
+            (5, ["k0"]),
+            (6, ["k0"]),
+            (8, ["k0", "k2", "k6"]),
+            (12, ["k0"]),
+        ]
+        for language in [SupportedLanguage.english, .simplifiedChinese] {
+            let loc = Localizer(language: language)
+            for (number, keys) in flatKeys {
+                let style = try #require(CardStyle(number))
+                let flatPage = try Self.page(zeroTrades, nil, language, choices: CardChoices(style: style))
+                let gainPage = try Self.page(Self.gain, nil, language, choices: CardChoices(style: style))
+                for key in keys {
+                    #expect(flatPage.options.x[key] == loc.string("cards.drawn.flat.\(number).\(key)"))
+                    #expect(gainPage.options.x[key] == loc.string("cards.drawn.\(number).\(key)"))
+                    #expect(flatPage.options.x[key] != gainPage.options.x[key])
+                }
+            }
+            let s14 = try #require(CardStyle(14))
+            let flat14 = try Self.page(zeroTrades, nil, language, choices: CardChoices(style: s14))
+            #expect(flat14.options.x["k0"] == loc.string("cards.drawn.14.k0"))
+        }
+    }
 }

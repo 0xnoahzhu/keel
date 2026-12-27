@@ -34,29 +34,105 @@ public struct StockSum: Sendable, Hashable, Identifiable {
     }
 }
 
+/// The trade dates counted by a period and the days written for its start and end (`A200`).
+public struct TradePeriodDays: Sendable, Hashable {
+    /// Trade dates used to select which trades count in the period (every trade counts on its `tradeDate`).
+    public let counted: ClosedRange<TradeDate>
+    /// Days written as the period's start and end (open periods end at the named day).
+    public let shown: ClosedRange<TradeDate>
+
+    public init(counted: ClosedRange<TradeDate>, shown: ClosedRange<TradeDate>) {
+        self.counted = counted
+        self.shown = shown
+    }
+}
+
 /// What the person looks at. The days are those of New York.
 public enum TradePeriod: Sendable, Hashable {
     case allTime, today, thisMonth, lastThreeMonths
     case year(Int)
     case dates(ClosedRange<TradeDate>)
 
-    /// The days between the first and the last one there is anything about.
-    public func days(today: TradeDate, first: TradeDate, last: TradeDate) -> ClosedRange<TradeDate> {
-        let first = min(first, today), last = max(last, today)
-        func within(_ start: TradeDate, _ end: TradeDate) -> ClosedRange<TradeDate> {
-            let start = min(max(start, first), last)
-            return start...max(start, min(end, last))
+    /// The one canonical period rule used by History (`HistoryViewModel`) and cards (`CardBook`) (`A200`).
+    ///
+    /// - Parameters:
+    ///   - tradeDate: the running trade date (`schedule.tradeDate(at: now)`).
+    ///   - namedDay: the named day of now (`schedule.namedDay(at: now)`).
+    ///   - first: earliest day in the account's history.
+    ///   - last: latest trade date in the account's history.
+    ///   - clampsToHistory: `true` on History (keeps the curve axis inside the history's span); `false` on cards.
+    public func days(
+        tradeDate: TradeDate,
+        namedDay: TradeDate,
+        first: TradeDate,
+        last: TradeDate,
+        clampsToHistory: Bool = true
+    ) -> TradePeriodDays {
+        let minCount = min(first, tradeDate), maxCount = max(last, tradeDate)
+        let minShown = min(first, namedDay), maxShown = last > tradeDate ? last : namedDay
+        func clamp(_ start: TradeDate, _ end: TradeDate, low: TradeDate, high: TradeDate) -> ClosedRange<TradeDate> {
+            guard clampsToHistory else { return start...max(start, end) }
+            let s = min(max(start, low), high)
+            return s...max(s, min(end, high))
         }
         switch self {
-        case .allTime: return first...last
-        case .today: return today...today
-        case .thisMonth: return within(TradeDate(year: today.year, month: today.month, day: 1), today)
+        case .allTime:
+            return TradePeriodDays(
+                counted: minCount...maxCount,
+                shown: minShown...max(minShown, maxShown)
+            )
+        case .today:
+            return TradePeriodDays(
+                counted: tradeDate...tradeDate,
+                shown: namedDay...namedDay
+            )
+        case .thisMonth:
+            let monthStart = TradeDate(year: namedDay.year, month: namedDay.month, day: 1)
+            let monthEnd = TradeDate(
+                year: namedDay.year, month: namedDay.month,
+                day: TradeDate.daysInMonth(year: namedDay.year, month: namedDay.month)
+            )
+            let countEnd = min(tradeDate, monthEnd)
+            return TradePeriodDays(
+                counted: monthStart...max(monthStart, countEnd),
+                shown: clamp(monthStart, namedDay, low: minShown, high: max(minShown, maxShown))
+            )
         case .lastThreeMonths:
-            let (year, month) = today.month > 3 ? (today.year, today.month - 3) : (today.year - 1, today.month + 9)
-            return within(TradeDate(year: year, month: month, day: min(today.day, TradeDate.daysInMonth(year: year, month: month))), today)
-        case .year(let year): return within(TradeDate(year: year, month: 1, day: 1), TradeDate(year: year, month: 12, day: 31))
-        case .dates(let days): return within(days.lowerBound, days.upperBound)
+            let (year, month) = namedDay.month > 3 ? (namedDay.year, namedDay.month - 3) : (namedDay.year - 1, namedDay.month + 9)
+            let start = TradeDate(year: year, month: month, day: min(namedDay.day, TradeDate.daysInMonth(year: year, month: month)))
+            return TradePeriodDays(
+                counted: start...max(start, tradeDate),
+                shown: clamp(start, namedDay, low: minShown, high: max(minShown, maxShown))
+            )
+        case .year(let year):
+            let yearStart = TradeDate(year: year, month: 1, day: 1)
+            let yearEnd = TradeDate(year: year, month: 12, day: 31)
+            if year < namedDay.year {
+                return TradePeriodDays(
+                    counted: yearStart...yearEnd,
+                    shown: clamp(yearStart, yearEnd, low: minShown, high: max(minShown, maxShown))
+                )
+            } else if year == namedDay.year {
+                return TradePeriodDays(
+                    counted: yearStart...min(tradeDate, yearEnd),
+                    shown: clamp(yearStart, namedDay, low: minShown, high: max(minShown, maxShown))
+                )
+            } else {
+                let end = max(yearStart, min(tradeDate, yearEnd))
+                return TradePeriodDays(
+                    counted: yearStart...end,
+                    shown: clamp(yearStart, end, low: minShown, high: max(minShown, maxCount))
+                )
+            }
+        case .dates(let chosen):
+            let clamped = clamp(chosen.lowerBound, chosen.upperBound, low: minCount, high: maxCount)
+            return TradePeriodDays(counted: chosen, shown: clamped)
         }
+    }
+
+    /// The days between the first and the last one there is anything about (when `tradeDate == namedDay`).
+    public func days(today: TradeDate, first: TradeDate, last: TradeDate) -> ClosedRange<TradeDate> {
+        days(tradeDate: today, namedDay: today, first: first, last: last, clampsToHistory: true).shown
     }
 }
 
@@ -72,12 +148,14 @@ public struct TradeSums: Sendable {
 
     /// Newest first.
     public let trades: [RecordedTrade]
-    /// The day in New York of each trade, and the minute of it.
+    /// The trade date of each trade (used for counting periods and years, `A200`).
     public let days: [TradeDate]
+    /// The real New York calendar day of each trade's `time`, and its minute of the day (for row timestamps and curve placement).
+    public let calendarDays: [TradeDate]
     public let minutes: [Int]
     /// The stock that each trade counts for: a share that was renamed has the name of its newest trade.
     public let stocks: [String]
-    /// The years that have trades, the last one first.
+    /// The years that have trades (by trade date), the last one first.
     public let years: [(year: Int, sum: TradeSum)]
 
     public init(_ trades: [RecordedTrade] = []) {
@@ -86,9 +164,10 @@ public struct TradeSums: Sendable {
         let sorted = isInOrder ? trades : trades.enumerated().sorted { ($1.element.time, $0.offset) < ($0.element.time, $1.offset) }.map(\.element)
         let walls = sorted.map { EasternWallTime(date: $0.time) }
         var years: [Int: TradeSum] = [:]
-        for (trade, wall) in zip(sorted, walls) { years[wall.calendarDate.year, default: TradeSum()].add(trade) }
+        for trade in sorted { years[trade.tradeDate.year, default: TradeSum()].add(trade) }
         self.trades = sorted
-        days = walls.map(\.calendarDate)
+        days = sorted.map(\.tradeDate)
+        calendarDays = walls.map(\.calendarDate)
         minutes = walls.map(\.minuteOfDay)
         stocks = Self.stocks(of: sorted)
         self.years = years.sorted { $0.key > $1.key }.map { ($0.key, $0.value) }
@@ -143,9 +222,9 @@ public struct JoinedTrades: Sendable {
 extension TradeSums {
     /// A trade that a statement has and that is among today's fills counts once, as the statement says it: that figure is IBKR's last
     /// word. A statement has one line for an order, IB Gateway one fill for each part of it, so the parts are compared together.
-    public static func joined(statements: [RecordedTrade], fills: [OrderExecution]) -> JoinedTrades {
+    public static func joined(statements: [RecordedTrade], fills: [OrderExecution], schedule: SessionSchedule = .usEquities) -> JoinedTrades {
         guard !fills.isEmpty else { return JoinedTrades(trades: statements, fills: [:]) }
-        let own = fills.map { (id: $0.id, order: $0.orderId, trade: RecordedTrade(fill: $0)) }
+        let own = fills.map { (id: $0.id, order: $0.orderId, trade: RecordedTrade(fill: $0, schedule: schedule)) }
         let first = own.map(\.trade.time).min() ?? .distantFuture
         // The clock of a statement has no parts of a second.
         var lines = statements.filter { $0.time >= first.addingTimeInterval(-1) }
@@ -193,7 +272,7 @@ extension TradeSums {
 
 extension RecordedTrade {
     /// A fill of today as a trade of the history. IB sends the commission a moment later: until then it is zero.
-    public init(fill: OrderExecution) {
+    public init(fill: OrderExecution, schedule: SessionSchedule = .usEquities) {
         func exact(_ value: Double) -> Decimal { Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX")) ?? Decimal(value) }
         let option = fill.contract.option.flatMap { option in
             TradeDate(yyyymmdd: option.expiry).map {
@@ -204,7 +283,7 @@ extension RecordedTrade {
         self.init(
             account: fill.accountId,
             contract: RecordedContract(symbol: fill.contract.symbol, conId: fill.contract.conId, option: option),
-            time: fill.timestamp, tradeDate: SessionSchedule.usEquities.tradeDate(at: fill.timestamp),
+            time: fill.timestamp, tradeDate: schedule.tradeDate(at: fill.timestamp),
             signedQuantity: signed, price: price, amount: -signed * price * Decimal(option?.multiplier ?? 1),
             commission: -exact(fill.commission ?? 0),
             // An entry has no result; some reports say 0 for it.

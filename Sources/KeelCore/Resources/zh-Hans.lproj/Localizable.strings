@@ -6052,3 +6052,11 @@
 "about.notVerified" = "{v} 没有通过验证";
 "about.noSpace" = "空间不够，装不下 {v}";
 "about.notAllowed" = "没有权限替换这个文件夹里的 Keel";
+
+/* A200 */
+"cards.drawn.flat.5.k0" = "风平浪静";
+"cards.drawn.flat.6.k0" = "平";
+"cards.drawn.flat.8.k0" = "照常\n出版";
+"cards.drawn.flat.8.k2" = "平静";
+"cards.drawn.flat.8.k6" = "图：海面平静，今日无事。";
+"cards.drawn.flat.12.k0" = "平静";

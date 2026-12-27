@@ -52,8 +52,14 @@ struct HistoryViewModelKey: Sendable, Hashable {
     let trades: HistoryTradesKey
     let query: String
     let state: HistoryPageState
+    /// Running trade date (`schedule.tradeDate(at: now)`), for counting periods (`A200`).
+    let tradeDate: TradeDate
+    /// Named day of now (`schedule.namedDay(at: now)`), for the written end of periods (`A200`).
     let today: TradeDate
+    /// Today on the clock that was chosen, for `"Today"` in a row (`A161`).
     let localToday: TradeDate
+    /// Real New York calendar day of now (`newYorkDay`), for the missing-day cutoff.
+    let calendarDay: TradeDate
     let holdings: HistoryHoldings
     /// What a share of the picked stock costs after all its trades. `nil` without one, and while none is held.
     let cost: DilutedCost?
@@ -63,6 +69,13 @@ struct HistoryViewModelKey: Sendable, Hashable {
 struct HistoryTradesKey: Sendable, Hashable {
     let revision: Int
     let fills: [OrderExecution]
+    let schedule: SessionSchedule
+
+    init(revision: Int, fills: [OrderExecution], schedule: SessionSchedule = .usEquities) {
+        self.revision = revision
+        self.fills = fills
+        self.schedule = schedule
+    }
 }
 
 /// The trades of the statements and today's fills together, with what stands behind each.
@@ -73,7 +86,7 @@ struct HistoryTrades: Sendable {
     let places: [WorkspaceSelection: Int]
 
     init(content: TradeHistory.Content, key: HistoryTradesKey) {
-        let joined = TradeSums.joined(statements: content.trades, fills: key.fills)
+        let joined = TradeSums.joined(statements: content.trades, fills: key.fills, schedule: key.schedule)
         self.key = key
         sums = TradeSums(joined.trades)
         selections = sums.trades.map { trade in joined.fills[trade.id].map { .fill(id: $0) } ?? .trade(trade.id) }
@@ -165,8 +178,10 @@ public struct HistoryViewModel: Sendable {
     private let trades: HistoryTrades
     private let words: HistoryWords
 
-    /// The days of the period, and those marked in it.
+    /// The written days of the period, and those marked in it.
     public let days: ClosedRange<TradeDate>
+    /// The trade dates counted for the rows and totals currently on show (`A200`).
+    public let countedDays: ClosedRange<TradeDate>
     public let marked: ClosedRange<TradeDate>?
     public let markedText: String?
     public let periodTitle: String
@@ -211,17 +226,27 @@ public struct HistoryViewModel: Sendable {
         self.trades = trades
         self.words = words
 
-        // The days.
+        // The days (`A200`: one rule in `TradePeriod` for counted trade dates and written days).
         let covered = content.statements.map(\.period)
-        let first = [sums.days.last, covered.map(\.lowerBound).min()].compactMap(\.self).min() ?? today
-        let last = sums.days.first ?? today
-        let days = state.period.days(today: today, first: first, last: last)
+        let first = [sums.days.min(), covered.map(\.lowerBound).min()].compactMap(\.self).min() ?? today
+        let last = sums.days.max() ?? key.tradeDate
+        let periodDays = state.period.days(tradeDate: key.tradeDate, namedDay: today, first: first, last: last, clampsToHistory: true)
+        let days = periodDays.shown
         let marked = state.marked.flatMap { mark -> ClosedRange<TradeDate>? in
             let part = mark.clamped(to: days)
             return part == days ? nil : part
         }
         let shown = marked ?? days
+        let counted: ClosedRange<TradeDate>
+        if let marked {
+            let low = marked.lowerBound == days.lowerBound ? min(marked.lowerBound, periodDays.counted.lowerBound) : marked.lowerBound
+            let high = marked.upperBound == days.upperBound ? max(marked.upperBound, periodDays.counted.upperBound) : marked.upperBound
+            counted = low...max(low, high)
+        } else {
+            counted = periodDays.counted
+        }
         self.days = days
+        countedDays = counted
         self.marked = marked
         markedText = marked.map(words.period)
         dates = if case .dates(let chosen) = state.period { state.fields ?? .init(first: chosen.lowerBound, last: chosen.upperBound) } else { nil }
@@ -247,7 +272,7 @@ public struct HistoryViewModel: Sendable {
             ?? { if case .year(let year) = state.period { localizer.format("history.per.year", String(year)) } else { "" } }()
 
         // The stocks.
-        let found = sums.places(on: shown, search: search)
+        let found = sums.places(on: counted, search: search)
         var rows = sums.stockSums(of: found)
         // What is shown on the right stays in the list, also when it has no trade on these days.
         if let stock = state.stock, !rows.contains(where: { $0.symbol == stock }) { rows.append(StockSum(symbol: stock, sum: TradeSum())) }
@@ -338,17 +363,40 @@ public struct HistoryViewModel: Sendable {
         ]
 
         // The curve goes through the whole period: the mark only says which part of it is counted.
-        let course = marked == nil ? own : sums.places(on: days, search: search, stock: state.stock)
+        // Every step stays inside [0, 1]: an evening-before trade stands at the left edge of its trade date,
+        // and a day marked on the curve selects the exact same trades as the rows below it (`A200`).
+        let course = marked == nil ? own : sums.places(on: periodDays.counted, search: search, stock: state.stock)
+        func axisDay(for place: Int) -> TradeDate {
+            min(days.upperBound, max(days.lowerBound, sums.days[place]))
+        }
         let closings = sums.steps(of: course), length = Double(days.upperBound.calendarDays(from: days.lowerBound) + 1)
         steps = closings.map { step in
-            let day = Double(sums.days[step.place].calendarDays(from: days.lowerBound)), minute = Double(sums.minutes[step.place])
-            return Step(x: (day + minute / 1_440) / length, total: NSDecimalNumber(decimal: step.total).doubleValue, isLoss: step.profit < 0)
+            let onAxis = axisDay(for: step.place)
+            let cal = sums.calendarDays[step.place]
+            let day = Double(onAxis.calendarDays(from: days.lowerBound))
+            let withinDay: Double = if cal < onAxis {
+                0
+            } else if cal > onAxis {
+                1
+            } else {
+                Double(sums.minutes[step.place]) / 1_440
+            }
+            let x = min(1, max(0, (day + withinDay) / length))
+            return Step(x: x, total: NSDecimalNumber(decimal: step.total).doubleValue, isLoss: step.profit < 0)
         }
         totals = closings.map(\.total)
-        stepDays = closings.map { sums.days[$0.place] }
+        stepDays = closings.map { axisDay(for: $0.place) }
         var tradeDays: [TradeDate] = []
-        for place in course.reversed() where tradeDays.last != sums.days[place] { tradeDays.append(sums.days[place]) }
-        self.tradeDays = tradeDays
+        var outOfOrder = false
+        for place in course.reversed() {
+            let d = axisDay(for: place)
+            if let prev = tradeDays.last {
+                if d == prev { continue }
+                if d < prev { outOfOrder = true }
+            }
+            tradeDays.append(d)
+        }
+        self.tradeDays = outOfOrder ? Array(Set(tradeDays)).sorted() : tradeDays
 
         // The statements.
         if let first = covered.map(\.lowerBound).min(), let last = covered.map(\.upperBound).max() {
@@ -357,11 +405,13 @@ public struct HistoryViewModel: Sendable {
             periodText = ""
         }
         statements = content.statements.sorted { $0.period.upperBound > $1.period.upperBound }.map { words.statement($0) }
+        let missingCutoff = min(key.calendarDay, key.tradeDate)
         missingText = search.isEmpty && state.stock == nil
-            ? words.missing(content.missingDays.filter { $0.overlaps(shown) }.map { $0.clamped(to: shown) }, today: today) : nil
+            ? words.missing(content.missingDays.filter { $0.overlaps(shown) }.map { $0.clamped(to: shown) }, today: missingCutoff) : nil
         hasNothing = sums.trades.isEmpty && content.statements.isEmpty
+        let allRange = TradePeriod.allTime.days(tradeDate: key.tradeDate, namedDay: today, first: first, last: last, clampsToHistory: true).counted
         emptyText = !own.isEmpty ? nil
-            : !search.isEmpty && !sums.trades.isEmpty && sums.places(on: TradePeriod.allTime.days(today: today, first: first, last: last), search: search).isEmpty ? localizer.format("history.noMatch", search)
+            : !search.isEmpty && !sums.trades.isEmpty && sums.places(on: allRange, search: search).isEmpty ? localizer.format("history.noMatch", search)
             : localizer.string("history.noTrades")
     }
 
@@ -404,14 +454,14 @@ public struct HistoryViewModel: Sendable {
             guard let stock = key.state.stock else {
                 return tile(KeelFormat.integer(shares.count), help: localizer.string("history.tile.held.stocks"))
             }
-            let held = KeelFormat.exact(shares[stock] ?? 0, digits: 0...4), words = DilutedCostWords(localizer: localizer, today: key.today)
+            let held = KeelFormat.exact(shares[stock] ?? 0, digits: 0...4), words = DilutedCostWords(localizer: localizer, today: key.calendarDay)
             guard let cost = key.cost else { return tile(held, help: localizer.string("history.tile.held.shares")) }
             if let number = cost.cost {
                 return tile(
                     words.price(number.perShare), title: localizer.format("history.tile.diluted", held), help: localizer.string("history.tile.diluted.tip")
                 )
             }
-            let reason = words.reason(cost, missing: words.history.missing(content.missingDays, today: key.today))
+            let reason = words.reason(cost, missing: words.history.missing(content.missingDays, today: key.calendarDay))
             return tile(held, help: localizer.slotted("dilutedCost.spoken.none", ["reason": reason]))
         }
     }
@@ -431,7 +481,7 @@ public struct HistoryViewModel: Sendable {
         return words.row(
             trades.sums.trades[place],
             stock: trades.sums.stocks[place],
-            on: trades.sums.days[place],
+            on: trades.sums.calendarDays[place],
             today: key.localToday
         )
     }

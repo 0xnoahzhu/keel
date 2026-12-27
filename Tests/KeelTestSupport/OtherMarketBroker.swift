@@ -202,6 +202,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
     private var missesEarlyHour = false
     private var givenPositions: [Position]?
     private var givenAccount: AccountFigures?
+    private var givenExecutions: [OrderExecution]?
     private var heldBarsWaiters: [HeldReply<[Bar]>] = []
     private var heldBarsWaiterWaiters: [CheckedContinuation<HeldReply<[Bar]>, Never>] = []
 
@@ -589,8 +590,14 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
         []
     }
 
+    /// Replaces the broker's initial executions for tests that seed exact fills.
+    public func setExecutions(_ executions: [OrderExecution]?) {
+        givenExecutions = executions
+    }
+
     public func executions(of account: AccountNumber) async -> [OrderExecution] {
         guard account == Self.accountId else { return [] }
+        if let givenExecutions { return givenExecutions }
         let zzta = Self.contract(for: "ZZTA")
         guard let exec = try? OrderExecution(
             execId: "EX-OTH-7001",

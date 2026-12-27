@@ -6052,3 +6052,11 @@
 "about.notVerified" = "{v} could not be verified";
 "about.noSpace" = "Not enough space for {v}";
 "about.notAllowed" = "Keel may not be replaced in this folder";
+
+/* A200 */
+"cards.drawn.flat.5.k0" = "FLAT CALM";
+"cards.drawn.flat.6.k0" = "CALM";
+"cards.drawn.flat.8.k0" = "As\nusual";
+"cards.drawn.flat.8.k2" = "Calm";
+"cards.drawn.flat.8.k6" = "Photo: calm sea, nothing to report.";
+"cards.drawn.flat.12.k0" = "CALM SEA";

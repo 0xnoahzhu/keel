@@ -56,8 +56,24 @@ public struct CardPage: Sendable, Hashable, Encodable {
 struct CardWords {
     let localizer: Localizer
     let today: TradeDate
+    let namedDay: TradeDate
+    let schedule: SessionSchedule
     /// IB's name of a symbol.
     let company: (String) -> String
+
+    init(
+        localizer: Localizer,
+        today: TradeDate,
+        namedDay: TradeDate? = nil,
+        schedule: SessionSchedule = .usEquities,
+        company: @escaping (String) -> String
+    ) {
+        self.localizer = localizer
+        self.today = today
+        self.namedDay = namedDay ?? today
+        self.schedule = schedule
+        self.company = company
+    }
 
     private var isChinese: Bool { localizer.language == .simplifiedChinese }
     private func t(_ key: String) -> String { localizer.string("cards.\(key)") }
@@ -154,8 +170,14 @@ struct CardWords {
         let amount = NSDecimalNumber(decimal: facts.amount).doubleValue
         card.amt = showsAmount ? amount : amount == 0 ? 0 : amount > 0 ? 1 : -1
 
-        let shownLast = facts.isLive ? calendarDay : facts.lastDay
-        let shownFirst = facts.firstDay.map { facts.isLive ? min($0, calendarDay) : $0 }
+        let shownLast: TradeDate = if facts.title == .today {
+            calendarDay
+        } else if facts.isLive {
+            facts.writtenLastDay != facts.lastDay ? facts.writtenLastDay : schedule.namedDay(at: now)
+        } else {
+            facts.writtenLastDay
+        }
+        let shownFirst = facts.writtenFirstDay.map { min($0, shownLast) }
         let last = day(shownLast)
         card.from = shownFirst.map(day) ?? t("earlier")
         card.to = last
@@ -187,8 +209,9 @@ struct CardWords {
         let tag = isDemo ? localizer.string("toolbar.demo") : isPaper ? t("paper") : ""
         options.paper = tag
         (options.p1, options.p2, options.p3) = (t("ticket.from"), t("ticket.to"), t("ticket.hold"))
-        options.words = words(facts, style: style, hasSign: !card.num[0].isEmpty)
-        options.x = drawn(style, isLive: facts.isLive)
+        let hasSign = !card.num[0].isEmpty
+        options.words = words(facts, style: style, hasSign: hasSign)
+        options.x = drawn(style, isLive: facts.isLive, isFlat: !hasSign)
         options.alt = spoken(facts, card: card, style: style, tag: tag)
         return CardPage(style: style, card: card, options: options)
     }
@@ -213,10 +236,14 @@ struct CardWords {
         return t("words.\(number).\(facts.isGain ? "gain" : "loss")")
     }
 
-    private func drawn(_ style: CardStyle, isLive: Bool) -> [String: String] {
+    private func drawn(_ style: CardStyle, isLive: Bool, isFlat: Bool) -> [String: String] {
         let start = "cards.drawn.\(style.number)."
         var words: [String: String] = [:]
         for key in Self.drawnKeys where key.hasPrefix(start) { words[String(key.dropFirst(start.count))] = localizer.string(key) }
+        if isFlat {
+            let flatStart = "cards.drawn.flat.\(style.number)."
+            for key in Self.drawnKeys where key.hasPrefix(flatStart) { words[String(key.dropFirst(flatStart.count))] = localizer.string(key) }
+        }
         // The stamp of the journal says ashore or afloat; a card that is not over is still at sea.
         if isLive, style.number == 26 { for key in words.keys { words[key] = t("atSea") } }
         return words
@@ -256,7 +283,7 @@ struct CardWords {
         case .accountReturn: t("accountReturn")
         case .yearOfMonth(let year): String(year)
         case .soFar: t("soFar")
-        case .span: facts.firstDay.map { span($0, facts.lastDay) } ?? day(facts.lastDay)
+        case .span: facts.writtenFirstDay.map { span($0, facts.writtenLastDay) } ?? day(facts.writtenLastDay)
         }
     }
 
@@ -335,7 +362,7 @@ struct CardWords {
         case .trade:
             let isExpiry = facts.lines.contains { if case .atExpiry = $0 { true } else { false } }
             let end = isExpiry ? "expired" : !facts.isShort ? "sold" : facts.unit == .contracts ? "boughtBack" : "covered"
-            let when = facts.lastDay == today ? t("about.today") : day(facts.lastDay)
+            let when = facts.writtenLastDay == namedDay ? t("about.today") : day(facts.writtenLastDay)
             return localizer.slotted("cards.about.\(end)", ["what": instrument(), "when": when])
         case .position: return localizer.slotted(facts.isShort ? "cards.about.open" : "cards.about.held", ["what": instrument()])
         case .stock(let symbol): return localizer.slotted("cards.about.stock", ["what": symbol])
