@@ -2637,7 +2637,7 @@ public final class KeelStore {
     }
 
     /// Where the bar of the day stands: now, or where the last price came in while there is no connection.
-    private var liveMoment: Date { connectionState.isConnected ? clock.now : lastDisconnectedAt ?? clock.now }
+    var liveMoment: Date { connectionState.isConnected ? clock.now : lastDisconnectedAt ?? clock.now }
 
     @discardableResult
     public func returnToLive() -> Bool {

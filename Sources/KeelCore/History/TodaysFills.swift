@@ -127,17 +127,34 @@ extension KeelStore {
     var historyFills: [OrderExecution] { isAwaitingFirstConnection ? [] : liveExecutions }
 
     /// At midnight in New York IB begins its lists of fills and of ended orders anew. Keel asks for them again then, whether or
-    /// not the trade date changes: that one begins at 8:00 PM.
+    /// not the trade date changes: that one begins at 8:00 PM. The same clock wait also wakes at a weekend session's start or end
+    /// (`A198`) so Filled, Activity, Facts and the timeline redraw without a new fill arriving.
     func beginNewDayAtMidnight() {
         midnightTask?.cancel()
         midnightTask = Task { [weak self, clock] in
             while !Task.isCancelled {
-                let midnight = EasternWallTime(date: clock.now).calendarDate.addingCalendarDays(1).easternDate(minuteOfDay: 0)
-                do { try await clock.sleep(until: midnight) } catch { return }
+                let now = clock.now
+                let midnight = EasternWallTime(date: now).calendarDate.addingCalendarDays(1).easternDate(minuteOfDay: 0)
+                let wakeAt = self?.nextWeekendEdge(after: now, before: midnight) ?? midnight
+                do { try await clock.sleep(until: wakeAt) } catch { return }
                 guard !Task.isCancelled, let self else { return }
-                await self.readTodaysLists()
+                if self.clock.now >= midnight {
+                    await self.readTodaysLists()
+                } else {
+                    self.replayEngine.updateLiveClock(date: self.liveMoment)
+                    self.bumpVersion()
+                }
             }
         }
+    }
+
+    private func nextWeekendEdge(after now: Date, before midnight: Date) -> Date? {
+        let day = EasternWallTime(date: now).calendarDate
+        let upcoming = marketSchedule.nextTradingDay(after: day)
+        guard let weekend = marketSchedule.weekend(before: upcoming) else { return nil }
+        return [weekend.start.toDate(), weekend.end.toDate()]
+            .filter { $0 > now && $0 < midnight }
+            .min()
     }
 
     /// The history has changed, or what is shown of it.

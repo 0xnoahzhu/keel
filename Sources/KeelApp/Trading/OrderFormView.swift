@@ -2850,7 +2850,7 @@ private final class FormWrappedTextView: KeelFlippedView, KeelThemeable {
             emphasized: emphasized,
             lineBreakMode: .byWordWrapping
         )
-        let box = (text as NSString).boundingRect(
+        let box = (Localizer.nonBreakingClock(text) as NSString).boundingRect(
             with: CGSize(width: max(40, width), height: 400),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs

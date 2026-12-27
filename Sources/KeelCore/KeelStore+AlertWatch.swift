@@ -75,6 +75,7 @@ struct AlertWatching {
     var cameTrueInOutage: Set<String> = []
     var clockTask: Task<Void, Never>?
     var lastTradeDate: TradeDate?
+    var lastDayBlock: ChartDayBlock?
     var lastSaved: Date?
     /// Whether this connection has read what the last run left in the file. Before that nothing is written over it: it says since when
     /// nothing was watched, also for the other accounts.
@@ -267,6 +268,7 @@ extension KeelStore {
     /// Reminders, the end of a bar, the minutes of a fast move and the change of the day come without a message of the broker.
     func startAlertClock() {
         guard alertWatch.clockTask == nil else { return }
+        alertWatch.lastDayBlock = ChartDayBlock.of(wallTime: EasternWallTime(date: clock.now), schedule: marketSchedule)
         let clock = clock
         alertWatch.clockTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -288,6 +290,13 @@ extension KeelStore {
         let day = SessionSchedule.usEquities.tradeDate(at: now)
         let isNewDay = alertWatch.lastTradeDate.map { $0 != day } ?? false
         alertWatch.lastTradeDate = day
+        let dayBlock = ChartDayBlock.of(wallTime: EasternWallTime(date: now), schedule: marketSchedule)
+        let isNewDayBlock = alertWatch.lastDayBlock.map { $0 != dayBlock } ?? false
+        alertWatch.lastDayBlock = dayBlock
+        if isNewDayBlock {
+            replayEngine.updateLiveClock(date: liveMoment)
+            bumpVersion()
+        }
         if isNewDay || alertEngineState.rules.contains(where: { $0.isEnabled && AlertEvaluator.dependsOnClock($0.condition.kind) }),
            await runLiveAlertEvaluation() {
             tradingDidChange()

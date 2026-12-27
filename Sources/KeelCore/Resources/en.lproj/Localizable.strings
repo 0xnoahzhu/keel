@@ -5855,3 +5855,6 @@
 "chart.weekend.crossMonth" = "%1$@–%2$@";
 "chart.weekend.sameMonthYear" = "%1$@ %2$@–%3$@, %4$@";
 "chart.weekend.crossMonthYear" = "%1$@–%2$@, %3$@";
+
+/* A198 */
+"dayHeading.weekend" = "Weekend, %@";

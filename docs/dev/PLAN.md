@@ -2587,3 +2587,12 @@ What `A166` and `A172` did for the rows of Portfolio and the previews now holds 
 - **Names:** where there is no room the contract is written shorter, never without symbol, strike and right. Two contracts that would read alike keep their dates, with the year where only that tells them apart.
 - **Prices:** a new price measures no text. Only when it has more characters than its column holds are the columns laid out again, and they grow only.
 - **Wide windows:** the same pixel for pixel as before `A165`.
+
+### A198 At the Weekend No Place Says That Today Is Monday (`ui`, after `A196`)
+
+Finishes what `A196` left open: every remaining surface beside the chart now asks `ChartDayBlock.of` instead of writing Monday's trade date while Saturday or Sunday is live.
+
+- **Five places:** the timeline date button shows the playhead's calendar day (`Sat, Dec 26`); Portfolio › Filled and Trade › Activity head the weekend under `Weekend, Dec 26–27` (with weekdays on every timed weekend row and weekend alerts sorted by their own moment); the alert preview header ends on `Dec 26–27`; and Trade › Facts writes `Trading hours, Mon, Dec 28 (from IBKR)`.
+- **Multi-day sessions:** every session spanning more than a day names both weekdays from `start` and `end` (`Fri 8:00 PM to Sun 9:00 PM ET`, or Monday on a holiday) in Facts, coverage bar tooltips/VoiceOver, Peek, order hints, and Portfolio's `Trading hours` column (sorted chronologically by start).
+- **Wrapping and widths:** `Localizer.nonBreakingClock` keeps times, weekdays, zone, and span connectors intact so narrow rows break before `to` / the Chinese equivalent and never split a clock; `SymbolActivityView` caches its time-column width per list change; and Portfolio's `Trading hours` column fits without cutting under `A195`.
+- **Live clock and parity:** `beginNewDayAtMidnight()` also wakes at weekend boundaries without adding a timer; weekday runs stay byte for byte the same except the four `facts_sun9pm_*` texts where the weekend row now names both weekdays.

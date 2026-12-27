@@ -36,6 +36,8 @@ public enum PortfolioColumnValue: Sendable, Hashable {
     case lastTrade(TradeDate, minute: Int?)
     /// Minutes of the day in New York; a session that began the evening before begins later than it ends.
     case hours(from: Int, to: Int)
+    /// Trading-hours span lasting more than a day (e.g. Friday 8:00 PM weekend session through Monday 8:00 PM) (`A198`).
+    case hoursAcrossDays(start: EasternWallTime, end: EasternWallTime)
 
     /// What the table sorts by. `nil`: the row has none and stands behind the others.
     public var sortKey: SortKey? {
@@ -46,11 +48,13 @@ public enum PortfolioColumnValue: Sendable, Hashable {
              .number(let value, _), .signedNumber(let value, _), .betaWeighted(let value): .number(value)
         case .held(let quantity): .number(Double(quantity))
         case .range(let low, let high): .number(high - low)
-        case .word(let word): .number(Double(PortfolioColumnWord.allCases.firstIndex(of: word) ?? 0))
+        case .word(let word): .number(word == .closed ? 1_440 : Double(PortfolioColumnWord.allCases.firstIndex(of: word) ?? 0))
         case .text(let text): .text(text)
         case .time(let time): .number(time.timeIntervalSince1970)
         case .dayAhead(let day, _), .day(let day), .fullDay(let day), .lastTrade(let day, _): .number(Double(day.yyyymmdd) ?? 0)
-        case .hours(let from, _): .number(Double(from))
+        case .hours(let from, let to): .number(Double(from >= to ? from - 1_440 : from))
+        case .hoursAcrossDays(let start, let end):
+            .number(Double(start.calendarDate.calendarDays(from: end.calendarDate) * 1_440 + start.minuteOfDay))
         }
     }
 
@@ -349,6 +353,9 @@ extension PositionRow {
             guard let schedule = sources.facts?.schedule else { return .missing }
             let parts = schedule.segments(for: sources.today).filter { column == .tradingHours ? $0.kind != .closed : $0.kind == .regular }
             guard let first = parts.first, let last = parts.last else { return .word(.closed) }
+            if SessionSegment.spansMoreThanADay(from: first.start, to: last.end) {
+                return .hoursAcrossDays(start: first.start, end: last.end)
+            }
             return .hours(from: first.start.minuteOfDay, to: last.end.minuteOfDay)
         default: return .meaningless
         }

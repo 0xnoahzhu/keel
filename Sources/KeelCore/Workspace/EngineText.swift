@@ -172,6 +172,27 @@ public struct WorkspaceDayNames: Sendable, Hashable {
         return weekendRange(saturday: parsed.saturday, sunday: parsed.sunday, year: parsed.year, short: short)
     }
 
+    /// Canonical day-section heading for Portfolio > Filled and Trade > Activity during a weekend session (`A198`).
+    ///
+    /// Asks `ChartDayBlock.of`: while the weekend session of `tradeDate` lasts, returns `"Weekend, Dec 26\u{2013}27"`
+    /// (localized via `dayHeading.weekend` and A196's range keys). Outside the weekend session (all weekdays,
+    /// weekday evenings after 8:00 PM, and Sunday from 9:00 PM on), returns `nil` so callers keep their weekday heading.
+    public func weekendDayHeading(
+        for tradeDate: TradeDate,
+        at now: Date,
+        schedule: SessionSchedule,
+        referenceYear: Int? = nil
+    ) -> String? {
+        let block = ChartDayBlock.of(wallTime: EasternWallTime(date: now), schedule: schedule)
+        guard case .weekend(let saturday, let sunday, let owningTradeDate) = block,
+              owningTradeDate == tradeDate else {
+            return nil
+        }
+        let year: Int? = referenceYear.flatMap { saturday.year != $0 ? saturday.year : nil }
+        let range = weekendRange(saturday: saturday, sunday: sunday, year: year)
+        return Localizer(language: language).format("dayHeading.weekend", range)
+    }
+
     private static func localizedYearUnit(using localizer: Localizer) -> String {
         // Extract the localized year suffix from `chart.weekend.sameMonthYear` (`"%4$@<unit>%1$@..."`) with zero hardcoded CJK.
         let template = localizer.string("chart.weekend.sameMonthYear")

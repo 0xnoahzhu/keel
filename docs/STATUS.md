@@ -50,8 +50,7 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **Every mark of a position stays in sight:** in a narrow window an order, a sent exercise or a lapse stands whole behind the name or whole on a second line, whether its row is chosen or not. The name of an option gets shorter instead, but keeps its symbol, strike and right, and its expiration where two contracts would read alike. A price that grows longer widens its column and is never cut (`A195`).
 - **A button does what it was pressed on:** in the bell, the order book and the option chain a click counts when it is let go over the thing it was pressed on. The book fills in the price that stood there at the press, even when it has moved since. Rows that have just moved under the pointer take no click for 0.6 seconds; prices never cause that wait (`A182`).
 - **Less memory and less work:** plain grounds are layers and no pictures of the size of the window (`MEM1`), only what is seen is drawn and kept (`A138`).
-
-On a weekend these still say Monday's trade date alone: the date button under the chart, Filled, Activity, the dates above the preview of an alert, and Trading hours today.
+- **At the weekend no place says that today is Monday:** the date button under the chart, Filled, Activity, the preview of an alert and Trading hours show the weekend's own dates and name both weekdays of a multi-day session, in both languages, while the trade date behind them stays Monday's (`A198`).
 
 Being built: `A146`, `A171`, `A175` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours.
 

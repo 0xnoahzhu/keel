@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import KeelCore
 import Synchronization
 
 /// Standard macOS 27 text styles with tabular figures and zero custom letter-spacing (`GLASS-KIT.md` §4.7, `MACOS27-MEASURED.md` §8, `A150`).
@@ -422,7 +423,8 @@ public enum KeelTypography {
         lineHeight: CGFloat? = nil
     ) -> CGFloat {
         guard !text.isEmpty, rect.width > 0, rect.height > 0 else { return 0 }
-        let text = withoutHidden(text)
+        let raw = withoutHidden(text)
+        let display = Localizer.nonBreakingClock(raw)
         var attrs = attributes(
             style: style,
             color: color,
@@ -438,16 +440,16 @@ public enum KeelTypography {
             attrs[.baselineOffset] = max(0, ((lines.minimumLineHeight - letters.ascender + letters.descender) / 2).rounded(.down))
         }
         // Without the leading of the font: together with an offset it would draw the lines closer than their height.
-        let bounds = (text as NSString).boundingRect(
+        let bounds = (display as NSString).boundingRect(
             with: CGSize(width: rect.width, height: rect.height),
             options: .usesLineFragmentOrigin,
             attributes: attrs
         )
         DrawnTextRecorder.note(
             DrawnText(
-                text: text,
+                text: raw,
                 availableSize: rect.size,
-                neededSize: (text as NSString).boundingRect(
+                neededSize: (display as NSString).boundingRect(
                     with: CGSize(width: rect.width, height: .greatestFiniteMagnitude),
                     options: .usesLineFragmentOrigin,
                     attributes: attrs
@@ -456,7 +458,7 @@ public enum KeelTypography {
                 frame: rect
             )
         )
-        (text as NSString).draw(
+        (display as NSString).draw(
             with: rect,
             options: .usesLineFragmentOrigin,
             attributes: attrs

@@ -103,6 +103,9 @@ extension KeelStore {
             let date = words.shortDay(day)
             return (minute.map { localizer.format("portfolio.cell.dayAndTime", date, KeelFormat.timeOfDay(minute: $0)) } ?? date, .neutral)
         case .hours(let from, let to): return ("\(KeelFormat.timeOfDay(minute: from)) \u{2013} \(KeelFormat.timeOfDay(minute: to))", .neutral)
+        case .hoursAcrossDays(let start, let end):
+            let (s, e) = phraseBook.sessionEdges(from: start, to: end)
+            return ("\(s) \u{2013} \(e)", .neutral)
         }
     }
 }

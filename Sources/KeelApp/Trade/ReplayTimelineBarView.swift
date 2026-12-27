@@ -472,7 +472,8 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
     private func widths(of form: RowForm) -> RowWidths {
         let gap = form.gap
         let icon = Self.iconButtonSize
-        let date = max(form.smallestDate, ceil(dateLabel.measuredWidth) + 14)
+        let longestDate = max(dateLabel.measuredWidth, viewModel.longestDateLabels.map(dateLabel.width).max() ?? 0)
+        let date = max(form.smallestDate, ceil(longestDate) + 14)
         let time = form.showsTime ? ceil(timeLabel.measuredWidth) : 0
         let pnl = ceil(pnlLabel.measuredWidth)
         let pnlNameWidth = ceil(pnlNameLabel.measuredWidth) + 6
@@ -484,7 +485,7 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         let longestTime = form.showsTime
             ? ceil(max(timeLabel.measuredWidth, viewModel.longestTimeLabels.map(timeLabel.width).max() ?? 0))
             : 0
-        let seenFigure = pnlRoomSeen.day == viewModel.dateLabel ? pnlRoomSeen.figure : 0
+        let seenFigure = pnlRoomSeen.day == viewModel.axis.dayInfo.label ? pnlRoomSeen.figure : 0
         let pnlSpare: CGFloat
         if !form.showsPnL {
             pnlSpare = 0
@@ -538,8 +539,8 @@ public final class ReplayTimelineBarView: KeelGroundView, KeelThemeable {
         let gap = isCollapsed ? 6 as CGFloat : form.gap
         let edge = isCollapsed ? 12 as CGFloat : form.edge
         if viewModel.isDayPnLKnown {
-            let figure = max(widths.pnl, pnlRoomSeen.day == viewModel.dateLabel ? pnlRoomSeen.figure : 0)
-            pnlRoomSeen = (viewModel.dateLabel, figure)
+            let figure = max(widths.pnl, pnlRoomSeen.day == viewModel.axis.dayInfo.label ? pnlRoomSeen.figure : 0)
+            pnlRoomSeen = (viewModel.axis.dayInfo.label, figure)
         }
 
         let midY = bounds.height * 0.5

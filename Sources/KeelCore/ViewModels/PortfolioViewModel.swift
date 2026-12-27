@@ -3727,6 +3727,7 @@ extension KeelStore {
     ) -> PortfolioFilledTabViewModel {
         let nowRef = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
         let phrases = TradingPhrases(localizer: localizer, now: nowRef)
+        let dayNames = WorkspaceDayNames(language: localizer.language)
         let sections: [PortfolioFilledDaySectionViewModel] = fillGroups.map { group in
             let rows: [PortfolioFilledRowViewModel] = group.rows.map { row in
                 let ex = row.execution
@@ -3776,9 +3777,14 @@ extension KeelStore {
                     contextMenuItems: buildFillContextMenu(ex)
                 )
             }
-            let dayLbl = localizer.language == .english
+            let dayLbl = dayNames.weekendDayHeading(
+                for: group.tradeDate,
+                at: nowRef,
+                schedule: marketSchedule,
+                referenceYear: currentTradeDate.year
+            ) ?? (localizer.language == .english
                 ? group.tradeDate.label(relativeToYear: currentTradeDate.year)
-                : phrases.day(group.tradeDate)
+                : phrases.day(group.tradeDate))
             let countLbl = group.rows.count == 1
                 ? localizer.string("portfolio.fillsCountOne")
                 : localizer.format("portfolio.fillsCountMany", group.rows.count)

@@ -355,6 +355,26 @@ public struct PhraseBook: Sendable, Hashable {
         return "\(WorkspaceDayNames(language: localizer.language).translated(String(match.1)))\(match.2)"
     }
 
+    /// Localized start and end labels of a session span; when `start` and `end` lie more than a day apart, both carry their weekday (`A198`).
+    public func sessionEdges(from start: EasternWallTime, to end: EasternWallTime) -> (start: String, end: String) {
+        let namesDay = SessionSegment.spansMoreThanADay(from: start, to: end)
+        return (
+            sessionEdge(SessionSegment.edgeLabel(of: start, namesDay: namesDay)),
+            sessionEdge(SessionSegment.edgeLabel(of: end, namesDay: namesDay))
+        )
+    }
+
+    /// Localized start and end labels of `segment` (`A198`).
+    public func sessionEdges(_ segment: SessionSegment) -> (start: String, end: String) {
+        sessionEdges(from: segment.start, to: segment.end)
+    }
+
+    /// Localized trading-hours row span (`"Fri 8:00 PM to Sun 9:00 PM ET"` / `"9:30 AM to 4:00 PM ET"`) using `tradeDetail.fact.hoursSpanET` (`A198`).
+    public func sessionSpanET(_ segment: SessionSegment) -> String {
+        let (start, end) = sessionEdges(segment)
+        return localizer.format("tradeDetail.fact.hoursSpanET", start, end)
+    }
+
     public func sessionName(_ session: SessionKind) -> String {
         switch session {
         case .weekend: return localizer.string("session.weekend")

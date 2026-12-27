@@ -94,13 +94,32 @@ public final class SymbolFactsAndHoursView: KeelGroundView, KeelThemeable {
             ? KeelTypography.figures(ofSize: 13, weight: weight)
             : KeelTypography.systemFont(ofSize: 13, weight: weight)
         let labelWidth = ceil(KeelTypography.measureSingleLine(fact.label, font: labelFont).width) + 1
-        let valueX = 10 + labelWidth + 8
-        let valueWidth = max(60, list.rowWidth - valueX - 10)
-        let lines = fact.isWarning ? Self.lineCount(of: fact.value, font: valueFont, width: valueWidth) : 1
         let nowTag = fact.isCurrentSessionNow ? KeelTagModel(text: localizer.string("tradeDetail.now"), tone: .info) : nil
+        let nowReserved: CGFloat = nowTag.map { KeelTagView.measuredSize(for: $0).width + 8 } ?? 0
+        let valueX = 10 + labelWidth + 8
+        let valueWidth = max(60, list.rowWidth - valueX - 10 - nowReserved)
+        let displayValue = Localizer.nonBreakingClock(fact.value)
+        let wrapsValue = !fact.isWarning && list.rowWidth > 0 && !KeelTypography.fits(displayValue, font: valueFont, width: valueWidth)
+        let wrappedValueHeight: CGFloat = wrapsValue
+            ? ceil((displayValue as NSString).boundingRect(
+                with: CGSize(width: valueWidth, height: 400),
+                options: [.usesLineFragmentOrigin],
+                attributes: KeelTypography.attributes(
+                    style: .body,
+                    color: theme.text,
+                    emphasized: fact.isCurrentSessionNow,
+                    alignment: .right,
+                    lineBreakMode: .byWordWrapping
+                )
+            ).height)
+            : 0
+        let lines = fact.isWarning ? Self.lineCount(of: displayValue, font: valueFont, width: valueWidth) : 1
+        let rowHeight = wrapsValue
+            ? max(KeelMetrics.compactRowHeight, wrappedValueHeight + 10)
+            : max(KeelMetrics.compactRowHeight, 6 + CGFloat(lines) * 17)
         return PageRowList.Item(
             id: fact.id,
-            height: max(KeelMetrics.compactRowHeight, 6 + CGFloat(lines) * 17),
+            height: rowHeight,
             toolTip: fact.tooltip,
             label: [fact.label, fact.value].spokenList(),
             isPressable: fact.linkedSymbol != nil
@@ -128,6 +147,20 @@ public final class SymbolFactsAndHoursView: KeelGroundView, KeelThemeable {
                     style: .body,
                     color: row.theme.warning,
                     alignment: row.place.leading
+                )
+            } else if wrapsValue {
+                KeelTypography.drawWrapped(
+                    fact.value,
+                    in: row.box(
+                        x: valueX,
+                        y: max(3, (row.frame.height - wrappedValueHeight) * 0.5),
+                        width: max(0, valueEnd - valueX),
+                        height: wrappedValueHeight + 2
+                    ),
+                    style: .body,
+                    color: fact.linkedSymbol == nil ? row.theme.text : row.theme.accent,
+                    emphasized: fact.isCurrentSessionNow,
+                    alignment: .right
                 )
             } else {
                 row.place.draw(

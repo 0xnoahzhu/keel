@@ -244,13 +244,25 @@ public struct SessionSegment: Sendable, Hashable, Codable {
         "\(startLabel) \u{2013} \(endLabel)"
     }
 
-    /// `"8:00 PM"`, and of a weekend with its day: `"Fri 8:00 PM"`.
-    public var startLabel: String { Self.label(of: start, namesDay: kind == .weekend) }
-    public var endLabel: String { Self.label(of: end, namesDay: kind == .weekend) }
+    /// True when a span from `start` to `end` lasts more than a day (`> 24h`, e.g. a weekend from Friday to Sunday or Monday),
+    /// so both edges carry their weekday (`A198`).
+    public static func spansMoreThanADay(from start: EasternWallTime, to end: EasternWallTime) -> Bool {
+        end.linearMinute - start.linearMinute > 1_440
+    }
 
-    private static func label(of time: EasternWallTime, namesDay: Bool) -> String {
+    /// Formats one session edge (`"8:00 PM"`, or `"Fri 8:00 PM"` when `namesDay` is true) (`A198`).
+    public static func edgeLabel(of time: EasternWallTime, namesDay: Bool) -> String {
         namesDay ? "\(time.calendarDate.weekday.shortName) \(time.timeLabel)" : time.timeLabel
     }
+
+    /// True when this session lasts more than a day (`A198`).
+    public var spansMoreThanADay: Bool {
+        Self.spansMoreThanADay(from: start, to: end)
+    }
+
+    /// `"8:00 PM"`, and when the session spans more than a day, with its weekday: `"Fri 8:00 PM"`.
+    public var startLabel: String { Self.edgeLabel(of: start, namesDay: spansMoreThanADay) }
+    public var endLabel: String { Self.edgeLabel(of: end, namesDay: spansMoreThanADay) }
 }
 
 /// Live session state and next-transition summary used by the toolbar and status lines (`HOURS-SPEC.md` §3).

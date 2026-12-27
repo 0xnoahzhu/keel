@@ -427,6 +427,14 @@ public struct AlertPreviewDataset: Sendable, Hashable {
         self.todayOneMinuteBars = indexed1m
     }
 
+    /// The day block of the newest candle in this dataset (`A198`).
+    /// Reads the newest 5-minute candle so Sunday 9:00 PM (Overnight) is already `.tradeDate`
+    /// even when the 8:30–9:30 PM 1-hour aggregate bar opened inside the weekend.
+    public var newestCandleBlock: ChartDayBlock? {
+        guard let newest = fiveMinuteBars.last?.bar ?? displayedOneHourBars.last else { return nil }
+        return ChartDayBlock.of(newest, schedule: schedule)
+    }
+
     /// 1-hour bars spanning the displayed 5-trading-day preview window.
     public var displayedOneHourBars: [Bar] {
         guard !oneHourBars.isEmpty, displayStartOneHourIndex < oneHourBars.count else { return [] }
@@ -580,13 +588,20 @@ public enum AlertPreviewBacktester: Sendable {
         let soundingMarks = marks.filter(\.soundsUnderSelectedRule)
         let selectedCount = counts.count(for: repeatRule)
         let spanLabel = isThreeMinFast ? "Today" : "Last 5 trading days"
+        let lastWeekend: String? = dataset.newestCandleBlock.flatMap { block in
+            block.isWeekend ? block.label : nil
+        }
         let rangeLabel: String
         if isThreeMinFast {
-            rangeLabel = (dataset.displayedTradeDates.last ?? context.currentTradeDate).label
+            rangeLabel = lastWeekend ?? (dataset.displayedTradeDates.last ?? context.currentTradeDate).label
         } else if let firstTD = dataset.displayedTradeDates.first, let lastTD = dataset.displayedTradeDates.last {
-            rangeLabel = "\(firstTD.label) \u{2013} \(lastTD.label)"
+            if let lastWeekend {
+                rangeLabel = firstTD == lastTD ? lastWeekend : "\(firstTD.label) \u{2013} \(lastWeekend)"
+            } else {
+                rangeLabel = "\(firstTD.label) \u{2013} \(lastTD.label)"
+            }
         } else {
-            rangeLabel = context.currentTradeDate.label
+            rangeLabel = lastWeekend ?? context.currentTradeDate.label
         }
 
         let headerText = "\(spanLabel): \(selectedCount) \(selectedCount == 1 ? "time" : "times")"

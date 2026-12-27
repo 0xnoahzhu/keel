@@ -426,7 +426,7 @@ public final class KeelTooltipView: NSView, KeelThemeable {
             lineBreakMode: .byWordWrapping
         )
         let innerMaxW = max(40, maxWidth - 14)
-        let box = (text as NSString).boundingRect(
+        let box = (Localizer.nonBreakingClock(text) as NSString).boundingRect(
             with: CGSize(width: innerMaxW, height: 400),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs

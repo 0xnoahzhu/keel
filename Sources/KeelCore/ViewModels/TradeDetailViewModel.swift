@@ -1617,7 +1617,7 @@ extension KeelStore {
             return makeRow(
                 id: "hrs:\(idx):\(seg.kind.rawValue)",
                 label: phraseBook.sessionName(seg.kind),
-                value: localizer.format("tradeDetail.fact.hoursSpanET", seg.start.timeLabel, seg.end.timeLabel),
+                value: phraseBook.sessionSpanET(seg),
                 tooltip: localizer.string("tradeDetail.tip.contractDetails"),
                 isNow: isNow,
                 badgeTag: isNow ? localizer.string("tradeDetail.now") : nil
@@ -1634,7 +1634,9 @@ extension KeelStore {
                 )
             )
         }
-        let hoursTitle = (owningTD == liveTradeDate)
+        let blockSchedule = (schedule.profile == .usEquities && schedule.hasEarlySession) ? schedule : marketSchedule
+        let isWeekendNow = ChartDayBlock.of(wallTime: wallNow, schedule: blockSchedule).isWeekend
+        let hoursTitle = (owningTD == liveTradeDate && !isWeekendNow)
             ? localizer.string("tradeDetail.factSection.hoursToday")
             : localizer.format("tradeDetail.factSection.hoursDate", dayNames.translated(owningTD.label))
         sections.append(TradeFactSectionViewModel(id: "hours", title: hoursTitle, rows: hourRows))
@@ -1724,15 +1726,45 @@ extension KeelStore {
             let tradeDate: TradeDate
             let day: TradeDate
             let minuteET: Int?
+            let customTimeLabel: String?
             let kindWord: String
             let summaryText: String
             let sourceLabel: String
             let tooltip: String
             let selectionTarget: WorkspaceSelection
+
+            init(
+                id: String,
+                referenceId: String,
+                kind: TradeActivityRowViewModel.Kind,
+                tradeDate: TradeDate,
+                day: TradeDate,
+                minuteET: Int?,
+                customTimeLabel: String? = nil,
+                kindWord: String,
+                summaryText: String,
+                sourceLabel: String,
+                tooltip: String,
+                selectionTarget: WorkspaceSelection
+            ) {
+                self.id = id
+                self.referenceId = referenceId
+                self.kind = kind
+                self.tradeDate = tradeDate
+                self.day = day
+                self.minuteET = minuteET
+                self.customTimeLabel = customTimeLabel
+                self.kindWord = kindWord
+                self.summaryText = summaryText
+                self.sourceLabel = sourceLabel
+                self.tooltip = tooltip
+                self.selectionTarget = selectionTarget
+            }
         }
 
         var entries: [RawActivityEntry] = []
         let schedule = facts.value?.schedule ?? .usEquities
+        let blockSchedule = (schedule.profile == .usEquities && schedule.hasEarlySession) ? schedule : marketSchedule
         let dayNames = WorkspaceDayNames(language: localizer.language)
         let engineText = self.engineText
         let refNow = replayEngine.isReplaying ? replayEngine.moment.timestamp : clock.now
@@ -1743,6 +1775,11 @@ extension KeelStore {
                 return candidate.id == optionId
             }
             return candidate.symbol == baseSymbol
+        }
+
+        func weekendTime(of wall: EasternWallTime) -> String? {
+            guard ChartDayBlock.of(wallTime: wall, schedule: blockSchedule).isWeekend else { return nil }
+            return explained("\(wall.calendarDate.weekday.shortName) \(wall.timeLabel)")
         }
 
         // 1. Working & rejected orders (`IB Gateway`)
@@ -1787,6 +1824,7 @@ extension KeelStore {
                         tradeDate: grp.tradeDate,
                         day: wall.calendarDate,
                         minuteET: wall.minuteOfDay,
+                        customTimeLabel: weekendTime(of: wall),
                         kindWord: localizer.string("tradeDetail.activity.fill"),
                         summaryText: "\(verb) \(KeelFormat.quantity(exec.quantity)) @ \(KeelFormat.price(exec.price, isOption: exec.contract.kind == .option)) \u{00B7} \(vName)",
                         sourceLabel: phraseBook.ibGateway,
@@ -1819,6 +1857,7 @@ extension KeelStore {
                     tradeDate: wall.map { schedule.tradeDate(wallTime: $0) } ?? currentTradeDate,
                     day: wall?.calendarDate ?? currentTradeDate,
                     minuteET: wall?.minuteOfDay,
+                    customTimeLabel: wall.flatMap(weekendTime(of:)),
                     kindWord: localizer.string(comp.outcome == .rejected ? "portfolio.rejectedState" : "tradeDetail.activity.cancelled"),
                     summaryText: "\(title) \u{00D7} \(KeelFormat.quantity(ord.totalQuantity)) \u{00B7} \(reason)",
                     sourceLabel: phraseBook.ibGateway,
@@ -1835,16 +1874,19 @@ extension KeelStore {
             }
             let summary = engineText.alertSentence(rule)
             let stateSuffix = rule.isEnabled ? "" : localizer.string("tradeDetail.activity.alertOffSuffix")
-            // An alert stands on the trade date it was set on.
-            let setOn = schedule.tradeDate(at: rule.createdAt)
+            // An alert stands in its trade date's group; at a weekend it sorts by the weekend moment it shows (`A198`).
+            let wall = EasternWallTime(date: rule.createdAt)
+            let weekendAlertTime = weekendTime(of: wall)
+            let setOn = schedule.tradeDate(wallTime: wall)
             entries.append(
                 RawActivityEntry(
                     id: "act:alert:\(rule.id)",
                     referenceId: rule.id,
                     kind: .alert,
                     tradeDate: setOn,
-                    day: setOn,
-                    minuteET: nil,
+                    day: weekendAlertTime != nil ? wall.calendarDate : setOn,
+                    minuteET: weekendAlertTime != nil ? wall.minuteOfDay : nil,
+                    customTimeLabel: weekendAlertTime,
                     kindWord: localizer.string("tradeDetail.activity.alert"),
                     summaryText: "\(summary)\(stateSuffix)",
                     sourceLabel: "Keel",
@@ -1867,6 +1909,7 @@ extension KeelStore {
                     tradeDate: schedule.tradeDate(wallTime: wall),
                     day: wall.calendarDate,
                     minuteET: wall.minuteOfDay,
+                    customTimeLabel: weekendTime(of: wall),
                     kindWord: localizer.string("tradeDetail.activity.notice"),
                     summaryText: engineText.title(of: item),
                     sourceLabel: "Keel",
@@ -1888,7 +1931,8 @@ extension KeelStore {
         for entry in entries {
             let tradeDay = replayDayIndex(of: entry.tradeDate)
             let canReplay = (entry.minuteET != nil && entry.kind != .order && entry.kind != .alert)
-            let timeStr = entry.minuteET.map { KeelFormat.timeOfDay(minute: $0) }
+            let timeStr = entry.customTimeLabel
+                ?? entry.minuteET.map { KeelFormat.timeOfDay(minute: $0) }
                 ?? dayNames.translated(entry.day.shortLabel)
             let rowVM = TradeActivityRowViewModel(
                 id: entry.id,
@@ -1914,11 +1958,21 @@ extension KeelStore {
                     rows: old.rows + [rowVM]
                 )
             } else {
-                let di = dayNames.translated(entry.tradeDate.label)
-                let todaySuffix = entry.tradeDate == liveTradeDate
-                    ? " \u{00B7} \(localizer.string("portfolio.range.today").lowercased())"
-                    : ""
-                let head = di + todaySuffix
+                let head: String
+                if let weekendHead = dayNames.weekendDayHeading(
+                    for: entry.tradeDate,
+                    at: refNow,
+                    schedule: blockSchedule,
+                    referenceYear: currentTradeDate.year
+                ) {
+                    head = weekendHead
+                } else {
+                    let di = dayNames.translated(entry.tradeDate.label)
+                    let todaySuffix = entry.tradeDate == liveTradeDate
+                        ? " \u{00B7} \(localizer.string("portfolio.range.today").lowercased())"
+                        : ""
+                    head = di + todaySuffix
+                }
                 groups.append(
                     TradeActivityDayGroupViewModel(
                         id: "td:\(tradeDay)",

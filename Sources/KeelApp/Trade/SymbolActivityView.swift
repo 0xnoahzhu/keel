@@ -73,12 +73,38 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
         allRows.first { $0.id == id }
     }
 
+    private struct TimeWidthKey: Equatable {
+        let timeLabels: [String]
+        let fontSize: CGFloat
+        let fontName: String
+    }
+
+    private var cachedTimeWidth: CGFloat = SymbolActivityView.timeWidth
+    private var cachedTimeWidthKey: TimeWidthKey?
+    private(set) var timeWidthComputations: Int = 0
+
+    private func updateTimeWidthIfNeeded() {
+        let timeFont = KeelTypography.figures(.callout)
+        let labels = allRows.map { $0.kind == .order ? "" : $0.timeLabel }
+        let key = TimeWidthKey(timeLabels: labels, fontSize: timeFont.pointSize, fontName: timeFont.fontName)
+        guard cachedTimeWidthKey != key else { return }
+        cachedTimeWidthKey = key
+        timeWidthComputations += 1
+        var width = Self.timeWidth
+        var seen = Set<String>()
+        for label in labels where !label.isEmpty && seen.insert(label).inserted {
+            let measured = ceil(KeelTypography.measureSingleLine(label, font: timeFont).width) + 4
+            if measured > width { width = measured }
+        }
+        cachedTimeWidth = width
+    }
+
     // MARK: - Actions
 
     /// A click on the time, or on `Replay This Moment` in the selected row, goes back to that moment; elsewhere it selects.
     private func press(rowId: String, leadingX: CGFloat) {
         guard let row = row(id: rowId) else { return }
-        let isOnTime = leadingX >= Self.rowLeading && leadingX <= Self.rowLeading + Self.timeWidth
+        let isOnTime = leadingX >= Self.rowLeading && leadingX <= Self.rowLeading + cachedTimeWidth
         let isOnLink = row.isSelected && replayLinkRange(for: row, inWidth: list.rowWidth)?.contains(leadingX) == true
         if row.canReplayMoment && (isOnTime || isOnLink) {
             onReplayRow?(row)
@@ -103,6 +129,7 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
 
     private func rebuild() {
         list.listLabel = localizer.string("detail.tab.activity")
+        updateTimeWidthIfNeeded()
         var items: [PageRowList.Item] = []
         for group in viewModel?.dayGroups ?? [] {
             items.append(PageSectionHeading.item(id: group.id, title: group.title))
@@ -141,9 +168,10 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
         // IB Gateway gives no time for a working order, so none is shown.
         let time = activity.kind == .order ? "" : activity.timeLabel
         let source = sourceWidth(for: activity)
+        let timeW = cachedTimeWidth
         let tag = KeelTagModel(text: activity.kindWord, tone: .neutral)
         let tagSize = KeelTagView.measuredSize(for: tag)
-        let tagX = Self.rowLeading + Self.timeWidth + 6
+        let tagX = Self.rowLeading + timeW + 6
         let textX = tagX + tagSize.width + 6
         let rowWidth = list.rowWidth > 0 ? list.rowWidth : bounds.width
         var estEnd = rowWidth - Self.rowLeading
@@ -176,7 +204,7 @@ public final class SymbolActivityView: KeelGroundView, KeelThemeable {
             guard let self else { return }
             let callout = KeelTypography.font(.callout)
             let timeFont = KeelTypography.figures(.callout)
-            let timeBox = row.box(x: Self.rowLeading, width: Self.timeWidth)
+            let timeBox = row.box(x: Self.rowLeading, width: timeW)
             let isOverTime = activity.canReplayMoment && row.pointer.map { timeBox.contains($0) } ?? false
             let timeInk = isOverTime && !row.isOnTint ? row.theme.accent : row.secondaryInk
             row.place.draw(time, in: timeBox, font: timeFont, color: timeInk)

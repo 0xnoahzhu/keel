@@ -1643,6 +1643,23 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
                 widthOverrides[symH.id] = max(64, curSym - (colsSum() - tableW))
             }
         }
+        // When user-chosen columns scroll horizontally in a narrow/docked pane (`A198`), narrow an un-resized pinned
+        // `Symbol` column just enough so the widest scrolled column (e.g. `Trading hours` with a weekend span in Chinese)
+        // can scroll completely into view beside `Symbol` without being clipped behind it.
+        var maxCustomDockedSymbolW: CGFloat = .greatestFiniteMagnitude
+        if !isWidePositionsCandidate, !vm.positionsTab.hasDefaultColumns, !isWhatIf,
+           let symH = allHeaders.first, widthOverrides[symH.id] == nil {
+            let curSym = max(KeelTypography.columnWidth(CGFloat(symH.width)), figureRooms.widths[symH.id] ?? 0)
+            let maxScrollCol = chosenIndices.dropFirst().map { idx in
+                let h = allHeaders[idx]
+                return widthOverrides[h.id] ?? max(KeelTypography.columnWidth(CGFloat(h.width)), figureRooms.widths[h.id] ?? 0)
+            }.max() ?? 0
+            if maxScrollCol > 0, curSym + maxScrollCol > tableW {
+                let targetSym = max(KeelTypography.columnWidth(130), min(curSym, tableW - maxScrollCol))
+                widthOverrides[symH.id] = targetSym
+                maxCustomDockedSymbolW = targetSym
+            }
+        }
         positionsFittedColumnIndices = chosenIndices
 
         var posX: CGFloat = 4
@@ -1753,7 +1770,7 @@ public final class PortfolioTableView: KeelGroundView, KeelThemeable {
 
                 @discardableResult
                 func widenSymbolFromSlack(to targetWidth: CGFloat) -> Bool {
-                    var need = ceil(targetWidth - pTracks[0].width)
+                    var need = ceil(min(targetWidth, maxCustomDockedSymbolW) - pTracks[0].width)
                     guard need > 0 else { return false }
                     var widened = false
                     while need > 0 {

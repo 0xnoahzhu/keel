@@ -787,11 +787,9 @@ public enum PeekStageBuilder: Sendable {
         return percent == 0 ? nil : percent
     }
 
-    /// Applies non-breaking spaces before `AM`/`PM` and inside parenthetical time ranges (`QP.nb`).
+    /// Applies non-breaking spaces inside clock/span expressions and inside parenthetical time ranges (`QP.nb`, `A198`).
     public static func nonBreakingClockAndParens(_ text: String) -> String {
-        var out = text
-            .replacingOccurrences(of: " AM", with: "\u{00A0}AM")
-            .replacingOccurrences(of: " PM", with: "\u{00A0}PM")
+        var out = Localizer.nonBreakingClock(text)
         var result = ""
         var insideParens = false
         for ch in out {

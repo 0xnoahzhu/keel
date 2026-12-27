@@ -1222,8 +1222,13 @@ public final class AlertWindowViewModel {
         }
 
         var dateRange = ""
-        if let shown = data?.displayedTradeDates, let first = shown.first, let last = shown.last {
-            dateRange = "\(days.weekdayAndDate(first)) \u{2013} \(days.weekdayAndDate(last))"
+        if let data, let first = data.displayedTradeDates.first, let last = data.displayedTradeDates.last {
+            if case .weekend(let saturday, let sunday, _) = data.newestCandleBlock {
+                let end = days.weekendRange(saturday: saturday, sunday: sunday)
+                dateRange = first == last ? end : "\(days.weekdayAndDate(first)) \u{2013} \(end)"
+            } else {
+                dateRange = "\(days.weekdayAndDate(first)) \u{2013} \(days.weekdayAndDate(last))"
+            }
         }
 
         let placeholder: String?

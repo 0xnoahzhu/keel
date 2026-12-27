@@ -245,6 +245,8 @@ public struct ReplayTimelineViewModel: Sendable, Hashable, Codable {
     public var interruptions: [ClosedRange<Int>] = []
     /// The longest texts `timeLabelET` can have on this trade date: the track keeps its width while the playhead moves.
     public var longestTimeLabels: [String] = []
+    /// The date labels the date button can take on this trade date (e.g. Fri/Sat/Sun/Mon when a weekend is on the track) so dragging never shifts the track (`A198`).
+    public var longestDateLabels: [String] = []
 }
 
 /// Serializable state slice of `ReplayEngine`.
@@ -723,10 +725,26 @@ public final class ReplayEngine {
         let futureStart = isToday ? axis.xPosition(forRelativeMinute: liveNowRelativeMinuteET, trackWidth: safeW) : nil
 
         let dayNames = WorkspaceDayNames(language: localizer.language)
+        let momentBlock = ChartDayBlock.of(wallTime: EasternWallTime(date: m.timestamp), schedule: schedule)
+        let dateLabel = momentBlock.isWeekend
+            ? dayNames.translated(m.calendarDate.label)
+            : dayNames.translated(axis.dayInfo.label)
+        let longestDateLabels: [String]
+        if let weekend = schedule.weekend(before: day) {
+            var labels = [dayNames.translated(axis.dayInfo.label)]
+            var cursor = weekend.start.calendarDate
+            while cursor <= weekend.end.calendarDate {
+                labels.append(dayNames.translated(cursor.label))
+                cursor = cursor.addingCalendarDays(1)
+            }
+            longestDateLabels = labels
+        } else {
+            longestDateLabels = []
+        }
         return ReplayTimelineViewModel(
             moment: m,
             axis: axis,
-            dateLabel: dayNames.translated(axis.dayInfo.label),
+            dateLabel: dateLabel,
             formattedDayPnL: KeelFormat.signed(knownDayPnL, decimals: 2),
             isPositiveDayPnL: (knownDayPnL ?? 0) >= 0,
             isZeroDayPnL: abs(knownDayPnL ?? 0) < 0.005,
@@ -749,7 +767,8 @@ public final class ReplayEngine {
             interruptions: interruptions(on: day, axis: axis),
             longestTimeLabels: (axis.weekendEndMinute == nil ? [""] : ["Fri ", "Sat ", "Sun "]).flatMap { day in
                 ["12:00 AM ET", "12:00 PM ET"].map { phrases.line(day + $0) }
-            }
+            },
+            longestDateLabels: longestDateLabels
         )
     }
 

@@ -54,14 +54,15 @@ internal enum PeekFactGridRenderer {
         let room = max(40, width - (row.hasLabel ? min(width * 0.58, labelWidth(of: row)) + 10 : 0))
         var lines = 0
         let heights = wrappedLines(of: row).map { part in
+            let display = Localizer.nonBreakingClock(part.text)
             let attributes = wrappedAttributes(for: part.text, isNote: part.isNote, color: .black)
-            let height = ceil((part.text as NSString).boundingRect(
+            let height = ceil((display as NSString).boundingRect(
                 with: CGSize(width: room, height: 400), options: [.usesLineFragmentOrigin], attributes: attributes
             ).height)
             let one = ceil(("0" as NSString).size(withAttributes: attributes).height)
             lines += max(1, Int((height / max(1, one)).rounded()))
             // A word that is longer than the line would be broken inside.
-            let longest = part.text.split(separator: " ").map { ceil((String($0) as NSString).size(withAttributes: attributes).width) }.max() ?? 0
+            let longest = display.split(separator: " ").map { ceil((String($0) as NSString).size(withAttributes: attributes).width) }.max() ?? 0
             if longest > room { lines += 10 }
             return height
         }
@@ -76,7 +77,7 @@ internal enum PeekFactGridRenderer {
             let place = CGRect(x: rect.minX + labelRoom, y: y, width: rect.width - labelRoom, height: height)
             let color = part.isNote ? theme.muted : PeekThemePalette.foreground(for: tone, colorRole: colorRole, theme: theme)
             DrawnTextRecorder.note(DrawnText(text: part.text, availableSize: place.size, neededSize: place.size, isWrapped: true))
-            (part.text as NSString).draw(with: place, options: [.usesLineFragmentOrigin], attributes: wrappedAttributes(for: part.text, isNote: part.isNote, color: color))
+            (Localizer.nonBreakingClock(part.text) as NSString).draw(with: place, options: [.usesLineFragmentOrigin], attributes: wrappedAttributes(for: part.text, isNote: part.isNote, color: color))
             y += height
         }
     }
@@ -209,7 +210,7 @@ internal enum PeekFactGridRenderer {
     }
 
     private static func sentenceSize(_ text: String, width: CGFloat) -> CGSize {
-        let bounds = (text as NSString).boundingRect(
+        let bounds = (Localizer.nonBreakingClock(text) as NSString).boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin],
             attributes: sentenceAttributes(color: .black)
         )
@@ -256,7 +257,7 @@ internal enum PeekFactGridRenderer {
             let lines = sentenceSize(text, width: rect.width)
             let drawRect = CGRect(x: rect.minX, y: rect.minY + (rect.height - lines.height) / 2, width: rect.width, height: lines.height)
             DrawnTextRecorder.note(DrawnText(text: text, availableSize: drawRect.size, neededSize: lines, isWrapped: true))
-            (KeelTypography.withoutHidden(text) as NSString).draw(with: drawRect, options: [.usesLineFragmentOrigin], attributes: sentenceAttributes(color: color))
+            (Localizer.nonBreakingClock(KeelTypography.withoutHidden(text)) as NSString).draw(with: drawRect, options: [.usesLineFragmentOrigin], attributes: sentenceAttributes(color: color))
 
         case .text(let value, let tone, let colorRole, let note, let mark):
             let valColor = PeekThemePalette.foreground(for: tone, colorRole: colorRole, theme: theme)
