@@ -2610,3 +2610,17 @@ Finishes what `A196` left open: every remaining surface beside the chart now ask
 All 30 styles have square corners and fill the picture, in the preview, in the list of styles and in the file. Copy and Save give the same opaque picture of 960 x 1360 pixels.
 
 - **Still open, from the prototype:** at a result of zero some styles keep words of a gain (5, 6, 14); five digits touch a line (8); a long name of a company touches the umbrella on a short sale with a loss (2); the row of the amount stands low (27).
+
+### A202 No Missing Piece in Any Candle Chart (`logic`, after `A198`)
+
+The owner's chart of SPX went from 4 PM straight to 9:30 AM: Keel asked every index for regular hours only.
+
+- **One rule for all charts:** an index is asked like a stock, and what comes is drawn. Only a whole answer over a normal trading day without a candle outside regular hours switches Extended Hours off for it, for that trade date; the choice for stocks stays.
+- **Questions:** the end of a question about the past is written in UTC, more than 365 days go out as years, and a refusal that cannot change (321, 10314) is not asked again by scrolling. The chart says that no older candles came.
+- **Kept candles of an index** are judged day by day; a day without its night is asked for again, and nothing on the disk is deleted.
+- **The replay row** always spans the whole trade date, whichever symbol the chart shows.
+- **Open:** the real Gateway (`docs/dev/reports/A202.md`, the list of what to try).
+
+### A204 Both Wicks of the Newest Candle (`ui`, after `A202`)
+
+The newest candle is drawn by itself (`A138`) and lost its upper wick. Now both are drawn.
