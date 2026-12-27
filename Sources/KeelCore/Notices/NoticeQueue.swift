@@ -16,7 +16,7 @@ public struct Notice: Sendable, Hashable, Identifiable {
     }
 
     /// What a click on its words opens.
-    public enum Goal: Sendable, Hashable { case nothing, orders, filled, connection, history, alerts, entry(String) }
+    public enum Goal: Sendable, Hashable { case nothing, orders, filled, connection, history, alerts, about(entryId: String?), entry(String) }
 
     public let id: String
     public let tone: Tone

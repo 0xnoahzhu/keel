@@ -361,6 +361,7 @@ public struct PhraseBook: Sendable, Hashable {
         case .privacyAndSecurity: return localizer.string("settings.pane.privacy")
         case .connection: return localizer.string("settings.pane.connection")
         case .dataBudget: return localizer.string("settings.pane.budget")
+        case .about: return localizer.string("settings.pane.about")
         }
     }
 

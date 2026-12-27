@@ -476,25 +476,22 @@ struct CloseSearchAndBarsA147Tests {
 
         let settingsCtrl = SettingsWindowController(store: store, theme: .default)
         let shortcutsCtrl = ShortcutsWindowController(store: store, theme: .default)
-        let aboutCtrl = AboutWindowController(store: store, theme: .default)
 
         let host = AuxiliaryWindowHost(
             store: store,
             mainWindow: nil,
             contents: [
                 .init(id: "settings", card: settingsCtrl.card, title: { "Settings" }),
-                .init(id: "settings.shortcuts", card: shortcutsCtrl.card, title: { "Keyboard Shortcuts" }),
-                .init(id: "settings.about", card: aboutCtrl.card, title: { "About Keel" })
+                .init(id: "settings.shortcuts", card: shortcutsCtrl.card, title: { "Keyboard Shortcuts" })
             ]
         )
         defer { host.stop() }
 
         store.openSettings(pane: .general)
         store.openAuxiliaryWindow("settings.shortcuts")
-        store.openAuxiliaryWindow("settings.about")
         host.sync(appearance: NSAppearance(named: .darkAqua))
 
-        for (id, card) in [("settings", settingsCtrl.card), ("settings.shortcuts", shortcutsCtrl.card), ("settings.about", aboutCtrl.card)] {
+        for (id, card) in [("settings", settingsCtrl.card), ("settings.shortcuts", shortcutsCtrl.card)] {
             #expect(card.isInOwnWindow, "\(id) card must be marked isInOwnWindow so it draws no custom close button")
             let win = try #require(host.windows[id], "\(id) auxiliary NSWindow should exist")
             #expect(win.styleMask.contains(.closable))

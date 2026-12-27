@@ -364,6 +364,17 @@ public struct LiveDockIcon: DockIconOutput {
     }
 }
 
+/// Opens verified `https` URLs in the user's default browser (interactive app only; silent spy in tests/snapshots per Rule 15).
+public struct LiveURLOpener: URLOpener, Sendable {
+    public init() {}
+
+    @MainActor @discardableResult
+    public func open(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https" else { return false }
+        return NSWorkspace.shared.open(url)
+    }
+}
+
 extension SystemEffects {
     /// Real macOS side effects (`LiveSoundOutput`, `UNUserNotificationCenter`, `NSPasteboard.general` and `LocalAuthenticationBiometricAuth`) for
     /// the opened interactive app (`PLAN.md` A16). What the lock keeps goes into files in `lockFolder`, never into the Keychain (Rule 21).
@@ -373,6 +384,7 @@ extension SystemEffects {
     public static func live(
         lockFolder: URL,
         log: KeelLog = .silent,
+        urlOpener: any URLOpener = LiveURLOpener(),
         onAnswer: (@MainActor @Sendable (NoticeAnswer) -> Void)? = nil
     ) -> SystemEffects {
         SystemEffects(
@@ -381,7 +393,8 @@ extension SystemEffects {
             pasteboard: LivePasteboardOutput(),
             secretStore: FileSecretStore(folder: lockFolder),
             biometricAuth: LocalAuthenticationBiometricAuth(),
-            dockIcon: LiveDockIcon()
+            dockIcon: LiveDockIcon(),
+            urlOpener: urlOpener
         )
     }
 }

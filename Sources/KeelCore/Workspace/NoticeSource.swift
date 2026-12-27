@@ -26,7 +26,7 @@ extension EngineText {
     static let rejectTitleKeys = ["rejectedFor", "rejected", "exerciseRefused", "lapseRefused"].map { "notifications.text.\($0)" }
     static let systemTitleKeys = [
         "lostFor", "lost", "lostTimes", "serversLostFor", "serversLost", "serversLostTimes", "restarted", "noLine", "files", "belowZero", "bulletin"
-    ].map { "notifications.text.\($0)" }
+    ].map { "notifications.text.\($0)" } + ["about.notice.title"]
     static let systemBodyKeys = [
         "frozenSince", "backSince", "backAgain", "reconnectedAfter", "noLineBody", "belowZeroBody", "closedInOutage"
     ].map { "notifications.text.\($0)" }

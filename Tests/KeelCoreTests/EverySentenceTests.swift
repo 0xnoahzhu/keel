@@ -375,6 +375,10 @@ struct EverySentenceTests {
         """
         IB Gateway nightly restart
         """,
+        // The form of a date in an answer of the internet, for the formatter that reads it (A192).
+        """
+        EEE, dd MMM yyyy HH:mm:ss zzz
+        """,
         // Half a sentence: the whole one, with what follows, has a key of its own.
         """
         Need additional market data permissions

@@ -11,10 +11,37 @@ chk "no third-party package" '\.package\(' Package.swift
 chk "no Gateway port in tests" '(^|[^0-9])(4001|4002|7496|7497)([^0-9]|$)' Tests
 chk "no real network in tests, but for the helper that listens on this Mac" 'import +Network|NWConnection|NWListener|CFStream|getaddrinfo|URLSession' --exclude=SocketListener.swift Tests
 chk "no private strings" '/[U]sers/|@[g]mail|AI[z]a' Sources Tests Package.swift
-chk "networking code only in SocketTransport.swift (rule 13)" 'import +Network|NWConnection|NWListener|URLSession|CFStream|getaddrinfo|[^a-zA-Z.]socket\(' --exclude=SocketTransport.swift Sources
-# H01: the lock on what leaves. One place opens it, nobody writes past it, and no live account gets in.
-n=$(ls Sources/**/SocketTransport.swift Tests/**/SocketListener.swift 2>/dev/null | tr '\n' ' ')
-if [ "$n" != "Sources/KeelGateway/SocketTransport.swift Tests/KeelRehearsalKit/SocketListener.swift " ]; then echo "FAIL one socket and one listener (rule 13): $n"; fail=1; else echo "ok   one socket and one listener (rule 13)"; fi
+chk "socket networking code only in SocketTransport.swift (rule 13)" 'import +Network|NWConnection|NWListener|CFStream|getaddrinfo|[^a-zA-Z.]socket\(' --exclude=SocketTransport.swift Sources
+chk "URLSession only in ReleaseTransport.swift (rule 13)" 'URLSession' --exclude=ReleaseTransport.swift Sources
+# H01 & A192: the lock on what leaves. One socket, one release transport, and one listener.
+n=$(ls Sources/**/SocketTransport.swift Sources/**/ReleaseTransport.swift Tests/**/SocketListener.swift 2>/dev/null | tr '\n' ' ')
+if [ "$n" != "Sources/KeelGateway/ReleaseTransport.swift Sources/KeelGateway/SocketTransport.swift Tests/KeelRehearsalKit/SocketListener.swift " ]; then echo "FAIL one socket, one release transport, and one listener (rule 13): $n"; fail=1; else echo "ok   one socket, one release transport, and one listener (rule 13)"; fi
+n=$(python3 - <<'PY'
+import re
+path = "Sources/KeelGateway/ReleaseTransport.swift"
+text = open(path, encoding="utf8").read()
+allowed = {"api.github.com", "github.com", "githubusercontent.com", ".githubusercontent.com"}
+bad = []
+# Check URLs and bare host/IP literals anywhere in the file (comments and code alike).
+for i, line in enumerate(text.splitlines(), 1):
+    for m in re.finditer(r'(?i)\bhttps?://([^\s/"\'\)\]\}>,]+)', line):
+        scheme = m.group(0).split("://", 1)[0].lower()
+        host = m.group(1).split(":", 1)[0].lower()
+        if scheme != "https" or (host not in allowed and not host.endswith(".githubusercontent.com")):
+            bad.append(f"{path}:{i}: disallowed URL {m.group(0)}")
+    for m in re.finditer(r'(?i)(?<![0-9.])\d{1,3}(?:\.\d{1,3}){3}(?![0-9.])|\blocalhost\b|::1', line):
+        bad.append(f"{path}:{i}: disallowed host literal {m.group(0)}")
+    for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', line):
+        s = m.group(1)
+        for hm in re.finditer(r'(?i)(?:^|[\s/@])(\.?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)', s):
+            cand = hm.group(1).lower()
+            if cand not in allowed and not cand.endswith(".githubusercontent.com"):
+                bad.append(f"{path}:{i}: disallowed host in string {cand}")
+for item in bad[:10]:
+    print(item)
+PY
+)
+if [ -n "$n" ]; then echo "FAIL ReleaseTransport.swift names only allowed GitHub hosts (rule 13)"; print -r -- "$n"; fail=1; else echo "ok   ReleaseTransport.swift names only allowed GitHub hosts (rule 13)"; fi
 chk "nothing is written to a transport past the lock (rule 1)" '[tT]ransport[a-zA-Z]*[?!]?\.send|\.sendFrame|\.sendMessage|\.sendEvent|@testable +import' --exclude=IBFrameCodec.swift --exclude=IBMessageCodec.swift Sources/KeelWire Sources/KeelIB Sources/KeelGateway
 chk "the app knows no code of IB but GatewayMarket (rule 12)" 'import +(KeelWire|KeelIB|KeelMock)' Sources/KeelCore Sources/KeelUI Sources/KeelApp
 n=$(grep -rnE 'lock[?!]?\.open\(\)' Sources | grep -v '^Sources/KeelIB/IBClient.swift:'; grep -rnE 'admitsLiveAccounts' Sources | grep -vE '^Sources/KeelIB/IBClient.swift:[0-9]+:( *package var admitsLiveAccounts = false$|.*configuration\.admitsLiveAccounts \|\|)')

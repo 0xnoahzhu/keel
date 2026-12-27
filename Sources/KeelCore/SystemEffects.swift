@@ -156,6 +156,12 @@ public protocol PasteboardOutput: Sendable {
     func readText() async -> String?
 }
 
+/// Opens external web links in the user's browser; silent spy in tests and snapshots (`RULES.md` Rule 15, `A192`).
+public protocol URLOpener: Sendable {
+    @MainActor @discardableResult
+    func open(_ url: URL) -> Bool
+}
+
 /// Aggregated host side-effect boundary injected into `KeelStore` (`RULES.md` Rule 15, `PLAN.md` §1.3).
 public struct SystemEffects: Sendable {
     public let sound: any SoundOutput
@@ -164,6 +170,7 @@ public struct SystemEffects: Sendable {
     public let secretStore: any SecretStore
     public let biometricAuth: any BiometricAuth
     public let dockIcon: any DockIconOutput
+    public let urlOpener: any URLOpener
 
     public init(
         sound: any SoundOutput,
@@ -171,7 +178,8 @@ public struct SystemEffects: Sendable {
         pasteboard: any PasteboardOutput = InMemoryPasteboardOutput(),
         secretStore: any SecretStore = InMemorySecretStore(),
         biometricAuth: any BiometricAuth = MockBiometricAuth(),
-        dockIcon: any DockIconOutput = InMemoryDockIcon()
+        dockIcon: any DockIconOutput = InMemoryDockIcon(),
+        urlOpener: any URLOpener = SilentURLOpener()
     ) {
         self.sound = sound
         self.notifier = notifier
@@ -179,6 +187,7 @@ public struct SystemEffects: Sendable {
         self.secretStore = secretStore
         self.biometricAuth = biometricAuth
         self.dockIcon = dockIcon
+        self.urlOpener = urlOpener
     }
 
     /// Completely silent, zero-OS-side-effect bundle for unit tests and `--snapshot` mode (`RULES.md` Rule 15).
@@ -188,7 +197,8 @@ public struct SystemEffects: Sendable {
         pasteboard: InMemoryPasteboardOutput = InMemoryPasteboardOutput(),
         secretStore: any SecretStore = InMemorySecretStore(),
         biometricAuth: MockBiometricAuth = MockBiometricAuth(),
-        dockIcon: InMemoryDockIcon = InMemoryDockIcon()
+        dockIcon: InMemoryDockIcon = InMemoryDockIcon(),
+        urlOpener: SilentURLOpener = SilentURLOpener()
     ) -> SystemEffects {
         SystemEffects(
             sound: sound,
@@ -196,7 +206,8 @@ public struct SystemEffects: Sendable {
             pasteboard: pasteboard,
             secretStore: secretStore,
             biometricAuth: biometricAuth,
-            dockIcon: dockIcon
+            dockIcon: dockIcon,
+            urlOpener: urlOpener
         )
     }
 }
@@ -361,5 +372,26 @@ public final class InMemoryPasteboardOutput: PasteboardOutput, Sendable {
 
     public func readText() async -> String? {
         storage.withLock { $0 }
+    }
+}
+
+/// Silent `URLOpener` spy recording requested external URLs in memory without ever opening a browser (`RULES.md` Rule 15).
+public final class SilentURLOpener: URLOpener, Sendable {
+    private let opened = Mutex<[URL]>([])
+
+    public init() {}
+
+    public var openedURLs: [URL] {
+        opened.withLock { $0 }
+    }
+
+    @MainActor @discardableResult
+    public func open(_ url: URL) -> Bool {
+        opened.withLock { $0.append(url) }
+        return true
+    }
+
+    public func reset() {
+        opened.withLock { $0.removeAll() }
     }
 }

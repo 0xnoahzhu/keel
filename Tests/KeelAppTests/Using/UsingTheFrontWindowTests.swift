@@ -178,8 +178,8 @@ struct UsingTheFrontWindowTests {
     // MARK: - A command brings what it opens to the front
 
     @Test(
-        "N4: with Settings, Keyboard Shortcuts or About in front, what a command opens in the main window brings it forward",
-        arguments: ["settings", "settings.shortcuts", "settings.about"]
+        "N4: with Settings or Keyboard Shortcuts in front, what a command opens in the main window brings it forward",
+        arguments: ["settings", "settings.shortcuts"]
     )
     func bringsTheMainWindowForward(from id: String) async throws {
         for act in BringingCommand.all {
@@ -211,7 +211,7 @@ struct UsingTheFrontWindowTests {
 
     // MARK: - The buttons of a window that is only ever closed
 
-    @Test("Settings, Keyboard Shortcuts and About show only the button that closes them", arguments: ["settings", "settings.shortcuts", "settings.about"])
+    @Test("Settings and Keyboard Shortcuts show only the button that closes them", arguments: ["settings", "settings.shortcuts"])
     func onlyTheCloseButton(of id: String) async throws {
         try await AppUser.opensKeel { user in
             user.store.openAuxiliaryWindow(id)

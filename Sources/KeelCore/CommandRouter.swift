@@ -25,6 +25,7 @@ public enum LiquidGlassLevel: String, Sendable, Hashable, Codable, CaseIterable 
 public enum CommandId: String, Sendable, Hashable, Codable, CaseIterable {
     // Keel
     case about
+    case checkForUpdates
     case settings
     case lock
     case hide
@@ -794,6 +795,7 @@ public enum CommandRouter: Sendable {
             title: L.string("menu.keel"),
             entries: mapEntries([
                 .item(MenuCommandItem(id: .about, title: L.string("menu.item.about"))),
+                .item(MenuCommandItem(id: .checkForUpdates, title: L.string("menu.item.checkForUpdates"))),
                 .separator,
                 .item(MenuCommandItem(
                     id: .settings,

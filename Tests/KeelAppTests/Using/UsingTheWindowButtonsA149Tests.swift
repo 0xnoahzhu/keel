@@ -43,8 +43,6 @@ struct UsingTheWindowButtonsA149Tests {
             let main = user.window
             user.store.openAuxiliaryWindow("settings")
             let settings = try #require(await user.opensWindow("settings"))
-            user.store.openAuxiliaryWindow("settings.about")
-            let about = try #require(await user.opensWindow("settings.about"))
             user.store.openAuxiliaryWindow("settings.shortcuts")
             let shortcuts = try #require(await user.opensWindow("settings.shortcuts"))
 
@@ -62,7 +60,6 @@ struct UsingTheWindowButtonsA149Tests {
             let all: [(name: String, window: NSWindow, showsThree: Bool)] = [
                 ("main", main, true),
                 ("settings", settings, false),
-                ("about", about, false),
                 ("shortcuts", shortcuts, false),
                 ("chart-1", chart1, true),
                 ("chart-2", chart2, true)
@@ -360,12 +357,7 @@ struct UsingTheWindowButtonsA149Tests {
             }
             #expect(scrolledCardHits > 0, "Scrolling Settings should bring interactive controls into y = 42..52")
 
-            // 4. About window
-            user.store.openAuxiliaryWindow("settings.about")
-            let aboutWin = try #require(await user.opensWindow("settings.about"))
-            try checkGrid(name: "about", window: aboutWin, interactiveViews: [])
-
-            // 5. Keyboard Shortcuts window (empty search and with typed query showing clear button)
+            // 4. Keyboard Shortcuts window (empty search and with typed query showing clear button)
             user.store.openAuxiliaryWindow("settings.shortcuts")
             let shortcutsWin = try #require(await user.opensWindow("settings.shortcuts"))
             let shortcutsField = user.controller.shortcutsWindowController.searchField
@@ -446,10 +438,9 @@ struct UsingTheWindowButtonsA149Tests {
             #expect(user.window.frame == placed)
             #expect(user.window.contentView?.frame.size == placed.size)
 
-            // Settings, About, Shortcuts: setContentSize must NOT add toolbar height
+            // Settings, Shortcuts: setContentSize must NOT add toolbar height
             let expectedAux: [(String, CGSize)] = [
                 ("settings", SettingsWindowController.preferredWindowSize),
-                ("settings.about", AboutWindowController.preferredWindowSize),
                 ("settings.shortcuts", ShortcutsWindowController.preferredWindowSize)
             ]
             for (id, expectedSize) in expectedAux {
@@ -486,8 +477,6 @@ struct UsingTheWindowButtonsA149Tests {
 
             user.store.openAuxiliaryWindow("settings")
             let settings = try #require(await user.opensWindow("settings"))
-            user.store.openAuxiliaryWindow("settings.about")
-            let about = try #require(await user.opensWindow("settings.about"))
             user.store.openAuxiliaryWindow("settings.shortcuts")
             let shortcuts = try #require(await user.opensWindow("settings.shortcuts"))
             let pane = ChartPopoutContentView(localizer: user.store.localizer, theme: user.controller.theme)
@@ -503,7 +492,7 @@ struct UsingTheWindowButtonsA149Tests {
                 #selector(NSWindow.toggleTabOverview(_:))
             ]
 
-            for (name, win) in [("main", user.window), ("settings", settings), ("about", about), ("shortcuts", shortcuts), ("chart", chart)] {
+            for (name, win) in [("main", user.window), ("settings", settings), ("shortcuts", shortcuts), ("chart", chart)] {
                 win.layoutIfNeeded()
                 for sel in blockedSelectors {
                     let item = NSMenuItem(title: "Test", action: sel, keyEquivalent: "")
@@ -554,8 +543,6 @@ struct UsingTheWindowButtonsA149Tests {
         try await AppUser.opensKeel { user in
             user.store.openAuxiliaryWindow("settings")
             let settings = try #require(await user.opensWindow("settings"))
-            user.store.openAuxiliaryWindow("settings.about")
-            let about = try #require(await user.opensWindow("settings.about"))
             user.store.openAuxiliaryWindow("settings.shortcuts")
             let shortcuts = try #require(await user.opensWindow("settings.shortcuts"))
             let pane = ChartPopoutContentView(localizer: user.store.localizer, theme: user.controller.theme)
@@ -563,7 +550,7 @@ struct UsingTheWindowButtonsA149Tests {
             defer { pop.closeFromStore() }
             let chart = try #require(pop.window)
 
-            for (name, win) in [("main", user.window), ("settings", settings), ("about", about), ("shortcuts", shortcuts), ("chart", chart)] {
+            for (name, win) in [("main", user.window), ("settings", settings), ("shortcuts", shortcuts), ("chart", chart)] {
                 win.layoutIfNeeded()
                 let content = try #require(win.contentView)
 
@@ -709,13 +696,6 @@ struct UsingTheWindowButtonsA149Tests {
                     #expect(!thing.frame.intersects(forbidden), "Settings \(pane) element '\(thing.name)' (\(thing.role)) at \(thing.frame) too close to red button")
                 }
             }
-
-            // About
-            user.store.openAuxiliaryWindow("settings.about")
-            let aboutWin = try #require(await user.opensWindow("settings.about"))
-            await user.turns(to: aboutWin)
-            await user.settle()
-            try checkRedButtonZoneIsFlat(aboutWin, label: "About (\(language))")
 
             // Keyboard Shortcuts
             user.store.openAuxiliaryWindow("settings.shortcuts")

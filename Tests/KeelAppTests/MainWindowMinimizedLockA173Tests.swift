@@ -1663,18 +1663,20 @@ struct MainWindowMinimizedLockA173Tests {
             shortcuts2.close()
             await user.settle()
 
-            // 3. About Keel: shown, VoiceOver reachable, drawn; close and open again.
+            // 3. About Keel opens Settings › About: shown, VoiceOver reachable, drawn; close and open again.
             try await user.chooses("Keel", "About Keel")
-            let about1 = try #require(await user.opensWindow("settings.about") as? AuxiliaryWindow)
+            let about1 = try #require(await user.opensWindow("settings") as? AuxiliaryWindow)
             await user.settle()
+            #expect(user.controller.settingsWindowController.viewModel.pane == .about)
             try self.assertWindowShownReachableAndDrawn(about1, expectedVoiceOverSubstring: "Keel", context: "R4-1 About open #1")
             Self.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "R4-1 About #1")
             about1.close()
             await user.settle()
             Self.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "R4-1 About closed")
             try await user.chooses("Keel", "About Keel")
-            let about2 = try #require(await user.opensWindow("settings.about") as? AuxiliaryWindow)
+            let about2 = try #require(await user.opensWindow("settings") as? AuxiliaryWindow)
             await user.settle()
+            #expect(user.controller.settingsWindowController.viewModel.pane == .about)
             try self.assertWindowShownReachableAndDrawn(about2, expectedVoiceOverSubstring: "Keel", context: "R4-1 About open #2")
             Self.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "R4-1 About #2")
             about2.close()
@@ -1735,11 +1737,10 @@ struct MainWindowMinimizedLockA173Tests {
             #expect(server.isMiniaturized(main), "main window stays minimized after unlock")
             Self.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "R4-2 after unlock while minimized")
 
-            // Open Settings, Shortcuts, About, and Chart one after the other while main is minimized; close & reopen each.
+            // Open Settings, Shortcuts, and Chart one after the other while main is minimized; close & reopen each.
             let auxSpecs: [(id: String, expectedVO: String)] = [
                 ("settings", "General"),
-                ("settings.shortcuts", "Keyboard Shortcuts"),
-                ("settings.about", "Keel")
+                ("settings.shortcuts", "Keyboard Shortcuts")
             ]
             for spec in auxSpecs {
                 user.store.openAuxiliaryWindow(spec.id)
@@ -1848,7 +1849,6 @@ struct MainWindowMinimizedLockA173Tests {
 
             user.store.openAuxiliaryWindow("settings")
             user.store.openAuxiliaryWindow("settings.shortcuts")
-            user.store.openAuxiliaryWindow("settings.about")
             #expect(await user.store.popOutChartsSet(id: "semis"))
             await user.settle()
             await user.store.market.settled()
@@ -1856,13 +1856,11 @@ struct MainWindowMinimizedLockA173Tests {
 
             let settings = try #require(await user.opensWindow("settings") as? AuxiliaryWindow)
             let shortcuts = try #require(await user.opensWindow("settings.shortcuts") as? AuxiliaryWindow)
-            let about = try #require(await user.opensWindow("settings.about") as? AuxiliaryWindow)
             let chart = try #require(user.controller.chartsPageViewController.popOutWindows["semis"]?.window)
 
             let targets: [(window: NSWindow, vo: String, name: String)] = [
                 (settings, "General", "Settings"),
                 (shortcuts, "Keyboard Shortcuts", "Shortcuts"),
-                (about, "Keel", "About"),
                 (chart, "Back to Main Window", "Chart")
             ]
 

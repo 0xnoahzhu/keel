@@ -3471,6 +3471,10 @@ extension KeelStore {
             openSettings(pane: .dataBudget)
             return true
 
+        case NotificationDestination.about.rawValue:
+            openSettings(pane: .about)
+            return true
+
         case "chain":
             if let sym = n.symbol {
                 await openOptionChain(of: sym, at: optionContract(named: n))

@@ -78,38 +78,3 @@ public final class ShortcutsViewModel {
         return columns
     }
 }
-
-// MARK: - About Keel
-
-/// The About window: what Keel is, and which account it talks to.
-@MainActor
-public final class AboutViewModel {
-    public static let width: Double = 320
-    public static let height: Double = 300
-
-    public let store: KeelStore
-    /// The app's version from its bundle.
-    private let version: String
-
-    public init(store: KeelStore, version: String) {
-        self.store = store
-        self.version = version
-    }
-
-    private var localizer: Localizer { store.localizer }
-
-    public var name: String { localizer.string("app.name") }
-    public var iconLabel: String { localizer.string("about.icon") }
-    public var versionText: String { localizer.slotted("about.version", ["v": version]) }
-
-    public var text: String {
-        let gateway = store.gatewayInfo?.gatewayVersionLabel ?? localizer.string("phrase.ibGateway")
-        return localizer.slotted("about.text", ["gateway": gateway])
-    }
-
-    /// `DU•••0000 PAPER`, `DEMO`, or `nil` before the first connection.
-    public var accountText: String? {
-        guard let account = store.shownAccount else { return nil }
-        return store.isDemo ? store.modeText(of: account) : "\(account.masked) \(store.modeText(of: account))"
-    }
-}

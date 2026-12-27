@@ -390,6 +390,11 @@ public actor DiskStore {
         cachesDirectory.appendingPathComponent("lock-bars.json", isDirectory: false)
     }
 
+    /// Cached result of the last software update check (`caches/release-check.json`, wiped on Reset Keel; `A192`).
+    public nonisolated var releaseCheckCacheFileURL: URL {
+        cachesDirectory.appendingPathComponent("release-check.json", isDirectory: false)
+    }
+
     // MARK: - Reset Keel Wipe (`LOCK-SPEC.md` §5)
 
     /// Wipes `config/`, `caches/`, and `logs/` while keeping `data/` (`watchlists.json`, `alerts.json`,

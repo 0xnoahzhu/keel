@@ -207,6 +207,8 @@ public enum SettingsSectionContent: Sendable, Hashable {
     case notificationMatrix(columns: [String], rows: [NotificationMatrixRow])
     /// Drawn from `SettingsViewModel.lockStocks`.
     case lockScreenStocks
+    /// The `About` pane with version, update status, release highlights, GitHub link, and copyright (`A192`).
+    case about(AboutPagePresentation)
 }
 
 public struct SettingsSection: Sendable, Hashable, Identifiable {
@@ -483,6 +485,7 @@ public final class SettingsViewModel {
         case .privacyAndSecurity: privacySections
         case .connection: connectionSections
         case .dataBudget: budgetSections
+        case .about: aboutSections
         }
     }
 
@@ -1392,6 +1395,34 @@ public final class SettingsViewModel {
                 meter("history", words: store.isDemo ? nil : "history.small", used: budget.historyRequestsLast10Min, limit: budget.historyRequestsPer10MinLimit)
             ]),
             section("onThisMac", [candlesRow, logRow])
+        ]
+    }
+
+    // MARK: About
+
+    public var aboutPresentation: AboutPagePresentation {
+        store.releaseUpdate.presentation(
+            localizer: localizer,
+            unsentOrderDraftCount: store.unsentOrderDraftCount
+        )
+    }
+
+    public func pressAboutPrimaryAction() {
+        store.releaseUpdate.pressPrimaryAction()
+        onChange?()
+    }
+
+    public func openAllVersionsOnGitHub() {
+        store.releaseUpdate.openAllVersions()
+    }
+
+    private var aboutSections: [SettingsSection] {
+        [
+            SettingsSection(
+                id: "about",
+                title: "",
+                content: .about(aboutPresentation)
+            )
         ]
     }
 }

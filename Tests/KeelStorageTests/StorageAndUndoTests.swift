@@ -277,7 +277,7 @@ struct StorageAndUndoTests {
         let watchlistStore = WatchlistStore(diskStore: diskStore, undoStack: undoStack)
 
         // All 6 panes + legacy aliases resolve cleanly.
-        #expect(SettingsPane.allCases.count == 6)
+        #expect(SettingsPane.allCases.count == 7)
         #expect(SettingsPane(resolving: "data") == .dataBudget)
         #expect(SettingsPane(resolving: "advanced") == .connection)
 

@@ -1235,19 +1235,17 @@ struct LockWindowOrderA167Tests {
             #expect(await user.store.popOutChartsSet(id: "semis"))
             user.store.openAuxiliaryWindow("settings")
             user.store.openAuxiliaryWindow("settings.shortcuts")
-            user.store.openAuxiliaryWindow("settings.about")
             await user.settle()
             let semisCtrl = try #require(user.controller.chartsPageViewController.popOutWindows["semis"])
             let semis = try #require(semisCtrl.window)
             let settings = try #require(await user.opensWindow("settings"))
             let shortcuts = try #require(await user.opensWindow("settings.shortcuts"))
-            let about = try #require(await user.opensWindow("settings.about"))
             let auxHost = try #require(user.controller.auxiliaryWindows)
 
             server.showAtFront(main, makeKey: true)
             server.miniaturize(semis)
             semisCtrl.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification, object: semis))
-            for aux in [settings, shortcuts, about] {
+            for aux in [settings, shortcuts] {
                 server.miniaturize(aux)
                 auxHost.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification, object: aux))
             }
@@ -1256,7 +1254,7 @@ struct LockWindowOrderA167Tests {
             #expect(await user.store.lockWorkspace())
             await user.settle()
             // Content is hidden already before any deminiaturize motion begins.
-            for win in [semis, settings, shortcuts, about] {
+            for win in [semis, settings, shortcuts] {
                 #expect(win.contentView?.isHidden == true)
                 #expect(win.miniwindowImage === NSApplication.shared.applicationIconImage)
                 #expect(win.miniwindowTitle == "Keel")
@@ -1271,7 +1269,7 @@ struct LockWindowOrderA167Tests {
             #expect(semis.contentView?.isHidden == true)
             #expect(!server.isVisible(semis), "deminiaturized chart window must be taken away while locked")
 
-            for aux in [settings, shortcuts, about] {
+            for aux in [settings, shortcuts] {
                 aux.deminiaturize(nil)
                 server.showAtFront(aux, makeKey: false)
                 #expect(aux.contentView?.isHidden == true, "\(aux.title) content must stay hidden during deminiaturize")
@@ -1285,13 +1283,13 @@ struct LockWindowOrderA167Tests {
             _ = await user.store.enterLockPINText("123456")
             await user.settle()
             MainWindowMinimizedLockA173Tests.assertNoWindowContentHiddenWhenUnlocked(user.controller, context: "A167 dockOpenedUnlock")
-            for win in [semis, settings, shortcuts, about] {
+            for win in [semis, settings, shortcuts] {
                 #expect(server.isVisible(win))
                 #expect(win.contentView?.isHidden == false)
                 #expect(win.miniwindowImage == nil)
                 #expect(win.miniwindowTitle == win.title)
             }
-            #expect(server.order(of: [main, semis, settings, shortcuts, about]).first === main,
+            #expect(server.order(of: [main, semis, settings, shortcuts]).first === main,
                     "windows opened from Dock while locked must return behind main on unlock")
             #expect(AppUserStage.screenIsEmpty)
         }

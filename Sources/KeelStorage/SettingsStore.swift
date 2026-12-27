@@ -1,7 +1,7 @@
 import Foundation
 import KeelDomain
 
-/// The six panes of the `Settings` auxiliary window (`⌘,`, `settings.js` `PANES`).
+/// The seven panes of the `Settings` auxiliary window (`⌘,`, `settings.js` `PANES`, `A192`).
 public enum SettingsPane: String, Sendable, Hashable, Codable, CaseIterable {
     case general = "general"
     case trading = "trading"
@@ -9,6 +9,7 @@ public enum SettingsPane: String, Sendable, Hashable, Codable, CaseIterable {
     case privacyAndSecurity = "privacy"
     case connection = "connection"
     case dataBudget = "budget"
+    case about = "about"
 
     /// Resolves canonical pane names as well as legacy `KG.SETTINGS` aliases (`"data"` -> `.dataBudget`, `"advanced"` -> `.connection`).
     public init?(resolving raw: String) {
@@ -19,6 +20,7 @@ public enum SettingsPane: String, Sendable, Hashable, Codable, CaseIterable {
         case "privacy", "privacyandsecurity": self = .privacyAndSecurity
         case "connection", "advanced": self = .connection
         case "budget", "data", "databudget": self = .dataBudget
+        case "about": self = .about
         default: return nil
         }
     }
@@ -31,6 +33,7 @@ public enum SettingsPane: String, Sendable, Hashable, Codable, CaseIterable {
         case .privacyAndSecurity: return "Privacy and Security"
         case .connection: return "Connection"
         case .dataBudget: return "Data Budget"
+        case .about: return "About"
         }
     }
 }

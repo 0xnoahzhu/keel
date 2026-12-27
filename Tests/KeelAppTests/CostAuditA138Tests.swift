@@ -290,14 +290,14 @@ struct CostAuditA138Tests {
             }
         }
         let gate = LoadGate()
-        AboutWindowController.resetIconCacheForTests { _ in
+        SettingsAboutView.resetIconCacheForTests { _ in
             await gate.wait()
             return nil // Return nil so we also verify the vector stand-in draws ONLY after loading completes.
         }
-        defer { AboutWindowController.resetIconCacheForTests(loader: nil) }
+        defer { SettingsAboutView.resetIconCacheForTests(loader: nil) }
 
-        func iconCenterDiffFromBackground(_ card: NSView) -> CGFloat {
-            let size = card.bounds.size
+        func iconCenterDiffFromBackground(_ view: NSView) -> CGFloat {
+            let size = view.bounds.size
             let rep = NSBitmapImageRep(
                 bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -305,21 +305,19 @@ struct CostAuditA138Tests {
             )!
             rep.size = size
             let ctx = NSGraphicsContext(bitmapImageRep: rep)!
-            (card.appearance ?? NSAppearance(named: .darkAqua)!).performAsCurrentDrawingAppearance {
+            (view.appearance ?? NSAppearance(named: .darkAqua)!).performAsCurrentDrawingAppearance {
                 NSGraphicsContext.saveGraphicsState()
                 NSGraphicsContext.current = ctx
                 let cg = ctx.cgContext
                 cg.translateBy(x: 0, y: size.height)
                 cg.scaleBy(x: 1, y: -1)
-                card.draw(card.bounds)
+                view.draw(view.bounds)
                 NSGraphicsContext.restoreGraphicsState()
             }
-            let bg = rep.colorAt(x: 10, y: 10)!
-            let iconMinX = Int((size.width - 64) * 0.5)
-            let iconMaxX = iconMinX + 64
+            let bg = rep.colorAt(x: 4, y: 4)!
             var maxDiff: CGFloat = 0
-            for y in stride(from: 54, to: 116, by: 3) {
-                for x in stride(from: iconMinX + 2, to: iconMaxX - 2, by: 3) {
+            for y in stride(from: 18, to: 68, by: 3) {
+                for x in stride(from: 16, to: 66, by: 3) {
                     guard let c = rep.colorAt(x: x, y: y) else { continue }
                     let d = max(abs(bg.redComponent - c.redComponent), max(abs(bg.greenComponent - c.greenComponent), abs(bg.blueComponent - c.blueComponent)))
                     if d > maxDiff { maxDiff = d }
@@ -328,30 +326,29 @@ struct CostAuditA138Tests {
             return maxDiff
         }
 
-        let about1 = AboutWindowController(store: store, theme: .default)
-        let card1 = about1.embeddedCardView
+        let presentation = store.releaseUpdate.presentation(localizer: store.localizer)
+        let card1 = SettingsAboutView(model: presentation, theme: .default, onPrimaryAction: {}, onOpenAllVersions: {})
         card1.appearance = NSAppearance(named: .darkAqua)
-        card1.frame = CGRect(origin: .zero, size: AboutWindowController.preferredWindowSize)
+        card1.frame = CGRect(x: 0, y: 0, width: 480, height: card1.preferredHeight(forWidth: 480))
 
         // 1. While icon load is in flight: icon box must stay blank (no stand-in flash).
-        #expect(iconCenterDiffFromBackground(card1) < 0.02, "About Keel must not flash the drawn stand-in icon while the real icon is loading")
+        #expect(iconCenterDiffFromBackground(card1) < 0.02, "About must not flash the drawn stand-in icon while the real icon is loading")
 
         // 2. A second About view opened while the load is still in flight must be notified when loading finishes.
-        let about2 = AboutWindowController(store: store, theme: .default)
-        let card2 = about2.embeddedCardView
+        let card2 = SettingsAboutView(model: presentation, theme: .default, onPrimaryAction: {}, onOpenAllVersions: {})
         card2.appearance = NSAppearance(named: .darkAqua)
-        card2.frame = CGRect(origin: .zero, size: AboutWindowController.preferredWindowSize)
+        card2.frame = CGRect(x: 0, y: 0, width: 480, height: card2.preferredHeight(forWidth: 480))
         let hostWin = NSWindow(contentRect: card2.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         hostWin.contentView?.addSubview(card2)
         hostWin.contentView?.displayIfNeeded()
         _ = iconCenterDiffFromBackground(card2)
-        let drawsBeforeRelease = about2.drawCountForTests
+        let drawsBeforeRelease = card2.drawCount
         card2.needsDisplay = false
 
         await gate.release()
-        await AboutWindowController.waitForIconLoadForTests()
-        #expect(about2.iconLoadInvalidationCountForTests == 1, "Reopened About Keel view must be notified when background icon load completes")
-        #expect(card2.needsDisplay || about2.drawCountForTests > drawsBeforeRelease, "Reopened About Keel view must be marked dirty or redrawn after icon load completes")
+        await SettingsAboutView.waitForIconLoadForTests()
+        #expect(card2.iconLoadInvalidationCount == 1, "Reopened About view must be notified when background icon load completes")
+        #expect(card2.needsDisplay || card2.drawCount > drawsBeforeRelease, "Reopened About view must be marked dirty or redrawn after icon load completes")
 
         // 3. After load completes with nil icons, the vector stand-in draws cleanly.
         #expect(iconCenterDiffFromBackground(card2) > 0.05, "Vector stand-in should draw once icon load finishes with missing images")

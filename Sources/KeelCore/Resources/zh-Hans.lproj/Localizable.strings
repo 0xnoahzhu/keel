@@ -1103,7 +1103,6 @@
 "shortcuts.none" = "没有匹配的快捷键。请换个词。";
 "about.icon" = "Keel App 图标";
 "about.version" = "版本 {v}";
-"about.text" = "Interactive Brokers 的交易客户端：通过这台 Mac 上的 {gateway} 交易美股、ETF 及其期权。";
 /* T18: order window, review, command palette, option chain and strategy builder */
 "ticket.title.buy" = "买入 %@";
 "ticket.title.sell" = "卖出 %@";
@@ -6023,3 +6022,29 @@
 "alerts.status.unreadable" = "无法读取";
 "alertwin.now.tradeDate" = "交易日 %@";
 "alertwin.now.eveningTradeDate" = "%@ · 交易日 %@";
+
+/* A192 */
+"settings.pane.about" = "关于";
+"menu.item.checkForUpdates" = "检查更新…";
+"palette.extra.pane.about" = "版本, 更新, 检查更新, 新版本, github";
+"notifications.go.about" = "在设置中显示";
+"about.notice.title" = "Keel {v} 可用";
+"about.versionLine" = "{version} · {say}";
+"about.check" = "检查更新";
+"about.tryAgain" = "重试";
+"about.update" = "更新";
+"about.checkedAt" = "已于 {t} 检查";
+"about.checkedOn" = "已于 {t} 检查";
+"about.checking" = "正在检查…";
+"about.upToDateAt" = "截至 {t} 已是最新";
+"about.upToDateOn" = "截至 {t} 已是最新";
+"about.available" = "{v} 可用";
+"about.availableSize" = "{v} 可用，{size}";
+"about.offline" = "无法连接到 GitHub";
+"about.downloading" = "正在下载 {p}%";
+"about.reopening" = "正在重新打开…";
+"about.newIn" = "{v} 新增内容";
+"about.allVersions" = "GitHub 上的所有版本";
+"about.copyright" = "© 2026 Keel";
+"about.lostOne" = "正在填写的订单将会丢失";
+"about.lostMany" = "正在填写的 {n} 笔订单将会丢失";

@@ -309,7 +309,7 @@ struct MacCommandsTests {
         }
         #expect(popovers.subtracting(["popover"]) == Set(Self.openings.map(\.id)))
         #expect(sheets == ["orderWindow", "review", "alertwin", "watchlist.lists", "history.import", "mac.export", "mac.import", "problem", "cards"])
-        #expect(windows == ["settings", "settings.shortcuts", "settings.about"])
+        #expect(windows == ["settings", "settings.shortcuts"])
     }
 
     @Test("Each popover and menu opens exactly one view, and closing it takes the view away")

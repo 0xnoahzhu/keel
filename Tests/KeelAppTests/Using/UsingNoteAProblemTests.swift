@@ -114,7 +114,7 @@ struct UsingNoteAProblemTests {
         }
     }
 
-    @Test("The picture is taken before the sheet opens, and nowhere in it stands the number of the account", arguments: ["", "accounts", "settings", "settings.about"])
+    @Test("The picture is taken before the sheet opens, and nowhere in it stands the number of the account", arguments: ["", "accounts", "settings"])
     func picture(window id: String) async throws {
         try await AppUser.opensKeel(likeGateway: true, login: [CanonicalMarket.liveAccountId, "U0000042"]) { user in
             var windows = [try #require(user.controller.window)]
@@ -131,7 +131,7 @@ struct UsingNoteAProblemTests {
             DrawnTextRecorder.start()
             desk.begin()
             let drawn = DrawnTextRecorder.stop()
-            #expect(desk.pictures.count == 1 && (id == "settings.about" || drawn.count > 5))
+            #expect(desk.pictures.count == 1 && drawn.count > 5)
             // Neither whole nor as `DU\u{2022}\u{2022}\u{2022}0000`, and none of the other accounts.
             for number in user.store.knownAccounts {
                 #expect(!drawn.contains { $0.text.contains(number.text) || $0.text.contains(number.masked) }, "\(drawn.map(\.text))")

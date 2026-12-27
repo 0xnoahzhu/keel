@@ -23,7 +23,9 @@ extension KeelStore {
         keepsMarketsApart: Bool = false,
         // The clock of such a store stands still between two steps: a pause before a question would never end (A100).
         symbolPause: TimeInterval = 0,
-        gateway: GatewayRun = GatewayRun()
+        gateway: GatewayRun = GatewayRun(),
+        releaseTransport: (any ReleaseTransportProtocol)? = nil,
+        currentAppVersion: String = AppVersion.initial.displayString
     ) async throws -> (store: KeelStore, rootDirectory: URL) {
         let rootURL = try rootDirectory ?? DiskStore.makeTemporaryRootDirectory(prefix: "keel-core-store")
         let disk = try DiskStore(rootDirectory: rootURL, clock: clock, logWriter: logWriter)
@@ -65,7 +67,9 @@ extension KeelStore {
             firstStart: firstStart,
             useIsolatedSampleDayFolder: keepsMarketsApart && simulationControl != nil,
             refreshInterval: refreshInterval,
-            gateway: gateway
+            gateway: gateway,
+            releaseTransport: releaseTransport,
+            currentAppVersion: currentAppVersion
         )
         store.waitsForFirstAnswers = waitsForFirstAnswers
         store.market.configuration.symbolPauseSeconds = symbolPause

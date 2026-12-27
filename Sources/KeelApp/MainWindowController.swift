@@ -45,7 +45,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
     public let settingsWindowController: SettingsWindowController
     public let lockScreenCoverView: LockScreenCoverView
     public let shortcutsWindowController: ShortcutsWindowController
-    public let aboutWindowController: AboutWindowController
 
     /// Current sidebar width in points, clamped to `244...380 pt` (`ANSWERS.md`).
     public private(set) var sidebarWidth: CGFloat = KeelMetrics.sidebarDefaultWidth
@@ -180,7 +179,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         self.lockScreenCoverView = LockScreenCoverView(store: store, theme: initialTheme)
         lockScreenCoverView.isHidden = !store.isLocked
         self.shortcutsWindowController = ShortcutsWindowController(store: store, theme: initialTheme)
-        self.aboutWindowController = AboutWindowController(store: store, theme: initialTheme)
         self.offscreenWindowControlsView = OffscreenTrafficLightsView(theme: initialTheme)
 
         let root = WorkspaceRootContainerView(
@@ -241,7 +239,6 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
 
         settingsWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
         shortcutsWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
-        aboutWindowController.onUserActivity = { [weak self] in self?.noteWorkspaceUserActivity() }
 
         let initialSidebarW = min(
             KeelMetrics.sidebarMaxWidth,
@@ -365,6 +362,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         tradePageViewController.stop()
         portfolioPageViewController.stop()
         settingsWindowController.viewModel.closeSearch()
+        settingsWindowController.cancelAboutMidnightTimer()
         await lockScreenCoverView.stop()
     }
 
@@ -580,12 +578,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         rootView.addSubview(orderWindowSheetController.view)
         rootView.addSubview(alertWindowSheetController.view)
 
-        // Layer 3: Auxiliary Window Cards (`Settings`, `Keyboard Shortcuts`, `About Keel`)
+        // Layer 3: Auxiliary Window Cards (`Settings`, `Keyboard Shortcuts`)
         rootView.addSubview(auxiliaryScrimView)
         if auxiliaryWindows == nil {
             auxiliaryScrimView.addSubview(settingsWindowController.embeddedCardView)
             auxiliaryScrimView.addSubview(shortcutsWindowController.embeddedCardView)
-            auxiliaryScrimView.addSubview(aboutWindowController.embeddedCardView)
         }
 
         // Layer 4: Popovers (`⌘K` Command Palette, Toolbar Bell)
@@ -653,14 +650,13 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
             settingsWindowController.theme = nextTheme
             lockScreenCoverView.theme = nextTheme
             shortcutsWindowController.theme = nextTheme
-            aboutWindowController.theme = nextTheme
             offscreenWindowControlsView.theme = nextTheme
             rootView.applyKeelTheme(nextTheme)
             // The card of a window that stands in front keeps the colours of the front one. In the opened app it is not in this tree.
             if nextTheme.isWindowInactive, auxiliaryWindows == nil {
                 var front = nextTheme
                 front.isWindowInactive = false
-                for card in [settingsWindowController.embeddedCardView, shortcutsWindowController.embeddedCardView, aboutWindowController.embeddedCardView] {
+                for card in [settingsWindowController.embeddedCardView, shortcutsWindowController.embeddedCardView] {
                     card.applyKeelTheme(front)
                 }
             }
@@ -760,14 +756,12 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         let auxId = locked || auxiliaryWindows != nil ? nil : store.overlays.auxiliaryWindow?.id
         let showSettings = (auxId == "settings")
         let showShortcuts = (auxId == "settings.shortcuts")
-        let showAbout = (auxId == "settings.about")
-        auxiliaryScrimView.isHidden = !(showSettings || showShortcuts || showAbout)
+        auxiliaryScrimView.isHidden = !(showSettings || showShortcuts)
         // Embedded cards are shown/hidden here; separate windows have their content visibility managed solely by `LockWindowCoordinator`.
         let areInWindows = auxiliaryWindows != nil
         if !areInWindows {
             settingsWindowController.embeddedCardView.isHidden = !showSettings
             shortcutsWindowController.embeddedCardView.isHidden = !showShortcuts
-            aboutWindowController.embeddedCardView.isHidden = !showAbout
         }
 
         // Popovers (`CommandPalettePopover`, `BellPopoverController`, Watchlist/Chart popovers). The pages draw their own.
@@ -1007,13 +1001,7 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
                 },
                 onUserActivity: activity
             ),
-            .init(id: "settings.shortcuts", card: shortcutsWindowController.card, title: { shortcuts.title }, onUserActivity: activity),
-            .init(
-                id: "settings.about",
-                card: aboutWindowController.card,
-                title: { phrases().string("menu.item.about") },
-                onUserActivity: activity
-            )
+            .init(id: "settings.shortcuts", card: shortcutsWindowController.card, title: { shortcuts.title }, onUserActivity: activity)
         ])
         auxiliaryWindows?.windowOrder = windowOrder
         auxiliaryWindows?.lockCoordinator = lockWindowCoordinator
@@ -1665,12 +1653,11 @@ public final class MainWindowController: NSWindowController, NSMenuItemValidatio
         makeCardSheet?.frame = bounds
         confirmationAlertView?.frame = bounds
 
-        // Auxiliary Window Cards (`Settings`, `Shortcuts`, `About`)
+        // Auxiliary Window Cards (`Settings`, `Shortcuts`)
         auxiliaryScrimView.frame = bounds
         if auxiliaryWindows == nil {
             centerCard(settingsWindowController.embeddedCardView, size: SettingsWindowController.preferredWindowSize, in: bounds)
             centerCard(shortcutsWindowController.embeddedCardView, size: ShortcutsWindowController.preferredWindowSize, in: bounds)
-            centerCard(aboutWindowController.embeddedCardView, size: AboutWindowController.preferredWindowSize, in: bounds)
         }
 
         // Popovers

@@ -428,7 +428,7 @@ struct WholeWorkspaceTests {
         ("buy", ["0.01"]), ("sell", ["0.01"]), ("option order", ["0.01", "7.5", "7.50"]), ("review", ["0.01"]),
         ("alert", ["1.5", "0.01"]), ("alert on a position", ["1.5"]), ("alert on an option", ["1.5", "7.5", "0.1"]),
         // Keel, the Gateway and the settings.
-        ("about", ["0.1", "10.53"]), ("settings connection", ["127.0", "0.1", "10.53"]), ("settings trading", ["0.6", "184.30"])
+        ("about", ["0.0"]), ("settings about", ["0.0"]), ("settings connection", ["127.0", "0.1", "10.53"]), ("settings trading", ["0.6", "184.30"])
     ]
 
     @Test("with a silent broker no surface waits for ever, and none shows a number that nobody sent")

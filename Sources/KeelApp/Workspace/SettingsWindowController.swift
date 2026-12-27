@@ -40,6 +40,8 @@ public final class SettingsWindowController: NSWindowController {
 
     let cardView: SettingsWindowCardView
     private var observerToken: UUID?
+    private var aboutMidnightTask: Task<Void, Never>?
+    private var scheduledAboutMidnight: (clock: ShownClock, wakeAt: Date)?
 
     public init(store: KeelStore, theme: KeelTheme = .default) {
         self.store = store
@@ -56,6 +58,7 @@ public final class SettingsWindowController: NSWindowController {
         vm.showFolder = { NSWorkspace.shared.open($0) }
         vm.onChange = { [weak self] in
             self?.cardView.reloadFromViewModel()
+            self?.syncAboutMidnightTimer()
         }
         struct SettingsStoreKey: Equatable {
             let aux: AuxiliaryWindowOverlay?
@@ -80,12 +83,21 @@ public final class SettingsWindowController: NSWindowController {
             let firstConnection: FirstConnection?
             // A163
             let highlight: SettingsRowHighlight?
+            // A192
+            let releaseUpdateState: ReleaseUpdateState
+            let releaseCheckDay: TradeDate
+            let unsentOrderDraftCount: Int
         }
         var lastStoreKey: SettingsStoreKey?
-        observerToken = store.addObserver(isVisible: { [weak store, weak card] in
+        observerToken = store.addObserver(isVisible: { [weak self, weak store, weak card] in
             guard let store else { return false }
             let visible = !store.isLocked && store.auxiliaryWindow("settings") != nil
-            if !visible { card?.clearSidebarHover() }
+            if !visible {
+                card?.clearSidebarHover()
+                self?.cancelAboutMidnightTimer()
+            } else {
+                self?.syncAboutMidnightTimer()
+            }
             return visible
         }, restsWithMainWindow: false) { [weak self] in
             guard let self else { return }
@@ -110,7 +122,10 @@ public final class SettingsWindowController: NSWindowController {
                 isChoiceUnsaved: s.isGatewayChoiceUnsaved,
                 isAtFormerAddress: s.isConnectedToFormerAddress,
                 firstConnection: s.firstConnection,
-                highlight: s.settingsHighlightRequest
+                highlight: s.settingsHighlightRequest,
+                releaseUpdateState: s.releaseUpdate.state,
+                releaseCheckDay: s.localizer.clock.wallTime(of: s.clock.now).date,
+                unsentOrderDraftCount: s.unsentOrderDraftCount
             )
             guard key != lastStoreKey else { return }
             lastStoreKey = key
@@ -136,6 +151,10 @@ public final class SettingsWindowController: NSWindowController {
         cardView.changePinSheet
     }
 
+    internal var aboutView: SettingsAboutView? {
+        cardView.aboutView
+    }
+
     /// The popover of the plus button, while it stands in a window of its own.
     var searchPopoverWindow: SettingsPopoverWindow? { cardView.searchPopoverWindow }
 
@@ -145,6 +164,63 @@ public final class SettingsWindowController: NSWindowController {
     public func reloadFromViewModel() {
         store.viewModelBuildCount &+= 1
         cardView.reloadFromViewModel()
+        syncAboutMidnightTimer()
+    }
+
+    /// Cancels any scheduled chosen-zone midnight refresh for `Settings › About` (`A192`).
+    public func cancelAboutMidnightTimer() {
+        aboutMidnightTask?.cancel()
+        aboutMidnightTask = nil
+        scheduledAboutMidnight = nil
+    }
+
+    private var shouldTrackAboutMidnight: Bool {
+        guard !OffscreenRenderer.isRenderingOffscreen,
+              !store.isLocked,
+              store.auxiliaryWindow("settings") != nil,
+              viewModel.pane == .about else {
+            return false
+        }
+        switch store.releaseUpdate.state {
+        case .idle(let lastCheckedAt):
+            return lastCheckedAt != nil
+        case .upToDate:
+            return true
+        case .checking, .available, .offline, .downloading, .reopening:
+            return false
+        }
+    }
+
+    private func syncAboutMidnightTimer() {
+        guard shouldTrackAboutMidnight else {
+            cancelAboutMidnightTimer()
+            return
+        }
+        let shownClock = store.localizer.clock
+        let now = store.clock.now
+        let nextDay = shownClock.wallTime(of: now).date.addingCalendarDays(1)
+        let candidate = shownClock.date(from: LocalWallTime(date: nextDay, minuteOfDay: 0, second: 0))
+        let wakeAt = candidate.timeIntervalSince(now) > 0.001 ? candidate : now.addingTimeInterval(60)
+        if let existing = scheduledAboutMidnight,
+           aboutMidnightTask != nil,
+           existing.clock == shownClock,
+           existing.wakeAt == wakeAt {
+            return
+        }
+        cancelAboutMidnightTimer()
+        scheduledAboutMidnight = (shownClock, wakeAt)
+        let clock = store.clock
+        aboutMidnightTask = Task { @MainActor [weak self] in
+            do {
+                try await clock.sleep(until: wakeAt)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.aboutMidnightTask = nil
+            self.scheduledAboutMidnight = nil
+            self.reloadFromViewModel()
+        }
     }
 
     /// Scrolls the active pane's form to the bottom (used e.g. by `settings-general-strip` to reveal the Market Strip editor).
@@ -213,6 +289,7 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
     private(set) var marketStripReorderView: MarketStripReorderView?
     private(set) var lockScreenStocksView: LockScreenStocksView?
     private(set) var changePinSheet: ChangePinSheet?
+    private(set) var aboutView: SettingsAboutView?
 
     /// In the opened app Settings is a window on the screen; pictures and most tests keep everything inside the card.
     var opensPopoversInWindows: Bool?
@@ -449,6 +526,7 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
         sectionViews.removeAll()
         marketStripReorderView = nil
         lockScreenStocksView = nil
+        aboutView = nil
         sectionFramesById.removeAll()
 
         let sidebarW: CGFloat = 200
@@ -572,6 +650,27 @@ final class SettingsWindowCardView: KeelFlippedView, KeelThemeable, AuxiliaryCar
             }
             lockScreenStocksView = stocksView
             return stocksView
+
+        case .about(let presentation):
+            let view: SettingsAboutView
+            if let kept = former as? SettingsAboutView {
+                kept.apply(presentation)
+                view = kept
+            } else {
+                view = SettingsAboutView(
+                    model: presentation,
+                    theme: theme,
+                    onPrimaryAction: { [weak self] in
+                        self?.viewModel.pressAboutPrimaryAction()
+                    },
+                    onOpenAllVersions: { [weak self] in
+                        self?.viewModel.openAllVersionsOnGitHub()
+                    }
+                )
+                view.onUserActivity = { [weak self] in self?.onUserActivity?() }
+            }
+            aboutView = view
+            return view
         }
     }
 
@@ -938,7 +1037,7 @@ private final class SettingsSidebarView: KeelFlippedView, KeelThemeable {
 
 /// The view of one group of a pane.
 @MainActor
-private protocol SettingsSectionCard: NSView {
+protocol SettingsSectionCard: NSView {
     func preferredHeight(forWidth width: CGFloat) -> CGFloat
 }
 

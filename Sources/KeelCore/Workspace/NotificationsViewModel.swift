@@ -131,6 +131,7 @@ public enum NotificationDestination: String, Sendable, Hashable {
     case chart
     case notificationsPage = "notifications"
     case dataBudget = "settings.budget"
+    case about = "settings.about"
 }
 
 /// The bell in the toolbar.
@@ -1107,6 +1108,8 @@ public final class NotificationsViewModel {
             return localizer.string("notifications.go.\(destination.rawValue)")
         case .dataBudget:
             return localizer.string("notifications.go.budget")
+        case .about:
+            return localizer.string("notifications.go.about")
         }
     }
 
@@ -1254,6 +1257,8 @@ public final class NotificationsViewModel {
             changed()
         case .dataBudget:
             store.openSettings(pane: .dataBudget)
+        case .about:
+            store.openSettings(pane: .about)
         }
         // The notification stays the selected thing, so its preview stays open.
         store.setSelection(.notification(id: id))

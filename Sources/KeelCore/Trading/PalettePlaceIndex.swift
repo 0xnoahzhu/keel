@@ -104,7 +104,8 @@ public enum PalettePlaceIndex {
         .notifications: "palette.extra.pane.notifications",
         .privacyAndSecurity: "palette.extra.pane.privacy",
         .connection: "palette.extra.pane.connection",
-        .dataBudget: "palette.extra.pane.budget"
+        .dataBudget: "palette.extra.pane.budget",
+        .about: "palette.extra.pane.about"
     ]
 
     /// Small hand-kept table of extra search words for individual Settings rows (target id -> `Localizable.strings` key).
@@ -395,6 +396,8 @@ public enum PalettePlaceIndex {
                 for matrixRow in rows {
                     result.append((id: "notify.\(matrixRow.id.rawValue)", label: matrixRow.title))
                 }
+            case .about:
+                break
             }
         }
         return result

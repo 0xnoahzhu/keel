@@ -71,6 +71,9 @@ extension KeelStore {
             selectPortfolioTab(notice.goal == .orders ? .orders : .filled)
         case .history: await navigate(to: .history)
         case .alerts: await navigate(to: .notifications)
+        case .about(let entryId):
+            if let entryId { await setNotificationRead(id: entryId, true) }
+            openSettings(pane: .about)
         }
         return nil
     }

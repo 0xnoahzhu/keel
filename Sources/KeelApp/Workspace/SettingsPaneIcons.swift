@@ -71,6 +71,10 @@ enum SettingsPaneIcons {
                 line(at(knob + 1.75, y), at(16.75, y))
                 path.appendOval(in: CGRect(x: knob - 1.75, y: y - 1.75, width: 3.5, height: 3.5))
             }
+        case .about:
+            path.appendOval(in: CGRect(x: 3.25, y: 3.25, width: 13.5, height: 13.5))
+            line(at(10, 9.25), at(10, 13.75))
+            line(at(10, 6.5), at(10, 6.55))
         }
         return path
     }

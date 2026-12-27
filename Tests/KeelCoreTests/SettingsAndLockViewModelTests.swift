@@ -46,7 +46,7 @@ struct SettingsAndLockViewModelTests {
                 return rows.flatMap { row in
                     row.cells.compactMap { cell in cell.change.map { ("\(row.id) \(cell.channel)", $0) } }
                 }
-            case .marketStrip, .lockScreenStocks:
+            case .marketStrip, .lockScreenStocks, .about:
                 return []
             }
         }
@@ -61,7 +61,7 @@ struct SettingsAndLockViewModelTests {
         notifier.setCanBeTimeSensitive(true)
         try await Support.withStore(effects: .silent(notifier: notifier)) { store in
             let model = SettingsViewModel(store: store)
-            #expect(model.panes.map(\.title) == ["General", "Trading", "Notifications", "Privacy and Security", "Connection", "Data Budget"])
+            #expect(model.panes.map(\.title) == ["General", "Trading", "Notifications", "Privacy and Security", "Connection", "Data Budget", "About"])
             var tried: [SettingsPane: Int] = [:]
             for pane in SettingsPane.allCases {
                 model.choosePane(pane)
@@ -103,7 +103,7 @@ struct SettingsAndLockViewModelTests {
             for (index, option) in options.enumerated() { texts["\(place) option \(index)"] = option.title }
         }
         for section in model.sections {
-            texts[section.id] = section.title
+            if !section.title.isEmpty { texts[section.id] = section.title }
             switch section.content {
             case .rows(let rows):
                 for row in rows {
@@ -157,6 +157,11 @@ struct SettingsAndLockViewModelTests {
                 texts["lock remove"] = list.removeTooltip
                 texts["lock line"] = list.line
                 texts["lock field"] = list.search.placeholder
+            case .about(let about):
+                texts["about icon"] = about.iconAccessibilityLabel
+                texts["about version"] = about.versionText
+                texts["about button"] = about.buttonTitle
+                texts["about allVersions"] = about.allVersionsTitle
             }
         }
         return texts
@@ -1130,24 +1135,6 @@ struct SettingsAndLockViewModelTests {
                         #expect(row.actionDescription != before.actionDescription)
                     }
                 }
-            }
-        }
-    }
-
-    @Test("About names the version, the Gateway, and the account, in every language")
-    func about() async throws {
-        try await Support.withStore { store in
-            let model = AboutViewModel(store: store, version: "1.0")
-            #expect(model.name == "Keel")
-            #expect(model.versionText == "Version 1.0")
-            #expect(model.text == "A trading client for Interactive Brokers: US stocks, ETFs and their options, through IB Gateway 10.53 on this Mac.")
-            #expect(model.accountText == "DEMO")
-            let english = (text: model.text, icon: model.iconLabel)
-            for language in Support.translations {
-                try await store.changeSetting(.language(language))
-                Support.expectTranslated(model.text, from: english.text, language, except: "Interactive Brokers")
-                Support.expectTranslated(model.iconLabel, from: english.icon, language)
-                #expect(model.versionText.contains("1.0"))
             }
         }
     }

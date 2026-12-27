@@ -1103,7 +1103,6 @@
 "shortcuts.none" = "No shortcut matches. Try another word.";
 "about.icon" = "Keel app icon";
 "about.version" = "Version {v}";
-"about.text" = "A trading client for Interactive Brokers: US stocks, ETFs and their options, through {gateway} on this Mac.";
 /* T18: order window, review, command palette, option chain and strategy builder */
 "ticket.title.buy" = "Buy %@";
 "ticket.title.sell" = "Sell %@";
@@ -6023,3 +6022,29 @@
 "alerts.status.unreadable" = "Cannot be read";
 "alertwin.now.tradeDate" = "trade date %@";
 "alertwin.now.eveningTradeDate" = "%@ · trade date %@";
+
+/* A192 */
+"settings.pane.about" = "About";
+"menu.item.checkForUpdates" = "Check for Updates…";
+"palette.extra.pane.about" = "version, update, updates, github, release, check for updates";
+"notifications.go.about" = "Show in Settings";
+"about.notice.title" = "Keel {v} is available";
+"about.versionLine" = "{version} · {say}";
+"about.check" = "Check for Updates";
+"about.tryAgain" = "Try Again";
+"about.update" = "Update";
+"about.checkedAt" = "Checked at {t}";
+"about.checkedOn" = "Checked {t}";
+"about.checking" = "Checking…";
+"about.upToDateAt" = "Up to date at {t}";
+"about.upToDateOn" = "Up to date {t}";
+"about.available" = "{v} is available";
+"about.availableSize" = "{v} is available, {size}";
+"about.offline" = "No connection to GitHub";
+"about.downloading" = "Downloading {p}%";
+"about.reopening" = "Opening again…";
+"about.newIn" = "New in {v}";
+"about.allVersions" = "All Versions on GitHub";
+"about.copyright" = "© 2026 Keel";
+"about.lostOne" = "The order you were writing will be lost";
+"about.lostMany" = "The {n} orders you were writing will be lost";

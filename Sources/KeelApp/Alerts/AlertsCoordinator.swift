@@ -52,7 +52,7 @@ public final class AlertsCoordinator {
             store.selectPortfolioTab(.orders)
         case .positions:
             store.selectPortfolioTab(.positions)
-        case .none, .stopTicket, .optionChain, .chart, .notificationsPage, .dataBudget:
+        case .none, .stopTicket, .optionChain, .chart, .notificationsPage, .dataBudget, .about:
             break
         }
     }

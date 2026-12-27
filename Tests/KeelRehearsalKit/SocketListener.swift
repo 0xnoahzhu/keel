@@ -19,6 +19,8 @@ package actor SocketListener {
         case says([UInt8])
         /// Sends back what it gets.
         case echoes
+        /// Reads one HTTP request, passes its bytes to the handler, sends the returned chunks, and optionally drops mid-stream (`A192`).
+        case http(@Sendable (Data) async -> (chunks: [[UInt8]], abortConnection: Bool))
     }
 
     package static let host = Rehearsal.host
@@ -108,6 +110,24 @@ package actor SocketListener {
             await write(Data(bytes), to: connection)
             connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
         case .echoes: while let data = await read(from: connection) { await write(data, to: connection) }
+        case .http(let handler):
+            var received = Data()
+            while let chunk = await read(from: connection) {
+                received.append(chunk)
+                if received.range(of: Data("\r\n\r\n".utf8)) != nil || received.count > 65_536 {
+                    break
+                }
+            }
+            let reply = await handler(received)
+            for chunk in reply.chunks {
+                guard !chunk.isEmpty else { continue }
+                await write(Data(chunk), to: connection)
+            }
+            if reply.abortConnection {
+                connection.cancel()
+            } else {
+                connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
+            }
         case .gateway(let gateway, let atMost):
             guard let inner = try? await gateway.openTransport() else { return connection.cancel() }
             let out = Task {

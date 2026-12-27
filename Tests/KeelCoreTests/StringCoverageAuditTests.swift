@@ -24,13 +24,15 @@ struct StringCoverageAuditTests {
         // A81: what macOS calls a program in Chinese too
         "App",
         // A81: the words that are typed for the trading hours of an order
-        "regular", "extended", "always"
+        "regular", "extended", "always",
+        // A192: release host name kept in Chinese
+        "GitHub"
     ]
 
     /// What the user types into a price field or into the palette; it is understood in English only.
     private static let typedWords: Set<String> = [
         "bid", "ask", "mid", "last", "buy", "sell", "stop", "nvda", "aapl", "lit", "loc", "loo", "mit", "rel", "risk", "stp",
-        "trail", "offset", "gtd", "fri", "dec", "lmt", "cap", "midprice", "spy", "ext", "gtc"
+        "trail", "offset", "gtd", "fri", "dec", "lmt", "cap", "midprice", "spy", "ext", "gtc", "github"
     ]
 
     private static func hasChinese(_ text: String) -> Bool {

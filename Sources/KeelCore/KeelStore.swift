@@ -403,6 +403,7 @@ public final class KeelStore {
     public let effects: SystemEffects
     /// Starts sounds and notifications without waiting for them (A27).
     let effectsDesk: SystemEffectsDesk
+    public let releaseUpdate: ReleaseUpdateDesk
     public let replayEngine: ReplayEngine
     let marketConfiguration: MarketHubConfiguration
     public private(set) var market: MarketHub
@@ -715,7 +716,9 @@ public final class KeelStore {
         useIsolatedSampleDayFolder: Bool = false,
         refreshInterval: Duration = .zero,
         gateway: GatewayRun = GatewayRun(),
-        marketConfiguration: MarketHubConfiguration = MarketHubConfiguration()
+        marketConfiguration: MarketHubConfiguration = MarketHubConfiguration(),
+        releaseTransport: (any ReleaseTransportProtocol)? = nil,
+        currentAppVersion: String = AppVersion.initial.displayString
     ) throws(StorageError) {
         self.broker = broker
         self.marketConfiguration = marketConfiguration
@@ -728,6 +731,13 @@ public final class KeelStore {
         self.undoStack = undoStack
         self.effects = effects
         self.effectsDesk = SystemEffectsDesk(effects: effects)
+        self.releaseUpdate = ReleaseUpdateDesk(
+            currentVersion: AppVersion(parsing: currentAppVersion) ?? .initial,
+            transport: releaseTransport,
+            cacheStore: ReleaseCacheStore(diskStore: diskStore),
+            clock: clock,
+            log: diskStore.log
+        )
         self.orderThreads = OrderThreads(log: diskStore.log, clock: clock)
         self.useIsolatedSampleDayFolder = useIsolatedSampleDayFolder
         let isolatedSampleDisk: DiskStore? = useIsolatedSampleDayFolder
@@ -779,6 +789,7 @@ public final class KeelStore {
         tradeHistory.connect(to: self)
         dilutedCostDesk.store = self
         anotherMac.connect(to: self)
+        releaseUpdate.connect(to: self)
     }
 
     deinit {
@@ -827,6 +838,7 @@ public final class KeelStore {
         chooseFirstSymbol()
         firstConnectionDesk.place = (navigation.activeSymbol, selection)
         isStarted = true
+        releaseUpdate.start()
         beginNewDayAtMidnight()
         tellOfPreviewSoon()
         watchForQuietPrices()
@@ -890,6 +902,7 @@ public final class KeelStore {
         await endOutagesOfEarlierRuns()
 
         _ = await reading(diskStore.lockSymbolsFileURL) { try await lockSymbolList.load() }
+        await releaseUpdate.loadCache()
         await beginChangeBook()
         // Asked about when the connection stands; whether the file is whole is said now.
         _ = try? await accountsDisk.allOrderQuestions()
@@ -938,6 +951,7 @@ public final class KeelStore {
         // Keel was quit or reset while it read all this.
         guard attempt == firstConnectionDesk.number else { return }
         isStarted = true
+        releaseUpdate.start()
         tellOfPreviewSoon()
         isAwaitingConnectionAfterReset = false
         firstConnectionDesk = FirstConnectionDesk(number: firstConnectionDesk.number)
@@ -1012,6 +1026,7 @@ public final class KeelStore {
         firstConnectionDesk.endAttempt()
         gatewayDesk.endRetry()
         outageDesk.endTasks()
+        releaseUpdate.stop()
         abortActiveReviewForShutdown()
         collectedFlushTask?.cancel()
         collectedFlushTask = nil
@@ -1637,7 +1652,11 @@ public final class KeelStore {
         switch id {
         // Keel
         case .about:
-            openAuxiliaryWindow("settings.about")
+            openSettings(pane: .about)
+            return true
+        case .checkForUpdates:
+            openSettings(pane: .about)
+            releaseUpdate.startManualCheck()
             return true
         case .settings:
             openSettings(pane: auxiliaryWindow("settings")?.settingsPane ?? lastSettingsPane)
@@ -2364,7 +2383,10 @@ public final class KeelStore {
         guard auxiliaryWindow(id) != nil else { act.no("auxiliaryWindow(id) != nil"); return }
         if overlays.auxiliaryWindow?.id == id { overlays.auxiliaryWindow = nil }
         auxiliaryWindowsBehind.removeAll { $0.id == id }
-        if id == "settings" { settingsHighlightRequest = nil }
+        if id == "settings" {
+            settingsHighlightRequest = nil
+            releaseUpdate.settingsDidClose()
+        }
         bumpVersion()
     }
 
@@ -2406,6 +2428,34 @@ public final class KeelStore {
         let act = LoggedAct(log, "open-settings", ["pane": String(describing: pane), "focusTarget": focusTarget, "highlightTarget": highlightTarget]); defer { act.end() }
         settingsHighlightRequest = highlightTarget.map { SettingsRowHighlight(pane: pane, targetId: $0) }
         openAuxiliaryWindow("settings", settingsPane: pane, focusTarget: focusTarget)
+        if pane == .about {
+            markUpdateNoticeSeen()
+        }
+    }
+
+    /// Number of unsent order drafts (parked plus open touched draft) that closing Keel would lose (`A192`).
+    public var unsentOrderDraftCount: Int {
+        parkedOrderDraftsByKey.count + ((activeOrderDraft != nil && isActiveOrderDraftTouched) ? 1 : 0)
+    }
+
+    /// True while an order ticket or review sheet is actively open (`A192`: bell update notices wait until it closes).
+    public var isWritingOrderForUpdateNotice: Bool {
+        activeOrderDraft != nil
+            || isOrderReviewOpen
+            || isReviewBeingSent
+            || overlays.sheet?.id == Self.orderWindowSheetId
+            || overlays.sheet?.id == "review"
+    }
+
+    private func markUpdateNoticeSeen() {
+        if let active = noticeDesk.queue.shown, active.key == ReleaseUpdateDesk.noticeKey {
+            endNotice(active.id)
+        }
+        if let unread = notificationEntries.first(where: { $0.item.destination == NotificationDestination.about.rawValue && $0.item.isUnread }) {
+            Task { @MainActor [weak self] in
+                await self?.setNotificationRead(id: unread.id, true)
+            }
+        }
     }
 
     public func presentTooltip(_ tooltip: TooltipOverlay?) {
@@ -4936,6 +4986,7 @@ public final class KeelStore {
     func bumpVersion() {
         owesShowing = false
         followConnectionNotice()
+        releaseUpdate.deliverPendingNoticeIfReady()
         logView()
         collectedFlushTask?.cancel()
         collectedFlushTask = nil

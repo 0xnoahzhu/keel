@@ -90,13 +90,13 @@ struct OneSizeAndTitlesA150Tests {
             user.store.closeAuxiliaryWindow("settings.shortcuts")
             await user.settle()
 
-            // 3. About
-            user.store.openAuxiliaryWindow("settings.about")
+            // 3. About (Settings › About)
+            user.store.openSettings(pane: .about)
             await user.settle()
-            let aboutDrawn = user.drawnTexts(in: user.controller.aboutWindowController.embeddedCardView)
+            let aboutDrawn = user.drawnTexts(in: user.controller.settingsWindowController.embeddedCardView)
             let aboutTitle = try #require(aboutDrawn.first { $0.text == "Keel" })
-            #expect(aboutTitle.neededSize.height >= 20)
-            user.store.closeAuxiliaryWindow("settings.about")
+            #expect(aboutTitle.neededSize.height >= 16)
+            user.store.closeAuxiliaryWindow("settings")
             await user.settle()
 
             // 4. Order Window & Review

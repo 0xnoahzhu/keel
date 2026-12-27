@@ -58,8 +58,7 @@ struct WorkspaceAndLockTests {
         winCtrl.noteWorkspaceUserActivity()
         winCtrl.settingsWindowController.onUserActivity?()
         winCtrl.shortcutsWindowController.onUserActivity?()
-        winCtrl.aboutWindowController.onUserActivity?()
-        #expect(winCtrl.lockScreenCoverView.recordedActivityCount >= 5)
+        #expect(winCtrl.lockScreenCoverView.recordedActivityCount >= 4)
         await winCtrl.lockScreenCoverView.noteUserActivityNow()
 
         // Advance another 14 minutes (total 28 min since launch, 14 min since last activity): STILL unlocked!
@@ -365,15 +364,13 @@ struct WorkspaceAndLockTests {
         winCtrl.syncFromStore()
         #expect(winCtrl.shortcutsWindowController.embeddedCardView.isHidden)
 
-        // `About Keel` (`320 × 300`) shows `Keel`, version, and `DU•••0000 PAPER` (`RULES.md` Rule 11).
+        // `Keel › About Keel` opens `Settings › About` (`A192`).
         _ = await store.dispatchCommand(.about)
         winCtrl.syncFromStore()
-        #expect(!winCtrl.aboutWindowController.embeddedCardView.isHidden)
-        #expect(winCtrl.aboutWindowController.viewModel.name == "Keel")
-        // The reset above took the account away; the person connects again.
-        #expect(winCtrl.aboutWindowController.viewModel.accountText == nil)
-        await store.reconnectNow()
-        #expect(winCtrl.aboutWindowController.viewModel.accountText == "DEMO")
+        #expect(!winCtrl.settingsWindowController.embeddedCardView.isHidden)
+        #expect(winCtrl.settingsWindowController.viewModel.pane == .about)
+        #expect(winCtrl.settingsWindowController.viewModel.aboutPresentation.appName == "Keel")
+        #expect(winCtrl.settingsWindowController.viewModel.aboutPresentation.versionText == "Version 0.0.1")
 
         await winCtrl.lockScreenCoverView.stop()
         await store.shutdown()

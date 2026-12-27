@@ -721,9 +721,9 @@ struct EveryButtonIsGlassTests {
             }
             await user.turns(to: mainWindow)
 
-            // About Window
+            // About (Settings › About)
             _ = await user.store.dispatchCommand(.about)
-            if let win = await user.opensWindow("settings.about") {
+            if let win = await user.opensWindow("settings") {
                 await user.turns(to: win)
                 audit(window: win, screen: "Window-About", into: &violations, inspectedCount: &inspected)
                 win.close()

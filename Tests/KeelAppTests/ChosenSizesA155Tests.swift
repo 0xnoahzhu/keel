@@ -692,16 +692,11 @@ struct ChosenSizesA155Tests {
                 user.store.closeAuxiliaryWindow("settings")
                 await user.settle()
 
-                // 2. Shortcuts & About
+                // 2. Shortcuts
                 user.store.openAuxiliaryWindow("settings.shortcuts")
                 await user.settle()
                 assertNoClips(in: user.controller.shortcutsWindowController.embeddedCardView, name: "Shortcuts@\(tag)")
                 user.store.closeAuxiliaryWindow("settings.shortcuts")
-
-                user.store.openAuxiliaryWindow("settings.about")
-                await user.settle()
-                assertNoClips(in: user.controller.aboutWindowController.embeddedCardView, name: "About@\(tag)")
-                user.store.closeAuxiliaryWindow("settings.about")
                 await user.settle()
 
                 // 3. Preview across all 11 kinds and tabs

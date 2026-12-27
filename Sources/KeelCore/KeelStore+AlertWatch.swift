@@ -181,6 +181,7 @@ extension KeelStore {
 
     /// The Mac is about to sleep: alerts are watched until here.
     public func macWillSleep() async {
+        releaseUpdate.willSleep()
         // A search that is still running would forget the gap, and with it the sleep. It is made again after waking.
         alertWatch.search?.cancel()
         alertWatch.search = nil
@@ -191,6 +192,7 @@ extension KeelStore {
 
     /// What happened while the Mac slept is told like what happened while Keel was closed.
     public func macDidWake() {
+        releaseUpdate.didWake()
         guard isStarted else { return }
         let start = alertWatch.gap?.start ?? clock.now
         alertWatch.gap = AlertWatching.Gap(start: start, isOutage: false)

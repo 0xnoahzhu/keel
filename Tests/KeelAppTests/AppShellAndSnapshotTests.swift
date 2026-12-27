@@ -150,7 +150,8 @@ struct AppShellAndSnapshotTests {
         _ = await store.handleEscape()
 
         _ = await store.dispatchCommand(.about)
-        #expect(!winCtrl.aboutWindowController.embeddedCardView.isHidden)
+        #expect(!winCtrl.settingsWindowController.embeddedCardView.isHidden)
+        #expect(winCtrl.settingsWindowController.viewModel.pane == .about)
         _ = await store.handleEscape()
 
         // 7. Lock Screen Cover (`⌘L`) hides underlying accessibility tree & dims menus 2..8 (`LOCK-SPEC.md`)

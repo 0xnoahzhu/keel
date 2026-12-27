@@ -260,7 +260,7 @@ struct CostRound2CoreA138Tests {
             ("alert", { _ = store.askCancelAllOrders() }),
             ("sheet", { store.openSheet("alertwin", argument: "NVDA") }),
             ("orderWindow", { _ = store.openOrderTicket(symbol: "NVDA", side: .buy) }),
-            ("auxWindow", { store.openAuxiliaryWindow("settings.about") }),
+            ("auxWindow", { store.openAuxiliaryWindow("settings.shortcuts") }),
             ("textField", { store.setTextInputFocused(true) }),
             ("transientTool", { store.setActiveTransientTool("custom.tool") }),
             ("peekMore", { store.toggleQuickLook(); store.setPeekMoreMenuOpen(true) }),

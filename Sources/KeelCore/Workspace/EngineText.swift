@@ -779,7 +779,7 @@ public struct EngineText: Sendable, Hashable {
 
     /// The English texts that lines are read back with, taken apart once.
     private static let englishTemplates: [String: SlotTemplate] = {
-        let areas = ["alerts.", "alertwin.", "notifications.", "settings."]
+        let areas = ["alerts.", "alertwin.", "notifications.", "settings.", "about."]
         let keys = Localizer.allKeys(for: .english).filter { key in areas.contains { key.hasPrefix($0) } }
         return Dictionary(uniqueKeysWithValues: keys.map { ($0, SlotTemplate(Localizer.english.string($0))) })
     }()

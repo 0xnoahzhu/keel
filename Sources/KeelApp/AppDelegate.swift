@@ -36,6 +36,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let isForcedToRead: Bool
     /// A run of the hidden hand on the mock gateway of this Mac (`PLAN.md` A77); `nil` in every other run.
     private let rehearsal: Rehearsal?
+    /// Optional explicit release transport for tests; never read from environment, settings, or a file (`A192`).
+    private let customReleaseTransport: (any ReleaseTransportProtocol)?
+    /// Whether this launch is an ordinary interactive Keel app allowed to query GitHub for updates (`A192`).
+    let allowsGitHubReleaseChecks: Bool
+    private let currentAppVersion: String
 
     /// `KEEL_READ_ONLY=1`, and every copy that the hidden hand has opened, also when the word was forgotten. The one exception is a
     /// rehearsal with orders: it reaches the mock gateway of this Mac and nothing else (`Rehearsal`).
@@ -50,6 +55,24 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     static func opensSimulatedMarket(by environment: [String: String]) -> Bool {
         environment["KEEL_TEST_SIMULATED"] == "1" && environment["KEEL_HAND"]?.isEmpty == false
             && environment["KEEL_HAND_REAL"] == nil && environment["KEEL_TEST_REHEARSAL"] == nil
+    }
+
+    /// One rule for both GitHub release checks and opening external links in the user's browser (`A192`).
+    /// Only Keel opened in the ordinary interactive way (`app.nevorix.keel`) gets a GitHub address and `LiveURLOpener`;
+    /// tests, snapshot mode, the hidden hand, and rehearsals always have no address and `SilentURLOpener`.
+    static func allowsGitHubReleaseChecks(
+        isHeadless: Bool,
+        environment: [String: String],
+        bundleIdentifier: String?
+    ) -> Bool {
+        guard !isHeadless else { return false }
+        guard environment["KEEL_HAND"] == nil else { return false }
+        guard environment["KEEL_TEST_REHEARSAL"] == nil else { return false }
+        guard environment["KEEL_TEST_SIMULATED"] == nil else { return false }
+        guard environment["XCTestConfigurationFilePath"] == nil,
+              environment["XCTestBundlePath"] == nil,
+              environment["XCTestSessionIdentifier"] == nil else { return false }
+        return bundleIdentifier == "app.nevorix.keel"
     }
 
     /// Says that the folder of Keel cannot be used, and why. Keel ends when it returns.
@@ -81,7 +104,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         logWriter: LogWriter? = nil,
         gateway: SimulatedBroker.GatewayMishap? = nil,
         gatewayBroker: MakeGatewayBroker? = nil,
+        releaseTransport: (any ReleaseTransportProtocol)? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        appVersion: String? = nil,
         tellOfFolder: (@MainActor (NSAlert) -> Void)? = nil
     ) {
         self.appLog = log
@@ -93,9 +119,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.isolateSampleDayOverride = isolateSampleDay
         customGateway = gateway
         customGatewayBroker = gatewayBroker
+        customReleaseTransport = releaseTransport
         isForcedToRead = Self.isForcedToRead(by: environment)
         opensSimulatedMarket = Self.opensSimulatedMarket(by: environment)
         rehearsal = Rehearsal(environment: environment)
+        allowsGitHubReleaseChecks = Self.allowsGitHubReleaseChecks(
+            isHeadless: isHeadless,
+            environment: environment,
+            bundleIdentifier: bundleIdentifier
+        )
+        currentAppVersion = appVersion
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+            ?? AppVersion.initial.displayString
         self.tellOfFolder = tellOfFolder
         super.init()
     }
@@ -252,16 +287,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let disk = try DiskStore(rootDirectory: rootURL, clock: rehearsal?.clock ?? SystemClock(), logWriter: logWriter)
         try await disk.proveUsable()
-        let effects: SystemEffects
-        if let customEffects {
-            effects = customEffects
-        } else if isHeadless {
-            effects = .silent()
-        } else {
-            effects = .live(lockFolder: disk.lockDirectory, log: disk.log) { [weak self] answer in
-                self?.handle(answer)
-            }
-        }
+        let effects = customEffects ?? makeDefaultEffects(lockFolder: disk.lockDirectory, log: disk.log)
         let minutes = logWriter.map { LastMinutes(writer: $0) }
         let market = await chooseMarket(disk, minutes: minutes)
         let isolateSampleDay = isolateSampleDayOverride ?? (!isHeadless && market.simulationControl != nil)
@@ -272,6 +298,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             if market.simulationControl != nil { records.follow(market.broker) }
             problemRecords = records
         }
+        let releaseTransport = customReleaseTransport ?? makeDefaultReleaseTransport(log: disk.log)
         return (try KeelStore(
             broker: market.broker,
             simulationControl: market.simulationControl,
@@ -282,8 +309,30 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             useIsolatedSampleDayFolder: isolateSampleDay,
             refreshInterval: .milliseconds(200),
             gateway: market.gateway,
-            marketConfiguration: .ofTheApp
+            marketConfiguration: .ofTheApp,
+            releaseTransport: releaseTransport,
+            currentAppVersion: currentAppVersion
         ), market)
+    }
+
+    func makeDefaultEffects(lockFolder: URL, log: KeelLog) -> SystemEffects {
+        if isHeadless {
+            return .silent()
+        }
+        return .live(
+            lockFolder: lockFolder,
+            log: log,
+            urlOpener: allowsGitHubReleaseChecks ? LiveURLOpener() : SilentURLOpener()
+        ) { [weak self] answer in
+            self?.handle(answer)
+        }
+    }
+
+    func makeDefaultReleaseTransport(log: KeelLog) -> ReleaseTransport {
+        ReleaseTransport(
+            endpoint: allowsGitHubReleaseChecks ? ReleaseTransport.latestReleaseURL : nil,
+            log: log
+        )
     }
 
     /// Without its folder Keel has no settings, no lists and no lock: it says so in the language of the Mac, and quits.
