@@ -467,6 +467,7 @@ public final class TradeHistory {
         let act = LoggedAct(log, "remove-statement", ["from": statement.period.lowerBound, "to": statement.period.upperBound]); defer { act.end() }
         guard let store else { return }
         let source = shown.isSample ? sampleDatabase ?? database : database
+        store.changesOnTheWay.begin(); defer { store.changesOnTheWay.end() }
         guard let removed = (await act.attempt("remove a statement") {
             try await source.removeStatement(id: statement.id, account: statement.account)
         }) else {

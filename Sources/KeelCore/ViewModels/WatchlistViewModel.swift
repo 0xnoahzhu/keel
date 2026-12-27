@@ -564,6 +564,7 @@ extension KeelStore {
     @discardableResult
     public func startNewWatchlistFlow(initialName: String? = nil) async -> WatchlistSet? {
         let act = LoggedAct(log, "start-new-list"); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         closeT16PopoverIfMatching(WatchlistPickerPopoverViewModel.popoverId)
         if !isSidebarVisible {
             await setSidebarVisible(true)
@@ -590,6 +591,7 @@ extension KeelStore {
     @discardableResult
     public func createWatchlistScanner(preset: WatchlistScannerPreset) async -> WatchlistSet? {
         let act = LoggedAct(log, "create-scanner-list", ["preset": preset.rawValue]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         closeT16PopoverIfMatching(WatchlistPickerPopoverViewModel.popoverId)
         // The list begins empty; its rows come in when IB has answered the scan (`takeScannerRows`).
         let symbols = (market.scan(preset.rawValue).value ?? []).map(\.symbol)
@@ -644,6 +646,7 @@ extension KeelStore {
     /// - Parameter goesOnToAdd: false when the person left the field for something else: a new list then waits for its symbols.
     public func commitWatchlistTitleRename(goesOnToAdd: Bool = true) async {
         let act = LoggedAct(log, "commit-watchlist-title-rename", ["goesOnToAdd": goesOnToAdd]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard let listId = watchlistUIState.renamingTitleListId else { act.no("let listId = watchlistUIState.renamingTitleListId"); return }
         let shouldOpenAddNext = watchlistUIState.openAddAfterTitleRename && goesOnToAdd
         let newName = watchlistUIState.titleRenameText
@@ -684,6 +687,7 @@ extension KeelStore {
 
     public func commitManageListsRename() async {
         let act = LoggedAct(log, "commit-manage-lists-rename"); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard let listId = watchlistUIState.manageRenamingListId else { act.no("let listId = watchlistUIState.manageRenamingListId"); return }
         let text = watchlistUIState.manageRenameText
         watchlistUIState.manageRenamingListId = nil
@@ -699,6 +703,7 @@ extension KeelStore {
 
     public func setWatchlistHidden(id: String, isHidden: Bool? = nil) async {
         let act = LoggedAct(log, "set-watchlist-hidden", ["id": id, "isHidden": isHidden]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         closeT16PopoverIfMatching(WatchlistPickerPopoverViewModel.popoverId)
         guard let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() }),
               let target = snap.lists.first(where: { $0.id == id }) else {
@@ -731,6 +736,7 @@ extension KeelStore {
             return act.no("let snap = (await act.attempt('read the lists') { try await watchlistStore.snapshot() }...")
         }
         guard let prompt = snap.deleteConfirmationPrompt(forListId: id) else {
+            changesOnTheWay.begin(); defer { changesOnTheWay.end() }
             await act.attempt("delete list") { try await watchlistStore.deleteList(id: id) }
             await refreshT16UndoAndWatchlists()
             return true
@@ -753,6 +759,7 @@ extension KeelStore {
     @discardableResult
     public func confirmPendingWatchlistDeletion() async -> Bool {
         let act = LoggedAct(log, "confirm-pending-watchlist-deletion"); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard let id = watchlistUIState.pendingDeleteListId else { return act.no("let id = watchlistUIState.pendingDeleteListId") }
         watchlistUIState.pendingDeleteListId = nil
         dismissT16ConfirmationAlert()
@@ -884,6 +891,7 @@ extension KeelStore {
             market.registerKnownContracts([found])
         }
 
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard (await act.attempt("add symbol") { try await watchlistStore.addSymbol(chosenSymbol, toListId: target.id) }) != nil else {
             return act.no("(await act.attempt('add symbol') { try await watchlistStore.addSymbol(chosenSymbol, toL...")
         }
@@ -904,12 +912,14 @@ extension KeelStore {
     /// Every way to take a symbol out of a list ends here: the Delete key and the menu of its row leave the same note with Undo.
     public func removeSymbol(_ symbol: String, fromWatchlist listId: String) async {
         let act = LoggedAct(log, "remove-symbol", ["symbol": symbol, "listId": listId]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await act.attempt("remove symbol") { try await watchlistStore.removeSymbol(symbol, fromListId: listId) }
         await refreshT16UndoAndWatchlists()
     }
 
     public func moveSymbol(_ symbol: String, fromWatchlist listId: String, toWatchlist destinationId: String) async {
         let act = LoggedAct(log, "move-symbol", ["symbol": symbol, "listId": listId, "destinationId": destinationId]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await act.attempt("move symbol") { try await watchlistStore.moveSymbol(symbol, fromListId: listId, toListId: destinationId) }
         await refreshT16UndoAndWatchlists()
     }
@@ -1050,6 +1060,7 @@ extension KeelStore {
         let targetCol = resolved.visibleColumns[drag.destinationVisibleIndex]
         let fullDestIdx = snap.columnLayout.columns.firstIndex(of: targetCol) ?? drag.destinationVisibleIndex
         let nextLayout = snap.columnLayout.movingColumn(drag.column, to: fullDestIdx)
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await act.attempt("update column layout") { try await watchlistStore.updateColumnLayout(nextLayout, noteText: "Moved \(drag.column.label).") }
         await refreshT16UndoAndWatchlists()
     }
@@ -1099,6 +1110,7 @@ extension KeelStore {
 
     public func endWatchlistColumnResize(cancelled: Bool = false) async {
         let act = LoggedAct(log, "end-watchlist-column-resize", ["cancelled": cancelled]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard let session = watchlistUIState.columnResize else { act.no("let session = watchlistUIState.columnResize"); return }
         watchlistUIState.columnResize = nil
         if cancelled {
@@ -1112,6 +1124,7 @@ extension KeelStore {
 
     public func resetWatchlistColumnWidth(_ column: WatchlistColumnId) async {
         let act = LoggedAct(log, "reset-watchlist-column-width", ["column": String(describing: column)]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() }) else { act.no("let snap = (await act.attempt('read the lists') { try await watchlistStore.snapshot() })"); return }
         let nextLayout = snap.columnLayout.resettingWidth(for: column)
         await act.attempt("update column layout") { try await watchlistStore.updateColumnLayout(nextLayout) }
@@ -1120,6 +1133,7 @@ extension KeelStore {
 
     public func resetAllWatchlistColumns() async {
         let act = LoggedAct(log, "reset-all-watchlist-columns"); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await act.attempt("update column layout") { try await watchlistStore.updateColumnLayout(WatchlistColumnLayout()) }
         await refreshT16UndoAndWatchlists()
     }
@@ -1268,6 +1282,7 @@ extension KeelStore {
             return
         }
 
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         switch drag.kind {
         case .symbolRow:
             var reordered = drag.orderedItemIds
@@ -1337,6 +1352,7 @@ extension KeelStore {
             if (event.key == .arrowUp || event.key == .arrowDown) && event.modifiers.contains(.option) {
                 let delta = (event.key == .arrowUp) ? -1 : 1
                 let dest = cur + delta
+                changesOnTheWay.begin(); defer { changesOnTheWay.end() }
                 if (0..<n).contains(dest),
                    (await log.attempt("move visible list") { try await watchlistStore.moveVisibleList(shownIds: visible.map(\.id), from: cur, to: dest) }) == true {
                     watchlistUIState.pickerHighlightedIndex = dest
@@ -1371,6 +1387,7 @@ extension KeelStore {
                (event.key == .arrowUp || event.key == .arrowDown),
                let focusedId = watchlistUIState.manageFocusedListId {
                 let delta = (event.key == .arrowUp) ? -1 : 1
+                changesOnTheWay.begin(); defer { changesOnTheWay.end() }
                 await log.attempt("move list") { try await watchlistStore.moveList(id: focusedId, by: delta) }
                 await refreshT16UndoAndWatchlists()
                 return true
@@ -1429,6 +1446,7 @@ extension KeelStore {
             var reordered = rows.map(\.symbol)
             let moved = reordered.remove(at: curIdx)
             reordered.insert(moved, at: dest)
+            changesOnTheWay.begin(); defer { changesOnTheWay.end() }
             await log.attempt("arrange symbols") { try await watchlistStore.arrangeSymbols(reordered, inListId: listId) }
             await refreshT16UndoAndWatchlists()
             return true

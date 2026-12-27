@@ -692,6 +692,7 @@ extension KeelStore {
         let text = chartsGridState.setRenameText
         chartsGridState.renamingSetId = nil
         setTextInputFocused(false)
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await act.attempt("rename list") { try await watchlistStore.renameList(id: setId, to: text) }
         await refreshT16UndoAndWatchlists()
     }
@@ -765,6 +766,7 @@ extension KeelStore {
             notifyT16StateChanged()
             return
         }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await act.attempt("move visible list") { try await watchlistStore.moveVisibleList(
             shownIds: drag.shownSetIds,
             from: drag.fromIndex,
@@ -843,6 +845,7 @@ extension KeelStore {
         guard let id = chartsGridState.pendingDeleteSetId else { return act.no("let id = chartsGridState.pendingDeleteSetId") }
         chartsGridState.pendingDeleteSetId = nil
         dismissT16ConfirmationAlert()
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard (await act.attempt("delete list") { try await watchlistStore.deleteList(id: id) }) != nil else { return act.no("(await act.attempt('delete list') { try await watchlistStore.deleteList(id: id) }) != nil") }
         if chartsGridState.activeSetId == id,
            let snap = (await act.attempt("read the lists") { try await watchlistStore.snapshot() }) {
@@ -1333,6 +1336,7 @@ extension KeelStore {
             }
         }
 
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard (await act.attempt("add symbol") { try await watchlistStore.addSymbol(
             chosen,
             toListId: setId,
@@ -1362,6 +1366,7 @@ extension KeelStore {
         }
         // The set whose last symbol goes stays on the page.
         chartsGridState.isSetChosen = true
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard (await act.attempt("remove symbol") { try await watchlistStore.removeSymbol(rawSymbol, fromListId: setId) }) != nil else {
             return act.no("(await act.attempt('remove symbol') { try await watchlistStore.removeSymbol(rawSymbol, ...")
         }
@@ -2556,6 +2561,7 @@ extension KeelStore {
     /// Takes `symbol` out of a set that need not be the one on the page: it can be in a window of its own.
     public func removeChartsSymbol(_ symbol: String, fromSetId setId: String) async {
         let act = LoggedAct(log, "remove-charts-symbol", ["symbol": symbol, "setId": setId]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard watchlists.first(where: { $0.id == setId })?.canEditSymbols == true,
               (await act.attempt("remove symbol") { try await watchlistStore.removeSymbol(symbol, fromListId: setId) }) != nil else { act.no("watchlists.first(where: { $0.id == setId })?.canEditSymbols == true, (await log.attempt..."); return }
         await refreshT16UndoAndWatchlists()
@@ -2572,6 +2578,7 @@ extension KeelStore {
     public func moveChartsSetTab(shownIds: [String], from: Int, to: Int) async {
         let act = LoggedAct(log, "move-charts-set-tab", ["from": from, "to": to]); defer { act.end() }
         guard shownIds.indices.contains(from), shownIds.indices.contains(to), from != to else { act.no("shownIds.indices.contains(from), shownIds.indices.contains(to), from != to"); return }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await act.attempt("move visible list") { try await watchlistStore.moveVisibleList(shownIds: shownIds, from: from, to: to) }
         await refreshT16UndoAndWatchlists()
     }

@@ -1812,7 +1812,7 @@ extension KeelStore {
         }
 
         let updated = existing.movingLevel(to: snapped, currentPrice: currentLast)
-        alertChanges.begin(); defer { alertChanges.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard let committed = (await act.attempt("keep the alert") { try await addOrReplaceAlertRule(updated, tellOnFailure: true) }) ?? nil else {
             return false
         }
@@ -1879,7 +1879,7 @@ extension KeelStore {
             return nil
         }
 
-        alertChanges.begin(); defer { alertChanges.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         guard let committed = (await act.attempt("keep the alert") { try await addOrReplaceAlertRule(created, tellOnFailure: true) }) ?? nil else {
             return nil
         }

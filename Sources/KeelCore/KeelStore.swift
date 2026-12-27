@@ -381,8 +381,8 @@ public final class KeelStore {
     let marketDisk: MarketDisk
     /// Test hook invoked right before writing `alerts.json` to simulate a disk that refuses or answers late (`A178`).
     internal var beforeWritingAlerts: (@Sendable ([AlertRule], AccountNumber?) async -> StorageError?)?
-    /// Changes of alerts that have begun and cannot be undone yet.
-    let alertChanges = ChangesOnTheWay()
+    /// Changes that have begun and cannot be undone yet, and an Undo or Redo that is not done.
+    let changesOnTheWay = ChangesOnTheWay()
     var marketsProblem: StorageError?
     public let settingsStore: SettingsStore
     public let watchlistStore: WatchlistStore
@@ -1593,8 +1593,8 @@ public final class KeelStore {
             showVolumeProfile: settings.showVolumeProfile,
             showMovingAverages: settings.showMovingAverages,
             // What is on its way will be there in a moment: ⌘Z waits for it.
-            undoLabel: alertChanges.isEmpty ? undoSnapshot.undoLabel.map(explained) : "",
-            redoLabel: undoSnapshot.redoLabel.map(explained),
+            undoLabel: changesOnTheWay.isEmpty ? undoSnapshot.undoLabel.map(explained) : "",
+            redoLabel: changesOnTheWay.isEmpty ? undoSnapshot.redoLabel.map(explained) : "",
             hasPositionForSymbol: hasPos,
             hasWorkingOrders: hasWorking,
             hasStopForPosition: stopForTradeMenu != nil,
@@ -1752,6 +1752,7 @@ public final class KeelStore {
             return true
         case .hollow:
             let nextStyle: CandleStyleChoice = (settings.candleStyle == .hollowRising) ? .allFilled : .hollowRising
+            changesOnTheWay.begin(); defer { changesOnTheWay.end() }
             if let updated = (await log.attempt("set candle style") { try await settingsStore.setCandleStyle(nextStyle) }) {
                 applyLoadedSettings(updated)
                 await refreshUndoSnapshot()
@@ -1842,6 +1843,7 @@ public final class KeelStore {
             isWindowInactive.toggle()
         case .udSwap:
             let nextPolarity: RiseAndFallColorChoice = settings.riseAndFall.isSwapped ? .greenUp : .redUp
+            changesOnTheWay.begin(); defer { changesOnTheWay.end() }
             if let updated = (await log.attempt("set rise and fall") { try await settingsStore.setRiseAndFall(nextPolarity) }) {
                 applyLoadedSettings(updated)
                 await refreshUndoSnapshot()
@@ -2507,6 +2509,7 @@ public final class KeelStore {
 
     public func setShowMarketStrip(_ show: Bool) async throws(StorageError) {
         let act = LoggedAct(log, "set-show-market-strip", ["show": show], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let updated = try await settingsStore.setShowMarketStrip(show)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
@@ -2516,6 +2519,7 @@ public final class KeelStore {
 
     public func setShowMarketStripMiniChart(_ show: Bool) async throws(StorageError) {
         let act = LoggedAct(log, "set-show-market-strip-mini-chart", ["show": show], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let updated = try await settingsStore.setShowMarketStripMiniChart(show)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
@@ -2525,6 +2529,7 @@ public final class KeelStore {
 
     public func addMarketStripSymbol(_ symbol: String) async throws(StorageError) {
         let act = LoggedAct(log, "add-market-strip-symbol", ["symbol": symbol], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let updated = try await settingsStore.addMarketStripSymbol(symbol)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
@@ -2534,6 +2539,7 @@ public final class KeelStore {
 
     public func removeMarketStripSymbol(_ symbol: String) async throws(StorageError) {
         let act = LoggedAct(log, "remove-market-strip-symbol", ["symbol": symbol], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let updated = try await settingsStore.removeMarketStripSymbol(symbol)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
@@ -2543,6 +2549,7 @@ public final class KeelStore {
 
     public func reorderMarketStripSymbol(fromIndex: Int, toIndex: Int) async throws(StorageError) {
         let act = LoggedAct(log, "reorder-market-strip-symbol", ["fromIndex": fromIndex, "toIndex": toIndex], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let updated = try await settingsStore.reorderMarketStripSymbol(fromIndex: fromIndex, toIndex: toIndex)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
@@ -2552,6 +2559,7 @@ public final class KeelStore {
 
     public func moveMarketStripSymbol(_ symbol: String, by offset: Int) async throws(StorageError) {
         let act = LoggedAct(log, "move-market-strip-symbol", ["symbol": symbol, "offset": offset], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let updated = try await settingsStore.moveMarketStripSymbol(symbol, by: offset)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
@@ -2563,6 +2571,7 @@ public final class KeelStore {
 
     public func setTheme(_ theme: AppearanceThemeChoice) async throws(StorageError) {
         let act = LoggedAct(log, "set-theme", ["theme": String(describing: theme)], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let updated = try await settingsStore.setTheme(theme)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
@@ -2572,6 +2581,7 @@ public final class KeelStore {
 
     public func setLanguage(_ language: AppLanguageChoice) async throws(StorageError) {
         let act = LoggedAct(log, "set-language", ["language": String(describing: language)], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let updated = try await settingsStore.setLanguage(language)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
@@ -2581,6 +2591,7 @@ public final class KeelStore {
 
     public func setLaunchPage(_ choice: LaunchPageChoice) async throws(StorageError) {
         let act = LoggedAct(log, "set-launch-page", ["choice": String(describing: choice)], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let updated = try await settingsStore.setLaunchPage(choice)
         applyLoadedSettings(updated)
         await refreshUndoSnapshot()
@@ -2648,7 +2659,9 @@ public final class KeelStore {
     public func performUndo(entryId: Int? = nil) async -> Bool {
         let act = LoggedAct(log, "perform-undo", ["entryId": entryId]); defer { act.end() }
         // The change that the person takes back can still be on its way to the disk. When it was not kept, the one before it stays.
-        guard await alertChanges.wereKept() || entryId != nil else { return act.no("the change on its way was not kept") }
+        let wasKept = await changesOnTheWay.beginAfterAll()
+        defer { changesOnTheWay.end() }
+        guard wasKept || entryId != nil else { return act.no("the change on its way was not kept") }
         guard (await act.attempt("undo") { try await undoStack.undo(entryId: entryId) }) != nil else {
             return act.no("(await act.attempt('undo') { try await undoStack.undo(entryId: entryId) }) != nil")
         }
@@ -2659,7 +2672,8 @@ public final class KeelStore {
     @discardableResult
     public func performRedo() async -> Bool {
         let act = LoggedAct(log, "perform-redo"); defer { act.end() }
-        _ = await alertChanges.wereKept()
+        _ = await changesOnTheWay.beginAfterAll()
+        defer { changesOnTheWay.end() }
         guard (await act.attempt("redo") { try await undoStack.redo() }) != nil else {
             return act.no("(await act.attempt('redo') { try await undoStack.redo() }) != nil")
         }
@@ -4707,6 +4721,7 @@ public final class KeelStore {
     func refreshUndoSnapshot() async {
         let news = await undoStack.takeNews()
         undoSnapshot = await undoStack.snapshot()
+        changesOnTheWay.newest = undoSnapshot.topUndo?.id
         await tellNews(of: news)
     }
 
@@ -5426,7 +5441,7 @@ public final class KeelStore {
     ) async throws -> AlertRule {
         let catalog = AlertKindCatalog.shared
         let allowIndex = settings.alertConfiguration.allowIndexAlerts
-        alertChanges.begin(); defer { alertChanges.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
 
         guard let old = ruleId.flatMap({ id in alertEngineState.rules.first { $0.id == id } }) else {
             let rule = try AlertRule(
@@ -5475,7 +5490,7 @@ public final class KeelStore {
             return
         }
         let rule = alertEngineState.rules[index]
-        alertChanges.begin(); defer { alertChanges.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         try await replaceAlert(id: id, with: nil)
         await recordAlertChange(
             label: "Delete Alert",
@@ -5492,7 +5507,7 @@ public final class KeelStore {
         let act = LoggedAct(log, "set-alert-enabled", ["id": id, "isEnabled": isEnabled], canThrow: true); defer { act.end() }
         guard let old = alertEngineState.rules.first(where: { $0.id == id }), old.isEnabled != isEnabled else { act.no("let old = alertEngineState.rules.first(where: { $0.id == id }), old.isEnabled != isEnab..."); return }
         let snapshot = makeCurrentAlertMarketSnapshot()
-        alertChanges.begin(); defer { alertChanges.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let committed = try await commitAlertChange(id: id, tellOnFailure: true) { engine in
             guard let place = engine.rules.firstIndex(where: { $0.id == id }) else { return nil }
             let before = engine.rules[place]
@@ -5512,7 +5527,7 @@ public final class KeelStore {
         let act = LoggedAct(log, "quiet-alert-for-today", ["id": id], canThrow: true); defer { act.end() }
         guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { act.no("let old = alertEngineState.rules.first(where: { $0.id == id })"); return }
         let now = clock.now
-        alertChanges.begin(); defer { alertChanges.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let committed = try await commitAlertChange(id: id, tellOnFailure: true) { engine in
             guard let place = engine.rules.firstIndex(where: { $0.id == id }) else { return nil }
             let before = engine.rules[place]
@@ -5530,7 +5545,7 @@ public final class KeelStore {
         guard let old = alertEngineState.rules.first(where: { $0.id == id }) else { act.no("let old = alertEngineState.rules.first(where: { $0.id == id })"); return }
         let price = alertMarketPrice(for: old)
         let snapshot = makeCurrentAlertMarketSnapshot()
-        alertChanges.begin(); defer { alertChanges.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let committed = try await commitAlertChange(id: id, tellOnFailure: true) { engine in
             guard let place = engine.rules.firstIndex(where: { $0.id == id }) else { return nil }
             let before = engine.rules[place]
@@ -5701,7 +5716,6 @@ public final class KeelStore {
         index: Int? = nil
     ) async {
         guard let id = old?.id ?? new?.id else { return }
-        alertChanges.keep()
         let resolvedOrigin = origin ?? (overlays.popover?.id == NotificationsViewModel.popoverId ? .bell : .page)
         await undoStack.record(
             label: label,
@@ -5756,6 +5770,7 @@ public final class KeelStore {
     /// Takes a notification off `Needs Action`, or puts it back.
     public func setNotificationHandled(id: String, _ isHandled: Bool) async {
         let act = LoggedAct(log, "set-notification-handled", ["id": id, "isHandled": isHandled]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await act.attempt("set handled") { try await notificationStore.setHandled(id: id, in: shownAccount, isHandled: isHandled) }
         if isHandled {
             takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
@@ -5767,6 +5782,7 @@ public final class KeelStore {
     /// Deletes the entry only: the fill, the order, or the alert it tells of is not touched.
     public func deleteNotification(id: String) async {
         let act = LoggedAct(log, "delete-notification", ["id": id]); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await act.attempt("dismiss") { try await notificationStore.dismiss(id: id, in: shownAccount) }
         takeBackNotifications(ids: SystemNotificationIds.deliveredIdentifiers(forInAppId: id))
         await refreshNotificationsAndUndoState()
@@ -5855,6 +5871,7 @@ public final class KeelStore {
     /// Writes one setting at once. `SettingsStore` leaves the note with Undo.
     public func changeSetting(_ change: SettingChange) async throws(StorageError) {
         let act = LoggedAct(log, "change-setting", ["change": String(describing: change)], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let soundSwitchedOn = change.soundSwitchedOn(from: settings)
         let updated: KeelSettings
         switch change {
@@ -5928,6 +5945,7 @@ public final class KeelStore {
 
     public func addLockSymbol(_ entry: LockSymbolEntry) async throws(StorageError) {
         let act = LoggedAct(log, "add-lock-symbol", ["symbol": entry.symbol], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         _ = try await lockSymbolList.addSymbol(entry)
         await finishLockSymbolChange()
         act.done()
@@ -5935,6 +5953,7 @@ public final class KeelStore {
 
     public func removeLockSymbol(_ symbol: String) async throws(StorageError) {
         let act = LoggedAct(log, "remove-lock-symbol", ["symbol": symbol], canThrow: true); defer { act.end() }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         _ = try await lockSymbolList.removeSymbol(symbol)
         await finishLockSymbolChange()
         act.done()

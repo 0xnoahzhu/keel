@@ -1314,6 +1314,7 @@ extension KeelStore {
     private func applyPortfolioColumnLayout(_ nextLayout: PortfolioColumnLayout, noteText: String) async {
         let previousLayout = portfolioState.columnLayout
         guard nextLayout != previousLayout else { return }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         if let updated = (await log.attempt("set portfolio column layout") { try await settingsStore.setPortfolioColumnLayout(nextLayout, noteText: noteText) }) {
             applyLoadedSettings(updated)
         } else {

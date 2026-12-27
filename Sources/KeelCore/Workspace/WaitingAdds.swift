@@ -165,6 +165,7 @@ extension KeelStore {
             registerT16Contract(contract)
             market.registerKnownContracts([contract])
         }
+        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         await log.attempt("add symbol") { try await watchlistStore.addSymbol(symbol, toListId: entry.listId) }
         if let contract = knownContract(forSymbol: symbol) { await askForQuote(of: contract) }
         await refreshT16UndoAndWatchlists()

@@ -2796,6 +2796,7 @@ extension KeelStore {
             return true
 
         case .markNotificationHandled(let notificationId):
+            changesOnTheWay.begin(); defer { changesOnTheWay.end() }
             await act.attempt("set handled") { try await notificationStore.setHandled(id: notificationId, in: shownAccount, isHandled: true) }
             await refreshT17NotificationsAndUndo()
             return true
@@ -2803,6 +2804,7 @@ extension KeelStore {
         case .deleteNotification(let notificationId):
             setT17PeekOverlayFlags(isOpen: false, isFloating: false, isMoreMenuOpen: false)
             peekState.floatingOrigin = nil
+            changesOnTheWay.begin(); defer { changesOnTheWay.end() }
             await act.attempt("dismiss") { try await notificationStore.dismiss(id: notificationId, in: shownAccount) }
             await refreshT17NotificationsAndUndo()
             return true
@@ -3527,6 +3529,7 @@ extension KeelStore {
 
         if matchedList == nil {
             let listName = localizer.string("peek.several.selectedPositionsListName")
+            changesOnTheWay.begin(); defer { changesOnTheWay.end() }
             if let created = (await log.attempt("create list") { try await watchlistStore.createList(name: listName, symbols: cappedSymbols) }) {
                 await refreshT16UndoAndWatchlists()
                 matchedList = created

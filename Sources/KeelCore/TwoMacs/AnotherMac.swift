@@ -300,6 +300,7 @@ public final class AnotherMac {
     public func confirmImport() async -> Bool {
         guard let store, let incoming, !isWorking else { return false }
         isWorking = true
+        store.changesOnTheWay.begin(); defer { store.changesOnTheWay.end() }
         store.notifyT16StateChanged()
         let file = incoming.file
         let take = { @Sendable @MainActor [weak self, weak store] () async throws(AnotherMacProblem) -> ImportReceipt in

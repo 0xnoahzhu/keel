@@ -293,6 +293,27 @@ struct TradeHistoryTests {
         }
     }
 
+    @Test("A207: ⌘Z while a statement is being removed brings it back, and leaves the change before it alone")
+    func undoWhileRemoving() async throws {
+        try await Self.withStore { store in
+            let history = store.tradeHistory, theme = store.settings.theme
+            #expect(await history.importStatement(Self.statement(Self.someTrades)))
+            try await store.setTheme(theme == .dark ? .light : .dark)
+            let changed = store.settings.theme, statement = try #require(history.content.statements.first)
+            let disk = HeldDisk()
+            await disk.hold(history.database)
+            let removing = Task { await history.remove(statement) }
+            for _ in 0..<50 { await Task.yield() }
+            let undoing = Task { await store.dispatchCommand(.undo) }
+            for _ in 0..<50 { await Task.yield() }
+            disk.goOn()
+            await removing.value
+            #expect(await undoing.value)
+            #expect(history.content.trades.count == 6)
+            #expect(store.settings.theme == changed)
+        }
+    }
+
     @Test("The line above the list says what an import brought: new, already there, left out")
     func notes() async throws {
         try await Self.withStore { store in
