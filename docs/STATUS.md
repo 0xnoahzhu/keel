@@ -1,6 +1,6 @@
 # Keel: where the work stands
 
-**As of 8:40 AM on 2026-12-27 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 9:30 AM on 2026-12-27 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
 
@@ -58,8 +58,9 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **About is a page of Settings** with the version (0.0.1), Check for Updates and what is new. Keel looks on GitHub 30 seconds after the start and every four hours, tells of a new version once at the bell, and never while an order is being written. Only the app opened in the ordinary way asks; tests and hidden copies have no address (`A192`). Downloading and changing to the new version is `A193`. Not tried: GitHub itself.
 - **The running week and month stand in their charts** while IBKR's history is silent, put together from the daily candles, and the chart says so. Charts of weeks to years go on to the left twenty years at a time (`A205`).
 - **TWS beside IB Gateway:** both names stand where the connection is set up, nowhere else; Keel no longer waits for settings that TWS never gives, and begins with 95 market data lines instead of 50 (`A201`). Not tried: a real TWS.
+- **Undo right after a change of an alert** waits until the change is written and takes back this one; before, it found nothing or took back an older change (`A206`). The same gap in lists, columns, settings and imported trades is looked at in `A207`.
 
-Being built: `A146`, `A171`, `A175`, `A191`, `A193` (download and change to a new version), `A200` and `A203`.
+Being built: `A146`, `A171`, `A175`, `A191`, `A193` (download and change to a new version), `A200`, `A203` and `A207`.
 
 ## What waits for the owner
 

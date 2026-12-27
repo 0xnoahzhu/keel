@@ -232,3 +232,4 @@ A162	feat(app): show chart, replay, lock screen and time fields in the chosen zo
 A192	feat(app): put About into the settings and look for a new version there	ui
 A205	fix(chart): show the running week and month in a silence, and older years to the left	logic
 A201	feat(app): work beside TWS as well as IB Gateway, and begin with 95 market data lines	logic
+A206	fix(alerts): let Undo wait for a change that is still being written	logic

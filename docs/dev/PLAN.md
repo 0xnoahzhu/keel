@@ -2653,3 +2653,9 @@ Both go together: alone, one half of the app would speak of another time than th
 - **The settings of the program are asked for and not waited for:** TWS gives none. Read-Only API may therefore be shown a moment after the connection stands; until then IBKR refuses an order with 321.
 - **Keel begins with 95 lines** and goes down by itself after 101.
 - **Open:** a real TWS (`docs/dev/HOOKUP.md`).
+
+### A206 Undo Right After a Change of an Alert (`logic`, after `A201`)
+
+- **⌘Z waits** for a change of an alert that is still on its way to the disk, and takes back this change. When the disk refuses it, the change before it stays.
+- **Held to it:** adding, editing, deleting, on and off, Not Again Today, Move Level, and adding or dragging on the chart. Lists, columns, settings and imported trades are `A207`.
+- **Found at joining:** in English the State column of Orders and the line of Modify Order kept New York's time after another zone or 24 hours was chosen.
