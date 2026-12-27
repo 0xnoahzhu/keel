@@ -5871,12 +5871,13 @@ public final class KeelStore {
     /// Writes one setting at once. `SettingsStore` leaves the note with Undo.
     public func changeSetting(_ change: SettingChange) async throws(StorageError) {
         let act = LoggedAct(log, "change-setting", ["change": String(describing: change)], canThrow: true); defer { act.end() }
+        // H02: this stands in a file of its own, leaves no note with Undo, and may wait for IBKR.
+        if case .viewOnly(let value) = change { return act.said(await changeGateway(.viewOnly(value))) ? act.done() : () }
         changesOnTheWay.begin(); defer { changesOnTheWay.end() }
         let soundSwitchedOn = change.soundSwitchedOn(from: settings)
         let updated: KeelSettings
         switch change {
-        // H02: these stand in a file of their own and leave no note with Undo.
-        case .viewOnly(let value): return act.said(await changeGateway(.viewOnly(value))) ? act.done() : ()
+        case .viewOnly: return
         case .theme(let value): updated = try await settingsStore.setTheme(value)
         case .launchPage(let value): updated = try await settingsStore.setLaunchPage(value)
         case .language(let value): updated = try await settingsStore.setLanguage(value)

@@ -891,17 +891,21 @@ extension KeelStore {
             market.registerKnownContracts([found])
         }
 
-        changesOnTheWay.begin(); defer { changesOnTheWay.end() }
-        guard (await act.attempt("add symbol") { try await watchlistStore.addSymbol(chosenSymbol, toListId: target.id) }) != nil else {
+        let isAdded = await changesOnTheWay.during {
+            guard (await act.attempt("add symbol") { try await watchlistStore.addSymbol(chosenSymbol, toListId: target.id) }) != nil else { return false }
+            // Field stays active with cleared query so the user can immediately type the next symbol (`ANSWERS.md`).
+            watchlistUIState.addQuery = ""
+            if waitingAdds.isQuiet { closeT16PopoverIfMatching(WatchlistAddResultsPopoverViewModel.popoverId) }
+            await refreshT16UndoAndWatchlists()
+            return true
+        }
+        guard isAdded else {
             return act.no("(await act.attempt('add symbol') { try await watchlistStore.addSymbol(chosenSymbol, toL...")
         }
         if let contract = knownContract(forSymbol: chosenSymbol) {
             await askForQuote(of: contract)
+            bumpVersion()
         }
-        // Field stays active with cleared query so the user can immediately type the next symbol (`ANSWERS.md`).
-        watchlistUIState.addQuery = ""
-        if waitingAdds.isQuiet { closeT16PopoverIfMatching(WatchlistAddResultsPopoverViewModel.popoverId) }
-        await refreshT16UndoAndWatchlists()
         return true
     }
 

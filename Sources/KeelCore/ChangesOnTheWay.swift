@@ -27,6 +27,13 @@ final class ChangesOnTheWay {
         for each in ready { each.resume(returning: newest != newestBefore) }
     }
 
+    /// For a change that is followed by something slow: only what is written on the disk may keep an Undo waiting, never an answer of IBKR.
+    func during<Result>(_ change: @MainActor () async -> Result) async -> Result {
+        begin()
+        defer { end() }
+        return await change()
+    }
+
     /// Waits until nothing is on its way, and begins at once. False: something was, and it changed nothing on the list for Undo.
     func beginAfterAll() async -> Bool {
         var wasKept = true

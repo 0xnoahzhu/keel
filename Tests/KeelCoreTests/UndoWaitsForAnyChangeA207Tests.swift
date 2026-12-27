@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import KeelTestSupport
 import Testing
 @testable import KeelCore
@@ -41,6 +42,52 @@ extension TradeHistoryStore {
     fileprivate func stand(_ holds: DispatchSemaphore, until goes: DispatchSemaphore) {
         holds.signal()
         goes.wait()
+    }
+}
+
+/// IBKR that takes the question for the quote of one symbol and does not answer it before `answer`.
+private final class SilentAboutOne: LoggingBroker, Sendable {
+    let base: any KeelBroker
+    let log = KeelLog.silent
+    let clock: any KeelClock
+    let symbol: String
+    private let state = Mutex<(isAsked: Bool, isAnswered: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, false, []))
+
+    init(_ base: any KeelBroker, about symbol: String, clock: any KeelClock) {
+        (self.base, self.symbol, self.clock) = (base, symbol, clock)
+    }
+
+    var isAsked: Bool { state.withLock(\.isAsked) }
+
+    func answer() {
+        let ready = state.withLock { state in
+            state.isAnswered = true
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for each in ready { each.resume() }
+    }
+
+    private func hold(_ contracts: [Contract]) async {
+        guard contracts.contains(where: { $0.symbol == symbol }) else { return }
+        await withCheckedContinuation { continuation in
+            let isAnswered = state.withLock { state in
+                state.isAsked = true
+                if !state.isAnswered { state.waiting.append(continuation) }
+                return state.isAnswered
+            }
+            if isAnswered { continuation.resume() }
+        }
+    }
+
+    func subscribeQuotes(_ contracts: [Contract]) async {
+        await hold(contracts)
+        await base.subscribeQuotes(contracts)
+    }
+
+    func subscribeQuotes(_ contracts: [Contract], for role: QuoteReaderRole) async {
+        await hold(contracts)
+        await base.subscribeQuotes(contracts, for: role)
     }
 }
 
@@ -148,6 +195,44 @@ struct UndoWaitsForAnyChangeA207Tests {
         #expect(store.undoSnapshot.undoEntries.count == entries)
         #expect(await store.dispatchCommand(.redo))
         #expect(Seen(store) != before)
+        await store.shutdown()
+    }
+
+    @Test("A symbol that was added stands in the list, and ⌘Z takes it back, while IBKR has not answered the question for its quote", arguments: [false, true])
+    func quoteNotAnswered(returnCameFirst: Bool) async throws {
+        let folder = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a207")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clock = TestClock()
+        let broker = SilentAboutOne(SimulatedBroker(clock: clock), about: "KO", clock: clock)
+        let (store, _) = try await KeelStore.makeInMemoryTestStore(clock: clock, broker: broker, rootDirectory: folder)
+        try await store.start()
+        await store.market.settled()
+        let coke = try Contract.stock("KO", conId: 8_894, name: "Coca-Cola", primaryExchange: "NYSE")
+        store.registerT16Contract(coke)
+        store.market.registerKnownContracts([coke])
+        let list = try #require(store.watchlists.first { $0.canEditSymbols && !$0.symbols.contains("KO") })
+        _ = await store.selectWatchlist(id: list.id)
+        try await store.changeSetting(.attachBracket(!store.settings.attachBracketByDefault))
+        let older = store.settings.attachBracketByDefault
+        func symbols() -> [String] { store.watchlists.first { $0.id == list.id }?.symbols ?? [] }
+        func waits(until isSo: () -> Bool) async -> Bool {
+            for _ in 0..<2_000 where !isSo() { try? await Task.sleep(for: .milliseconds(1)) }
+            return isSo()
+        }
+
+        let adding = Task { if returnCameFirst { store.addWhenAnswered("KO", to: list.id, chosen: "KO") } else { _ = await store.commitWatchlistAddSymbol("KO") } }
+        #expect(await waits { broker.isAsked })
+        #expect(symbols() == list.symbols + ["KO"])
+        let undoing = Task { await store.dispatchCommand(.undo) }
+        #expect(await waits { store.undoSnapshot.canRedo })
+        #expect(symbols() == list.symbols)
+        #expect(store.settings.attachBracketByDefault == older)
+        broker.answer()
+        await adding.value
+        #expect(await undoing.value)
+        await store.market.settled()
+        #expect(symbols() == list.symbols)
+        #expect(store.settings.attachBracketByDefault == older)
         await store.shutdown()
     }
 
