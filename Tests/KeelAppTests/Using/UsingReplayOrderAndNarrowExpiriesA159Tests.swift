@@ -1019,7 +1019,9 @@ struct UsingReplayOrderAndNarrowExpiriesA159Tests {
             let table = OptionChainTableView(columnHeads: vm.columnHeads(width: width), rows: OptionChainRows(), theme: .default)
             table.chainIdentity = "NVDA:\(expId)"
             table.frame = CGRect(x: 0, y: 0, width: width, height: 560)
-            let window = NSWindow(contentRect: table.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            // Far from every screen: the row under the real pointer would be read as well.
+            let away = CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: table.frame.size)
+            let window = NSWindow(contentRect: away, styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentView?.addSubview(table)
             table.layoutSubtreeIfNeeded()
 
