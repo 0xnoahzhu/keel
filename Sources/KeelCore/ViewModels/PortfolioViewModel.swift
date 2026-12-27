@@ -3417,9 +3417,9 @@ extension KeelStore {
                 rawStatusDetail = desc.stateNote
             }
             let statusDetail = excess.flatMap { grpInfo?.stopGap == nil ? localizer.format("standing.moreThanHeld", KeelFormat.quantity($0)) : nil }
-                ?? (localizer.language == .english ? rawStatusDetail : phrases.line(rawStatusDetail))
+                ?? phrases.line(rawStatusDetail)
             let detailLine: String
-            if localizer.language == .english {
+            if localizer.language == .english, localizer.clock.isDefault {
                 detailLine = sentenceMode ? orderSentence(ord, quote: ownQ, now: nowRef) : desc.detail
             } else {
                 detailLine = sentenceMode
@@ -3962,7 +3962,7 @@ extension KeelStore {
         let modTitle = localizer.language == .english
             ? desc.title
             : phrases.title(of: draftForRow(of: order), quote: q)
-        let modDetail = localizer.language == .english
+        let modDetail = localizer.language == .english && localizer.clock.isDefault
             ? desc.detail
             : phrases.detail(of: order)
 

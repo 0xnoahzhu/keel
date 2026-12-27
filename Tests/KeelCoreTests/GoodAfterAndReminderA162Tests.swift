@@ -738,4 +738,40 @@ struct GoodAfterAndReminderA162Tests {
         let msPerCall = (secs / 6_000.0) * 1_000.0
         #expect(msPerCall < 0.05, "nonBreakingClock took \(msPerCall) ms/call in debug")
     }
+
+    @Test("Orders says in the chosen zone until when an order waits, in English as in Chinese")
+    func ordersListWaitsInTheChosenZone() async throws {
+        let clock = TestClock(), broker = SimulatedBroker(clock: clock)
+        let (store, root) = try await KeelStore.makeInMemoryTestStore(clock: clock, broker: broker)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await store.start()
+        await store.market.settled()
+        await store.setHoldPrices(true)
+        // It is Friday, 1:52 PM in New York, and already Saturday in Hong Kong: 2:30 PM is 3:30 AM on the same day there.
+        let order = try Order(
+            id: "waits", orderId: 9_401, clientId: 1, accountId: "DU0000000", contract: Self.nvda, side: .buy, orderType: "LMT", totalQuantity: 5,
+            limitPrice: 180, goodAfterTime: "2:30 PM", status: .preSubmitted
+        )
+        broker.publishForTests([.ordersSnapshot(accountId: "DU0000000", open: store.liveOpenOrders + [order], completed: store.liveCompletedOrders)])
+        await store.flushBrokerEvents()
+        store.selectPortfolioTab(.orders)
+        func row() throws -> PortfolioWorkingOrderRowViewModel { try #require(store.portfolioViewModelImmediate().ordersTab.workingRows.first { $0.orderId == "waits" }) }
+
+        #expect(try row().statusDetailText == "Waits until 2:30 PM ET.")
+        try await store.changeSetting(.timeZone(.hongKong))
+        let twelve = try row().statusDetailText
+        #expect(twelve == "Waits until 3:30 AM HKT.")
+        try await store.changeSetting(.timeFormat(.hour24))
+        let twentyFour = try row().statusDetailText
+        #expect(twentyFour == "Waits until 03:30 HKT.")
+        #expect(try !row().detailText.contains("2:30 PM"))
+        try await store.changeSetting(.language(.simplifiedChinese))
+        #expect(try row().statusDetailText.contains("\u{9999}\u{6E2F} 03:30"))
+        // In the morning in New York it is still Friday in Hong Kong: now the day has to be named.
+        try await store.changeSetting(.language(.english))
+        clock.setNow(TradeDate(year: 2026, month: 12, day: 4).easternDate(hour: 10, minute: 0))
+        let nextDay = try row().statusDetailText
+        #expect(nextDay == "Waits until Sat 03:30 HKT.")
+        await store.shutdown()
+    }
 }
