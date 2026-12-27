@@ -424,7 +424,7 @@ public enum KeelTypography {
     ) -> CGFloat {
         guard !text.isEmpty, rect.width > 0, rect.height > 0 else { return 0 }
         let raw = withoutHidden(text)
-        let display = Localizer.nonBreakingClock(raw)
+        var display = Localizer.nonBreakingClock(raw)
         var attrs = attributes(
             style: style,
             color: color,
@@ -439,6 +439,13 @@ public enum KeelTypography {
             let letters = font(style, emphasized: emphasized)
             attrs[.baselineOffset] = max(0, ((lines.minimumLineHeight - letters.ascender + letters.descender) / 2).rounded(.down))
         }
+        // A view that measured the plain words has no room for the line that whole clock times can add: there the words break as they were measured (`A198`).
+        func height(_ words: String) -> CGFloat {
+            (words as NSString).boundingRect(
+                with: CGSize(width: rect.width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, attributes: attrs
+            ).height
+        }
+        if display != raw, height(display) > rect.height + 0.5, height(raw) < height(display) { display = raw }
         // Without the leading of the font: together with an offset it would draw the lines closer than their height.
         let bounds = (display as NSString).boundingRect(
             with: CGSize(width: rect.width, height: rect.height),
