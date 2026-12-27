@@ -196,7 +196,7 @@ public struct ResetKeelDialogState: Sendable, Hashable, Codable {
 
     public var title: String { "Reset Keel?" }
     public var bodyText: String {
-        "Your PIN can\u{2019}t be recovered. Resetting returns Keel to a fresh install: you\u{2019}ll reconnect to IB Gateway and set a new PIN."
+        "Your PIN can\u{2019}t be recovered. Resetting returns Keel to a fresh install: you\u{2019}ll reconnect and set a new PIN."
     }
     public var clearsSummaryText: String {
         "Clears all settings, cached market data, logs and your PIN."

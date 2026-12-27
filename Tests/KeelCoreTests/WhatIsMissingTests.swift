@@ -83,7 +83,7 @@ struct WhatIsMissingTests {
             #expect(store.portfolioViewModelImmediate().positionsTab.emptyText == store.localizer.string("portfolio.emptyPositionsNone"))
             store.alertWatch.lineWasLost()
             #expect(store.connectionState.isConnected)
-            #expect(store.portfolioViewModelImmediate().positionsTab.emptyText == "IB Gateway has not sent the positions yet.")
+            #expect(store.portfolioViewModelImmediate().positionsTab.emptyText == "The positions have not arrived yet.")
         }
     }
 
@@ -91,7 +91,7 @@ struct WhatIsMissingTests {
     func wordsOfKeel() {
         let chinese = Localizer(language: .simplifiedChinese)
         let phrases = TradingPhrases(localizer: chinese, now: TradingFixture.now)
-        for text in ["IBKR does not know ZZTA.", "IB Gateway has not said what ZZTA is. Keel asks again.", "IBKR allows 3 order books at a time."] {
+        for text in ["IBKR does not know ZZTA.", "IBKR has not said what ZZTA is. Keel asks again.", "IBKR allows 3 order books at a time."] {
             let shown = phrases.line(text)
             #expect(shown != text && !shown.contains("know") && !shown.contains("again") && !shown.contains("books"), "\(shown)")
         }

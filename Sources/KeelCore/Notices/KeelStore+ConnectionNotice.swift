@@ -19,7 +19,7 @@ extension KeelStore {
         if connectionState.isConnected {
             // The broker still collects what came meanwhile.
             if bannerBeforeWord != nil {
-                return state(localizer.string("notice.connection.connecting"), localizer.string("notice.connection.toGateway"), isHopeful: true)
+                return state(localizer.string("notice.connection.connecting"), "", isHopeful: true)
             }
             guard dataBudget.isPausedByCompetingSession else { return nil }
             return state(localizer.string("notice.quotes.title"), localizer.string("notice.quotes.text"), symbol: "pause.circle")
@@ -27,7 +27,7 @@ extension KeelStore {
         guard case .lost(let since, let attempt, _, _, _, let button, _)? = connectionBanners.first(where: { if case .lost = $0 { true } else { false } })
         else { return nil }
         if case .connecting? = firstConnectionDesk.state {
-            return state(localizer.string("notice.connection.connecting"), localizer.string("notice.connection.toGateway"), isHopeful: true)
+            return state(localizer.string("notice.connection.connecting"), "", isHopeful: true)
         }
         if firstConnectionDesk.state == .withoutAddress, lacksGatewayAddress {
             return state(off, localizer.string("notice.connection.noAddress"), act: .setUpConnection, button: localizer.string("notice.connection.setUp"))

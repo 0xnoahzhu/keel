@@ -314,7 +314,7 @@ struct UsingWeekendNoMondayA198Tests {
                 timeLabel: timeLabel,
                 kindWord: "Fill",
                 summaryText: "Bought 10 @ 120.50 \u{00B7} IBEOS",
-                sourceLabel: "IB Gateway",
+                sourceLabel: "IBKR",
                 tooltip: "Fill",
                 dayOffset: 0,
                 minuteET: 570 + (i % 360),

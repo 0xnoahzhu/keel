@@ -1737,7 +1737,7 @@ public actor OtherMarketBroker: KeelBroker, MarketExtendedBroker, BrokerSimulati
             clientId: 7,
             accountId: accountId,
             serverVersion: 228,
-            gatewayVersionLabel: "IB Gateway 10.53",
+            gatewayVersionLabel: "228",
             isReadOnlyAPI: isReadOnly,
             nightlyRestartMinuteET: 1_410,
             autoReconnect: true,

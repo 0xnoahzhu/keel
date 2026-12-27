@@ -50,6 +50,6 @@ extension IBBroker {
 
 extension BrokerError {
     /// Said before the first cancel: nothing has left.
-    public static let positionsNotSent = "IB Gateway has not sent the positions yet. Nothing was sent."
-    public static let ordersNotSent = "IB Gateway has not sent the orders yet. Nothing was sent."
+    public static let positionsNotSent = "The positions have not arrived yet. Nothing was sent."
+    public static let ordersNotSent = "The orders have not arrived yet. Nothing was sent."
 }

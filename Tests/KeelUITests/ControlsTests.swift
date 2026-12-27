@@ -791,7 +791,7 @@ struct ControlsTests {
         menuState.tradeGate = TradeActionGate(
             isAllowed: false,
             blockReason: .disconnected,
-            reason: "Not connected to IB Gateway."
+            reason: "Not connected."
         )
 
         let sections = CommandRouter.menus(for: menuState, localizer: .english)

@@ -1413,7 +1413,7 @@ public enum PeekStageBuilder: Sendable {
             )
         }
         let caption = anyMentionsSymbol
-            ? "Headlines through IB Gateway, from the news providers of the account."
+            ? "Headlines from the news providers of the account."
             : "No headline names \(norm) today: market-wide headlines, from the account\u{2019}s providers."
         return (items: items, sourceCaption: caption)
     }

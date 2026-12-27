@@ -48,7 +48,8 @@ extension MockGateway {
                 + "100,101,105,106,165,221,225,232,233,236,292,293,294,295,318,375,411,456,595,619")
             return
         }
-        let open = sessions.values.reduce(0) { $0 + $1.quotes.count }
+        // The list of TWS itself counts against the same lines of the login (`A201`).
+        let open = sessions.values.reduce(0) { $0 + $1.quotes.count } + linesOfItsOwn
         guard isSnapshot || sessions[id]?.quotes[reqId] != nil || open < limits.quoteLines else {
             refuse(id, reqId, 101, "Max number of tickers has been reached")
             return

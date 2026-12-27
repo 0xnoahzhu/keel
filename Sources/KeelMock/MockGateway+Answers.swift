@@ -70,6 +70,8 @@ extension MockGateway {
         case "CurrentTimeInMillisRequest":
             send(WireMessage("CurrentTimeInMillis", ["currentTimeInMillis": Int(clock.now.timeIntervalSince1970 * 1_000)]), to: id)
         case "MarketDataTypeRequest": sessions[id]?.marketDataType = request.integer("marketDataType") ?? 1
+        // TWS has no settings of IB Gateway to give: it says nothing at all (`A201`).
+        case "ConfigRequest" where program != .gateway, "UpdateConfigRequest" where program != .gateway: break
         case "ConfigRequest": send(market.settings.setting("reqId", reqId), to: id)
         case "UpdateConfigRequest": updateSettings(request, reqId, on: id)
         case "UserInfoRequest": send(WireMessage("UserInfo", ["reqId": reqId, "whiteBrandingId": ""]), to: id)

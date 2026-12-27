@@ -113,7 +113,7 @@ struct HangOverTheSocketTests {
         await rig.pass(12)
         #expect(!rig.store.connectionState.isConnected)
         #expect(abs((rig.store.lastDisconnectedAt ?? .distantPast).timeIntervalSince(last)) <= 1)
-        #expect(rig.line.title == "Not connected to IB Gateway since \(PhraseBook.easternClockLabel(for: rig.store.lastDisconnectedAt ?? .distantPast)).")
+        #expect(rig.line.title == "Not connected since \(PhraseBook.easternClockLabel(for: rig.store.lastDisconnectedAt ?? .distantPast)).")
         await rig.gateway.trade("NVDA", price: 187)
         await rig.pass(seconds - 20)
         await rig.gateway.resume()
@@ -137,7 +137,7 @@ struct HangOverTheSocketTests {
         try await rig.until("lost") { !rig.store.connectionState.isConnected }
         await rig.pass(2)
         #expect(rig.store.areServersAway)
-        #expect(rig.line.title.hasPrefix("IB Gateway has had no connection to IBKR since ") && rig.line.more == "It comes back by itself." && rig.line.button.isEmpty)
+        #expect(rig.line.title.hasPrefix("No connection to IBKR\u{2019}s servers since ") && rig.line.more == "It comes back by itself." && rig.line.button.isEmpty)
         func entries() async throws -> [NotificationItem] {
             try await rig.store.notificationStore.allEntries(for: AccountNumber("DU0000000")).map(\.item).filter { $0.kind == .connection }
         }

@@ -106,13 +106,13 @@ struct WhatNeedsActionTests {
         await life.send(.positionsUpdated(accountId: Self.own, positions: []))
         #expect(!life.store.arePositionsKnown && !life.store.areOrdersKnown)
         #expect(life.store.alertStatusLines()["a"]?.contains("closed") == false)
-        #expect(life.store.noPositionsText == "IB Gateway has not sent the positions yet.")
-        #expect(life.store.ordersNotKnownText == "IB Gateway has not sent the orders yet.")
+        #expect(life.store.noPositionsText == "The positions have not arrived yet.")
+        #expect(life.store.ordersNotKnownText == "The orders have not arrived yet.")
         @MainActor func lineOfASell() throws -> String {
             let environment = try #require(life.store.orderTicketEnvironment(for: Self.zzta))
             return OrderTicketViewModel(draft: OrderTicketViewModel.freshDraft(side: .sell, environment: environment), environment: environment).side.positionLine
         }
-        #expect(try lineOfASell() == "IB Gateway has not sent the positions yet.")
+        #expect(try lineOfASell() == "The positions have not arrived yet.")
         // The end of IBKR's list: now it is.
         await life.send(.gatewayInfoUpdated(GatewayInfoSnapshot(accountId: Self.own)))
         #expect(life.store.arePositionsKnown && life.store.areOrdersKnown)
@@ -130,18 +130,18 @@ struct WhatNeedsActionTests {
         await life.price(183)
         await life.send(.gatewayInfoUpdated(GatewayInfoSnapshot(accountId: Self.own, problem: .serversAway)))
         await life.send(.connectionChanged(.reconnecting(lostAt: life.clock.now, attempt: 1)))
-        #expect(life.store.tradeGate.reason == "IB Gateway has no connection to IBKR. Orders cannot be sent until it is back.")
+        #expect(life.store.tradeGate.reason == "No connection to IBKR\u{2019}s servers. Orders cannot be sent until it is back.")
         let strip = life.store.marketStrip
-        #expect(strip.frozenTooltip?.hasSuffix("IB Gateway has no connection to IBKR") == true, "\(strip.frozenTooltip ?? "none")")
-        #expect(life.store.refusalText(for: BrokerError.notConnected) == "IB Gateway has no connection to IBKR. This comes when it is back.")
-        #expect(life.store.refusalSentence(.notConnected) == "IB Gateway has no connection to IBKR.")
-        #expect(life.store.noConnectionText == "IB Gateway has no connection to IBKR.")
+        #expect(strip.frozenTooltip?.hasSuffix("no connection to IBKR\u{2019}s servers") == true, "\(strip.frozenTooltip ?? "none")")
+        #expect(life.store.refusalText(for: BrokerError.notConnected) == "No connection to IBKR\u{2019}s servers. This comes when it is back.")
+        #expect(life.store.refusalSentence(.notConnected) == "No connection to IBKR\u{2019}s servers.")
+        #expect(life.store.noConnectionText == "No connection to IBKR\u{2019}s servers.")
         // The price that stands still and the search say the same (A117).
         #expect(life.store.shownPriceStanding?.reason == .servers)
         #expect(life.store.paletteEnvironment()?.areServersAway == true)
         await life.send(.gatewayInfoUpdated(GatewayInfoSnapshot(accountId: Self.own)))
-        #expect(life.store.refusalSentence(.notConnected) == "IB Gateway is not connected.")
-        #expect(life.store.tradeGate.reason.hasPrefix("Not connected to IB Gateway"))
+        #expect(life.store.refusalSentence(.notConnected) == "Not connected.")
+        #expect(life.store.tradeGate.reason.hasPrefix("Not connected. "))
         for language in [SupportedLanguage.english, .simplifiedChinese] {
             for key in ["phrase.gateServersAway", "strip.serversAwayTooltip", "ticket.mark.serversAwayHelp", "options.help.serversAway", "trade.serversAwayTip", "market.serversAway", "tradeDetail.refused.serversAway"] {
                 let text = Localizer(language: language).string(key)

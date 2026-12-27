@@ -18,7 +18,7 @@ For the coordinator, with a hidden copy `real-1`, after all three steps are acce
 2. **Portfolio.** Positions, their number and average price; the main figures; the profit of the day. Beside the Gateway's own window at the same minute. Cushion is computed by Keel. Error 322 or 2100 is written down.
 3. **Reading only by Keel alone.** **Stop** unless Confirm and every Cancel are dimmed, and the log has no message of the kind `changes`. Write down the open orders: number of each, state. Orders of Tape or TWS appear as placed elsewhere.
 4. **A list and Trade.** SPY, AAPL, BRK B, one OTC stock, SPX. Last, bid, ask, volume, high and low beside another source at the same minute; live or delayed is named rightly; depth with its exchanges; prints; a fourth book and a sixth tape. Are there 321 about a kind of tick, 10089, 10168? Lines used before and after.
-5. **One option chain.** KO, then TSLA. Strikes of the one expiry, time until it is full, rows without bid or ask, 101. Then the two limits of `H01` (50 lines, 30 quotes) are judged.
+5. **One option chain.** KO, then TSLA. Strikes of the one expiry, time until it is full, rows without bid or ask, 101. Then the two limits (95 lines since `A201`, 30 quotes) are judged.
 6. **Charts.** Ten five-minute and ten daily candles of AAPL beside another source; does a one-hour candle of regular hours begin at 9:30? A page of nine once in a fresh ten minutes: how long, and what Data Budget says; opened again it asks only for the end.
 7. **Search, news, scanners.** "BRK.B" finds BRK B; a stock Keel has never seen, typed with Return at once; headlines without codes in braces; an empty scanner says so.
 8. **An alert** just beside the price sounds once. **The lock** (a PIN of the test) shows the candles of the chart. **Replay** of today shows only fills Keel has.
@@ -50,6 +50,7 @@ For the coordinator, with a hidden copy `real-1`, after all three steps are acce
 - After 10197 only a live price ends "quotes paused", not a delayed one of an index (`IBClient.swift:2217`).
 - Keel's account summary goes when the trial shows 322 or 2100 with Tape beside it.
 - Rows of scanners have a price and a figure only when a line of the symbol is open; fills without the quote at their moment. Blank is honest until then.
-- Raising the limits of lines and one-time quotes after the measurement; opening nine charts within the 60 questions in ten minutes.
+- Raising the limit of one-time quotes after the measurement; opening nine charts within the 60 questions in ten minutes.
 - `gatewayHost`, `gatewayPort` and `gatewayClientId` leave `settings.json`.
 - A second Mac on the same Gateway needs its own client number; the file for another Mac does not carry one.
+- **TWS: nobody has tried Keel with a real one.** It is written for both and tested with a mock that answers as TWS should (`A201`: no settings of the Gateway, orders of the person with client 0, a list of its own that uses lines). To look at with a paper login of TWS, reading first: does the question about the settings really get no answer, or an error; does `Enable ActiveX and Socket Clients` switched off refuse the connection as Keel says; what happens at its daily restart, and while its window asks whether to accept the connection; orders placed by hand in TWS and their numbers; the message for a login that is used twice; how many lines its own lists hold, and whether 101 comes at the 100 of the login.

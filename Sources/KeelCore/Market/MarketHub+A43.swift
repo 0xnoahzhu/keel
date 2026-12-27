@@ -655,7 +655,7 @@ extension MarketHub {
     nonisolated static func isSilence(_ error: BrokerError) -> Bool {
         guard case .gatewayError(let code, let message) = error else { return false }
         switch code {
-        case 0: return message.contains("did not answer in time")
+        case 0: return error == .noAnswerInTime
         case 162:
             return ["disconnect", "unavailable", "timed out", "timeout"].contains { message.localizedCaseInsensitiveContains($0) }
         case 2_103, 2_105: return true

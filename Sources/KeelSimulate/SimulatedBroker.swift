@@ -179,10 +179,10 @@ public actor SimulatedBroker: KeelBroker, BrokerSimulationControl {
         self.login = [resolvedAccountId]
         self.serverVersion = serverVersion
         self.gatewayVersionLabel = gatewayVersionLabel
-            ?? (serverVersion >= 228 ? GatewayInfoSnapshot.defaultGatewayVersionLabel : "IB Gateway 10.50")
+            ?? String(serverVersion)
 
         let resolvedGatewayLabel = gatewayVersionLabel
-            ?? (serverVersion >= 228 ? GatewayInfoSnapshot.defaultGatewayVersionLabel : "IB Gateway 10.50")
+            ?? String(serverVersion)
         let initialFarms: [BrokerDataFarmStatus] = [
             BrokerDataFarmStatus(name: "usfarm", connectivity: .connected, statusCode: 2_104, detail: "Market data farm connection is OK:usfarm"),
             BrokerDataFarmStatus(name: "usopt", connectivity: .connected, statusCode: 2_104, detail: "Market data farm connection is OK:usopt"),

@@ -48,9 +48,9 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
     case gatewayProblem(GatewayProblem)
 
     public static let defaultNotConnectedMessage =
-        "Not connected to IB Gateway. Orders cannot be sent until the connection is back."
+        "Not connected. Orders cannot be sent until the connection is back."
     public static let defaultReadOnlyMessage =
-        "View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled."
+        "View only: Read-Only API is on. Orders cannot be sent, changed or cancelled."
     /// Keel's own switch is on, or this copy was opened for reading only.
     public static let viewOnlyMessage =
         "Keel is set to view only. Orders cannot be sent, changed or cancelled."
@@ -134,19 +134,19 @@ public enum BrokerError: Error, Sendable, Hashable, Codable, CustomStringConvert
         case .anotherAccount(let account):
             return "Not sent: this is for \(account.mode.rawValue) \(account.masked), and another account is connected."
         case .accountNotReachable(let account):
-            return "No IB Gateway is signed in to \(account.mode.rawValue) \(account.masked)."
+            return "Nobody is signed in to \(account.mode.rawValue) \(account.masked)."
         case .gatewayProblem(let problem):
             switch problem {
-            case .refused: return "IB Gateway refused the connection."
-            case .noAnswer: return "IB Gateway did not answer in time."
+            case .refused: return "The connection was refused."
+            case .noAnswer: return "No answer came in time."
             case .unknownName: return "No computer of this name was found."
-            case .localNetwork: return "IB Gateway cannot be reached, or the system does not let Keel use the local network."
-            case .endedAtOnce: return "IB Gateway ended the connection at once."
-            case .namedNoAccount: return "IB Gateway named no account."
-            case .serversAway: return "IB Gateway has no connection to IBKR’s servers."
-            case .clientNumberInUse: return "Another program is connected to IB Gateway under the same client number."
-            case .notPaper: return "This IB Gateway is signed in to a live account. Keel has closed the connection."
-            case .tooOld: return "This IB Gateway is too old for Keel."
+            case .localNetwork: return "The address cannot be reached, or the system does not let Keel use the local network."
+            case .endedAtOnce: return "The connection was ended at once."
+            case .namedNoAccount: return "No account was named."
+            case .serversAway: return "There is no connection to IBKR’s servers."
+            case .clientNumberInUse: return "Another program is connected under the same client number."
+            case .notPaper: return "A live account is signed in. Keel has closed the connection."
+            case .tooOld: return "This version of the program is too old for Keel."
             case .notInDollars: return "This account is not kept in US dollars. Keel works with accounts in US dollars only."
             }
         }
@@ -447,7 +447,7 @@ public struct BrokerDataSeen: Sendable, Hashable, Codable {
 /// Read-only Gateway configuration and data-budget snapshot displayed in `Settings › Connection` and `Settings › Data Budget` (`settings.js`).
 public struct GatewayInfoSnapshot: Sendable, Hashable, Codable {
     public static let defaultMockServerVersion = 228
-    public static let defaultGatewayVersionLabel = "IB Gateway 10.53"
+    public static let defaultGatewayVersionLabel = String(defaultMockServerVersion)
     public static let defaultNightlyRestartMinuteET = 1_425
 
     public let host: String

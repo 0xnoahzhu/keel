@@ -1072,7 +1072,7 @@ public final class SettingsViewModel {
         // The one of IB Gateway; Keel's own switch stands above, under the address.
         let isReadOnly = store.readOnlyReasons.contains(.gateway)
         var gateway: [SettingsRow] = []
-        if let info {
+        if let info, !info.gatewayVersionLabel.isEmpty {
             gateway.append(row(
                 "gateway.version",
                 .info(info.gatewayVersionLabel),
@@ -1121,7 +1121,8 @@ public final class SettingsViewModel {
             }
         }
         return [
-            section("address", addressRows), section("connecting", connectingRows),
+            // The title of the page says it already (`A201`).
+            SettingsSection(id: "address", title: "", content: .rows(addressRows)), section("connecting", connectingRows),
             section("gateway", gateway + farmRows(info, isConnected: isConnected))
         ]
     }

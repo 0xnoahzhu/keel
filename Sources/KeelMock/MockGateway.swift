@@ -139,6 +139,15 @@ public actor MockGateway {
         case mute
     }
 
+    /// The program that answers (`A201`). TWS and IB Gateway answer the same interface; a client meets three differences.
+    public enum Program: Sendable, Equatable {
+        case gateway
+        /// Trader Workstation: it gives no answer to the settings of IB Gateway (`ConfigRequest`, `UpdateConfigRequest`), a list on its
+        /// own screen holds `listLines` market data lines of the login, and what a person places in it comes with client 0
+        /// (`placeByPerson`).
+        case tws(listLines: Int)
+    }
+
     /// What goes wrong when a request arrives.
     public enum Interruption: Sendable, Equatable {
         /// It gets no answer, and has no effect.
@@ -252,6 +261,10 @@ public actor MockGateway {
     var arrival: Date?
     var heardAt: Date { arrival ?? clock.now }
     public var welcome = Welcome.usual
+    /// IB Gateway, or TWS beside it (`A201`).
+    public internal(set) var program = Program.gateway
+    /// The market data lines that the program itself holds for its own list.
+    var linesOfItsOwn: Int { if case .tws(let lines) = program { lines } else { 0 } }
 
     /// The market and the account as they are now.
     public internal(set) var market: WireScenario
@@ -855,6 +868,8 @@ public actor MockGateway {
     public func setLimits(_ limits: Limits) { self.limits = limits }
     public func setSlicing(_ slicing: Slicing) { self.slicing = slicing }
     public func setWelcome(_ welcome: Welcome) { self.welcome = welcome }
+    /// Answers as IB Gateway or as TWS from now on; for TWS also when its list grows or shrinks (`A201`).
+    public func setProgram(_ program: Program) { self.program = program }
     public func setEarlyHistory(isAnswering: Bool) { answersEarlyHistory = isAnswering }
     /// History without the candles that begin in this time, as IB sends it now and then.
     public func loseCandles(_ time: DateInterval?) { lostCandles = time }

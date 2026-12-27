@@ -97,7 +97,7 @@
 "menu.item.previousTradingDay" = "前一天";
 "menu.item.nextTradingDay" = "后一天";
 "menu.item.backToToday" = "回到今天";
-"menu.item.reconnect" = "重新连接 IB Gateway";
+"menu.item.reconnect" = "重新连接";
 
 /* Menu Items — Window & Help */
 "menu.item.minimize" = "最小化";
@@ -156,14 +156,14 @@
 "phrase.est" = "估算";
 "phrase.estimate" = "Keel 估算";
 "phrase.todayFromIBKR" = "今日（来自 IBKR）";
-"phrase.ibGateway" = "IB Gateway";
+"phrase.ibGateway" = "IBKR";
 "phrase.cancelledTodayOnly" = "撤单记录来自 IBKR，仅涵盖当天。";
 "phrase.delayed" = "延时";
 "phrase.delayed15To20Min" = "延时 15–20 分钟";
 "phrase.frozen" = "已冻结";
 "phrase.frozenSince" = "%@ 起冻结";
 "phrase.asOf" = "截至 %@";
-"phrase.lostConnection" = "自 %@ 起与 IB Gateway 断开连接。";
+"phrase.lostConnection" = "自 %@ 起未连接。";
 "phrase.ordersStayLive" = "价格已冻结。挂单仍在 IBKR 保持有效。";
 "phrase.tryingToReconnect" = "正在尝试重连：第 %d 次。";
 "phrase.reconnectedAt" = "已于 %@ 重新连接。";
@@ -176,7 +176,7 @@
 "phrase.word.fill" = "成交";
 "phrase.word.fills" = "成交";
 "phrase.viewOnlyTitle" = "仅查看模式。";
-"phrase.viewOnlyBody" = "IB Gateway 已开启只读 API：无法发送、修改或撤销订单。";
+"phrase.viewOnlyBody" = "只读 API 已开启：无法发送、修改或撤销订单。";
 "phrase.reconnectNow" = "立即重连";
 "phrase.connectionSettings" = "连接设置…";
 "phrase.dismiss" = "隐藏";
@@ -195,8 +195,8 @@
 "phrase.gateLocked" = "Keel 已锁定。";
 "phrase.gateReplayingDay" = "正在回放 %@。回到今天后方可交易。";
 "phrase.gateReplayingTodayAt" = "正在回放今日美东 %@。回到今天后方可交易。";
-"phrase.gateDisconnected" = "未连接 IB Gateway。恢复连接前无法发送订单。";
-"phrase.gateViewOnly" = "仅查看：IB Gateway 已开启只读 API，无法发送、修改或撤销订单。";
+"phrase.gateDisconnected" = "未连接。恢复连接前无法发送订单。";
+"phrase.gateViewOnly" = "仅查看：只读 API 已开启，无法发送、修改或撤销订单。";
 "phrase.indexNotTradable" = "指数不能交易。请交易对应的 ETF。";
 "phrase.indexNoAlerts" = "Keel 不支持为指数设置提醒，请使用对应 ETF。";
 
@@ -206,7 +206,7 @@
 "strip.delayedTag" = "延时";
 "strip.color.red" = "红色";
 "strip.color.green" = "绿色";
-"strip.frozenTooltip" = "自%@ 起价格已冻结：未连接到 IB Gateway";
+"strip.frozenTooltip" = "自%@ 起价格已冻结：未连接";
 "strip.proxyTooltip" = "%@：常规时段之外由该 ETF 代表 %@";
 "strip.closedTooltip" = "%@：仅在常规时段计算；此处为最后收盘值";
 "strip.vixRisingTooltip" = "%@：上涨，显示为%@（VIX 上升代表恐慌升温）";
@@ -535,9 +535,9 @@
 "notifications.text.sold" = "卖出 {n} {label} @ {p}";
 "notifications.text.rejectedFor" = "订单被拒 · {sym}";
 "notifications.text.rejected" = "订单被拒";
-"notifications.text.lostFor" = "IB Gateway 连接中断了 {span}";
-"notifications.text.lost" = "IB Gateway 连接中断";
-"notifications.text.restarted" = "IB Gateway 每日重启已完成";
+"notifications.text.lostFor" = "连接中断了 {span}";
+"notifications.text.lost" = "连接中断";
+"notifications.text.restarted" = "每日重启已完成";
 "notifications.text.noLine" = "提醒未监控：没有空闲的行情线路";
 "notifications.text.lockedBody" = "解锁 Keel 后查看详情。";
 "notifications.text.filledOn" = "在 {venue} 成交。";
@@ -597,7 +597,7 @@
 "notifications.fact.reconnected" = "已重连";
 "notifications.fact.soundAt" = "美东 {t}，{v}";
 "notifications.fact.delayed15" = "延时 15 分钟";
-"notifications.fact.time" = "IB Gateway 报告的时间";
+"notifications.fact.time" = "IBKR 报告的时间";
 "notifications.fact.time.today" = "美东 {t} · 今天";
 "notifications.fact.time.day" = "美东 {t} · {day}";
 
@@ -678,7 +678,7 @@
 "notifications.markRead" = "标记为已读";
 "notifications.markUnread" = "标记为未读";
 "notifications.step.now" = "现在";
-"notifications.step.sent" = "已发送到 IB Gateway";
+"notifications.step.sent" = "已发送到 IBKR";
 "notifications.step.notSent" = "尚未重新发送";
 "notifications.step.handled" = "已标记为已处理";
 "notifications.step.working" = "订单在 IBKR 有效";
@@ -686,12 +686,12 @@
 "notifications.step.triedOne" = "Keel 尝试重连 {n} 次";
 "notifications.step.tried" = "Keel 尝试重连 {n} 次";
 "notifications.step.linkLost" = "与 IBKR 的连接中断（1100）：恢复连接前无法发送订单";
-"notifications.step.waiting" = "仍在等待 IB Gateway";
+"notifications.step.waiting" = "仍在等待连接";
 "notifications.step.nothingMissed" = "没有遗漏";
 "notifications.step.restoredKept" = "连接已恢复（1102），数据保留";
 "notifications.step.restoredAsked" = "连接已恢复（1101），Keel 重新请求了数据";
 "notifications.step.restored" = "连接已恢复";
-"notifications.step.restarted" = "IB Gateway 按每日计划重启";
+"notifications.step.restarted" = "每日重启";
 "notifications.step.reconnected" = "Keel 已自动重新连接";
 "notifications.step.alertSet" = "提醒已设置；Keel 打开时会监控";
 "notifications.step.soundedAt" = "响起（{v}）";
@@ -715,7 +715,7 @@
 "notifications.alerts.delete" = "删除提醒";
 "notifications.alerts.empty" = "没有提醒。可从图表或用“添加提醒”添加。";
 "notifications.alerts.emptySymbol" = "{sym} 没有提醒。";
-"notifications.alerts.frozen" = "自{t} 起冻结：IB Gateway 恢复后更新距离。";
+"notifications.alerts.frozen" = "自{t} 起冻结：恢复连接后更新距离。";
 "notifications.alerts.turnedOn" = "已开启";
 "notifications.risks" = "来自你的持仓";
 "notifications.risks.none" = "你的持仓没有需要留意的情况。";
@@ -735,7 +735,7 @@
 "alertwin.hours" = "时段";
 "alertwin.note" = "备注";
 "alertwin.note.placeholder" = "备注，例如止盈位";
-"alertwin.footer" = "Keel 打开时按 IB Gateway 的价格监控提醒。";
+"alertwin.footer" = "Keel 打开时按 IBKR 的价格监控提醒。";
 "alertwin.subject.tip" = "提醒的对象：股票、你的持仓、期权持仓或你的账户";
 "alertwin.subject.position" = "我的 {sym} 持仓";
 "alertwin.subject.account" = "我的账户";
@@ -899,7 +899,7 @@
 "settings.group.unlock" = "解锁";
 "settings.group.lockStocks" = "锁屏股票";
 "settings.group.aboutLock" = "关于锁定";
-"settings.group.gateway" = "从 IB Gateway 读取";
+"settings.group.gateway" = "当前连接";
 "settings.group.budget" = "IB 额度";
 "settings.theme" = "外观";
 "settings.theme.auto" = "自动";
@@ -962,7 +962,7 @@
 "settings.notify.price" = "价格提醒";
 "settings.notify.opt" = "期权风险";
 "settings.notify.conn" = "连接";
-"settings.notify.sys" = "Keel 与 IB Gateway 消息";
+"settings.notify.sys" = "Keel 与 IBKR 消息";
 "settings.notify.margin" = "IB 保证金警告（按 IB 原文显示）";
 "settings.notify.column.inKeel" = "Keel 内";
 "settings.notify.column.macOS" = "系统";
@@ -1020,7 +1020,7 @@
 "settings.autoLock.60" = "60 分钟后";
 "settings.autoLock.never" = "永不";
 "settings.lockSound" = "锁定提示音";
-"settings.aboutLock.text" = "锁定 Keel 不会停止通过已登录的 IB Gateway 进行交易。";
+"settings.aboutLock.text" = "锁定 Keel 不会停止已登录的 IBKR 账户的交易。";
 "settings.aboutLock.text.help" = "Keel 锁定时，IBKR 的订单继续有效，提醒继续运行。";
 "settings.lock.add.tip" = "添加代码";
 "settings.lock.builtIn" = "内置";
@@ -1030,7 +1030,7 @@
 "settings.lock.empty" = "尚未添加代码";
 "settings.lock.foot" = "锁屏可显示其中任意一只。内置股票无法移除。";
 "settings.lock.full" = "列表已满。移除一个代码后才能添加。";
-"settings.lock.offline" = "连接 IB Gateway 后才能添加代码。";
+"settings.lock.offline" = "连接后才能添加代码。";
 "settings.lock.remove.tip" = "移除 {sym}";
 "settings.lock.remove.none" = "选中一个代码才能移除。";
 "settings.lock.search.placeholder" = "代码或公司名称";
@@ -1048,11 +1048,11 @@
 "settings.gateway.readOnly" = "只读 API";
 "settings.gateway.readOnly.on" = "开";
 "settings.gateway.readOnly.off" = "关";
-"settings.gateway.readOnly.on.help" = "仅查看：IB Gateway 的只读 API 已开启，下单和撤单会被拒绝。";
+"settings.gateway.readOnly.on.help" = "仅查看：只读 API 已开启，下单和撤单会被拒绝。";
 "settings.gateway.readOnly.off.help" = "经你复核后，Keel 可以发送订单和撤单。";
 "settings.gateway.restart" = "每日重启";
 "settings.gateway.restart.value" = "美东 {t}";
-"settings.gateway.restart.help" = "{t} 自动重启（来自 IB Gateway 的 Lock and Exit 设置）。";
+"settings.gateway.restart.help" = "{t} 自动重启（来自 Lock and Exit 设置）。";
 "settings.gateway.reconnect" = "自动重连";
 "settings.data.farms" = "数据中心";
 "settings.data.farms.connected" = "已连接";
@@ -1061,10 +1061,10 @@
 "settings.data.farms.help" = "如果此登录在别处使用，Keel 会显示：行情已暂停：此 IB 登录正在另一个实盘会话中使用（10197）。";
 "settings.data.farms.paused" = "行情已暂停：此 IB 登录正在另一个实盘会话中使用（10197）。";
 "settings.connection.down" = "自 {t} 起未连接。";
-"settings.budget.lines" = "行情线路：{n} / {max}（与 TWS 共用）";
-"settings.budget.lines.help" = "用尽后，Keel 会停止接收你看不到的行情。期权链各行仅在可见时接收。";
+"settings.budget.lines" = "行情线路：{n} / {max}";
+"settings.budget.lines.help" = "同一 IBKR 登录下的其他程序也会占用。用尽后，Keel 会停止接收你看不到的行情。期权链各行仅在可见时接收。";
 "settings.budget.depth" = "深度订阅 {n} / {max}";
-"settings.budget.ticks" = "逐笔成交 · 最多 {max} 路，已用 {n} 路（与 TWS 共用）";
+"settings.budget.ticks" = "逐笔成交 · 最多 {max} 路，已用 {n} 路";
 "settings.budget.ticks.help" = "新的一路会替换你未在查看的最旧一路。";
 "settings.budget.scanners" = "扫描器 {n} / {max}";
 "settings.budget.scanners.help" = "Keel 会暂停不在屏幕上的扫描器。";
@@ -1092,7 +1092,7 @@
 "lock.picker.label" = "锁屏图表：{sym}，{name}。选择股票";
 "lock.forgot" = "忘记 PIN 码？";
 "lock.reset.title" = "还原 Keel？";
-"lock.reset.text" = "PIN 码无法找回。还原会让 Keel 回到全新安装状态：你需要重新连接 IB Gateway 并设置新 PIN 码。";
+"lock.reset.text" = "PIN 码无法找回。还原会让 Keel 回到全新安装状态：你需要重新连接并设置新 PIN 码。";
 "lock.reset.clears" = "**清除**所有设置、行情缓存、导入的交易历史、日志和你的 PIN 码。";
 "lock.reset.keeps" = "**保留**你的 IBKR 账户、在 IB 的持仓和订单，以及你的列表、提醒和通知历史。";
 "lock.reset.field" = "输入 RESET 以确认";
@@ -1110,7 +1110,7 @@
 "ticket.account" = "账户 %@";
 "ticket.mark.replay" = "回放";
 "ticket.mark.replayHelp" = "正在回放的那一天的价格。";
-"ticket.mark.frozenHelp" = "自%@ 起冻结：未连接 IB Gateway。";
+"ticket.mark.frozenHelp" = "自%@ 起冻结：未连接。";
 "ticket.mark.delayedHelp" = "延时约 15 分钟：该代码没有实时行情订阅。";
 "ticket.modify.keeps" = "挂单的交易时段不能改；有效期只能在 DAY 与 GTC 之间切换，或改为 IOC。";
 "ticket.modify.noChange" = "还没有改动：请修改上面的某一项。";
@@ -1644,8 +1644,8 @@
 "review.fact.setWhenReceived" = "IB 收到时约为 %@，之后不再移动";
 "review.fact.checkedByPreview" = "IB 预览。";
 "review.fact.typeNotDocumented" = "IB 的 API 文档中没有记载此类型。";
-"review.fact.notConnected" = "未连接 IB Gateway。恢复连接前无法发送订单。";
-"review.fact.readOnly" = "仅查看：IB Gateway 已开启只读 API。无法发送、修改或撤销订单。";
+"review.fact.notConnected" = "未连接。恢复连接前无法发送订单。";
+"review.fact.readOnly" = "仅查看：只读 API 已开启，无法发送、修改或撤销订单。";
 "review.fact.noChange" = "没有改动：订单已是这些数值。";
 "review.fact.cancelRequested" = "已请求撤单。在 IBKR 确认前仍可能成交。";
 "review.fact.quantityAtLeastOne" = "订单数量必须至少为 1。";
@@ -1832,7 +1832,7 @@
 "options.figure.vega" = "Vega";
 "options.margin.ib" = "保证金：IB 预览";
 "options.margin.estimate" = "保证金：Keel 估算";
-"options.margin.needsGateway" = "保证金：Keel 估算。此 IB Gateway 不提供组合的预览。";
+"options.margin.needsGateway" = "保证金：Keel 估算。当前连接不提供组合的预览。";
 "options.hours" = "常规时段，至美东 %@";
 "options.hours.single" = "单腿期权如需在延长时段也交易，请在下单窗口中打开。";
 "options.payoff.expiry" = "到期时";
@@ -2005,7 +2005,7 @@
 "ticket.ui.spread" = "价差 %@ · %@";
 "ticket.ui.smartBookFrom" = "SMART 综合盘口：%@";
 "ticket.ui.topOfBookOnlyNote" = "仅显示最优一档。";
-"ticket.ui.depthLines" = "深度订阅 %d / %d（与 TWS 共用）";
+"ticket.ui.depthLines" = "深度订阅 %d / %d";
 "ticket.ui.noOrderBook" = "没有盘口。";
 "ticket.ui.indexNoBook" = "指数没有盘口。";
 "ticket.ui.buyLimitBookTip" = "以 %@ 限价买入：将该价格填入下单窗口，不会直接发送。";
@@ -2087,7 +2087,7 @@
 "tradeDetail.atBid" = "买价成交";
 "tradeDetail.between" = "两者之间";
 "tradeDetail.queued" = "%@ 笔新成交";
-"tradeDetail.tapeStreams" = "逐笔成交 · 最多 3 路（与 TWS 共用）";
+"tradeDetail.tapeStreams" = "逐笔成交 · 最多 3 路";
 "tradeDetail.allProviders" = "所有来源";
 "tradeDetail.providerTip" = "选择显示哪家的新闻";
 "tradeDetail.back" = "返回";
@@ -2287,8 +2287,8 @@
 "tradeDetail.venueNone" = "无";
 "tradeDetail.smartBookFrom" = "SMART 综合盘口：%@";
 "tradeDetail.topOfBookOnly" = "仅显示最优一档。";
-"tradeDetail.depthLinesShared" = "深度订阅 %d / %d（与 TWS 共用）";
-"tradeDetail.fiveStreamsShared" = "最多 3 路（与 TWS 共用）";
+"tradeDetail.depthLinesShared" = "深度订阅 %d / %d";
+"tradeDetail.fiveStreamsShared" = "最多 3 路";
 "tradeDetail.atAskCap" = "卖价成交";
 "tradeDetail.atBidCap" = "买价成交";
 "tradeDetail.betweenBidAsk" = "买卖价之间";
@@ -2384,7 +2384,7 @@
 "tradeDetail.tip.venues" = "处于最优买卖价的交易所（IB 行情项 32、33）与最近成交的交易所（84）。";
 "tradeDetail.tip.depthSmart" = "IB 市场深度（SMART）。";
 "tradeDetail.tip.depthSubscription" = "深度行情需要在 IBKR 订阅对应交易所。";
-"tradeDetail.tip.depthLimit" = "IB 同时最多允许 %@ 个盘口，与 TWS 合并计算。";
+"tradeDetail.tip.depthLimit" = "IB 同时最多允许 %@ 个盘口。";
 "tradeDetail.fact.ineligible" = "IB 表示你的账户不能交易此品种：%@";
 "tradeDetail.tip.ineligible" = "来自 IB 合约资料（不符合交易条件的原因）。";
 "tradeDetail.tip.contractDetails" = "来自 IB 合约资料。";
@@ -2402,7 +2402,7 @@
 "tradeDetail.tip.historicalHV" = "历史波动率来自 IBKR。";
 "tradeDetail.tip.nextDividend" = "IB 对下次股息的预估。";
 "tradeDetail.tip.yield" = "IB 对未来 12 个月股息的预估，除以最新价。";
-"tradeDetail.tip.earnings" = "IB Gateway 不提供已确认的财报日期：此日期根据 IB 的财报扫描估算。";
+"tradeDetail.tip.earnings" = "IBKR 不提供已确认的财报日期：此日期根据它的财报扫描估算。";
 "tradeDetail.tip.shortable" = "来自 IBKR（可融券股数行情）。";
 "tradeDetail.tip.borrowFee" = "参考借券费率来自 IBKR。";
 "tradeDetail.fact.auctionValue" = "%@ @ %@ · 失衡量 %@";
@@ -2412,7 +2412,7 @@
 "tradeDetail.tip.delayed" = "没有该交易所的实时订阅：IB 发送延时行情。";
 "tradeDetail.tip.replayData" = "历史回放数据。";
 "tradeDetail.tip.streaming" = "IBKR 实时推送。";
-"tradeDetail.tip.workingOrder" = "挂单，来自 IB Gateway。";
+"tradeDetail.tip.workingOrder" = "挂单，来自 IBKR。";
 "tradeDetail.activity.alertOffSuffix" = " · 已关闭";
 "tradeDetail.tip.keelNotification" = "Keel 的通知。";
 "command.newOrder" = "新建订单…";
@@ -2467,7 +2467,7 @@
 "trade.marketClosedLine" = "已休市 · 最后报价时间 %@";
 "trade.lastTradeReplayedTip" = "回放时刻的最近成交：%@，美东 %@";
 "trade.lastTradeTip" = "最近成交时间：美东 %@";
-"trade.frozenTip" = "与 IB Gateway 的连接断开后，价格已停止更新";
+"trade.frozenTip" = "连接断开后，价格已停止更新";
 "trade.buyTip" = "买入 %@：打开下单窗口，不会直接发送";
 "trade.sellTip" = "卖出 %@：打开下单窗口，不会直接发送";
 "trade.avgCostTip" = "你的持仓均价";
@@ -2899,7 +2899,7 @@
 "peek.fact.s.replayN" = "回放 %@";
 "peek.fact.s.replayBook" = "IB 仅实时发送深度与逐笔成交：回放 %@ %@ 时没有盘口。";
 "peek.fact.s.liveOnly" = "仅实时";
-"peek.fact.s.headlines" = "新闻标题经 IB Gateway 获取，来自账户的新闻源。";
+"peek.fact.s.headlines" = "新闻标题来自账户的新闻源。";
 "peek.fact.s.headlinesWide" = "今天没有提到 %@ 的新闻：以下为市场新闻，来自账户的新闻源。";
 "peek.fact.s.nowN" = "现在，%@";
 "peek.fact.s.works" = "可成交";
@@ -3221,7 +3221,7 @@
 "notifications.fact.sample.buyLimit" = "买入限价 %@ × %@ %@";
 "notifications.fact.sample.crossedAbove" = "%@ 升破 %@";
 "notifications.fact.sample.fellBelow" = "%@ 跌破 %@";
-"notifications.fact.sample.restart" = "IB Gateway 每日重启";
+"notifications.fact.sample.restart" = "每日重启";
 "notifications.fact.sample.outOfMoney" = "%@ 虚值 %@";
 "ticket.fact.clause.limit" = "限价 %@";
 "ticket.fact.clause.stop" = "止损 %@";
@@ -3277,9 +3277,9 @@
 "notifications.fact.sample.belowValue" = "%@ 低于 %@";
 "notifications.fact.sample.timeAt" = "%@，价格 %@";
 "notifications.fact.sample.keelStops" = "Keel（退出 Keel 后停止）";
-"notifications.fact.sample.lostTitle" = "IB Gateway 连接中断 %@";
+"notifications.fact.sample.lostTitle" = "连接中断 %@";
 "notifications.fact.sample.reconnected" = "已于 %@ 重新连接，没有遗漏。";
-"notifications.fact.sample.lostLead" = "Keel 于 %@ 与 IB Gateway 断开（错误 %@），%@ 秒后重新连接（%@）。中断期间屏幕上的价格已冻结。";
+"notifications.fact.sample.lostLead" = "Keel 于 %@ 断开连接（错误 %@），%@ 秒后重新连接（%@）。中断期间屏幕上的价格已冻结。";
 "notifications.fact.sample.lostGuide" = "无需处理。挂单在 IBKR 一直有效；重新连接后已重新读取成交记录。";
 "notifications.fact.sample.code" = "%@ 代码 %@";
 "notifications.fact.sample.codeOnly" = "代码 %@";
@@ -3287,9 +3287,9 @@
 "notifications.fact.sample.buyWorking" = "%@ 股 %@ 的买入限价单（%@，撤销前有效）正在 IBKR 挂单。";
 "notifications.fact.sample.positionNow" = "当前持有 %@ 股。";
 "notifications.fact.sample.autoReconnect" = "已于 %@ 自动重新连接。";
-"notifications.fact.sample.restartLead" = "IB Gateway 按每日计划于 %@ 重启，Keel 于 %@ 重新连接。";
+"notifications.fact.sample.restartLead" = "每日重启于 %@ 进行，Keel 于 %@ 重新连接。";
 "notifications.fact.live.reduceSize" = "请减少数量或释放保证金，然后重新发送。";
-"notifications.fact.live.restartDone" = "IB Gateway 每日重启已完成";
+"notifications.fact.live.restartDone" = "每日重启已完成";
 "portfolio.fact.priorEvening" = "此笔成交于美东 %@，属于交易日 %@：交易日从前一晚 8:00 PM 开始";
 "portfolio.fact.priorSunday" = "此笔成交于美东 %@，属于交易日 %@：周日 6:00 PM 开始该交易日";
 "a11y.group.assetFilter" = "资产类型";
@@ -3312,9 +3312,9 @@
 "peek.news.waiting" = "正在等待新闻…";
 // A18: the lists, the strip and the Portfolio from the broker
 "market.unknownSymbol" = "IB 不认识代码 %@。";
-"market.notConnected" = "IB Gateway 未连接。";
-"market.refusedWithCode" = "IB Gateway 不提供此数据（错误 %@：%@）。";
-"market.refused" = "IB Gateway 不提供此数据：%@";
+"market.notConnected" = "未连接。";
+"market.refusedWithCode" = "IBKR 不提供此数据（错误 %@：%@）。";
+"market.refused" = "IBKR 不提供此数据：%@";
 "watchlist.searchingIB" = "正在 IB 中搜索…";
 "watchlist.scanWaiting" = "正在等待 IB 的扫描结果。";
 "watchlist.scanEmpty" = "IB 的扫描没有结果。";
@@ -3369,7 +3369,7 @@
 "alertwin.suffix.day" = " 天";
 "alerts.value.oneDay" = "{n} 天";
 /* A34: market data lines */
-"common.frozenHelp" = "价格暂不更新：IB Gateway 目前没有为该代码发送新的价格。";
+"common.frozenHelp" = "价格暂不更新：IBKR 目前没有为该代码发送新的价格。";
 "tradeDetail.refused.pdf" = "这篇文章是 PDF，Keel 不显示。";
 
 /* A36: files put aside, statements, a PIN file that cannot be read */
@@ -3385,7 +3385,7 @@
 
 /* A33: orders and the connection */
 "settings.gateway.unread" = "无法识别的消息";
-"settings.gateway.unread.help" = "IB Gateway 发来了这些消息，但 Keel 不认识其类型或无法读取，因此已略过。";
+"settings.gateway.unread.help" = "收到了这些消息，但 Keel 不认识其类型或无法读取，因此已略过。";
 "review.fact.changeRefused" = "IBKR 拒绝了改单：%@。订单保持不变。";
 "review.fact.changeUnconfirmed" = "IBKR 尚未确认改单。";
 "review.fact.listShows" = "订单列表显示的是 IBKR 实际挂着的订单。";
@@ -3401,7 +3401,7 @@
 "review.fact.closeStoppedFilled" = "未发送：这笔订单在此期间已成交，持仓已经改变：%@。";
 "review.fact.cancelledBefore" = "在此之前已撤销，不再有效：%@。";
 "review.fact.endedBeforeChange" = "改单送达之前，订单已经结束。";
-"review.fact.noAnswer" = "IB Gateway 没有及时响应。";
+"review.fact.noAnswer" = "没有及时收到响应。";
 "notifications.fact.orderNotArrived" = "有一笔订单未送达 IBKR";
 "notifications.fact.sample.notChanged" = "未改单：%@";
 "review.fact.accountNotInDollars" = "这个账户以 %@ 计价。";
@@ -3456,7 +3456,7 @@
 "peek.fact.x.tifFok" = "仅限期权；立即全部成交，否则撤销。";
 "peek.fact.x.tifGtd" = "保留到你选择的日期。";
 "peek.fact.x.tifOpg" = "仅参与开盘竞价。";
-"peek.fact.x.fromGateway" = "来自 IB Gateway，它仅返回当天的数据。";
+"peek.fact.x.fromGateway" = "来自 IBKR，它仅返回当天的数据。";
 "peek.fact.x.fromKeel" = "当天 Keel 正在运行，并留有自己的记录。";
 "peek.fact.x.barOf" = "所在 5 分钟 K 线（%@），起于 %@";
 "peek.fact.x.barDotUnderlying" = "该 K 线的最低与最高价；圆点为成交时的标的价格";
@@ -3500,9 +3500,9 @@
 "notifications.term.changeRefused" = "未改单";
 /* A46: An Alert Is Written without a Trap */
 "alerts.status.noPosition" = "未监控：{sym} 已平仓";
-"tradeDetail.refused.offline" = "未连接 IB Gateway。恢复连接后会在这里显示。";
+"tradeDetail.refused.offline" = "未连接。恢复连接后会在这里显示。";
 /* A42: Today's fills, and the history of trades */
-"portfolio.filledTip" = "IB Gateway 只提供当天的成交，从美东时间午夜开始。";
+"portfolio.filledTip" = "IBKR 只提供当天的成交，从美东时间午夜开始。";
 "portfolio.noFillsToday" = "今天没有成交。";
 "portfolio.past.title" = "IB 不保存过去日期的持仓与订单";
 "portfolio.past.text" = "持仓、订单和成交只有当天的，从美东时间午夜开始。";
@@ -3648,8 +3648,8 @@
 
 /* A49: each account has its own data. */
 "account.button.label" = "账户：%@";
-"account.changed.title" = "IB Gateway 现在登录的是%@。";
-"account.unreachable.title" = "%@ 没有可连接的 IB Gateway。";
+"account.changed.title" = "现在登录的是%@。";
+"account.unreachable.title" = "没有人登录%@。";
 "review.anotherAccount" = "未发送：此订单是为%@ 填写的，而 Keel 现在显示的是另一个账户。";
 "review.fact.accountChanged" = "在 IBKR 答复之前，Keel 切换到了另一个账户。重新发送之前，请先在“挂单”和“已成交”中查找这笔订单。";
 "notifications.fact.answerLost" = "有一笔订单没有收到答复";
@@ -3698,7 +3698,7 @@
 "ticket.fact.alwaysNoIceberg" = "24/7 不接受冰山单。";
 "ticket.fact.alwaysNoConditions" = "24/7 不接受条件单。";
 "ticket.fact.alwaysNoGoodAfter" = "24/7 不接受定时生效的订单。";
-"ticket.fact.alwaysNeedsGateway" = "24/7 需要更新版本的 IB Gateway。";
+"ticket.fact.alwaysNeedsGateway" = "24/7 需要更新版本的 IBKR 程序。";
 "ticket.fact.alwaysRefused" = "IBKR 不提供该股票的 24/7 交易（10378）。";
 "ticket.fact.chooseExtended" = "请选择“延长时段”。";
 "ticket.fact.chooseRegularForA" = "要用 %@ 订单，请选择“常规时段”。";
@@ -3735,7 +3735,7 @@
 "problem.notExported" = "问题已写入日志，但文件没能存到“下载”文件夹。请检查这台 Mac 的可用空间，以及 Keel 能否使用该文件夹。";
 /* G03: a risk of an option is told, and a notice can be answered. */
 "notifications.otherAccount.title" = "这条通知属于%@。";
-"notifications.otherAccount.text" = "用这个账户登录 IB Gateway 后才能打开。";
+"notifications.otherAccount.text" = "用这个账户登录 IBKR 后才能打开。";
 "notifications.text.riskOutside" = "你的 {sym} 期权持仓有风险";
 "notifications.text.riskOutsideBody" = "打开 Keel 查看。";
 "notifications.text.riskGuide" = "在期权链中查看这个持仓：平仓、展期，或者在风险符合你的计划时继续持有。";
@@ -3769,7 +3769,7 @@
 "mac.export.file" = "Keel，%2$@年%1$@";
 "mac.export.settings" = "设置和布局";
 "mac.export.counting" = "正在统计…";
-"mac.export.what" = "在另一台 Mac 上打开这个文件：Keel 会添加新的内容，其余保持不变。文件里没有你的 PIN 码、IB Gateway 的地址和通知。";
+"mac.export.what" = "在另一台 Mac 上打开这个文件：Keel 会添加新的内容，其余保持不变。文件里没有你的 PIN 码、连接地址和通知。";
 "mac.export.care" = "文件里有你的账户号码和交易记录，不要交给别人。";
 "mac.export.cancel" = "取消";
 "mac.export.share" = "共享…";
@@ -3865,18 +3865,18 @@
 /* G04: the window before the connection, and orders without an answer */
 "start.notConnected" = "未连接。";
 "start.connect" = "连接";
-"start.connecting" = "Keel 正在连接 IB Gateway。";
-"start.noAnswer" = "IB Gateway 没有响应。";
-"start.serversAway" = "IB Gateway 已打开，但没有连接到 IBKR。";
+"start.connecting" = "Keel 正在连接。";
+"start.noAnswer" = "TWS 或 IB Gateway 没有响应。";
+"start.serversAway" = "无法连接到 IBKR 的服务器。";
 "start.triesAgain" = "Keel 会继续尝试。";
-"start.alertsWait" = "未连接：连上 IB Gateway 后更新距离。";
+"start.alertsWait" = "未连接：恢复连接后更新距离。";
 "start.folder.title" = "Keel 无法使用它的文件夹";
 "start.folder.text" = "Keel 把设置、列表和提醒存放在 %@，但系统不允许访问：%@";
 "start.folder.quit" = "退出";
 "start.question.unknown" = "IBKR 答复之前连接中断了，而 IBKR 的列表从美东时间午夜开始，无法说明这笔订单的结果。重新发送之前，请先查看活动报表。";
 "start.question.notKept" = "IBKR 答复之前连接中断了，Keel 也没能把这件事记下来。重新发送之前，请先在“挂单”和“已成交”中查找这笔订单。";
 "start.portfolio.title" = "未连接";
-"start.portfolio.text" = "持仓、订单和成交来自 IB Gateway。已导入的交易在“历史”中。";
+"start.portfolio.text" = "持仓、订单和成交来自 IBKR。已导入的交易在“历史”中。";
 /* A52: the log */
 "settings.group.onThisMac" = "本机";
 "settings.log" = "日志";
@@ -3893,8 +3893,8 @@
 /* H03 */
 "markets.alerts.title" = "提醒从零开始。";
 "markets.alerts.text" = "以前用虚构价格建立的提醒不会响。你的列表、设置和导入的交易都在。";
-"markets.disk.text" = "Keel 无法整理自己的文件，因此没有连接 IB Gateway。没有丢失任何内容。%@";
-"markets.import.alerts" = "此文件中的提醒，只有连接 IB Gateway 时 Keel 才会监控。";
+"markets.disk.text" = "Keel 无法整理自己的文件，因此没有连接。没有丢失任何内容。%@";
+"markets.import.alerts" = "此文件中的提醒，只有在已连接时 Keel 才会监控。";
 "markets.export.alerts" = "用虚构价格建立的提醒也不包含在内。";
 
 /* H02: the choice of the market, Keel's own switch, and why there is no connection */
@@ -3907,28 +3907,28 @@
 "phrase.gateViewOnly.forced" = "这个 Keel 以只读方式打开，无法发送、修改或撤销订单。";
 "phrase.viewOnlyBody.keel" = "“Keel 仅查看”已开启：无法发送、修改或撤销订单。";
 "phrase.viewOnlyBody.forced" = "这个 Keel 以只读方式打开：无法发送、修改或撤销订单。";
-"gateway.problem.refused" = "IB Gateway 拒绝了连接。请确认它已打开并已登录，并检查设置中的端口。";
-"gateway.problem.noAnswer" = "IB Gateway 没有及时响应。如果它自己的窗口在询问是否接受连接，请在那里接受。";
+"gateway.problem.refused" = "TWS 或 IB Gateway 拒绝了连接。请确认它已打开、已登录并启用了 API，并检查设置中的端口。";
+"gateway.problem.noAnswer" = "TWS 或 IB Gateway 没有及时响应。如果它自己的窗口在询问是否接受连接，请在那里接受。";
 "gateway.problem.unknownName" = "找不到这个主机名对应的电脑。请检查设置中的主机。";
 "gateway.problem.localNetwork" = "系统可能正在询问本地网络的权限：请点按“允许”。否则请检查网络。";
-"gateway.problem.endedAtOnce" = "IB Gateway 立即断开了连接。请在它的 API 设置中确认允许这台 Mac 连接。";
-"gateway.problem.namedNoAccount" = "IB Gateway 没有给出账户。请确认它已登录。";
-"gateway.problem.clientNumberInUse" = "另一个程序正以客户端 ID %@ 连接 IB Gateway。请退出它，或在设置中为 Keel 换一个 ID。";
-"gateway.problem.notPaper" = "Keel 目前只支持模拟盘账户，已断开连接。这个 IB Gateway 登录的是实盘账户。";
-"gateway.problem.tooOld" = "Keel 需要 IB Gateway 10.50 或更新的版本，这个版本较旧。请从 IBKR 安装当前的稳定版，然后重新连接。";
+"gateway.problem.endedAtOnce" = "TWS 或 IB Gateway 立即断开了连接。请在它的 API 设置中确认允许这台 Mac 连接。";
+"gateway.problem.namedNoAccount" = "TWS 或 IB Gateway 没有给出账户。请确认它已登录。";
+"gateway.problem.clientNumberInUse" = "另一个程序正以客户端 ID %@ 连接。请退出它，或在设置中为 Keel 换一个 ID。";
+"gateway.problem.notPaper" = "Keel 目前只支持模拟盘账户，已断开连接。当前登录的是实盘账户。";
+"gateway.problem.tooOld" = "这个程序的版本过旧，无法与 Keel 配合。请从 IBKR 安装当前的稳定版，然后重新连接。";
 "gateway.problem.notInDollars" = "此账户不以美元计价。Keel 只支持美元账户。";
 "gateway.fact.viewOnly" = "Keel 已设为仅查看，无法发送、修改或撤销订单。";
-"gateway.fact.refused" = "IB Gateway 拒绝了连接。";
-"gateway.fact.noAnswer" = "IB Gateway 没有及时响应。";
+"gateway.fact.refused" = "连接被拒绝。";
+"gateway.fact.noAnswer" = "没有及时收到响应。";
 "gateway.fact.unknownName" = "找不到这个名称的电脑。";
-"gateway.fact.localNetwork" = "无法连接到 IB Gateway，或系统不允许 Keel 使用本地网络。";
-"gateway.fact.endedAtOnce" = "IB Gateway 立即断开了连接。";
-"gateway.fact.namedNoAccount" = "IB Gateway 没有给出账户。";
-"gateway.fact.clientNumberInUse" = "另一个程序正以相同的客户端 ID 连接 IB Gateway。";
-"gateway.fact.notPaper" = "这个 IB Gateway 登录的是实盘账户，Keel 已断开连接。";
-"gateway.fact.tooOld" = "这个 IB Gateway 版本过旧。";
+"gateway.fact.localNetwork" = "无法连接到该地址，或系统不允许 Keel 使用本地网络。";
+"gateway.fact.endedAtOnce" = "连接立即被断开。";
+"gateway.fact.namedNoAccount" = "没有收到账户。";
+"gateway.fact.clientNumberInUse" = "另一个程序正以相同的客户端 ID 连接。";
+"gateway.fact.notPaper" = "当前登录的是实盘账户，Keel 已断开连接。";
+"gateway.fact.tooOld" = "这个程序的版本过旧，无法与 Keel 配合。";
 "gateway.fact.notInDollars" = "此账户不以美元计价。Keel 只支持美元账户。";
-"portfolio.ordersHidden" = "IB Gateway 开启只读 API 时不显示订单。";
+"portfolio.ordersHidden" = "只读 API 开启时不显示订单。";
 "settings.gateway.host.wrong" = "请输入主机名或 IP 地址，不含端口。";
 "settings.gateway.port.wrong" = "请输入 1 到 65535 之间的数字。";
 "settings.gateway.client.wrong" = "请输入 1 到 999 之间的数字。";
@@ -4060,7 +4060,7 @@
 "cards.candles.expired" = "IBKR 不提供已到期期权的 K 线。";
 "cards.candles.noPurchase" = "不知道是哪天开始的，画不出这段走势。";
 "cards.candles.none" = "IBKR 没有这些天的 K 线。";
-"cards.candles.offline" = "连接 IB Gateway 后才能取得 K 线。";
+"cards.candles.offline" = "连接后才能取得 K 线。";
 "cards.candles.tooNew" = "还没有收盘的日 K 线。";
 "cards.nothing" = "还没有可以制作卡片的内容";
 "cards.nothing.text" = "卡片需要一笔已平仓的交易，或者今天的盈亏。";
@@ -4344,7 +4344,7 @@
 "options.column.help.strike" = "行权价";
 "options.cell.inStrategyBuy" = "策略中：买入 %@";
 "options.cell.inStrategySell" = "策略中：卖出 %@";
-"options.help.frozen" = "未连接 IB Gateway：报价和期权链停在%@。";
+"options.help.frozen" = "未连接：报价和期权链停在%@。";
 "options.help.delayed" = "未订阅此交易所的实时行情：报价延时 15 分钟";
 "options.template.one.long-call" = "买入看涨期权";
 "options.template.one.covered-call" = "备兑看涨期权";
@@ -4358,8 +4358,8 @@
 "options.figure.help.largestLoss" = "策略到期时的最大亏损（IB 模型）";
 "options.figure.help.breakevens" = "到期时策略不赚不亏的价格";
 "options.figure.help.chance" = "由 IB 隐含波动率得出的到期盈利概率";
-"options.figure.help.powerPreview" = "IB 保证金预览（IB Gateway 10.53 及以上）";
-"options.figure.help.powerEstimate" = "Keel 估算：组合的 IB 预览需要 IB Gateway 10.53";
+"options.figure.help.powerPreview" = "IB 保证金预览";
+"options.figure.help.powerEstimate" = "Keel 估算：组合的 IB 预览需要 10.53 版的 IBKR 程序";
 "options.figure.help.delta" = "折合成股数的正股敞口（IB 模型）";
 "options.figure.help.theta" = "时间损耗每日带来的盈亏，美元（IB 模型）";
 "options.figure.help.vega" = "波动率每变动 1 个百分点的盈亏，美元（IB 模型）";
@@ -4367,7 +4367,7 @@
 "options.net.modelHelp" = "IB 的期权模型";
 "options.net.dayHelp" = "今日收盘前有效";
 "options.net.gtcHelp" = "成交或撤销前一直有效";
-"options.margin.help" = "IB Gateway 能预览组合保证金时显示 IB 的数字，否则显示 Keel 的估算。";
+"options.margin.help" = "IBKR 能预览组合保证金时显示它的数字，否则显示 Keel 的估算。";
 "options.leg.sharesHeld" = "股票（已持有）";
 /* A68: Charts, notifications and alerts like the prototype */
 "chartsPage.removeFromSet" = "从图表组中移除";
@@ -4411,16 +4411,16 @@
 "portfolio.gallery.tipNoRealized" = "这个交易日的成交没有产生已实现盈亏";
 "portfolio.gallery.tipTimes" = "成交时间均为美东时间";
 "portfolio.gallery.tipDayStrip" = "交易日从美东 %@ 至 %@，较粗的一段是常规时段（%@）。每个三角代表一笔成交：向上是买入，向下是卖出。";
-"portfolio.gallery.tipSource" = "来自 IB Gateway，它只提供今天的记录。";
+"portfolio.gallery.tipSource" = "来自 IBKR，它只提供今天的记录。";
 "portfolio.gallery.tipEnded" = "结束于 %@";
 "portfolio.margin.cushionSource" = "（剩余流动性 / 净清算价值）";
 /* A73 */
 "account.stampResetting" = "截至 %@ · IB 正在重置账户数值";
 "options.cell.standing" = "%@ 的数值：没有行情线路为它更新。";
-"market.askedAgain" = "IB Gateway 还没有说明这个代码是什么，Keel 会再次询问。";
-"portfolio.positionsAwaited" = "IB Gateway 还没有发来持仓。";
+"market.askedAgain" = "IBKR 还没有说明这个代码是什么，Keel 会再次询问。";
+"portfolio.positionsAwaited" = "持仓尚未收到。";
 "market.fact.unknownContract" = "IBKR 不认识 %@。";
-"market.fact.askedAgain" = "IB Gateway 还没有说明 %@ 是什么，Keel 会再次询问。";
+"market.fact.askedAgain" = "IBKR 还没有说明 %@ 是什么，Keel 会再次询问。";
 "market.fact.bookLimit" = "IBKR 最多同时提供 %@ 个盘口。";
 "market.noFreeLine" = "没有空闲的行情线路。一有空闲，就会显示价格。";
 
@@ -4454,13 +4454,13 @@
 /* A72: end */
 
 /* A62: the account follows the login of IB Gateway. */
-"account.help.paper" = "IB Gateway 登录的是这个模拟盘账户；要使用实盘账户，请用它登录 IB Gateway。";
-"account.help.live" = "IB Gateway 登录的是这个实盘账户；要使用模拟盘账户，请用它登录 IB Gateway。";
+"account.help.paper" = "当前登录的是这个模拟盘账户；要使用实盘账户，请用它登录 IBKR。";
+"account.help.live" = "当前登录的是这个实盘账户；要使用模拟盘账户，请用它登录 IBKR。";
 "account.help.several.paper" = "此登录下的 %1$@ 个模拟盘账户";
 "account.help.several.live" = "此登录下的 %1$@ 个实盘账户";
 "account.help.demo" = "Keel 自带的市场，价格是虚构的。不会向 IBKR 发送任何内容。";
-"account.help.notConnected" = "IB Gateway 上次登录的账户。";
-"account.changed.titleMore" = "IB Gateway 现在登录的是%1$@ 和另外 %2$@ 个账户。";
+"account.help.notConnected" = "上次登录的账户。";
+"account.changed.titleMore" = "现在登录的是%1$@ 和另外 %2$@ 个账户。";
 "account.changed.kept" = "正在填写的订单已保留在 %@。";
 "account.changed.keptMany" = "正在填写的 %1$@ 笔订单已保留在 %2$@。";
 "account.changed.stillHere" = "之前填写的订单还在这里。";
@@ -4469,13 +4469,13 @@
 "toolbar.demo" = "演示";
 "review.preview.demo" = "预览";
 "review.preview.demo.waiting" = "正在等待预览…";
-"settings.gateway.port.help" = "IB Gateway 的模拟盘端口是 4002，实盘是 4001。";
+"settings.gateway.port.help" = "TWS：模拟盘 7497，实盘 7496。IB Gateway：模拟盘 4002，实盘 4001。";
 "settings.gateway.signedIn" = "登录账户";
-"settings.gateway.follows" = "实盘还是模拟盘，由 IB Gateway 的登录决定。";
-"history.otherAccount" = "这里是%1$@ 的交易。IB Gateway 登录的是%2$@。";
+"settings.gateway.follows" = "实盘还是模拟盘，由登录的账户决定。";
+"history.otherAccount" = "这里是%1$@ 的交易。当前登录的是%2$@。";
 "history.otherAccount.demo" = "这里是%@ 的交易。Keel 现在使用虚构的价格。";
-"history.otherAccount.notConnected" = "这里是%@ 的交易。IB Gateway 未连接。";
-"history.tile.held.otherAccount" = "无法得知：IB Gateway 没有登录这个账户";
+"history.otherAccount.notConnected" = "这里是%@ 的交易。未连接。";
+"history.tile.held.otherAccount" = "无法得知：当前没有登录这个账户";
 "review.preview.demo.warning" = "预览：%@";
 
 /* A75 */
@@ -4576,8 +4576,8 @@
 "review.fact.errorCancelledBefore" = "此前已撤销：订单 %@。";
 "review.fact.errorOtherAccountPaper" = "未发送：此订单属于模拟盘 %@，而当前连接的是另一个账户。";
 "review.fact.errorOtherAccountLive" = "未发送：此订单属于实盘 %@，而当前连接的是另一个账户。";
-"review.fact.errorNoGatewayPaper" = "没有 IB Gateway 登录模拟盘 %@。";
-"review.fact.errorNoGatewayLive" = "没有 IB Gateway 登录实盘 %@。";
+"review.fact.errorNoGatewayPaper" = "没有人登录模拟盘 %@。";
+"review.fact.errorNoGatewayLive" = "没有人登录实盘 %@。";
 "review.fact.errorHistorySilent" = "IBKR 的历史数据暂时没有响应。";
 "review.fact.errorNoTrades" = "指数没有逐笔成交。";
 "review.fact.errorNoSchedule" = "无法取得历史交易时段。";
@@ -4588,9 +4588,9 @@
 "market.fact.noLineChart" = "没有空闲的行情线路可用于 %@ 的图表。";
 "market.fact.noLineLeft" = "没有空闲的行情线路可用于 %@。";
 "market.fact.tapeLimit" = "IBKR 最多同时提供 %@ 个逐笔成交：%@ 的正在等待。";
-"market.fact.notLoggedOn" = "这个 IB Gateway 版本过旧（API 版本 %@）。";
-"market.fact.addressInUse" = "只有在未连接时才能更改 IB Gateway 的地址。";
-"market.fact.addressNeeds" = "IB Gateway 需要地址、1 到 65535 之间的端口，以及不小于 1 的客户端 ID。";
+"market.fact.notLoggedOn" = "这个程序的版本过旧，无法与 Keel 配合（API 版本 %@）。";
+"market.fact.addressInUse" = "只有在未连接时才能更改地址。";
+"market.fact.addressNeeds" = "连接需要地址、1 到 65535 之间的端口，以及不小于 1 的客户端 ID。";
 "options.fact.modelOnlyOption" = "只有期权才有模型价格。";
 "options.fact.modelNeeds" = "模型需要价格或波动率。";
 "options.fact.modelNone" = "IB 没有给出模型价格。";
@@ -4638,7 +4638,7 @@
 "a11y.replayTimelineFrozen" = "交易日回放时间轴，未连接，%@，%@";
 "notifications.fact.exerciseLost" = "未确认：%@ 的行权";
 "notifications.fact.lapseLost" = "未确认：%@ 的放弃行权";
-"notifications.fact.exerciseLeft" = "在 IBKR 处理之前，IB Gateway 登录了另一个账户，如果被拒绝，Keel 不会收到消息。请在到期之前到 IBKR 查看它是否有效。";
+"notifications.fact.exerciseLeft" = "在 IBKR 处理之前已改为登录另一个账户，如果被拒绝，Keel 不会收到消息。请在到期之前到 IBKR 查看它是否有效。";
 "review.exercise.sentBefore" = "已提交过其中 %@ 张合约的行权或放弃行权，IBKR 尚未处理。处理之后，持仓才会变化。";
 
 /* A87: closing, changing and telling. */
@@ -4815,15 +4815,15 @@
 "price.paused.text" = "此 IB 登录名正被另一个实盘会话使用，行情现在发往那边。";
 "settings.data.paused" = "已暂停";
 "settings.data.unknown" = "尚不清楚";
-"settings.gateway.host.help" = "运行 IB Gateway 的电脑。127.0.0.1 就是这台 Mac。";
+"settings.gateway.host.help" = "运行 TWS 或 IB Gateway 的电脑。127.0.0.1 就是这台 Mac。";
 "settings.gateway.reconnect.help" = "连接中断或被拒绝后，Keel 会自动重试。";
-"gateway.problem.refused.here" = "IB Gateway 拒绝了连接。请确认它已打开并已登录，并检查上面的端口。";
+"gateway.problem.refused.here" = "TWS 或 IB Gateway 拒绝了连接。请确认它已打开、已登录并启用了 API，并检查上面的端口。";
 "gateway.problem.unknownName.here" = "找不到这个主机名对应的电脑。请检查上面的主机。";
-"gateway.problem.clientNumberInUse.here" = "另一个程序正以客户端 ID %@ 连接 IB Gateway。请退出它，或在上面为 Keel 换一个编号。";
+"gateway.problem.clientNumberInUse.here" = "另一个程序正以客户端 ID %@ 连接。请退出它，或在上面为 Keel 换一个编号。";
 /* A96 */
 "options.rank.missing" = "暂无 IV 排名：%@";
 "chart.note.noVolumeProfile" = "暂无成交量分布：%@";
-"settings.gateway.restart.help.asGiven" = "{t} 自动重启，时间按 IB Gateway 的 Lock and Exit 设置显示，该设置不注明时区。";
+"settings.gateway.restart.help.asGiven" = "{t} 自动重启，时间按 Lock and Exit 设置显示，该设置不注明时区。";
 /* A97 */
 "options.lines" = "%@/%@ 个合约实时";
 "options.lines.help" = "Keel 同时最多让 %@ 个价格保持实时，这样 IBKR 不会拒绝任何一个。最接近现价的行权价优先；其余的轮流刷新，显示为淡色，并标出价格的时间。";
@@ -4832,17 +4832,17 @@
 "standing.helpNoTime" = "已冻结：%@";
 "standing.reason.noLine" = "IBKR 没有多余的行情线路给这个价格。";
 "standing.reason.farm" = "IBKR 目前没有发送行情。";
-"standing.reason.connection" = "Keel 未连接到 IB Gateway。";
+"standing.reason.connection" = "Keel 未连接。";
 "standing.reason.otherSession" = "此账号的另一个会话正在接收行情。";
 "standing.reason.notYet" = "此后还没有新的价格。";
 "standing.legs" = "部分腿的价格是旧的。请等待 IBKR 发来新价格，或自己输入净价。";
 "options.template.noPrice" = "IBKR 没有发送 %@ 的价格，Keel 无法选择行权价。";
 /* A99 */
-"gateway.problem.serversAway" = "IB Gateway 已打开，但它与 IBKR 的连接已断开，会自动恢复。";
-"outage.serversAway" = "自 %@ 起 IB Gateway 与 IBKR 断开连接。";
+"gateway.problem.serversAway" = "无法连接到 IBKR 的服务器，连接会自动恢复。";
+"outage.serversAway" = "自 %@ 起没有连接到 IBKR 的服务器。";
 "outage.serversComeBack" = "会自动恢复。";
 "outage.notReached" = "第 %d 次尝试未能连上，Keel 会继续自动重试。";
-"gateway.fact.serversAway" = "IB Gateway 没有连接到 IBKR 的服务器。";
+"gateway.fact.serversAway" = "没有连接到 IBKR 的服务器。";
 "outage.downFor" = "连接中断了 %@。";
 "outage.noFills" = "期间无成交。";
 "outage.fillsNotRead" = "成交记录尚未读到。";
@@ -4854,7 +4854,7 @@
 "outage.alerts" = "期间有 {n} 个提醒达到条件。";
 "outage.lookingUp" = "Keel 正在查找提醒错过了什么。";
 "outage.notLookedUp" = "提醒错过了什么尚未查到：IBKR 的历史数据没有回应。";
-"notifications.text.lostTimes" = "IB Gateway 连接中断 {n} 次";
+"notifications.text.lostTimes" = "连接中断 {n} 次";
 "notifications.text.serversLost" = "IBKR 连接中断";
 "notifications.text.serversLostFor" = "IBKR 连接中断了 {span}";
 "notifications.text.serversLostTimes" = "IBKR 连接中断 {n} 次";
@@ -4909,8 +4909,8 @@
 "history.keelWaits" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限，这些约在 %@ 到。";
 "history.keelWaitsUntil" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限。K 线到%@为止，其余约在 %@ 到。";
 "sent.review.arrived" = "这笔订单已送达 IBKR：%@。此处的订单将是第二笔。";
-"outage.step.lost" = "与 IB Gateway 的连接断开";
-"outage.step.back" = "已重新连接 IB Gateway，Keel 重新请求了数据";
+"outage.step.lost" = "连接断开";
+"outage.step.back" = "已重新连接，Keel 重新请求了数据";
 "history.keelWaitsSeconds" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限，这些约 %@ 秒后到。";
 "history.keelWaitsUntilSeconds" = "Keel 十分钟内可向 IBKR 查询的 K 线已达上限。K 线到%@为止，其余约 %@ 秒后到。";
 "settings.budget.history.small" = "最近 10 分钟内 30 秒及以下 K 线的请求：{n} / {max}";
@@ -4972,7 +4972,7 @@
 "peek.notice.short.belowZero" = "未满足保证金要求";
 "peek.notice.short.noLine" = "提醒未监控";
 "peek.notice.short.files" = "文件未能读取";
-"peek.notice.short.restarted" = "IB Gateway 已重启";
+"peek.notice.short.restarted" = "每日重启";
 "peek.notice.short.unconfirmed" = "未确认";
 "peek.notice.short.notWrittenDown" = "未能记录";
 "peek.notice.short.stopGone" = "止损已结束";
@@ -5026,14 +5026,14 @@
 "notifications.missed.wasDownOn" = "{sym} 于 {day}跌幅超过 {p}";
 "notifications.text.closedInOutage" = "价格自 {t} 起停止更新。恢复连接前 Keel 已关闭。";
 "alerts.status.optionNotChecked" = "监控中。{window} 未检查：IBKR 不提供期权价格的历史数据";
-"phrase.gateServersAway" = "IB Gateway 没有连接到 IBKR。恢复连接前无法发送订单。";
-"strip.serversAwayTooltip" = "自%@ 起价格已冻结：IB Gateway 没有连接到 IBKR";
-"ticket.mark.serversAwayHelp" = "自%@ 起冻结：IB Gateway 没有连接到 IBKR。";
-"options.help.serversAway" = "IB Gateway 没有连接到 IBKR：报价和期权链停在%@。";
-"trade.serversAwayTip" = "IB Gateway 与 IBKR 的连接断开后，价格已停止更新";
-"portfolio.ordersAwaited" = "IB Gateway 还没有发来订单。";
-"market.serversAway" = "IB Gateway 没有连接到 IBKR。";
-"tradeDetail.refused.serversAway" = "IB Gateway 没有连接到 IBKR。恢复连接后会在这里显示。";
+"phrase.gateServersAway" = "没有连接到 IBKR 的服务器。恢复连接前无法发送订单。";
+"strip.serversAwayTooltip" = "自%@ 起价格已冻结：没有连接到 IBKR 的服务器";
+"ticket.mark.serversAwayHelp" = "自%@ 起冻结：没有连接到 IBKR 的服务器。";
+"options.help.serversAway" = "没有连接到 IBKR 的服务器：报价和期权链停在%@。";
+"trade.serversAwayTip" = "与 IBKR 的服务器断开后，价格已停止更新";
+"portfolio.ordersAwaited" = "订单尚未收到。";
+"market.serversAway" = "没有连接到 IBKR 的服务器。";
+"tradeDetail.refused.serversAway" = "没有连接到 IBKR 的服务器。恢复连接后会在这里显示。";
 
 /* A102 */
 "trade.halted" = "停牌";
@@ -5068,8 +5068,7 @@
 "peek.fact.d.netFrom" = "限价与中间价之差";
 
 /* A112 */
-"gateway.typeAddress" = "请输入 IB Gateway 的主机和端口。";
-"settings.group.address" = "IB Gateway";
+"gateway.typeAddress" = "请输入 TWS 或 IB Gateway 的主机和端口。";
 "settings.gateway.former" = "Keel 仍连接着之前的地址。";
 "gateway.problem.localNetwork.here" = "系统可能正在询问是否允许 Keel 使用本地网络：请点按“允许”。如果没有询问，请检查网络，以及“系统设置 › 隐私与安全性 › 本地网络”。";
 
@@ -5126,11 +5125,11 @@
 "hours.fact.trailRegularFill" = "跟踪止损单触发后变成市价单，而市价单只在常规时段成交。";
 "hours.fact.useStopLimitOutside" = "要在常规时段外交易，请用止损限价单。";
 "hours.fact.useTrailLimitOutside" = "要在常规时段外交易，请用跟踪止损限价单。";
-"notKnown.positions" = "IB Gateway 尚未发来持仓。收到之后才能确认。";
-"notKnown.orders.close" = "IB Gateway 尚未发来订单：可能还有止损单或其他订单在生效。收到之后才能确认。";
-"notKnown.orders.stop" = "IB Gateway 尚未发来订单：这个持仓可能已有止损单在生效。";
-"notKnown.fact.positions" = "IB Gateway 尚未发来持仓。没有发出任何指令。";
-"notKnown.fact.orders" = "IB Gateway 尚未发来订单。没有发出任何指令。";
+"notKnown.positions" = "持仓尚未收到。收到之后才能确认。";
+"notKnown.orders.close" = "订单尚未收到：可能还有止损单或其他订单在生效。收到之后才能确认。";
+"notKnown.orders.stop" = "订单尚未收到：这个持仓可能已有止损单在生效。";
+"notKnown.fact.positions" = "持仓尚未收到。没有发出任何指令。";
+"notKnown.fact.orders" = "订单尚未收到。没有发出任何指令。";
 "notKnown.limit.noPrice" = "Keel 没有可与这个限价比较的价格。";
 "notKnown.limit.Above" = "限价比 Keel 所知的最新价高 %@（%@）。它会立即按市价成交。";
 "notKnown.limit.AboveAt" = "限价比 Keel 所知的最新价高 %@（%@，%@）。它会立即按市价成交。";
@@ -5157,7 +5156,7 @@
 "exercise.call.working" = "这些订单仍然有效，并买回同样的股票：%@。加上行权，会比空头多买 %@ 股。";
 "exercise.sale.putSent" = "已发出的看跌期权行权会在晚上卖出 %@ 股 %@。加上这笔订单，会比持仓多卖 %@ 股。";
 "outage.orderNotArrived" = "期间发出的一笔订单没有送达 IBKR。";
-"notKnown.orders.exercise" = "IB Gateway 尚未发来订单：可能还有卖出同一合约的订单在生效。收到之后才能确认。";
+"notKnown.orders.exercise" = "订单尚未收到：可能还有卖出同一合约的订单在生效。收到之后才能确认。";
 "peek.notice.short.exerciseSent" = "已发出";
 
 /* A111: words and small things after the proof by hand */
@@ -5178,7 +5177,7 @@
 "tradeDetail.fact.topOnly" = "另有 %@ 家只给最优买卖价。";
 "tradeDetail.beforeBidAsk" = "早于第一次买卖报价";
 "strip.noPrices" = "没有价格";
-"strip.noPrices.help" = "IB Gateway 已连接，但自%@ 起没有发来任何代码的价格。";
+"strip.noPrices.help" = "已连接，但自%@ 起没有收到任何代码的价格。";
 "peek.adjusted.head" = "调整后的合约，对应 %@ 股";
 
 /* A116: what the paper Gateway showed, the second list */
@@ -5188,8 +5187,8 @@
 "peek.fact.w.noTradeToday" = "今天还没有成交";
 "tradeDetail.tapeGap" = "缺少 %@ 至 %@ 的成交";
 "tradeDetail.tapeGap.help" = "Keel 当时没有读取这些成交，IBKR 事后不再发送。";
-"notKnown.orders.silentClose" = "IB Gateway 已 10 秒没有发来挂单。Keel 不知道这个持仓是否还有其他订单在挂：如果它也成交，就会开出反向的持仓。";
-"notKnown.orders.silentExercise" = "IB Gateway 已 10 秒没有发来挂单。Keel 不知道是否还有卖出这些合约的订单在挂：如果它也成交，你就会变成空头。";
+"notKnown.orders.silentClose" = "挂单已 10 秒没有收到。Keel 不知道这个持仓是否还有其他订单在挂：如果它也成交，就会开出反向的持仓。";
+"notKnown.orders.silentExercise" = "挂单已 10 秒没有收到。Keel 不知道是否还有卖出这些合约的订单在挂：如果它也成交，你就会变成空头。";
 
 /* A118 */
 "longcalls.all" = "由你持有的买入看涨期权覆盖：%@。";
@@ -5206,7 +5205,7 @@
 /* A117 */
 "cards.candles.noCourse" = "还不知道当天的走势，画不出曲线。";
 "options.adjusted.noLeg" = "调整后的合约只能单独交易。";
-"standing.reason.servers" = "IB Gateway 没有连接到 IBKR。";
+"standing.reason.servers" = "没有连接到 IBKR 的服务器。";
 
 /* A120: settings say what is, a card asks where it goes */
 "settings.group.connecting" = "Keel 的连接方式";
@@ -5309,10 +5308,9 @@
 "notice.order.mayFill" = "IBKR 确认前仍可能成交";
 "notice.connection.off" = "未连接";
 "notice.connection.connecting" = "正在连接";
-"notice.connection.toGateway" = "IB Gateway";
 "notice.connection.reconnect" = "重新连接";
 "notice.connection.setUp" = "设置…";
-"notice.connection.noAddress" = "还没有 IB Gateway 地址";
+"notice.connection.noAddress" = "还没有地址";
 "notice.connection.pressConnect" = "地址已填好";
 "notice.connection.afterReset" = "Keel 已还原";
 "notice.connection.files" = "Keel 的文件无法整理";
@@ -5322,16 +5320,16 @@
 "notice.connection.failed" = "自 %@ 起 · 第 %@ 次失败";
 "notice.connection.attempt.short" = "%@ · 第 %@ 次尝试";
 "notice.connection.failed.short" = "第 %@ 次失败";
-"notice.connection.why.refused" = "IB Gateway 拒绝连接";
-"notice.connection.why.noAnswer" = "IB Gateway 没有应答";
+"notice.connection.why.refused" = "连接被拒绝";
+"notice.connection.why.noAnswer" = "没有应答";
 "notice.connection.why.unknownName" = "找不到主机名";
 "notice.connection.why.localNetwork" = "未获准使用本地网络";
-"notice.connection.why.endedAtOnce" = "IB Gateway 立即断开";
-"notice.connection.why.namedNoAccount" = "IB Gateway 未登录";
+"notice.connection.why.endedAtOnce" = "立即断开";
+"notice.connection.why.namedNoAccount" = "没有登录";
 "notice.connection.why.serversAway" = "IBKR 暂不可用 · 会自动恢复";
 "notice.connection.why.clientNumberInUse" = "客户端 ID 已被占用";
 "notice.connection.why.notPaper" = "仅支持模拟盘";
-"notice.connection.why.tooOld" = "IB Gateway 版本过旧";
+"notice.connection.why.tooOld" = "程序版本过旧";
 "notice.connection.why.notInDollars" = "仅支持美元账户";
 "notice.quotes.title" = "报价已暂停";
 "notice.quotes.text" = "另一会话正在使用行情";
@@ -5348,7 +5346,7 @@
 "notice.back.notChecked.one" = "1 个提醒未检查";
 "notice.back.notChecked" = "%@ 个提醒未检查";
 "notice.account.title" = "当前账户：%@";
-"notice.account.text" = "IB Gateway 已登录此账户";
+"notice.account.text" = "现在已登录";
 "notice.account.kept" = "未发订单保留在原账户";
 "notice.account.stillHere" = "未发订单仍在这里";
 "notice.alerts.title" = "开始时没有提醒";
@@ -5541,7 +5539,7 @@
 "portfolio.column.rimb" = "监管不平衡量";
 "portfolio.column.rimb.help" = "交易所公布的正式不平衡量";
 "portfolio.column.beta" = "Beta";
-"portfolio.column.beta.help" = "相对 SPY，由 Keel 根据 IB 的日 K 线计算；IB Gateway 不提供 Beta";
+"portfolio.column.beta.help" = "相对 SPY，由 Keel 根据 IB 的日 K 线计算；IBKR 不提供 Beta";
 "portfolio.column.bwd" = "Beta 加权 Delta";
 "portfolio.column.bwd.help" = "以 SPY 股数表示、按 Beta 加权的持仓 Delta";
 "portfolio.column.delta" = "持仓 Delta";
@@ -5916,7 +5914,7 @@
 "time.alerts.hours.regRange" = "%@，半日市提前结束";
 "time.alerts.quiet.until" = "到 %@";
 "time.alerts.word.at" = "%@";
-"time.filledTip" = "IB Gateway 只提供当天的成交，从 %@ 开始。";
+"time.filledTip" = "IBKR 只提供当天的成交，从 %@ 开始。";
 "time.past.text" = "持仓、订单和成交只有当天的，从 %@ 开始。";
 "time.start.question.unknown" = "IBKR 答复之前连接中断了，而 IBKR 的列表从 %@ 开始，无法说明这笔订单的结果。重新发送之前，请先查看活动报表。";
 "time.review.closingCutoff" = "IBKR 须在交易所收盘竞价截止前转交：Nasdaq 为 %1$@；NYSE 为 %2$@，IBKR 在 %3$@ 转交。";

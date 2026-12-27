@@ -14,7 +14,7 @@ public enum HoursSentences: Sendable {
     public static let alwaysNoConditions = "24/7 does not take conditional orders."
     public static let alwaysNoGoodAfterTime = "24/7 does not take good-after-time orders."
     public static let rthOnlyTifs = "FOK and OPG orders work in regular trading hours only."
-    public static let alwaysNeedsNewerGateway = "24/7 needs a newer IB Gateway. Update it, or choose Extended hours."
+    public static let alwaysNeedsNewerGateway = "24/7 needs a newer version of IBKR\u{2019}s program. Update it, or choose Extended hours."
     public static let workingOrderKeepsHours = "IBKR keeps a working order in its trading hours: cancel it and place a new order to change them."
     public static let marketInExtendedWarning = "A market order fills in regular hours only. Use a limit to trade outside them."
     public static let alwaysRefused10378 = "IBKR does not trade this stock 24/7 (10378). Choose Extended hours."

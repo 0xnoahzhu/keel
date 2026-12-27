@@ -285,7 +285,7 @@ extension IBBroker {
             }
             let failures = lookupFailures[key, default: 0]
             lookupFailures[key] = failures + 1
-            if failures > 0 { refuse(key, code: -1, message: "IB Gateway has not said what \(contract.displayLabel) is. Keel asks again.") }
+            if failures > 0 { refuse(key, code: -1, message: "IBKR has not said what \(contract.displayLabel) is. Keel asks again.") }
             let pause = Self.lookupPauses[min(failures, Self.lookupPauses.count - 1)]
             let clock = self.clock
             log.write(.line, "asks-again-later", LogFields(contract: contract).with(["why": String(describing: error), "pause": pause]))

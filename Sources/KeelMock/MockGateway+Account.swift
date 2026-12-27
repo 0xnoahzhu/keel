@@ -590,6 +590,12 @@ extension MockGateway {
         return book.working.first { !known.contains($0.permId) }?.permId
     }
 
+    /// An order that a person places at TWS itself: client 0 and order 0, as the paper login shows them (`A201`).
+    @discardableResult
+    public func placeByPerson(_ symbol: String, _ action: String, _ quantity: Decimal, limit: Double) -> Int64? {
+        addForeignOrder(orderId: 0, clientId: 0, symbol, action, quantity, "LMT", limit: limit)
+    }
+
     /// Cancels an order from outside: another program, a person at TWS, the exchange.
     public func cancelFromOutside(permId: Int64) {
         performDue()

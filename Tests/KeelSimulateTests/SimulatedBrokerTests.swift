@@ -770,7 +770,7 @@ struct SimulatedBrokerTests {
 
         let expected321 = BrokerError.readOnlyAPI(
             code: 321,
-            message: "View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled."
+            message: "View only: Read-Only API is on. Orders cannot be sent, changed or cancelled."
         )
         await #expect(throws: expected321) { _ = try await broker.previewOrder(req) }
         await #expect(throws: expected321) { _ = try await broker.placeOrder(req) }

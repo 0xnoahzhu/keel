@@ -282,7 +282,7 @@ struct UsingAccountsTests {
             await user.store.gatewaySignsIn(to: [Self.live, Self.third])
             await user.settle()
             #expect(await user.waits { user.notes("Account is \(Self.live.masked) now").count == 1 }, "\(user.store.toldNotices.map(\.spoken))")
-            #expect(user.store.connectionBanner?.title == "IB Gateway is signed in to \(Self.liveName) and 1 more now.")
+            #expect(user.store.connectionBanner?.title == "Signed in to \(Self.liveName) and 1 more now.")
             await user.waits(.seconds(20))
             #expect(await user.waits { user.capsule == nil })
             #expect(!user.store.menus().flatMap { CommandRouter.flatCommands(in: [$0]) }.contains { $0.item.title.contains("Account") })

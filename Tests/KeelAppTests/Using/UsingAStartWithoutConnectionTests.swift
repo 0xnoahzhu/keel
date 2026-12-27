@@ -31,7 +31,7 @@ struct UsingAStartWithoutConnectionTests {
     func refused() async throws {
         try await AppUser.opensKeel(gateway: .refuses(.notConnected)) { user in
             #expect(await user.waits { user.capsule?.notice?.title == "Not connected" })
-            #expect(user.capsule?.notice?.text == "IB Gateway does not answer", "\(user.capsule?.notice?.text ?? "")")
+            #expect(user.capsule?.notice?.text == "No answer", "\(user.capsule?.notice?.text ?? "")")
             #expect(!texts(user).contains { $0.contains("PAPER") || $0.contains("LIVE") }, "Nobody has named an account.")
             for command in [CommandId.portfolio, .trade, .charts, .notifications] {
                 await goes(user, to: command)
@@ -120,7 +120,7 @@ struct UsingAStartWithoutConnectionTests {
     @Test("While IB Gateway is silent the window is there, and Settings can be used")
     func silent() async throws {
         try await AppUser.opensKeel(gateway: .silent) { user in
-            #expect(await user.waits { user.capsule?.notice?.spoken == "Connecting. to IB Gateway" }, "\(user.capsule?.notice?.spoken ?? "")")
+            #expect(await user.waits { user.capsule?.notice?.spoken == "Connecting" }, "\(user.capsule?.notice?.spoken ?? "")")
             user.store.openSettings(pane: .connection)
             await user.turns(to: try #require(await user.opensWindow("settings")))
             await user.settle()

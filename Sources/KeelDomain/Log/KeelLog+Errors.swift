@@ -94,7 +94,7 @@ public protocol AnswerlessError: Error {
 
 extension BrokerError: AnswerlessError {
     /// What a question without an answer comes back with.
-    public static let noAnswerInTime = BrokerError.gatewayError(code: 0, message: "IB Gateway did not answer in time.")
+    public static let noAnswerInTime = BrokerError.gatewayError(code: 0, message: "No answer came in time.")
 
     public var isAnswerless: Bool {
         switch self {

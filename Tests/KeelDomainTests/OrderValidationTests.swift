@@ -294,8 +294,8 @@ struct OrderValidationTests {
             context: OrderValidationContext(serverVersion: 221)
         )
         #expect(!sv221Check.isValid)
-        #expect(sv221Check.inert.hours[.always] == "24/7 needs a newer IB Gateway. Update it, or choose Extended hours.")
-        #expect(sv221Check.problems.contains(OrderFieldProblem(field: "hours", text: "24/7 needs a newer IB Gateway. Update it, or choose Extended hours.")))
+        #expect(sv221Check.inert.hours[.always] == "24/7 needs a newer version of IBKR\u{2019}s program. Update it, or choose Extended hours.")
+        #expect(sv221Check.problems.contains(OrderFieldProblem(field: "hours", text: "24/7 needs a newer version of IBKR\u{2019}s program. Update it, or choose Extended hours.")))
 
         let sv228Check = OrderValidator.check(
             OrderDraft(contract: nvda, orderType: "LMT", limitPrice: 184.0, tif: .day, tradingHours: .always),

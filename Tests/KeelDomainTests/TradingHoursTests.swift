@@ -556,7 +556,7 @@ struct TradingHoursTests {
         #expect(!oldGatewayCheck.isValid)
         #expect(
             oldGatewayCheck.inertHours[.always]
-                == "24/7 needs a newer IB Gateway. Update it, or choose Extended hours."
+                == "24/7 needs a newer version of IBKR\u{2019}s program. Update it, or choose Extended hours."
         )
 
         let sv228Check = HoursSentences.checkCombinations(

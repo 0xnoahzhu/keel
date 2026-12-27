@@ -184,7 +184,7 @@ public enum NotificationPreferenceKind: String, Sendable, Hashable, Codable, Cas
         case .priceAlert: return "Price alerts"
         case .optionRisk: return "Option risk"
         case .connection: return "Connection"
-        case .systemNotice: return "Keel and IB Gateway notices"
+        case .systemNotice: return "Keel and IBKR notices"
         case .marginWarning: return "IB margin warnings (IB\u{2019}s text shown as received)"
         }
     }

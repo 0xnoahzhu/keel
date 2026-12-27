@@ -265,7 +265,7 @@ struct AccountChangeTests {
             #expect(card.page.options.paper == "DEMO" && card.page.options.alt.contains("DEMO") && !card.page.options.alt.contains("PAPER"))
             store.cards.close()
             #expect(store.turnsAwayNotice(of: Self.live))
-            #expect(store.overlays.confirmationAlert?.message == "Sign in to IB Gateway with this account to open it.")
+            #expect(store.overlays.confirmationAlert?.message == "Sign in to IBKR with this account to open it.")
         }
     }
 
@@ -280,7 +280,7 @@ struct AccountChangeTests {
             #expect(store.accountDesk.note == AccountChangeNote(account: Self.live, others: 0, former: Self.paper, kept: 0, stillHere: 0))
             #expect(store.activeOrderDraft == nil && store.overlays.sheet == nil)
             guard case .accountChanged(let title, let body, _)? = store.connectionBanner else { Issue.record("No line"); return }
-            #expect(title == "IB Gateway is signed in to LIVE \(Self.live.masked) now." && body.isEmpty, "\(title) \(body)")
+            #expect(title == "Signed in to LIVE \(Self.live.masked) now." && body.isEmpty, "\(title) \(body)")
             store.dismissConnectionBanner()
             #expect(store.connectionBanner == nil)
         }

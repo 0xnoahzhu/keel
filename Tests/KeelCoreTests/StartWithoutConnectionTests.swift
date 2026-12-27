@@ -48,7 +48,7 @@ struct StartWithoutConnectionTests {
             let connecting = Task { await store.connect() }
             await Fixture.settle { store.firstConnectionDesk.isAsking }
             #expect(store.isStarted && store.firstConnection == .connecting)
-            #expect(banner(store)?.title == "Not connected." && banner(store)?.body == "Keel is connecting to IB Gateway.")
+            #expect(banner(store)?.title == "Not connected." && banner(store)?.body == "Keel is connecting.")
             #expect(banner(store)?.button == "Connect")
             expectNoNumbers(store)
             #expect(!store.watchlists.isEmpty, "The lists are Keel's own.")
@@ -90,7 +90,7 @@ struct StartWithoutConnectionTests {
         try await run(.refuses(.notConnected)) { store, broker, clock in
             await store.connect()
             #expect(store.firstConnection == .refused(.notConnected))
-            #expect(banner(store)?.body == "IB Gateway does not answer." && banner(store)?.more == "Keel keeps trying.")
+            #expect(banner(store)?.body == "TWS or IB Gateway does not answer." && banner(store)?.more == "Keel keeps trying.")
             expectNoNumbers(store)
             #expect(store.lastDisconnectedAt == nil, "Nothing was lost.")
             await broker.meetConnections(with: nil)
@@ -184,7 +184,7 @@ struct StartWithoutConnectionTests {
     func withoutServers() async throws {
         try await run(.withoutServers) { store, broker, clock in
             await store.connect()
-            #expect(banner(store)?.body == "IB Gateway is open but has no connection to IBKR." && banner(store)?.more == "It comes back by itself.")
+            #expect(banner(store)?.body == "IBKR\u{2019}s servers cannot be reached." && banner(store)?.more == "It comes back by itself.")
             expectNoNumbers(store)
             #expect(!store.isPortfolioKnown && store.shownAccount == nil)
             await broker.meetConnections(with: nil)

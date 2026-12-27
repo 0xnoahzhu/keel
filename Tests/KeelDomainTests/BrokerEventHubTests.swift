@@ -453,7 +453,7 @@ struct BrokerEventHubTests {
         // 1. GatewayInfoSnapshot: nightlyRestartMinuteET + permission enums + serverVersion
         let gwDefault = GatewayInfoSnapshot()
         #expect(gwDefault.serverVersion == 228)
-        #expect(gwDefault.gatewayVersionLabel == "IB Gateway 10.53")
+        #expect(gwDefault.gatewayVersionLabel == "228")
         #expect(gwDefault.nightlyRestartMinuteET == 1_425)
         #expect(gwDefault.nightlyRestartLabel == "11:45 PM ET")
         #expect(gwDefault.usEquitiesPermission == .streaming)

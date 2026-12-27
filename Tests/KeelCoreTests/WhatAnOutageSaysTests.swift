@@ -166,10 +166,10 @@ struct WhatAnOutageSaysTests {
         }
         #expect(line() == ("Trying to reconnect: attempt 1.", "Reconnect Now"))
         await f.store.tryToReconnect {
-            #expect(line() == ("Keel is connecting to IB Gateway.", ""))
+            #expect(line() == ("Keel is connecting.", ""))
             return false
         }
-        #expect(line() == ("Attempt 1 did not reach it. Keel tries again by itself.", "Reconnect Now"))
+        #expect(line() == ("Attempt 1 failed. Keel tries again by itself.", "Reconnect Now"))
         await f.broker.emit(.connectionChanged(.reconnecting(lostAt: f.clock.now, attempt: 2)))
         await f.settle()
         #expect(line().0 == "Trying to reconnect: attempt 2.")
@@ -232,7 +232,7 @@ struct WhatAnOutageSaysTests {
         }
         #expect(f.sounds.playedCues.isEmpty)
         let entry = try #require(try await f.entries().first)
-        #expect(entry.title == "IB Gateway connection lost 3 times" && entry.isUnread)
+        #expect(entry.title == "Connection lost 3 times" && entry.isUnread)
         #expect(entry.body == "The first time at \(first). Back since \(PhraseBook.easternClockLabel(for: entry.timestamp)).")
         let chinese = EngineText(localizer: Localizer(language: .simplifiedChinese), now: f.clock.now)
         #expect(!chinese.title(of: entry).contains("lost") && chinese.title(of: entry).contains("3"))
@@ -243,17 +243,17 @@ struct WhatAnOutageSaysTests {
         await model.select(entry.id)
         #expect(model.reader(width: 1_000)?.timeline.first?.text == "3 interruptions since \(first). The last one:")
         let steps = model.reader(width: 1_000)?.timeline.map(\.text) ?? []
-        #expect(steps.contains("The connection to IB Gateway ended") && !steps.contains { $0.contains("1100") || $0.contains("1101") }, "\(steps)")
+        #expect(steps.contains("The connection ended") && !steps.contains { $0.contains("1100") || $0.contains("1101") }, "\(steps)")
 
         // One that lasts is heard, once.
         await f.interrupt(for: 20)
         #expect(f.sounds.playedCues == [.connectionLost])
-        #expect(try await f.entries().map(\.title) == ["IB Gateway connection lost 4 times"])
+        #expect(try await f.entries().map(\.title) == ["Connection lost 4 times"])
 
         // Ten minutes later it is another story.
         await f.pass(601)
         await f.interrupt(for: 3)
-        #expect(try await f.entries().map(\.title) == ["IB Gateway connection lost for 0:03", "IB Gateway connection lost 4 times"])
+        #expect(try await f.entries().map(\.title) == ["Connection lost for 0:03", "Connection lost 4 times"])
         #expect(f.sounds.playedCues.count == 1)
         await f.close()
     }

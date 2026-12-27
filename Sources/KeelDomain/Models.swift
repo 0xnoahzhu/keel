@@ -250,7 +250,7 @@ public struct OrderNotice: Sendable, Hashable, Codable {
     /// Whether the text begins with the whole order as a sentence.
     public let tellsOrder: Bool
     /// What follows it, in English: how the order ended, or what IBKR said.
-    public let detail: String
+    public private(set) var detail: String
     /// The protection that a refused closing order had already taken the place of.
     public var cancelledBefore: [OrderDraft]
     /// What IBKR said, in IBKR's words. It stands before `detail`.
@@ -285,6 +285,13 @@ public struct OrderNotice: Sendable, Hashable, Codable {
     }
 
     public var quantity: Decimal { exactQuantity ?? Decimal(draft.quantity) }
+
+    /// The same, when an earlier Keel stored it (`WordsOfBefore`).
+    var inWordsOfToday: OrderNotice {
+        var notice = self
+        notice.detail = WordsOfBefore.text(detail)
+        return notice
+    }
 
     /// Whether the text comes from here too, and not the title alone.
     public var hasText: Bool { tellsOrder || !detail.isEmpty || !cancelledBefore.isEmpty || brokerWords != nil || entry != nil || filled != nil || stopsGone != nil }
@@ -323,11 +330,6 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
     /// When the connection was away, for an entry about that: one entry can stand for several times (`A102`).
     public var interruptions: [DateInterval] = []
 
-    /// The restart of IB Gateway is at an hour the person has chosen. An earlier Keel called it nightly, and has stored it so (`A116`).
-    private static func titleOfToday(_ title: String) -> String {
-        title.hasPrefix("IB Gateway nightly restart") ? title.replacingOccurrences(of: "nightly", with: "daily") : title
-    }
-
     public init(
         id: String,
         timestamp: Date,
@@ -358,8 +360,9 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
         } else {
             self.symbol = nil
         }
-        self.title = Self.titleOfToday(title)
-        self.body = body
+        // What IBKR wrote stays letter for letter.
+        self.title = brokerWrote == nil ? WordsOfBefore.title(title) : title
+        self.body = brokerWrote == nil ? WordsOfBefore.text(body) : body
         self.lead = lead
         self.actionGuidance = actionGuidance
         self.destination = destination
@@ -388,7 +391,7 @@ public struct NotificationItem: Sendable, Hashable, Codable, Identifiable {
             isUnread: try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? true,
             alertedLevel: try container.decodeIfPresent(AlertedLevel.self, forKey: .alertedLevel),
             // The words of the notification are worth more than the order behind them.
-            order: try? container.decodeIfPresent(OrderNotice.self, forKey: .order),
+            order: (try? container.decodeIfPresent(OrderNotice.self, forKey: .order))?.inWordsOfToday,
             brokerWrote: try? container.decodeIfPresent(BrokerPart.self, forKey: .brokerWrote),
             interruptions: (try? container.decodeIfPresent([DateInterval].self, forKey: .interruptions)) ?? []
         )

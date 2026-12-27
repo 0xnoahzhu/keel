@@ -9,8 +9,8 @@ import Testing
 @testable import KeelMock
 @testable import KeelStorage
 
-/// The whole app over a socket of this Mac with the fifty lines that Keel keeps to: a list, the strip, the positions, a chain and a
-/// strategy want more than that (`PLAN.md` `A97`).
+/// The whole app over a socket of this Mac with the fifty lines that TWS leaves to it, whose own list holds the other fifty of the
+/// login (`A201`): a list, the strip, the positions, a chain and a strategy want more than that (`PLAN.md` `A97`).
 @Suite("A97: fifty lines for the whole app", .serialized)
 @MainActor
 struct LinesOfTheAppTests {
@@ -34,13 +34,14 @@ struct LinesOfTheAppTests {
         return own + view.subviews.flatMap { spoken(in: $0) }
     }
 
-    private func opens(orders: Bool = false, _ work: @MainActor (KeelStore, MainWindowController, MockGateway) async throws -> Void) async throws {
+    private func opens(orders: Bool = false, linesOfTWS: Int? = nil, _ work: @MainActor (KeelStore, MainWindowController, MockGateway) async throws -> Void) async throws {
         let root = try DiskStore.makeTemporaryRootDirectory(prefix: "keel-a97-app")
         defer { try? FileManager.default.removeItem(at: root) }
         let start = try #require(Rehearsal.start(from: "2026-12-22T10:30"))
         let gateway = MockGateway(
             WireScenarioBuilder.rehearsalDay(at: start.shown, clientId: 41), clock: Rehearsal.clock(from: start), timing: .recorded
         )
+        if let linesOfTWS { await gateway.setProgram(.tws(listLines: linesOfTWS)) }
         await gateway.startLiving()
         let listener = try await SocketListener(.gateway(gateway, atMost: 65_536))
         let life = Task { while (try? await Task.sleep(for: .milliseconds(100))) != nil { await gateway.live() } }
@@ -78,7 +79,7 @@ struct LinesOfTheAppTests {
 
     @Test("The stock, the strip, the positions and the legs go on moving while the chain is scrolled, another expiry is chosen and after an outage")
     func fiftyLines() async throws {
-        try await opens { store, controller, gateway in
+        try await opens(linesOfTWS: 50) { store, controller, gateway in
             let content = try #require(controller.window?.contentView)
             let chain = controller.tradePageViewController.optionChainViewController
             @MainActor func drawn() {
@@ -101,8 +102,14 @@ struct LinesOfTheAppTests {
                         if case .ready(let quote, let asOf) = store.market.quote(symbol: symbol) { asOf > before && !quote.feedKind.isFrozen } else { false }
                     }
                 }
-                let used = await gateway.openLines.filter { $0.hasPrefix("quotes") || $0.hasPrefix("bars") }.count
-                #expect(used <= 50, "\(when)", sourceLocation: sourceLocation)
+                // Settled at what the login has left: neither far below it, nor above it.
+                var held: [Int] = []
+                await comes("\(when): the lines that are free are used", sourceLocation: sourceLocation) {
+                    drawn()
+                    held.append(await gateway.openLines.filter { $0.hasPrefix("quotes") }.count)
+                    return (46...50).contains(held.last ?? 0)
+                }
+                #expect(held.allSatisfy { $0 <= 50 }, "\(when): \(held.suffix(20))", sourceLocation: sourceLocation)
             }
 
             await comes("positions") { store.connectionState.isConnected && store.effectivePositions.count == 12 }
@@ -120,8 +127,12 @@ struct LinesOfTheAppTests {
             await stillMove("the chain is open", legs: [])
 
             // More strikes than lines: the nearest are live, the page says how many, and the others have figures too.
-            let lines = try #require(store.market.strikeLines)
-            #expect(lines.ceiling == 50 && lines.live < lines.wanted, "\(lines)")
+            // IBKR has refused the lines beyond those (101): Keel has settled below its 95, and tries five more once a minute.
+            await comes("the ceiling settled") {
+                drawn()
+                guard let lines = store.market.strikeLines else { return false }
+                return (45...56).contains(lines.ceiling) && lines.live < lines.wanted
+            }
             await comes("the page says how many are live") {
                 drawn()
                 guard let lines = store.market.strikeLines else { return false }
@@ -175,7 +186,10 @@ struct LinesOfTheAppTests {
             await comes("the outage") { !store.connectionState.isConnected }
             await comes("connected again") { store.connectionState.isConnected }
             await stillMove("after the outage", legs: legs)
-            #expect(await gateway.brokenRules == [])
+            // No rule was broken but the number of lines, which nobody can know before the first 101; and Keel does not ask again and again.
+            let refused = await gateway.brokenRules
+            #expect(refused.allSatisfy { $0.contains(" 101 ") }, "\(refused.filter { !$0.contains(" 101 ") })")
+            #expect(!refused.isEmpty && refused.count <= 150, "\(refused.count) refusals")
         }
     }
 

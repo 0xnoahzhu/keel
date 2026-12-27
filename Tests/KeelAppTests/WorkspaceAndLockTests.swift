@@ -246,7 +246,7 @@ struct WorkspaceAndLockTests {
         settingsCtrl.reloadFromViewModel()
         stocksView = try #require(settingsCtrl.lockScreenStocksView)
         #expect(!stocksView.plusButton.isEnabled)
-        #expect(stocksVM.line == "Connect to IB Gateway to add a symbol.")
+        #expect(stocksVM.line == "Connect to add a symbol.")
         #expect(stocksView.minusButton.isEnabled)
 
         #expect(await stocksVM.handleListKey(KeyInputEvent(key: .delete)))

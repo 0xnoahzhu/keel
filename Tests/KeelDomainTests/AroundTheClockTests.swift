@@ -274,7 +274,7 @@ struct AroundTheClockTests {
         #expect(!none.isValid && none.problems.contains(OrderFieldProblem(field: "hours", text: "IBKR does not trade this stock 24/7.")))
         // With an old Gateway nobody can know which stocks are traded: the reason is the Gateway.
         let old = check(draft(), OrderValidationContext(serverVersion: 227, symbolSupportsEarly: false))
-        #expect(old.inert.hours[.always] == "24/7 needs a newer IB Gateway. Update it, or choose Extended hours.")
+        #expect(old.inert.hours[.always] == "24/7 needs a newer version of IBKR\u{2019}s program. Update it, or choose Extended hours.")
         let working = check(draft(hours: .always), OrderValidationContext(isWorkingOrder: true))
         #expect(working.lockedHoursReason == HoursSentences.workingOrderKeepsHours && working.inert.tifs[.gtc] == nil)
     }

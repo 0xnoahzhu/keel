@@ -307,10 +307,10 @@ struct UsingTradeTests {
             }
             try await user.chooses("View", "Trade")
             #expect(await user.waits { user.store.dataBudget.depthLinesUsed == 1 && user.store.dataBudget.tickByTickStreamsUsed == 1 })
-            #expect(await budgetLine() == "Depth lines 1 of 3 (shared with TWS)")
+            #expect(await budgetLine() == "Depth lines 1 of 3")
             try await user.click("Facts")
             #expect(await user.waits { user.store.dataBudget.depthLinesUsed == 0 && user.store.dataBudget.tickByTickStreamsUsed == 0 })
-            #expect(await budgetLine() == "Depth lines 0 of 3 (shared with TWS)")
+            #expect(await budgetLine() == "Depth lines 0 of 3")
         }
     }
 

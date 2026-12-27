@@ -333,9 +333,9 @@ struct TradeHistoryTests {
         var account = history.accountViewModel(localizer: words)
         #expect(account.choices.map(\.number) == [paper, live] && account.choices.map(\.isShown) == [false, true])
         #expect(account.choices.map(\.title) == ["PAPER \(paper.masked)", "LIVE \(live.masked)"])
-        #expect(account.line == "Trades of LIVE \(live.masked). IB Gateway is signed in to PAPER \(paper.masked).")
+        #expect(account.line == "Trades of LIVE \(live.masked). Signed in now: PAPER \(paper.masked).")
         let page = history.viewModel(localizer: words)
-        #expect(page.tiles.contains { "\($0)".contains("IB Gateway is not signed in to this account") }, "\(page.tiles)")
+        #expect(page.tiles.contains { "\($0)".contains("this account is not signed in") }, "\(page.tiles)")
 
         // A card made here is one of the account that the page shows: no tag of the login, none of its positions, nothing of today.
         await store.navigate(to: .history)
@@ -358,10 +358,10 @@ struct TradeHistoryTests {
         await store.gatewaySignsIn(to: [live])
         #expect(history.shown.account == live && history.accountViewModel(localizer: words).line == nil)
         await history.look(at: paper)
-        #expect(history.accountViewModel(localizer: words).line?.hasSuffix("IB Gateway is signed in to LIVE \(live.masked).") == true)
+        #expect(history.accountViewModel(localizer: words).line?.hasSuffix("Signed in now: LIVE \(live.masked).") == true)
         await (store.broker as? SimulatedBroker)?.setConnectionUp(false)
         await store.flushBrokerEvents()
-        #expect(history.accountViewModel(localizer: words).line == "Trades of PAPER \(paper.masked). IB Gateway is not connected.")
+        #expect(history.accountViewModel(localizer: words).line == "Trades of PAPER \(paper.masked). Not connected.")
         await store.shutdown()
     }
 
@@ -378,7 +378,7 @@ struct TradeHistoryTests {
         #expect(history.shown.account == "U0001234" && history.shown.trades.count == 6)
         let account = history.accountViewModel(localizer: store.localizer)
         #expect(account.choices.isEmpty, "\(account.choices)")
-        #expect(account.line?.hasPrefix("Trades of LIVE U\u{2022}\u{2022}\u{2022}1234. IB Gateway is signed in to ") == true)
+        #expect(account.line?.hasPrefix("Trades of LIVE U\u{2022}\u{2022}\u{2022}1234. Signed in now: ") == true)
         await store.shutdown()
     }
 

@@ -96,10 +96,10 @@ struct OrdersSecondHalfTests {
         var environment = try Self.environment(bid: 184.10, ask: 184.14)
         environment.areOrdersKnown = false
         var review = try OrderReviewViewModel.close(environment: environment).get()
-        #expect(review.arming.problems.contains { $0.hasPrefix("IB Gateway has not sent the orders yet") }, "\(review.arming.problems)")
+        #expect(review.arming.problems.contains { $0.hasPrefix("The orders have not arrived yet") }, "\(review.arming.problems)")
         environment.arePositionsKnown = false
         review.receive(environment, workingOrders: [])
-        #expect(review.arming.problems.contains { $0.hasPrefix("IB Gateway has not sent the positions yet") })
+        #expect(review.arming.problems.contains { $0.hasPrefix("The positions have not arrived yet") })
         environment.arePositionsKnown = true
         environment.areOrdersKnown = true
         let stop = try OrderReviewFixture.stop()

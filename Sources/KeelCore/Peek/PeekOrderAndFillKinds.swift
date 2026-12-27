@@ -546,7 +546,7 @@ public enum PeekOrderAndFillKinds: Sendable {
     private static let placedElsewhere = "Placed in another app. Keel can only cancel it with Cancel All."
 
     /// Where fills and ended orders come from.
-    private static let todaysSource = "IB Gateway"
+    private static let todaysSource = "IBKR"
 
     // MARK: - Kind 5 (`QK5`): Execution Fill (`PANEL.md` §3.2 row 5, `fill.js`)
 

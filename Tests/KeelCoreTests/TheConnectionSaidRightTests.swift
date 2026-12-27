@@ -110,7 +110,7 @@ struct TheConnectionSaidRightTests {
             await store.market.settled()
             let tiles = await store.chartsGridViewModel().tiles
             #expect(!tiles.isEmpty && tiles.allSatisfy { $0.bars.isEmpty && !$0.isFrozen && $0.frozenStatusText == nil && $0.countdownOrStatusText != "Frozen" })
-            #expect(tiles.allSatisfy { $0.messageText == "IB Gateway is not connected." }, "\(tiles.map(\.messageText))")
+            #expect(tiles.allSatisfy { $0.messageText == "Not connected." }, "\(tiles.map(\.messageText))")
         }
     }
 

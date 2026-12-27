@@ -316,7 +316,7 @@ struct TwoMarketsTests {
         let trade = try #require(store.tradeHistory.shown.trades.first)
         #expect(store.tradeHistory.trade(trade.id) != nil && store.tradeHistory.trades(on: trade.tradeDate).isEmpty)
         let line = try #require(store.tradeHistory.accountViewModel(localizer: store.localizer).line)
-        #expect(line == "Trades of \(store.fullName(of: Self.elsewhere)). IB Gateway is signed in to \(store.fullName(of: connected)).")
+        #expect(line == "Trades of \(store.fullName(of: Self.elsewhere)). Signed in now: \(store.fullName(of: connected)).")
 
         // Another reading begins before the statements are there: what was asked for is not forgotten.
         let look = Task { await store.tradeHistory.look(at: Self.elsewhere) }, reading = Task { await store.tradeHistory.load() }

@@ -1529,7 +1529,8 @@ public enum PeekMarketAndNoticeKinds: Sendable {
             )
         )
 
-        let eyebrowBold = hasOwnSymbol ? chartSym : ((n.kind == .connection || n.kind == .system) ? "IB Gateway" : "Keel")
+        // Whose word it is: IBKR's in a bulletin, else Keel's. An entry about the connection names no program (`A201`).
+        let eyebrowBold = hasOwnSymbol ? chartSym : n.kind == .connection ? "Connection" : n.isBulletin ? "IBKR" : "Keel"
         let eyebrowMuted = hasOwnSymbol ? companyName : w("no symbol \u{00B7} \(chartSym)\u{2019}s chart shows the time")
 
         let footText: String

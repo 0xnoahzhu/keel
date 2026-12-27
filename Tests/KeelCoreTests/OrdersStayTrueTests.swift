@@ -166,7 +166,7 @@ struct OrdersStayTrueTests {
         let phrases = TradingPhrases(localizer: Localizer(language: .simplifiedChinese), now: TestClock().now)
         let errors: [BrokerError] = [
             .answerUnknown(id: "1", isChange: true), .answerUnknown(id: "1", isChange: false), .changeUnconfirmed(id: "1"),
-            .changeRefused(id: "1", code: nil, reason: "x"), .gatewayError(code: 0, message: "IB Gateway did not answer in time."),
+            .changeRefused(id: "1", code: nil, reason: "x"), .gatewayError(code: 0, message: "No answer came in time."),
             .accountNotInDollars(currency: "HKD"),
             .exerciseNotAllowed(reason: BrokerError.exerciseUnanswered),
             .orderNotModifiable(id: "1", reason: "The order ended before the change arrived.")

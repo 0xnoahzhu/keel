@@ -252,6 +252,8 @@ struct NothingLeavesTests {
     @Test("What the lock keeps back names the switch that is on: the one of the Gateway, or Keel's own")
     func namesTheSwitch() async throws {
         let rig = try await BrokerRig.connected()
+        // Its settings say the same: Keel asks them again after 321, and an answer "not read-only" would open the lock.
+        await rig.gateway.setReadOnly(true)
         await rig.gateway.say(WireMessage("ErrorMessage", [
             "id": -1, "errorCode": 321, "errorMsg": "Error validating request.-'bN' : cause - The API interface is currently in Read-Only mode."
         ]))

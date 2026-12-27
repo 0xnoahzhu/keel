@@ -771,7 +771,7 @@ struct OrderAlertsAndQuestionsA154Tests {
         let lockVM = LockScreenViewModel(store: store)
         let resetForm = LockResetForm(
             title: "Reset Keel?",
-            text: "Your PIN can\u{2019}t be recovered. Resetting returns Keel to a fresh install: you\u{2019}ll reconnect to IB Gateway and set a new PIN.",
+            text: "Your PIN can\u{2019}t be recovered. Resetting returns Keel to a fresh install: you\u{2019}ll reconnect and set a new PIN.",
             clears: "**Clears** all settings, cached market data, the imported trade history, logs and your PIN.",
             keeps: "**Keeps** your IBKR account, positions and orders at IB, and your lists, alerts and notification history.",
             fieldLabel: "Type RESET to confirm",

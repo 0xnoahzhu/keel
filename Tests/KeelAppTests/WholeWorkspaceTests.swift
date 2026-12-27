@@ -345,7 +345,7 @@ struct WholeWorkspaceTests {
         ("peek index overview", "View only \u{00B7} SPY follows this index"),
         ("peek index overview", "Open SPY"), ("peek index overview", "SPY"),
         // What two columns are measured against (A123).
-        ("portfolio.columns", "Against SPY, counted by Keel from IB\u{2019}s daily candles; IB Gateway has no beta"),
+        ("portfolio.columns", "Against SPY, counted by Keel from IB\u{2019}s daily candles; IBKR has no beta"),
         ("portfolio.columns", "The position\u{2019}s delta in SPY shares, weighted by beta"),
         // What VoiceOver hears of the same button and the same line.
         ("peek index overview", "Open SPY on Trade"), ("peek index overview", "Open SPY on Trade (Return)"),
@@ -402,7 +402,7 @@ struct WholeWorkspaceTests {
         await workspace.settle()
         let texts = try workspace.texts()
         let lines = after.quotes.count + after.bars.count
-        #expect(texts.contains("Market data lines: \(lines) of 100 (shared with TWS)"))
+        #expect(texts.contains("Market data lines: \(lines) of 100"))
         #expect(texts.contains { $0.hasPrefix("Depth lines 0 of 3") })
         await workspace.close()
     }
@@ -428,7 +428,7 @@ struct WholeWorkspaceTests {
         ("buy", ["0.01"]), ("sell", ["0.01"]), ("option order", ["0.01", "7.5", "7.50"]), ("review", ["0.01"]),
         ("alert", ["1.5", "0.01"]), ("alert on a position", ["1.5"]), ("alert on an option", ["1.5", "7.5", "0.1"]),
         // Keel, the Gateway and the settings.
-        ("about", ["0.0"]), ("settings about", ["0.0"]), ("settings connection", ["127.0", "0.1", "10.53"]), ("settings trading", ["0.6", "184.30"])
+        ("about", ["0.0"]), ("settings about", ["0.0"]), ("settings connection", ["127.0", "0.1"]), ("settings trading", ["0.6", "184.30"])
     ]
 
     @Test("with a silent broker no surface waits for ever, and none shows a number that nobody sent")

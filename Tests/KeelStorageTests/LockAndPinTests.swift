@@ -763,7 +763,7 @@ struct LockAndPinTests {
         // 5. Offline guard: losing IB Gateway connection disables `+` add while `-` remove still works AND falls back active "AMD" -> "NVDA"!
         snap = try await lockSymbolList.setGatewayConnected(false)
         #expect(!snap.canAddSymbol)
-        #expect(snap.statusLine == "Connect to IB Gateway to add a symbol.")
+        #expect(snap.statusLine == "Connect to add a symbol.")
         await #expect(throws: StorageError.self) {
             _ = try await lockSymbolList.addSymbol("QQQ")
         }

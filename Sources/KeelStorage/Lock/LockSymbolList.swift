@@ -230,7 +230,7 @@ public struct LockSymbolListSnapshot: Sendable, Hashable, Codable {
     /// Inline reason line below the `+/-` bar when offline or at the 20-symbol limit (`LOCK-SYMBOLS.md` §2–3, `locklist.js` line 134).
     public var statusLine: String? {
         if !isGatewayConnected {
-            return "Connect to IB Gateway to add a symbol."
+            return "Connect to add a symbol."
         }
         if isFull {
             return "The list is full. Remove a symbol to add another."
@@ -527,7 +527,7 @@ public actor LockSymbolList {
         try await ensureLoaded()
         try assertUnlockedForSettingsEdit()
         guard isGatewayConnected else {
-            throw .validationFailed("Connect to IB Gateway to add a symbol.")
+            throw .validationFailed("Connect to add a symbol.")
         }
         guard userSymbols.count < Self.maxUserSymbols else {
             throw .validationFailed("The list is full. Remove a symbol to add another.")

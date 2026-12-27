@@ -168,7 +168,7 @@ struct StoreFromTheBrokerTests {
         let f = try await makeFixture(refuse: .contractMetadata)
         let row = try #require((await f.store.watchlistViewModel()).rows.last)
         #expect(row.symbol == "KLYR")
-        #expect(row.refusalText == "IB Gateway does not send this (error 354: Not subscribed).")
+        #expect(row.refusalText == "IBKR does not send this (error 354: Not subscribed).")
         #expect(row.cells.first?.text == "\u{2014}")
         await f.close()
 
@@ -178,7 +178,7 @@ struct StoreFromTheBrokerTests {
         let scan = await g.store.watchlistViewModel()
         #expect(scan.rows.isEmpty)
         #expect(scan.emptyText.contains("354"))
-        #expect(scan.emptyText.hasPrefix("IB Gateway \u{4E0D}"))
+        #expect(scan.emptyText.hasPrefix("IBKR \u{4E0D}"))
         await g.close()
 
         let h = try await makeFixture(refuse: .searchSymbols)

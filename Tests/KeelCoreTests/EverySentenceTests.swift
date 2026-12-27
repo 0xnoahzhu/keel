@@ -371,9 +371,24 @@ struct EverySentenceTests {
 
     /// Sentences that reach nobody as they stand, with why. A new sentence belongs into the tables, not here.
     private static let notShownLikeThis = [
-        // Read in the notices that an earlier Keel stored, and written nowhere (A116).
+        // The date in the head of an answer of GitHub, read and never shown (ReleaseUpdate.swift, A192).
+        """
+        EEE, dd MMM yyyy HH:mm:ss zzz
+        """,
+        // Read in the notices that an earlier Keel stored, and written nowhere (A116, A201).
         """
         IB Gateway nightly restart
+        IB Gateway daily restart
+        IB Gateway connection lost
+        View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled.
+        IB Gateway did not answer in time.
+        IB Gateway refused the connection.
+        IB Gateway ended the connection at once.
+        IB Gateway named no account.
+        IB Gateway has no connection to IBKR’s servers.
+        IB Gateway has not sent the positions yet. Nothing was sent.
+        IB Gateway has not sent the orders yet. Nothing was sent.
+        No IB Gateway is signed in to
         """,
         // The form of a date in an answer of the internet, for the formatter that reads it (A192).
         """
@@ -391,6 +406,7 @@ struct EverySentenceTests {
         Cost at the
         Last 5 trading days
         Make an alert on
+        Nobody is signed in to
         Only a long option can be exercised. You are short … …:
         Open the option chain
         Proceeds at the

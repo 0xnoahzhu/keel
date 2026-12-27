@@ -22,7 +22,12 @@ struct UsingWhatKeelKnowsTests {
             let words = Self.words(language)
             await user.press("2", .command)
             #expect(await user.nowSees(.named(words.string("market.serversAway"))), "\(user.describesWindow("IBKR"))")
-            #expect(!user.sees(.named(words.string("tradeDetail.refused.offline"))) && !user.sees(.named(words.string("market.notConnected"))))
+            #expect(!user.sees(.named(words.string("tradeDetail.refused.offline"))))
+            // Only the notice at the top begins with these words, and it gives the reason at once (`A201`): "Not connected. IBKR is away".
+            let elsewhere = user.sight.find(.named(words.string("market.notConnected"))).filter { thing in
+                !sequence(first: thing.view, next: \.superview).contains { $0 is NoticeCapsuleView }
+            }
+            #expect(elsewhere.isEmpty, "\(elsewhere)")
         }
     }
 

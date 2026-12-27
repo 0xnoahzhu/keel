@@ -172,7 +172,7 @@ struct ChoosingTheMarketTests {
                 #expect(store.isOnGateway && store.simulationControl == nil && !store.isDemo)
                 #expect(store.lacksGatewayAddress && store.firstConnection == .withoutAddress && store.readOnlyReasons == [.keel])
                 let line = try #require(banner(store))
-                #expect(line == ("Not connected.", "Type the host and the port of your IB Gateway.", "", ""))
+                #expect(line == ("Not connected.", "Type the host and the port of TWS or IB Gateway.", "", ""))
                 let reconnect = try #require(CommandRouter.menus(for: store.commandMenuState(), localizer: store.localizer)
                     .flatMap(\.entries).compactMap { if case .item(let item) = $0 { item } else { nil } }.first { $0.id == .reconnect })
                 #expect(!reconnect.isEnabled && reconnect.disabledReason == line.body)
@@ -243,7 +243,7 @@ struct ChoosingTheMarketTests {
                 #expect(store.isAwaitingFirstConnection && store.firstConnection != .connecting)
                 #expect(store.firstConnectionSentence == store.sentence(for: .refused))
                 let line = try #require(banner(store))
-                #expect(line.title == "Not connected." && line.body.hasPrefix("IB Gateway refused the connection.") && line.after == "Keel keeps trying." && line.button == "Connect")
+                #expect(line.title == "Not connected." && line.body.hasPrefix("TWS or IB Gateway refused the connection.") && line.after == "Keel keeps trying." && line.button == "Connect")
                 let model = try settings(app)
                 // Connect takes the field that still has the keyboard.
                 model.typeField(.gatewayPort, String(AppOverMockGateway.port))
@@ -277,7 +277,7 @@ struct ChoosingTheMarketTests {
                 #expect(self.line(model)?.connectTitle == "Connect" && self.line(model)?.offReason == nil)
                 await model.perform(.connect)
                 #expect(!store.connectionState.isConnected && row()?.label != former)
-                await comes("the reason") { banner(store)?.body.hasPrefix("IB Gateway refused the connection.") == true }
+                await comes("the reason") { banner(store)?.body.hasPrefix("TWS or IB Gateway refused the connection.") == true }
                 #expect(banner(store)?.after == "Keel keeps trying.")
                 let tries = store.gatewayDesk.attempt
                 await comes("tried again by itself") { store.gatewayDesk.attempt > tries + 1 }
@@ -307,7 +307,7 @@ struct ChoosingTheMarketTests {
                 let model = try settings(app)
                 await types("4322", in: .gatewayPort, model)
                 await model.perform(.connect)
-                await comes("the other one was tried") { banner(store)?.body.hasPrefix("IB Gateway refused the connection.") == true }
+                await comes("the other one was tried") { banner(store)?.body.hasPrefix("TWS or IB Gateway refused the connection.") == true }
                 await rig.gateway.restoreServer(keepingData: true)
                 await types("4321", in: .gatewayPort, model)
                 await model.perform(.connect)
@@ -576,7 +576,7 @@ struct ChoosingTheMarketTests {
             try await rig.opens { _, store in
                 await comes("connected") { store.connectionState.isConnected && store.gatewayInfo?.showsOrders == false }
                 #expect(store.readOnlyReasons == [.keel, .gateway])
-                let sentence = "IB Gateway does not show orders while its Read-Only API is on."
+                let sentence = "No orders are shown while Read-Only API is on."
                 store.selectPortfolioTab(.orders)
                 #expect(store.portfolioViewModelImmediate().ordersTab.emptyText == sentence)
                 store.selectPortfolioTab(.filled)

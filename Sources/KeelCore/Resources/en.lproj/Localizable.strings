@@ -97,7 +97,7 @@
 "menu.item.previousTradingDay" = "Previous Day";
 "menu.item.nextTradingDay" = "Next Day";
 "menu.item.backToToday" = "Back to Today";
-"menu.item.reconnect" = "Reconnect to IB Gateway";
+"menu.item.reconnect" = "Reconnect";
 
 /* Menu Items — Window & Help */
 "menu.item.minimize" = "Minimize";
@@ -156,14 +156,14 @@
 "phrase.est" = "Est.";
 "phrase.estimate" = "Keel estimate";
 "phrase.todayFromIBKR" = "Today (from IBKR)";
-"phrase.ibGateway" = "IB Gateway";
+"phrase.ibGateway" = "IBKR";
 "phrase.cancelledTodayOnly" = "Cancelled orders come from IBKR and cover today only.";
 "phrase.delayed" = "Delayed";
 "phrase.delayed15To20Min" = "Delayed 15–20 min";
 "phrase.frozen" = "Frozen";
 "phrase.frozenSince" = "Frozen since %@";
 "phrase.asOf" = "As of %@";
-"phrase.lostConnection" = "Not connected to IB Gateway since %@.";
+"phrase.lostConnection" = "Not connected since %@.";
 "phrase.ordersStayLive" = "Prices are frozen. Working orders stay live at IBKR.";
 "phrase.tryingToReconnect" = "Trying to reconnect: attempt %d.";
 "phrase.reconnectedAt" = "Reconnected at %@.";
@@ -176,7 +176,7 @@
 "phrase.word.fill" = "fill";
 "phrase.word.fills" = "fills";
 "phrase.viewOnlyTitle" = "View only.";
-"phrase.viewOnlyBody" = "The Read-Only API is on in IB Gateway: orders cannot be sent, changed or cancelled.";
+"phrase.viewOnlyBody" = "Read-Only API is on: orders cannot be sent, changed or cancelled.";
 "phrase.reconnectNow" = "Reconnect Now";
 "phrase.connectionSettings" = "Connection Settings…";
 "phrase.dismiss" = "Dismiss";
@@ -195,8 +195,8 @@
 "phrase.gateLocked" = "Keel is locked.";
 "phrase.gateReplayingDay" = "Replaying %@. Back to Today to trade.";
 "phrase.gateReplayingTodayAt" = "Replaying today at %@ ET. Back to Today to trade.";
-"phrase.gateDisconnected" = "Not connected to IB Gateway. Orders cannot be sent until the connection is back.";
-"phrase.gateViewOnly" = "View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled.";
+"phrase.gateDisconnected" = "Not connected. Orders cannot be sent until the connection is back.";
+"phrase.gateViewOnly" = "View only: Read-Only API is on. Orders cannot be sent, changed or cancelled.";
 "phrase.indexNotTradable" = "An index cannot be traded. Trade its ETF.";
 "phrase.indexNoAlerts" = "An index has no alerts in Keel. Use its ETF.";
 
@@ -206,7 +206,7 @@
 "strip.delayedTag" = "Delayed";
 "strip.color.red" = "red";
 "strip.color.green" = "green";
-"strip.frozenTooltip" = "Prices are frozen since %@: not connected to IB Gateway";
+"strip.frozenTooltip" = "Prices are frozen since %@: not connected";
 "strip.proxyTooltip" = "%@: this ETF stands in for %@ outside regular hours";
 "strip.closedTooltip" = "%@: calculated in regular hours only; this is its last value";
 "strip.vixRisingTooltip" = "%@: rising, shown in %@ because a rising VIX means rising fear";
@@ -535,9 +535,9 @@
 "notifications.text.sold" = "Sold {n} {label} @ {p}";
 "notifications.text.rejectedFor" = "Order rejected · {sym}";
 "notifications.text.rejected" = "Order rejected";
-"notifications.text.lostFor" = "IB Gateway connection lost for {span}";
-"notifications.text.lost" = "IB Gateway connection lost";
-"notifications.text.restarted" = "IB Gateway daily restart completed";
+"notifications.text.lostFor" = "Connection lost for {span}";
+"notifications.text.lost" = "Connection lost";
+"notifications.text.restarted" = "Daily restart completed";
 "notifications.text.noLine" = "Alerts not watched: no market data line";
 "notifications.text.lockedBody" = "Unlock Keel to read details.";
 "notifications.text.filledOn" = "Filled on {venue}.";
@@ -597,7 +597,7 @@
 "notifications.fact.reconnected" = "Reconnected";
 "notifications.fact.soundAt" = "{t} ET at {v}";
 "notifications.fact.delayed15" = "Delayed 15 min";
-"notifications.fact.time" = "Time reported by IB Gateway";
+"notifications.fact.time" = "Time reported by IBKR";
 "notifications.fact.time.today" = "{t} ET · today";
 "notifications.fact.time.day" = "{t} ET · {day}";
 
@@ -678,7 +678,7 @@
 "notifications.markRead" = "Mark as Read";
 "notifications.markUnread" = "Mark as Unread";
 "notifications.step.now" = "Now";
-"notifications.step.sent" = "Sent to IB Gateway";
+"notifications.step.sent" = "Sent to IBKR";
 "notifications.step.notSent" = "Not sent again yet";
 "notifications.step.handled" = "Marked as handled";
 "notifications.step.working" = "Order working at IBKR";
@@ -686,12 +686,12 @@
 "notifications.step.triedOne" = "Keel tried to reconnect {n} time";
 "notifications.step.tried" = "Keel tried to reconnect {n} times";
 "notifications.step.linkLost" = "IBKR link lost (1100): orders cannot be sent until it is back";
-"notifications.step.waiting" = "Still waiting for IB Gateway";
+"notifications.step.waiting" = "Still waiting for the connection";
 "notifications.step.nothingMissed" = "Nothing was missed";
 "notifications.step.restoredKept" = "Connection restored (1102); data kept";
 "notifications.step.restoredAsked" = "Connection restored (1101); Keel asked for its data again";
 "notifications.step.restored" = "Connection restored";
-"notifications.step.restarted" = "IB Gateway restarted on its daily schedule";
+"notifications.step.restarted" = "Daily restart";
 "notifications.step.reconnected" = "Keel reconnected by itself";
 "notifications.step.alertSet" = "Alert set; Keel watches it while it is open";
 "notifications.step.soundedAt" = "Sounded at {v}";
@@ -715,7 +715,7 @@
 "notifications.alerts.delete" = "Delete Alert";
 "notifications.alerts.empty" = "No alerts. Add one from a chart or with Add Alert.";
 "notifications.alerts.emptySymbol" = "No alerts on {sym}.";
-"notifications.alerts.frozen" = "Frozen since {t}: distances wait for IB Gateway.";
+"notifications.alerts.frozen" = "Frozen since {t}: distances wait for the connection.";
 "notifications.alerts.turnedOn" = "Turned On";
 "notifications.risks" = "From Your Positions";
 "notifications.risks.none" = "Nothing in your positions needs a look.";
@@ -735,7 +735,7 @@
 "alertwin.hours" = "Hours";
 "alertwin.note" = "Note";
 "alertwin.note.placeholder" = "Note, for example take-profit line";
-"alertwin.footer" = "Keel watches alerts while it is open, on IB Gateway’s prices.";
+"alertwin.footer" = "Keel watches alerts while it is open, on IBKR’s prices.";
 "alertwin.subject.tip" = "What the alert is about: the stock, your position in it, an option position or your account";
 "alertwin.subject.position" = "My {sym} Position";
 "alertwin.subject.account" = "My Account";
@@ -899,7 +899,7 @@
 "settings.group.unlock" = "Unlock";
 "settings.group.lockStocks" = "Lock Screen Stocks";
 "settings.group.aboutLock" = "About the Lock";
-"settings.group.gateway" = "Read from IB Gateway";
+"settings.group.gateway" = "This Connection";
 "settings.group.budget" = "IB Budget";
 "settings.theme" = "Appearance";
 "settings.theme.auto" = "Auto";
@@ -962,7 +962,7 @@
 "settings.notify.price" = "Price alerts";
 "settings.notify.opt" = "Option risk";
 "settings.notify.conn" = "Connection";
-"settings.notify.sys" = "Keel and IB Gateway notices";
+"settings.notify.sys" = "Keel and IBKR notices";
 "settings.notify.margin" = "IB margin warnings (IB’s text shown as received)";
 "settings.notify.column.inKeel" = "In Keel";
 "settings.notify.column.macOS" = "System";
@@ -1020,7 +1020,7 @@
 "settings.autoLock.60" = "After 60 minutes";
 "settings.autoLock.never" = "Never";
 "settings.lockSound" = "Lock sound";
-"settings.aboutLock.text" = "Locking Keel does not stop trading through the logged-in IB Gateway.";
+"settings.aboutLock.text" = "Locking Keel does not stop trading in the IBKR account that is signed in.";
 "settings.aboutLock.text.help" = "Orders at IBKR keep working and alerts keep running while Keel is locked.";
 "settings.lock.add.tip" = "Add a symbol";
 "settings.lock.builtIn" = "Built-in";
@@ -1030,7 +1030,7 @@
 "settings.lock.empty" = "No symbols added yet";
 "settings.lock.foot" = "The lock screen can show any of these. Built-in stocks cannot be removed.";
 "settings.lock.full" = "The list is full. Remove a symbol to add another.";
-"settings.lock.offline" = "Connect to IB Gateway to add a symbol.";
+"settings.lock.offline" = "Connect to add a symbol.";
 "settings.lock.remove.tip" = "Remove {sym}";
 "settings.lock.remove.none" = "Select a symbol to remove it.";
 "settings.lock.search.placeholder" = "Symbol or company name";
@@ -1048,11 +1048,11 @@
 "settings.gateway.readOnly" = "Read-Only API";
 "settings.gateway.readOnly.on" = "On";
 "settings.gateway.readOnly.off" = "Off";
-"settings.gateway.readOnly.on.help" = "View only: IB Gateway’s Read-Only API is on. Orders and cancels are refused.";
+"settings.gateway.readOnly.on.help" = "View only: Read-Only API is on. Orders and cancels are refused.";
 "settings.gateway.readOnly.off.help" = "Keel can send orders and cancels after your review.";
 "settings.gateway.restart" = "Daily restart";
 "settings.gateway.restart.value" = "{t} ET";
-"settings.gateway.restart.help" = "Auto restart at {t} (from IB Gateway’s Lock and Exit settings).";
+"settings.gateway.restart.help" = "Auto restart at {t} (from the Lock and Exit settings).";
 "settings.gateway.reconnect" = "Reconnect automatically";
 "settings.data.farms" = "Data farms";
 "settings.data.farms.connected" = "Connected";
@@ -1061,10 +1061,10 @@
 "settings.data.farms.help" = "If this login is used elsewhere, Keel shows: Quotes paused: this IB login is active in another live session (10197).";
 "settings.data.farms.paused" = "Quotes paused: this IB login is active in another live session (10197).";
 "settings.connection.down" = "Not connected since {t}.";
-"settings.budget.lines" = "Market data lines: {n} of {max} (shared with TWS)";
-"settings.budget.lines.help" = "When they run out, Keel stops streaming what you cannot see. Chain rows stream only while visible.";
+"settings.budget.lines" = "Market data lines: {n} of {max}";
+"settings.budget.lines.help" = "Other programs on the same IBKR login use them too. When they run out, Keel stops streaming what you cannot see. Chain rows stream only while visible.";
 "settings.budget.depth" = "Depth lines {n} of {max}";
-"settings.budget.ticks" = "Time & sales · {n} of {max} streams max (shared with TWS)";
+"settings.budget.ticks" = "Time & sales · {n} of {max} streams max";
 "settings.budget.ticks.help" = "A new stream replaces the oldest one you are not looking at.";
 "settings.budget.scanners" = "Scanners {n} of {max}";
 "settings.budget.scanners.help" = "Keel pauses the scanners that are not on screen.";
@@ -1092,7 +1092,7 @@
 "lock.picker.label" = "Chart on the lock screen: {sym}, {name}. Choose a stock";
 "lock.forgot" = "Forgot PIN?";
 "lock.reset.title" = "Reset Keel?";
-"lock.reset.text" = "Your PIN can’t be recovered. Resetting returns Keel to a fresh install: you’ll reconnect to IB Gateway and set a new PIN.";
+"lock.reset.text" = "Your PIN can’t be recovered. Resetting returns Keel to a fresh install: you’ll reconnect and set a new PIN.";
 "lock.reset.clears" = "**Clears** all settings, cached market data, the imported trade history, logs and your PIN.";
 "lock.reset.keeps" = "**Keeps** your IBKR account, positions and orders at IB, and your lists, alerts and notification history.";
 "lock.reset.field" = "Type RESET to confirm";
@@ -1110,7 +1110,7 @@
 "ticket.account" = "Account %@";
 "ticket.mark.replay" = "Replay";
 "ticket.mark.replayHelp" = "The prices of the day being replayed.";
-"ticket.mark.frozenHelp" = "Frozen since %@: not connected to IB Gateway.";
+"ticket.mark.frozenHelp" = "Frozen since %@: not connected.";
 "ticket.mark.delayedHelp" = "Delayed about 15 minutes: no live data subscription for this symbol.";
 "ticket.modify.keeps" = "A working order keeps its trading hours; its time in force can change only between DAY and GTC, or to IOC.";
 "ticket.modify.noChange" = "No change yet: edit a field above.";
@@ -1644,8 +1644,8 @@
 "review.fact.setWhenReceived" = "about %@ when IB receives it, then it does not move";
 "review.fact.checkedByPreview" = "The IB preview.";
 "review.fact.typeNotDocumented" = "This type is not in IB’s API documentation.";
-"review.fact.notConnected" = "Not connected to IB Gateway. Orders cannot be sent until the connection is back.";
-"review.fact.readOnly" = "View only: the Read-Only API is on in IB Gateway. Orders cannot be sent, changed or cancelled.";
+"review.fact.notConnected" = "Not connected. Orders cannot be sent until the connection is back.";
+"review.fact.readOnly" = "View only: Read-Only API is on. Orders cannot be sent, changed or cancelled.";
 "review.fact.noChange" = "No change: the order already has these values.";
 "review.fact.cancelRequested" = "Cancel requested. May still fill until IBKR confirms.";
 "review.fact.quantityAtLeastOne" = "Order quantity must be at least 1.";
@@ -1832,7 +1832,7 @@
 "options.figure.vega" = "Vega";
 "options.margin.ib" = "Margin: IB preview";
 "options.margin.estimate" = "Margin: Keel estimate";
-"options.margin.needsGateway" = "Margin: Keel estimate. This IB Gateway gives no preview for combinations.";
+"options.margin.needsGateway" = "Margin: Keel estimate. This connection gives no preview for combinations.";
 "options.hours" = "Regular hours, until %@ ET";
 "options.hours.single" = "To trade one contract in extended hours too, open it in the order window.";
 "options.payoff.expiry" = "At expiry";
@@ -2005,7 +2005,7 @@
 "ticket.ui.spread" = "Spread %@ · %@";
 "ticket.ui.smartBookFrom" = "SMART book from %@";
 "ticket.ui.topOfBookOnlyNote" = "Top of book only.";
-"ticket.ui.depthLines" = "Depth lines %d of %d (shared with TWS)";
+"ticket.ui.depthLines" = "Depth lines %d of %d";
 "ticket.ui.noOrderBook" = "No order book.";
 "ticket.ui.indexNoBook" = "An index has no order book.";
 "ticket.ui.buyLimitBookTip" = "Buy limit at %@: puts this price into the order ticket. Nothing is sent.";
@@ -2087,7 +2087,7 @@
 "tradeDetail.atBid" = "at bid";
 "tradeDetail.between" = "between";
 "tradeDetail.queued" = "%@ new";
-"tradeDetail.tapeStreams" = "Time & sales · 3 streams max (shared with TWS)";
+"tradeDetail.tapeStreams" = "Time & sales · 3 streams max";
 "tradeDetail.allProviders" = "All Providers";
 "tradeDetail.providerTip" = "Choose whose headlines to show";
 "tradeDetail.back" = "Back";
@@ -2287,8 +2287,8 @@
 "tradeDetail.venueNone" = "none";
 "tradeDetail.smartBookFrom" = "SMART book from %@";
 "tradeDetail.topOfBookOnly" = "Top of book only.";
-"tradeDetail.depthLinesShared" = "Depth lines %d of %d (shared with TWS)";
-"tradeDetail.fiveStreamsShared" = "3 streams max (shared with TWS)";
+"tradeDetail.depthLinesShared" = "Depth lines %d of %d";
+"tradeDetail.fiveStreamsShared" = "3 streams max";
 "tradeDetail.atAskCap" = "At ask";
 "tradeDetail.atBidCap" = "At bid";
 "tradeDetail.betweenBidAsk" = "Between bid and ask";
@@ -2384,7 +2384,7 @@
 "tradeDetail.tip.venues" = "Venues at the best bid and ask (IB ticks 32 and 33) and of the last trade (84).";
 "tradeDetail.tip.depthSmart" = "IB market depth (SMART).";
 "tradeDetail.tip.depthSubscription" = "Depth needs an exchange subscription at IBKR.";
-"tradeDetail.tip.depthLimit" = "IB allows %@ depth books at a time, counted together with TWS.";
+"tradeDetail.tip.depthLimit" = "IB allows %@ depth books at a time.";
 "tradeDetail.fact.ineligible" = "IB says your account cannot trade this: %@";
 "tradeDetail.tip.ineligible" = "From IB contract details (ineligibility reasons).";
 "tradeDetail.tip.contractDetails" = "From IB contract details.";
@@ -2402,7 +2402,7 @@
 "tradeDetail.tip.historicalHV" = "Historical volatility from IBKR.";
 "tradeDetail.tip.nextDividend" = "IB’s estimate of the next dividend.";
 "tradeDetail.tip.yield" = "IB’s estimate of the next 12 months, over the last price.";
-"tradeDetail.tip.earnings" = "IB Gateway gives no confirmed earnings date: this is estimated from IB’s earnings scan.";
+"tradeDetail.tip.earnings" = "IBKR gives no confirmed earnings date: this is estimated from its earnings scan.";
 "tradeDetail.tip.shortable" = "From IBKR (shortable shares tick).";
 "tradeDetail.tip.borrowFee" = "Indicative fee rate from IBKR.";
 "tradeDetail.fact.auctionValue" = "%@ at %@ · imbalance %@";
@@ -2412,7 +2412,7 @@
 "tradeDetail.tip.delayed" = "No live subscription for this exchange: IB sends delayed quotes.";
 "tradeDetail.tip.replayData" = "Historical replay data.";
 "tradeDetail.tip.streaming" = "Streaming from IBKR.";
-"tradeDetail.tip.workingOrder" = "Working order, from IB Gateway.";
+"tradeDetail.tip.workingOrder" = "Working order, from IBKR.";
 "tradeDetail.activity.alertOffSuffix" = " · off";
 "tradeDetail.tip.keelNotification" = "A Keel notification.";
 "command.newOrder" = "New Order…";
@@ -2467,7 +2467,7 @@
 "trade.marketClosedLine" = "Market closed · last quote from %@";
 "trade.lastTradeReplayedTip" = "Last trade as replayed: %@, %@ ET";
 "trade.lastTradeTip" = "Last trade at %@ ET";
-"trade.frozenTip" = "Prices stopped when the connection to IB Gateway was lost";
+"trade.frozenTip" = "Prices stopped when the connection was lost";
 "trade.buyTip" = "Buy %@: opens the ticket, nothing is sent";
 "trade.sellTip" = "Sell %@: opens the ticket, nothing is sent";
 "trade.avgCostTip" = "Your average cost";
@@ -2899,7 +2899,7 @@
 "peek.fact.s.replayN" = "Replay %@";
 "peek.fact.s.replayBook" = "IB sends depth and prints live only: a replay of %@ %@ has no book.";
 "peek.fact.s.liveOnly" = "Live only";
-"peek.fact.s.headlines" = "Headlines through IB Gateway, from the news providers of the account.";
+"peek.fact.s.headlines" = "Headlines from the news providers of the account.";
 "peek.fact.s.headlinesWide" = "No headline names %@ today: market-wide headlines, from the account’s providers.";
 "peek.fact.s.nowN" = "Now, %@";
 "peek.fact.s.works" = "works";
@@ -3221,7 +3221,7 @@
 "notifications.fact.sample.buyLimit" = "Buy limit %@ × %@ %@";
 "notifications.fact.sample.crossedAbove" = "%@ crossed above %@";
 "notifications.fact.sample.fellBelow" = "%@ fell below %@";
-"notifications.fact.sample.restart" = "IB Gateway daily restart";
+"notifications.fact.sample.restart" = "Daily restart";
 "notifications.fact.sample.outOfMoney" = "%@ is %@ out of the money";
 "ticket.fact.clause.limit" = "limit %@";
 "ticket.fact.clause.stop" = "stop %@";
@@ -3277,9 +3277,9 @@
 "notifications.fact.sample.belowValue" = "%@ below %@";
 "notifications.fact.sample.timeAt" = "%@ at %@";
 "notifications.fact.sample.keelStops" = "Keel (stops when Keel quits)";
-"notifications.fact.sample.lostTitle" = "IB Gateway connection lost for %@";
+"notifications.fact.sample.lostTitle" = "Connection lost for %@";
 "notifications.fact.sample.reconnected" = "Reconnected at %@. Nothing was missed.";
-"notifications.fact.sample.lostLead" = "Keel lost IB Gateway at %@ (error %@) and reconnected %@ s later (%@). Prices on screen were frozen during the gap.";
+"notifications.fact.sample.lostLead" = "Keel lost the connection at %@ (error %@) and reconnected %@ s later (%@). Prices on screen were frozen during the gap.";
 "notifications.fact.sample.lostGuide" = "Nothing to do. Working orders stayed live at IBKR the whole time; executions were re-read on reconnect.";
 "notifications.fact.sample.code" = "%@ code %@";
 "notifications.fact.sample.codeOnly" = "code %@";
@@ -3287,9 +3287,9 @@
 "notifications.fact.sample.buyWorking" = "A good-till-cancelled buy limit for %@ %@ at %@ is working at IBKR.";
 "notifications.fact.sample.positionNow" = "Position now %@ shares.";
 "notifications.fact.sample.autoReconnect" = "Reconnected automatically at %@.";
-"notifications.fact.sample.restartLead" = "IB Gateway restarted on its daily schedule at %@ and Keel reconnected at %@.";
+"notifications.fact.sample.restartLead" = "The daily restart came at %@ and Keel reconnected at %@.";
 "notifications.fact.live.reduceSize" = "Reduce the size or free up margin, then send it again.";
-"notifications.fact.live.restartDone" = "IB Gateway daily restart completed";
+"notifications.fact.live.restartDone" = "Daily restart completed";
 "portfolio.fact.priorEvening" = "This fill at %@ ET belongs to the trade date %@: a trade date starts at 8:00 PM the evening before";
 "portfolio.fact.priorSunday" = "This fill at %@ ET belongs to the trade date %@: a trade date starts at 6:00 PM on Sunday";
 "a11y.group.assetFilter" = "Asset type";
@@ -3312,9 +3312,9 @@
 "peek.news.waiting" = "Waiting for headlines…";
 // A18: the lists, the strip and the Portfolio from the broker
 "market.unknownSymbol" = "IB does not know the symbol %@.";
-"market.notConnected" = "IB Gateway is not connected.";
-"market.refusedWithCode" = "IB Gateway does not send this (error %@: %@).";
-"market.refused" = "IB Gateway does not send this: %@";
+"market.notConnected" = "Not connected.";
+"market.refusedWithCode" = "IBKR does not send this (error %@: %@).";
+"market.refused" = "IBKR does not send this: %@";
 "watchlist.searchingIB" = "Searching IB…";
 "watchlist.scanWaiting" = "The scan of IB is on its way.";
 "watchlist.scanEmpty" = "The scan of IB found nothing.";
@@ -3369,7 +3369,7 @@
 "alertwin.suffix.day" = " day";
 "alerts.value.oneDay" = "{n} day";
 /* A34: market data lines */
-"common.frozenHelp" = "The price stands still: IB Gateway sends no new one for this symbol at the moment.";
+"common.frozenHelp" = "The price stands still: IBKR sends no new one for this symbol at the moment.";
 "tradeDetail.refused.pdf" = "This article is a PDF, which Keel does not show.";
 
 /* A36: files put aside, statements, a PIN file that cannot be read */
@@ -3385,7 +3385,7 @@
 
 /* A33: orders and the connection */
 "settings.gateway.unread" = "Messages not understood";
-"settings.gateway.unread.help" = "IB Gateway sent them and Keel left them out: it does not know their kind or could not read them.";
+"settings.gateway.unread.help" = "They arrived and Keel left them out: it does not know their kind or could not read them.";
 "review.fact.changeRefused" = "IBKR refused the change: %@. The order stays as it was.";
 "review.fact.changeUnconfirmed" = "IBKR has not confirmed the change.";
 "review.fact.listShows" = "The list of orders shows what works at IBKR.";
@@ -3401,7 +3401,7 @@
 "review.fact.closeStoppedFilled" = "Not sent: this order was filled meanwhile, so the position has changed: %@.";
 "review.fact.cancelledBefore" = "Cancelled before that, and no longer working: %@.";
 "review.fact.endedBeforeChange" = "The order ended before the change arrived.";
-"review.fact.noAnswer" = "IB Gateway did not answer in time.";
+"review.fact.noAnswer" = "No answer came in time.";
 "notifications.fact.orderNotArrived" = "An order did not reach IBKR";
 "notifications.fact.sample.notChanged" = "%@ not changed";
 "review.fact.accountNotInDollars" = "This account is kept in %@.";
@@ -3456,7 +3456,7 @@
 "peek.fact.x.tifFok" = "Options only: fills in full at once or is cancelled.";
 "peek.fact.x.tifGtd" = "Stays until the date you choose.";
 "peek.fact.x.tifOpg" = "Takes part in the opening auction only.";
-"peek.fact.x.fromGateway" = "From IB Gateway, which returns today only.";
+"peek.fact.x.fromGateway" = "From IBKR, which returns today only.";
 "peek.fact.x.fromKeel" = "Keel was running that day and kept its own record.";
 "peek.fact.x.barOf" = "Its 5-minute bar of %@, from %@";
 "peek.fact.x.barDotUnderlying" = "Low and high of that bar; the dot is the underlying at the fill";
@@ -3500,9 +3500,9 @@
 "notifications.term.changeRefused" = "not changed";
 /* A46: An Alert Is Written without a Trap */
 "alerts.status.noPosition" = "Not watching: the {sym} position is closed";
-"tradeDetail.refused.offline" = "Not connected to IB Gateway. This comes when the connection is back.";
+"tradeDetail.refused.offline" = "Not connected. This comes when the connection is back.";
 /* A42: Today's fills, and the history of trades */
-"portfolio.filledTip" = "IB Gateway gives the fills of the current day only, from midnight ET on.";
+"portfolio.filledTip" = "IBKR gives the fills of the current day only, from midnight ET on.";
 "portfolio.noFillsToday" = "No fills today.";
 "portfolio.past.title" = "IB keeps no portfolio of past days";
 "portfolio.past.text" = "Positions, orders and fills are known for today only, from midnight ET on.";
@@ -3648,8 +3648,8 @@
 
 /* A49: each account has its own data. */
 "account.button.label" = "Account: %@";
-"account.changed.title" = "IB Gateway is signed in to %@ now.";
-"account.unreachable.title" = "No IB Gateway answers for %@.";
+"account.changed.title" = "Signed in to %@ now.";
+"account.unreachable.title" = "Nobody is signed in to %@.";
 "review.anotherAccount" = "Nothing was sent. This order was written for %@, and Keel shows another account now.";
 "review.fact.accountChanged" = "Keel went to another account before IBKR answered. Look for the order in Orders and in Filled before you send it again.";
 "notifications.fact.answerLost" = "No answer about an order";
@@ -3698,7 +3698,7 @@
 "ticket.fact.alwaysNoIceberg" = "24/7 does not take iceberg orders.";
 "ticket.fact.alwaysNoConditions" = "24/7 does not take conditional orders.";
 "ticket.fact.alwaysNoGoodAfter" = "24/7 does not take good-after-time orders.";
-"ticket.fact.alwaysNeedsGateway" = "24/7 needs a newer IB Gateway.";
+"ticket.fact.alwaysNeedsGateway" = "24/7 needs a newer version of IBKR’s program.";
 "ticket.fact.alwaysRefused" = "IBKR does not trade this stock 24/7 (10378).";
 "ticket.fact.chooseExtended" = "Choose Extended hours.";
 "ticket.fact.chooseRegularForA" = "Choose Regular hours for a %@ order.";
@@ -3735,7 +3735,7 @@
 "problem.notExported" = "It is in the log, but the file could not be written to Downloads. Check the free space on this Mac and that Keel may use the folder.";
 /* G03: a risk of an option is told, and a notice can be answered. */
 "notifications.otherAccount.title" = "This notice belongs to %@.";
-"notifications.otherAccount.text" = "Sign in to IB Gateway with this account to open it.";
+"notifications.otherAccount.text" = "Sign in to IBKR with this account to open it.";
 "notifications.text.riskOutside" = "Option Risk on Your {sym} Position";
 "notifications.text.riskOutsideBody" = "Open Keel to see it.";
 "notifications.text.riskGuide" = "Review the position in the option chain: close the position, roll, or hold if the risk fits your plan.";
@@ -3769,7 +3769,7 @@
 "mac.export.file" = "Keel, %@, %@";
 "mac.export.settings" = "settings and layouts";
 "mac.export.counting" = "Counting…";
-"mac.export.what" = "Open this file on your other Mac: Keel adds what is new and keeps the rest. Your PIN, the address of IB Gateway and notifications are not in it.";
+"mac.export.what" = "Open this file on your other Mac: Keel adds what is new and keeps the rest. Your PIN, the address of the connection and notifications are not in it.";
 "mac.export.care" = "It holds your account numbers and trades. Give it to nobody else.";
 "mac.export.cancel" = "Cancel";
 "mac.export.share" = "Share…";
@@ -3865,18 +3865,18 @@
 /* G04: the window before the connection, and orders without an answer */
 "start.notConnected" = "Not connected.";
 "start.connect" = "Connect";
-"start.connecting" = "Keel is connecting to IB Gateway.";
-"start.noAnswer" = "IB Gateway does not answer.";
-"start.serversAway" = "IB Gateway is open but has no connection to IBKR.";
+"start.connecting" = "Keel is connecting.";
+"start.noAnswer" = "TWS or IB Gateway does not answer.";
+"start.serversAway" = "IBKR’s servers cannot be reached.";
 "start.triesAgain" = "Keel keeps trying.";
-"start.alertsWait" = "Not connected: distances wait for IB Gateway.";
+"start.alertsWait" = "Not connected: distances wait for the connection.";
 "start.folder.title" = "Keel cannot use its folder";
 "start.folder.text" = "Keel keeps its settings, lists and alerts in %@, but the system does not allow it: %@";
 "start.folder.quit" = "Quit";
 "start.question.unknown" = "The connection broke before IBKR answered, and the lists of IBKR, which begin at midnight in New York, do not tell what became of the order. Look in your activity statement before you send it again.";
 "start.question.notKept" = "The connection broke before IBKR answered, and Keel could not write that down. Look for the order in Orders and in Filled before you send it again.";
 "start.portfolio.title" = "Not connected";
-"start.portfolio.text" = "Positions, orders and fills come from IB Gateway. Imported trades are under History.";
+"start.portfolio.text" = "Positions, orders and fills come from IBKR. Imported trades are under History.";
 /* A52: the log */
 "settings.group.onThisMac" = "On This Mac";
 "settings.log" = "Log";
@@ -3893,8 +3893,8 @@
 /* H03 */
 "markets.alerts.title" = "You begin without alerts.";
 "markets.alerts.text" = "Alerts that were made earlier with invented prices never sound. Your lists, settings and imported trades are here.";
-"markets.disk.text" = "Keel could not put its files in order, so it does not connect to IB Gateway. Nothing was lost. %@";
-"markets.import.alerts" = "Keel watches the alerts of this file only with IB Gateway.";
+"markets.disk.text" = "Keel could not put its files in order, so it does not connect. Nothing was lost. %@";
+"markets.import.alerts" = "Keel watches the alerts of this file only while it is connected.";
 "markets.export.alerts" = "Alerts that were made with invented prices are not in it either.";
 
 /* H02: the choice of the market, Keel's own switch, and why there is no connection */
@@ -3907,28 +3907,28 @@
 "phrase.gateViewOnly.forced" = "This copy of Keel was opened for reading only. Orders cannot be sent, changed or cancelled.";
 "phrase.viewOnlyBody.keel" = "View only in Keel is on: orders cannot be sent, changed or cancelled.";
 "phrase.viewOnlyBody.forced" = "This copy of Keel was opened for reading only: orders cannot be sent, changed or cancelled.";
-"gateway.problem.refused" = "IB Gateway refused the connection. Check that it is open and signed in, and the port in Settings.";
-"gateway.problem.noAnswer" = "IB Gateway did not answer in time. If its own window asks whether to accept the connection, accept it there.";
+"gateway.problem.refused" = "TWS or IB Gateway refused the connection. Check that it is open and signed in and that its API is on, and the port in Settings.";
+"gateway.problem.noAnswer" = "TWS or IB Gateway did not answer in time. If its own window asks whether to accept the connection, accept it there.";
 "gateway.problem.unknownName" = "No computer with this host name was found. Check the host in Settings.";
 "gateway.problem.localNetwork" = "The system may be asking about the local network: click Allow. Otherwise check the network.";
-"gateway.problem.endedAtOnce" = "IB Gateway ended the connection at once. Check that it allows this Mac to connect, in its API settings.";
-"gateway.problem.namedNoAccount" = "IB Gateway named no account. Check that it is signed in.";
-"gateway.problem.clientNumberInUse" = "Another program is connected to IB Gateway under client ID %@. Quit it, or give Keel another number in Settings.";
-"gateway.problem.notPaper" = "Keel works with paper accounts only for now, and has closed the connection. This IB Gateway is signed in to a live account.";
-"gateway.problem.tooOld" = "Keel needs IB Gateway 10.50 or newer, and this one is older. Install the current Stable version from IBKR, then connect again.";
+"gateway.problem.endedAtOnce" = "TWS or IB Gateway ended the connection at once. Check that it allows this Mac to connect, in its API settings.";
+"gateway.problem.namedNoAccount" = "TWS or IB Gateway named no account. Check that it is signed in.";
+"gateway.problem.clientNumberInUse" = "Another program is connected under client ID %@. Quit it, or give Keel another number in Settings.";
+"gateway.problem.notPaper" = "Keel works with paper accounts only for now, and has closed the connection. A live account is signed in.";
+"gateway.problem.tooOld" = "This version of the program is too old for Keel. Install the current Stable version from IBKR, then connect again.";
 "gateway.problem.notInDollars" = "This account is not kept in US dollars. Keel works with accounts in US dollars only.";
 "gateway.fact.viewOnly" = "Keel is set to view only. Orders cannot be sent, changed or cancelled.";
-"gateway.fact.refused" = "IB Gateway refused the connection.";
-"gateway.fact.noAnswer" = "IB Gateway did not answer in time.";
+"gateway.fact.refused" = "The connection was refused.";
+"gateway.fact.noAnswer" = "No answer came in time.";
 "gateway.fact.unknownName" = "No computer of this name was found.";
-"gateway.fact.localNetwork" = "IB Gateway cannot be reached, or the system does not let Keel use the local network.";
-"gateway.fact.endedAtOnce" = "IB Gateway ended the connection at once.";
-"gateway.fact.namedNoAccount" = "IB Gateway named no account.";
-"gateway.fact.clientNumberInUse" = "Another program is connected to IB Gateway under the same client number.";
-"gateway.fact.notPaper" = "This IB Gateway is signed in to a live account. Keel has closed the connection.";
-"gateway.fact.tooOld" = "This IB Gateway is too old for Keel.";
+"gateway.fact.localNetwork" = "The address cannot be reached, or the system does not let Keel use the local network.";
+"gateway.fact.endedAtOnce" = "The connection was ended at once.";
+"gateway.fact.namedNoAccount" = "No account was named.";
+"gateway.fact.clientNumberInUse" = "Another program is connected under the same client number.";
+"gateway.fact.notPaper" = "A live account is signed in. Keel has closed the connection.";
+"gateway.fact.tooOld" = "This version of the program is too old for Keel.";
 "gateway.fact.notInDollars" = "This account is not kept in US dollars. Keel works with accounts in US dollars only.";
-"portfolio.ordersHidden" = "IB Gateway does not show orders while its Read-Only API is on.";
+"portfolio.ordersHidden" = "No orders are shown while Read-Only API is on.";
 "settings.gateway.host.wrong" = "A name or an IP address, without the port.";
 "settings.gateway.port.wrong" = "A number from 1 to 65535.";
 "settings.gateway.client.wrong" = "A number from 1 to 999.";
@@ -4060,7 +4060,7 @@
 "cards.candles.expired" = "IBKR has no candles for an expired option.";
 "cards.candles.noPurchase" = "The first day is not known, so the days cannot be drawn.";
 "cards.candles.none" = "IBKR has no candles for these days.";
-"cards.candles.offline" = "The candles come when IB Gateway is connected.";
+"cards.candles.offline" = "The candles come when Keel is connected.";
 "cards.candles.tooNew" = "There is no finished daily candle yet.";
 "cards.nothing" = "There is nothing to make a card of yet";
 "cards.nothing.text" = "A card needs a trade that closed something, or the result of today.";
@@ -4344,7 +4344,7 @@
 "options.column.help.strike" = "Strike price";
 "options.cell.inStrategyBuy" = "In the strategy: buy %@";
 "options.cell.inStrategySell" = "In the strategy: sell %@";
-"options.help.frozen" = "Not connected to IB Gateway: quotes and the chain stopped at %@.";
+"options.help.frozen" = "Not connected: quotes and the chain stopped at %@.";
 "options.help.delayed" = "No real-time subscription for this exchange: quotes are 15 minutes old";
 "options.template.one.long-call" = "a long call";
 "options.template.one.covered-call" = "a covered call";
@@ -4358,8 +4358,8 @@
 "options.figure.help.largestLoss" = "The most the strategy can lose at expiry (IB model)";
 "options.figure.help.breakevens" = "Prices at expiry where the strategy neither makes nor loses money";
 "options.figure.help.chance" = "Probability of profit at expiry from IB’s implied volatility";
-"options.figure.help.powerPreview" = "IB margin preview (IB Gateway 10.53+)";
-"options.figure.help.powerEstimate" = "Keel estimate: IB preview for combinations needs IB Gateway 10.53";
+"options.figure.help.powerPreview" = "IB margin preview";
+"options.figure.help.powerEstimate" = "Keel estimate: IB preview for combinations needs version 10.53 of IBKR’s program";
 "options.figure.help.delta" = "Share-equivalent exposure to the stock (IB model)";
 "options.figure.help.theta" = "Dollars gained or lost per day from time decay (IB model)";
 "options.figure.help.vega" = "Dollars gained or lost per volatility point (IB model)";
@@ -4367,7 +4367,7 @@
 "options.net.modelHelp" = "IB’s option model";
 "options.net.dayHelp" = "Works until today’s close";
 "options.net.gtcHelp" = "Works until filled or cancelled";
-"options.margin.help" = "Where IB Gateway previews the margin of a combination, its figure stands here, else Keel’s estimate.";
+"options.margin.help" = "Where IBKR previews the margin of a combination, its figure stands here, else Keel’s estimate.";
 "options.leg.sharesHeld" = "shares (held)";
 /* A68: Charts, notifications and alerts like the prototype */
 "chartsPage.removeFromSet" = "Remove from Set";
@@ -4411,16 +4411,16 @@
 "portfolio.gallery.tipNoRealized" = "No fill of this trade date realized a profit or loss";
 "portfolio.gallery.tipTimes" = "The times of the fills are Eastern Time";
 "portfolio.gallery.tipDayStrip" = "The trade date from %@ to %@ ET; the thicker part is the regular session, %@. Each triangle is a fill: pointing up bought, pointing down sold.";
-"portfolio.gallery.tipSource" = "From IB Gateway, which returns today only.";
+"portfolio.gallery.tipSource" = "From IBKR, which returns today only.";
 "portfolio.gallery.tipEnded" = "Ended %@";
 "portfolio.margin.cushionSource" = "(excess liquidity / net liquidation)";
 /* A73 */
 "account.stampResetting" = "as of %@ · IB is resetting account values";
 "options.cell.standing" = "From %@: no line keeps it up to date.";
-"market.askedAgain" = "IB Gateway has not said yet what this symbol is. Keel asks again.";
-"portfolio.positionsAwaited" = "IB Gateway has not sent the positions yet.";
+"market.askedAgain" = "IBKR has not said yet what this symbol is. Keel asks again.";
+"portfolio.positionsAwaited" = "The positions have not arrived yet.";
 "market.fact.unknownContract" = "IBKR does not know %@.";
-"market.fact.askedAgain" = "IB Gateway has not said what %@ is. Keel asks again.";
+"market.fact.askedAgain" = "IBKR has not said what %@ is. Keel asks again.";
 "market.fact.bookLimit" = "IBKR allows %@ order books at a time.";
 "market.noFreeLine" = "No market data line is free. The price comes as soon as one is.";
 
@@ -4454,13 +4454,13 @@
 /* A72: end */
 
 /* A62: the account follows the login of IB Gateway. */
-"account.help.paper" = "IB Gateway is signed in to this paper account; for the live one, sign in to IB Gateway with it.";
-"account.help.live" = "IB Gateway is signed in to this live account; for the paper one, sign in to IB Gateway with it.";
+"account.help.paper" = "This paper account is signed in; for the live one, sign in to IBKR with it.";
+"account.help.live" = "This live account is signed in; for the paper one, sign in to IBKR with it.";
 "account.help.several.paper" = "The %1$@ paper accounts of this login";
 "account.help.several.live" = "The %1$@ live accounts of this login";
 "account.help.demo" = "Keel’s own market with invented prices. Nothing is sent to IBKR.";
-"account.help.notConnected" = "The account IB Gateway was signed in to last.";
-"account.changed.titleMore" = "IB Gateway is signed in to %1$@ and %2$@ more now.";
+"account.help.notConnected" = "The account that was signed in last.";
+"account.changed.titleMore" = "Signed in to %1$@ and %2$@ more now.";
 "account.changed.kept" = "The order you were writing is kept with %@.";
 "account.changed.keptMany" = "The %1$@ orders you were writing are kept with %2$@.";
 "account.changed.stillHere" = "The order you were writing is still here.";
@@ -4469,13 +4469,13 @@
 "toolbar.demo" = "DEMO";
 "review.preview.demo" = "Preview";
 "review.preview.demo.waiting" = "Waiting for the preview…";
-"settings.gateway.port.help" = "IB Gateway uses 4002 for paper and 4001 for live.";
+"settings.gateway.port.help" = "TWS: 7497 paper, 7496 live. IB Gateway: 4002 paper, 4001 live.";
 "settings.gateway.signedIn" = "Signed in to";
-"settings.gateway.follows" = "Live or paper follows the login of IB Gateway.";
-"history.otherAccount" = "Trades of %1$@. IB Gateway is signed in to %2$@.";
+"settings.gateway.follows" = "Live or paper follows the login.";
+"history.otherAccount" = "Trades of %1$@. Signed in now: %2$@.";
 "history.otherAccount.demo" = "Trades of %@. Keel works with invented prices now.";
-"history.otherAccount.notConnected" = "Trades of %@. IB Gateway is not connected.";
-"history.tile.held.otherAccount" = "Not known: IB Gateway is not signed in to this account";
+"history.otherAccount.notConnected" = "Trades of %@. Not connected.";
+"history.tile.held.otherAccount" = "Not known: this account is not signed in";
 "review.preview.demo.warning" = "Preview: %@";
 
 /* A75 */
@@ -4576,8 +4576,8 @@
 "review.fact.errorCancelledBefore" = "Cancelled before that: order %@.";
 "review.fact.errorOtherAccountPaper" = "Not sent: this is for PAPER %@, and another account is connected.";
 "review.fact.errorOtherAccountLive" = "Not sent: this is for LIVE %@, and another account is connected.";
-"review.fact.errorNoGatewayPaper" = "No IB Gateway is signed in to PAPER %@.";
-"review.fact.errorNoGatewayLive" = "No IB Gateway is signed in to LIVE %@.";
+"review.fact.errorNoGatewayPaper" = "Nobody is signed in to PAPER %@.";
+"review.fact.errorNoGatewayLive" = "Nobody is signed in to LIVE %@.";
 "review.fact.errorHistorySilent" = "The history of IBKR does not answer at the moment.";
 "review.fact.errorNoTrades" = "An index has no trades stream.";
 "review.fact.errorNoSchedule" = "Historical trading schedule is not available.";
@@ -4588,9 +4588,9 @@
 "market.fact.noLineChart" = "No market data line is left for the chart of %@.";
 "market.fact.noLineLeft" = "No market data line is left for %@.";
 "market.fact.tapeLimit" = "IBKR allows %@ tapes at a time: the one of %@ waits.";
-"market.fact.notLoggedOn" = "This IB Gateway is too old for Keel (API version %@).";
-"market.fact.addressInUse" = "The address of IB Gateway can be changed only while there is no connection.";
-"market.fact.addressNeeds" = "IB Gateway needs an address, a port from 1 to 65535 and a client number of at least 1.";
+"market.fact.notLoggedOn" = "This version of the program is too old for Keel (API version %@).";
+"market.fact.addressInUse" = "The address can be changed only while there is no connection.";
+"market.fact.addressNeeds" = "The connection needs an address, a port from 1 to 65535 and a client number of at least 1.";
 "options.fact.modelOnlyOption" = "Only an option has a model price.";
 "options.fact.modelNeeds" = "The model needs a price or a volatility.";
 "options.fact.modelNone" = "IB gave no model price.";
@@ -4638,7 +4638,7 @@
 "a11y.replayTimelineFrozen" = "Day replay timeline, no connection, %@, %@";
 "notifications.fact.exerciseLost" = "Not confirmed: the exercise of %@";
 "notifications.fact.lapseLost" = "Not confirmed: the lapse of %@";
-"notifications.fact.exerciseLeft" = "IB Gateway was signed in to another account before IBKR had processed it, so Keel would not hear of a refusal. Before the expiry, look at IBKR whether it stands.";
+"notifications.fact.exerciseLeft" = "Another account was signed in before IBKR had processed it, so Keel would not hear of a refusal. Before the expiry, look at IBKR whether it stands.";
 "review.exercise.sentBefore" = "An exercise or lapse of %@ of these contracts was already sent, and IBKR has not processed it yet. The position changes only then.";
 
 /* A87: closing, changing and telling. */
@@ -4815,15 +4815,15 @@
 "price.paused.text" = "This IB login is active in another live session, which has the prices now.";
 "settings.data.paused" = "Paused";
 "settings.data.unknown" = "Not known yet";
-"settings.gateway.host.help" = "The computer that runs IB Gateway. 127.0.0.1 is this Mac.";
+"settings.gateway.host.help" = "The computer that runs TWS or IB Gateway. 127.0.0.1 is this Mac.";
 "settings.gateway.reconnect.help" = "After a lost or refused connection Keel tries again by itself.";
-"gateway.problem.refused.here" = "IB Gateway refused the connection. Check that it is open and signed in, and the port above.";
+"gateway.problem.refused.here" = "TWS or IB Gateway refused the connection. Check that it is open and signed in and that its API is on, and the port above.";
 "gateway.problem.unknownName.here" = "No computer with this host name was found. Check the host above.";
-"gateway.problem.clientNumberInUse.here" = "Another program is connected to IB Gateway under client ID %@. Quit it, or give Keel another number above.";
+"gateway.problem.clientNumberInUse.here" = "Another program is connected under client ID %@. Quit it, or give Keel another number above.";
 /* A96 */
 "options.rank.missing" = "No IV rank: %@";
 "chart.note.noVolumeProfile" = "No volume profile: %@";
-"settings.gateway.restart.help.asGiven" = "Auto restart at {t}, as IB Gateway’s Lock and Exit settings give it. They name no time zone.";
+"settings.gateway.restart.help.asGiven" = "Auto restart at {t}, as the Lock and Exit settings give it. They name no time zone.";
 /* A97 */
 "options.lines" = "%@ of %@ contracts live";
 "options.lines.help" = "Keel keeps at most %@ prices moving at a time, so that IBKR refuses none. The strikes nearest the money come first; the others are asked for again in turn, are dimmed and say from when they are.";
@@ -4832,17 +4832,17 @@
 "standing.helpNoTime" = "Frozen: %@";
 "standing.reason.noLine" = "IBKR has no market data line left for this price.";
 "standing.reason.farm" = "IBKR is not sending prices at the moment.";
-"standing.reason.connection" = "Keel is not connected to IB Gateway.";
+"standing.reason.connection" = "Keel is not connected.";
 "standing.reason.otherSession" = "another session on this login receives the prices.";
 "standing.reason.notYet" = "no new price has come since then.";
 "standing.legs" = "Some legs have old prices. Wait for new ones from IBKR, or type the net price yourself.";
 "options.template.noPrice" = "IBKR sends no price of %@, so Keel cannot choose the strikes.";
 /* A99 */
-"gateway.problem.serversAway" = "IB Gateway is open, but its own connection to IBKR is away. It comes back by itself.";
-"outage.serversAway" = "IB Gateway has had no connection to IBKR since %@.";
+"gateway.problem.serversAway" = "IBKR’s servers cannot be reached. The connection to them comes back by itself.";
+"outage.serversAway" = "No connection to IBKR’s servers since %@.";
 "outage.serversComeBack" = "It comes back by itself.";
-"outage.notReached" = "Attempt %d did not reach it. Keel tries again by itself.";
-"gateway.fact.serversAway" = "IB Gateway has no connection to IBKR’s servers.";
+"outage.notReached" = "Attempt %d failed. Keel tries again by itself.";
+"gateway.fact.serversAway" = "There is no connection to IBKR’s servers.";
 "outage.downFor" = "The connection was down for %@.";
 "outage.noFills" = "No fills while away.";
 "outage.fillsNotRead" = "The fills could not be read yet.";
@@ -4854,7 +4854,7 @@
 "outage.alerts" = "{n} alerts came true meanwhile.";
 "outage.lookingUp" = "Keel is looking up what the alerts missed.";
 "outage.notLookedUp" = "What the alerts missed is not looked up yet: IBKR’s history does not answer.";
-"notifications.text.lostTimes" = "IB Gateway connection lost {n} times";
+"notifications.text.lostTimes" = "Connection lost {n} times";
 "notifications.text.serversLost" = "IBKR connection lost";
 "notifications.text.serversLostFor" = "IBKR connection lost for {span}";
 "notifications.text.serversLostTimes" = "IBKR connection lost {n} times";
@@ -4909,8 +4909,8 @@
 "history.keelWaits" = "Keel has asked IBKR for as many candles as it may in ten minutes. These come at about %@.";
 "history.keelWaitsUntil" = "Keel has asked IBKR for as many candles as it may in ten minutes. Candles until %@, the rest at about %@.";
 "sent.review.arrived" = "This order has reached IBKR meanwhile: %@. The one in this review would be a second order.";
-"outage.step.lost" = "The connection to IB Gateway ended";
-"outage.step.back" = "Connected to IB Gateway again; Keel asked for its data again";
+"outage.step.lost" = "The connection ended";
+"outage.step.back" = "Connected again; Keel asked for its data again";
 "history.keelWaitsSeconds" = "Keel has asked IBKR for as many candles as it may in ten minutes. These come in about %@ seconds.";
 "history.keelWaitsUntilSeconds" = "Keel has asked IBKR for as many candles as it may in ten minutes. Candles until %@, the rest in about %@ seconds.";
 "settings.budget.history.small" = "Requests for candles of 30 seconds or less in the last 10 minutes: {n} of {max}";
@@ -4972,7 +4972,7 @@
 "peek.notice.short.belowZero" = "Margin not met";
 "peek.notice.short.noLine" = "Alerts not watched";
 "peek.notice.short.files" = "Files not read";
-"peek.notice.short.restarted" = "IB Gateway restarted";
+"peek.notice.short.restarted" = "Daily restart";
 "peek.notice.short.unconfirmed" = "Not confirmed";
 "peek.notice.short.notWrittenDown" = "Not written down";
 "peek.notice.short.stopGone" = "Stop is gone";
@@ -5026,14 +5026,14 @@
 "notifications.missed.wasDownOn" = "{sym} was down more than {p} on {day}";
 "notifications.text.closedInOutage" = "Prices stopped at {t}. Keel was closed before the connection was back.";
 "alerts.status.optionNotChecked" = "Watching. Not checked {window}: IBKR has no history of an option’s price";
-"phrase.gateServersAway" = "IB Gateway has no connection to IBKR. Orders cannot be sent until it is back.";
-"strip.serversAwayTooltip" = "Prices are frozen since %@: IB Gateway has no connection to IBKR";
-"ticket.mark.serversAwayHelp" = "Frozen since %@: IB Gateway has no connection to IBKR.";
-"options.help.serversAway" = "IB Gateway has no connection to IBKR: quotes and the chain stopped at %@.";
-"trade.serversAwayTip" = "Prices stopped when IB Gateway lost its connection to IBKR";
-"portfolio.ordersAwaited" = "IB Gateway has not sent the orders yet.";
-"market.serversAway" = "IB Gateway has no connection to IBKR.";
-"tradeDetail.refused.serversAway" = "IB Gateway has no connection to IBKR. This comes when it is back.";
+"phrase.gateServersAway" = "No connection to IBKR’s servers. Orders cannot be sent until it is back.";
+"strip.serversAwayTooltip" = "Prices are frozen since %@: no connection to IBKR’s servers";
+"ticket.mark.serversAwayHelp" = "Frozen since %@: no connection to IBKR’s servers.";
+"options.help.serversAway" = "No connection to IBKR’s servers: quotes and the chain stopped at %@.";
+"trade.serversAwayTip" = "Prices stopped when the connection to IBKR’s servers was lost";
+"portfolio.ordersAwaited" = "The orders have not arrived yet.";
+"market.serversAway" = "No connection to IBKR’s servers.";
+"tradeDetail.refused.serversAway" = "No connection to IBKR’s servers. This comes when it is back.";
 
 /* A102 */
 "trade.halted" = "Halted";
@@ -5068,8 +5068,7 @@
 "peek.fact.d.netFrom" = "Limit from the mid";
 
 /* A112 */
-"gateway.typeAddress" = "Type the host and the port of your IB Gateway.";
-"settings.group.address" = "IB Gateway";
+"gateway.typeAddress" = "Type the host and the port of TWS or IB Gateway.";
 "settings.gateway.former" = "Keel is still connected to the former address.";
 "gateway.problem.localNetwork.here" = "The system may be asking whether Keel may use your local network: click Allow. If it asks nothing, check the network, and Local Network in System Settings › Privacy & Security.";
 
@@ -5126,11 +5125,11 @@
 "hours.fact.trailRegularFill" = "A trailing stop becomes a market order when it is triggered, and that fills in regular hours only.";
 "hours.fact.useStopLimitOutside" = "Use a stop limit to trade outside them.";
 "hours.fact.useTrailLimitOutside" = "Use a trailing stop limit to trade outside them.";
-"notKnown.positions" = "IB Gateway has not sent the positions yet. Confirm waits for them.";
-"notKnown.orders.close" = "IB Gateway has not sent the orders yet: a stop or another order may still work. Confirm waits for them.";
-"notKnown.orders.stop" = "IB Gateway has not sent the orders yet: another stop may already work for this position.";
-"notKnown.fact.positions" = "IB Gateway has not sent the positions yet. Nothing was sent.";
-"notKnown.fact.orders" = "IB Gateway has not sent the orders yet. Nothing was sent.";
+"notKnown.positions" = "The positions have not arrived yet. Confirm waits for them.";
+"notKnown.orders.close" = "The orders have not arrived yet: a stop or another order may still work. Confirm waits for them.";
+"notKnown.orders.stop" = "The orders have not arrived yet: another stop may already work for this position.";
+"notKnown.fact.positions" = "The positions have not arrived yet. Nothing was sent.";
+"notKnown.fact.orders" = "The orders have not arrived yet. Nothing was sent.";
 "notKnown.limit.noPrice" = "Keel has no price to compare this limit with.";
 "notKnown.limit.Above" = "Limit is %@ above the last price that Keel knows (%@). It would fill at once at the market.";
 "notKnown.limit.AboveAt" = "Limit is %@ above the last price that Keel knows (%@, %@). It would fill at once at the market.";
@@ -5157,7 +5156,7 @@
 "exercise.call.working" = "These orders still work and buy the same shares back: %@. With the exercise that is %@ more than you are short.";
 "exercise.sale.putSent" = "An exercise of puts has been sent that sells %@ %@ in the evening. With this order that is %@ more than you hold.";
 "outage.orderNotArrived" = "An order sent in it did not reach IBKR.";
-"notKnown.orders.exercise" = "IB Gateway has not sent the orders yet: an order that sells the same contracts may still work. Confirm waits for them.";
+"notKnown.orders.exercise" = "The orders have not arrived yet: an order that sells the same contracts may still work. Confirm waits for them.";
 "peek.notice.short.exerciseSent" = "Sent";
 
 /* A111: words and small things after the proof by hand */
@@ -5178,7 +5177,7 @@
 "tradeDetail.fact.topOnly" = "Best bid and ask only: %@ more.";
 "tradeDetail.beforeBidAsk" = "Before the first bid and ask";
 "strip.noPrices" = "No prices";
-"strip.noPrices.help" = "IB Gateway is connected and has sent no price for any symbol since %@.";
+"strip.noPrices.help" = "Connected, but no price has come for any symbol since %@.";
 "peek.adjusted.head" = "stands for %@ shares";
 
 /* A116: what the paper Gateway showed, the second list */
@@ -5188,8 +5187,8 @@
 "peek.fact.w.noTradeToday" = "no trade today yet";
 "tradeDetail.tapeGap" = "Trades missing: %@ to %@";
 "tradeDetail.tapeGap.help" = "Keel was not reading these trades then, and IBKR does not send them later.";
-"notKnown.orders.silentClose" = "IB Gateway has not sent the open orders for ten seconds. Keel does not know whether another order for this position still works: if that one fills as well, it opens a position the other way.";
-"notKnown.orders.silentExercise" = "IB Gateway has not sent the open orders for ten seconds. Keel does not know whether an order that sells these contracts still works: if that one fills as well, you are short of them.";
+"notKnown.orders.silentClose" = "The open orders have not arrived for ten seconds. Keel does not know whether another order for this position still works: if that one fills as well, it opens a position the other way.";
+"notKnown.orders.silentExercise" = "The open orders have not arrived for ten seconds. Keel does not know whether an order that sells these contracts still works: if that one fills as well, you are short of them.";
 
 /* A118 */
 "longcalls.all" = "Covered by long calls that you hold: %@.";
@@ -5206,7 +5205,7 @@
 /* A117 */
 "cards.candles.noCourse" = "The course of the day is not known, so it cannot be drawn.";
 "options.adjusted.noLeg" = "An adjusted contract trades only by itself.";
-"standing.reason.servers" = "IB Gateway has no connection to IBKR.";
+"standing.reason.servers" = "there is no connection to IBKR’s servers.";
 
 /* A120: settings say what is, a card asks where it goes */
 "settings.group.connecting" = "How Keel Connects";
@@ -5309,10 +5308,9 @@
 "notice.order.mayFill" = "May still fill until IBKR confirms";
 "notice.connection.off" = "Not connected";
 "notice.connection.connecting" = "Connecting";
-"notice.connection.toGateway" = "to IB Gateway";
 "notice.connection.reconnect" = "Reconnect";
 "notice.connection.setUp" = "Set Up…";
-"notice.connection.noAddress" = "No address for IB Gateway yet";
+"notice.connection.noAddress" = "No address yet";
 "notice.connection.pressConnect" = "The address is typed";
 "notice.connection.afterReset" = "Keel was reset";
 "notice.connection.files" = "Keel’s files could not be moved";
@@ -5322,16 +5320,16 @@
 "notice.connection.failed" = "since %@ · attempt %@ failed";
 "notice.connection.attempt.short" = "%@ · attempt %@";
 "notice.connection.failed.short" = "attempt %@ failed";
-"notice.connection.why.refused" = "IB Gateway refused it";
-"notice.connection.why.noAnswer" = "IB Gateway does not answer";
+"notice.connection.why.refused" = "It was refused";
+"notice.connection.why.noAnswer" = "No answer";
 "notice.connection.why.unknownName" = "Host name not found";
 "notice.connection.why.localNetwork" = "The local network is not allowed";
-"notice.connection.why.endedAtOnce" = "IB Gateway ended it at once";
-"notice.connection.why.namedNoAccount" = "IB Gateway is not signed in";
+"notice.connection.why.endedAtOnce" = "It was ended at once";
+"notice.connection.why.namedNoAccount" = "Nobody is signed in";
 "notice.connection.why.serversAway" = "IBKR is away · it comes back";
 "notice.connection.why.clientNumberInUse" = "The client ID is in use";
 "notice.connection.why.notPaper" = "Paper accounts only";
-"notice.connection.why.tooOld" = "IB Gateway is too old";
+"notice.connection.why.tooOld" = "Program is too old";
 "notice.connection.why.notInDollars" = "US dollar accounts only";
 "notice.quotes.title" = "Quotes paused";
 "notice.quotes.text" = "Another session has the prices";
@@ -5348,7 +5346,7 @@
 "notice.back.notChecked.one" = "1 alert not checked";
 "notice.back.notChecked" = "%@ alerts not checked";
 "notice.account.title" = "Account is %@ now";
-"notice.account.text" = "IB Gateway signed in to it";
+"notice.account.text" = "Signed in now";
 "notice.account.kept" = "Your order is kept with the last one";
 "notice.account.stillHere" = "Your order is still here";
 "notice.alerts.title" = "You begin without alerts";
@@ -5541,7 +5539,7 @@
 "portfolio.column.rimb" = "Reg. imbalance";
 "portfolio.column.rimb.help" = "The exchange’s official imbalance";
 "portfolio.column.beta" = "Beta";
-"portfolio.column.beta.help" = "Against SPY, counted by Keel from IB’s daily candles; IB Gateway has no beta";
+"portfolio.column.beta.help" = "Against SPY, counted by Keel from IB’s daily candles; IBKR has no beta";
 "portfolio.column.bwd" = "Beta-weighted delta";
 "portfolio.column.bwd.help" = "The position’s delta in SPY shares, weighted by beta";
 "portfolio.column.delta" = "Position delta";
@@ -5916,7 +5914,7 @@
 "time.alerts.hours.regRange" = "%@, earlier on a half day";
 "time.alerts.quiet.until" = "Until %@";
 "time.alerts.word.at" = "at %@";
-"time.filledTip" = "IB Gateway gives the fills of the current day only, from %@ on.";
+"time.filledTip" = "IBKR gives the fills of the current day only, from %@ on.";
 "time.past.text" = "Positions, orders and fills are known for today only, from %@ on.";
 "time.start.question.unknown" = "The connection broke before IBKR answered, and the lists of IBKR, which begin at %@, do not tell what became of the order. Look in your activity statement before you send it again.";
 "time.review.closingCutoff" = "IBKR must pass it on before the exchange’s closing-auction cut-off: Nasdaq %1$@; NYSE %2$@, which IBKR passes on at %3$@.";

@@ -81,8 +81,8 @@ extension IBBroker: BrokerGatewayControl {
 
     private static func placeError(_ error: IBClientError) -> BrokerError {
         .gatewayError(code: 0, message: error == .placeInUse
-            ? "The address of IB Gateway can be changed only while there is no connection."
-            : "IB Gateway needs an address, a port from 1 to 65535 and a client number of at least 1.")
+            ? "The address can be changed only while there is no connection."
+            : "The connection needs an address, a port from 1 to 65535 and a client number of at least 1.")
     }
 
     // MARK: - Why there is no connection

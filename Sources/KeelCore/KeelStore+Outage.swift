@@ -196,7 +196,7 @@ extension KeelStore {
         await log.attempt("keep a notification") { try await notificationStore.append(item, of: .everyone, asOf: clock.now) }
     }
 
-    /// `IB Gateway connection lost`, `… for 0:42`, `… 3 times`; in English, as every entry is kept.
+    /// `Connection lost`, `… for 0:42`, `… 3 times`; in English, as every entry is kept.
     private func titleOfOutage(_ series: OutageDesk.Series, lasted: String?) -> String {
         let ending = series.count > 1 ? "Times" : lasted == nil ? "" : "For"
         let key = "notifications.text.\(series.wasOnlyServers ? "serversLost" : "lost")\(ending)"

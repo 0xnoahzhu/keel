@@ -3818,7 +3818,7 @@ public final class MarketHub {
             return brokerErr
         }
         // A question taken back is nothing to show in words of Swift.
-        if error is CancellationError { return .gatewayError(code: 0, message: "IB Gateway did not answer in time.") }
+        if error is CancellationError { return .noAnswerInTime }
         return .gatewayError(code: -1, message: error.localizedDescription)
     }
 }

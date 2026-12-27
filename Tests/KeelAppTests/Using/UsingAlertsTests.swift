@@ -861,7 +861,7 @@ struct UsingAlertsTests {
             user.store.openAlertWindow(.symbol("AMZN"))
             #expect(await user.nowSees(.kind(AlertFormView.self)))
             let model = try #require(user.controller.alertWindowSheetController.viewModel)
-            #expect(await user.nowSees("Not connected to IB Gateway. This comes when the connection is back."),
+            #expect(await user.nowSees("Not connected. This comes when the connection is back."),
                 "\(user.describesWindow("onnect"))")
             #expect(model.previewSeries == nil)
             await user.broker.setConnectionUp(true)

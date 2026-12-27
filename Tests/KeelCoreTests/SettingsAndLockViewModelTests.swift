@@ -216,7 +216,7 @@ struct SettingsAndLockViewModelTests {
     /// Numbers, addresses, names, and the names of the languages in themselves.
     private static func isTheSameEverywhere(_ text: String) -> Bool {
         text.replacing(/AM|PM|ET|UTC/, with: "").filter(\.isLetter).isEmpty
-            || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IB Gateway 10.53", "IB Gateway", "F, PFE", "NASDAQ, ARCA, IEX", "PIN", "0.6 s"].contains(text)
+            || ["DU\u{2022}\u{2022}\u{2022}0000 \u{00B7} PAPER", "IBKR", "F, PFE", "NASDAQ, ARCA, IEX", "PIN", "0.6 s"].contains(text)
             || AppLanguageChoice.allCases.contains { $0 != .system && $0.nativeDisplayName == text }
     }
 
@@ -387,7 +387,7 @@ struct SettingsAndLockViewModelTests {
             await model.removeStripSymbol("TSLA")
             #expect(model.marketStrip.addOffReason == nil)
             await store.setSimulatedConnection(up: false)
-            #expect(model.marketStrip.addOffReason == "Connect to IB Gateway to add a symbol.")
+            #expect(model.marketStrip.addOffReason == "Connect to add a symbol.")
         }
     }
 
@@ -597,7 +597,7 @@ struct SettingsAndLockViewModelTests {
 
             await store.setSimulatedConnection(up: false)
             #expect(!list.canAdd)
-            #expect(list.line == "Connect to IB Gateway to add a symbol.")
+            #expect(list.line == "Connect to add a symbol.")
             list.openSearch()
             #expect(!list.isSearchOpen)
             #expect(await list.handleListKey(key(.delete)))
@@ -635,7 +635,7 @@ struct SettingsAndLockViewModelTests {
         }
         #expect(try line().login == SettingsLogin(modeText: "PAPER", isLive: false, numbers: CanonicalMarket.accountId.masked))
         #expect(try line().connectedText == "Connected")
-        #expect(try login().label == "Signed in to" && login().help == "Live or paper follows the login of IB Gateway.")
+        #expect(try login().label == "Signed in to" && login().help == "Live or paper follows the login.")
         #expect(rows(model).map(\.id).prefix(6) == ["gateway.host", "gateway.port", "gateway.signedIn", "gateway.reconnect", "market.viewOnly", "gateway.client"], "\(rows(model).map(\.id))")
 
         await store.gatewaySignsIn(to: [CanonicalMarket.liveAccountId, "U0000042"])

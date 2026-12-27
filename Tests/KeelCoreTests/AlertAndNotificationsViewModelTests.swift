@@ -1127,15 +1127,15 @@ struct AlertAndNotificationsViewModelTests {
             await store.setSimulatedConnection(up: false)
             collect()
             let lost = try #require(items.first)
-            #expect(lost.title == "IB Gateway connection lost")
+            #expect(lost.title == "Connection lost")
             model.chooseCategory(.all)
             await model.select(lost.id)
-            #expect(model.reader(width: 1_000)?.timeline.map(\.text).last == "Still waiting for IB Gateway")
-            #expect(model.alertsFrozenText == "Frozen since 1:52 PM ET: distances wait for IB Gateway.")
+            #expect(model.reader(width: 1_000)?.timeline.map(\.text).last == "Still waiting for the connection")
+            #expect(model.alertsFrozenText == "Frozen since 1:52 PM ET: distances wait for the connection.")
             clock.advance(by: .seconds(42))
             await store.setSimulatedConnection(up: true)
             collect()
-            #expect(items.contains { $0.title.hasPrefix("IB Gateway connection lost for ") })
+            #expect(items.contains { $0.title.hasPrefix("Connection lost for ") })
             #expect(model.alertsFrozenText == nil)
 
             // The working sell limit at 238.00 fills, and an order far beyond the margin is turned down.
@@ -1188,7 +1188,7 @@ struct AlertAndNotificationsViewModelTests {
         try await second.start()
         #expect(second.notificationEntries.contains { $0.id == lost })
         await second.setSimulatedConnection(up: false)
-        let titles = second.notificationEntries.map(\.item.title).filter { $0.hasPrefix("IB Gateway connection lost") }
+        let titles = second.notificationEntries.map(\.item.title).filter { $0.hasPrefix("Connection lost") }
         #expect(titles.count == 3, "one of each launch, and the one of the simulated market")
         #expect(second.notificationEntries.contains { $0.id == lost })
         await second.shutdown()

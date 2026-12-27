@@ -175,9 +175,9 @@ struct SmallThingsAfterTheProofTests {
             #expect(reader.id == id)
             return reader.facts.map(\.label)
         }
-        #expect(try labels("n5").contains("Time reported by IB Gateway"))
+        #expect(try labels("n5").contains("Time reported by IBKR"))
         let own = try labels("n4")
-        #expect(own.contains("Time") && !own.contains("Time reported by IB Gateway"), "\(own)")
+        #expect(own.contains("Time") && !own.contains("Time reported by IBKR"), "\(own)")
         await store.shutdown()
     }
 

@@ -288,7 +288,7 @@ struct OrdersOnTheirWayTests {
     func previewAgain() async throws {
         try await days { days in
             let store = try await days.start()
-            await days.broker.refusePreviews(with: .gatewayError(code: 0, message: "IB Gateway did not answer in time."))
+            await days.broker.refusePreviews(with: .gatewayError(code: 0, message: "No answer came in time."))
             #expect(store.openOrderTicket(symbol: "NVDA", side: .buy))
             try await comes("the order has a limit") { store.orderTicket()?.reviewDisabledReason == nil }
             #expect(store.openReview(of: try #require(store.orderTicket())))

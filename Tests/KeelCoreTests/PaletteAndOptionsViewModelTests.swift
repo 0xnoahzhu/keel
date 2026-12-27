@@ -994,7 +994,7 @@ struct StrategyBuilderTests {
     @Test("Margin is IBKR's figure when the Gateway previews combinations, Keel's estimate otherwise")
     func margin() throws {
         #expect(try builder(.bullCallSpread, serverVersion: 187).marginText
-            == "Margin: Keel estimate. This IB Gateway gives no preview for combinations.")
+            == "Margin: Keel estimate. This connection gives no preview for combinations.")
         #expect(try builder(.bullCallSpread, serverVersion: 187).previewSubject == nil)
         var builder = try builder(.bullCallSpread)
         #expect(builder.marginText == "Margin: Keel estimate")

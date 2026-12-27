@@ -1616,9 +1616,9 @@ public enum CanonicalMarket: Sendable {
                 timestamp: BarGenerator.easternTimestamp(dayOffset: 0, minuteET: 660),
                 kind: .connection,
                 symbol: nil,
-                title: "IB Gateway connection lost for 0:42",
+                title: "Connection lost for 0:42",
                 body: "Reconnected at 11:00:42 AM. Nothing was missed.",
-                lead: "Keel lost IB Gateway at 11:00:00 AM (error 1100) and reconnected 42 s later (1102). Prices on screen were frozen during the gap.",
+                lead: "Keel lost the connection at 11:00:00 AM (error 1100) and reconnected 42 s later (1102). Prices on screen were frozen during the gap.",
                 actionGuidance: "Nothing to do. Working orders stayed live at IBKR the whole time; executions were re-read on reconnect.",
                 destination: "none",
                 facts: [
@@ -1673,9 +1673,9 @@ public enum CanonicalMarket: Sendable {
                 timestamp: BarGenerator.easternTimestamp(dayOffset: -1, minuteET: 1_425),
                 kind: .system,
                 symbol: nil,
-                title: "IB Gateway daily restart",
+                title: "Daily restart",
                 body: "Reconnected automatically at 11:47 PM.",
-                lead: "IB Gateway restarted on its daily schedule at 11:45 PM and Keel reconnected at 11:47 PM.",
+                lead: "The daily restart came at 11:45 PM and Keel reconnected at 11:47 PM.",
                 destination: "none",
                 facts: [
                     fact("Restart", "11:45 PM"),

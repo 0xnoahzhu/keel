@@ -256,7 +256,7 @@ struct ProofLeftOpenCoreTests {
         vm.chooseCategory(.all)
         await vm.select(entry.id)
         let steps = vm.reader(width: 1_000)?.timeline.map(\.text) ?? []
-        #expect(!steps.contains { $0.contains("Still waiting for IB Gateway") }, "Active timeline step blamed IB Gateway: \(steps)")
+        #expect(!steps.contains { $0 == Localizer.english.string("notifications.step.waiting") }, "Active timeline step blamed IB Gateway: \(steps)")
         #expect(steps.contains { $0.contains("IBKR") }, "Active timeline step should name IBKR: \(steps)")
 
         // Simplified Chinese as well.

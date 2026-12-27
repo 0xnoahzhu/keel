@@ -467,7 +467,7 @@ public actor IBBroker: KeelBroker {
         let losses = upstreamLosses
         let named = snapshot.managedAccounts.compactMap { try? AccountNumber($0) }
         guard let accountId = named.first(where: { $0 == wantedAccount }) ?? named.first else {
-            throw BrokerError.gatewayError(code: 0, message: "IB Gateway named no account.")
+            throw BrokerError.gatewayError(code: 0, message: "No account was named.")
         }
         let former = account?.accountId
         let isAnother = former != nil && former != accountId
@@ -526,15 +526,9 @@ public actor IBBroker: KeelBroker {
             (doubts, changeDoubts) = ([:], [:])
             (fills, fillOrder, positionLines, lastFigures, lastPositions) = ([:], [], [:], nil, [])
         }
-        // Without its answer Keel goes on with what it knows: 321 says it when the API is read-only.
-        let config = await withinLoadSeconds { [log, client] in
-            await log.attempt("read the settings of IB Gateway") { try await client.fetchConfig() }
-        }
-        try requireLatest(number)
-        if let config {
-            isGatewayReadOnly = isGatewayReadOnly || config.api?.settings?.readOnlyApi == true
-            nightlyRestartMinute = config.lockAndExit.flatMap(Self.restartMinute)
-        }
+        // Asked first and not waited for: TWS gives no such answer (`A201`). Without it Keel goes on with what it knows, and 321 says it
+        // when the API is read-only.
+        Task { [weak self] in await self?.readSettingsOfGateway(number) }
         // After an outage the client has asked for its standing lines again by itself, but for the account it knew.
         if !isRecovery || isAnother {
             // What the account did in an outage is news.
@@ -571,6 +565,8 @@ public actor IBBroker: KeelBroker {
         // answer and the new state: what happens later finds a loaded broker.
         let now = await client.state
         try requireLatest(number)
+        // The settings have come by now, where the program gives any.
+        if now.session?.isReadOnlyAPI == true { isGatewayReadOnly = true }
         guard now.isConnectedToGateway, let state = connectedState() else { throw BrokerError.notConnected }
         problem = nil
         budget = latestBudget
@@ -597,19 +593,16 @@ public actor IBBroker: KeelBroker {
         startPolling()
     }
 
-    /// The answer of one question of the load, or nil when it does not come in time: the rest goes on without it.
-    private func withinLoadSeconds<Answer: Sendable>(_ question: @escaping @Sendable () async -> Answer?) async -> Answer? {
-        let clock = self.clock, seconds = configuration.loadSeconds
-        return await withTaskGroup(of: Answer?.self) { group in
-            group.addTask { await question() }
-            group.addTask {
-                try? await clock.sleep(seconds: seconds)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
+    /// Whether orders are refused, and when the program starts anew every day. IB Gateway says so; from TWS nothing comes, and the row in
+    /// Settings is absent.
+    private func readSettingsOfGateway(_ number: Int) async {
+        let config = await log.attempt("read the settings of IB Gateway") { try await client.fetchConfig() }
+        guard number == loadNumber else { return }
+        let former = nightlyRestartMinute
+        isGatewayReadOnly = isGatewayReadOnly || config?.api?.settings?.readOnlyApi == true
+        nightlyRestartMinute = config?.lockAndExit.flatMap(Self.restartMinute)
+        // The load tells of it at its end; an answer that came later is told by itself.
+        if isLoaded, connection.isConnected, config != nil || former != nil { hub.publish(.gatewayInfoUpdated(makeGatewayInfo())) }
     }
 
     /// The Read-Only API of IB Gateway can be switched off while Keel is connected, and the Gateway does not say so (`JN4-F1`).
@@ -708,7 +701,7 @@ public actor IBBroker: KeelBroker {
         return GatewayInfoSnapshot(
             host: configuration.host, port: configuration.port, clientId: Int(clamping: session?.clientId ?? 0),
             accountId: account?.accountId, serverVersion: version,
-            gatewayVersionLabel: version > 0 ? "IB Gateway, API version \(version)" : "IB Gateway",
+            gatewayVersionLabel: version > 0 ? String(version) : "",
             isReadOnlyAPI: isGatewayReadOnly, nightlyRestartMinuteET: nightlyRestartMinute,
             nightlyRestartLabel: nightlyRestartMinute.map { KeelFormat.timeOfDay(minute: $0) },
             autoReconnect: configuration.autoReconnect, usEquitiesPermission: permission(of: .stocks),
@@ -1253,7 +1246,7 @@ public actor IBBroker: KeelBroker {
         case IBClientError.readOnly: return BrokerError.readOnlyAPI(code: 0, message: BrokerError.viewOnlyMessage)
         case IBClientError.answerTimedOut: return BrokerError.noAnswerInTime
         case IBClientError.unsupportedServerVersion(let actual, _):
-            return BrokerError.gatewayError(code: 0, message: "This IB Gateway is too old for Keel (API version \(actual.rawValue)).")
+            return BrokerError.gatewayError(code: 0, message: "This version of the program is too old for Keel (API version \(actual.rawValue)).")
         case is IBClientError: return BrokerError.notConnected
         default: return BrokerError.gatewayError(code: 0, message: String(describing: error))
         }

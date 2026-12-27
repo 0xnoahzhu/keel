@@ -338,8 +338,8 @@ struct CanonicalMarketTests {
         #expect(try await broker.placeOrder(earlyReq).status == .submitted)
 
         // Verbatim error wording checks (`ORDER-TYPES.md`, `FEATURE-SPEC.md`).
-        #expect(BrokerError.notConnected.description.contains("Not connected to IB Gateway"))
-        #expect(BrokerError.readOnlyAPI().description.contains("Read-Only API is on in IB Gateway"))
+        #expect(BrokerError.notConnected.description.hasPrefix("Not connected. "))
+        #expect(BrokerError.readOnlyAPI().description.contains("Read-Only API is on"))
         #expect(BrokerError.notTradedAroundTheClock().description == "IBKR does not trade this stock 24/7 (10378). Choose Extended hours.")
         #expect(BrokerError.foreignClientOrderCannotModifyOrSingleCancel(orderId: "o9", clientId: 7).description == "Placed in another app. Keel can only cancel it with Cancel All.")
 

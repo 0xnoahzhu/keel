@@ -359,7 +359,7 @@ struct OrderTicketTests {
     func aroundTheClockRequirements() throws {
         let old = try Fixture.ticket(environment: Fixture.environment(serverVersion: 227))
         #expect(old.hours.rows.map(\.id) == [.regular, .extended, .always])
-        #expect(old.hours.rows.last?.disabledReason == "24/7 needs a newer IB Gateway. Update it, or choose Extended hours.")
+        #expect(old.hours.rows.last?.disabledReason == "24/7 needs a newer version of IBKR\u{2019}s program. Update it, or choose Extended hours.")
 
         let unanswered = try Fixture.ticket()
         #expect(unanswered.hours.rows.allSatisfy { $0.disabledReason == nil })

@@ -370,7 +370,7 @@ struct NoticeTests {
             "refused", "noAnswer", "unknownName", "localNetwork", "endedAtOnce", "namedNoAccount", "serversAway", "clientNumberInUse", "notPaper", "tooOld",
             "notInDollars"
         ].map { "connection.why.\($0)" }
-        for key in reasons + ["connection.toGateway", "connection.noAddress", "connection.pressConnect", "connection.afterReset", "connection.files", "connection.trying", "quotes.text"] {
+        for key in reasons + ["connection.noAddress", "connection.pressConnect", "connection.afterReset", "connection.files", "connection.trying", "quotes.text"] {
             let text = words.string("notice.\(key)")
             #expect(text != "notice.\(key)" && text.count <= (isWide ? 20 : 34), "\(key): \(text)")
         }

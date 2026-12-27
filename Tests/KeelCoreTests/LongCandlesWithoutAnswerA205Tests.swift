@@ -135,7 +135,7 @@ struct LongCandlesWithoutAnswerA205Tests {
         await hub.settled()
     }
 
-    private static let silence = BrokerError.gatewayError(code: 0, message: "IB Gateway did not answer in time.")
+    private static let silence = BrokerError.noAnswerInTime
 
     @Test("The month that runs stands there from the kept days, asks nothing more, and gives way to the answer")
     func silentMonth() async throws {
