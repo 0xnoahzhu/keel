@@ -466,21 +466,66 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
             if wanted != drawn { start() }
         }
         _ = try await web.callAsyncJavaScript("return await keel.still(true)", arguments: [:], in: nil, contentWorld: .page)
-        let taken: Result<NSImage, any Error>
+        let taken: Result<Settled<[UInt8]>, any Error>
         do {
-            let configuration = WKSnapshotConfiguration()
-            configuration.rect = CGRect(origin: .zero, size: captureSize)
-            configuration.afterScreenUpdates = true
-            configuration.snapshotWidth = NSNumber(value: Double(Self.picturePixels.width / actualBacking))
-            taken = .success(try await web.takeSnapshot(configuration: configuration))
+            taken = .success(try await inStrips(captureSize, backing: actualBacking))
         } catch {
             taken = .failure(error)
         }
         _ = try? await web.callAsyncJavaScript("return await keel.still(false)", arguments: [:], in: nil, contentWorld: .page)
-        return try Self.encodeOpaquePNG(taken.get(), size: Self.picturePixels)
+        let settled = try taken.get()
+        if settled.times > 2 || !settled.isSure {
+            log.write(.app, "card-picture-again", ["style": drawn?.style.number ?? 0, "times": settled.times, "isSure": settled.isSure])
+        }
+        guard settled.isSure else { throw PictureError.notDrawn }
+        return try Self.encodeOpaquePNG(settled.value, size: Self.picturePixels)
     }
 
-    private static func encodeOpaquePNG(_ image: NSImage, size: CGSize) throws -> CapturedPicture {
+    /// Strips one under the other: a full card (style 7) takes a busy computer so long that WebKit gives up in the middle of it.
+    static let strips = 4
+
+    private func inStrips(_ size: CGSize, backing: CGFloat) async throws -> Settled<[UInt8]> {
+        let strip = CGSize(width: Self.picturePixels.width, height: Self.picturePixels.height / CGFloat(Self.strips))
+        var whole: [UInt8] = [], times = 0, isSure = true
+        for place in 0..<Self.strips {
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = CGRect(x: 0, y: size.height * CGFloat(place) / CGFloat(Self.strips), width: size.width, height: size.height / CGFloat(Self.strips))
+            configuration.afterScreenUpdates = true
+            configuration.snapshotWidth = NSNumber(value: Double(strip.width / backing))
+            let settled = try await Self.settled(same: Self.isSame) {
+                try Self.pixels(of: try await self.web.takeSnapshot(configuration: configuration), size: strip)
+            }
+            whole += settled.value
+            times = max(times, settled.times)
+            isSure = isSure && settled.isSure
+        }
+        return Settled(value: whole, times: times, isSure: isSure)
+    }
+
+    struct Settled<Value> {
+        let value: Value
+        let times: Int
+        let isSure: Bool
+    }
+
+    /// While the computer is busy WebKit hands over a picture before everything in it is drawn: a card without its boat, or an empty one.
+    /// A card that stands still looks the same every time, so its picture counts when two in a row are the same.
+    static func settled<Value>(atMost most: Int = 6, same: (Value, Value) -> Bool, take: () async throws -> Value) async rethrows -> Settled<Value> {
+        var last = try await take()
+        for times in 2...max(2, most) {
+            let next = try await take()
+            if same(last, next) { return Settled(value: next, times: times, isSure: true) }
+            last = next
+        }
+        return Settled(value: last, times: max(2, most), isSure: false)
+    }
+
+    private static func isSame(_ one: [UInt8], _ other: [UInt8]) -> Bool {
+        one.count == other.count && one.withUnsafeBytes { a in other.withUnsafeBytes { b in memcmp(a.baseAddress!, b.baseAddress!, a.count) == 0 } }
+    }
+
+    /// Four bytes for each pixel, in sRGB.
+    private static func pixels(of image: NSImage, size: CGSize) throws -> [UInt8] {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         guard width > 0, height > 0,
               let drawn = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
@@ -510,6 +555,12 @@ final class CardPageView: KeelFlippedView, WKNavigationDelegate {
             return true
         }
         guard didDraw else { throw PictureError.notWritten }
+        return rgba
+    }
+
+    private static func encodeOpaquePNG(_ rgba: [UInt8], size: CGSize) throws -> CapturedPicture {
+        let width = Int(size.width.rounded()), height = Int(size.height.rounded())
+        guard rgba.count == width * height * 4, let srgb = CGColorSpace(name: CGColorSpace.sRGB) else { throw PictureError.notWritten }
 
         var openPixel: OpenPixel?
         let rgbBytesPerRow = width * 3

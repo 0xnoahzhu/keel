@@ -109,7 +109,8 @@ struct A200WeekendAndHistoryAppTests {
             )
             let beforeURL = dir.appendingPathComponent("a200-history-regular-before-\(code).png")
             let afterURL = dir.appendingPathComponent("a200-history-regular-after-\(code).png")
-            if !FileManager.default.fileExists(atPath: beforeURL.path) {
+            // Only on request: a picture of an earlier version is not to be left lying about and compared with every later one.
+            if ProcessInfo.processInfo.environment["KEEL_A200_COMPARE"] == nil || !FileManager.default.fileExists(atPath: beforeURL.path) {
                 try png.write(to: beforeURL)
             } else {
                 try png.write(to: afterURL)

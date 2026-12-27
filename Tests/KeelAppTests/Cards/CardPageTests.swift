@@ -464,6 +464,20 @@ struct CardPageTests {
         }
     }
 
+    @Test("A picture counts when two in a row are the same: one that WebKit handed over before all was drawn is not kept")
+    func pictureCountsWhenItComesTwice() async {
+        func settle(_ pictures: [String]) async -> CardPageView.Settled<String> {
+            var left = pictures
+            return await CardPageView.settled(same: ==) { left.isEmpty ? "?" : left.removeFirst() }
+        }
+        let calm = await settle(["whole", "whole", "never asked"])
+        #expect(calm.value == "whole" && calm.times == 2 && calm.isSure)
+        let busy = await settle(["empty", "no boat", "whole", "whole"])
+        #expect(busy.value == "whole" && busy.times == 4 && busy.isSure)
+        let never = await settle(["1", "2", "3", "4", "5", "6", "7"])
+        #expect(!never.isSure && never.times == 6)
+    }
+
     @Test(
         "All 30 styles, gain and loss, English and Chinese: 960x1360 opaque plain rectangle without alpha channel, every still pixel opaque, corners belong to the card, identical in dark and light (A197)",
         .timeLimit(.minutes(4)),
