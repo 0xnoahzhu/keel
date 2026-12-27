@@ -227,3 +227,8 @@ A199	fix(app): keep the buttons and the columns of Orders in the row in a wide w
 A197	feat(app): make the result cards plain rectangles with square corners	ui
 A202	fix(chart): leave no traded minute out of any candle chart	logic
 A204	fix(chart): draw both wicks of the newest candle	ui
+A161	feat(app): show every time in the chosen zone and format	ui
+A162	feat(app): show chart, replay, lock screen and time fields in the chosen zone and format	ui
+A192	feat(app): put About into the settings and look for a new version there	ui
+A205	fix(chart): show the running week and month in a silence, and older years to the left	logic
+A201	feat(app): work beside TWS as well as IB Gateway, and begin with 95 market data lines	logic

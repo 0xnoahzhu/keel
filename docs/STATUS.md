@@ -1,6 +1,6 @@
 # Keel: where the work stands
 
-**As of 5:50 AM on 2026-12-27 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
+**As of 8:40 AM on 2026-12-27 Pacific time.** This page is rewritten at each milestone; the date says how old it is. What the owner decided is in [DECISIONS.md](DECISIONS.md), the past in [HISTORY.md](HISTORY.md). Older versions of this page: [STATUS-2026-12-21.md](STATUS-2026-12-21.md) (the whole time of the prototype, and the first day of development), [STATUS-2026-12-20.md](STATUS-2026-12-20.md).
 
 ## In short
 
@@ -54,8 +54,12 @@ New in this version, since the one of 9:00 PM on 2026-12-24:
 - **A wide window keeps the buttons in the row:** Orders, Filled and Cancelled show Modify, Cancel and Replay beside the row under the pointer, and TIF and Hours stay beside a long type of order (`A199`).
 - **No traded hour is left out of a chart:** an index asks for the hours before the open, after the close and overnight too. When a whole answer of IBKR shows that an index has regular hours only, Extended Hours is off for it and says so. Older candles are asked for in UTC, and a question IBKR refuses for good is not repeated (`A202`). Not tried on a real Gateway yet: whether IBKR gives SPX outside regular hours; `docs/dev/reports/A202.md` lists what to try.
 - **The newest candle has both of its wicks** (`A204`).
+- **Time zone and 12 or 24 hours:** Settings, General chooses both; New York and 12 hours stay the default. Everything that is seen or typed follows, also the lock screen, the charts, the replay, Good after and an alert at a time; a time that falls on another day names it. What IBKR gets, the trade dates and the log stay in New York time, and Review shows the New York time of a Good after beside the chosen one (`A161`, `A162`).
+- **About is a page of Settings** with the version (0.0.1), Check for Updates and what is new. Keel looks on GitHub 30 seconds after the start and every four hours, tells of a new version once at the bell, and never while an order is being written. Only the app opened in the ordinary way asks; tests and hidden copies have no address (`A192`). Downloading and changing to the new version is `A193`. Not tried: GitHub itself.
+- **The running week and month stand in their charts** while IBKR's history is silent, put together from the daily candles, and the chart says so. Charts of weeks to years go on to the left twenty years at a time (`A205`).
+- **TWS beside IB Gateway:** both names stand where the connection is set up, nowhere else; Keel no longer waits for settings that TWS never gives, and begins with 95 market data lines instead of 50 (`A201`). Not tried: a real TWS.
 
-Being built: `A146`, `A171`, `A175` and `A191`. Drawn in the prototype first: a time zone and a choice of 12 or 24 hours.
+Being built: `A146`, `A171`, `A175`, `A191`, `A193` (download and change to a new version), `A200` and `A203`.
 
 ## What waits for the owner
 

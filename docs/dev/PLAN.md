@@ -1124,7 +1124,7 @@ public protocol BrokerGatewayControl: Sendable {
   5. *The socket.* `Sources/KeelGateway/SocketTransport.swift`, on `NWConnection`, is the only file with networking code; `accept.sh` excepts it by name, and one helper of the tests that listens on this Mac. One attempt ends after ten seconds at the latest with a reason: refused, no answer, name unknown, no way there or not allowed in the local network, ended at once. macOS may ask the person during the first attempt, so a missing way is waited for until the ten seconds are over; a refusal ends it at once. `close` wakes who reads; bytes keep their order; no error text holds the address, because `IBClient` writes the text of an error into its state and the log.
   6. *Reasons.* Each failure becomes a `GatewayProblem` in the thrown error and in `GatewayInfoSnapshot.problem`, also when a session ends by itself. A taken client number (326) at a first connection is tried five times, a second apart, then it is final; after an outage it goes on being tried, because the Gateway frees the old number late. A successful connection clears the problem. `use(_:)` replaces host, port and client number of a broker without a connection; host and port of `IBBrokerConfiguration`, the client number of `IBClient` and the transport take the new ones at the next attempt. 0 is refused as a client number.
   7. *The right instrument.* `look(up:)` (`IBBroker+Reference.swift:39`) compares kind and symbol of the answer with what was asked for, and for an option also expiry, strike and right. When a contract number was handed in and the answer is unknown or something else, Keel asks once more without the number; still something else is `unknownSymbol`. An order uses the same way.
-  8. *Lines and delayed prices.* Over a real Gateway Keel begins with a soft limit of 50 lines and 30 one-time quotes at once (`quotesAtOnce` is 62 today), both in the configuration that `GatewayMarket` makes; the first trial measures and raises them. 10089 is treated like 10168: ask for delayed prices, and say so when none come.
+  8. *Lines and delayed prices.* Over a real Gateway Keel begins with a soft limit of 50 lines (95 since `A201`) and 30 one-time quotes at once (`quotesAtOnce` is 62 today), both in the configuration that `GatewayMarket` makes; the first trial measures and raises them. 10089 is treated like 10168: ask for delayed prices, and say so when none come.
 - **Tests:**
   - *Nothing leaves.* Over the mock gateway, which keeps every message it got, with the lock shut by the switch, and again with the switch off but the run forced: a new order; one with target and stop; a change; a change of the target and of the stop; a cancel; a closing order that first cancels a stop; Cancel All with one account and with two; exercise and lapse; `updateConfig`, `setServerLogLevel`, `reqAutoOpenOrders`; an order that waits for its turn while the switch goes on; the same through `IBClient.send` without the broker; all of it again after an outage, after 1101, and after `use(_:)`. The mock has seen no such message, only previews, and each caller got the read-only error, never "answer unknown". A test counts the kinds of `IBRequest` and tries every one that is `changes`.
   - The switch goes on between the parts of an order with target and stop: the first part stays untransmitted, and the lists of IB tell what became of it. The switch goes off: the same order goes through.
@@ -2624,3 +2624,32 @@ The owner's chart of SPX went from 4 PM straight to 9:30 AM: Keel asked every in
 ### A204 Both Wicks of the Newest Candle (`ui`, after `A202`)
 
 The newest candle is drawn by itself (`A138`) and lost its upper wick. Now both are drawn.
+
+### A161, A162 A Time Zone and 12 or 24 Hours (`ui`, after `A204`)
+
+Both go together: alone, one half of the app would speak of another time than the other.
+
+- **One clock for what is shown** (`ShownClock`, handed through `Localizer`): twelve choices of a zone, System among them, and 12 or 24 hours. New York with 12 hours is the default and reads as before, letter for letter.
+- **New York stays underneath:** trade dates, sessions, alerts, storage, the log, exports and every byte to IBKR. A typed time is changed into New York time before it is kept, for the day on which it falls, also over a change to or from summer time.
+- **Another day is named:** a time whose day differs from the one it stands under has its weekday, and Review shows the New York time of a Good after as well.
+- **An alert at a time** can have any time; it sounds once for its trade date, also when its few minutes of grace pass 8:00 PM.
+
+### A192 About, and Looking for a New Version (`ui`, after `A162`)
+
+- **The last page of Settings** has the icon, the version, one button and what is new. The window About is gone; Keel, About Keel and Keel, Check for Updates... lead to the page.
+- **One file may use the network beside the IB client** (`ReleaseTransport.swift`, rule 13): https, GitHub's hosts only, checked again at every redirect, no cookies, at most 1 MB.
+- **Only the app opened in the ordinary way has an address.** Tests, pictures, hidden copies and rehearsals have none, and open no browser.
+- **Open:** a real answer of GitHub. `A193` downloads and changes to the new version.
+
+### A205 The Running Week and Month in a Silence (`logic`, after `A192`)
+
+- **While IBKR's history does not answer**, the weeks or months after the last kept one come from the kept daily candles. The line under the chart says so; they are never kept, and no question more is asked.
+- **Older candles** of weeks to years come twenty years at a time, and no question goes over sixty. The week or month at the joint is drawn once.
+- **Open:** how many years a real Gateway gives at once.
+
+### A201 TWS Beside IB Gateway (`logic`, after `A205`)
+
+- **The two names** stand together in Settings, Connection, on the start page and where the connection fails. All other texts speak of IBKR or of the connection.
+- **The settings of the program are asked for and not waited for:** TWS gives none. Read-Only API may therefore be shown a moment after the connection stands; until then IBKR refuses an order with 321.
+- **Keel begins with 95 lines** and goes down by itself after 101.
+- **Open:** a real TWS (`docs/dev/HOOKUP.md`).
