@@ -242,3 +242,9 @@ A171	feat(app): let "Do not ask again today" count for plain cancels	ui
 A194	feat(app): draw every icon as in the prototype, from one place	ui
 A185	fix(app): let no draft of an order go without a word, and let Undo bring it back right away	ui
 A212	fix(app): open the order window on the side that was clicked, whatever draft is kept	ui
+A184	fix(app): let the chart of the order window show no price of now where there is none	ui
+A191	fix(app): let every notice out of the bell read to its end, and let tests wait for what they need	ui
+A210	fix(app): bring the draft back with Undo right after Clear in the order window	ui
+A209	fix(app): bring seven places in line with the prototype, and draw the drafted order in black and white	ui
+A211	fix(app): show a price of now on a chart only where there is one	logic
+A190	fix(app): let Replay This Moment say what it does, and keep the buttons of a row off the figures of one's own columns	ui

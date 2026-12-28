@@ -2700,7 +2700,7 @@ Both go together: alone, one half of the app would speak of another time than th
 
 - **`Sources/KeelUI/Icons/`** holds the path data of the prototype letter by letter; `KeelDrawing.drawIcon` is the only way to an icon. `KeelIcon.named(_:)` knows the names that KeelCore gives its notices; one it does not know draws nothing and stands in the log, so a test looks up every symbol that KeelCore names.
 - **What is filled gets two empty points beyond its corners:** a window cuts a filled path softly at its bounds, and round dots looked square.
-- **Open:** Replay This Moment keeps Apple's symbol until it becomes a button with words (`symbol-exceptions.tsv`).
+- Replay This Moment kept Apple's symbol until it became a button with words (`A190`).
 
 ### A185 No Draft Goes Without a Word (`ui`, after `A194`)
 
@@ -2713,3 +2713,27 @@ Both go together: alone, one half of the app would speak of another time than th
 - **What was clicked decides side, symbol and contract,** never a kept draft; `turned(_:to:)` is the only code that turns one. `reports/A212.md` lists every way that opens the window.
 - **A window that closes as it was opened changes nothing** (`draftThatStays`): what Keel filled in is no draft, and a kept draft stays as it was.
 - **A trigger that is reached already** is said in the order window for Market if Touched too.
+
+### A184 No Price Is No Price on the Chart of the Order Window (`ui`, after `A212`)
+
+- Without a price of the stock the chart of the order window and of an exercise shows a dash and no tag, line or `Latest`; the last candle only decides the scale. An old price says of when it is.
+
+### A191 Every Notice Reads to Its End (`ui`, after `A184`)
+
+- The capsule takes the free width up to 400 points; after that whole last parts stay away, never half a word. IBKR's own words are never shortened. `EveryNoticeReadsToItsEndA191Tests` wants a sample of every `notice.*` text; the 30 kinds in `endsEarlier` may be shortened without a failure.
+
+### A210 Undo Right After Clear in the Order Window (`ui`, after `A191`)
+
+- Command-Z there takes back typing first, then the Clear of this very draft, and nothing else. Nothing happens in the review, while an order is on its way and behind the lock.
+
+### A209 Seven Places as in the Prototype (`ui`, after `A210`)
+
+- The measures are in `reports/A209.md`. A drafted order is black and white on every chart (tone `draftEntry`), and its tag begins with Buy or Sell.
+
+### A211 No Price Is No Price on Every Chart (`logic`, after `A209`)
+
+- `PriceOfNow` is the one rule for every chart but two: the lock screen keeps the grey tag of the last candle, and the order window keeps the rule of `A184`. Alerts sound as before.
+
+### A190 Replay This Moment in Words, Buttons Beside One's Own Columns (`ui`, after `A211`)
+
+- The widths alone decide whether the buttons of the chosen row take a second line, with columns of one's own too. The pause of 0.6 s before a moved button counts (`A166`) is unchanged.
