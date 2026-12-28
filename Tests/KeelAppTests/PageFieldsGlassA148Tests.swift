@@ -1738,8 +1738,8 @@ struct PageFieldsGlassA148Tests {
             #expect(await picks(.ironCondor, in: strategy, user))
 
             // Force a short pane height so footView scrolls inside scrollView, AND force legacy always-showing vertical scroller (15 pt).
-            if let sv = findViews(of: NSScrollView.self, in: strategy).first {
-                sv.scrollerStyle = .legacy
+            if let sv = findViews(of: KeelScrollView.self, in: strategy).first {
+                sv.styleForTests = .legacy
                 sv.autohidesScrollers = false
                 sv.hasVerticalScroller = true
             }

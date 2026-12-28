@@ -23,13 +23,25 @@ open class KeelScrollView: NSScrollView {
         fatalError("Programmatic AppKit only")
     }
 
-    /// AppKit gives every scroll view the preferred style at the same notice, so Keel's own comes after it.
+    /// Only for tests: the style that this one view keeps, whatever the choice in System Settings.
+    var styleForTests: NSScroller.Style? { didSet { takeStyle() } }
+
+    /// AppKit gives every scroll view of the program the style it prefers, which with a mouse is the bar that is always there. It does so
+    /// with a notice, and without one when a web view draws (the page of a result card): so whatever is asked for, Keel's own style stays.
+    override open var scrollerStyle: NSScroller.Style {
+        get { super.scrollerStyle }
+        set {
+            let kept = styleForTests ?? Self.wantedStyle
+            // A web view that moves makes AppKit ask again and again.
+            guard super.scrollerStyle != kept else { return }
+            super.scrollerStyle = kept
+            // The pages lay their content out by the room that the bars leave.
+            superview?.needsLayout = true
+        }
+    }
+
+    /// The choice in System Settings may have changed; what is kept of it can be read a moment after the notice.
     @objc private func choiceDidChange() { perform(#selector(takeStyle), with: nil, afterDelay: 0) }
 
-    @objc private func takeStyle() {
-        guard scrollerStyle != Self.wantedStyle else { return }
-        scrollerStyle = Self.wantedStyle
-        // The pages lay their content out by the room that the bars leave.
-        superview?.needsLayout = true
-    }
+    @objc private func takeStyle() { scrollerStyle = styleForTests ?? Self.wantedStyle }
 }

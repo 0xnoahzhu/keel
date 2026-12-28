@@ -295,6 +295,41 @@ struct UsingTheCardsTests {
         }
     }
 
+    @Test("A213: the page of a card changes no list of the window: bars and columns stay as they were, also when AppKit asks for wide bars", .timeLimit(.minutes(3)))
+    func cardLeavesTheListsAlone() async throws {
+        try await AppUser.opensKeel(width: 960, height: 868) { user in
+            user.marketMoves = false
+            user.store.selectPortfolioTab(.positions)
+            await user.settle()
+            let table = user.controller.portfolioPageViewController.tableView
+            let lists = user.sight.views(of: KeelScrollView.self).compactMap { $0 as? KeelScrollView }
+            #expect(!lists.isEmpty)
+            @MainActor func columns() -> [CGFloat] { table.positionsTableView.tableColumns.map(\.width) }
+            @MainActor func bars() -> [NSScroller.Style] { lists.map(\.scrollerStyle) }
+            @MainActor func rooms() -> [CGFloat] { lists.map(\.contentSize.width) }
+            let before = (columns(), bars(), rooms())
+
+            await user.press("k", [.command, .shift])
+            let sheet = try await sheet(user)
+            #expect(await user.waits { sheet.body.model?.isLive == true })
+            try await sheet.standsForItsPicture()
+            await user.settle()
+            await user.press(.escape)
+            #expect(await user.nowMisses(.kind(MakeCardSheet.self)))
+            #expect(columns() == before.0)
+            #expect(bars() == before.1)
+            #expect(rooms() == before.2)
+
+            // What AppKit does then on a Mac with a mouse; the test itself runs on any Mac.
+            lists.forEach { $0.scrollerStyle = .legacy }
+            user.controller.workspaceRootView.layoutSubtreeIfNeeded()
+            await user.settle()
+            #expect(columns() == before.0)
+            #expect(bars() == before.1)
+            #expect(rooms() == before.2)
+        }
+    }
+
     @Test("Up and down go one row of the small pictures, and nothing goes past an end")
     func rows() {
         func next(_ number: Int, _ across: Int, _ down: Int) -> Int? {

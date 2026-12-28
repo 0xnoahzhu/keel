@@ -290,7 +290,7 @@ struct TradeDetailsPageTests {
         let facts = page.trade.detailViewController.factsView
         let list = try #require(facts.subviews.compactMap { $0 as? PageRowList }.first)
         for style in [NSScroller.Style.legacy, .overlay] {
-            list.scrollView.scrollerStyle = style
+            list.scrollView.styleForTests = style
             list.needsLayout = true
             page.refresh()
             let free = list.scrollView.contentView.frame

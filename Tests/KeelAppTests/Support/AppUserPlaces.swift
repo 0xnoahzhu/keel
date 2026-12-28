@@ -27,10 +27,10 @@ extension AppUser {
     /// A place in the list of the sidebar, measured from its top.
     func inListPane(_ x: CGFloat, _ y: CGFloat) -> Spot { .at(x, topOfListPane + y) }
 
-    /// `Show scroll bars: Always`, or a mouse: every bar takes a strip of its pane.
+    /// `Show scroll bars: Always`: every bar takes a strip of its pane.
     func showsScrollBarsAlways() async {
         func search(_ view: NSView) {
-            (view as? NSScrollView)?.scrollerStyle = .legacy
+            (view as? KeelScrollView)?.styleForTests = .legacy
             view.needsLayout = true
             view.subviews.forEach(search)
         }
