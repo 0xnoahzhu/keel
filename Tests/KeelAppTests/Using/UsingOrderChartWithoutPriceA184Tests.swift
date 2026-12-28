@@ -340,7 +340,48 @@ struct UsingOrderChartWithoutPriceA184Tests {
         }
     }
 
-    // MARK: - 5. Pictures
+    // MARK: - 5. The Button Beside the Price
+
+    /// A217: the button of the candles stands behind the price, and once ran along with every digit and with the sign of the change.
+    @Test("The button of the candles stands still while the price runs, and moves once at most when the price has a digit more", arguments: [AppLanguageChoice.english, .simplifiedChinese])
+    func buttonStandsStill(_ language: AppLanguageChoice) async throws {
+        try await AppUser.opensKeel(settings: settings(language), likeGateway: true) { user in
+            user.marketMoves = false
+            let nvda = try #require(user.store.equityOrIndexContract(forSymbol: "NVDA"))
+            let left = try await openForm(of: nvda, .buy, in: user)
+            func quote(_ last: Double?, _ close: Double?) -> Quote { Quote(symbol: "NVDA", last: last, previousClose: close, feedKind: .live, lastTradeTimestamp: user.clock.now) }
+
+            // Up, down, not moved, without a comparison, without a price and back.
+            await say(quote(184.35, 178.39), of: nvda, in: user)
+            let place = left.intervalButton.frame
+            for (last, close) in [
+                (184.36, 178.39), (178.39, 178.39), (171.11, 178.39), (177.77, 178.39), (184.35, nil), (nil, nil), (184.35, 178.39), (162.04, 178.39), (160.55, 178.39)
+            ] as [(Double?, Double?)] {
+                await say(quote(last, close), of: nvda, in: user)
+                #expect(left.intervalButton.frame == place, "\(String(describing: last)) after \(String(describing: close)): \(left.intervalButton.frame.minX) and not \(place.minX)")
+                try expectNothingOverlaps(left)
+            }
+
+            // A digit more: one move at most, and none on the way back.
+            var places: [CGFloat] = [place.minX]
+            for last in [999.98, 999.99, 1_000.00, 1_000.01, 999.99, 1_000.00, 998.5, 184.35] {
+                await say(quote(last, 999.5), of: nvda, in: user)
+                try expectNothingOverlaps(left)
+                if places.last != left.intervalButton.frame.minX { places.append(left.intervalButton.frame.minX) }
+            }
+            #expect(places.count <= 2 && places == places.sorted(), "\(places)")
+        }
+    }
+
+    /// The symbol, the price, the change and the button stand beside each other.
+    private func expectNothingOverlaps(_ left: OrderLeftChartAndBookView) throws {
+        let head = try head(of: left), button = head.convert(left.intervalButton.bounds, from: left.intervalButton)
+        let line = texts(in: head).filter { $0.frame.minY < 26 }.sorted { $0.frame.minX < $1.frame.minX }
+        for (text, next) in zip(line, line.dropFirst()) { #expect(text.frame.minX + text.neededSize.width <= next.frame.minX, "\(text.text) \(next.text)") }
+        for text in line.prefix(3) { #expect(text.frame.minX + text.neededSize.width <= button.minX || text.frame.minX >= button.maxX, "\(text.text) under the button") }
+    }
+
+    // MARK: - 6. Pictures
 
     @Test("Pictures", arguments: ["exercise-noprice", "exercise-oldprice", "exercise-price", "purchase-noprice", "purchase-price", "exercise-noprice-zh", "exercise-oldprice-zh"])
     func pictures(_ name: String) async throws {

@@ -530,6 +530,8 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         chartHeaderView.configureSymbolLine(
             symbol: underlyingSymbol,
             lastText: lastStr,
+            // The highest price of the candles is the widest at hand.
+            widestPriceText: bars.map(\.high).filter(\.isFinite).max().map { KeelFormat.price($0, upTo: dp) } ?? "",
             percentText: pctStr,
             percentTone: pctTone,
             localizer: localizer
@@ -770,6 +772,7 @@ public final class OrderLeftChartAndBookView: KeelFlippedView, KeelThemeable {
         chartCanvasView.resetViewport()
         lastStoreRef?.clearOrderChartManualViewport()
         orderBookView.resetColumnWidths()
+        chartHeaderView.forgetRooms()
     }
 
     override public func layout() {
@@ -863,6 +866,10 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
     }
 
     private(set) var symbolClusterWidth: CGFloat = 150
+    /// The room of the price and of its change (A217). It grows with the figures and never shrinks while the window stands on the symbol, so
+    /// that nothing behind them moves with a price.
+    private var priceRoom: CGFloat = 0
+    private var percentRoom: CGFloat = 0
 
     private var symbolText: String = ""
     private var lastText: String = ""
@@ -892,10 +899,12 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
     func configureSymbolLine(
         symbol: String,
         lastText: String,
+        widestPriceText: String,
         percentText: String,
         percentTone: TradingTone,
         localizer: Localizer
     ) {
+        if symbol != symbolText { forgetRooms() }
         self.symbolText = symbol
         self.lastText = lastText
         self.percentText = percentText
@@ -904,14 +913,15 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
         let symFont = KeelTypography.systemFont(ofSize: 13, weight: .bold, tabularDigits: false)
         let pxFont = KeelTypography.figures(ofSize: 13, weight: .semibold)
         let pctFont = KeelTypography.figures(ofSize: 12, weight: .regular)
-        var w = KeelTypography.measureSingleLine(symbol, font: symFont).width + 6
-        w += KeelTypography.measureSingleLine(lastText, font: pxFont).width
-        if !percentText.isEmpty {
-            w += 6 + KeelTypography.measureSingleLine(percentText, font: pctFont).width
-        }
-        self.symbolClusterWidth = ceil(w)
+        func width(_ text: String, _ font: NSFont) -> CGFloat { KeelTypography.measureSingleLine(text, font: font).width }
+        priceRoom = max(priceRoom, width(lastText, pxFont), width(widestPriceText, pxFont))
+        percentRoom = max(percentRoom, width(percentText, pctFont), width("+00.00%", pctFont))
+        self.symbolClusterWidth = ceil(width(symbol, symFont) + 6 + priceRoom + 6 + percentRoom)
         needsDisplay = true
     }
+
+    /// The next price makes its own room.
+    func forgetRooms() { (priceRoom, percentRoom) = (0, 0) }
 
     func configureReadout(
         timeText: String,
@@ -943,9 +953,9 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
 
         // Row 1: `NVDA  184.35  +3.34%`
         var cursorX: CGFloat = 8
-        func placeTop(_ text: String, font: NSFont, color: NSColor, gap: CGFloat = 6) {
+        func placeTop(_ text: String, font: NSFont, color: NSColor, room: CGFloat = 0, gap: CGFloat = 6) {
             guard !text.isEmpty else { return }
-            let tw = KeelTypography.measureSingleLine(text, font: font).width
+            let tw = max(room, KeelTypography.measureSingleLine(text, font: font).width)
             KeelTypography.drawSingleLine(
                 text,
                 in: CGRect(x: cursorX, y: 0, width: tw + 2, height: 26),
@@ -956,7 +966,7 @@ private final class OrderChartHeaderReadoutView: KeelFlippedView, KeelThemeable 
             cursorX = cursorX + tw + gap
         }
         placeTop(symbolText, font: symFont, color: theme.text)
-        placeTop(lastText, font: pxFont, color: theme.text)
+        placeTop(lastText, font: pxFont, color: theme.text, room: priceRoom)
         placeTop(percentText, font: pctFont, color: pctColor)
         let ageFont = KeelTypography.systemFont(ofSize: 11, weight: .regular, tabularDigits: false)
         cursorX = ageMinX
