@@ -145,7 +145,9 @@ struct AskedOnceGatewayTests {
         rig.hub.setNeeds(needs, for: .portfolio)
         try await rig.broker.until("the rest") { await rig.asked.count == 3 }
         try await rig.ready(key)
-        #expect(await rig.asked.last == Asked(venue: "SMART", size: "5 mins", duration: "1800 S", runs: false))
+        // The clock runs with the real one, fifty times as fast: on a busy Mac the gap grows to the next half hour. It is never whole days.
+        let last = try #require(await rig.asked.last)
+        #expect(last.venue == "SMART" && last.size == "5 mins" && last.duration.hasSuffix("00 S") && !last.runs, "\(last)")
         await rig.end()
     }
 

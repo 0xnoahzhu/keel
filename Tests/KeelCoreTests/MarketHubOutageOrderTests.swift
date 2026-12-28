@@ -172,7 +172,8 @@ struct MarketHubOutageOrderTests {
                 return true
             }
             group.addTask {
-                try? await Task.sleep(for: .seconds(3))
+                // A livelock has no end. Among all the other tests the same few turns have taken nine seconds.
+                try? await Task.sleep(for: .seconds(40))
                 flushTask.cancel()
                 return false
             }
